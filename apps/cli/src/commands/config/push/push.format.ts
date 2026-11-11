@@ -1,3 +1,12 @@
+import {
+  type ColorStream,
+  emphasis,
+  error,
+  muted,
+  property,
+  success,
+  warning,
+} from "../../../command-internal/colors.ts";
 import type { ConfigChange } from "@supabase/config";
 
 import { configFileName, DEFAULT_CONFIG_FILE } from "../../../command-internal/config-advice.ts";
@@ -9,11 +18,15 @@ import {
   configRenderChangeLines,
   configRenderPath,
   configRenderValue,
+  configScopeLine,
   type ConfigApiScope,
   type ConfigEnvOrigin,
   type ConfigEnvOriginLookup,
 } from "../config.format.ts";
+import { detailRows, nextStep, outcomeLine, statusLine } from "../../../shared/output/gutter.ts";
+import { byLook } from "../../../shared/output/look.ts";
 import type { ConfigPushTarget } from "./push.branch-target.ts";
+import type { ConfigPushServiceResult } from "./push.types.ts";
 import { comparePaths, pathIn } from "./push.paths.ts";
 import { PUSH_RESOURCES, pushResponseBlock, type PushResource } from "./push.plan.ts";
 import type { PushSecretReport } from "./push.secrets.ts";
@@ -495,4 +508,114 @@ export function configPushPayloadFields(target: ConfigPushTarget): {
       ? { parent_project_ref: target.parentRef }
       : {}),
   };
+}
+
+/** One resource's changes for a terminal: `~` changed, `+` added, `-` removed, new value first. */
+export function pushTerminalSection(
+  title: string,
+  changes: ReadonlyArray<ConfigChange>,
+  stream: ColorStream = process.stderr,
+): string {
+  const rows = changes.flatMap((change) => {
+    const name = property(
+      configRenderPath(change.path.slice(1)) || configRenderPath(change.path),
+      stream,
+    );
+    const local = configRenderValue(change.local, "(unset)");
+    const remote = configRenderValue(change.remote, "(unset)");
+    if (change.class === "local_only") {
+      return [`${success("+", stream)} ${name}`, `    ${local}`];
+    }
+    if (change.class === "remote_only") {
+      return [`${error("-", stream)} ${name}`, `    ${muted(remote, stream)}`];
+    }
+    return [`${warning("~", stream)} ${name}`, `    ${local}  ${muted(`← ${remote}`, stream)}`];
+  });
+  // Change lines sit under the section name; their values sit under the setting name.
+  return `${emphasis(title, stream)}\n${rows.map((row) => `  ${row}`).join("\n")}\n`
+    .split("\n")
+    .map((line, index) => (index === 0 || line === "" ? line : `  ${line}`))
+    .join("\n");
+}
+
+/** The terminal title of a resource, e.g. "Auth" or "Network restrictions". */
+export function pushResourceTitle(resource: PushResource): string {
+  return RESOURCE_DISPLAY_NAME[resource].replace(/^DB (?=\w)/, "").replace(/^DB$/, "Database");
+}
+
+/** The scope line `config push` writes before its plan; the next look leaves it out. */
+export const pushScopeLine = (scope: ConfigApiScope): string =>
+  byLook({ current: configScopeLine(scope), next: "" });
+
+/** The next look's section for enabling database webhooks. */
+export const pushWebhooksSection = (stream: ColorStream = process.stderr): string =>
+  `${emphasis("Database webhooks", stream)}\n    ${success("+", stream)} ${property("enable webhooks", stream)}\n`;
+
+/**
+ * The push plan on stderr: the established per-resource lines, or in the next look a count, one
+ * diff section per resource with changes, and the resources already up to date.
+ */
+export function pushPlanText(plan: {
+  readonly lines: ReadonlyArray<string>;
+  readonly sections: ReadonlyArray<string>;
+  readonly upToDate: ReadonlyArray<string>;
+  readonly changeCount: number;
+}): string {
+  const upToDateRow =
+    plan.upToDate.length === 0
+      ? ""
+      : detailRows(
+          [["Up to date", muted(plan.upToDate.join(", "), process.stderr)]],
+          process.stderr,
+        );
+  return byLook({
+    current: plan.lines.join(""),
+    next:
+      plan.changeCount === 0
+        ? upToDateRow
+        : `\n${configPlural(plan.changeCount, "change", "changes")} to push\n\n${plan.sections.join("\n")}\n${upToDateRow}\n`,
+  });
+}
+
+/** The outcome of the push on stdout; the established output has none. */
+export function pushResultText(result: {
+  readonly ref: string;
+  readonly services: ReadonlyArray<ConfigPushServiceResult>;
+  readonly changeCount: number;
+}): string {
+  const updated = result.services.filter((service) => service.status === "updated");
+  const outcome =
+    updated.length === 0
+      ? outcomeLine("Config is already up to date")
+      : outcomeLine(
+          `Pushed ${configPlural(result.changeCount, "change", "changes")} to ${sanitizeInlineName(result.ref)}`,
+        ) +
+        detailRows(
+          updated.map((service) =>
+            service.service === "experimental.webhooks"
+              ? (["Webhooks", "enabled"] as const)
+              : ([pushResourceTitle(service.service), "updated"] as const),
+          ),
+        );
+  return byLook({ current: "", next: outcome }, process.stdout);
+}
+
+/** The push notes on stderr: established `Note:` lines, or warning lines in the next look. */
+export function pushNotesText(notes: string, remoteOnly: number): string {
+  if (notes === "") return "";
+  const warnings = notes
+    .trimEnd()
+    .split("\n")
+    .map((note) =>
+      statusLine(
+        "warning",
+        note.replace(/^Note: /, "").replace(/ \(config push no longer[^)]*\)/, ""),
+        process.stderr,
+      ),
+    )
+    .join("");
+  return byLook({
+    current: notes,
+    next: `\n${warnings}${remoteOnly > 0 ? nextStep("See them", "supabase config diff", process.stderr) : ""}`,
+  });
 }

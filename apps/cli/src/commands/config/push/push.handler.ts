@@ -33,7 +33,6 @@ import {
   configApiScope,
   configEnvOriginLookup,
   configProviderDisableWarnings,
-  configScopeLine,
   type ConfigEnvOriginLookup,
 } from "../config.format.ts";
 import { configProjectConfigTry } from "../config.project-config.ts";
@@ -86,6 +85,13 @@ import {
   type PushEnvSourced,
   type PushForced,
   type PushUnencodable,
+  pushNotesText,
+  pushPlanText,
+  pushResourceTitle,
+  pushResultText,
+  pushScopeLine,
+  pushTerminalSection,
+  pushWebhooksSection,
 } from "./push.format.ts";
 import { comparePaths, isRecord } from "./push.paths.ts";
 import {
@@ -338,7 +344,7 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
     const scope = configApiScope(attributes);
     // Always echoed (family consistency with `config diff`/`config pull`),
     // not just when a block is missing.
-    yield* output.raw(configScopeLine(scope), "stderr");
+    yield* output.raw(pushScopeLine(scope), "stderr");
     if (scope.present.length === 0) {
       return yield* new ConfigPushConfigEmptyError({
         message: `The API returned no configuration for project ${sanitizeInlineName(ref)}; nothing was pushed. Check that your access token can read the project's configuration.`,
@@ -532,6 +538,10 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
     let authWriteRan = false;
     let secretsSent: ReadonlyArray<ReadonlyArray<string>> = [];
 
+    const planLines: Array<string> = [];
+    const planSections: Array<string> = [];
+    const upToDate: Array<string> = [];
+    let changeCount = 0;
     for (const resource of PUSH_RESOURCES) {
       const resourcePlan = resourcePlans.get(resource);
       if (resourcePlan === undefined) continue;
@@ -539,7 +549,9 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
       unencodable.push(...encoded.unencodable);
       if (encoded.body !== undefined) {
         const communicated = changesCommunicated(changes, encoded.encoded);
-        yield* output.raw(
+        changeCount += communicated.length;
+        planSections.push(pushTerminalSection(pushResourceTitle(resource), communicated));
+        planLines.push(
           pushUpdatingLine({
             resource,
             changes: communicated,
@@ -550,23 +562,24 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
             originFor,
             configPath,
           }),
-          "stderr",
+          ...configProviderDisableWarnings(communicated).map((warning) => `${warning}\n`),
         );
-        for (const warning of configProviderDisableWarnings(communicated)) {
-          yield* output.raw(`${warning}\n`, "stderr");
-        }
       } else if (encoded.unencodable.length > 0) {
-        yield* output.raw(pushNotPushableLine(resource, encoded.unencodable.length), "stderr");
+        planLines.push(pushNotPushableLine(resource, encoded.unencodable.length));
       } else {
-        yield* output.raw(pushUpToDateLine(resource), "stderr");
+        upToDate.push(pushResourceTitle(resource));
+        planLines.push(pushUpToDateLine(resource));
       }
     }
     if (webhooksEnabled) {
-      yield* output.raw(
-        `Would enable webhooks for project: ${sanitizeInlineName(ref)}\n`,
-        "stderr",
-      );
+      changeCount += 1;
+      planSections.push(pushWebhooksSection());
+      planLines.push(`Would enable webhooks for project: ${sanitizeInlineName(ref)}\n`);
     }
+    yield* output.raw(
+      pushPlanText({ lines: planLines, sections: planSections, upToDate, changeCount }),
+      "stderr",
+    );
 
     // 11. One consent covers every write; nothing is sent before it.
     const pendingServices: ReadonlyArray<ConfigPushServiceResult["service"]> = [
@@ -665,6 +678,9 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
     // below doesn't apply — that's specific to a credential whose own value was unresolved.
     const authUnavailable =
       services.find((service) => service.service === "auth")?.status === "unavailable";
+    if (output.format === "text") {
+      yield* output.raw(pushResultText({ ref, services, changeCount }));
+    }
     const notes = pushNotes({
       unsupported,
       unencodable,
@@ -676,9 +692,7 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
       remoteOnly: plan.remoteOnly,
       configPath,
     });
-    if (notes !== "") {
-      yield* output.raw(notes, "stderr");
-    }
+    yield* output.raw(pushNotesText(notes, plan.remoteOnly), "stderr");
     yield* Effect.annotateCurrentSpan(
       "resource.updated_count",
       services.filter((service) => service.status === "updated").length,
