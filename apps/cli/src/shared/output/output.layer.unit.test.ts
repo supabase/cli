@@ -193,7 +193,7 @@ describe("Output", () => {
     const layer = textOutputLayer.pipe(
       Layer.provide(Layer.mergeAll(mockTty({ stdoutIsTty: true }), mockStdio().layer)),
     );
-    // Piped output keeps clack's own prompts and log lines.
+    // Piped output keeps clack's own prompts and log lines; a terminal draws the gutter picker.
     const pipedLayer = textOutputLayer.pipe(
       Layer.provide(Layer.mergeAll(mockTty({ stdoutIsTty: false }), mockStdio().layer)),
     );
@@ -814,7 +814,7 @@ describe("Output", () => {
             "Operation cancelled.",
             expect.objectContaining({ output: process.stderr }),
           );
-        }).pipe(Effect.provide(layer));
+        }).pipe(Effect.provide(pipedLayer));
       },
     );
 
@@ -830,7 +830,7 @@ describe("Output", () => {
         );
         expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
         expect(mockClack.cancel).not.toHaveBeenCalled();
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(pipedLayer));
     });
 
     it.effect("promptSelect uses autocomplete for long lists in auto mode", () => {
@@ -883,7 +883,7 @@ describe("Output", () => {
         expect(result).toBe("free");
         expect(mockClack.autocomplete).toHaveBeenCalledTimes(1);
         expect(mockClack.select).not.toHaveBeenCalled();
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(pipedLayer));
     });
 
     it.effect("promptSelect interrupts on autocomplete cancel", () => {
@@ -905,7 +905,7 @@ describe("Output", () => {
         if (Exit.isFailure(exit)) {
           expect(Cause.hasInterruptsOnly(exit.cause)).toBe(true);
         }
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(pipedLayer));
     });
   });
 

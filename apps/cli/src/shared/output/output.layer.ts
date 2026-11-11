@@ -36,6 +36,7 @@ import { muted } from "../../command-internal/colors.ts";
 import { formatDuration } from "../../command-internal/duration.ts";
 import { CLI_VERSION } from "../cli/version.ts";
 import { type Glyph, errorBlock, gutterStream, indentLines, statusLine } from "./gutter.ts";
+import { pickOne, pickWithSearch } from "./picker.ts";
 import { leaveDebugRun } from "./debug-run.ts";
 import { Tty } from "../runtime/tty.service.ts";
 import { CommandTarget } from "./command-target.service.ts";
@@ -363,6 +364,20 @@ const makeTextOutput = (header: CommandHeader | undefined) =>
         // caller explicitly asks for stderr.
         const clackOutput = behavior.stream === "stderr" ? process.stderr : undefined;
         const prompted = promptOutput(clackOutput);
+        if (gutter) {
+          const picked = yield* (effectiveMode === "autocomplete" ? pickWithSearch : pickOne)(
+            message,
+            options,
+            {
+              maxItems: behavior.maxItems ?? DEFAULT_MAX_ITEMS,
+              stream: clackOutput ?? process.stdout,
+            },
+          );
+          if (picked === undefined) {
+            return yield* Effect.interrupt;
+          }
+          return picked;
+        }
         const value = yield* Effect.promise(() =>
           effectiveMode === "autocomplete"
             ? autocomplete<string>({
