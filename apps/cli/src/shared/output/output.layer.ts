@@ -93,6 +93,38 @@ function renderClack(draw: (output: Writable) => void): string {
   return rendered;
 }
 
+const HTTP_STATUS_TEXT: Readonly<Record<string, string>> = {
+  "400": "Bad Request",
+  "401": "Unauthorized",
+  "403": "Forbidden",
+  "404": "Not Found",
+  "409": "Conflict",
+  "422": "Unprocessable Entity",
+  "429": "Too Many Requests",
+  "500": "Internal Server Error",
+  "502": "Bad Gateway",
+  "503": "Service Unavailable",
+};
+
+/**
+ * Rewords the established `unexpected <action> status <code>: <body>` failures for people: the
+ * action and status as the headline, the response body as detail.
+ */
+function readableHttpFailure(message: string): { message: string; detail?: string } {
+  const match = /^unexpected (.+?) status (\d{3}): ?([\s\S]*)$/.exec(message);
+  if (match === null) {
+    // A response body glued to the headline moves to the detail line.
+    const body = /^(.+?): (\{[\s\S]*\})$/.exec(message);
+    return body === null ? { message } : { message: `${body[1]}.`, detail: body[2] ?? "" };
+  }
+  const [, action = "", status = "", body = ""] = match;
+  const statusText = HTTP_STATUS_TEXT[status];
+  return {
+    message: `Couldn't ${action}. The API returned ${status}${statusText ? ` ${statusText}` : ""}.`,
+    ...(body.trim() === "" ? {} : { detail: body.trim() }),
+  };
+}
+
 /**
  * Redraws an established `Warning: …` line as a `!` status line when a person reads stderr on a
  * terminal, so every warning follows the gutter without each caller changing.
@@ -117,6 +149,23 @@ function asGutterOutcome(text: string): string {
   // "Deleted preview branch: abc" reads as "Deleted preview branch abc"; a dangling colon goes.
   const sentence = plain.replace(/:\s*$/, "").replace(/: (\S+)$/, " $1");
   return `\n${statusLine("success", sentence)}`;
+}
+
+const SECRET_FLAG = /pass|token|key|secret/i;
+
+/** The invoked command with `--debug` added; values of secret-looking flags are left out. */
+function rerunWithDebug(): string {
+  const args = process.argv.slice(2);
+  const shown = args.map((arg, index) => {
+    const previous = args[index - 1] ?? "";
+    if (/^--?[\w-]+=/.test(arg) && SECRET_FLAG.test(arg.split("=")[0] ?? "")) {
+      return `${arg.split("=")[0]}=…`;
+    }
+    return previous.startsWith("-") && SECRET_FLAG.test(previous) && !arg.startsWith("-")
+      ? "…"
+      : arg;
+  });
+  return ["supabase", ...shown, "--debug"].join(" ");
 }
 
 /** The command a text run opens with on a terminal: its space-joined path and short description. */
@@ -712,15 +761,18 @@ const makeTextOutput = (header: CommandHeader | undefined) =>
             err.message !== CONTEXT_CANCELED_MESSAGE &&
             !process.argv.includes("--debug");
           if (nextLookOn(process.stderr)) {
+            const headline = readableHttpFailure(err.message);
             process.stderr.write(
               `${leaveDebugRun("\n")}\n${errorBlock({
-                message: err.message,
-                detail: err.detail !== err.message ? err.detail : undefined,
-                suggestion:
-                  err.suggestion ??
-                  (debugHint
-                    ? "Try rerunning the command with --debug to troubleshoot the error."
-                    : undefined),
+                message: headline.message,
+                detail:
+                  [headline.detail, err.detail !== err.message ? err.detail : undefined]
+                    .filter((line) => line !== undefined)
+                    .join("\n") || undefined,
+                suggestion: err.suggestion,
+                recovery: debugHint
+                  ? { instruction: "See what went wrong", command: rerunWithDebug() }
+                  : undefined,
               })}`,
             );
             return;

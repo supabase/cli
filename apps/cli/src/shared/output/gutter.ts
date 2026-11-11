@@ -143,17 +143,18 @@ export function nextStep(
   return `\n${block(`${benefit}:\n${GUTTER}${command(next, stream)}`)}`;
 }
 
-/** A failure as people read it: a headline, optional detail, and optional guidance. */
+/** A failure as people read it: a headline, optional detail, and an optional way to recover. */
 export interface ErrorView {
   readonly message: string;
   readonly detail?: string | undefined;
   /** Free-text guidance, shown under the headline after a blank line. */
   readonly suggestion?: string | undefined;
+  readonly recovery?: { readonly instruction: string; readonly command: string } | undefined;
 }
 
 /**
- * Renders an error: `✗` and the headline in column 0, detail lines from column 2, then the
- * suggestion after a blank line.
+ * Renders an error: `✗` and the headline in column 0, detail lines from column 2, then after a
+ * blank line the suggestion, or a recovery instruction with its command on the next line.
  */
 export function errorBlock(view: ErrorView, stream: ColorStream = process.stderr): string {
   const [headline = "", ...more] = view.message.split("\n");
@@ -161,9 +162,13 @@ export function errorBlock(view: ErrorView, stream: ColorStream = process.stderr
     .map((line) => line.trim())
     .filter((line) => line !== "");
   const head = `${renderGlyph("error", stream)} ${headline}\n${block(detail.map((line) => muted(line, stream)).join("\n"))}`;
-  return view.suggestion === undefined
-    ? head
-    : `${head}\n${block(view.suggestion.replace(/^\s+/gm, ""))}`;
+  const guidance =
+    view.suggestion !== undefined
+      ? block(view.suggestion.replace(/^\s+/gm, ""))
+      : view.recovery !== undefined
+        ? block(`${view.recovery.instruction}:\n${GUTTER}${command(view.recovery.command, stream)}`)
+        : "";
+  return guidance === "" ? head : `${head}\n${guidance}`;
 }
 
 // clack draws prompt and spinner glyphs in column 0 followed by two spaces; the gutter keeps the
