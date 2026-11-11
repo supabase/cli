@@ -103,6 +103,7 @@ export const PERSISTENT_VALUE_FLAG_NAMES: ReadonlySet<string> = new Set([
   "output",
   "dns-resolver",
   "agent",
+  "ui",
   "output-format",
   "log-level",
 ]);

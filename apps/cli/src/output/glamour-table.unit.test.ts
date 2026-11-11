@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setLook } from "../shared/output/look.ts";
 import { renderGlamourTable } from "./glamour-table.ts";
 
 describe("renderGlamourTable", () => {
@@ -35,5 +36,63 @@ describe("renderGlamourTable", () => {
       "\n";
 
     expect(out).toBe(expected);
+  });
+});
+
+describe("renderGlamourTable on a terminal in the next look", () => {
+  const terminal = { isTTY: true, hasColors: () => true };
+
+  beforeEach(() => {
+    setLook("next");
+    vi.stubEnv("NO_COLOR", "");
+    vi.stubEnv("CLICOLOR", "");
+    vi.stubEnv("CLICOLOR_FORCE", "");
+    vi.stubEnv("CI", "");
+  });
+
+  afterEach(() => {
+    setLook("current");
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps the established bordered table in the current look", () => {
+    setLook("current");
+    expect(renderGlamourTable(["ID", "NAME"], [["supabase", "Supabase"]], terminal)).toBe(
+      "\n  \n   ID       | NAME     \n  ----------|----------\n   supabase | Supabase \n\n",
+    );
+  });
+
+  it("drops the borders, shows a Title Case heading and indents rows two spaces", () => {
+    const out = renderGlamourTable(
+      ["ID", "NAME"],
+      [
+        ["supabase", "Supabase"],
+        ["conservative-purple-3w52ch0", "Supabase Dev"],
+      ],
+      terminal,
+    );
+
+    expect(out).toBe(
+      "\n" +
+        "  \u001b[1m\u001b[34mID                            Name\u001b[39m\u001b[22m\n" +
+        "  supabase                      Supabase\n" +
+        "  conservative-purple-3w52ch0   Supabase Dev\n",
+    );
+  });
+
+  it("keeps the layout without colour", () => {
+    vi.stubEnv("NO_COLOR", "1");
+
+    const out = renderGlamourTable(["ID", "NAME"], [["supabase", "Supabase"]], terminal);
+
+    expect(out).toBe("\n  ID         Name\n  supabase   Supabase\n");
+  });
+
+  it("sizes columns by visible width when cells carry colour", () => {
+    const out = renderGlamourTable(["NAME", "STATUS"], [["\u001b[32mweb\u001b[39m", "ok"]], {
+      isTTY: true,
+    });
+
+    expect(out).toBe("\n  Name   Status\n  \u001b[32mweb\u001b[39m    ● Ok\n");
   });
 });

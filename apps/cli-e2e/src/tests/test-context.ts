@@ -67,12 +67,19 @@ const writeGalleryRecord = (
     const capture = galleryCaptures.get(task.id);
     galleryCaptures.delete(task.id);
     if (!GALLERY_DIR || !capture) return;
-    yield* HttpClient.del(`${serverUrl}/_ctrl/requests`);
-    yield* sendControl(`${serverUrl}/_ctrl/scenario`, { name: slug });
-    const tty = yield* execCli(capture.harness, capture.args, {
-      ...capture.execOpts,
-      tty: { columns: GALLERY_COLUMNS, rows: 50, timeoutMs: 15_000 },
-    }).pipe(Effect.catch((error) => Effect.succeed({ error: error.message })));
+    // The terminal capture runs once per look so the gallery can show them side by side.
+    const ttyIn = (look: "current" | "next") =>
+      Effect.gen(function* () {
+        yield* HttpClient.del(`${serverUrl}/_ctrl/requests`);
+        yield* sendControl(`${serverUrl}/_ctrl/scenario`, { name: slug });
+        return yield* execCli(capture.harness, capture.args, {
+          ...capture.execOpts,
+          env: { ...capture.execOpts?.env, SUPABASE_UI: look },
+          tty: { columns: GALLERY_COLUMNS, rows: 50, timeoutMs: 15_000 },
+        }).pipe(Effect.catch((error) => Effect.succeed({ error: error.message })));
+      });
+    const tty = yield* ttyIn("current");
+    const ttyNext = yield* ttyIn("next");
     mkdirSync(GALLERY_DIR, { recursive: true });
     const file = task.file ? basename(task.file.filepath) : "";
     writeFileSync(
@@ -87,6 +94,7 @@ const writeGalleryRecord = (
           args: capture.args,
           piped: capture.piped,
           tty,
+          ttyNext,
         },
         null,
         2,

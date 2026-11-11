@@ -7,6 +7,7 @@
  * offline backoff.
  */
 
+import { GUTTER, block } from "../shared/output/gutter.ts";
 import { stripVTControlCharacters } from "node:util";
 
 import { findCliProjectRoot } from "@supabase/config/effect";
@@ -42,6 +43,7 @@ import { bold, yellow } from "./colors.ts";
 import { legacyProjectStatePaths } from "../shared/config/legacy-project-state.paths.ts";
 import { parseDotEnv } from "../shared/config/dotenv.ts";
 import { projectStateMode } from "../shared/config/project-state-mode.ts";
+import { nextLookOn } from "../shared/output/look.ts";
 
 const LATEST_RELEASE_URL = "https://api.github.com/repos/supabase/cli/releases/latest";
 const CACHE_TTL_MS = 10 * 60 * 60 * 1000;
@@ -129,6 +131,14 @@ export function formatUpgradeNotice(latestTag: string, currentVersion: string): 
     `A new version of Supabase CLI is available: ${yellow(latestTag)} (currently installed v${currentVersion})\n` +
     `We recommend updating regularly for new features and bug fixes: ${bold(CLI_UPGRADE_GUIDE_URL)}`
   );
+}
+
+/** The upgrade notice for a person at a terminal, laid out on the status gutter. */
+export function formatTerminalUpgradeNotice(latestTag: string, currentVersion: string): string {
+  return `\n${block(
+    `Supabase CLI ${latestTag} is available. You have v${currentVersion}.\n` +
+      `Update to get new features and fixes:\n${GUTTER}${CLI_UPGRADE_GUIDE_URL}`,
+  ).trimEnd()}`;
 }
 
 /** A failed release lookup; its message follows the `Failed to fetch latest release: ` prefix. */
@@ -370,7 +380,9 @@ export const runUpgradeNotice = Effect.fnUntraced(function* (
 
   // Gated on the anchored semver match: no escape bytes can reach the terminal.
   if (isNewerCliVersion(latestTag, deps.currentVersion)) {
-    const notice = formatUpgradeNotice(latestTag, deps.currentVersion);
+    const notice = nextLookOn(process.stderr)
+      ? formatTerminalUpgradeNotice(latestTag, deps.currentVersion)
+      : formatUpgradeNotice(latestTag, deps.currentVersion);
     yield* Effect.sync(() => deps.writeStderr(`${notice}\n`));
   }
   return { cache: cachePathIsSafe ? (inProject ? "project" : "user") : "disabled", cacheFresh };

@@ -357,6 +357,7 @@ export const CLI_NON_CONFIG_ENV_NAMES: Readonly<Record<string, string>> = {
   SUPABASE_TELEMETRY_POSTHOG_KEY: "telemetry",
   SUPABASE_TRACE_FILE: "telemetry",
   SUPABASE_URL: "functions runtime env",
+  SUPABASE_UI: "global flag",
   SUPABASE_USE_SLIM_IMAGES: "image selection",
   SUPABASE_WORKDIR: "global flag",
   SUPABASE_YES: "global flag",

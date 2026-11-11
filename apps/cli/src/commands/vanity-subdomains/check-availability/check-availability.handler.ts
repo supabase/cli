@@ -20,6 +20,7 @@ import {
   VanitySubdomainsCheckUnexpectedStatusError,
 } from "../vanity-subdomains.errors.ts";
 import type { VanitySubdomainsCheckAvailabilityFlags } from "./check-availability.command.ts";
+import { availabilityLine } from "./check-availability.format.ts";
 
 /** Struct shape for encoding the availability response as YAML/TOML. */
 const AVAILABILITY_RESPONSE_SHAPE = shapeStruct([["available", shapeBool]]);
@@ -91,7 +92,7 @@ export const vanitySubdomainsCheckAvailability = Effect.fn("vanity-subdomains.ch
           return;
         }
 
-        yield* output.raw(`Subdomain ${desiredSubdomain} available: ${response.available}\n`);
+        yield* output.raw(availabilityLine(desiredSubdomain, response.available));
       }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
     }).pipe(Effect.ensuring(telemetryState.flush));
   },

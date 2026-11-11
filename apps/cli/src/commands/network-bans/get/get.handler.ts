@@ -15,6 +15,7 @@ import {
   NetworkBansGetUnexpectedStatusError,
 } from "../network-bans.errors.ts";
 import type { NetworkBansGetFlags } from "./get.command.ts";
+import { bannedIpsHeading, bannedIpsList } from "../network-bans.format.ts";
 
 const mapGetError = mapHttpError({
   networkError: NetworkBansGetNetworkError,
@@ -55,7 +56,10 @@ export const networkBansGet = Effect.fn("network-bans.get")(function* (flags: Ne
       }
 
       // Emitted here so --output env still prints this heading before erroring below.
-      yield* output.raw("DB banned IPs:\n", "stderr");
+      yield* output.raw(
+        outputFlagFormat === undefined ? bannedIpsHeading() : "DB banned IPs:\n",
+        "stderr",
+      );
 
       if (outputFlagFormat === "env") {
         return yield* new NetworkBansEnvNotSupportedError({
@@ -72,7 +76,11 @@ export const networkBansGet = Effect.fn("network-bans.get")(function* (flags: Ne
       }
 
       // Default output, and `--output pretty`, which aliases to json.
-      yield* output.raw(encodeSortedJson(response.banned_ipv4_addresses));
+      yield* output.raw(
+        outputFlagFormat === undefined
+          ? bannedIpsList(response.banned_ipv4_addresses)
+          : encodeSortedJson(response.banned_ipv4_addresses),
+      );
     }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
   }).pipe(Effect.ensuring(telemetryState.flush));
 });

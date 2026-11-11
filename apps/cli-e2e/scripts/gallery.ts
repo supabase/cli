@@ -23,6 +23,8 @@ interface GalleryRecord {
   args: string[];
   piped: RunResult | null;
   tty: RunResult;
+  /** The terminal run with `SUPABASE_UI=next`; absent in records captured before both looks. */
+  ttyNext?: RunResult;
 }
 
 /* ---------- minimal terminal emulator ---------- */
@@ -335,21 +337,33 @@ function seconds(r: RunResult | null): string {
   return ms === undefined ? "" : ` (${(ms / 1000).toFixed(3)}s)`;
 }
 
-function card(rec: GalleryRecord): string {
+/** One terminal pane showing `run`, or piped JSON for a `--output json` card. */
+function terminal(rec: GalleryRecord, run: RunResult, label: string): string {
   const json = isJson(rec.args);
-  const cmd = ["supabase", ...rec.args].map(shellQuote).join(" ");
   const pane = json
     ? esc(prettyJson(rec.piped?.stdout ?? ""))
-    : rec.tty.error
-      ? esc(rec.tty.error)
-      : renderTty(rec.tty.stdout);
+    : run.error
+      ? esc(run.error)
+      : renderTty(run.stdout);
+  const cmd = ["supabase", ...rec.args].map(shellQuote).join(" ");
+  return `<div class="look"><div class="look-label">${label}</div><div class="term"><div class="chrome"><i></i><i></i><i></i><span>my-app — zsh — 100×40</span></div>
+    <div class="ctx">~/my-app git:(main)${seconds(json ? rec.piped : run)}</div><div class="cmd warp">${esc(cmd)}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}</div><pre>${pane}</pre></div></div>`;
+}
+
+function card(rec: GalleryRecord): string {
+  const json = isJson(rec.args);
   const piped = rec.piped;
+  // JSON output is the same in both looks, so it gets one pane.
+  const terms =
+    json || rec.ttyNext === undefined
+      ? terminal(rec, rec.tty, "")
+      : terminal(rec, rec.tty, "Current") + terminal(rec, rec.ttyNext, "Next (v4)");
+  const nextBadge = rec.ttyNext === undefined || json ? "" : ` ${exitBadge(rec.ttyNext, "next")}`;
   return `<div class="card" data-kind="${kindOf(rec.args)}">
   <div class="head"><div class="title">${esc(rec.test)}</div>
-  <div class="meta">${json ? '<span class="badge kind">json</span>' : '<span class="badge kind">tty</span>'} ${exitBadge(rec.tty, "tty")} ${exitBadge(piped, "piped")} <span class="file">${esc(rec.file)}</span></div></div>
-  <div class="term"><div class="chrome"><i></i><i></i><i></i><span>my-app — zsh — 100×40</span></div>
-    <div class="ctx">~/my-app git:(main)${seconds(json ? rec.piped : rec.tty)}</div><div class="cmd warp">${esc(cmd)}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}</div><pre>${pane}</pre></div>
-  <details><summary>piped stdout / stderr</summary>
+  <div class="meta">${exitBadge(rec.tty, "tty")}${nextBadge} ${exitBadge(piped, "piped")} <span class="file">${esc(rec.file)}</span></div></div>
+  <div class="looks">${terms}</div>
+  <details><summary>Piped stdout / stderr</summary>
     <div class="label">stdout</div><pre class="raw">${esc(piped?.stdout ?? "")}</pre>
     <div class="label">stderr</div><pre class="raw">${esc(piped?.stderr ?? "")}</pre>
   </details>
@@ -466,17 +480,21 @@ nav .branch>a,nav .branch>.label{color:var(--text)}
 nav .label{padding:3px 8px;color:var(--faint)}
 nav .branch>.branch,nav .branch>a,nav .branch>.label{}
 nav .branch>:not(:first-child){margin-left:12px;border-left:1px solid var(--rule)}
-main{padding:20px 28px;min-width:0}
+main{padding:24px 64px;min-width:0}
 section{scroll-margin-top:56px}
 h1{font-size:20px;margin:0 0 8px}
 .bar{position:sticky;top:0;background:var(--page);padding:10px 0;z-index:2;display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--rule)}
 .bar button{background:none;color:var(--muted);border:0;border-radius:0;padding:4px 2px;margin-right:10px;cursor:pointer;font:inherit}
 .bar button.on{color:var(--text);box-shadow:inset 0 -2px 0 var(--text)}
 .bar .count{color:var(--muted);margin-left:12px;flex:1}
-h2{font-size:16px;margin:28px 0 10px;color:var(--accent);font-family:ui-monospace,Menlo,monospace}
-.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
-.card{background:var(--panel);border:1px solid var(--panel-border);border-radius:10px;padding:12px}
-.head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+h2{font-size:16px;margin:64px 0 12px;color:var(--accent);font-family:ui-monospace,Menlo,monospace}
+.grid{display:grid;grid-template-columns:minmax(0,1fr)}
+.looks{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:56px}
+.look{min-width:0}
+.look-label{font-size:11px;color:var(--faint);margin:0 0 4px}
+.look-label:empty{display:none}
+.card{padding:24px 0;border-top:1px solid var(--rule)}
+.head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
 .title{font-weight:600}
 .meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .badge{font:11px ui-monospace,Menlo,monospace;padding:2px 6px;border-radius:4px;background:var(--btn)}
@@ -486,7 +504,6 @@ h2{font-size:16px;margin:28px 0 10px;color:var(--accent);font-family:ui-monospac
 .ctx{font:13px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:var(--faint);padding:0 16px 2px}
 .cmd{font:700 13px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:var(--term-fg);padding:0 16px 10px}
 pre{margin:0;padding:0 16px 6px;font:13px/1.4 "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:var(--term-fg);white-space:pre;max-height:600px;overflow:auto}
-pre.raw{padding:10px 12px}
 .chrome{display:none;align-items:center;gap:7px;height:26px;padding:0 10px;background:var(--chrome);border-bottom:1px solid var(--term-border);position:relative;margin:-14px 0 8px}
 .chrome i{width:11px;height:11px;border-radius:50%;background:#ff5f57}.chrome i:nth-child(2){background:#febc2e}.chrome i:nth-child(3){background:#28c840}
 .chrome span{position:absolute;left:0;right:0;text-align:center;color:var(--muted);font:12px -apple-system,system-ui,sans-serif;pointer-events:none}
@@ -497,9 +514,9 @@ body[data-term=macos] .ctx,body[data-term=macos] .cmd.warp{display:none}
 body[data-term=macos] .cmd.mac{display:block;font-weight:400;padding:0 10px 2px}
 body[data-term=macos] .cmd,body[data-term=macos] pre{font-family:"SF Mono",Menlo,monospace;font-size:12px}
 body[data-term=macos] pre{padding:0 10px 6px}
-details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:12px}
+details{margin-top:8px}summary{cursor:pointer;color:var(--faint);font-size:11px}
 .label{color:var(--faint);font-size:11px;margin:6px 0 2px}
-pre.raw{background:var(--term-bg);border-radius:6px;max-height:300px}
+pre.raw{background:var(--term-bg);border-radius:6px;padding:10px 12px;max-height:300px}
 ${["interactive", "json", "help"].map((k) => `body[data-filter=${k}] .card:not([data-kind=${k}]),body[data-filter=${k}] section:not(:has(.card[data-kind=${k}])){display:none}`).join("\n")}
 </style></head><body data-filter="interactive">
 <nav><input id="find" placeholder="Filter commands" autocomplete="off">
@@ -511,17 +528,18 @@ ${nav}</nav>
 <button data-f="json">JSON (${jsonCount})</button>
 <button data-f="help">--help (${count("help")})</button>
 <button data-f="all">All (${records.length})</button>
-<span class="count">Interactive cards show a ${GALLERY_COLUMNS}-column pseudo-terminal re-run; JSON cards show piped stdout.</span>
+<span class="count">${GALLERY_COLUMNS}-column terminal, current and next (v4) looks</span>
 <button id="termstyle" title="Switch terminal style">Warp / Terminal</button>
 <button id="theme" title="Switch light or dark">Light / dark</button>
 </div>
 ${sections}
 </main>
 <script>
-const root=document.documentElement;
-root.dataset.theme=localStorage.getItem('gallery-theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
 document.body.dataset.term=localStorage.getItem('gallery-term')||'warp';
 document.getElementById('termstyle').onclick=()=>{document.body.dataset.term=document.body.dataset.term==='warp'?'macos':'warp';localStorage.setItem('gallery-term',document.body.dataset.term);};
+const root=document.documentElement;
+root.dataset.theme=localStorage.getItem('gallery-theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
+
 document.getElementById('theme').onclick=()=>{root.dataset.theme=root.dataset.theme==='light'?'dark':'light';localStorage.setItem('gallery-theme',root.dataset.theme);};
 const syncNav=()=>{const q=document.getElementById('find').value.toLowerCase();document.querySelectorAll('nav a').forEach(a=>{const sec=document.getElementById(a.dataset.section);const shown=getComputedStyle(sec).display!=='none';a.hidden=!shown||!a.dataset.path.toLowerCase().includes(q);});document.querySelectorAll('nav a.off').forEach(a=>a.classList.remove('off'));
 [...document.querySelectorAll('nav .branch')].reverse().forEach(d=>{const head=d.firstElementChild;const rest=[...d.children].slice(1).some(c=>c.matches('a:not([hidden])')||c.querySelector?.('a:not([hidden])'));
@@ -538,7 +556,8 @@ if(innerHeight+scrollY>=document.documentElement.scrollHeight-2)here=shown.at(-1
 here??=shown[0];
 if(!here||here.id===current)return;current=here.id;
 links.forEach((a,id)=>a.classList.toggle('here',id===current));
-links.get(current)?.scrollIntoView({block:'nearest'});};
+links.get(current)?.scrollIntoView({block:'nearest'});
+if(location.hash!=='#'+current)history.replaceState(null,'','#'+current);};
 addEventListener('scroll',()=>{if(!queued){queued=true;requestAnimationFrame(spy);}},{passive:true});
 addEventListener('resize',spy);
 document.querySelectorAll('.bar button[data-f]').forEach(b=>b.onclick=()=>{document.body.dataset.filter=b.dataset.f;document.querySelectorAll('.bar button[data-f]').forEach(x=>x.classList.toggle('on',x===b));syncNav();current=null;spy();});

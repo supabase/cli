@@ -57,12 +57,13 @@ import { testCommand } from "../commands/test/test.command.ts";
 import { telemetryCommand } from "../commands/telemetry/telemetry.command.ts";
 import { unlinkCommand } from "../commands/unlink/unlink.command.ts";
 import { vanitySubdomainsCommand } from "../commands/vanity-subdomains/vanity-subdomains.command.ts";
+import { uiCommand } from "../commands/ui/ui.command.ts";
 import { whoamiCommand } from "../commands/whoami/whoami.command.ts";
 import { CLI_VERSION, cliBuildChannel } from "../shared/cli/version.ts";
 import { commandExecutorLayer } from "../command-internal/command-executor.ts";
 import { commandTargetLayer } from "../shared/output/command-target.layer.ts";
 import { machineErrorContextLayer } from "../shared/output/machine-error-context.layer.ts";
-import { outputLayerFor } from "../shared/output/output.layer.ts";
+import { type CommandHeader, outputLayerFor } from "../shared/output/output.layer.ts";
 import { isMachineResourceFormat } from "../shared/output/resource-format.ts";
 import { quietProgressTextOutputLayer } from "../output/quiet-progress-text-output.layer.ts";
 import { AiTool } from "../shared/telemetry/ai-tool.service.ts";
@@ -70,6 +71,9 @@ import { aiToolLayer } from "../shared/telemetry/ai-tool.layer.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
 import { extractCommandPath, type CliRootCommand } from "../shared/cli/run.ts";
+import { commandHeaderFor } from "../shared/cli/command-docs.ts";
+import { resolveLook } from "../command-internal/look-setting.ts";
+import { setLook } from "../shared/output/look.ts";
 import { isBuiltInTextRequest, resolveAgentOutputFormat } from "../shared/cli/agent-output.ts";
 import type { OutputFormat } from "../shared/output/types.ts";
 import {
@@ -160,6 +164,13 @@ const agentDefaultOutputFormatFor = (
     ? "stream-json"
     : "json";
 
+/** The opening header for the command `args` invoke in this same command tree. */
+const invokedCommandHeader = (
+  features: RootCommandFeatures,
+  args: ReadonlyArray<string>,
+): CommandHeader | undefined =>
+  commandHeaderFor(rootCommandForFeatures(features), extractCommandPath(args));
+
 export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
   Command.make("supabase").pipe(
     Command.withDescription(rootDescription(CLI_VERSION)),
@@ -205,6 +216,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
       storageCommand,
       telemetryCommand,
       testCommand,
+      uiCommand.pipe(Command.unlisted),
       unlinkCommand,
       vanitySubdomainsCommand,
       whoamiCommand,
@@ -216,6 +228,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           const resourceOutput = yield* OutputFlag;
           const agent = yield* AgentFlag;
           const cliArgs = yield* CliArgs;
+          setLook(yield* resolveLook);
 
           const aiTool = yield* AiTool.pipe(Effect.provide(aiToolLayer));
           // An explicit --output is a complete format choice (even `-o pretty` keeps its
@@ -234,7 +247,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           // (db query's human default) and no `-o` keep the normal text/json layers.
           const outputLayer = isMachineResourceFormat(resourceOutput)
             ? quietProgressTextOutputLayer
-            : outputLayerFor(outputFormat);
+            : outputLayerFor(outputFormat, invokedCommandHeader(options, cliArgs.args));
 
           // A command that provides its own `machineErrorContextLayer` shadows the default cell.
           return Layer.mergeAll(

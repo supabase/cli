@@ -20,6 +20,7 @@ const clack = vi.hoisted(() => ({
 }));
 
 vi.mock("@clack/prompts", () => ({
+  updateSettings: () => undefined,
   log: clack.log,
   intro: vi.fn(),
   outro: vi.fn(),

@@ -572,6 +572,7 @@ describe("GLOBAL_VALUE_FLAG_TOKENS", () => {
         "--output",
         "--dns-resolver",
         "--agent",
+        "--ui",
         "--output-format",
         "--log-level",
         "-o",

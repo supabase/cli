@@ -9,16 +9,18 @@ import { Result } from "effect";
 import { renderGlamourTable } from "../../output/glamour-table.ts";
 import { apiKeysToEnv } from "../../command-internal/api-keys.format.ts";
 import { formatTimestamp } from "../../command-internal/timestamp.format.ts";
+import { outcomeLine } from "../../shared/output/gutter.ts";
+import { byLook } from "../../shared/output/look.ts";
 
 const LIST_HEADERS = [
-  "ID",
-  "NAME",
+  { piped: "ID", terminal: "ID", kind: "id" },
+  { piped: "NAME", terminal: "Name", kind: "primary" },
   "DEFAULT",
-  "GIT BRANCH",
+  { piped: "GIT BRANCH", terminal: "Git Branch", kind: "meta" },
   "WITH DATA",
-  "STATUS",
-  "CREATED AT (UTC)",
-  "UPDATED AT (UTC)",
+  { piped: "STATUS", terminal: "Status", kind: "status" },
+  { piped: "CREATED AT (UTC)", terminal: "Created At (UTC)", kind: "meta" },
+  { piped: "UPDATED AT (UTC)", terminal: "Updated At (UTC)", kind: "meta" },
 ] as const;
 
 const GET_HEADERS = [
@@ -55,7 +57,7 @@ export function renderBranchesListTable(
     formatTimestamp(b.created_at),
     formatTimestamp(b.updated_at),
   ]);
-  return renderGlamourTable(LIST_HEADERS, rows);
+  return renderGlamourTable(LIST_HEADERS, rows, process.stdout, "No preview branches");
 }
 
 /**
@@ -222,3 +224,56 @@ export function toStandardEnvs(
 
   return poolerWarning === undefined ? { envs } : { envs, poolerWarning };
 }
+
+const DETAIL_HEADERS = [
+  { piped: "ID", terminal: "ID", kind: "id" },
+  { piped: "GIT BRANCH", terminal: "Git Branch", kind: "plain" },
+  { piped: "STATUS", terminal: "Status", kind: "status" },
+] as const;
+
+/**
+ * A created or updated branch: today's one-row list table, or in the next look only the rows that
+ * say something new. Default shows only when it is true, since a preview branch never is.
+ */
+export function renderBranchDetails(branch: Branch): string {
+  const headers = branch.is_default
+    ? [...DETAIL_HEADERS, { piped: "DEFAULT", terminal: "Default", kind: "plain" } as const]
+    : DETAIL_HEADERS;
+  const row = [
+    branch.project_ref,
+    branch.git_branch ?? "",
+    branch.status,
+    ...(branch.is_default ? ["Yes"] : []),
+  ];
+  return byLook(
+    {
+      current: renderBranchesListTable([branch]),
+      next: renderGlamourTable(headers, [row], process.stdout),
+    },
+    process.stdout,
+  );
+}
+
+/** The line above a created branch's table. */
+export const createdBranchLine = (name: string): string =>
+  byLook(
+    { current: "Created preview branch:\n", next: outcomeLine(`Created preview branch ${name}`) },
+    process.stdout,
+  );
+
+/** The line above an updated branch's table. */
+export const updatedBranchLine = (name: string): string =>
+  byLook({
+    current: "Updated preview branch:\n",
+    next: outcomeLine(`Updated preview branch ${name}`, process.stderr),
+  });
+
+/** The result of deleting a branch: its ref today, the name the person typed in the next look. */
+export const deletedBranchLine = (branch: {
+  readonly input: string;
+  readonly ref: string;
+}): string =>
+  byLook({
+    current: `Deleted preview branch: ${branch.ref}`,
+    next: outcomeLine(`Deleted preview branch ${branch.input}`, process.stderr).trimEnd(),
+  });

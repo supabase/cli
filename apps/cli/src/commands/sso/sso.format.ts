@@ -1,6 +1,8 @@
 import { Predicate, Result, Schema } from "effect";
 
 import { renderGlamourTable } from "../../output/glamour-table.ts";
+import { detailRows, outcomeLine } from "../../shared/output/gutter.ts";
+import { byLook } from "../../shared/output/look.ts";
 import { SsoInvalidUuidError } from "./sso.errors.ts";
 
 export const quoteSsoString = Schema.encodeSync(Schema.fromJsonString(Schema.String));
@@ -168,7 +170,7 @@ export function renderListProviders(items: ReadonlyArray<SsoProviderView>): stri
         formatSsoTimestamp(item.updated_at),
       ] as const,
   );
-  return renderGlamourTable(LIST_HEADERS, rows);
+  return renderGlamourTable(LIST_HEADERS, rows, process.stdout, "No SSO providers configured");
 }
 
 /**
@@ -259,5 +261,25 @@ export function renderInfoMarkdown(ref: string): string {
       ["Audience URI (SP Entity ID)", payload.entity_id],
       ["Default Relay State", payload.relay_state],
     ],
+  );
+}
+
+/** The result of `sso remove`: the removed provider's table, or an outcome in the next look. */
+export function removedProviderView(
+  provider: SsoProviderView,
+  providerId: string,
+  ref: string,
+): string {
+  const domains = (provider.domains ?? []).flatMap((entry) =>
+    entry.domain === undefined || entry.domain === "" ? [] : [entry.domain],
+  );
+  return byLook(
+    {
+      current: renderSingleProvider(provider, ref),
+      next:
+        outcomeLine(`Removed SSO provider ${domains[0] ?? providerId}`) +
+        (domains.length > 0 ? detailRows([["Domains", domains.join(", ")]]) : ""),
+    },
+    process.stdout,
   );
 }

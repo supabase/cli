@@ -258,6 +258,15 @@ json and stream-json error object carries it, the text layer's `fail` prints the
 it, and `withCommandTelemetry` fires `cli_upgrade_suggested` from it, so a handler that rebuilds a
 mapped status error must forward it.
 
+### Terminal look
+
+Text output on a terminal has two looks until v4: `current`, the default, and `next`, chosen with
+`--ui`, `SUPABASE_UI` or `supabase ui next` (see `src/shared/output/look.ts`). Piped and machine
+output are the same in both. Handlers never branch on the look: wording that differs lives in the
+command's `.format.ts` as `byLook({ current, next })`, and shared output code decides the rest.
+The current look must match the release byte for byte; check it with
+`pnpm --filter @supabase/cli-e2e output:parity <release tag>` after a CLI build.
+
 ## Targets and hosted consent
 
 Every leaf declares its target group and consent default with `withTargetPolicy`; the

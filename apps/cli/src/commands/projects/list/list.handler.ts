@@ -1,5 +1,5 @@
 import { operationDefinitions } from "@supabase/api/effect";
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
 import { ProjectRefResolver } from "../../../config/project-ref.service.ts";
@@ -28,7 +28,8 @@ import {
 import {
   type LinkedProject,
   readProjectField,
-  renderProjectsListTable,
+  notLinkedNotice,
+  renderProjectsList,
 } from "../projects.format.ts";
 import type { ProjectsListFlags } from "./list.command.ts";
 
@@ -120,9 +121,7 @@ export const projectsList = Effect.fn("projects.list")(function* (_flags: Projec
     yield* fetching?.clear ?? Effect.void;
 
     // Prints the not-linked message to stderr but still renders the table below.
-    if (Option.isNone(linkedRef)) {
-      yield* output.raw("Cannot find project ref. Have you run supabase link?\n", "stderr");
-    }
+    if (Option.isNone(linkedRef)) yield* output.raw(notLinkedNotice(), "stderr");
 
     // `markerRef` decides which row shows as linked, since a linked branch's own ref never
     // matches a project row here. An exact match on `linkedRef` wins outright; only when it
@@ -175,7 +174,12 @@ export const projectsList = Effect.fn("projects.list")(function* (_flags: Projec
       return;
     }
 
-    yield* output.raw(renderProjectsListTable(projects));
+    yield* output.raw(
+      renderProjectsList(projects, {
+        nowMs: yield* Clock.currentTimeMillis,
+        linked: Option.isSome(linkedRef),
+      }),
+    );
   }).pipe(
     Effect.ensuring(
       Option.isSome(linkedRef) ? linkedProjectCache.cache(linkedRef.value) : Effect.void,

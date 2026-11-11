@@ -58,6 +58,7 @@ import {
   resolveLinkBranchRef,
 } from "../../command-internal/target/branch-resolution.ts";
 import type { LinkFlags } from "./link.command.ts";
+import { linkDirectoryRow, linkedLines } from "./link.format.ts";
 
 // Classify a `getProject` failure: a 404 means the project is a branch (resolve
 // to `None`, link continues); any other status surfaces the body; transport
@@ -239,6 +240,9 @@ export const link = Effect.fn("link")(function* (flags: LinkFlags) {
   yield* Effect.gen(function* () {
     // An empty-string positional or flag value is treated as absent, matching the resolver's
     // own treatment of an empty `--project-ref`.
+    if (output.format === "text") {
+      yield* output.raw(linkDirectoryRow(cliSettings.workdir), "stderr");
+    }
     const refArg = Option.filter(flags.refOrBranch, (value) => value.length > 0);
     const projectRefFlag = Option.filter(flags.projectRef, (value) => value.length > 0);
 
@@ -494,9 +498,22 @@ export const link = Effect.fn("link")(function* (flags: LinkFlags) {
       }
     }
 
-    // 6. PostRun: `Finished supabase link.` to stdout (text), structured success otherwise.
+    // 6. PostRun: the linked project and the next step (text), structured success otherwise.
     if (output.format === "text") {
-      yield* output.raw("Finished supabase link.\n");
+      yield* output.raw(
+        linkedLines({
+          ref,
+          projectName: Option.getOrUndefined(
+            Option.map(project, (found) => sanitizeInlineName(found.name)),
+          ),
+          organization: Option.getOrUndefined(
+            Option.map(project, (found) => found.organization_slug),
+          ),
+          branchName: Option.getOrUndefined(
+            Option.map(branchResolution, (found) => sanitizeInlineName(found.branchName)),
+          ),
+        }),
+      );
     } else {
       yield* output.success("", {
         project_ref: ref,
