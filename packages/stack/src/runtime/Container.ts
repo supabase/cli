@@ -631,7 +631,7 @@ export const makeContainerRuntime = (options: {
     );
 
     const loggedStderr = Effect.fn("Container.loggedStderr")(function* (name: string) {
-      const collected = yield* Ref.make<ReadonlyArray<Uint8Array>>([]);
+      const collected = yield* Ref.make(new Uint8Array(0));
       yield* Effect.scoped(
         Effect.gen(function* () {
           const child = yield* spawner.spawn(
@@ -641,14 +641,24 @@ export const makeContainerRuntime = (options: {
             [
               child.stdout.pipe(Stream.runDrain),
               child.stderr.pipe(
-                Stream.runForEach((bytes) => Ref.update(collected, (chunks) => [...chunks, bytes])),
+                Stream.runForEach((bytes) =>
+                  Ref.update(collected, (tail) => {
+                    const kept = new Uint8Array(
+                      Math.min(tail.byteLength + bytes.byteLength, 65536),
+                    );
+                    const fresh = Math.min(bytes.byteLength, kept.byteLength);
+                    kept.set(tail.subarray(tail.byteLength - (kept.byteLength - fresh)));
+                    kept.set(bytes.subarray(bytes.byteLength - fresh), kept.byteLength - fresh);
+                    return kept;
+                  }),
+                ),
               ),
               child.exitCode,
             ],
             { concurrency: "unbounded" },
           );
           yield* Effect.annotateCurrentSpan("process.exit_code", Number(code));
-          if (Number(code) !== 0) yield* Ref.set(collected, []);
+          if (Number(code) !== 0) yield* Ref.set(collected, new Uint8Array(0));
         }),
       ).pipe(
         Effect.timeout("10 seconds"),
@@ -657,12 +667,7 @@ export const makeContainerRuntime = (options: {
         ),
         Effect.ignore,
       );
-      const chunks = yield* Ref.get(collected);
-      const bytes = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.byteLength, 0));
-      chunks.reduce((offset, chunk) => {
-        bytes.set(chunk, offset);
-        return offset + chunk.byteLength;
-      }, 0);
+      const bytes = yield* Ref.get(collected);
       yield* Effect.annotateCurrentSpan("container.stderr_recovered_bytes", bytes.byteLength);
       return bytes;
     });
