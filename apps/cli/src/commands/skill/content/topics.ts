@@ -1,4 +1,5 @@
 import { Option } from "effect";
+import dbQueryBody from "./db-query.md" with { type: "text" };
 import overviewBody from "./overview.md" with { type: "text" };
 
 export const topics = [
@@ -7,6 +8,12 @@ export const topics = [
     title: "Supabase CLI: agent overview",
     summary: "Core rules, targeting, consent, and the topic index.",
     body: overviewBody,
+  },
+  {
+    slug: "db-query",
+    title: "Running SQL with db query",
+    summary: "Run SQL safely against local and hosted databases.",
+    body: dbQueryBody,
   },
 ] as const;
 

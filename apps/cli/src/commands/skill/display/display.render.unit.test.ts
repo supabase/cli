@@ -57,7 +57,7 @@ describe("renderTopic", () => {
   });
 
   it("omits the more-topics section when the topic is the only one", () => {
-    expect(renderTopic(overview, "3.4.5")).not.toContain("## More topics");
+    expect(renderTopic(overview, "3.4.5", [overview])).not.toContain("## More topics");
   });
 });
 

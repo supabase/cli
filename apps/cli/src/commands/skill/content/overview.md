@@ -51,3 +51,7 @@ supabase db query --remote --read-only "select 1"
 - Never run `db reset --remote` unless the user explicitly asks for it.
 - Never edit the migration history table by hand.
 - Never invent migration filenames.
+
+## Topics
+
+- Before running `supabase db query`, run `supabase skill display db-query`.
