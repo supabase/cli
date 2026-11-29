@@ -3242,7 +3242,7 @@ content_path = "./supabase/templates/custom_notice.html"
         }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       );
 
-      it.effect("rolls back before any Storage request when the manifest names no file", () =>
+      it.effect("attempts rollback without Storage calls when manifest names a missing file", () =>
         Effect.gen(function* () {
           const http = mockStorageBucketHttpClient();
           const { layer, workdir, child } = yield* setup({
