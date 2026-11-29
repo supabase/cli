@@ -1,5 +1,6 @@
 import { Option } from "effect";
 import dbQueryBody from "./db-query.md" with { type: "text" };
+import migrationsBody from "./migrations.md" with { type: "text" };
 import overviewBody from "./overview.md" with { type: "text" };
 
 export const topics = [
@@ -15,6 +16,12 @@ export const topics = [
     summary: "Run SQL safely against local and hosted databases.",
     body: dbQueryBody,
   },
+  {
+    slug: "migrations",
+    title: "Schema changes and migrations",
+    summary: "Create, diff, apply, push, and repair migrations.",
+    body: migrationsBody,
+  },
 ] as const;
 
 export type SkillTopic = (typeof topics)[number];
@@ -22,8 +29,11 @@ export type SkillTopicSlug = SkillTopic["slug"];
 
 export const topicSlugs: ReadonlyArray<SkillTopicSlug> = topics.map((topic) => topic.slug);
 
-/** Finds a topic by slug, ignoring surrounding whitespace and case. */
+const topicAliases: Readonly<Record<string, SkillTopicSlug>> = { migration: "migrations" };
+
+/** Finds a topic by slug or alias, ignoring surrounding whitespace and case. */
 export const resolveTopic = (input: string): Option.Option<SkillTopic> => {
-  const slug = input.trim().toLowerCase();
+  const key = input.trim().toLowerCase();
+  const slug = topicAliases[key] ?? key;
   return Option.fromNullishOr(topics.find((topic) => topic.slug === slug));
 };

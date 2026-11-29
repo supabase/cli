@@ -122,6 +122,12 @@ describe("skill topic registry", () => {
     );
   });
 
+  it.each([" Migrations ", "migration"])("resolves %j to the migrations topic", (input) => {
+    expect(Option.map(resolveTopic(input), (topic) => topic.slug)).toEqual(
+      Option.some("migrations"),
+    );
+  });
+
   it("resolves an unknown topic to none", () => {
     expect(Option.isNone(resolveTopic("nope"))).toBe(true);
   });
