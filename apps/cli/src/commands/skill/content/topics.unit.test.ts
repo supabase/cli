@@ -122,10 +122,14 @@ describe("skill topic registry", () => {
     );
   });
 
-  it.each([" Migrations ", "migration"])("resolves %j to the migrations topic", (input) => {
-    expect(Option.map(resolveTopic(input), (topic) => topic.slug)).toEqual(
+  it("resolves an alias with surrounding whitespace and case to its topic", () => {
+    expect(Option.map(resolveTopic(" Migration "), (topic) => topic.slug)).toEqual(
       Option.some("migrations"),
     );
+  });
+
+  it("does not resolve inherited object keys as topics", () => {
+    expect(Option.isNone(resolveTopic("constructor"))).toBe(true);
   });
 
   it("resolves an unknown topic to none", () => {

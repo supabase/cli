@@ -29,11 +29,11 @@ export type SkillTopicSlug = SkillTopic["slug"];
 
 export const topicSlugs: ReadonlyArray<SkillTopicSlug> = topics.map((topic) => topic.slug);
 
-const topicAliases: Readonly<Record<string, SkillTopicSlug>> = { migration: "migrations" };
+const topicAliases: ReadonlyMap<string, SkillTopicSlug> = new Map([["migration", "migrations"]]);
 
 /** Finds a topic by slug or alias, ignoring surrounding whitespace and case. */
 export const resolveTopic = (input: string): Option.Option<SkillTopic> => {
   const key = input.trim().toLowerCase();
-  const slug = topicAliases[key] ?? key;
+  const slug = topicAliases.get(key) ?? key;
   return Option.fromNullishOr(topics.find((topic) => topic.slug === slug));
 };
