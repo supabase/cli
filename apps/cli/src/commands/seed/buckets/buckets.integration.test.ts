@@ -879,9 +879,11 @@ describe("seed buckets", () => {
       expect(unlisted?.headers).not.toHaveProperty("x-metadata");
       expect(unconfigured?.headers).not.toHaveProperty("x-metadata");
       /* A bucket without objects_metadata_path is still walked at upload, after bucket writes. */
+      const created = out.stderrText.indexOf("Creating Storage bucket: docs");
+      expect(created).toBeGreaterThanOrEqual(0);
       expect(
         out.stderrText.indexOf("Skipping OS metadata file: supabase/docs/.DS_Store"),
-      ).toBeGreaterThan(out.stderrText.indexOf("Creating Storage bucket: docs"));
+      ).toBeGreaterThan(created);
     }).pipe(seedScenario),
   );
 
@@ -1054,6 +1056,32 @@ describe("seed buckets", () => {
         expect(error).toHaveProperty("message", message);
         expect(requests).toEqual([]);
       }).pipe(seedScenario),
+  );
+
+  it.live("fails on a FIFO objects_metadata_path without waiting for a writer", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fs.makeDirectory(path.join(tmp.current, "supabase", "assets"), { recursive: true });
+      yield* fs.writeFileString(path.join(tmp.current, "supabase", "assets", "a.txt"), "hello");
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const mkfifo = yield* spawner.exitCode(
+        ChildProcess.make("mkfifo", [path.join(tmp.current, "supabase", "assets.json")]),
+      );
+      expect(mkfifo).toBe(0);
+      const { layer, requests } = yield* setupSeedBuckets(tmp.current, {
+        toml: IMAGES_WITH_METADATA,
+        routes: UPLOAD_ROUTES,
+      });
+      const exit = yield* seedBuckets(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+      const [error] = failureErrors(exit);
+      expect(error).toBeInstanceOf(SeedConfigLoadError);
+      expect(error).toHaveProperty(
+        "message",
+        "Invalid objects_metadata_path for bucket images: supabase/assets.json is not a file.",
+      );
+      expect(requests).toEqual([]);
+    }).pipe(seedScenario),
   );
 
   it.effect.each<{
@@ -2501,7 +2529,7 @@ describe("seed buckets", () => {
     }).pipe(seedScenario),
   );
 
-  it.effect("--remote fails on an invalid objects_metadata_path before any request", () =>
+  it.effect("--remote fails on an invalid objects_metadata_path before storage or key calls", () =>
     Effect.gen(function* () {
       const flags: BucketsFlags = BARE_REMOTE;
       const { layer, out, requests, managementRequests } = yield* setupSeedBuckets(tmp.current, {

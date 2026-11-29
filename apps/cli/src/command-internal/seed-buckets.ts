@@ -809,20 +809,21 @@ const loadObjectsMetadata = Effect.fn("SeedBuckets.loadObjectsMetadata")(functio
   displayRoot: string,
   keys: ReadonlyArray<string>,
 ) {
-  const text = yield* fs
-    .readFileString(absPath)
-    .pipe(
-      Effect.mapError((error) =>
-        invalidObjectsMetadata(
-          bucket,
-          Predicate.isTagged(error.reason, "NotFound")
-            ? `${displayPath} does not exist.`
-            : Predicate.isTagged(error.reason, "BadResource")
-              ? `${displayPath} is not a file.`
-              : `${displayPath} cannot be read.`,
-        ),
-      ),
+  const unreadable = (error: PlatformError) =>
+    invalidObjectsMetadata(
+      bucket,
+      Predicate.isTagged(error.reason, "NotFound")
+        ? `${displayPath} does not exist.`
+        : Predicate.isTagged(error.reason, "BadResource")
+          ? `${displayPath} is not a file.`
+          : `${displayPath} cannot be read.`,
     );
+  /* Reading a FIFO blocks until a writer appears, so only regular files are read. */
+  const info = yield* fs.stat(absPath).pipe(Effect.mapError(unreadable));
+  if (info.type !== "File") {
+    return yield* invalidObjectsMetadata(bucket, `${displayPath} is not a file.`);
+  }
+  const text = yield* fs.readFileString(absPath).pipe(Effect.mapError(unreadable));
   const json = yield* decodeJson(text).pipe(
     Effect.mapError(() => invalidObjectsMetadata(bucket, `${displayPath} is not valid JSON.`)),
   );
@@ -865,7 +866,6 @@ const loadObjectsMetadata = Effect.fn("SeedBuckets.loadObjectsMetadata")(functio
   return new Map(entries);
 });
 
-/* Collects the files under `root` with their bucket object keys and no metadata. */
 const collectSeedObjects = (
   fs: FileSystem.FileSystem,
   { path, posixPath }: { readonly path: Path.Path; readonly posixPath: Path.Path },
