@@ -35,7 +35,7 @@ Set `PROJECT_REF` to the real project ref before running it.
 ## Hosted changes need user approval
 
 - When the CLI detects an agent, it never prompts. Unless approval is already present, a command that changes a hosted project fails on its first run with a "Confirmation required" error. The error says nothing was changed and suggests asking the user. This is the designed path, not a bug.
-- Show the user what will change, using the error's details and the command, and ask. Only after the user approves, re-run the same command with `--yes` added.
+- Show the user what will change, using the error's details and the command, and ask. Never show a password or a full Postgres URL; name a URL target by its host, port, and database. Only after the user approves, re-run the same command with `--yes` added.
 - `SUPABASE_YES=1` exported in the shell counts as approval, so hosted changes run with no confirmation error. When it is set, ask the user before running any command that changes a hosted project. `supabase/.env` and other `.env` files are ignored, and piping `y` does not work.
 - Read-only alternatives need no approval. Examples are `db query --read-only` and `db push --dry-run`.
 
