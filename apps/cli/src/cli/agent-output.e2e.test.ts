@@ -193,4 +193,13 @@ describe("CLI agent output", () => {
       expect(() => JSON.parse(help.stdout)).toThrow();
     }),
   );
+
+  it.live("fails `stack --help` naming the setting when the stack command is off", () =>
+    Effect.gen(function* () {
+      const { exitCode, stderr } = yield* runSupabaseEffect(["stack", "--help"]);
+
+      expect(exitCode).toBe(1);
+      expect(stripAnsi(stderr)).toContain("SUPABASE_EXPERIMENTAL_STACK=1");
+    }),
+  );
 });

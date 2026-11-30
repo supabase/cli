@@ -42,6 +42,17 @@ const stackRootCommand =
   selectedFeatures.stackBackend === "stack"
     ? undefined
     : rootCommandForFeatures({ ...selectedFeatures, stackBackend: "stack" });
+const optInRoots = [
+  ...(stackRootCommand ? [{ feature: "stack" as const, root: stackRootCommand }] : []),
+  ...(selectedFeatures.computeEnabled
+    ? []
+    : [
+        {
+          feature: "compute" as const,
+          root: rootCommandForFeatures({ ...selectedFeatures, computeEnabled: true }),
+        },
+      ]),
+];
 const selectionCause = Exit.isFailure(selectionExit) ? selectionExit.cause : undefined;
 const selectedProjectState = Exit.isSuccess(selectionExit)
   ? selectionExit.value.projectState
@@ -69,6 +80,7 @@ if (
       ).pipe(Layer.provide(FetchHttpClient.layer)),
       agentDefaultOutputFormat,
       ...(stackRootCommand ? { stackRootCommand } : {}),
+      optInRoots,
       afterSuccess: upgradeNoticeHook,
       ...(selectionCause ? { beforeParse: Effect.failCause(selectionCause) } : {}),
     }),

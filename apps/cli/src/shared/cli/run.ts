@@ -72,10 +72,12 @@ import {
   remoteOperandCapacity,
   type RemoteArgvLeaf,
 } from "./remote-argv.ts";
+import { commandInternals } from "../../docs/docs-introspection.ts";
 import { SuccessTrailer, successTrailerLayer } from "./success-trailer.ts";
 import { TerminalResponse } from "./terminal-response.service.ts";
-import type { CliErrorSuggestionContext } from "./subcommand-flag-suggestions.ts";
+import type { CliErrorSuggestionContext, OptInRoot } from "./subcommand-flag-suggestions.ts";
 import {
+  findCommand,
   flagAliasesFor,
   isRemoteFlagMisuse,
   isValueTakingFlagTokenFor,
@@ -327,6 +329,71 @@ function firstPositionalIndex(
 }
 
 /**
+ * `args` without the help flag when it would hide an unrecognised subcommand, else `args` itself.
+ * The CLI library serves `--help` before it reports `UnknownSubcommand`, so `bogus --help` would
+ * print the parent's help and exit 0; without the flag the parser reports the unknown word.
+ */
+export function argsWithoutHelpForUnknownSubcommand(
+  rootCommand: Command.Command.Any,
+  args: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const isValueTakingToken = valueTakingFlagTokenPredicateForArgv(rootCommand, args);
+  const helpIndexes = new Set<number>();
+  for (const { token, index } of rootFlagTokens(args, isValueTakingToken)) {
+    if (isFlagOccurrence(token, "--help") || isFlagOccurrence(token, "-h")) {
+      helpIndexes.add(index);
+    } else if ([...shortClusterFlagNames(token, isValueTakingToken)].includes("-h")) {
+      helpIndexes.add(index);
+    }
+  }
+  if (helpIndexes.size === 0) return args;
+
+  const positionals = positionalTokens(args, isValueTakingToken);
+  const path = resolvedCommandPathForArgv(rootCommand, positionals);
+  const next = positionals[path.length - 1];
+  const leaf = findCommand(rootCommand, path.slice(1));
+  // A command that takes operands reads the next word as one, so only a pure group can reject it.
+  if (
+    next === undefined ||
+    leaf === undefined ||
+    leaf.subcommands.length === 0 ||
+    commandInternals(leaf).config.arguments.length > 0
+  ) {
+    return args;
+  }
+  return args.flatMap((arg, index) => {
+    if (!helpIndexes.has(index)) return [arg];
+    if (!arg.startsWith("-") || arg.startsWith("--") || arg === "-h") return [];
+    const rest = arg.replace("h", "");
+    return rest === "-" ? [] : [rest];
+  });
+}
+
+/** Operand-position tokens, with flags and their consumed values skipped and `--` ending the scan. */
+function positionalTokens(
+  args: ReadonlyArray<string>,
+  isValueTakingToken: (token: string) => boolean,
+): ReadonlyArray<string> {
+  const positionals: Array<string> = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === undefined) continue;
+    if (arg === "--") break;
+    if (!arg.startsWith("-")) {
+      positionals.push(arg);
+      continue;
+    }
+    const [flag] = arg.split("=", 1);
+    if (!arg.includes("=") && flag !== undefined && isValueTakingToken(flag)) {
+      index += 1;
+    } else if (shortClusterConsumesNextToken(arg, isValueTakingToken)) {
+      index += 1;
+    }
+  }
+  return positionals;
+}
+
+/**
  * Whether argv sets the root `--version` flag, in any spelling that marks it as changed: bare,
  * valued (`--version=false` included), or followed by a space-form operand (`--version true`,
  * since the version built-in is served before the stray operand is validated). A subcommand's
@@ -397,9 +464,14 @@ export function shouldUseGlobalSignalInterrupt(args: ReadonlyArray<string>): boo
 function suggestionContextFor(
   rootCommand: Command.Command.Any,
   args: ReadonlyArray<string>,
-  stackRootCommand: Command.Command.Any | undefined,
+  options: Pick<RunCliOptions, "stackRootCommand" | "optInRoots">,
 ): CliErrorSuggestionContext {
-  return { rootCommand, args, ...(stackRootCommand ? { stackRootCommand } : {}) };
+  return {
+    rootCommand,
+    args,
+    ...(options.stackRootCommand ? { stackRootCommand: options.stackRootCommand } : {}),
+    ...(options.optInRoots ? { optInRoots: options.optInRoots } : {}),
+  };
 }
 
 function formatterLayerFor(
@@ -623,6 +695,8 @@ export interface RunCliOptions<BeforeParseError = never> {
   readonly agentDefaultOutputFormat: OutputFormat;
   /** The root the stack opt-in would select, so a rejected stack-only flag can name the opt-in. */
   readonly stackRootCommand?: Command.Command.Any;
+  /** Roots for each experimental feature that is off, so an unknown subcommand can name its setting. */
+  readonly optInRoots?: ReadonlyArray<OptInRoot>;
   readonly analyticsLayer: Layer.Layer<
     Analytics,
     Config.ConfigError | PlatformError.PlatformError,
@@ -678,7 +752,7 @@ export function cliProgramFor<
   );
   const commandProgram = options.beforeParse ?? Effect.void;
   const commandLayer = formatterLayerFor(
-    suggestionContextFor(rootCommand, args, options.stackRootCommand),
+    suggestionContextFor(rootCommand, args, options),
     outputFormat,
     agentMode,
   ).pipe(Layer.provideMerge(options.analyticsLayer));
@@ -697,7 +771,11 @@ export function cliProgramFor<
   );
   return withoutParseErrorHelpDump(
     commandProgram.pipe(
-      Effect.andThen(Command.runWith(rootCommand, { version: CLI_VERSION })(args)),
+      Effect.andThen(
+        Command.runWith(rootCommand, { version: CLI_VERSION })(
+          argsWithoutHelpForUnknownSubcommand(rootCommand, args),
+        ),
+      ),
     ),
     {
       rootCommand,
@@ -737,7 +815,7 @@ export const runCli = Effect.fnUntraced(function* <
 
   // Same shape `formatterLayerFor` builds below, so `normalizeCause`'s fallback path can reuse
   // `formatCliErrorsForDisplay` and surface the same subcommand-flag hint the formatters would.
-  const suggestionContext = suggestionContextFor(rootCommand, args, options.stackRootCommand);
+  const suggestionContext = suggestionContextFor(rootCommand, args, options);
   const useGlobalSignalInterrupt = shouldUseGlobalSignalInterrupt(args);
   const { outputFormat, agentMode } = yield* Effect.gen(function* () {
     const aiTool = yield* AiTool;

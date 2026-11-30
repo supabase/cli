@@ -12,6 +12,22 @@ export interface CliErrorSuggestionContext {
   readonly args: ReadonlyArray<string>;
   /** The root the stack opt-in would select; set only while the legacy backend is active. */
   readonly stackRootCommand?: Command.Command.Any;
+  /** Roots that add commands behind an experimental setting that is currently off. */
+  readonly optInRoots?: ReadonlyArray<OptInRoot>;
+}
+
+export interface OptInRoot {
+  /** The root with the experimental setting on. */
+  readonly root: Command.Command.Any;
+  readonly feature: ExperimentalFeatureName;
+}
+
+export type ExperimentalFeatureName = "stack" | "compute";
+
+/** How to turn an experimental feature on, by shell variable or project config. */
+export function optInAdvice(feature: ExperimentalFeatureName): string {
+  const env = `SUPABASE_EXPERIMENTAL_${feature.toUpperCase()}`;
+  return `Set ${env}=1, or set ${feature} = true under [experimental] in your project config and leave ${env} unset.`;
 }
 
 export interface FormattedCliError {
@@ -95,7 +111,7 @@ function commandFlagsFor(command: Command.Command.Any): ReadonlyArray<CommandFla
   });
 }
 
-function findCommand(
+export function findCommand(
   root: Command.Command.Any,
   pathWithoutRoot: ReadonlyArray<string>,
 ): Command.Command.Any | undefined {
@@ -331,7 +347,27 @@ function buildStackOptInHint(
   if (!command || !commandFlagsFor(command).some((flag) => flagMatchesOption(flag, error.option))) {
     return undefined;
   }
-  return `${optionToken(error.option)} needs the stack backend. Set SUPABASE_EXPERIMENTAL_STACK=1, or set stack = true under [experimental] in your project config and leave SUPABASE_EXPERIMENTAL_STACK unset.`;
+  return `${optionToken(error.option)} needs the stack backend. ${optInAdvice("stack")}`;
+}
+
+/** Names the setting when the unknown subcommand exists once an experimental feature is on. */
+function buildExperimentalOptInHint(
+  error: CliError.UnknownSubcommand,
+  context: CliErrorSuggestionContext,
+): string | undefined {
+  const parent = error.parent?.slice(1) ?? [];
+  for (const { root, feature } of context.optInRoots ?? []) {
+    const group = findCommand(root, parent);
+    const exists = group?.subcommands.some((subcommands) =>
+      subcommands.commands.some(
+        (command) => command.name === error.subcommand || command.alias === error.subcommand,
+      ),
+    );
+    if (exists) {
+      return `\`${error.subcommand}\` is experimental and not enabled. ${optInAdvice(feature)}`;
+    }
+  }
+  return undefined;
 }
 
 function buildSubcommandFlagHint(
@@ -420,6 +456,20 @@ export function formatCliErrorsForDisplay(
     ) {
       changed = true;
       continue;
+    }
+
+    if (Predicate.isTagged(error, "UnknownSubcommand") && context) {
+      const hint = buildExperimentalOptInHint(error, context);
+      if (hint) {
+        changed = true;
+        formatted.push({
+          _tag: error._tag,
+          message: `${error.message}\n\n  Hint: ${hint}`,
+          source: error,
+          changed: true,
+        });
+        continue;
+      }
     }
 
     if (Predicate.isTagged(error, "InvalidValue")) {
