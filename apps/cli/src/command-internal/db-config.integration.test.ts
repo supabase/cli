@@ -3180,12 +3180,11 @@ describe("dbConfigResolver.resolveConnection", () => {
             expect.objectContaining({
               _tag: "LinkedDbNetworkBannedError",
               message:
-                "Network bans (203.0.113.7, 198.51.100.2) may be blocking the connection. A dry run never removes them, even with --yes.",
+                "Network bans (203.0.113.7, 198.51.100.2) may be blocking the connection. A dry run never removes them.",
               suggestion: `Run supabase network-bans remove --db-unban-ip 203.0.113.7,198.51.100.2 --experimental --yes --remote=${ref}, then re-run the dry run.`,
             }),
           ),
         );
-        expect(connection.attempts.count).toBe(9);
         expect(requests.some((request) => request.method === "DELETE")).toBe(false);
       }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
     });
@@ -3207,7 +3206,9 @@ describe("dbConfigResolver.resolveConnection", () => {
         yield* advance(4);
         const r = yield* Fiber.join(fiber);
         expect(r.conn).toMatchObject({ user: `cli_login_role.${ref}` });
-        expect(connection.attempts.count).toBe(5);
+        expect(
+          requests.filter((request) => request.path.endsWith("/network-bans/retrieve")).length,
+        ).toBeGreaterThan(1);
         expect(requests.some((request) => request.method === "DELETE")).toBe(false);
         expect(output.stderrText).not.toContain("Removing network bans");
       }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));

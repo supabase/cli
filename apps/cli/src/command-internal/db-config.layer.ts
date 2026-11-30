@@ -328,7 +328,7 @@ const networkBannedError = (ref: string, bans: BanState, handling: NetworkBanHan
     const addrs = bans.added;
     return handling === "dry-run"
       ? new Errors.LinkedDbNetworkBannedError({
-          message: `Network bans (${addrs.join(", ")}) may be blocking the connection. A dry run never removes them, even with --yes.`,
+          message: `Network bans (${addrs.join(", ")}) may be blocking the connection. A dry run never removes them.`,
           suggestion: `Run supabase network-bans remove --db-unban-ip ${addrs.join(",")} --experimental --yes --remote=${ref}, then re-run the dry run.`,
         })
       : new Errors.LinkedDbNetworkBannedError({
