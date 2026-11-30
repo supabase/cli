@@ -2308,7 +2308,7 @@ describe("resolveLinkedConn libpq TLS", () => {
           "native",
           opts.password ?? Option.some("secret"),
           {
-            removeNetworkBans: false,
+            networkBans: "require-yes",
             poolerUrl: Option.fromNullishOr(opts.poolerUrl),
             dashboardUrl: "https://supabase.com/dashboard",
           },
@@ -3132,6 +3132,59 @@ describe("dbConfigResolver.resolveConnection", () => {
         });
         expect(output.stderrText).toContain("Removing network bans (203.0.113.7)...\n");
         assertDbConfigDrift(requests, { linked: true, "project-ref": ref });
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+    });
+
+    it.effect("never removes bans on a dry run, even under a --yes approval", () => {
+      const requests: Array<{ readonly method: string; readonly path: string }> = [];
+      const connection = failingConnect(Number.POSITIVE_INFINITY);
+      return Effect.gen(function* () {
+        yield* bannedRequests(requests, ["203.0.113.7", "198.51.100.2"]);
+        const { fiber, advance } = yield* forkResolve(
+          inputFor(linkedTarget(ref, { source: "flag", matchesLinkedRef: false }), {
+            networkBanRemoval: yield* approval,
+            dryRun: true,
+          }),
+          connection.layer,
+        );
+        yield* advance(8);
+        const exit = yield* Fiber.await(fiber);
+        const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none();
+        expect(error).toEqual(
+          Option.some(
+            expect.objectContaining({
+              _tag: "LinkedDbNetworkBannedError",
+              message:
+                "Network bans (203.0.113.7, 198.51.100.2) may be blocking the connection. A dry run never removes them, even with --yes.",
+              suggestion: `Run supabase network-bans remove --db-unban-ip 203.0.113.7,198.51.100.2 --experimental --yes --remote=${ref}, then re-run the dry run.`,
+            }),
+          ),
+        );
+        expect(connection.attempts.count).toBe(9);
+        expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+    });
+
+    it.effect("connects on a dry run under --yes without removing the listed bans", () => {
+      const requests: Array<{ readonly method: string; readonly path: string }> = [];
+      const connection = failingConnect(4);
+      const output = mockOutput();
+      return Effect.gen(function* () {
+        yield* bannedRequests(requests, ["203.0.113.7"]);
+        const { fiber, advance } = yield* forkResolve(
+          inputFor(linkedTarget(ref, { source: "flag", matchesLinkedRef: false }), {
+            networkBanRemoval: yield* approval,
+            dryRun: true,
+          }),
+          connection.layer,
+          output,
+        );
+        yield* advance(4);
+        const r = yield* Fiber.join(fiber);
+        expect(r.conn).toMatchObject({ user: `cli_login_role.${ref}` });
+        expect(connection.attempts.count).toBe(5);
+        expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+        expect(output.stderrText).not.toContain("Removing network bans");
       }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
     });
 

@@ -463,6 +463,7 @@ interface SetupOpts {
   dockerInstalled?: boolean;
   /** Runs the real resolver and linked-project cache, with `workdir` a real directory. */
   realLayers?: boolean;
+  yes?: boolean;
 }
 
 function setup(opts: SetupOpts = {}) {
@@ -526,7 +527,7 @@ function setup(opts: SetupOpts = {}) {
       opts.networkId === undefined ? Option.none() : Option.some(opts.networkId),
     ),
     Layer.succeed(TargetPolicy, { group: "selectable", consent: "none" }),
-    Layer.succeed(YesFlag, false),
+    Layer.succeed(YesFlag, opts.yes ?? false),
     Layer.succeed(CliArgs, { args: [] }),
     Layer.succeed(DnsResolverFlag, "native"),
     BunServices.layer,
@@ -656,6 +657,18 @@ describe("db dump integration", () => {
         password: Option.some("pw"),
         hasPasswordFlag: true,
       });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("hands dryRun to the resolver on a linked --dry-run --yes without erroring", () => {
+    const { layer, resolver, out } = setup({
+      projectId: Option.some("abcdefghijklmnopqrst"),
+      yes: true,
+    });
+    return Effect.gen(function* () {
+      yield* dbDump(flags({ remote: REMOTE_LINKED, dryRun: true }));
+      expect(resolver.calls[0]!.dryRun).toBe(true);
+      expect(out.stderrText).toContain("DRY RUN: *only* printing the pg_dump script to console.");
     }).pipe(Effect.provide(layer));
   });
 

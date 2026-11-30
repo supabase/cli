@@ -191,12 +191,19 @@ export const dbConfigPoolerFallback = block(
   })),
 );
 
+/** How the temp-role retry treats network bans: clear them, ask for `--yes`, or never touch them. */
+export type NetworkBanHandling = "remove" | "require-yes" | "dry-run";
+
 /**
- * Only a `--yes`-sourced approval may clear bans; a prompt answer never does, since removal clears
- * every listed address.
+ * A dry run never clears bans. Otherwise only a `--yes`-sourced approval may; a prompt answer never
+ * does, since removal clears every listed address.
  */
-const canRemoveNetworkBans = (input: DbConnectionInput): boolean =>
-  Option.exists(input.networkBanRemoval, (approval) => approval.via === "yes");
+const networkBanHandling = (input: DbConnectionInput): NetworkBanHandling =>
+  input.dryRun === true
+    ? "dry-run"
+    : Option.exists(input.networkBanRemoval, (approval) => approval.via === "yes")
+      ? "remove"
+      : "require-yes";
 
 const DIRECT_PORT = 5432;
 const TCP_PROBE_TIMEOUT = Duration.seconds(5);
@@ -314,11 +321,20 @@ const removeBans = Effect.fnUntraced(function* (ref: string, addrs: ReadonlyArra
     .pipe(Effect.catch(unbanErrorMapper));
 });
 
-const networkBannedError = (ref: string, addrs: ReadonlyArray<string>) =>
-  new Errors.LinkedDbNetworkBannedError({
-    message: `Network bans (${addrs.join(", ")}) may be blocking the connection. Removing them clears every listed address, so it needs --yes.`,
-    suggestion: `Re-run with --yes to remove them, or run supabase network-bans remove --db-unban-ip ${addrs.join(",")} --experimental --yes --remote=${ref}`,
-  });
+const networkBannedError = (
+  ref: string,
+  addrs: ReadonlyArray<string>,
+  handling: NetworkBanHandling,
+) =>
+  handling === "dry-run"
+    ? new Errors.LinkedDbNetworkBannedError({
+        message: `Network bans (${addrs.join(", ")}) may be blocking the connection. A dry run never removes them, even with --yes.`,
+        suggestion: `Run supabase network-bans remove --db-unban-ip ${addrs.join(",")} --experimental --yes --remote=${ref}, then re-run the dry run.`,
+      })
+    : new Errors.LinkedDbNetworkBannedError({
+        message: `Network bans (${addrs.join(", ")}) may be blocking the connection. Removing them clears every listed address, so it needs --yes.`,
+        suggestion: `Re-run with --yes to remove them, or run supabase network-bans remove --db-unban-ip ${addrs.join(",")} --experimental --yes --remote=${ref}`,
+      });
 
 interface BanState {
   readonly listed: ReadonlyArray<string>;
@@ -338,7 +354,7 @@ const waitForTempRole = Effect.fn("DbConfig.waitForTempRole")(function* (
   ref: string,
   conn: PgConnInput,
   dnsResolver: "native" | "https",
-  removeNetworkBans: boolean,
+  networkBans: NetworkBanHandling,
   dashboardUrl: string,
 ) {
   const dbConn = yield* DbConnection;
@@ -374,7 +390,7 @@ const waitForTempRole = Effect.fn("DbConfig.waitForTempRole")(function* (
           if (Option.isSome(bans.failure)) return Effect.fail(bans.failure.value);
           return Effect.fail(
             bans.listed.length > 0
-              ? networkBannedError(ref, bans.listed)
+              ? networkBannedError(ref, bans.listed, networkBans)
               : new Errors.DbConfigConnectTempRoleError({
                   message: `failed to connect as temp role: ${cause.message}`,
                   suggestion: SUGGEST_ENV_VAR,
@@ -402,7 +418,7 @@ const waitForTempRole = Effect.fn("DbConfig.waitForTempRole")(function* (
                       DbConfigError,
                       CommandPlatformApiFactory | Output
                     > =>
-                      addrs.length > 0 && removeNetworkBans
+                      addrs.length > 0 && networkBans === "remove"
                         ? removeBans(ref, addrs).pipe(
                             Effect.as(NO_BANS),
                             Effect.catch((removeError) =>
@@ -558,7 +574,7 @@ const resolvePoolerConn = Effect.fn("DbConfig.resolvePoolerConn")(function* (
   // `ref` from the Management API instead.
   ignoreSavedUrl = false,
   resolveVaultSecrets = true,
-  removeNetworkBans: boolean,
+  networkBans: NetworkBanHandling,
   dashboardUrl: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -594,7 +610,7 @@ const resolvePoolerConn = Effect.fn("DbConfig.resolvePoolerConn")(function* (
   const withRole = yield* initLoginRole(ref, poolerConn);
   const finalUser = originalUser.endsWith(`.${ref}`) ? `${withRole.user}.${ref}` : withRole.user;
   const tempConn = { ...withRole, user: finalUser };
-  yield* waitForTempRole(ref, tempConn, dnsResolver, removeNetworkBans, dashboardUrl);
+  yield* waitForTempRole(ref, tempConn, dnsResolver, networkBans, dashboardUrl);
   return Option.some(tempConn);
 });
 
@@ -620,8 +636,8 @@ export const resolveLinkedConn = Effect.fn("DbConfig.resolveLinkedConn")(functio
   dnsResolver: "native" | "https",
   explicitPassword: Option.Option<string>,
   options: {
-    /** Whether the temp-role retry may clear listed bans; only a `--yes` approval sets it. */
-    readonly removeNetworkBans: boolean;
+    /** How the temp-role retry treats listed bans. */
+    readonly networkBans: NetworkBanHandling;
     /** The active profile's dashboard, linked from the network restrictions hint. */
     readonly dashboardUrl: string;
     readonly adHocProjectRef?: boolean;
@@ -643,7 +659,7 @@ export const resolveLinkedConn = Effect.fn("DbConfig.resolveLinkedConn")(functio
     resolveVaultSecrets = true,
     fetchPoolerFromApi = false,
     hasPasswordFlag = false,
-    removeNetworkBans,
+    networkBans,
     dashboardUrl,
     poolerUrl = Option.none<string>(),
   } = options;
@@ -701,7 +717,7 @@ export const resolveLinkedConn = Effect.fn("DbConfig.resolveLinkedConn")(functio
     adHocProjectRef || fetchPoolerFromApi,
     adHocProjectRef,
     resolveVaultSecrets,
-    removeNetworkBans,
+    networkBans,
     dashboardUrl,
   );
   if (Option.isNone(poolerConn)) {
@@ -927,7 +943,7 @@ export const dbConfigResolverLayer = Layer.effect(
         readonly resolveVaultSecrets: boolean;
         readonly adHocProjectRef: boolean;
         readonly hasPasswordFlag: boolean;
-        readonly removeNetworkBans: boolean;
+        readonly networkBans: NetworkBanHandling;
         readonly poolerUrl: Option.Option<string>;
       },
     ) =>
@@ -948,7 +964,7 @@ export const dbConfigResolverLayer = Layer.effect(
             resolveVaultSecrets: options.resolveVaultSecrets,
             fetchPoolerFromApi: true,
             hasPasswordFlag: options.hasPasswordFlag,
-            removeNetworkBans: options.removeNetworkBans,
+            networkBans: options.networkBans,
             poolerUrl: options.poolerUrl,
             dashboardUrl: cliSettings.dashboardUrl,
           },
@@ -993,7 +1009,7 @@ export const dbConfigResolverLayer = Layer.effect(
               resolveVaultSecrets,
               adHocProjectRef: !target.matchesLinkedRef,
               hasPasswordFlag: input.hasPasswordFlag ?? false,
-              removeNetworkBans: canRemoveNetworkBans(input),
+              networkBans: networkBanHandling(input),
               poolerUrl: Option.fromNullishOr(target.poolerUrl),
             }),
           );
@@ -1048,7 +1064,7 @@ export const dbConfigResolverLayer = Layer.effect(
             true,
             !target.matchesLinkedRef,
             input.resolveVaultSecrets ?? true,
-            canRemoveNetworkBans(input),
+            networkBanHandling(input),
             cliSettings.dashboardUrl,
           );
         }).pipe(

@@ -31,6 +31,8 @@ export interface DbConnectionInput {
   readonly hasPasswordFlag?: boolean;
   /** A `--yes`-sourced `Some` lets the retry clear bans; else `LinkedDbNetworkBannedError`. */
   readonly networkBanRemoval: Option.Option<HostedMutationConsent>;
+  /** Under `--dry-run` the connection never clears network bans, whatever `networkBanRemoval` holds. */
+  readonly dryRun?: boolean;
 }
 
 export interface ResolvedDbConnection extends ResolvedDbConfig {
