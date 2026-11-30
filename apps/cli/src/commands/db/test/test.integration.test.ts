@@ -5,6 +5,7 @@
  * behavior: end-to-end delegation, telemetry recording `"db test"` (not `"test db"`) as the
  * invoked path, and the non-text `onRunFailure` branch.
  */
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
 import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Layer, Option, Stdio } from "effect";
@@ -333,6 +334,7 @@ describe("db test (alias) integration", () => {
       const analytics = mockContextualAnalytics();
       const out = mockOutput({ format: "text" });
       const layer = Layer.mergeAll(
+        commandExecutorLayer,
         cliConfigValuesTestLayer,
         unusedStackServices,
         BunServices.layer,

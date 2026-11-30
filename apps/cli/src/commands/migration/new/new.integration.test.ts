@@ -54,6 +54,8 @@ function setup(workdir: string, opts: SetupOpts = {}) {
       writeStderrLine: () => Effect.void,
       writeStdout: (text) => Effect.sync(() => lines.push(text)),
       writeStdoutLine: (text) => Effect.sync(() => lines.push(`${text}\n`)),
+      writeStdoutBytes: () => Effect.die("Unexpected stdout byte write"),
+      setProjectRef: () => Effect.die("Unexpected project tracking"),
     }),
     mockStdin(opts.isTTY ?? true, opts.piped),
     mockCommandSettings({ workdir }),

@@ -1,6 +1,6 @@
 # CLI migration compatibility
 
-These tests verify current machine output against captures from a pre-migration CLI. The standard
+These tests verify current CLI output against captures from a pre-migration CLI. The standard
 CLI E2E project only reads baselines. Recording is a separate local command and refuses CI.
 
 ## Add a command
@@ -8,6 +8,8 @@ CLI E2E project only reads baselines. Recording is a separate local command and 
 1. Add `<command>.scenario.ts` and register it in `scenarios.ts`. Define argv, synthetic loopback
    routes and cases there. Each case names its output format and expected exit code. Mark a route
    `required` when reaching it is part of the outcome. `<format>` in argv expands per case.
+   For commands that emit raw output in machine modes, set `rawStdoutPrefix` to confirm the fixture
+   ran and compare stdout without machine framing or normalization.
 2. From the repository root, record against a trusted, locally available pre-migration commit:
 
    ```sh
@@ -35,3 +37,8 @@ not older repository layouts. The output's parent must exist and support hard li
 Subprocesses get a fresh home and working directory, fake credentials, disabled telemetry and
 update checks, a loopback profile, and no ambient credentials or proxy settings. Fixtures must
 stay local. This is not an OS sandbox for untrusted revisions or binaries.
+
+The `db-dump` scenario uses a POSIX `docker` fixture on the subprocess's isolated `PATH`. It
+simulates a cached image and a dump process, without connecting to Docker or Postgres. It covers
+successful SQL output and incomplete SQL followed by a nonzero container exit. These cases are
+skipped on Windows because the fixture requires `/bin/sh`.

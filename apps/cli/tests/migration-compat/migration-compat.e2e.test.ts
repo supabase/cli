@@ -5,8 +5,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Buffer } from "node:buffer";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { Baseline, normalizeStdout } from "./machine-output.ts";
-import { runCase } from "./scenario.ts";
+import { Baseline } from "./machine-output.ts";
+import { comparableStdout, runCase } from "./scenario.ts";
 import { scenarios } from "./scenarios.ts";
 
 const binaryUrl = new URL(
@@ -43,8 +43,11 @@ it.live("refuses to record a baseline in CI before processing arguments", () =>
 for (const scenario of scenarios) {
   it.live.each(scenario.cases)(
     `${scenario.name}: $name matches the pre-migration CLI`,
-    (testCase) =>
+    (testCase, context) =>
       Effect.gen(function* () {
+        if (process.platform === "win32" && testCase.posixExecutables) {
+          context.skip("This fixture requires a POSIX executable");
+        }
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const baselinePath = yield* path.fromFileUrl(
@@ -60,8 +63,8 @@ for (const scenario of scenarios) {
         const actual = yield* runCase(yield* path.fromFileUrl(binaryUrl), scenario, testCase);
         expect(actual.exitCode).toBe(expected.exitCode);
         expect(actual.requests).toEqual(expected.requests);
-        expect(normalizeStdout(testCase.format, actual.stdout)).toBe(
-          normalizeStdout(testCase.format, expected.stdout),
+        expect(comparableStdout(testCase, actual.stdout)).toBe(
+          comparableStdout(testCase, expected.stdout),
         );
         expect(actual.stderr).toBe(expected.stderr);
       }).pipe(Effect.provide(BunServices.layer)),

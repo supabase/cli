@@ -67,17 +67,20 @@ const dbConfig = dbConfigLayer.pipe(
   Layer.provide(identityStitchLayer),
 );
 
-export const dbDumpRuntimeLayer = Layer.mergeAll(
-  dbConfig,
-  dbConnectionLayer,
-  dockerRunLayer,
-  cliSettings,
-  projectRef,
-  linkedProjectCache,
-  platformApiFactory,
-  identityStitchLayer,
-  telemetryStateLayer,
-  stackApiLayer,
-  bundledPostgresClientLayer.pipe(Layer.provide(dockerRunLayer), Layer.provide(cliSettings)),
-  commandRuntimeLayer(["db", "dump"]),
-);
+export const dbDumpRuntime = {
+  required: Layer.mergeAll(
+    dockerRunLayer,
+    stackApiLayer,
+    bundledPostgresClientLayer.pipe(Layer.provide(dockerRunLayer)),
+  ),
+  completion: Layer.mergeAll(
+    dbConfig,
+    cliSettings,
+    projectRef,
+    linkedProjectCache,
+    platformApiFactory,
+    identityStitchLayer,
+    telemetryStateLayer,
+    commandRuntimeLayer(["db", "dump"]),
+  ),
+};

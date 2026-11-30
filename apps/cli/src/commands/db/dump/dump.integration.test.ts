@@ -1,10 +1,12 @@
 import process from "node:process";
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
+  Deferred,
   Effect,
   Exit,
+  Fiber,
   FileSystem,
   Layer,
   Option,
@@ -29,7 +31,13 @@ const reachableDirectHost = withReachableDirectHost(fixtureNet);
 
 import { describeDbTargetSelection } from "../../../../tests/helpers/db-target-selection.ts";
 import { branchListApi } from "../../../../tests/helpers/remote-selection.ts";
-import { mockOutput, mockTty, processEnvLayer } from "../../../../tests/helpers/mocks.ts";
+import {
+  mockAnalytics,
+  mockOutput,
+  mockProcessControl,
+  mockTty,
+  processEnvLayer,
+} from "../../../../tests/helpers/mocks.ts";
 import { unusedGateway } from "../../../../tests/helpers/unused-stack.ts";
 import { withReachableDirectHost } from "../../../../tests/helpers/refuse-invalid-db-hosts.ts";
 import {
@@ -84,6 +92,7 @@ import { DbConfigConnectTempRoleError } from "../../../command-internal/db-confi
 import { DockerRunError } from "../../../command-internal/docker-run.errors.ts";
 import { rootCaBundle } from "../../../command-internal/supabase-tls.ts";
 import { SUGGEST_CA_VERIFICATION } from "../../../command-internal/connect-errors.ts";
+import { dockerRunLayer } from "../../../command-internal/docker-run.layer.ts";
 import { DockerRun, type DockerRunOpts } from "../../../command-internal/docker-run.service.ts";
 import { BundledPostgresClient } from "../../../command-internal/bundled-postgres-client.ts";
 import type { RunPostgresClientOptions } from "../../../command-internal/bundled-postgres-client.ts";
@@ -91,7 +100,12 @@ import type { DatabaseInstance, ServiceCreation, Stack, StackError } from "@supa
 import type { InitializationCommand, PostgresCommand } from "@supabase/stack/commands";
 import type { InitializationCommandOptions, PostgresCommandOptions } from "@supabase/stack/effect";
 import type { DbDumpFlags } from "./dump.command.ts";
-import { dbDump } from "./dump.handler.ts";
+import { dbDump as handler } from "./dump.handler.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { stackBackendLayer } from "../../../command-internal/stack-backend.ts";
 import { StackApi } from "../../../command-internal/stack-api.ts";
 import { selection } from "../../../../tests/helpers/pins.ts";
@@ -508,6 +522,10 @@ function setup(opts: SetupOpts = {}) {
       ...(opts.realLayers === true ? { projectHost: "invalid" } : {}),
     }),
     telemetry.layer,
+    commandExecutorLayer,
+    commandRuntimeLayer(["db", "dump"]).pipe(Layer.provide(BunCrypto.layerSecureRandom)),
+    mockAnalytics().layer,
+    mockProcessControl().layer,
     opts.realLayers === true
       ? realLinkedProjectCache({
           httpClient: projectHttp.layer,
@@ -533,6 +551,11 @@ function setup(opts: SetupOpts = {}) {
   );
   return { layer, out, telemetry, resolver, docker, bundled, cache, projectHttp };
 }
+
+const dbDump = (flags: DbDumpFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", handler }, flags, Layer.empty),
+  );
 
 const REMOTE_LINKED: DbDumpFlags["remote"] = Option.some({ _tag: "Linked" });
 
@@ -1472,6 +1495,112 @@ describe("db dump integration", () => {
       expect(failSuggestion(exit)).toBeUndefined();
     }).pipe(Effect.provide(layer));
   });
+
+  it.live(
+    "backpressures container dump output and releases the child and file on interrupt",
+    () => {
+      const { layer, out, telemetry } = setup({ workdir: tmp.current });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const filePath = (yield* Path.Path).join(tmp.current, "blocked.sql");
+        const childStarted = yield* Deferred.make<ChildProcessSpawner.ChildProcessHandle>();
+        const writeBlocked = yield* Deferred.make<FileSystem.File>();
+        const firstLine = "SELECT 1;\n";
+        const reads: string[] = [];
+        const writes: string[] = [];
+        const encoder = new TextEncoder();
+        const decoder = new TextDecoder();
+
+        const fixtureSpawner = ChildProcessSpawner.make((command) =>
+          Effect.gen(function* () {
+            if (command._tag !== "StandardCommand" || command.command !== "docker") {
+              return yield* Effect.die("expected a Docker command");
+            }
+            if (command.args[0] === "image" && command.args[1] === "inspect") {
+              return yield* spawner.spawn(ChildProcess.make(process.execPath, ["-e", ""]));
+            }
+            if (command.args[0] !== "run") return yield* Effect.die("expected docker run");
+
+            // Keep the child alive on its stdin pipe after it emits its finite fixture.
+            const child = yield* spawner.spawn(
+              ChildProcess.make(
+                process.execPath,
+                [
+                  "-e",
+                  'process.stdout.write("SELECT 1;\\nSELECT 2;\\nSELECT 3;\\n"); process.stdin.resume();',
+                ],
+                { stdin: "pipe" },
+              ),
+            );
+            yield* Deferred.succeed(childStarted, child);
+            return ChildProcessSpawner.makeHandle({
+              ...child,
+              // Count logical reads, independent of how the OS batches pipe bytes.
+              stdout: child.stdout.pipe(
+                Stream.decodeText,
+                Stream.splitLines,
+                Stream.rechunk(1),
+                Stream.take(3),
+                Stream.map((line) => {
+                  reads.push(line);
+                  return encoder.encode(`${line}\n`);
+                }),
+              ),
+            });
+          }),
+        );
+        const writer = FileSystem.FileSystem.of({
+          ...fs,
+          open: (file, options) =>
+            fs.open(file, options).pipe(
+              Effect.map((handle) => ({
+                ...handle,
+                writeAll: (chunk) =>
+                  Effect.suspend(() => {
+                    writes.push(decoder.decode(chunk));
+                    return writes.length === 1
+                      ? handle.writeAll(chunk)
+                      : Deferred.succeed(writeBlocked, handle).pipe(Effect.andThen(Effect.never));
+                  }),
+              })),
+            ),
+        });
+        const docker = dockerRunLayer.pipe(
+          Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, fixtureSpawner)),
+          Layer.provide(mockProcessControl().layer),
+        );
+        const dump = yield* dbDump(flags({ file: Option.some("blocked.sql") })).pipe(
+          Effect.provide(docker),
+          Effect.provideService(FileSystem.FileSystem, writer),
+          Effect.forkScoped,
+        );
+        const handle = yield* Effect.raceFirst(
+          Deferred.await(writeBlocked),
+          Fiber.join(dump).pipe(
+            Effect.andThen(Effect.die("dump completed before its writer blocked")),
+          ),
+        );
+        const child = yield* Deferred.await(childStarted);
+        expect(yield* child.isRunning).toBe(true);
+        expect((yield* handle.stat).size).toBe(BigInt(firstLine.length));
+        expect(reads).toEqual(["SELECT 1;", "SELECT 2;"]);
+
+        yield* Fiber.interrupt(dump);
+        const exit = yield* Fiber.await(dump);
+        expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+        expect(yield* child.isRunning).toBe(false);
+        expect(yield* handle.stat.pipe(Effect.flip)).toMatchObject({
+          reason: { syscall: "fstat", cause: { code: "EBADF" } },
+        });
+        expect(reads).toEqual(["SELECT 1;", "SELECT 2;"]);
+        expect(writes).toEqual([firstLine, "SELECT 2;\n"]);
+        expect(yield* fs.readFileString(filePath)).toBe(firstLine);
+        expect(out.stderrText).not.toContain("Dumped schema to");
+        expect(telemetry.flushCount).toBe(1);
+      }).pipe(Effect.scoped, Effect.provide(Layer.merge(layer, stackBackendLayer("legacy"))));
+    },
+  );
 
   it.effect("json mode: emits the SQL to stdout with no machine envelope", () => {
     const { layer, out } = setup({ format: "json", isLocal: true, stdout: "CREATE SCHEMA x;\n" });

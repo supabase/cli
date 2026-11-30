@@ -1,7 +1,7 @@
 import { Data, Effect, FileSystem, Path, Stream } from "effect";
 import { Buffer } from "node:buffer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { normalizeStdout, type MachineOutput, type MachineFormat } from "./machine-output.ts";
+import { normalizeStdout, type MachineOutput, type OutputFormat } from "./machine-output.ts";
 
 class ScenarioError extends Data.TaggedError("ScenarioError")<{
   readonly message: string;
@@ -16,10 +16,12 @@ interface Route {
 
 export interface ScenarioCase {
   readonly name: string;
-  readonly format: MachineFormat;
+  readonly format: OutputFormat;
   readonly exitCode: number;
   readonly routes: Readonly<Record<string, Route>>;
   readonly args?: readonly string[];
+  readonly posixExecutables?: Readonly<Record<string, string>>;
+  readonly rawStdoutPrefix?: string;
   readonly normalizeStdout?: (stdout: string, workdir: string, path: Path.Path) => string;
 }
 
@@ -29,6 +31,14 @@ export interface Scenario {
   readonly cases: readonly ScenarioCase[];
 }
 
+export function comparableStdout(testCase: ScenarioCase, stdout: string) {
+  if (testCase.rawStdoutPrefix === undefined) return normalizeStdout(testCase.format, stdout);
+  if (!stdout.startsWith(testCase.rawStdoutPrefix)) {
+    throw new Error("stdout did not contain the expected fixture prefix");
+  }
+  return stdout;
+}
+
 export const runCase = Effect.fn("MigrationCompat.runCase")(
   function* (binary: string, scenario: Scenario, testCase: ScenarioCase) {
     const fs = yield* FileSystem.FileSystem;
@@ -36,6 +46,11 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     const { join } = path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const home = yield* fs.makeTempDirectoryScoped({ prefix: "migration-compat-home-" });
+    for (const [name, script] of Object.entries(testCase.posixExecutables ?? {})) {
+      const executable = join(home, name);
+      yield* fs.writeFileString(executable, script);
+      yield* fs.chmod(executable, 0o700);
+    }
     const requests: string[] = [];
     const unexpected = new Set<string>();
     const server = yield* Effect.acquireRelease(
@@ -116,9 +131,9 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           `stdout: ${stdout}\nstderr: ${stderr}`,
       });
     }
-    const comparableStdout = yield* Effect.try({
+    const capturedStdout = yield* Effect.try({
       try: () => {
-        normalizeStdout(testCase.format, stdout);
+        comparableStdout(testCase, stdout);
         return testCase.normalizeStdout?.(stdout, workdir, path) ?? stdout;
       },
       catch: (cause) =>
@@ -127,7 +142,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           cause,
         }),
     });
-    return { exitCode, stdout: comparableStdout, stderr, requests } satisfies MachineOutput;
+    return { exitCode, stdout: capturedStdout, stderr, requests } satisfies MachineOutput;
   },
   Effect.scoped,
   Effect.timeout("30 seconds"),

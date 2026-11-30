@@ -1,0 +1,48 @@
+{
+  "revision": "5d9f6118dc48f0891beb172e94b4f920c4626fa1",
+  "argv": [
+    "db",
+    "dump",
+    "--remote=postgresql://postgres:synthetic@127.0.0.1:6543/postgres?sslmode=disable",
+    "--output-format",
+    "<format>"
+  ],
+  "cases": {
+    "text-success": {
+      "exitCode": 0,
+      "stdout": "-- synthetic café dump\r\nCREATE TABLE synthetic (id integer);\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:6543)\nDumping schemas from remote database...\n",
+      "requests": []
+    },
+    "text-partial-failure": {
+      "exitCode": 1,
+      "stdout": "-- synthetic café dump\r\nCREATE TABLE synthetic (",
+      "stderr": "Target: custom Postgres (127.0.0.1:6543)\nDumping schemas from remote database...\npg_dump: error: synthetic dump interrupted\nerror running container: exit 42\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "json-success": {
+      "exitCode": 0,
+      "stdout": "-- synthetic café dump\r\nCREATE TABLE synthetic (id integer);\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:6543)\nDumping schemas from remote database...\n",
+      "requests": []
+    },
+    "json-partial-failure": {
+      "exitCode": 1,
+      "stdout": "-- synthetic café dump\r\nCREATE TABLE synthetic (",
+      "stderr": "Target: custom Postgres (127.0.0.1:6543)\nDumping schemas from remote database...\npg_dump: error: synthetic dump interrupted\nerror running container: exit 42\n",
+      "requests": []
+    },
+    "stream-json-success": {
+      "exitCode": 0,
+      "stdout": "-- synthetic café dump\r\nCREATE TABLE synthetic (id integer);\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:6543)\nDumping schemas from remote database...\n",
+      "requests": []
+    },
+    "stream-json-partial-failure": {
+      "exitCode": 1,
+      "stdout": "-- synthetic café dump\r\nCREATE TABLE synthetic (",
+      "stderr": "Target: custom Postgres (127.0.0.1:6543)\nDumping schemas from remote database...\npg_dump: error: synthetic dump interrupted\nerror running container: exit 42\n",
+      "requests": []
+    }
+  }
+}

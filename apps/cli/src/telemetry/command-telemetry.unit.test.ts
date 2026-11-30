@@ -498,33 +498,39 @@ describe("withCommandTelemetry", () => {
     },
   );
 
-  it.live("records db dump shorthand flags (-x/-f) under their canonical names", () => {
-    const analytics = mockContextualAnalytics();
+  it.live(
+    "records declared shorthand flags under canonical names without their sensitive values",
+    () => {
+      const analytics = mockContextualAnalytics();
 
-    return Effect.void.pipe(
-      withCommandTelemetry({
-        flags: { exclude: ["public.users"], file: Option.some("out.sql") },
-        aliases: { s: "schema", x: "exclude", f: "file", p: "password" },
-      }),
-      Effect.provide(
-        Layer.mergeAll(
-          analytics.layer,
-          mockProcessControl().layer,
-          mockOutput({ format: "text" }).layer,
-          Stdio.layerTest({
-            args: Effect.succeed(["db", "dump", "-x", "public.users", "-f", "out.sql"]),
-          }),
-          commandRuntimeLayer(["db", "dump"]).pipe(Layer.provide(BunCrypto.layer)),
-        ),
-      ),
-      Effect.tap(() =>
-        Effect.sync(() => {
-          const event = analytics.captured[0];
-          expect(event?.properties.flags).toEqual({ exclude: "<redacted>", file: "<redacted>" });
+      return Effect.void.pipe(
+        withCommandTelemetry({
+          flags: { password: Option.some("secret"), file: Option.some("out.sql") },
+          config: {
+            password: Flag.String("password").pipe(Flag.withAlias("p"), Flag.optional),
+            file: Flag.String("file").pipe(Flag.withAlias("f"), Flag.optional),
+          },
         }),
-      ),
-    );
-  });
+        Effect.provide(
+          Layer.mergeAll(
+            analytics.layer,
+            mockProcessControl().layer,
+            mockOutput({ format: "text" }).layer,
+            Stdio.layerTest({
+              args: Effect.succeed(["db", "dump", "-p", "secret", "-f", "out.sql"]),
+            }),
+            commandRuntimeLayer(["db", "dump"]).pipe(Layer.provide(BunCrypto.layer)),
+          ),
+        ),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            const event = analytics.captured[0];
+            expect(event?.properties.flags).toEqual({ password: "<redacted>", file: "<redacted>" });
+          }),
+        ),
+      );
+    },
+  );
 
   it.live("records db query shorthand -f under its canonical name file", () => {
     const analytics = mockContextualAnalytics();

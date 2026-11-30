@@ -23,6 +23,7 @@ import {
   withEnvVar,
 } from "../../../tests/helpers/command-mocks.ts";
 import {
+  CommandUX,
   commandExecutorLayer,
   withLegacyOutputHandler,
   withManagedHandler,
@@ -85,11 +86,13 @@ type OutputHarness = ReturnType<typeof mockOutput>;
 
 const runCommand = (options: {
   readonly owner?: "managed" | "legacy" | "legacy baseline";
-  readonly handler: Effect.Effect<
+  readonly voidHandler?: Effect.Effect<void, Error, CommandUX | Scope.Scope | string>;
+  readonly handler?: Effect.Effect<
     typeof result,
     Error,
     ProcessControl | Scope.Scope | Output | string
   >;
+  readonly failureHook?: "report" | "machine only" | "silent";
   readonly required?: Layer.Layer<string, Error>;
   readonly out: OutputHarness;
   readonly format?: "text" | "json";
@@ -105,7 +108,8 @@ const runCommand = (options: {
     const signalWon = yield* Deferred.make<void>();
     const attempts: number[] = [];
     let exitCode: number | undefined;
-    const handler = () => options.handler;
+    const handler = () => options.handler ?? Effect.succeed(result);
+    const voidHandler = options.voidHandler;
     const runtime = {
       required: options.required ?? Layer.succeed(RequiredResource, "done"),
       completion: Layer.mergeAll(
@@ -116,24 +120,47 @@ const runCommand = (options: {
         commandRuntimeLayer(["test"]),
       ),
     };
+    const hooks = {
+      onFailure: (
+        error: Error,
+        {
+          ux,
+        }: {
+          ux: {
+            writeStderrLine: (
+              text: string,
+              options: { suppressInTextMode: boolean },
+            ) => Effect.Effect<void>;
+          };
+        },
+      ) =>
+        options.failureHook === "silent" || options.failureHook === undefined
+          ? Effect.void
+          : ux.writeStderrLine(`hook: ${error.message}`, {
+              suppressInTextMode: options.failureHook === "machine only",
+            }),
+    };
     const command = Command.make("supabase").pipe(Command.withGlobalFlags([OutputFormatFlag]));
     const root =
-      options.owner === "legacy baseline"
-        ? command.pipe(
-            Command.withHandler(() =>
-              handler().pipe(Effect.scoped, withCommandTelemetry({}), withJsonErrorHandling),
-            ),
-            Command.provide(Layer.merge(runtime.required, runtime.completion)),
-          )
-        : options.owner === "legacy"
-          ? command.pipe(withLegacyOutputHandler({ handler, runtime }))
-          : command.pipe(
-              withManagedHandler({
-                output: Schema.Struct({ value: Schema.String }),
-                handler: () => Effect.map(handler(), (output) => ({ output })),
-                runtime,
-              }),
-            );
+      voidHandler !== undefined
+        ? command.pipe(withManagedHandler({ runtime, handler: () => voidHandler, hooks }))
+        : options.owner === "legacy baseline"
+          ? command.pipe(
+              Command.withHandler(() =>
+                handler().pipe(Effect.scoped, withCommandTelemetry({}), withJsonErrorHandling),
+              ),
+              Command.provide(Layer.merge(runtime.required, runtime.completion)),
+            )
+          : options.owner === "legacy"
+            ? command.pipe(withLegacyOutputHandler({ handler, runtime }))
+            : command.pipe(
+                withManagedHandler({
+                  output: Schema.Struct({ value: Schema.String }),
+                  handler: () => Effect.map(handler(), (output) => ({ output })),
+                  runtime,
+                  hooks,
+                }),
+              );
     const argv = process.argv;
     process.argv = [argv[0] ?? "bun", "supabase", "--output-format", format];
     processState.output = writer;
@@ -266,6 +293,101 @@ it.live.each(["closed stdout", "failed writer", "release defect", "acquisition f
     }),
 );
 
+it.live.each([
+  "before output",
+  "partial output",
+  "release defect",
+  "closed stdout",
+  "failed writer",
+] as const)("routes managed void handler failure after cleanup: %s", (scenario) =>
+  Effect.gen(function* () {
+    const out = mockOutput({ format: "json" });
+    const release = yield* gate;
+    const events: string[] = [];
+    const writer = Layer.effect(
+      Output,
+      Output.use((output) =>
+        Effect.succeed({
+          ...output,
+          rawBytes: (bytes, stream) =>
+            Effect.gen(function* () {
+              expect(events).toEqual(["acquired"]);
+              if (scenario === "closed stdout") return yield* Effect.die(new StdoutClosedError());
+              yield* output.rawBytes(bytes, stream);
+              if (scenario === "failed writer")
+                return yield* Effect.die(new Error("stdout unavailable"));
+            }),
+        }),
+      ),
+    ).pipe(Layer.provide(out.layer));
+    const partial = scenario !== "before output" && scenario !== "closed stdout";
+    const attempts = yield* runCommand({
+      out,
+      writer,
+      required: Layer.effect(
+        RequiredResource,
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            events.push("acquired");
+            return "SQL\n";
+          }),
+          () =>
+            release.hold.pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  events.push("required released");
+                }),
+              ),
+              Effect.andThen(
+                scenario === "release defect" ? Effect.die(managedError) : Effect.void,
+              ),
+            ),
+        ),
+      ),
+      failureHook: scenario === "before output" ? "silent" : "report",
+      voidHandler: Effect.gen(function* () {
+        const { writeStdoutBytes, writeStderrLine } = yield* CommandUX;
+        if (scenario === "before output") yield* writeStderrLine("handler progress");
+        const chunk = yield* RequiredResource;
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            events.push("handler released");
+          }),
+        );
+        yield* writeStdoutBytes(
+          scenario === "before output" ? new Uint8Array(0) : new TextEncoder().encode(chunk),
+        );
+        if (scenario === "before output" || scenario === "partial output")
+          return yield* Effect.fail(managedError);
+      }),
+      beforeDrain: Effect.gen(function* () {
+        yield* release.awaitHeld;
+        expect(out.stdoutText).toBe(partial ? "SQL\n" : "");
+        expect(out.failures).toEqual([]);
+        expect(out.stderrText).toBe(scenario === "before output" ? "handler progress\n" : "");
+        expect(events).toEqual(["acquired", "handler released"]);
+      }).pipe(Effect.ensuring(release.open)),
+    });
+    expect(events).toEqual(["acquired", "handler released", "required released"]);
+    expect(out.stdoutText).toBe(partial ? "SQL\n" : "");
+    expect(out.failures).toEqual(scenario === "before output" ? report : []);
+    expect(out.stderrText).toBe(
+      scenario === "failed writer"
+        ? writerDiagnostic
+        : scenario === "partial output"
+          ? "hook: managed failure\n"
+          : scenario === "release defect"
+            ? "managed failure\n"
+            : scenario === "before output"
+              ? "handler progress\n"
+              : "",
+    );
+    expect(attempts).toEqual([
+      scenario === "closed stdout" ? 0 : scenario === "failed writer" ? 1 : 7,
+    ]);
+  }),
+);
+
 it.live("releases required services before writing a machine result", () =>
   Effect.gen(function* () {
     const out = mockOutput({ format: "json" });
@@ -289,23 +411,59 @@ it.live("releases required services before writing a machine result", () =>
   }),
 );
 
-it.live.each(["json", "text"] as const)(
-  "reports a typed %s failure on the right side of the drain",
-  (format) =>
+it.live.each([
+  { format: "json", hook: "silent", custom: false },
+  { format: "json", hook: "machine only", custom: true },
+  { format: "text", hook: "machine only", custom: false },
+  { format: "text", hook: "report", custom: true },
+] as const)("routes a typed $format failure with a $hook hook", ({ format, hook, custom }) =>
+  Effect.gen(function* () {
+    const out = mockOutput({ format });
+    const attempts = yield* runCommand({
+      out,
+      format,
+      failureHook: hook,
+      handler: Effect.fail(managedError),
+      duringDrain: () =>
+        Effect.sync(() => {
+          expect(out.failures).toEqual(!custom && format === "json" ? report : []);
+        }),
+    });
+    expect(out.stdoutText).toBe("");
+    expect(out.stderrText).toBe(custom ? "hook: managed failure\n" : "");
+    expect(out.failures).toEqual(custom ? [] : report);
+    expect(attempts).toEqual([7]);
+  }),
+);
+
+it.live.each(["defect", "interrupt"] as const)(
+  "routes a failure-hook stderr %s through the runner",
+  (outcome) =>
     Effect.gen(function* () {
-      const out = mockOutput({ format });
+      const out = mockOutput({ format: "json" });
+      const writer = Layer.effect(
+        Output,
+        Effect.map(Output, (output) => ({
+          ...output,
+          raw: (text, stream) =>
+            stream === "stderr" && text === "hook: managed failure\n"
+              ? outcome === "defect"
+                ? Effect.die(new Error("stderr unavailable"))
+                : Effect.interrupt
+              : output.raw(text, stream),
+        })),
+      ).pipe(Layer.provide(out.layer));
       const attempts = yield* runCommand({
         out,
-        format,
+        writer,
+        failureHook: "report",
         handler: Effect.fail(managedError),
-        duringDrain: () =>
-          Effect.sync(() => {
-            expect(out.failures).toEqual(format === "json" ? report : []);
-          }),
+        duringDrain: () => Effect.sync(() => expect(out.stderrText).toBe("")).pipe(Effect.asVoid),
       });
       expect(out.stdoutText).toBe("");
-      expect(out.failures).toEqual(report);
-      expect(attempts).toEqual([7]);
+      expect(out.stderrText).toBe(outcome === "defect" ? writerDiagnostic : "");
+      expect(out.failures).toEqual([]);
+      expect(attempts).toEqual([outcome === "defect" ? 1 : 130]);
     }),
 );
 

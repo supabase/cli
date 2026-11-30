@@ -37,9 +37,14 @@ If resolution fails, the executor does not start the handler, cache a ref, or fl
 state. Once the handler starts, the executor finalizes even on failure or interruption: it caches
 a present ref before flushing telemetry state once. A missing ref skips only the cache write.
 
-Managed handlers return structured output. Their `onResultReady` hook runs after successful handler
-and required-layer cleanup, before the machine result is written. Legacy handlers own their writes
-and do not use this hook.
+Schema-backed managed handlers return structured output. Their `onResultReady` hook runs after
+successful handler and required-layer cleanup, before the machine result is written.
+
+Schema-backed and void managed handlers can use `onFailure(error, { ux })` for typed failures
+from handler execution, project resolution, or managed flag validation. The hook runs after cleanup
+and is skipped on defects and interruption. Only a stderr line written through the hook's `ux`
+replaces default reporting. `suppressInTextMode` leaves text-mode rendering in place. Legacy
+handlers own their writes and do not use managed hooks.
 
 ## Dependency Direction
 

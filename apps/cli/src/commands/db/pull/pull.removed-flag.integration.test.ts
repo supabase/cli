@@ -30,6 +30,8 @@ const EXPERIMENTAL_MESSAGE = "The --experimental structured-dump mode of db pull
 const EXPERIMENTAL_SUGGESTION =
   "Use --declarative to pull per-object schema files, or pass --experimental=false (or unset SUPABASE_EXPERIMENTAL) for a migration pull.";
 
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
+
 const runDbPull = (
   args: ReadonlyArray<string>,
   opts: {
@@ -50,6 +52,7 @@ const runDbPull = (
     const out = mockOutput({ format: opts.format ?? "text" });
     const analytics = mockContextualAnalytics();
     const layer = Layer.mergeAll(
+      commandExecutorLayer,
       CliOutput.layer(textCliOutputFormatter()),
       Layer.succeed(CliArgs, { args: argv }),
       Stdio.layerTest({ args: Effect.succeed(argv) }),

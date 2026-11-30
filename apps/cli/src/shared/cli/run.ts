@@ -878,9 +878,9 @@ export const runCli = Effect.fnUntraced(function* <
       const processControl = yield* ProcessControl;
       const output = yield* Output;
       const successTrailer = yield* SuccessTrailer;
-      const terminalResponse = yield* Ref.make<"pending" | "attempted" | "writer-defect">(
-        "pending",
-      );
+      const terminalResponse = yield* Ref.make<
+        "pending" | "attempted" | "streaming" | "writer-defect"
+      >("pending");
       const reportFailure = (cause: Cause.Cause<unknown>) =>
         shouldReportFailure(exitCodeForFailure(cause))
           ? ignoreStdoutClosed(output.fail(normalizeCause(cause, suggestionContext)))
@@ -888,6 +888,9 @@ export const runCli = Effect.fnUntraced(function* <
       const exit = yield* program.pipe(
         Effect.provideService(TerminalResponse, {
           markAttempt: Ref.set(terminalResponse, "attempted"),
+          markStreamAttempt: Ref.update(terminalResponse, (state) =>
+            state === "pending" ? "streaming" : state,
+          ),
           markWriterDefect: Ref.set(terminalResponse, "writer-defect"),
         }),
         Effect.exit,
@@ -934,8 +937,12 @@ export const runCli = Effect.fnUntraced(function* <
         // See `shouldReportFailure` and `exitCodeForFailure` for the exit-code/reporting rules; a
         // literal `--help` never reaches this branch — it exits 0 via the success path below.
         const response = yield* Ref.get(terminalResponse);
-        if (response === "pending") {
+        if (response === "pending" || (response === "streaming" && output.format === "text")) {
           yield* reportFailure(cause);
+        } else if (response === "streaming" && shouldReportFailure(exitCode)) {
+          yield* Effect.suspend(() =>
+            output.raw(`${normalizeCause(cause, suggestionContext).message}\n`, "stderr"),
+          ).pipe(Effect.ignoreCause);
         } else if (response === "writer-defect" && shouldReportFailure(exitCode)) {
           yield* Effect.suspend(() =>
             output.raw("Failed to write command output.\n", "stderr"),

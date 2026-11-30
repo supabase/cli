@@ -35,9 +35,9 @@ const collaborators = (out: ReturnType<typeof mockOutput>) =>
 const output = Schema.Struct({ value: Schema.String });
 
 it("requires the handler to return the declared result", () => {
+  // @ts-expect-error The declared schema requires a string value.
   withManagedHandler({
     output,
-    // @ts-expect-error The declared schema requires a string value.
     handler: () => Effect.succeed({ output: { value: 1 } }),
     runtime: { required: Layer.empty, completion: Layer.empty },
   });
@@ -45,18 +45,31 @@ it("requires the handler to return the declared result", () => {
 it("requires explicit and exclusive result ownership", () => {
   const handler = () => Effect.succeed({ output: { value: "done" } });
   const runtime = { required: Layer.empty, completion: Layer.empty };
-  // @ts-expect-error Managed declarations must supply an output schema.
-  withManagedHandler({ handler, runtime });
+  withManagedHandler({ handler: () => Effect.void, runtime });
+  // @ts-expect-error A managed handler with a schema must return its result.
+  withManagedHandler({ output, handler: () => Effect.void, runtime });
+  // @ts-expect-error A managed handler without a schema has no result hook.
+  withManagedHandler({
+    handler: () => Effect.void,
+    runtime,
+    hooks: { onResultReady: () => Effect.void },
+  });
   // @ts-expect-error Legacy declarations cannot supply an output schema.
   withLegacyOutputHandler({ handler, runtime, output });
   // @ts-expect-error Legacy declarations cannot supply hooks.
-  withLegacyOutputHandler({ handler, runtime, hooks: { onResultReady: () => Effect.void } });
+  withLegacyOutputHandler({ handler, runtime, hooks: { onFailure: () => Effect.void } });
   withManagedHandler({
     output,
     handler,
     runtime,
     // @ts-expect-error Hook effects cannot ask for operation services.
     hooks: { onResultReady: () => Effect.asVoid(LinkedProjectCache) },
+  });
+  withManagedHandler({
+    handler: () => Effect.void,
+    runtime,
+    // @ts-expect-error Failure hooks also cannot ask for operation services.
+    hooks: { onFailure: () => Effect.asVoid(LinkedProjectCache) },
   });
 });
 
@@ -104,6 +117,7 @@ it.effect.each(["managed", "legacy"] as const)(
   (adapter) => {
     const cache = mockLinkedProjectCacheTracked();
     const telemetry = mockTelemetryStateTracked();
+    const out = mockOutput({ format: "text" });
     const failure = new Error("project resolution failed");
     let entries = 0;
     const declaration = {
@@ -117,7 +131,18 @@ it.effect.each(["managed", "legacy"] as const)(
     const command = Command.make("test");
     const configured =
       adapter === "managed"
-        ? command.pipe(withManagedHandler({ ...declaration, output }))
+        ? command.pipe(
+            withManagedHandler({
+              ...declaration,
+              output,
+              hooks: {
+                onFailure: (error, { ux }) => {
+                  expect(error).toBe(failure);
+                  return ux.writeStderrLine(error.message);
+                },
+              },
+            }),
+          )
         : command.pipe(
             withLegacyOutputHandler({
               ...declaration,
@@ -127,17 +152,13 @@ it.effect.each(["managed", "legacy"] as const)(
     return Effect.gen(function* () {
       const error = yield* Effect.flip(Command.runWith(configured, { version: "test" })([]));
       expect(error).toBe(failure);
+      expect(out.stderrText).toBe(adapter === "managed" ? "project resolution failed\n" : "");
       expect(entries).toBe(0);
       expect(cache.cacheCount).toBe(0);
       expect(telemetry.flushCount).toBe(0);
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(
-          commandExecutorLayer,
-          collaborators(mockOutput({ format: "text" })),
-          cache.layer,
-          telemetry.layer,
-        ),
+        Layer.mergeAll(commandExecutorLayer, collaborators(out), cache.layer, telemetry.layer),
       ),
     );
   },
@@ -179,6 +200,63 @@ it.effect("keeps legacy bytes and waits for scoped release on interruption", () 
       const exit = yield* Fiber.await(fiber);
       expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
       expect(out.stdoutText).toBe("legacy bytes\n");
+      expect(out.messages).toEqual([]);
+      expect(out.failures).toEqual([]);
+    }).pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
+  }).pipe(Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))));
+});
+
+it.effect("interrupts a blocked stdout byte write and waits for handler cleanup", () => {
+  const out = mockOutput({ format: "stream-json" });
+  return Effect.gen(function* () {
+    const writing = yield* Deferred.make<void>();
+    const releasing = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    let advanced = false;
+    const writer = yield* Output;
+    const fiber = yield* CommandExecutor.use((executor) =>
+      executor.run(
+        {
+          owner: "executor",
+          handler: () =>
+            Effect.gen(function* () {
+              const ux = yield* CommandUX;
+              yield* Effect.addFinalizer(() =>
+                Deferred.succeed(releasing, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                ),
+              );
+              yield* ux.writeStdoutBytes(Uint8Array.of(65));
+              advanced = true;
+            }),
+        },
+        {},
+        Layer.empty,
+      ),
+    ).pipe(
+      Effect.provideService(Output, {
+        ...writer,
+        rawBytes: (bytes) =>
+          writer
+            .rawBytes(bytes)
+            .pipe(
+              Effect.andThen(Deferred.succeed(writing, undefined)),
+              Effect.andThen(Effect.never),
+            ),
+      }),
+      Effect.forkChild,
+    );
+    yield* Effect.gen(function* () {
+      yield* Deferred.await(writing);
+      const cancel = yield* Fiber.interrupt(fiber).pipe(Effect.forkChild);
+      yield* Deferred.await(releasing);
+      expect(fiber.pollUnsafe()).toBeUndefined();
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(cancel);
+      const exit = yield* Fiber.await(fiber);
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+      expect(advanced).toBe(false);
+      expect(out.stdoutText).toBe("A");
       expect(out.messages).toEqual([]);
       expect(out.failures).toEqual([]);
     }).pipe(Effect.ensuring(Deferred.succeed(release, undefined)));

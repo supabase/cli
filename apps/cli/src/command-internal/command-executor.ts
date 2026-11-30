@@ -11,7 +11,7 @@ import {
   Scope,
   type Stdio,
 } from "effect";
-import { Command } from "effect/cli";
+import { Command, type Param } from "effect/cli";
 
 import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
 import { failureBesideClosedStdout, ignoreStdoutClosed } from "../shared/output/errors.ts";
@@ -45,6 +45,10 @@ interface CommandUXShape {
   readonly writeStdout: (text: string) => Effect.Effect<void>;
   /** Appends a newline in text mode and writes nothing in machine modes. */
   readonly writeStdoutLine: CommandUXShape["writeStdout"];
+  /** Await each write before producing more bytes; writes unchanged in every format. */
+  readonly writeStdoutBytes: (bytes: Uint8Array) => Effect.Effect<void>;
+  /** Tracks the project for invocation cleanup, including when subsequent work fails. */
+  readonly setProjectRef: (ref: string) => Effect.Effect<void>;
 }
 
 export class CommandUX extends Context.Service<CommandUX, CommandUXShape>()("supabase/CommandUX") {}
@@ -53,12 +57,26 @@ interface ResultReadyContext {
   readonly ux: Pick<CommandUXShape, "writeStdoutLine">;
 }
 
+interface FailureContext {
+  readonly ux: {
+    readonly writeStderrLine: (
+      text: string,
+      options?: { readonly suppressInTextMode?: boolean },
+    ) => Effect.Effect<void>;
+  };
+}
+
 /**
  * Hooks let commands react to named events while the executor owns their order.
  * Add a hook when a command needs to act at a distinct point in its lifecycle,
  * for example after result delivery or when the invocation ends.
  */
-interface ManagedHooks<A> {
+interface FailureHooks<E> {
+  /** Runs for typed failures without defects or interruption. Only an emitted line replaces default reporting. */
+  readonly onFailure?: (error: E, context: FailureContext) => Effect.Effect<void>;
+}
+
+interface ManagedHooks<A, E> extends FailureHooks<E> {
   /**
    * Runs once in every output mode after the handler returns and required cleanup succeeds.
    * Failure or interruption before that point skips the hook.
@@ -96,7 +114,7 @@ type Declaration<
   PR,
 > = Handler<Flags, Project, A, E, R, PE, PR> & {
   readonly output: S;
-  readonly hooks?: ManagedHooks<NoInfer<A>>;
+  readonly hooks?: ManagedHooks<NoInfer<A>, ManagedFailure<E, PE>>;
 };
 
 type LegacyDeclaration<Flags, Project extends ProjectRef, E, R, PE, PR> = Handler<
@@ -109,6 +127,36 @@ type LegacyDeclaration<Flags, Project extends ProjectRef, E, R, PE, PR> = Handle
   PR
 > & { readonly output?: never; readonly hooks?: never };
 
+type VoidDeclaration<Flags, Project extends ProjectRef, E, R, PE, PR> = Handler<
+  Flags,
+  Project,
+  void,
+  E,
+  R,
+  PE,
+  PR
+> & {
+  readonly output?: never;
+  readonly hooks?: FailureHooks<ManagedFailure<E, PE>> & { readonly onResultReady?: never };
+};
+
+type ManagedFailure<E, PE> = NoInfer<E | PE> | InvalidOutputFormatError | RemovedSurfaceError;
+
+type ManagedDeclaration<
+  Flags,
+  Project extends ProjectRef,
+  S extends ResultSchema,
+  A extends ManagedResult<S>,
+  E,
+  R,
+  PE,
+  PR,
+> = Declaration<Flags, Project, S, A, E, R, PE, PR> | VoidDeclaration<Flags, Project, E, R, PE, PR>;
+
+const hasOutput = <D extends { readonly output?: ResultSchema }>(
+  declaration: D,
+): declaration is Extract<D, { readonly output: ResultSchema }> => declaration.output !== undefined;
+
 type ExecutionDeclaration<
   Flags,
   Project extends ProjectRef,
@@ -119,7 +167,7 @@ type ExecutionDeclaration<
   PE,
   PR,
 > =
-  | (Declaration<Flags, Project, S, A, E, R, PE, PR> & { readonly owner: "executor" })
+  | (ManagedDeclaration<Flags, Project, S, A, E, R, PE, PR> & { readonly owner: "executor" })
   | (LegacyDeclaration<Flags, Project, E, R, PE, PR> & { readonly owner: "handler" });
 
 type ExecutionServices =
@@ -148,6 +196,7 @@ interface CommandExecutorShape {
     declaration: ExecutionDeclaration<Flags, Project, S, A, E, R, PE, PR>,
     flags: Flags,
     required: Layer.Layer<LA, LE, LR>,
+    config?: Record<string, Param.Any>,
   ) => Effect.Effect<
     void,
     E | PE | LE | InvalidOutputFormatError | RemovedSurfaceError,
@@ -163,12 +212,16 @@ const isMachine = (output: Output["Service"]) => output.format !== "text";
 
 // TODO(CLI-3186): Share stderr and task primitives with Output. Until then, delegate to
 // Output so messages pause the same spinner that legacy commands use.
-const commandUX = (output: Output["Service"]): CommandUXShape => {
+const commandUX = (
+  output: Output["Service"],
+  invocation: Pick<CommandUXShape, "writeStdoutBytes" | "setProjectRef">,
+): CommandUXShape => {
   const writeStdout: CommandUXShape["writeStdout"] = (text) =>
     isMachine(output) ? Effect.void : output.raw(text);
   const writeStderr: CommandUXShape["writeStderr"] = (text, options) =>
     options?.suppressInMachineMode && isMachine(output) ? Effect.void : output.raw(text, "stderr");
   return {
+    ...invocation,
     requireHostedMutationConsent,
     task: (message, operation) =>
       isMachine(output)
@@ -197,7 +250,7 @@ const commandUX = (output: Output["Service"]): CommandUXShape => {
 
 const bestEffort = (effect: Effect.Effect<void>) => effect.pipe(Effect.ignoreCause);
 
-const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
+const run: CommandExecutorShape["run"] = (declaration, flags, required, config) =>
   Effect.gen(function* () {
     const requiredScope = yield* Scope.fork(yield* Scope.Scope);
     // Acquire before instrumentation, as with Command.provide. Do not borrow a memoized scope
@@ -210,21 +263,58 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
     const output = yield* Output;
     const cache = yield* LinkedProjectCache;
     const telemetry = yield* TelemetryState;
-    const ux = commandUX(output);
-    let finalize = Effect.void;
+    let linkedProject: string | undefined;
+    let entered = false;
+    const response = yield* TerminalResponse;
+    const attempted = yield* Ref.make(false);
+    const markAttempt = (mark: Effect.Effect<void>) =>
+      Ref.set(attempted, true).pipe(Effect.andThen(mark));
+    const writeOutput = (mark: Effect.Effect<void>, write: () => Effect.Effect<void>) =>
+      mark.pipe(
+        Effect.andThen(Effect.suspend(write)),
+        Effect.tapCause((cause) => {
+          const remaining = failureBesideClosedStdout(cause);
+          return remaining !== undefined && Cause.hasDies(remaining) && !Cause.hasInterrupts(cause)
+            ? response.markWriterDefect
+            : Effect.void;
+        }),
+      );
+    const ux = commandUX(output, {
+      writeStdoutBytes: (bytes) =>
+        bytes.byteLength === 0
+          ? Effect.void
+          : writeOutput(markAttempt(response.markStreamAttempt), () => output.rawBytes(bytes)),
+      setProjectRef: (ref) =>
+        Effect.sync(() => {
+          linkedProject = ref;
+        }),
+    });
+    const finalize = Effect.suspend(() => {
+      if (!entered) return Effect.void;
+      const ref = linkedProject;
+      const cacheProject = ref === undefined ? Effect.void : Effect.suspend(() => cache.cache(ref));
+      const flush = Effect.suspend(() => telemetry.flush);
+      // Preserve db dump's exit behavior if a cache or telemetry finalizer defects after delivery.
+      return declaration.owner === "executor" && declaration.output === undefined
+        ? cacheProject.pipe(Effect.ensuring(flush))
+        : bestEffort(cacheProject).pipe(Effect.ensuring(bestEffort(flush)));
+    });
     const start = <A, E, R>(
       handler: () => Effect.Effect<A, E, R>,
       project: Option.Option<string>,
     ) =>
       Effect.suspend(() => {
         // Arm cleanup at handler entry, not while resolution is still interruptible.
-        finalize = (
-          Option.isSome(project)
-            ? bestEffort(Effect.suspend(() => cache.cache(project.value)))
-            : Effect.void
-        ).pipe(Effect.ensuring(bestEffort(Effect.suspend(() => telemetry.flush))));
+        entered = true;
+        linkedProject = Option.getOrUndefined(project);
         return handler();
       });
+    const inInvocation = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provideService(CommandUX, ux),
+        Effect.scoped,
+        Effect.provideContext(services),
+      );
     const execute = <Project extends ProjectRef, A, E, R, PE, PR>(
       declaration: Handler<typeof flags, Project, A, E, R, PE, PR>,
     ) =>
@@ -237,12 +327,9 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
           () => declaration.handler(flags, project),
           typeof project === "string" ? Option.some(project) : project,
         );
-      }).pipe(Effect.provideService(CommandUX, ux), Effect.scoped, Effect.provideContext(services));
+      }).pipe(inInvocation);
     const instrument = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
-      operation.pipe(
-        Effect.ensuring(Effect.suspend(() => finalize)),
-        withCommandTelemetry({ flags }),
-      );
+      operation.pipe(Effect.ensuring(finalize), withCommandTelemetry({ flags, config }));
 
     if (declaration.owner === "handler") {
       // Legacy writes do not mark a terminal attempt: the runner owns unhandled failures.
@@ -253,19 +340,46 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       );
     }
 
-    const response = yield* TerminalResponse;
-    const attempted = yield* Ref.make(false);
     const writeTerminal = (write: () => Effect.Effect<void>) =>
-      Ref.set(attempted, true).pipe(
-        Effect.andThen(response.markAttempt),
-        Effect.andThen(Effect.suspend(write)),
-        Effect.tapCause((cause) => {
-          const remaining = failureBesideClosedStdout(cause);
-          return remaining !== undefined && Cause.hasDies(remaining) && !Cause.hasInterrupts(cause)
-            ? response.markWriterDefect
-            : Effect.void;
-        }),
+      writeOutput(markAttempt(response.markAttempt), write);
+
+    const finish = <E>(exit: Exit.Exit<void, E>, onFailure?: FailureHooks<E>["onFailure"]) =>
+      Effect.gen(function* () {
+        if (Exit.isSuccess(exit)) return;
+        // The runner reports defects after shutdown, where a signal can still suppress diagnostics.
+        if (!Cause.hasDies(exit.cause) && !Cause.hasInterrupts(exit.cause)) {
+          const typed = Cause.findErrorOption(exit.cause);
+          if (Option.isSome(typed)) {
+            if (onFailure) {
+              yield* onFailure(typed.value, {
+                ux: {
+                  writeStderrLine: (text, options) =>
+                    options?.suppressInTextMode && !isMachine(output)
+                      ? Effect.void
+                      : writeTerminal(() => ux.writeStderrLine(text)),
+                },
+              });
+            }
+            if (isMachine(output) && !(yield* Ref.get(attempted))) {
+              yield* ignoreStdoutClosed(
+                writeTerminal(() => output.fail(normalizeCliError(typed.value))),
+              );
+            }
+          }
+        }
+        return yield* Effect.failCause(exit.cause);
+      });
+
+    if (!hasOutput(declaration)) {
+      const exit = yield* execute(declaration).pipe(
+        Effect.onExit((exit) => Scope.close(requiredScope, exit)),
+        instrument,
+        // Instrumentation can reject flags before entering the handler.
+        Effect.onExit((exit) => (entered ? Effect.void : Scope.close(requiredScope, exit))),
+        Effect.exit,
       );
+      return yield* finish(exit, declaration.hooks?.onFailure);
+    }
 
     const exit = yield* Effect.gen(function* () {
       // Keep handler finalizers inside the services' lifetime, and own release before delivery.
@@ -283,22 +397,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         yield* writeTerminal(() => output.result(encoded));
       }
     }).pipe(instrument, Effect.exit);
-    if (Exit.isSuccess(exit)) return;
-    // Only typed machine errors need the command's output context. The runner reports other
-    // failures after shutdown, so a signal during shutdown can still suppress their diagnostics.
-    if (
-      isMachine(output) &&
-      !(yield* Ref.get(attempted)) &&
-      !Cause.hasDies(exit.cause) &&
-      !Cause.hasInterrupts(exit.cause)
-    ) {
-      const typed = Cause.findErrorOption(exit.cause);
-      if (Option.isSome(typed)) {
-        const report = normalizeCliError(typed.value);
-        yield* ignoreStdoutClosed(writeTerminal(() => output.fail(report)));
-      }
-    }
-    return yield* Effect.failCause(exit.cause);
+    return yield* finish(exit, declaration.hooks?.onFailure);
   }).pipe(Effect.scoped);
 
 export const commandExecutorLayer = Layer.succeed(CommandExecutor, { run });
@@ -324,14 +423,20 @@ export const withManagedHandler = <
   PE = never,
   PR = never,
 >(
-  declaration: Declaration<Flags, Project, S, A, E, R, PE, PR> & {
+  declaration: ManagedDeclaration<Flags, Project, S, A, E, R, PE, PR> & {
     readonly runtime: ExecutionRuntime<LA, LE, LR, CA, CE, CR>;
+    readonly config?: Record<string, Param.Any>;
   },
 ) =>
   flow(
     Command.withHandler((flags: Flags) =>
       CommandExecutor.use((executor) =>
-        executor.run({ ...declaration, owner: "executor" }, flags, declaration.runtime.required),
+        executor.run<Flags, Project, S, A, E, R, LA, LE, LR, PE, PR>(
+          { ...declaration, owner: "executor" },
+          flags,
+          declaration.runtime.required,
+          declaration.config,
+        ),
       ),
     ),
     Command.provide(declaration.runtime.completion),

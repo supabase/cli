@@ -1,4 +1,5 @@
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -8,34 +9,14 @@ import { dbConfig, dbConfigPoolerFallback } from "../../../command-internal/db-c
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { Output } from "../../../shared/output/output.service.ts";
-import { ProcessControl } from "../../../shared/runtime/process-control.service.ts";
 import { parseSchemaFlags } from "../../../command-internal/schema-flags.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
-import { DbDumpRunError } from "./dump.errors.ts";
 import { dbDump } from "./dump.handler.ts";
-import { dbDumpRuntimeLayer } from "./dump.layers.ts";
+import { dbDumpRuntime } from "./dump.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
-
-/**
- * `db dump` has no `--output-format` machine envelope; it streams pg_dump SQL to
- * stdout (or `--file`) in every mode. A run failure (nonzero container exit) sends the
- * diagnostic to stderr and exits 1 in json/stream-json mode instead of letting
- * `withJsonErrorHandling` corrupt already-written SQL with a JSON error object.
- */
-const onRunFailure = (error: DbDumpRunError) =>
-  Effect.gen(function* () {
-    const output = yield* Output;
-    if (output.format === "text") return yield* error;
-    const processControl = yield* ProcessControl;
-    yield* output.raw(`${error.message}\n`, "stderr");
-    yield* processControl.setExitCode(1);
-  });
 
 const config = {
   dryRun: Flag.Boolean("dry-run").pipe(
@@ -109,28 +90,17 @@ export const dbDumpCommand = Command.make("dump", config).pipe(
       description: "Dump custom roles from the local database",
     },
   ]),
-  Command.withHandler((flags) =>
-    dbDump(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "dry-run": flags.dryRun,
-          "data-only": flags.dataOnly,
-          "use-copy": flags.useCopy,
-          exclude: flags.exclude,
-          "role-only": flags.roleOnly,
-          "keep-comments": flags.keepComments,
-          file: flags.file,
-          // Never add `password` to `safeFlags`; it must stay `<redacted>` in telemetry.
-          password: flags.password,
-          schema: flags.schema,
-        },
-        aliases: { s: "schema", x: "exclude", f: "file", p: "password" },
-      }),
-      Effect.catchTag("DbDumpRunError", onRunFailure),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(dbDumpRuntimeLayer),
+  withManagedHandler({
+    config,
+    handler: dbDump,
+    runtime: dbDumpRuntime,
+    hooks: {
+      onFailure: (error, { ux }) =>
+        Predicate.isTagged(error, "DbDumpRunError")
+          ? ux.writeStderrLine(error.message, { suppressInTextMode: true })
+          : Effect.void,
+    },
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({
