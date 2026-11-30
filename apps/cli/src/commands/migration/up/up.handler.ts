@@ -12,7 +12,10 @@ import {
   requireTargetMutationConsent,
 } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import { MigrationApplyError, applyMigrations } from "../../../command-internal/migration-apply.ts";
-import { migrationChecksRun } from "../../../command-internal/migration-checks.ts";
+import {
+  migrationChecksRun,
+  preflightMigrationChecks,
+} from "../../../command-internal/migration-checks.ts";
 import {
   findPendingMigrations,
   listLocalMigrationPaths,
@@ -98,6 +101,9 @@ const runUp = Effect.fnUntraced(function* (flags: MigrationUpFlags) {
           }),
         );
 
+        const checksRun = migrationChecksRun(toml, flags.skipChecks, flagsForTarget(target));
+        if (pending.length > 0) yield* preflightMigrationChecks(checksRun);
+
         const vaultSecrets = toml.vault.filter((secret) => secret.resolved);
         if (pending.length > 0 || vaultSecrets.length > 0) {
           yield* requireTargetMutationConsent(cfg, {
@@ -122,7 +128,7 @@ const runUp = Effect.fnUntraced(function* (flags: MigrationUpFlags) {
           path,
           pending,
           (message) => new MigrationApplyError({ message }),
-          migrationChecksRun(toml, flags.skipChecks, flagsForTarget(target)),
+          checksRun,
         );
 
         if (output.format === "text") {

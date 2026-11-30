@@ -55,6 +55,23 @@ const ObjectName = Schema.String.check(
   ),
 );
 
+// Entries v3.4.0 accepted: the first dot splits schema from name and either part may hold literal
+// quotes. They load, and are rewritten into the quoted form the checks parse.
+const LegacyObjectName = Schema.String.check(
+  Schema.isPattern(/^(?![\s\S]*\$sbcq?\$)(?!\s)[^.]*[^.\s]\.(?!\s)[\s\S]*\S(?![\s\S])/u),
+);
+
+const isObjectName = (value: string): boolean => Schema.is(ObjectName)(value);
+const isLegacyObjectName = (value: string): boolean => Schema.is(LegacyObjectName)(value);
+
+const quotePart = (part: string): string => `"${part.replaceAll('"', '""')}"`;
+
+const normalizeObjectName = (entry: unknown): unknown => {
+  if (typeof entry !== "string" || isObjectName(entry) || !isLegacyObjectName(entry)) return entry;
+  const dot = entry.indexOf(".");
+  return `${quotePart(entry.slice(0, dot))}.${quotePart(entry.slice(dot + 1))}`;
+};
+
 const TypedMigrationChecks = Schema.Struct({
   ...mapMigrationCheckRules((rule) =>
     Schema.optionalKey(
@@ -131,8 +148,6 @@ const isSeverity = (value: unknown): boolean => SEVERITIES.some((severity) => se
 const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isObjectName = Schema.is(ObjectName);
-
 interface RawIssue {
   readonly path: ReadonlyArray<PropertyKey>;
   readonly issue: string;
@@ -174,7 +189,7 @@ const exclusionIssues = (exclude: unknown): Array<RawIssue> => {
       ];
     }
     return entries.flatMap((entry, index) =>
-      isObjectName(entry)
+      isObjectName(entry) || isLegacyObjectName(entry)
         ? []
         : [
             {
@@ -212,7 +227,7 @@ const dedupeExclusions = (
     exclude: Object.fromEntries(
       Object.entries(exclude).map(([rule, entries]) => [
         rule,
-        Array.isArray(entries) ? [...new Set(entries)] : entries,
+        Array.isArray(entries) ? [...new Set(entries.map(normalizeObjectName))] : entries,
       ]),
     ),
   };

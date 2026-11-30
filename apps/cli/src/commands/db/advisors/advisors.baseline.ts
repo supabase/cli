@@ -104,17 +104,26 @@ const excludeList = (
   document: unknown,
   rule: MigrationCheckRule,
   appliedRemote: string | undefined,
-): { readonly path: ReadonlyArray<string>; readonly existing: ReadonlyArray<string> } => {
+): {
+  readonly path: ReadonlyArray<string>;
+  readonly existing: ReadonlyArray<string>;
+  /** The root list is a non-array value (an `env(...)` reference) a new remote list would shadow. */
+  readonly shadowsRootValue: boolean;
+} => {
   const rootPath = [...EXCLUDE_PATH, rule];
   if (appliedRemote === undefined) {
-    return { path: rootPath, existing: fileEntries(document, rootPath) };
+    return { path: rootPath, existing: fileEntries(document, rootPath), shadowsRootValue: false };
   }
   const remotePath = ["remotes", appliedRemote, ...rootPath];
+  const remoteList = getDocumentValue(document, remotePath);
+  const rootValue = getDocumentValue(document, rootPath);
   return {
     path: remotePath,
-    existing: Array.isArray(getDocumentValue(document, remotePath))
+    existing: Array.isArray(remoteList)
       ? fileEntries(document, remotePath)
       : fileEntries(document, rootPath),
+    shadowsRootValue:
+      !Array.isArray(remoteList) && rootValue !== undefined && !Array.isArray(rootValue),
   };
 };
 
@@ -154,8 +163,14 @@ export const writeBaseline = Effect.fn("db.advisors.baseline.write")(function* (
       ? "[db.migrations.checks.exclude]"
       : `[remotes.${appliedRemote}.db.migrations.checks.exclude]`;
   const added: Array<BaselineExclusion> = [];
+  const shadowed: Array<string> = [];
+  let unrepresentable = 0;
   const edits = MIGRATION_CHECK_RULES.flatMap((rule) => {
-    const { path, existing } = excludeList(loaded.rawDocument, rule, appliedRemote);
+    const { path, existing, shadowsRootValue } = excludeList(
+      loaded.rawDocument,
+      rule,
+      appliedRemote,
+    );
     const skipped = new Set(
       [
         ...existing,
@@ -166,11 +181,17 @@ export const writeBaseline = Effect.fn("db.advisors.baseline.write")(function* (
     for (const finding of findings) {
       const key = objectKey(rule, finding.schema, finding.name);
       const object = exclusionEntry(finding.schema, finding.name);
-      if (finding.rule !== rule || object === undefined || skipped.has(key)) continue;
+      if (finding.rule !== rule) continue;
+      if (object === undefined) {
+        unrepresentable += 1;
+        continue;
+      }
+      if (skipped.has(key)) continue;
       skipped.add(key);
       objects.push(object);
     }
     objects.sort();
+    if (shadowsRootValue && objects.length > 0) shadowed.push(rule);
     added.push(...objects.map((object) => ({ rule, object })));
     return objects.length === 0 ? [] : [{ path, value: [...existing, ...objects] }];
   });
@@ -178,6 +199,13 @@ export const writeBaseline = Effect.fn("db.advisors.baseline.write")(function* (
     "advisor.baseline.finding_count": findings.length,
     "advisor.baseline.added_count": added.length,
   });
+
+  if (shadowed.length > 0) {
+    return yield* new DbAdvisorsBaselineError({
+      message: `${shadowed.join(", ")} in ${table} would replace a list the base config sets by reference. Add the entries to ${table} by hand.`,
+      reason: "layout",
+    });
+  }
 
   if (edits.length > 0) {
     if (loaded.rawText === undefined) {
@@ -207,10 +235,16 @@ export const writeBaseline = Effect.fn("db.advisors.baseline.write")(function* (
     const objects = added.filter((entry) => entry.rule === rule).map((entry) => entry.object);
     return objects.length === 0 ? [] : [`  ${rule}: ${objects.join(", ")}`];
   });
+  const unwritten =
+    unrepresentable === 0
+      ? ""
+      : ` ${unrepresentable} ${unrepresentable === 1 ? "finding" : "findings"} could not be written because the object name holds a reserved delimiter.`;
   const message =
-    added.length === 0
+    added.length === 0 && unrepresentable === 0
       ? `No new findings: ${configPath} already excludes every current finding.`
-      : `Added ${added.length} ${added.length === 1 ? "object" : "objects"} to ${table} in ${configPath}.`;
+      : added.length === 0
+        ? `No findings added to ${configPath}.${unwritten}`
+        : `Added ${added.length} ${added.length === 1 ? "object" : "objects"} to ${table} in ${configPath}.${unwritten}`;
   const result = { baseline: { config: configPath, added, message } };
   if (Option.getOrUndefined(outputFlag) === "json") {
     yield* output.raw(encodeSortedJson(result));

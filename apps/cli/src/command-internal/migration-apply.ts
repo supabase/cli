@@ -98,6 +98,13 @@ export const hasTransactionControl = (sql: string): boolean => {
   return TRANSACTION_CONTROL_PATTERN.test(upper);
 };
 
+const leadingWord = (sql: string): string | undefined =>
+  trimLeadingSqlComments(sql)
+    .replace(/\/\*[\s\S]*?\*\/|--[^\n]*/gu, " ")
+    .trim()
+    .split(/[\s;]+/u)[0]
+    ?.toUpperCase();
+
 const ROLE_REVERT_PATTERN =
   /^(?:RESET\s+ROLE|RESET\s+SESSION\s+AUTHORIZATION|SET\s+(?:SESSION\s+)?ROLE(?:\s+TO\s+|\s*=\s*|\s+)(?:NONE|DEFAULT)|SET\s+SESSION\s+AUTHORIZATION\s+DEFAULT|DISCARD\s+ALL)(?:\s|;|$)/u;
 
@@ -464,11 +471,19 @@ const execMigrationBatch = <E, C = never>(
 
       const executeSequentially = (cleanup: string) =>
         Effect.gen(function* () {
+          // Statements inside an authored transaction commit only with its COMMIT.
+          let inTransaction = false;
           for (const [index, statement] of statements.entries()) {
             yield* session
               .exec(statement)
               .pipe(Effect.mapError((cause) => formatExecBatchError(cause, index, statement)));
-            markCommitted();
+            if (hasTransactionControl(statement)) {
+              const word = leadingWord(statement);
+              inTransaction = word === "BEGIN" || word === "START";
+              if (word === "COMMIT" || word === "END") markCommitted();
+            } else if (!inTransaction) {
+              markCommitted();
+            }
             if (restoreRole !== undefined && revertsToLoginRole(statement)) {
               yield* session
                 .exec(restoreRole)

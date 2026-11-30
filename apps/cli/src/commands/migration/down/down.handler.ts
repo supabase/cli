@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path } from "effect";
+import { Effect, FileSystem, Option, Path, Ref } from "effect";
 
 import { DnsResolverFlag } from "../../../command-internal/global-flags.ts";
 import { Output } from "../../../shared/output/output.service.ts";
@@ -14,6 +14,8 @@ import {
 } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import { migrateAndSeed } from "../../../command-internal/migrate-and-seed.ts";
 import {
+  MigrationChecksDeferral,
+  type MigrationChecksBlockedError,
   MigrationChecksSkipped,
   migrationChecksRun,
   preflightMigrationChecks,
@@ -95,6 +97,7 @@ const runDown = Effect.fnUntraced(function* (flags: MigrationDownFlags) {
         });
         yield* dropUserSchemas(session);
         yield* upsertVaultSecrets(session, toml.vault);
+        const deferredChecks = yield* Ref.make(Option.none<MigrationChecksBlockedError>());
         const checks = yield* migrateAndSeed(session, fs, path, cliSettings.workdir, version, {
           migrationsEnabled: toml.migrationsEnabled,
           seed: toml.seed,
@@ -105,7 +108,13 @@ const runDown = Effect.fnUntraced(function* (flags: MigrationDownFlags) {
           schemaPaths: [],
           checks: toml,
           checksTargetFlags: targetFlags,
-        }).pipe(Effect.provideService(MigrationChecksSkipped, flags.skipChecks));
+        }).pipe(
+          Effect.provideService(MigrationChecksSkipped, flags.skipChecks),
+          Effect.provideService(MigrationChecksDeferral, deferredChecks),
+        );
+        // Reported after seeding, as a local reset reports it once the services are back.
+        const blocked = yield* Ref.get(deferredChecks);
+        if (Option.isSome(blocked)) return yield* blocked.value;
 
         if (output.format !== "text") {
           yield* output.success("Migrations reverted", {

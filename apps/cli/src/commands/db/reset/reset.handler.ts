@@ -29,6 +29,7 @@ import {
 } from "../../../command-internal/migrate-and-seed.ts";
 import { applyMigrations, applySchemaFiles } from "../../../command-internal/migration-apply.ts";
 import {
+  type MigrationChecksBlockedError,
   MigrationChecksReplayReport,
   type MigrationChecksReport,
   MigrationChecksSkipped,
@@ -269,6 +270,7 @@ export const dbReset = Effect.fn("db.reset")(function* (flags: DbResetFlags) {
       ],
     });
     yield* output.raw(`Resetting remote database${toLogMessage(resolvedVersion)}\n`, "stderr");
+    const blockedChecks = yield* Ref.make(Option.none<MigrationChecksBlockedError>());
 
     yield* Effect.scoped(
       Effect.gen(function* () {
@@ -304,7 +306,12 @@ export const dbReset = Effect.fn("db.reset")(function* (flags: DbResetFlags) {
             pending.length === 0 ? undefined : yield* startMigrationChecks(session, checksRun);
           yield* applyMigrations(session, fs, path, pending, applyError);
           if (tracker !== undefined) {
-            yield* Ref.set(checksReport, Option.some(yield* tracker.endState));
+            yield* tracker.endState.pipe(
+              Effect.flatMap((report) => Ref.set(checksReport, Option.some(report))),
+              Effect.catchTag("MigrationChecksBlockedError", (error) =>
+                Ref.set(blockedChecks, Option.some(error)),
+              ),
+            );
           }
         }
 
@@ -315,6 +322,9 @@ export const dbReset = Effect.fn("db.reset")(function* (flags: DbResetFlags) {
         }
       }).pipe(Effect.withSpan("db.reset.applyMigrations")),
     );
+    // Reported after seeding, as a local reset reports it once the services are back.
+    const blocked = yield* Ref.get(blockedChecks);
+    if (Option.isSome(blocked)) return yield* blocked.value;
 
     if (output.format !== "text") {
       yield* output.success("Reset remote database.", yield* resultWithChecks);

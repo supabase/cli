@@ -240,7 +240,8 @@ const findingRenderer = () => {
 };
 
 /** Identifies a rule's finding on one object, the unit `[db.migrations.checks.exclude]` matches. */
-const objectKey = (finding: Finding): string => JSON.stringify([finding.rule, objectName(finding)]);
+const objectKey = (finding: Finding): string =>
+  JSON.stringify([finding.rule, finding.schema, finding.name]);
 
 const findingKey = (finding: Finding): string =>
   JSON.stringify([finding.rule, finding.schema, finding.name, finding.type, finding.detail]);
@@ -302,8 +303,9 @@ const readFindings = Effect.fn("MigrationChecks.read")(function* (
   session: DbSession,
   run: Pick<MigrationChecksRun, "policy" | "exposedSchemas">,
 ) {
+  const timeoutMs = yield* MigrationChecksTimeoutMs;
   const read = yield* buildChecks(() =>
-    buildAfterCommitRead(run.policy, { exposedSchemas: run.exposedSchemas }),
+    buildAfterCommitRead(run.policy, { exposedSchemas: run.exposedSchemas, timeoutMs }),
   );
   const recover = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(

@@ -704,12 +704,15 @@ describe("db advisors — linked", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("--baseline rejects --type, --level and --fail-on", () => {
+  const conflicts: ReadonlyArray<readonly [string, Partial<DbAdvisorsFlags>]> = [
+    ["--type", { type: Option.some("security") }],
+    ["--level", { level: Option.some("error") }],
+    ["--fail-on", { failOn: Option.some("error") }],
+  ];
+  it.effect.each(conflicts)("--baseline rejects %s", ([, conflicting]) => {
     const { layer, api } = setup({ securityLints: [securityLint] });
     return Effect.gen(function* () {
-      const exit = yield* Effect.exit(
-        dbAdvisors(linkedFlags({ baseline: true, level: Option.some("error") })),
-      );
+      const exit = yield* Effect.exit(dbAdvisors(linkedFlags({ baseline: true, ...conflicting })));
       expect(Exit.isFailure(exit) && Cause.pretty(exit.cause)).toContain("cannot be combined");
       expect(api.requests).toEqual([]);
     }).pipe(Effect.provide(layer));

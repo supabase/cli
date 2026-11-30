@@ -47,7 +47,7 @@ const config = {
   ),
   skipChecks: Flag.Boolean("skip-checks").pipe(
     Flag.withDescription(
-      "Skip the [db.migrations.checks] security checks when replaying local migrations.",
+      "When replaying local migrations, skip the [db.migrations.checks] security checks.",
     ),
     Flag.withDefault(false),
   ),

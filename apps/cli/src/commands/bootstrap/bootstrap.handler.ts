@@ -412,7 +412,12 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
         preapproved: Option.some(consent),
         emitStructuredResult: false,
         skipChecks: false,
-      }).pipe(pushNotify, Effect.retry(retry), Effect.withSpan("bootstrap.pushMigrations"));
+      }).pipe(
+        pushNotify,
+        // A retry would skip the checks for the migrations the failed run already recorded.
+        Effect.retry({ ...retry, while: (error) => error._tag !== "MigrationChecksBlockedError" }),
+        Effect.withSpan("bootstrap.pushMigrations"),
+      );
 
       if (isText) {
         const suggestion = suggestAppStart(path, runtimeInfo.cwd, workdir, starter.start, aqua);

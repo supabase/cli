@@ -179,10 +179,7 @@ describe("db.migrations.checks TOML loading", () => {
     '"public."',
     '""',
     "42",
-    '"public.\\"legacy"',
-    '"pub\\"lic.t"',
     '"public.t$sbc$"',
-    '"\\"public.t"',
   ])("rejects malformed exclusion entry %s and names its value and index", (entry) =>
     Effect.gen(function* () {
       const issues = yield* loadIssues(
@@ -217,6 +214,18 @@ describe("db.migrations.checks TOML loading", () => {
           message:
             'Unknown rule "rls_disabled_in_publc" in [db.migrations.checks]. Did you mean "rls_disabled_in_public"?',
         },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
+
+  it("loads exclusions with literal quotes that v3.4.0 accepted, in quoted form", () =>
+    Effect.gen(function* () {
+      const loaded = yield* loadToml(
+        '[db.migrations.checks.exclude]\nrls_disabled_in_public = ["public.\\"legacy", "pub\\"lic.t", "public.\\"legacy", "\\"public\\".\\"t\\""]',
+      );
+      expect(loaded.config.db.migrations.checks?.exclude?.rls_disabled_in_public).toEqual([
+        '"public"."""legacy"',
+        '"pub""lic"."t"',
+        '"public"."t"',
       ]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
 
