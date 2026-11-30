@@ -64,7 +64,7 @@ export const makeSpec = (): ProcessRecipeSpec<Creation> => ({
       return {
         DATABASE_URL: databaseUrl,
         SERVER_HOST: container ? "0.0.0.0" : "127.0.0.1",
-        ...(http === undefined ? {} : { STORAGE_PORT: String(http.port), PORT: String(http.port) }),
+        ...(http === undefined ? {} : { SERVER_PORT: String(http.port) }),
         ANON_KEY: creation.config.anonKey ?? anon,
         SERVICE_KEY: creation.config.serviceRoleKey ?? service,
         AUTH_JWT_SECRET: jwt,
@@ -81,7 +81,6 @@ export const makeSpec = (): ProcessRecipeSpec<Creation> => ({
         DB_USER: db.username ?? "supabase_admin",
         DB_PASSWORD: db.password ?? "postgres",
         DB_NAME: db.database,
-        FILE_STORAGE_BACKEND_PATH: filePath,
         STORAGE_FILE_BACKEND_PATH: filePath,
         TUS_URL_PATH: `${apiPath}/upload/resumable`,
         S3_PROTOCOL_PREFIX: apiPath,
