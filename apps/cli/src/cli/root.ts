@@ -29,6 +29,7 @@ import { functionsCommand } from "../commands/functions/functions.command.ts";
 import { genCommand } from "../commands/gen/gen.command.ts";
 import { initCommand } from "../commands/init/init.command.ts";
 import { inspectCommand } from "../commands/inspect/inspect.command.ts";
+import { issuesCommand } from "../commands/issues/issues.command.ts";
 import { issueCommand } from "../commands/issue/issue.command.ts";
 import { linkCommand } from "../commands/link/link.command.ts";
 import { logsCommandFor } from "../commands/logs/logs.command.ts";
@@ -45,6 +46,7 @@ import { pullCommand } from "../commands/pull/pull.command.ts";
 import { secretsCommand } from "../commands/secrets/secrets.command.ts";
 import { seedCommand } from "../commands/seed/seed.command.ts";
 import { servicesCommand } from "../commands/services/services.command.ts";
+import { skillCommand } from "../commands/skill/skill.command.ts";
 import { snippetsCommand } from "../commands/snippets/snippets.command.ts";
 import { sslEnforcementCommand } from "../commands/ssl-enforcement/ssl-enforcement.command.ts";
 import { ssoCommand } from "../commands/sso/sso.command.ts";
@@ -58,6 +60,7 @@ import { unlinkCommand } from "../commands/unlink/unlink.command.ts";
 import { vanitySubdomainsCommand } from "../commands/vanity-subdomains/vanity-subdomains.command.ts";
 import { whoamiCommand } from "../commands/whoami/whoami.command.ts";
 import { CLI_VERSION, cliBuildChannel } from "../shared/cli/version.ts";
+import { commandExecutorLayer } from "../command-internal/command-executor.ts";
 import { commandTargetLayer } from "../shared/output/command-target.layer.ts";
 import { machineErrorContextLayer } from "../shared/output/machine-error-context.layer.ts";
 import { outputLayerFor } from "../shared/output/output.layer.ts";
@@ -149,14 +152,19 @@ interface RootCommandFeatures {
   readonly computeEnabled?: boolean;
 }
 
-/** Agents default to stream-json for Stack-backed `functions serve`, which rejects json. */
+/**
+ * Agents default to json, except stream-json for Stack-backed `functions serve` (which rejects
+ * json) and text for `skill display` (whose primary output is a markdown document).
+ */
 const agentDefaultOutputFormatFor = (
   features: RootCommandFeatures,
   args: ReadonlyArray<string>,
-): OutputFormat =>
-  features.stackBackend === "stack" && isFunctionsServePath(extractCommandPath(args))
-    ? "stream-json"
-    : "json";
+): OutputFormat => {
+  const path = extractCommandPath(args);
+  if (features.stackBackend === "stack" && isFunctionsServePath(path)) return "stream-json";
+  if (path[0] === "skill" && path[1] === "display") return "text";
+  return "json";
+};
 
 export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
   Command.make("supabase").pipe(
@@ -177,6 +185,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
       initCommand,
       inspectCommand,
       issueCommand,
+      issuesCommand,
       linkCommand,
       loginCommand,
       logoutCommand,
@@ -192,6 +201,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
       secretsCommand,
       seedCommand,
       servicesCommand,
+      skillCommand,
       snippetsCommand,
       sslEnforcementCommand,
       ssoCommand,
@@ -243,6 +253,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
               : stackBackendLayer(options.stackBackend),
             commandTargetLayer.pipe(Layer.provideMerge(outputLayer)),
             machineErrorContextLayer,
+            commandExecutorLayer,
             Layer.succeed(AiTool, aiTool),
           );
         }),

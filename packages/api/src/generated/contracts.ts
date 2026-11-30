@@ -4529,6 +4529,11 @@ export const V1GetPerformanceAdvisorsOutput = Schema.Struct({
               Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
             ),
           ),
+          extension_name: Schema.optionalKey(Schema.String),
+          installed_version: Schema.optionalKey(Schema.String),
+          default_version: Schema.optionalKey(Schema.String),
+          foreign_key: Schema.optionalKey(Schema.String),
+          arguments: Schema.optionalKey(Schema.String),
         }),
       ),
       cache_key: Schema.String,
@@ -6050,6 +6055,11 @@ export const V1GetSecurityAdvisorsOutput = Schema.Struct({
               Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
             ),
           ),
+          extension_name: Schema.optionalKey(Schema.String),
+          installed_version: Schema.optionalKey(Schema.String),
+          default_version: Schema.optionalKey(Schema.String),
+          foreign_key: Schema.optionalKey(Schema.String),
+          arguments: Schema.optionalKey(Schema.String),
         }),
       ),
       cache_key: Schema.String,
@@ -11562,6 +11572,142 @@ export const V1VerifyDnsConfigOutput = Schema.Struct({
     }),
   }),
 });
+export const V2AddWarehouseReplicationInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  data: Schema.Struct({
+    type: Schema.Literal("warehouse_replication_change").annotate({
+      description: "Resource type.",
+    }),
+    attributes: Schema.Struct({
+      schema: Schema.String.annotate({
+        description: "Literal source PostgreSQL schema. Omit table to select its current tables.",
+      }).check(Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" })),
+      table: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Literal source table name. Omit to select the schema.",
+        }).check(
+          Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+        ),
+      ),
+    }),
+  }),
+});
+export const V2AddWarehouseReplicationOutput = Schema.Struct({
+  data: Schema.Struct({
+    type: Schema.Literal("warehouse_replication_change").annotate({
+      description: "Resource type.",
+    }),
+    id: Schema.String,
+    attributes: Schema.Struct({
+      pipeline_id: Schema.String,
+      action: Schema.Union([Schema.Literals(["add", "remove"]), OpenString]),
+      changed: Schema.Boolean,
+      application_status: Schema.Union([
+        Schema.Literals(["unchanged", "restart_requested", "configured"]).annotate({
+          description:
+            "Immediate orchestration result. Restart acceptance does not establish runtime application or copy completion.",
+        }),
+        OpenString,
+      ]),
+      pipeline_status_before: Schema.String,
+      affected_tables: Schema.Array(
+        Schema.Struct({
+          id: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+            .check(
+              Schema.isLessThanOrEqualTo(4294967295).annotate({
+                expected: "a value less than or equal to 4294967295",
+              }),
+            )
+            .check(Schema.isGreaterThan(0).annotate({ expected: "a value greater than 0" })),
+          schema: Schema.String.check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          ),
+          name: Schema.String.check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          ),
+        }),
+      ),
+      unchanged_tables: Schema.Array(
+        Schema.Struct({
+          id: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+            .check(
+              Schema.isLessThanOrEqualTo(4294967295).annotate({
+                expected: "a value less than or equal to 4294967295",
+              }),
+            )
+            .check(Schema.isGreaterThan(0).annotate({ expected: "a value greater than 0" })),
+          schema: Schema.String.check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          ),
+          name: Schema.String.check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          ),
+        }),
+      ),
+      tables: Schema.Array(
+        Schema.Struct({
+          id: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+            .check(
+              Schema.isLessThanOrEqualTo(4294967295).annotate({
+                expected: "a value less than or equal to 4294967295",
+              }),
+            )
+            .check(Schema.isGreaterThan(0).annotate({ expected: "a value greater than 0" })),
+          schema: Schema.String.check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          ),
+          name: Schema.String.check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          ),
+          copy_name: Schema.String,
+          state: Schema.Union([
+            Schema.Union([Schema.Literals(["syncing", "live", "error"]), Schema.Null]).annotate({
+              description:
+                "Last observed table state; null when unavailable. Does not establish completion of this request.",
+            }),
+            OpenString,
+          ]),
+          replication_state: Schema.Union([Schema.String, Schema.Null]),
+          lag_ms: Schema.Union([
+            Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })).check(
+              Schema.isGreaterThanOrEqualTo(0).annotate({
+                expected: "a value greater than or equal to 0",
+              }),
+            ),
+            Schema.Null,
+          ]),
+        }),
+      ).annotate({
+        description: "Resulting configured selection, with best-effort replication observations.",
+      }),
+      selected_table_count: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+        .check(
+          Schema.isGreaterThanOrEqualTo(0).annotate({
+            expected: "a value greater than or equal to 0",
+          }),
+        )
+        .check(
+          Schema.isLessThanOrEqualTo(9007199254740991).annotate({
+            expected: "a value less than or equal to 9007199254740991",
+          }),
+        ),
+      warehouse_enabled: Schema.Literal(true),
+      source_data_preserved: Schema.Literal(true),
+      warehouse_data_retained: Schema.Literal(true),
+      includes_future_tables: Schema.Literal(false),
+    }),
+  }),
+});
 export const V2AssignOrganizationMemberRoleInput = Schema.Struct({
   slug: Schema.String.check(
     Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
@@ -12476,6 +12622,11 @@ export const V2CreateOrganizationInvitationsOutput = Schema.Struct({
           "compute_not_enabled",
           "compute_request_rejected",
           "compute_unavailable",
+          "environment_root_project_required",
+          "environment_secret_not_found",
+          "environment_variable_already_exists",
+          "environment_variable_limit_reached",
+          "environment_variable_not_found",
           "notebook_cell_duplicate",
           "notebook_cell_unknown",
           "notebook_disabled",
@@ -12902,6 +13053,48 @@ export const V2DeleteAComputeInstanceInput = Schema.Struct({
   name: Schema.String.check(
     Schema.isPattern(new RegExp("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", "u")).annotate({
       expected: "a string matching the RegExp ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+    }),
+  ),
+});
+export const V2DeleteEnvironmentSecretInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  environment: Schema.Literals(["production", "development"]),
+  name: Schema.String.check(
+    Schema.isMaxCodePoints(256).annotate({ expected: "a string with at most 256 code points" }),
+  ).check(
+    Schema.isPattern(new RegExp("^(?!SUPABASE_)[A-Za-z_][A-Za-z0-9_]*$", "u")).annotate({
+      expected: "a string matching the RegExp ^(?!SUPABASE_)[A-Za-z_][A-Za-z0-9_]*$",
+    }),
+  ),
+});
+export const V2DeleteEnvironmentVariableInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  environment: Schema.Literals(["production", "development"]),
+  name: Schema.String.check(
+    Schema.isMaxCodePoints(256).annotate({ expected: "a string with at most 256 code points" }),
+  ).check(
+    Schema.isPattern(new RegExp("^(?!SUPABASE_)[A-Za-z_][A-Za-z0-9_]*$", "u")).annotate({
+      expected: "a string matching the RegExp ^(?!SUPABASE_)[A-Za-z_][A-Za-z0-9_]*$",
     }),
   ),
 });
@@ -14437,106 +14630,23 @@ export const V2GetWarehouseCapacityOutput = Schema.Struct({
       type: Schema.Literal("warehouse_metric").annotate({ description: "Resource type." }),
       id: Schema.Union([
         Schema.Literals([
-          "query_rate",
-          "query_error_rate",
-          "query_timeout_rate",
-          "query_canceled_rate",
-          "query_duration_mean",
-          "query_duration_p50",
-          "query_duration_p95",
-          "query_duration_p99",
-          "duckdb_duration_mean",
-          "assignment_wait_mean",
-          "assignment_wait_p95",
           "query_in_flight",
-          "admission_rejection_rate",
           "worker_admission_limit",
           "worker_admission_active",
           "worker_admission_pending",
           "worker_admission_occupied",
+          "admission_rejection_rate",
+          "assignment_wait_mean",
+          "assignment_wait_p95",
           "activation_rate",
           "activation_duration_mean",
           "activation_duration_p95",
-          "rpc_rate",
-          "rpc_duration_mean",
-          "rpc_duration_p95",
         ]),
         OpenString,
       ]),
       attributes: Schema.Struct({
         project_ref: Schema.String,
-        metric: Schema.Union([
-          Schema.Literals([
-            "query_rate",
-            "query_error_rate",
-            "query_timeout_rate",
-            "query_canceled_rate",
-            "query_duration_mean",
-            "query_duration_p50",
-            "query_duration_p95",
-            "query_duration_p99",
-            "duckdb_duration_mean",
-            "assignment_wait_mean",
-            "assignment_wait_p95",
-            "query_in_flight",
-            "admission_rejection_rate",
-            "worker_admission_limit",
-            "worker_admission_active",
-            "worker_admission_pending",
-            "worker_admission_occupied",
-            "activation_rate",
-            "activation_duration_mean",
-            "activation_duration_p95",
-            "rpc_rate",
-            "rpc_duration_mean",
-            "rpc_duration_p95",
-          ]),
-          OpenString,
-        ]),
-        unit: Schema.Union([
-          Schema.Literals(["per_second", "seconds", "queries", "grants"]),
-          OpenString,
-        ]),
-        aggregation: Schema.Union([
-          Schema.Literals(["rate", "sum", "mean", "p50", "p95", "p99", "occupied"]),
-          OpenString,
-        ]),
         definition: Schema.String,
-        requested: Schema.Struct({
-          metric: Schema.Union([
-            Schema.Literals([
-              "query_rate",
-              "query_error_rate",
-              "query_timeout_rate",
-              "query_canceled_rate",
-              "query_duration_mean",
-              "query_duration_p50",
-              "query_duration_p95",
-              "query_duration_p99",
-              "duckdb_duration_mean",
-              "assignment_wait_mean",
-              "assignment_wait_p95",
-              "query_in_flight",
-              "admission_rejection_rate",
-              "worker_admission_limit",
-              "worker_admission_active",
-              "worker_admission_pending",
-              "worker_admission_occupied",
-              "activation_rate",
-              "activation_duration_mean",
-              "activation_duration_p95",
-              "rpc_rate",
-              "rpc_duration_mean",
-              "rpc_duration_p95",
-            ]),
-            OpenString,
-          ]),
-          start: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
-          end: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
-          step: Schema.optionalKey(
-            Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
-          ),
-        }),
         effective: Schema.Struct({
           start: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
           end: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
@@ -14564,7 +14674,7 @@ export const V2GetWarehouseCapacityOutput = Schema.Struct({
         last_sample_at: Schema.Union([
           Schema.Number.annotate({
             description:
-              "Latest observed source sample timestamp in Unix seconds; not the query evaluation timestamp.",
+              "Latest scraped sample timestamp in Unix seconds; not the query evaluation timestamp or proof of a successful recent health observation.",
           }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
           Schema.Null,
         ]),
@@ -14594,6 +14704,53 @@ export const V2GetWarehouseCapacityOutput = Schema.Struct({
             }),
           }),
         ),
+        metric: Schema.Union([
+          Schema.Literals([
+            "query_in_flight",
+            "worker_admission_limit",
+            "worker_admission_active",
+            "worker_admission_pending",
+            "worker_admission_occupied",
+            "admission_rejection_rate",
+            "assignment_wait_mean",
+            "assignment_wait_p95",
+            "activation_rate",
+            "activation_duration_mean",
+            "activation_duration_p95",
+          ]),
+          OpenString,
+        ]),
+        unit: Schema.Union([
+          Schema.Literals(["queries", "grants", "per_second", "seconds"]),
+          OpenString,
+        ]),
+        aggregation: Schema.Union([
+          Schema.Literals(["sum", "occupied", "rate", "mean", "p95"]),
+          OpenString,
+        ]),
+        requested: Schema.Struct({
+          metric: Schema.Union([
+            Schema.Literals([
+              "query_in_flight",
+              "worker_admission_limit",
+              "worker_admission_active",
+              "worker_admission_pending",
+              "worker_admission_occupied",
+              "admission_rejection_rate",
+              "assignment_wait_mean",
+              "assignment_wait_p95",
+              "activation_rate",
+              "activation_duration_mean",
+              "activation_duration_p95",
+            ]),
+            OpenString,
+          ]),
+          start: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          end: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          step: Schema.optionalKey(
+            Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          ),
+        }),
       }),
     }),
   ),
@@ -14741,6 +14898,143 @@ export const V2GetWarehouseConnectionOutput = Schema.Struct({
     }),
   }),
 });
+export const V2GetWarehouseIngestionStatsInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  since: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isPattern(new RegExp("^[1-9]\\d*(s|m|h|d)$", "u")).annotate({
+        expected: "a string matching the RegExp ^[1-9]\\d*(s|m|h|d)$",
+      }),
+    ),
+  ),
+  from: Schema.optionalKey(Schema.String.annotate({ format: "date-time" })),
+  to: Schema.optionalKey(Schema.String.annotate({ format: "date-time" })),
+  attributes: Schema.optionalKey(Schema.String),
+  interval: Schema.optionalKey(Schema.Literals(["1m", "5m", "10m", "30m", "1h", "1d"])),
+});
+export const V2GetWarehouseIngestionStatsOutput = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("warehouse_metric").annotate({ description: "Resource type." }),
+      id: Schema.Union([
+        Schema.Literals([
+          "ingestion_events_received_rate",
+          "ingestion_events_processed_rate",
+          "ingestion_bytes_received_rate",
+          "ingestion_bytes_processed_rate",
+          "replication_wal_lag_bytes",
+          "replication_receive_wal_lag_bytes",
+        ]),
+        OpenString,
+      ]),
+      attributes: Schema.Struct({
+        project_ref: Schema.String,
+        definition: Schema.String,
+        effective: Schema.Struct({
+          start: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          end: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          step: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          rate_window_seconds: Schema.Number.check(
+            Schema.isFinite().annotate({ expected: "a finite number" }),
+          ),
+        }),
+        scrape_interval_seconds: Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" }),
+        ),
+        availability: Schema.Union([
+          Schema.Literals([
+            "ok",
+            "partial",
+            "stale",
+            "no_data",
+            "insufficient_data",
+            "not_provisioned",
+            "disabled",
+            "unavailable",
+          ]),
+          OpenString,
+        ]),
+        last_sample_at: Schema.Union([
+          Schema.Number.annotate({
+            description:
+              "Latest scraped sample timestamp in Unix seconds; not the query evaluation timestamp or proof of a successful recent health observation.",
+          }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          Schema.Null,
+        ]),
+        series: Schema.Array(
+          Schema.Struct({
+            labels: Schema.Record(Schema.String, Schema.String),
+            points: Schema.Array(
+              Schema.Struct({
+                timestamp: Schema.Number.check(
+                  Schema.isFinite().annotate({ expected: "a finite number" }),
+                ),
+                value: Schema.Union([
+                  Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+                  Schema.Null,
+                ]),
+              }),
+            ),
+            coverage: Schema.Struct({
+              returned_points: Schema.Number.check(
+                Schema.isFinite().annotate({ expected: "a finite number" }),
+              ),
+              expected_points: Schema.Number.check(
+                Schema.isFinite().annotate({ expected: "a finite number" }),
+              ),
+            }).annotate({
+              description: "Grid point coverage, not proof that every worker was scraped.",
+            }),
+          }),
+        ),
+        metric: Schema.Union([
+          Schema.Literals([
+            "ingestion_events_received_rate",
+            "ingestion_events_processed_rate",
+            "ingestion_bytes_received_rate",
+            "ingestion_bytes_processed_rate",
+            "replication_wal_lag_bytes",
+            "replication_receive_wal_lag_bytes",
+          ]),
+          OpenString,
+        ]),
+        unit: Schema.Union([
+          Schema.Literals(["per_second", "bytes_per_second", "bytes"]),
+          OpenString,
+        ]),
+        aggregation: Schema.Union([Schema.Literals(["rate", "max"]), OpenString]),
+        requested: Schema.Struct({
+          metric: Schema.Union([
+            Schema.Literals([
+              "ingestion_events_received_rate",
+              "ingestion_events_processed_rate",
+              "ingestion_bytes_received_rate",
+              "ingestion_bytes_processed_rate",
+              "replication_wal_lag_bytes",
+              "replication_receive_wal_lag_bytes",
+            ]),
+            OpenString,
+          ]),
+          start: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          end: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          step: Schema.optionalKey(
+            Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          ),
+        }),
+      }),
+    }),
+  ),
+});
 export const V2GetWarehouseQueryStatsInput = Schema.Struct({
   ref: Schema.String.check(
     Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -14780,17 +15074,6 @@ export const V2GetWarehouseQueryStatsOutput = Schema.Struct({
           "query_duration_p95",
           "query_duration_p99",
           "duckdb_duration_mean",
-          "assignment_wait_mean",
-          "assignment_wait_p95",
-          "query_in_flight",
-          "admission_rejection_rate",
-          "worker_admission_limit",
-          "worker_admission_active",
-          "worker_admission_pending",
-          "worker_admission_occupied",
-          "activation_rate",
-          "activation_duration_mean",
-          "activation_duration_p95",
           "rpc_rate",
           "rpc_duration_mean",
           "rpc_duration_p95",
@@ -14799,78 +15082,7 @@ export const V2GetWarehouseQueryStatsOutput = Schema.Struct({
       ]),
       attributes: Schema.Struct({
         project_ref: Schema.String,
-        metric: Schema.Union([
-          Schema.Literals([
-            "query_rate",
-            "query_error_rate",
-            "query_timeout_rate",
-            "query_canceled_rate",
-            "query_duration_mean",
-            "query_duration_p50",
-            "query_duration_p95",
-            "query_duration_p99",
-            "duckdb_duration_mean",
-            "assignment_wait_mean",
-            "assignment_wait_p95",
-            "query_in_flight",
-            "admission_rejection_rate",
-            "worker_admission_limit",
-            "worker_admission_active",
-            "worker_admission_pending",
-            "worker_admission_occupied",
-            "activation_rate",
-            "activation_duration_mean",
-            "activation_duration_p95",
-            "rpc_rate",
-            "rpc_duration_mean",
-            "rpc_duration_p95",
-          ]),
-          OpenString,
-        ]),
-        unit: Schema.Union([
-          Schema.Literals(["per_second", "seconds", "queries", "grants"]),
-          OpenString,
-        ]),
-        aggregation: Schema.Union([
-          Schema.Literals(["rate", "sum", "mean", "p50", "p95", "p99", "occupied"]),
-          OpenString,
-        ]),
         definition: Schema.String,
-        requested: Schema.Struct({
-          metric: Schema.Union([
-            Schema.Literals([
-              "query_rate",
-              "query_error_rate",
-              "query_timeout_rate",
-              "query_canceled_rate",
-              "query_duration_mean",
-              "query_duration_p50",
-              "query_duration_p95",
-              "query_duration_p99",
-              "duckdb_duration_mean",
-              "assignment_wait_mean",
-              "assignment_wait_p95",
-              "query_in_flight",
-              "admission_rejection_rate",
-              "worker_admission_limit",
-              "worker_admission_active",
-              "worker_admission_pending",
-              "worker_admission_occupied",
-              "activation_rate",
-              "activation_duration_mean",
-              "activation_duration_p95",
-              "rpc_rate",
-              "rpc_duration_mean",
-              "rpc_duration_p95",
-            ]),
-            OpenString,
-          ]),
-          start: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
-          end: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
-          step: Schema.optionalKey(
-            Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
-          ),
-        }),
         effective: Schema.Struct({
           start: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
           end: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
@@ -14898,7 +15110,7 @@ export const V2GetWarehouseQueryStatsOutput = Schema.Struct({
         last_sample_at: Schema.Union([
           Schema.Number.annotate({
             description:
-              "Latest observed source sample timestamp in Unix seconds; not the query evaluation timestamp.",
+              "Latest scraped sample timestamp in Unix seconds; not the query evaluation timestamp or proof of a successful recent health observation.",
           }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
           Schema.Null,
         ]),
@@ -14928,6 +15140,52 @@ export const V2GetWarehouseQueryStatsOutput = Schema.Struct({
             }),
           }),
         ),
+        metric: Schema.Union([
+          Schema.Literals([
+            "query_rate",
+            "query_error_rate",
+            "query_timeout_rate",
+            "query_canceled_rate",
+            "query_duration_mean",
+            "query_duration_p50",
+            "query_duration_p95",
+            "query_duration_p99",
+            "duckdb_duration_mean",
+            "rpc_rate",
+            "rpc_duration_mean",
+            "rpc_duration_p95",
+          ]),
+          OpenString,
+        ]),
+        unit: Schema.Union([Schema.Literals(["per_second", "seconds"]), OpenString]),
+        aggregation: Schema.Union([
+          Schema.Literals(["rate", "mean", "p50", "p95", "p99"]),
+          OpenString,
+        ]),
+        requested: Schema.Struct({
+          metric: Schema.Union([
+            Schema.Literals([
+              "query_rate",
+              "query_error_rate",
+              "query_timeout_rate",
+              "query_canceled_rate",
+              "query_duration_mean",
+              "query_duration_p50",
+              "query_duration_p95",
+              "query_duration_p99",
+              "duckdb_duration_mean",
+              "rpc_rate",
+              "rpc_duration_mean",
+              "rpc_duration_p95",
+            ]),
+            OpenString,
+          ]),
+          start: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          end: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          step: Schema.optionalKey(
+            Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          ),
+        }),
       }),
     }),
   ),
@@ -15260,6 +15518,27 @@ export const V2GetWarehouseStatusOutput = Schema.Struct({
           id: Schema.String.check(
             Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
           ),
+          diagnostic: Schema.Union([
+            Schema.Struct({
+              code: Schema.Union([
+                Schema.Literals([
+                  "out_of_memory",
+                  "process_exited",
+                  "crash_loop",
+                  "image_unavailable",
+                  "configuration_error",
+                  "startup_failed",
+                  "runtime_failed",
+                ]),
+                OpenString,
+              ]),
+              message: Schema.String,
+            }).annotate({
+              description:
+                "Safe classification of the current runtime failure. Includes static customer guidance, without exit codes, provider messages or worker logs; does not establish its underlying cause. Unrecognized or malformed diagnostics are returned as `null`.",
+            }),
+            Schema.Null,
+          ]),
           status: Schema.Union([
             Schema.Literals([
               "stopped",
@@ -15371,7 +15650,7 @@ export const V2GetWarehouseStatusOutput = Schema.Struct({
             ]),
           }).annotate({
             description:
-              "Postgres replication feedback. Null means Postgres reported no value; lag times also become null shortly after a caught-up slot sees no new WAL, while flush_lag_bytes, the WAL not yet confirmed flushed, reads 0. Feedback age measures time since the last response and does not establish how current query results are.",
+              "Slot health can remain visible during runtime recovery. Lag measurements and feedback age are unavailable unless the pipeline is started.",
           }),
           Schema.Null,
         ]),
@@ -15415,6 +15694,95 @@ export const V2GetWarehouseStatusOutput = Schema.Struct({
           ]),
           OpenString,
         ]),
+        progress: Schema.Union([
+          Schema.Struct({
+            observation: Schema.Union([
+              Schema.Literals(["current", "last_known", "unavailable"]),
+              OpenString,
+            ]),
+            selected: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+              .check(
+                Schema.isGreaterThanOrEqualTo(0).annotate({
+                  expected: "a value greater than or equal to 0",
+                }),
+              )
+              .check(
+                Schema.isLessThanOrEqualTo(9007199254740991).annotate({
+                  expected: "a value less than or equal to 9007199254740991",
+                }),
+              ),
+            queued: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+              .check(
+                Schema.isGreaterThanOrEqualTo(0).annotate({
+                  expected: "a value greater than or equal to 0",
+                }),
+              )
+              .check(
+                Schema.isLessThanOrEqualTo(9007199254740991).annotate({
+                  expected: "a value less than or equal to 9007199254740991",
+                }),
+              ),
+            copying_table: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+              .check(
+                Schema.isGreaterThanOrEqualTo(0).annotate({
+                  expected: "a value greater than or equal to 0",
+                }),
+              )
+              .check(
+                Schema.isLessThanOrEqualTo(9007199254740991).annotate({
+                  expected: "a value less than or equal to 9007199254740991",
+                }),
+              ),
+            copied_table: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+              .check(
+                Schema.isGreaterThanOrEqualTo(0).annotate({
+                  expected: "a value greater than or equal to 0",
+                }),
+              )
+              .check(
+                Schema.isLessThanOrEqualTo(9007199254740991).annotate({
+                  expected: "a value less than or equal to 9007199254740991",
+                }),
+              ),
+            following_wal: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+              .check(
+                Schema.isGreaterThanOrEqualTo(0).annotate({
+                  expected: "a value greater than or equal to 0",
+                }),
+              )
+              .check(
+                Schema.isLessThanOrEqualTo(9007199254740991).annotate({
+                  expected: "a value less than or equal to 9007199254740991",
+                }),
+              ),
+            error: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+              .check(
+                Schema.isGreaterThanOrEqualTo(0).annotate({
+                  expected: "a value greater than or equal to 0",
+                }),
+              )
+              .check(
+                Schema.isLessThanOrEqualTo(9007199254740991).annotate({
+                  expected: "a value less than or equal to 9007199254740991",
+                }),
+              ),
+            unknown: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+              .check(
+                Schema.isGreaterThanOrEqualTo(0).annotate({
+                  expected: "a value greater than or equal to 0",
+                }),
+              )
+              .check(
+                Schema.isLessThanOrEqualTo(9007199254740991).annotate({
+                  expected: "a value less than or equal to 9007199254740991",
+                }),
+              ),
+          }).annotate({
+            description:
+              "Observed states of the selected tables, not completion or percentage of a specific mutation. Last-known states may predate a restart or resync. Null when the selection is unavailable.",
+          }),
+          Schema.Null,
+        ]),
         items: Schema.Array(
           Schema.Struct({
             id: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
@@ -15438,6 +15806,28 @@ export const V2GetWarehouseStatusOutput = Schema.Struct({
                 Schema.Null,
               ]),
               OpenString,
+            ]),
+            state_observation: Schema.Union([
+              Schema.Literals(["current", "last_known", "unavailable"]),
+              OpenString,
+            ]),
+            error: Schema.Union([
+              Schema.Struct({
+                reason: Schema.String,
+                solution: Schema.Union([Schema.String, Schema.Null]),
+                retry_policy: Schema.Union(
+                  [
+                    Schema.Struct({ policy: Schema.Literal("no_retry") }),
+                    Schema.Struct({ policy: Schema.Literal("manual_retry") }),
+                    Schema.Struct({
+                      policy: Schema.Literal("timed_retry"),
+                      next_retry: Schema.String,
+                    }),
+                  ],
+                  { mode: "oneOf" },
+                ),
+              }),
+              Schema.Null,
             ]),
             sync_lag: Schema.Union([
               Schema.Struct({
@@ -15504,19 +15894,238 @@ export const V2GetWarehouseStatusOutput = Schema.Struct({
       }),
       capabilities: Schema.Struct({
         context: Schema.Boolean,
-        workload_metrics: Schema.Boolean,
-        query_explain: Schema.Boolean,
+        workload_metrics: Schema.Boolean.annotate({
+          description:
+            "Query statistics and capacity inspection are supported by the Management API. Metric availability is reported separately.",
+        }),
+        query_explain: Schema.Boolean.annotate({
+          description:
+            "Whether the Management API supports a query-explain operation. SQL EXPLAIN through the Warehouse connection is independent of this flag.",
+        }),
         table_layout_read: Schema.Boolean,
         table_layout_update: Schema.Boolean,
         replication_add: Schema.Boolean,
         replication_remove: Schema.Boolean,
         table_resync: Schema.Boolean,
+        replication_restart: Schema.Boolean,
       }).annotate({
         description:
           "Complete operations supported by this API, not caller authorization. Each operation still requires its feature, entitlement and project permission checks.",
       }),
     }),
   }),
+});
+export const V2GetWarehouseStorageStatsInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  since: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isPattern(new RegExp("^[1-9]\\d*(s|m|h|d)$", "u")).annotate({
+        expected: "a string matching the RegExp ^[1-9]\\d*(s|m|h|d)$",
+      }),
+    ),
+  ),
+  from: Schema.optionalKey(Schema.String.annotate({ format: "date-time" })),
+  to: Schema.optionalKey(Schema.String.annotate({ format: "date-time" })),
+  attributes: Schema.optionalKey(Schema.String),
+  interval: Schema.optionalKey(Schema.Literals(["1m", "5m", "10m", "30m", "1h", "1d"])),
+});
+export const V2GetWarehouseStorageStatsOutput = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("warehouse_metric").annotate({ description: "Resource type." }),
+      id: Schema.Union([
+        Schema.Literals([
+          "maintenance_request_rate",
+          "maintenance_pause_active",
+          "maintenance_pause_duration_mean",
+          "maintenance_run_rate",
+          "maintenance_results_available",
+          "maintenance_merge_adjacent_files_created_rate",
+          "maintenance_rewrite_data_files_created_rate",
+          "maintenance_expired_snapshots_rate",
+          "maintenance_cleaned_up_files_rate",
+          "inline_flush_rows_rate",
+          "inline_flush_rows_mean",
+          "inline_flush_duration_mean",
+          "table_active_data_files_mean",
+          "table_active_data_bytes_mean",
+          "table_active_data_file_avg_size_bytes_mean",
+          "table_small_file_ratio_mean",
+          "table_active_delete_files_mean",
+          "table_active_delete_bytes_mean",
+          "table_deleted_row_ratio_mean",
+          "table_inlined_data_bytes",
+          "catalog_active_data_files",
+          "catalog_snapshots",
+          "catalog_oldest_snapshot_age",
+          "catalog_deletion_backlog_files",
+          "catalog_deletion_backlog_bytes",
+          "catalog_oldest_deletion_age",
+        ]),
+        OpenString,
+      ]),
+      attributes: Schema.Struct({
+        project_ref: Schema.String,
+        definition: Schema.String,
+        effective: Schema.Struct({
+          start: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          end: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          step: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          rate_window_seconds: Schema.Number.check(
+            Schema.isFinite().annotate({ expected: "a finite number" }),
+          ),
+        }),
+        scrape_interval_seconds: Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" }),
+        ),
+        availability: Schema.Union([
+          Schema.Literals([
+            "ok",
+            "partial",
+            "stale",
+            "no_data",
+            "insufficient_data",
+            "not_provisioned",
+            "disabled",
+            "unavailable",
+          ]),
+          OpenString,
+        ]),
+        last_sample_at: Schema.Union([
+          Schema.Number.annotate({
+            description:
+              "Latest scraped sample timestamp in Unix seconds; not the query evaluation timestamp or proof of a successful recent health observation.",
+          }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          Schema.Null,
+        ]),
+        series: Schema.Array(
+          Schema.Struct({
+            labels: Schema.Record(Schema.String, Schema.String),
+            points: Schema.Array(
+              Schema.Struct({
+                timestamp: Schema.Number.check(
+                  Schema.isFinite().annotate({ expected: "a finite number" }),
+                ),
+                value: Schema.Union([
+                  Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+                  Schema.Null,
+                ]),
+              }),
+            ),
+            coverage: Schema.Struct({
+              returned_points: Schema.Number.check(
+                Schema.isFinite().annotate({ expected: "a finite number" }),
+              ),
+              expected_points: Schema.Number.check(
+                Schema.isFinite().annotate({ expected: "a finite number" }),
+              ),
+            }).annotate({
+              description: "Grid point coverage, not proof that every worker was scraped.",
+            }),
+          }),
+        ),
+        metric: Schema.Union([
+          Schema.Literals([
+            "maintenance_request_rate",
+            "maintenance_pause_active",
+            "maintenance_pause_duration_mean",
+            "maintenance_run_rate",
+            "maintenance_results_available",
+            "maintenance_merge_adjacent_files_created_rate",
+            "maintenance_rewrite_data_files_created_rate",
+            "maintenance_expired_snapshots_rate",
+            "maintenance_cleaned_up_files_rate",
+            "inline_flush_rows_rate",
+            "inline_flush_rows_mean",
+            "inline_flush_duration_mean",
+            "table_active_data_files_mean",
+            "table_active_data_bytes_mean",
+            "table_active_data_file_avg_size_bytes_mean",
+            "table_small_file_ratio_mean",
+            "table_active_delete_files_mean",
+            "table_active_delete_bytes_mean",
+            "table_deleted_row_ratio_mean",
+            "table_inlined_data_bytes",
+            "catalog_active_data_files",
+            "catalog_snapshots",
+            "catalog_oldest_snapshot_age",
+            "catalog_deletion_backlog_files",
+            "catalog_deletion_backlog_bytes",
+            "catalog_oldest_deletion_age",
+          ]),
+          OpenString,
+        ]),
+        unit: Schema.Union([
+          Schema.Literals([
+            "per_second",
+            "boolean",
+            "seconds",
+            "rows",
+            "files",
+            "bytes",
+            "ratio",
+            "snapshots",
+          ]),
+          OpenString,
+        ]),
+        aggregation: Schema.Union([Schema.Literals(["rate", "max", "mean"]), OpenString]),
+        requested: Schema.Struct({
+          metric: Schema.Union([
+            Schema.Literals([
+              "maintenance_request_rate",
+              "maintenance_pause_active",
+              "maintenance_pause_duration_mean",
+              "maintenance_run_rate",
+              "maintenance_results_available",
+              "maintenance_merge_adjacent_files_created_rate",
+              "maintenance_rewrite_data_files_created_rate",
+              "maintenance_expired_snapshots_rate",
+              "maintenance_cleaned_up_files_rate",
+              "inline_flush_rows_rate",
+              "inline_flush_rows_mean",
+              "inline_flush_duration_mean",
+              "table_active_data_files_mean",
+              "table_active_data_bytes_mean",
+              "table_active_data_file_avg_size_bytes_mean",
+              "table_small_file_ratio_mean",
+              "table_active_delete_files_mean",
+              "table_active_delete_bytes_mean",
+              "table_deleted_row_ratio_mean",
+              "table_inlined_data_bytes",
+              "catalog_active_data_files",
+              "catalog_snapshots",
+              "catalog_oldest_snapshot_age",
+              "catalog_deletion_backlog_files",
+              "catalog_deletion_backlog_bytes",
+              "catalog_oldest_deletion_age",
+            ]),
+            OpenString,
+          ]),
+          start: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          end: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          step: Schema.optionalKey(
+            Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+          ),
+        }),
+        observation_freshness: Schema.optionalKey(
+          Schema.Literal("unknown").annotate({
+            description:
+              "Present for sampled ETL health: successful source-observation freshness is unknown. last_sample_at reports scrape receipt only, not a successful catalog or table sample.",
+          }),
+        ),
+      }),
+    }),
+  ),
 });
 export const V2GetWarehouseTableInput = Schema.Struct({
   ref: Schema.String.check(
@@ -15972,6 +16581,67 @@ export const V2ListAllComputeInstancesOutput = Schema.Struct({
     }),
   ),
 });
+export const V2ListEnvironmentSecretsInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  environment: Schema.Literals(["production", "development"]),
+});
+export const V2ListEnvironmentSecretsOutput = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("environment_secret").annotate({ description: "Resource type." }),
+      id: Schema.String.annotate({ description: "Name of the variable or secret." }),
+      attributes: Schema.Struct({
+        created_at: Schema.String.annotate({ format: "date-time" }),
+        updated_at: Schema.String.annotate({ format: "date-time" }),
+      }),
+    }),
+  ),
+});
+export const V2ListEnvironmentVariablesInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  environment: Schema.Literals(["production", "development"]),
+});
+export const V2ListEnvironmentVariablesOutput = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("environment_variable").annotate({ description: "Resource type." }),
+      id: Schema.String.annotate({ description: "Name of the variable or secret." }),
+      attributes: Schema.Struct({
+        value: Schema.String.annotate({ description: "Value of the variable." })
+          .check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          )
+          .check(
+            Schema.isMaxCodePoints(24576).annotate({
+              expected: "a string with at most 24576 code points",
+            }),
+          ),
+        created_at: Schema.String.annotate({ format: "date-time" }),
+        updated_at: Schema.String.annotate({ format: "date-time" }),
+      }),
+    }),
+  ),
+});
 export const V2ListLogDrainsInput = Schema.Struct({
   ref: Schema.String.check(
     Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -16106,27 +16776,29 @@ export const V2ListNotebooksInput = Schema.Struct({
     ),
   page: Schema.optionalKey(
     Schema.Struct({
-      size: Schema.optionalKey(
-        Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
-          .check(
-            Schema.isGreaterThanOrEqualTo(1).annotate({
-              expected: "a value greater than or equal to 1",
-            }),
-          )
-          .check(
-            Schema.isLessThanOrEqualTo(100).annotate({
-              expected: "a value less than or equal to 100",
-            }),
-          ),
-      ),
-      after: Schema.optionalKey(
-        Schema.String.check(
+      before: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+        }).check(
           Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
         ),
       ),
-      before: Schema.optionalKey(
-        Schema.String.check(
+      after: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+        }).check(
           Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+        ),
+      ),
+      size: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+$",
+          }),
         ),
       ),
     }),
@@ -16205,21 +16877,32 @@ export const V2ListOrganizationGithubConnectionsInput = Schema.Struct({
   ),
   page: Schema.optionalKey(
     Schema.Struct({
-      size: Schema.optionalKey(
-        Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+      before: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+        })
           .check(
-            Schema.isGreaterThanOrEqualTo(1).annotate({
-              expected: "a value greater than or equal to 1",
+            Schema.isMinCodePoints(20).annotate({
+              expected: "a string with at least 20 code points",
             }),
           )
           .check(
-            Schema.isLessThanOrEqualTo(100).annotate({
-              expected: "a value less than or equal to 100",
+            Schema.isMaxCodePoints(20).annotate({
+              expected: "a string with at most 20 code points",
+            }),
+          )
+          .check(
+            Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+              expected: "a string matching the RegExp ^[a-z]+$",
             }),
           ),
       ),
       after: Schema.optionalKey(
-        Schema.String.annotate({ description: "Project ref" })
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+        })
           .check(
             Schema.isMinCodePoints(20).annotate({
               expected: "a string with at least 20 code points",
@@ -16236,23 +16919,14 @@ export const V2ListOrganizationGithubConnectionsInput = Schema.Struct({
             }),
           ),
       ),
-      before: Schema.optionalKey(
-        Schema.String.annotate({ description: "Project ref" })
-          .check(
-            Schema.isMinCodePoints(20).annotate({
-              expected: "a string with at least 20 code points",
-            }),
-          )
-          .check(
-            Schema.isMaxCodePoints(20).annotate({
-              expected: "a string with at most 20 code points",
-            }),
-          )
-          .check(
-            Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
-              expected: "a string matching the RegExp ^[a-z]+$",
-            }),
-          ),
+      size: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+$",
+          }),
+        ),
       ),
     }),
   ),
@@ -16430,21 +17104,12 @@ export const V2ListOrganizationMembersInput = Schema.Struct({
   ),
   page: Schema.optionalKey(
     Schema.Struct({
-      size: Schema.optionalKey(
-        Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
-          .check(
-            Schema.isGreaterThanOrEqualTo(1).annotate({
-              expected: "a value greater than or equal to 1",
-            }),
-          )
-          .check(
-            Schema.isLessThanOrEqualTo(100).annotate({
-              expected: "a value less than or equal to 100",
-            }),
-          ),
-      ),
-      after: Schema.optionalKey(
-        Schema.String.annotate({ format: "uuid" }).check(
+      before: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+          format: "uuid",
+        }).check(
           Schema.isPattern(
             new RegExp(
               "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -16456,8 +17121,12 @@ export const V2ListOrganizationMembersInput = Schema.Struct({
           }),
         ),
       ),
-      before: Schema.optionalKey(
-        Schema.String.annotate({ format: "uuid" }).check(
+      after: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+          format: "uuid",
+        }).check(
           Schema.isPattern(
             new RegExp(
               "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -16466,6 +17135,15 @@ export const V2ListOrganizationMembersInput = Schema.Struct({
           ).annotate({
             expected:
               "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          }),
+        ),
+      ),
+      size: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+$",
           }),
         ),
       ),
@@ -16580,27 +17258,29 @@ export const V2ListOrganizationProjectsInput = Schema.Struct({
   ),
   page: Schema.optionalKey(
     Schema.Struct({
-      size: Schema.optionalKey(
-        Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
-          .check(
-            Schema.isGreaterThanOrEqualTo(1).annotate({
-              expected: "a value greater than or equal to 1",
-            }),
-          )
-          .check(
-            Schema.isLessThanOrEqualTo(100).annotate({
-              expected: "a value less than or equal to 100",
-            }),
-          ),
-      ),
-      after: Schema.optionalKey(
-        Schema.String.check(
+      before: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+        }).check(
           Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
         ),
       ),
-      before: Schema.optionalKey(
-        Schema.String.check(
+      after: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+        }).check(
           Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+        ),
+      ),
+      size: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+$",
+          }),
         ),
       ),
     }),
@@ -17326,19 +18006,26 @@ export const V2OrganizationsSlugWebhooksEndpointsGetInput = Schema.Struct({
       expected: "a string matching the RegExp ^[\\w-]+$",
     }),
   ),
-  "page[offset]": Schema.optionalKey(
-    Schema.String.check(
-      Schema.isPattern(new RegExp("^\\d+$", "u")).annotate({
-        expected: "a string matching the RegExp ^\\d+$",
-      }),
-    ),
-  ),
-  "page[limit]": Schema.optionalKey(
-    Schema.String.check(
-      Schema.isPattern(new RegExp("^\\d+$", "u")).annotate({
-        expected: "a string matching the RegExp ^\\d+$",
-      }),
-    ),
+  page: Schema.optionalKey(
+    Schema.Struct({
+      offset: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Offset for offset-based pagination.\n\nOffset should be dividable by `page[limit]` without a reminder (`offset % limit === 0`), otherwise it will cause weird behavior when used on a frontend.",
+        }).check(
+          Schema.isPattern(new RegExp("^\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^\\d+$",
+          }),
+        ),
+      ),
+      limit: Schema.optionalKey(
+        Schema.String.annotate({ description: "Up to how many records to return." }).check(
+          Schema.isPattern(new RegExp("^\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^\\d+$",
+          }),
+        ),
+      ),
+    }),
   ),
 });
 export const V2OrganizationsSlugWebhooksEndpointsGetOutput = Schema.Struct({
@@ -17626,38 +18313,52 @@ export const V2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetInput = Schema.S
         "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
     }),
   ),
-  "page[before]": Schema.optionalKey(
-    Schema.String.annotate({ format: "uuid" }).check(
-      Schema.isPattern(
-        new RegExp(
-          "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-          "u",
+  page: Schema.optionalKey(
+    Schema.Struct({
+      before: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+          format: "uuid",
+        }).check(
+          Schema.isPattern(
+            new RegExp(
+              "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "u",
+            ),
+          ).annotate({
+            expected:
+              "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          }),
         ),
-      ).annotate({
-        expected:
-          "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-      }),
-    ),
-  ),
-  "page[after]": Schema.optionalKey(
-    Schema.String.annotate({ format: "uuid" }).check(
-      Schema.isPattern(
-        new RegExp(
-          "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-          "u",
+      ),
+      after: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+          format: "uuid",
+        }).check(
+          Schema.isPattern(
+            new RegExp(
+              "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "u",
+            ),
+          ).annotate({
+            expected:
+              "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          }),
         ),
-      ).annotate({
-        expected:
-          "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-      }),
-    ),
-  ),
-  "page[size]": Schema.optionalKey(
-    Schema.String.check(
-      Schema.isPattern(new RegExp("^\\d+$", "u")).annotate({
-        expected: "a string matching the RegExp ^\\d+$",
-      }),
-    ),
+      ),
+      size: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+$",
+          }),
+        ),
+      ),
+    }),
   ),
 });
 export const V2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetOutput = Schema.Struct({
@@ -18457,6 +19158,101 @@ export const V2PreviewAProjectTransferOutput = Schema.Struct({
     }),
   }),
 });
+export const V2ProjectGetDownloadableBackupsInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+});
+export const V2ProjectGetDownloadableBackupsOutput = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("project_downloadable_backup").annotate({
+        description: "Resource type.",
+      }),
+      id: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+      attributes: Schema.Struct({
+        is_physical_backup: Schema.Boolean,
+        inserted_at: Schema.String,
+        project_ref: Schema.String,
+        status: Schema.Union([
+          Schema.Literals(["COMPLETED", "FAILED", "PENDING", "REMOVED", "ARCHIVED", "CANCELLED"]),
+          OpenString,
+        ]),
+      }),
+    }),
+  ),
+});
+export const V2ProjectsDatabaseCloneStatusInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+});
+export const V2ProjectsDatabaseCloneStatusOutput = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("project_clone_status").annotate({ description: "Resource type." }),
+      attributes: Schema.Struct({
+        inserted_at: Schema.Union([Schema.String, Schema.Null]),
+        updated_at: Schema.Union([Schema.String, Schema.Null]),
+        target_project: Schema.Struct({ ref: Schema.String, name: Schema.String }).annotate({
+          description: "The destination cloned project",
+        }),
+        status: Schema.Union([
+          Schema.Literals(["COMPLETED", "IN_PROGRESS", "FAILED", "REMOVED"]).annotate({
+            description: "The cloning status",
+          }),
+          OpenString,
+        ]),
+      }),
+    }),
+  ),
+});
+export const V2ProjectsDatabaseCloneableBackupsInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+});
+export const V2ProjectsDatabaseCloneableBackupsOutput = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("project_cloneable_backup").annotate({ description: "Resource type." }),
+      id: Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+      attributes: Schema.Struct({
+        is_physical_backup: Schema.Boolean,
+        inserted_at: Schema.String,
+        project_ref: Schema.String,
+        status: Schema.Union([
+          Schema.Literals(["COMPLETED", "FAILED", "PENDING", "REMOVED", "ARCHIVED", "CANCELLED"]),
+          OpenString,
+        ]),
+      }),
+    }),
+  ),
+});
 export const V2ProjectsRefWebhooksDeliveriesIdGetInput = Schema.Struct({
   ref: Schema.String.check(
     Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -18801,19 +19597,26 @@ export const V2ProjectsRefWebhooksEndpointsGetInput = Schema.Struct({
         expected: "a string matching the RegExp ^[a-z]+$",
       }),
     ),
-  "page[offset]": Schema.optionalKey(
-    Schema.String.check(
-      Schema.isPattern(new RegExp("^\\d+$", "u")).annotate({
-        expected: "a string matching the RegExp ^\\d+$",
-      }),
-    ),
-  ),
-  "page[limit]": Schema.optionalKey(
-    Schema.String.check(
-      Schema.isPattern(new RegExp("^\\d+$", "u")).annotate({
-        expected: "a string matching the RegExp ^\\d+$",
-      }),
-    ),
+  page: Schema.optionalKey(
+    Schema.Struct({
+      offset: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Offset for offset-based pagination.\n\nOffset should be dividable by `page[limit]` without a reminder (`offset % limit === 0`), otherwise it will cause weird behavior when used on a frontend.",
+        }).check(
+          Schema.isPattern(new RegExp("^\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^\\d+$",
+          }),
+        ),
+      ),
+      limit: Schema.optionalKey(
+        Schema.String.annotate({ description: "Up to how many records to return." }).check(
+          Schema.isPattern(new RegExp("^\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^\\d+$",
+          }),
+        ),
+      ),
+    }),
   ),
 });
 export const V2ProjectsRefWebhooksEndpointsGetOutput = Schema.Struct({
@@ -19113,38 +19916,52 @@ export const V2ProjectsRefWebhooksEndpointsIdDeliveriesGetInput = Schema.Struct(
         "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
     }),
   ),
-  "page[before]": Schema.optionalKey(
-    Schema.String.annotate({ format: "uuid" }).check(
-      Schema.isPattern(
-        new RegExp(
-          "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-          "u",
+  page: Schema.optionalKey(
+    Schema.Struct({
+      before: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+          format: "uuid",
+        }).check(
+          Schema.isPattern(
+            new RegExp(
+              "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "u",
+            ),
+          ).annotate({
+            expected:
+              "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          }),
         ),
-      ).annotate({
-        expected:
-          "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-      }),
-    ),
-  ),
-  "page[after]": Schema.optionalKey(
-    Schema.String.annotate({ format: "uuid" }).check(
-      Schema.isPattern(
-        new RegExp(
-          "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-          "u",
+      ),
+      after: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+          format: "uuid",
+        }).check(
+          Schema.isPattern(
+            new RegExp(
+              "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "u",
+            ),
+          ).annotate({
+            expected:
+              "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          }),
         ),
-      ).annotate({
-        expected:
-          "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-      }),
-    ),
-  ),
-  "page[size]": Schema.optionalKey(
-    Schema.String.check(
-      Schema.isPattern(new RegExp("^\\d+$", "u")).annotate({
-        expected: "a string matching the RegExp ^\\d+$",
-      }),
-    ),
+      ),
+      size: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+$",
+          }),
+        ),
+      ),
+    }),
   ),
 });
 export const V2ProjectsRefWebhooksEndpointsIdDeliveriesGetOutput = Schema.Struct({
@@ -19958,6 +20775,274 @@ export const V2RemoveOrganizationMembersInput = Schema.Struct({
     }),
   ),
 });
+export const V2RemoveWarehouseReplicationInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  data: Schema.Struct({
+    type: Schema.Literal("warehouse_replication_change").annotate({
+      description: "Resource type.",
+    }),
+    attributes: Schema.Struct({
+      schema: Schema.String.annotate({
+        description: "Literal source PostgreSQL schema. Omit table to select its current tables.",
+      }).check(Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" })),
+      table: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Literal source table name. Omit to select the schema.",
+        }).check(
+          Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+        ),
+      ),
+    }),
+  }),
+});
+export const V2RemoveWarehouseReplicationOutput = Schema.Struct({
+  data: Schema.Struct({
+    type: Schema.Literal("warehouse_replication_change").annotate({
+      description: "Resource type.",
+    }),
+    id: Schema.String,
+    attributes: Schema.Struct({
+      pipeline_id: Schema.String,
+      action: Schema.Union([Schema.Literals(["add", "remove"]), OpenString]),
+      changed: Schema.Boolean,
+      application_status: Schema.Union([
+        Schema.Literals(["unchanged", "restart_requested", "configured"]).annotate({
+          description:
+            "Immediate orchestration result. Restart acceptance does not establish runtime application or copy completion.",
+        }),
+        OpenString,
+      ]),
+      pipeline_status_before: Schema.String,
+      affected_tables: Schema.Array(
+        Schema.Struct({
+          id: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+            .check(
+              Schema.isLessThanOrEqualTo(4294967295).annotate({
+                expected: "a value less than or equal to 4294967295",
+              }),
+            )
+            .check(Schema.isGreaterThan(0).annotate({ expected: "a value greater than 0" })),
+          schema: Schema.String.check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          ),
+          name: Schema.String.check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          ),
+        }),
+      ),
+      unchanged_tables: Schema.Array(
+        Schema.Struct({
+          id: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+            .check(
+              Schema.isLessThanOrEqualTo(4294967295).annotate({
+                expected: "a value less than or equal to 4294967295",
+              }),
+            )
+            .check(Schema.isGreaterThan(0).annotate({ expected: "a value greater than 0" })),
+          schema: Schema.String.check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          ),
+          name: Schema.String.check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          ),
+        }),
+      ),
+      tables: Schema.Array(
+        Schema.Struct({
+          id: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+            .check(
+              Schema.isLessThanOrEqualTo(4294967295).annotate({
+                expected: "a value less than or equal to 4294967295",
+              }),
+            )
+            .check(Schema.isGreaterThan(0).annotate({ expected: "a value greater than 0" })),
+          schema: Schema.String.check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          ),
+          name: Schema.String.check(
+            Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+          ),
+          copy_name: Schema.String,
+          state: Schema.Union([
+            Schema.Union([Schema.Literals(["syncing", "live", "error"]), Schema.Null]).annotate({
+              description:
+                "Last observed table state; null when unavailable. Does not establish completion of this request.",
+            }),
+            OpenString,
+          ]),
+          replication_state: Schema.Union([Schema.String, Schema.Null]),
+          lag_ms: Schema.Union([
+            Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })).check(
+              Schema.isGreaterThanOrEqualTo(0).annotate({
+                expected: "a value greater than or equal to 0",
+              }),
+            ),
+            Schema.Null,
+          ]),
+        }),
+      ).annotate({
+        description: "Resulting configured selection, with best-effort replication observations.",
+      }),
+      selected_table_count: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+        .check(
+          Schema.isGreaterThanOrEqualTo(0).annotate({
+            expected: "a value greater than or equal to 0",
+          }),
+        )
+        .check(
+          Schema.isLessThanOrEqualTo(9007199254740991).annotate({
+            expected: "a value less than or equal to 9007199254740991",
+          }),
+        ),
+      warehouse_enabled: Schema.Literal(true),
+      source_data_preserved: Schema.Literal(true),
+      warehouse_data_retained: Schema.Literal(true),
+      includes_future_tables: Schema.Literal(false),
+    }),
+  }),
+});
+export const V2RestartWarehouseReplicationInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+});
+export const V2RestartWarehouseReplicationOutput = Schema.Struct({
+  data: Schema.Struct({
+    type: Schema.Literal("warehouse_replication_restart").annotate({
+      description: "Resource type.",
+    }),
+    id: Schema.String,
+    attributes: Schema.Struct({
+      pipeline_id: Schema.String,
+      action: Schema.Union([Schema.Literals(["start", "restart"]), OpenString]),
+      application_status: Schema.Literal("accepted").annotate({
+        description:
+          "The runtime request was accepted. This does not establish resumed replication or completed initial copies.",
+      }),
+      pipeline_status_before: Schema.String,
+    }),
+  }),
+});
+export const V2ResyncWarehouseReplicationInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  data: Schema.Struct({
+    type: Schema.Literal("warehouse_replication_resync").annotate({
+      description: "Resource type.",
+    }),
+    attributes: Schema.Struct({
+      schema: Schema.String.annotate({
+        description: "Literal source PostgreSQL schema of the table.",
+      }).check(Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" })),
+      table: Schema.String.annotate({
+        description: "Literal name of the single source table to reset and recopy.",
+      }).check(Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" })),
+    }),
+  }),
+});
+export const V2ResyncWarehouseReplicationOutput = Schema.Struct({
+  data: Schema.Struct({
+    type: Schema.Literal("warehouse_replication_resync").annotate({
+      description: "Resource type.",
+    }),
+    id: Schema.String,
+    attributes: Schema.Struct({
+      pipeline_id: Schema.String.annotate({ description: "Pipeline ID" }).check(
+        Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+      ),
+      tables: Schema.Array(
+        Schema.Struct({
+          table_id: Schema.Number.annotate({ description: "Table id (Postgres OID)" })
+            .check(Schema.isInt().annotate({ expected: "an integer" }))
+            .check(
+              Schema.isGreaterThanOrEqualTo(0).annotate({
+                expected: "a value greater than or equal to 0",
+              }),
+            )
+            .check(
+              Schema.isLessThanOrEqualTo(4294967295).annotate({
+                expected: "a value less than or equal to 4294967295",
+              }),
+            ),
+          new_state: Schema.Union(
+            [
+              Schema.Struct({ name: Schema.Literal("queued") }),
+              Schema.Struct({ name: Schema.Literal("copying_table") }),
+              Schema.Struct({ name: Schema.Literal("copied_table") }),
+              Schema.Struct({ name: Schema.Literal("following_wal") }),
+              Schema.Struct({
+                name: Schema.Literal("error"),
+                reason: Schema.String,
+                solution: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+                retry_policy: Schema.Union(
+                  [
+                    Schema.Struct({ policy: Schema.Literal("no_retry") }),
+                    Schema.Struct({ policy: Schema.Literal("manual_retry") }),
+                    Schema.Struct({
+                      policy: Schema.Literal("timed_retry"),
+                      next_retry: Schema.String.annotate({
+                        description: "Next retry time (RFC 3339 timestamp)",
+                      }),
+                    }),
+                  ],
+                  { mode: "oneOf" },
+                ),
+              }),
+            ],
+            { mode: "oneOf" },
+          ).annotate({ description: "Table replication state" }),
+        }),
+      ).annotate({ description: "Rolled back tables" }),
+      source_table: Schema.Struct({
+        id: Schema.Number.check(Schema.isInt().annotate({ expected: "an integer" }))
+          .check(
+            Schema.isLessThanOrEqualTo(4294967295).annotate({
+              expected: "a value less than or equal to 4294967295",
+            }),
+          )
+          .check(Schema.isGreaterThan(0).annotate({ expected: "a value greater than 0" })),
+        schema: Schema.String.check(
+          Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+        ),
+        name: Schema.String.check(
+          Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }),
+        ),
+      }),
+      source_data_preserved: Schema.Literal(true),
+      application_status: Schema.Literal("reset").annotate({
+        description:
+          "ETL reset replication state. Destination rebuild and recopy may still be pending.",
+      }),
+    }),
+  }),
+});
 export const V2RunProjectAdvisorsInput = Schema.Struct({
   ref: Schema.String.check(
     Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -20126,12 +21211,126 @@ export const V2RunProjectAdvisorsOutput = Schema.Struct({
                   Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
                 ),
               ),
+              extension_name: Schema.optionalKey(Schema.String),
+              installed_version: Schema.optionalKey(Schema.String),
+              default_version: Schema.optionalKey(Schema.String),
+              foreign_key: Schema.optionalKey(Schema.String),
+              arguments: Schema.optionalKey(Schema.String),
             }),
           ),
           cache_key: Schema.String,
           observed_at: Schema.optionalKey(Schema.String.annotate({ format: "date-time" })),
         }),
       ),
+    }),
+  }),
+});
+export const V2SetEnvironmentSecretInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  environment: Schema.Literals(["production", "development"]),
+  name: Schema.String.check(
+    Schema.isMaxCodePoints(256).annotate({ expected: "a string with at most 256 code points" }),
+  ).check(
+    Schema.isPattern(new RegExp("^(?!SUPABASE_)[A-Za-z_][A-Za-z0-9_]*$", "u")).annotate({
+      expected: "a string matching the RegExp ^(?!SUPABASE_)[A-Za-z_][A-Za-z0-9_]*$",
+    }),
+  ),
+  data: Schema.Struct({
+    type: Schema.Literal("environment_secret").annotate({ description: "Resource type." }),
+    attributes: Schema.Struct({
+      value: Schema.String.annotate({
+        description:
+          "Value of the secret. It is encrypted at rest and never returned by the API. Must be a single line. Escape line breaks yourself, for example as `\\n`.",
+      })
+        .check(Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }))
+        .check(
+          Schema.isMaxCodePoints(24576).annotate({
+            expected: "a string with at most 24576 code points",
+          }),
+        )
+        .check(
+          Schema.isPattern(new RegExp("^[^\\r\\n]*$", "u")).annotate({
+            expected: "a string matching the RegExp ^[^\\r\\n]*$",
+          }),
+        ),
+    }),
+  }),
+});
+export const V2SetEnvironmentSecretOutput = Schema.Struct({
+  data: Schema.Struct({
+    type: Schema.Literal("environment_secret").annotate({ description: "Resource type." }),
+    id: Schema.String.annotate({ description: "Name of the variable or secret." }),
+    attributes: Schema.Struct({
+      created_at: Schema.String.annotate({ format: "date-time" }),
+      updated_at: Schema.String.annotate({ format: "date-time" }),
+    }),
+  }),
+});
+export const V2SetEnvironmentVariableInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  environment: Schema.Literals(["production", "development"]),
+  name: Schema.String.check(
+    Schema.isMaxCodePoints(256).annotate({ expected: "a string with at most 256 code points" }),
+  ).check(
+    Schema.isPattern(new RegExp("^(?!SUPABASE_)[A-Za-z_][A-Za-z0-9_]*$", "u")).annotate({
+      expected: "a string matching the RegExp ^(?!SUPABASE_)[A-Za-z_][A-Za-z0-9_]*$",
+    }),
+  ),
+  data: Schema.Struct({
+    type: Schema.Literal("environment_variable").annotate({ description: "Resource type." }),
+    attributes: Schema.Struct({
+      value: Schema.String.annotate({
+        description:
+          "Value of the variable. Must be a single line. Escape line breaks yourself, for example as `\\n`.",
+      })
+        .check(Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }))
+        .check(
+          Schema.isMaxCodePoints(24576).annotate({
+            expected: "a string with at most 24576 code points",
+          }),
+        )
+        .check(
+          Schema.isPattern(new RegExp("^[^\\r\\n]*$", "u")).annotate({
+            expected: "a string matching the RegExp ^[^\\r\\n]*$",
+          }),
+        ),
+    }),
+  }),
+});
+export const V2SetEnvironmentVariableOutput = Schema.Struct({
+  data: Schema.Struct({
+    type: Schema.Literal("environment_variable").annotate({ description: "Resource type." }),
+    id: Schema.String.annotate({ description: "Name of the variable or secret." }),
+    attributes: Schema.Struct({
+      value: Schema.String.annotate({ description: "Value of the variable." })
+        .check(Schema.isMinLength(1).annotate({ expected: "a value with a length of at least 1" }))
+        .check(
+          Schema.isMaxCodePoints(24576).annotate({
+            expected: "a string with at most 24576 code points",
+          }),
+        ),
+      created_at: Schema.String.annotate({ format: "date-time" }),
+      updated_at: Schema.String.annotate({ format: "date-time" }),
     }),
   }),
 });
@@ -20795,15 +21994,15 @@ export const V2UpdateWarehouseTableLayoutInput = Schema.Struct({
   ),
   data: Schema.Struct({
     type: Schema.Literal("warehouse_table_layout").annotate({ description: "Resource type." }),
-    attributes: Schema.Struct({
-      reset_table: Schema.optionalKey(
-        Schema.Boolean.annotate({
-          description:
-            "Defaults to false, preserving historical files and replication progress. When the layout changes, true resets the table and copies it again. This requires initial sync to be enabled. Reads are disrupted during the copy. An unchanged layout never resets the table.",
-        }),
-      ),
-      sort_by: Schema.optionalKey(
-        Schema.Union([
+    attributes: Schema.Union([
+      Schema.Struct({
+        reset_table: Schema.optionalKey(
+          Schema.Boolean.annotate({
+            description:
+              "Defaults to false, preserving historical files and replication progress. When the layout changes, true resets the table and copies it again. This requires initial sync to be enabled. Reads are disrupted during the copy. An unchanged layout never resets the table.",
+          }),
+        ),
+        sort_by: Schema.Union([
           Schema.Union(
             [
               Schema.Struct({ kind: Schema.Literal("none") }),
@@ -20836,11 +22035,94 @@ export const V2UpdateWarehouseTableLayoutInput = Schema.Struct({
           Schema.Null,
         ]).annotate({
           description:
-            "Omit to preserve the saved sorting. Null makes sorting unmanaged. The none selector explicitly clears sorting. Otherwise, supply the complete sort selector.",
+            'Omit to preserve the saved sorting. Null makes sorting unmanaged. The none selector explicitly clears sorting. Otherwise, supply the complete sort selector. Example: `{"kind":"columns","columns":[{"name":"tenant_id","direction":"asc"},{"name":"event_at","direction":"desc","nulls":"last"}]}`. Sort by the primary key with `{"kind":"primary_key"}` or clear sorting with `{"kind":"none"}`.',
         }),
-      ),
-      partition_by: Schema.optionalKey(
-        Schema.Union([
+        partition_by: Schema.optionalKey(
+          Schema.Union([
+            Schema.Array(
+              Schema.Struct({
+                column: Schema.String.annotate({ description: "Source column name." }).check(
+                  Schema.isMinLength(1).annotate({
+                    expected: "a value with a length of at least 1",
+                  }),
+                ),
+                transform: Schema.Union(
+                  [
+                    Schema.Struct({ kind: Schema.Literal("identity") }),
+                    Schema.Struct({ kind: Schema.Literal("year") }),
+                    Schema.Struct({ kind: Schema.Literal("month") }),
+                    Schema.Struct({ kind: Schema.Literal("day") }),
+                    Schema.Struct({ kind: Schema.Literal("hour") }),
+                    Schema.Struct({
+                      kind: Schema.Literal("bucket"),
+                      count: Schema.Number.annotate({ description: "Number of hash buckets." })
+                        .check(Schema.isInt().annotate({ expected: "an integer" }))
+                        .check(
+                          Schema.isLessThanOrEqualTo(2147483647).annotate({
+                            expected: "a value less than or equal to 2147483647",
+                          }),
+                        )
+                        .check(
+                          Schema.isGreaterThan(0).annotate({ expected: "a value greater than 0" }),
+                        ),
+                    }),
+                  ],
+                  { mode: "oneOf" },
+                ),
+              }),
+            ).annotate({
+              description:
+                'Omit to preserve the saved partitioning. Null makes partitioning unmanaged. An empty list explicitly clears partitioning. Otherwise, supply all ordered partition keys. Day example: `[{"column":"event_at","transform":{"kind":"day"}}]`. Bucket example: `[{"column":"tenant_id","transform":{"kind":"bucket","count":8}}]`. Use `[]` to clear or `null` to stop managing partitioning.',
+            }),
+            Schema.Null,
+          ]),
+        ),
+      }),
+      Schema.Struct({
+        reset_table: Schema.optionalKey(
+          Schema.Boolean.annotate({
+            description:
+              "Defaults to false, preserving historical files and replication progress. When the layout changes, true resets the table and copies it again. This requires initial sync to be enabled. Reads are disrupted during the copy. An unchanged layout never resets the table.",
+          }),
+        ),
+        sort_by: Schema.optionalKey(
+          Schema.Union([
+            Schema.Union(
+              [
+                Schema.Struct({ kind: Schema.Literal("none") }),
+                Schema.Struct({ kind: Schema.Literal("primary_key") }),
+                Schema.Struct({
+                  kind: Schema.Literal("columns"),
+                  columns: Schema.Array(
+                    Schema.Struct({
+                      name: Schema.String.annotate({ description: "Source column name." }).check(
+                        Schema.isMinLength(1).annotate({
+                          expected: "a value with a length of at least 1",
+                        }),
+                      ),
+                      direction: Schema.Literals(["asc", "desc"]),
+                      nulls: Schema.optionalKey(
+                        Schema.Union([Schema.Literals(["first", "last"]), Schema.Null]).annotate({
+                          description: "Null placement. Null uses DuckLake's default placement.",
+                        }),
+                      ),
+                    }),
+                  ).check(
+                    Schema.isMinLength(1).annotate({
+                      expected: "a value with a length of at least 1",
+                    }),
+                  ),
+                }),
+              ],
+              { mode: "oneOf" },
+            ),
+            Schema.Null,
+          ]).annotate({
+            description:
+              'Omit to preserve the saved sorting. Null makes sorting unmanaged. The none selector explicitly clears sorting. Otherwise, supply the complete sort selector. Example: `{"kind":"columns","columns":[{"name":"tenant_id","direction":"asc"},{"name":"event_at","direction":"desc","nulls":"last"}]}`. Sort by the primary key with `{"kind":"primary_key"}` or clear sorting with `{"kind":"none"}`.',
+          }),
+        ),
+        partition_by: Schema.Union([
           Schema.Array(
             Schema.Struct({
               column: Schema.String.annotate({ description: "Source column name." }).check(
@@ -20872,12 +22154,12 @@ export const V2UpdateWarehouseTableLayoutInput = Schema.Struct({
             }),
           ).annotate({
             description:
-              "Omit to preserve the saved partitioning. Null makes partitioning unmanaged. An empty list explicitly clears partitioning. Otherwise, supply all ordered partition keys.",
+              'Omit to preserve the saved partitioning. Null makes partitioning unmanaged. An empty list explicitly clears partitioning. Otherwise, supply all ordered partition keys. Day example: `[{"column":"event_at","transform":{"kind":"day"}}]`. Bucket example: `[{"column":"tenant_id","transform":{"kind":"bucket","count":8}}]`. Use `[]` to clear or `null` to stop managing partitioning.',
           }),
           Schema.Null,
         ]),
-      ),
-    }),
+      }),
+    ]),
   }),
 });
 export const V2UpdateWarehouseTableLayoutOutput = Schema.Struct({
@@ -21053,6 +22335,8 @@ export const V1UpdateRealtimeConfigOutput = Schema.Void;
 export const V1UpdateStorageConfigOutput = Schema.Void;
 export const V1UpsertAMigrationOutput = Schema.Void;
 export const V2DeleteAComputeInstanceOutput = Schema.Void;
+export const V2DeleteEnvironmentSecretOutput = Schema.Void;
+export const V2DeleteEnvironmentVariableOutput = Schema.Void;
 export const V2DeleteLogDrainOutput = Schema.Void;
 export const V2DeleteNotebookOutput = Schema.Void;
 export const V2DeletePrivateLinkAssociationOutput = Schema.Void;
@@ -21236,6 +22520,7 @@ export const openApiOperationIdMap = {
   "v1-upgrade-postgres-version": "v1UpgradePostgresVersion",
   "v1-upsert-a-migration": "v1UpsertAMigration",
   "v1-verify-dns-config": "v1VerifyDnsConfig",
+  "v2-add-warehouse-replication": "v2AddWarehouseReplication",
   "v2-assign-organization-member-role": "v2AssignOrganizationMemberRole",
   "v2-create-a-branch": "v2CreateABranch",
   "v2-create-compute-instance-upload": "v2CreateComputeInstanceUpload",
@@ -21245,6 +22530,8 @@ export const openApiOperationIdMap = {
   "v2-create-private-link-association": "v2CreatePrivateLinkAssociation",
   "v2-create-warehouse-setup": "v2CreateWarehouseSetup",
   "v2-delete-a-compute-instance": "v2DeleteAComputeInstance",
+  "v2-delete-environment-secret": "v2DeleteEnvironmentSecret",
+  "v2-delete-environment-variable": "v2DeleteEnvironmentVariable",
   "v2-delete-log-drain": "v2DeleteLogDrain",
   "v2-delete-notebook": "v2DeleteNotebook",
   "v2-delete-organization-invitations": "v2DeleteOrganizationInvitations",
@@ -21260,13 +22547,17 @@ export const openApiOperationIdMap = {
   "v2-get-project-config": "v2GetProjectConfig",
   "v2-get-warehouse-capacity": "v2GetWarehouseCapacity",
   "v2-get-warehouse-connection": "v2GetWarehouseConnection",
+  "v2-get-warehouse-ingestion-stats": "v2GetWarehouseIngestionStats",
   "v2-get-warehouse-query-stats": "v2GetWarehouseQueryStats",
   "v2-get-warehouse-setup": "v2GetWarehouseSetup",
   "v2-get-warehouse-status": "v2GetWarehouseStatus",
+  "v2-get-warehouse-storage-stats": "v2GetWarehouseStorageStats",
   "v2-get-warehouse-table": "v2GetWarehouseTable",
   "v2-get-warehouse-table-layout": "v2GetWarehouseTableLayout",
   "v2-get-warehouse-teardown": "v2GetWarehouseTeardown",
   "v2-list-all-compute-instances": "v2ListAllComputeInstances",
+  "v2-list-environment-secrets": "v2ListEnvironmentSecrets",
+  "v2-list-environment-variables": "v2ListEnvironmentVariables",
   "v2-list-log-drains": "v2ListLogDrains",
   "v2-list-notebooks": "v2ListNotebooks",
   "v2-list-organization-github-connections": "v2ListOrganizationGithubConnections",
@@ -21292,6 +22583,9 @@ export const openApiOperationIdMap = {
     "v2OrganizationsSlugWebhooksEndpointsIdTestPost",
   "v2-organizations-slug-webhooks-endpoints-post": "v2OrganizationsSlugWebhooksEndpointsPost",
   "v2-preview-a-project-transfer": "v2PreviewAProjectTransfer",
+  "v2-project-get-downloadable-backups": "v2ProjectGetDownloadableBackups",
+  "v2-projects-database-clone-status": "v2ProjectsDatabaseCloneStatus",
+  "v2-projects-database-cloneable-backups": "v2ProjectsDatabaseCloneableBackups",
   "v2-projects-ref-webhooks-deliveries-id-get": "v2ProjectsRefWebhooksDeliveriesIdGet",
   "v2-projects-ref-webhooks-deliveries-id-retry-post": "v2ProjectsRefWebhooksDeliveriesIdRetryPost",
   "v2-projects-ref-webhooks-endpoints-delete": "v2ProjectsRefWebhooksEndpointsDelete",
@@ -21304,7 +22598,12 @@ export const openApiOperationIdMap = {
   "v2-projects-ref-webhooks-endpoints-id-test-post": "v2ProjectsRefWebhooksEndpointsIdTestPost",
   "v2-projects-ref-webhooks-endpoints-post": "v2ProjectsRefWebhooksEndpointsPost",
   "v2-remove-organization-members": "v2RemoveOrganizationMembers",
+  "v2-remove-warehouse-replication": "v2RemoveWarehouseReplication",
+  "v2-restart-warehouse-replication": "v2RestartWarehouseReplication",
+  "v2-resync-warehouse-replication": "v2ResyncWarehouseReplication",
   "v2-run-project-advisors": "v2RunProjectAdvisors",
+  "v2-set-environment-secret": "v2SetEnvironmentSecret",
+  "v2-set-environment-variable": "v2SetEnvironmentVariable",
   "v2-transfer-a-project": "v2TransferAProject",
   "v2-update-log-drain": "v2UpdateLogDrain",
   "v2-update-notebook": "v2UpdateNotebook",
@@ -24184,6 +25483,20 @@ export const operationDefinitions = {
     inputSchema: V1VerifyDnsConfigInput,
     outputSchema: V1VerifyDnsConfigOutput,
   },
+  v2AddWarehouseReplication: {
+    id: "v2AddWarehouseReplication",
+    description:
+      "Adds one eligible source table or the currently eligible tables in a schema to an enabled Warehouse. Existing selections and layouts are preserved; already-selected tables are unchanged. Schema selection excludes future tables, except future partitions of selected partition roots. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline remains stopped and requires an explicit start before copying. Initial copy adds source reads; duration is unknown. Unsafe reattachment of retained data is rejected. The response describes configuration and restart acceptance, not completed copy or streaming. Failures may have partial effects; inspect table and pipeline state before retrying.\n\nThis endpoint is currently in its **Alpha** stage.",
+    method: "POST",
+    path: "/v2/projects/{ref}/warehouse/replication/add",
+    pathParams: ["ref"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "json", contentType: "application/json", fields: ["data"] },
+    response: { kind: "json" },
+    inputSchema: V2AddWarehouseReplicationInput,
+    outputSchema: V2AddWarehouseReplicationOutput,
+  },
   v2AssignOrganizationMemberRole: {
     id: "v2AssignOrganizationMemberRole",
     description:
@@ -24308,6 +25621,34 @@ export const operationDefinitions = {
     response: { kind: "void" },
     inputSchema: V2DeleteAComputeInstanceInput,
     outputSchema: V2DeleteAComputeInstanceOutput,
+  },
+  v2DeleteEnvironmentSecret: {
+    id: "v2DeleteEnvironmentSecret",
+    description:
+      "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
+    method: "DELETE",
+    path: "/v2/projects/{ref}/environments/{environment}/secrets/{name}",
+    pathParams: ["ref", "environment", "name"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "void" },
+    inputSchema: V2DeleteEnvironmentSecretInput,
+    outputSchema: V2DeleteEnvironmentSecretOutput,
+  },
+  v2DeleteEnvironmentVariable: {
+    id: "v2DeleteEnvironmentVariable",
+    description:
+      "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
+    method: "DELETE",
+    path: "/v2/projects/{ref}/environments/{environment}/variables/{name}",
+    pathParams: ["ref", "environment", "name"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "void" },
+    inputSchema: V2DeleteEnvironmentVariableInput,
+    outputSchema: V2DeleteEnvironmentVariableOutput,
   },
   v2DeleteLogDrain: {
     id: "v2DeleteLogDrain",
@@ -24488,7 +25829,7 @@ export const operationDefinitions = {
   v2GetWarehouseCapacity: {
     id: "v2GetWarehouseCapacity",
     description:
-      "Returns capacity, admission, assignment-wait, and activation measurements over a bounded time range, using the project’s stored Warehouse placement. Use since or both from and to; the default is the last 30 minutes. Each measurement includes its definition, unit, aggregation, requested and effective ranges, rate_window_seconds, source-sample freshness, availability, coverage, and full series with dimension labels such as reason, kind, and result. Executor invocations in flight are distinct from worker admission grants. Occupied admission includes active plus pending grants. The configured admission limit does not imply an open gate or spare capacity. Missing, stale, and insufficient observations remain unavailable or null; they do not establish healthy or idle capacity. Point timestamps are evaluation times; last_sample_at is the original source-sample time. Rates and latency quantiles describe the effective rate window at each point, not the entire requested range. Each request returns up to eight measurements, and a failure of one measurement does not discard the other results. No raw queries or backend selectors are accepted.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Returns capacity, admission, assignment-wait, and activation measurements over a bounded time\nrange, using the project’s stored Warehouse placement. Use `since` or both `from` and `to`;\nthe default is the last 30 minutes.\n\nEach measurement includes its definition, unit, aggregation, requested and effective ranges,\n`rate_window_seconds`, source-sample freshness, availability, coverage, and full series with\ndimension labels such as `reason`, `kind`, and `result`.\n\nExecutor invocations in flight are distinct from worker admission grants. Occupied admission\nincludes active plus pending grants. The configured admission limit does not imply an open\ngate or spare capacity. Missing, stale, and insufficient observations remain unavailable or\n`null`; they do not establish healthy or idle capacity.\n\nPoint timestamps are evaluation times; `last_sample_at` is the original source-sample time.\nRates and latency quantiles describe the effective rate window at each point, not the entire\nrequested range.\n\nEach request returns up to eight measurements, and a failure of one measurement does not\ndiscard the other results. No raw queries or backend selectors are accepted.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "GET",
     path: "/v2/projects/{ref}/warehouse/capacity",
     pathParams: ["ref"],
@@ -24502,7 +25843,7 @@ export const operationDefinitions = {
   v2GetWarehouseConnection: {
     id: "v2GetWarehouseConnection",
     description:
-      "Returns the public Arrow Flight SQL endpoint resolved from the project's Warehouse routing, with TLS required on port 443. Status is configured availability and query connectivity is not checked, so DNS readiness does not prove a query will succeed. Login uses a role in the source project database with that role's existing password (postgres uses the project database password), including when the catalog and storage are in another project. The role needs supabase_warehouse_reader membership, which is separate from Management API authorization. No passwords, tokens, catalog credentials or private endpoints are returned, and endpoint, host and port are null unless status is available or pending. Example client: usql -W 'flightsql://postgres@<host>:443?tls=enabled'.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Returns the public Arrow Flight SQL endpoint resolved from the project's Warehouse routing, with TLS required on port 443. Status is configured availability and query connectivity is not checked, so DNS readiness does not prove a query will succeed. Login uses a role in the source project database with that role's existing password (postgres uses the project database password), including when the catalog and storage are in another project. The role needs supabase_warehouse_reader membership, which is separate from Management API authorization. No passwords, tokens, catalog credentials or private endpoints are returned, and endpoint, host and port are null unless status is available or pending. Example client: `usql -W 'flightsql://postgres@<host>:443?tls=enabled'`.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "GET",
     path: "/v2/projects/{ref}/warehouse/connection",
     pathParams: ["ref"],
@@ -24512,6 +25853,20 @@ export const operationDefinitions = {
     response: { kind: "json" },
     inputSchema: V2GetWarehouseConnectionInput,
     outputSchema: V2GetWarehouseConnectionOutput,
+  },
+  v2GetWarehouseIngestionStats: {
+    id: "v2GetWarehouseIngestionStats",
+    description:
+      "Returns DuckLake ingestion throughput and WAL lag from the authorized pipelines and their independently resolved ETL regions. Select from six measurements: events received/processed per second, bytes received/processed per second, replication WAL lag and receive WAL lag. All six are selected by default. Use since or both from and to; defaults to the last 30 minutes. Rates describe each effective rate window. Pipeline IDs and worker, replication-path or event-type dimensions are retained. WAL lag is bytes; negative sentinels become null. Processed throughput acknowledges destination acceptance, not guaranteed durability. Missing, stale and unavailable values remain null. No raw queries or backend selection are accepted. A failure of one measurement does not discard successful siblings. Maintenance, inline-flush and sampled storage-health measurements are available from storage-stats.\n\nThis endpoint is currently in its **Alpha** stage.",
+    method: "GET",
+    path: "/v2/projects/{ref}/warehouse/ingestion-stats",
+    pathParams: ["ref"],
+    queryParams: ["since", "from", "to", "attributes", "interval"],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2GetWarehouseIngestionStatsInput,
+    outputSchema: V2GetWarehouseIngestionStatsOutput,
   },
   v2GetWarehouseQueryStats: {
     id: "v2GetWarehouseQueryStats",
@@ -24544,7 +25899,7 @@ export const operationDefinitions = {
   v2GetWarehouseStatus: {
     id: "v2GetWarehouseStatus",
     description:
-      "Returns provisioning, configured compute, replication, cleanup lifecycle and supported capabilities, including when individual dependencies are unavailable. Enabled Warehouse state is independent of the selected table count. Readiness is inferred from configuration and replication; query connectivity is not checked. Does not inspect the FDW. Observation timestamps are retrieval times, separate from table sync lag, pipeline apply lag and feedback age. Read access remains available without a replication entitlement; mutation endpoints enforce their own entitlements and permissions.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Returns provisioning, configured compute, replication, cleanup lifecycle and supported capabilities, including when individual dependencies are unavailable. Enabled Warehouse state is independent of the selected table count. Readiness is inferred from configuration and replication; query connectivity is not checked. Does not inspect the FDW. Observation timestamps are retrieval times, separate from table sync lag, pipeline apply lag and feedback age. Read access remains available without a replication entitlement; mutation endpoints enforce their own entitlements and permissions. Runtime diagnostics classify current failures. Table errors and progress are explicitly current, last-known or unavailable; they do not establish completion of a particular restart or resync. Capabilities describe Management API operations: workload_metrics includes query-stats and capacity; query_explain does not describe SQL EXPLAIN through the Warehouse connection.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "GET",
     path: "/v2/projects/{ref}/warehouse/status",
     pathParams: ["ref"],
@@ -24554,6 +25909,20 @@ export const operationDefinitions = {
     response: { kind: "json" },
     inputSchema: V2GetWarehouseStatusInput,
     outputSchema: V2GetWarehouseStatusOutput,
+  },
+  v2GetWarehouseStorageStats: {
+    id: "v2GetWarehouseStorageStats",
+    description:
+      "Returns up to eight DuckLake maintenance, inline-flush or sampled storage-health measurements from the authorized pipelines and their independently resolved ETL regions. Use since or both from and to; defaults to the last 30 minutes. Rates describe each effective rate window. Pipeline IDs and allowed operation, outcome, table or controller-process dimensions are retained. Table summary means are observations across tables and time, not current inventories. Sampled health has unknown observation freshness: last_sample_at is scrape receipt, not a successful recent health sample. Catalog-wide metrics require the collector exclusive-ownership gate; shared catalogs remain unavailable. Maintenance pause outcomes differ from run outcomes, and result availability is per controller process without global latest-run ordering. Missing, stale and unavailable values remain null. No raw queries or backend selection are accepted. A failure of one measurement does not discard successful siblings. Throughput and WAL lag are available from ingestion-stats.\n\nThis endpoint is currently in its **Alpha** stage.",
+    method: "GET",
+    path: "/v2/projects/{ref}/warehouse/storage-stats",
+    pathParams: ["ref"],
+    queryParams: ["since", "from", "to", "attributes", "interval"],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2GetWarehouseStorageStatsInput,
+    outputSchema: V2GetWarehouseStorageStatsOutput,
   },
   v2GetWarehouseTable: {
     id: "v2GetWarehouseTable",
@@ -24610,6 +25979,34 @@ export const operationDefinitions = {
     response: { kind: "json" },
     inputSchema: V2ListAllComputeInstancesInput,
     outputSchema: V2ListAllComputeInstancesOutput,
+  },
+  v2ListEnvironmentSecrets: {
+    id: "v2ListEnvironmentSecrets",
+    description:
+      "Returns the names of the secrets. Secret values are never returned.\n\nThis endpoint is currently in its **Beta** stage.",
+    method: "GET",
+    path: "/v2/projects/{ref}/environments/{environment}/secrets",
+    pathParams: ["ref", "environment"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2ListEnvironmentSecretsInput,
+    outputSchema: V2ListEnvironmentSecretsOutput,
+  },
+  v2ListEnvironmentVariables: {
+    id: "v2ListEnvironmentVariables",
+    description:
+      "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
+    method: "GET",
+    path: "/v2/projects/{ref}/environments/{environment}/variables",
+    pathParams: ["ref", "environment"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2ListEnvironmentVariablesInput,
+    outputSchema: V2ListEnvironmentVariablesOutput,
   },
   v2ListLogDrains: {
     id: "v2ListLogDrains",
@@ -24781,7 +26178,7 @@ export const operationDefinitions = {
     method: "GET",
     path: "/v2/organizations/{slug}/webhooks/endpoints",
     pathParams: ["slug"],
-    queryParams: ["page[offset]", "page[limit]"],
+    queryParams: ["page"],
     headerParams: [],
     requestBody: { kind: "none" },
     response: { kind: "json" },
@@ -24809,7 +26206,7 @@ export const operationDefinitions = {
     method: "GET",
     path: "/v2/organizations/{slug}/webhooks/endpoints/{id}/deliveries",
     pathParams: ["slug", "id"],
-    queryParams: ["page[before]", "page[after]", "page[size]"],
+    queryParams: ["page"],
     headerParams: [],
     requestBody: { kind: "none" },
     response: { kind: "json" },
@@ -24883,6 +26280,45 @@ export const operationDefinitions = {
     inputSchema: V2PreviewAProjectTransferInput,
     outputSchema: V2PreviewAProjectTransferOutput,
   },
+  v2ProjectGetDownloadableBackups: {
+    id: "v2ProjectGetDownloadableBackups",
+    description: "Gets backups that might be downloadable, but potentially not restorable.",
+    method: "GET",
+    path: "/v2/projects/{ref}/backups/downloadable-backups",
+    pathParams: ["ref"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2ProjectGetDownloadableBackupsInput,
+    outputSchema: V2ProjectGetDownloadableBackupsOutput,
+  },
+  v2ProjectsDatabaseCloneStatus: {
+    id: "v2ProjectsDatabaseCloneStatus",
+    description: "Retrieve the current status of an existing cloning process",
+    method: "GET",
+    path: "/v2/projects/{ref}/database/clone/status",
+    pathParams: ["ref"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2ProjectsDatabaseCloneStatusInput,
+    outputSchema: V2ProjectsDatabaseCloneStatusOutput,
+  },
+  v2ProjectsDatabaseCloneableBackups: {
+    id: "v2ProjectsDatabaseCloneableBackups",
+    description: "List the valid physical backups that can be used to clone into a new project",
+    method: "GET",
+    path: "/v2/projects/{ref}/database/clone/cloneable-backups",
+    pathParams: ["ref"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2ProjectsDatabaseCloneableBackupsInput,
+    outputSchema: V2ProjectsDatabaseCloneableBackupsOutput,
+  },
   v2ProjectsRefWebhooksDeliveriesIdGet: {
     id: "v2ProjectsRefWebhooksDeliveriesIdGet",
     description: "Get details of a specific delivery attempt.",
@@ -24930,7 +26366,7 @@ export const operationDefinitions = {
     method: "GET",
     path: "/v2/projects/{ref}/webhooks/endpoints",
     pathParams: ["ref"],
-    queryParams: ["page[offset]", "page[limit]"],
+    queryParams: ["page"],
     headerParams: [],
     requestBody: { kind: "none" },
     response: { kind: "json" },
@@ -24958,7 +26394,7 @@ export const operationDefinitions = {
     method: "GET",
     path: "/v2/projects/{ref}/webhooks/endpoints/{id}/deliveries",
     pathParams: ["ref", "id"],
-    queryParams: ["page[before]", "page[after]", "page[size]"],
+    queryParams: ["page"],
     headerParams: [],
     requestBody: { kind: "none" },
     response: { kind: "json" },
@@ -25032,6 +26468,48 @@ export const operationDefinitions = {
     inputSchema: V2RemoveOrganizationMembersInput,
     outputSchema: V2RemoveOrganizationMembersOutput,
   },
+  v2RemoveWarehouseReplication: {
+    id: "v2RemoveWarehouseReplication",
+    description:
+      "Removes one selected source table or all selected tables in a schema as a batch. Source PostgreSQL rows and existing Warehouse data are retained. The retained copy stops receiving updates. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline stays stopped. Removing an unselected target is unchanged. Removing the last target leaves Warehouse enabled with an empty selection. Publication changes and restart acceptance do not establish observed exclusion by active replication. Failures may have partial effects; inspect the selection and pipeline before retrying.\n\nThis endpoint is currently in its **Alpha** stage.",
+    method: "POST",
+    path: "/v2/projects/{ref}/warehouse/replication/remove",
+    pathParams: ["ref"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "json", contentType: "application/json", fields: ["data"] },
+    response: { kind: "json" },
+    inputSchema: V2RemoveWarehouseReplicationInput,
+    outputSchema: V2RemoveWarehouseReplicationOutput,
+  },
+  v2RestartWarehouseReplication: {
+    id: "v2RestartWarehouseReplication",
+    description:
+      "Starts a stopped managed pipeline or restarts a starting, started or failed pipeline, preserving the selected tables and saved layouts. Restart interrupts replication; in-progress initial copies may restart from scratch. If lost-slot recreation is configured, startup can rebuild destination tables. The response confirms acceptance only. Incomplete setup markers are preserved and require a successful setup retry. Inspect warehouse status for runtime diagnostics and observed table progress; these observations do not identify completion of this request. Inspect state before retrying an uncertain response.\n\nThis endpoint is currently in its **Alpha** stage.",
+    method: "POST",
+    path: "/v2/projects/{ref}/warehouse/replication/restart",
+    pathParams: ["ref"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2RestartWarehouseReplicationInput,
+    outputSchema: V2RestartWarehouseReplicationOutput,
+  },
+  v2ResyncWarehouseReplication: {
+    id: "v2ResyncWarehouseReplication",
+    description:
+      "Resets replication for one selected source table using its currently saved layout. Source rows, saved layouts and completed replication state for unrelated tables are preserved. In-progress initial copies of other tables may restart from scratch. The Warehouse copy is deleted and rebuilt when replication resumes; table reads may be unavailable, freshness can lag, and the source incurs additional reads. Stopping and restarting the pipeline interrupts replication for other tables. Duration is unknown. The pipeline must be started and initial sync enabled for the table before the reset. The immediate response retains ETL reset states; it does not establish recopy completion. Inspect warehouse tables get and warehouse status separately. Do not automatically retry an uncertain response: repeating this request may reset the table again. There is no server-side preview, revision check, idempotency key or operation polling.\n\nThis endpoint is currently in its **Alpha** stage.",
+    method: "POST",
+    path: "/v2/projects/{ref}/warehouse/replication/resync",
+    pathParams: ["ref"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "json", contentType: "application/json", fields: ["data"] },
+    response: { kind: "json" },
+    inputSchema: V2ResyncWarehouseReplicationInput,
+    outputSchema: V2ResyncWarehouseReplicationOutput,
+  },
   v2RunProjectAdvisors: {
     id: "v2RunProjectAdvisors",
     description: "Runs the project advisors with the given names",
@@ -25044,6 +26522,34 @@ export const operationDefinitions = {
     response: { kind: "json" },
     inputSchema: V2RunProjectAdvisorsInput,
     outputSchema: V2RunProjectAdvisorsOutput,
+  },
+  v2SetEnvironmentSecret: {
+    id: "v2SetEnvironmentSecret",
+    description:
+      "Encrypts the value with the environment's data encryption key and stores it. The value cannot be read back.\n\nThis endpoint is currently in its **Beta** stage.",
+    method: "PUT",
+    path: "/v2/projects/{ref}/environments/{environment}/secrets/{name}",
+    pathParams: ["ref", "environment", "name"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "json", contentType: "application/json", fields: ["data"] },
+    response: { kind: "json" },
+    inputSchema: V2SetEnvironmentSecretInput,
+    outputSchema: V2SetEnvironmentSecretOutput,
+  },
+  v2SetEnvironmentVariable: {
+    id: "v2SetEnvironmentVariable",
+    description:
+      "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
+    method: "PUT",
+    path: "/v2/projects/{ref}/environments/{environment}/variables/{name}",
+    pathParams: ["ref", "environment", "name"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "json", contentType: "application/json", fields: ["data"] },
+    response: { kind: "json" },
+    inputSchema: V2SetEnvironmentVariableInput,
+    outputSchema: V2SetEnvironmentVariableOutput,
   },
   v2TransferAProject: {
     id: "v2TransferAProject",

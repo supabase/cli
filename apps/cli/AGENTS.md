@@ -222,6 +222,10 @@ stack-started after health succeeds, and upgrade-suggested billing-gate events w
 envelope and payload semantics. Use the catalog and the telemetry tests for the complete current
 event contract.
 
+Telemetry opt-out: every send goes through the `Analytics` layer, every reader and writer of
+`telemetry.json` resolves it from `TelemetryRuntime.configDir`, and event and group properties
+carry no user-chosen names.
+
 ## Error classification
 
 `src/shared/telemetry/error-actionability.ts` owns the closed actionability vocabulary. Export every
@@ -255,8 +259,7 @@ Plan-gated denials carry an optional `entitlement: { feature, upgrade_url }` on 
 `executeRaw` caller that builds its own status error attaches it with `planGateFromResponse`. The
 json and stream-json error object carries it, the text layer's `fail` prints the upgrade hint from
 it, and `withCommandTelemetry` fires `cli_upgrade_suggested` from it, so a handler that rebuilds a
-mapped status error must forward it. `suggestUpgrade` prints and fires only on its
-entitlements-lookup fallback.
+mapped status error must forward it.
 
 ## Targets and hosted consent
 

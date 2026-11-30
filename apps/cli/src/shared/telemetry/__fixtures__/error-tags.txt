@@ -318,6 +318,11 @@ InvalidProjectRefError
 InvalidRemoteProjectIdError
 InvalidSecretPairError
 InvalidServiceVersionTagError
+IssuesChecksUnavailableError
+IssuesFailOnError
+IssuesHealthAuthorizationError
+IssuesHealthUnsupportedError
+IssuesOutputFlagUnsupportedError
 KongReloadError
 LinkApiKeysNetworkError
 LinkAuthTokenError
@@ -471,6 +476,8 @@ ServeLocalDbNotRunningError
 ServiceVersionNotFoundError
 ServicesEnvNotSupportedError
 ShadowDbError
+SkillDisplayOutputFlagUnsupportedError
+SkillTopicNotFoundError
 SnippetsDownloadNetworkError
 SnippetsDownloadUnexpectedStatusError
 SnippetsEnvNotSupportedError
@@ -489,13 +496,11 @@ SsoAddAttributeMappingFileError
 SsoAddMetadataFileError
 SsoAddNetworkError
 SsoAddRequiredFlagError
-SsoAddSamlDisabledError
 SsoAddUnexpectedStatusError
 SsoFlagNeedsArgumentError
 SsoInvalidFlagValueError
 SsoInvalidUuidError
 SsoListNetworkError
-SsoListSamlDisabledError
 SsoListUnexpectedStatusError
 SsoMetadataUrlInvalidError
 SsoMetadataUrlNetworkError
