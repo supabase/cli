@@ -1,4 +1,4 @@
-import { findCliProjectPaths } from "@supabase/config/effect";
+import { findCliProjectPaths } from "@supabase/config/effect/io";
 import { Data, Effect } from "effect";
 
 import {

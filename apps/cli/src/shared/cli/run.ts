@@ -1,5 +1,5 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun";
-import { CliConfigStore } from "@supabase/config/effect";
+import { CliConfigStore } from "@supabase/config/effect/io";
 import {
   Cause,
   Config,

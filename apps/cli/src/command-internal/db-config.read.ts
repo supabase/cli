@@ -29,7 +29,7 @@ export interface DbConfigValues {
   readonly apiSchemas: ReadonlyArray<string>;
   /** Schemas the Data API serves; empty when `[api].enabled` is false. */
   readonly exposedSchemas: ReadonlyArray<string>;
-  /** `[db] port`, default 54322 (`packages/config/src/db.ts`). */
+  /** `[db] port`, default 54322 (`packages/config/src/core/lib/cli-config/db.ts`). */
   readonly port: number;
   /** `[db] shadow_port`, default 54320. */
   readonly shadowPort: number;

@@ -3,6 +3,7 @@ import {
   diffProjectConfig,
   fromApiProjectConfig,
   type CliConfigParseError,
+  type ConfigChange,
   type ConfigChangeSet,
   type ConfigFormat,
   type LoadedCliConfig,
@@ -14,7 +15,6 @@ import {
   type ConfigEditRefusalReason,
   parseCliConfigDocument,
 } from "@supabase/config/internal";
-import type { ConfigChange } from "@supabase/config";
 import { operationDefinitions } from "@supabase/api/effect";
 import { Effect, FileSystem, Option, Result, Schema, SchemaIssue } from "effect";
 
