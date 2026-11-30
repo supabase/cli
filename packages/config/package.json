@@ -29,49 +29,49 @@
   "sideEffects": false,
   "exports": {
     ".": {
-      "bun": "./src/index.ts",
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "bun": "./src/core/index.ts",
+      "types": "./dist/core/index.d.ts",
+      "default": "./dist/core/index.js"
     },
     "./internal": {
-      "bun": "./src/internal.ts",
-      "types": "./dist/internal.d.ts",
-      "default": "./dist/internal.js"
+      "bun": "./src/internal/index.ts",
+      "types": "./dist/internal/index.d.ts",
+      "default": "./dist/internal/index.js"
     },
     "./convert": {
-      "bun": "./src/convert.ts",
-      "types": "./dist/convert.d.ts",
-      "default": "./dist/convert.js"
+      "bun": "./src/convert/index.ts",
+      "types": "./dist/convert/index.d.ts",
+      "default": "./dist/convert/index.js"
     },
     "./io": {
-      "bun": "./src/bun.ts",
+      "bun": "./src/io/bun.ts",
       "node": {
-        "types": "./dist/node.d.ts",
-        "default": "./dist/node.js"
+        "types": "./dist/io/node.d.ts",
+        "default": "./dist/io/node.js"
       },
       "browser": {
-        "types": "./dist/io-browser.d.ts",
-        "default": "./dist/io-browser.js"
+        "types": "./dist/io/browser.d.ts",
+        "default": "./dist/io/browser.js"
       },
       "default": {
-        "types": "./dist/node.d.ts",
-        "default": "./dist/node.js"
+        "types": "./dist/io/node.d.ts",
+        "default": "./dist/io/node.js"
       }
     },
     "./effect": {
-      "bun": "./src/effect.ts",
-      "types": "./dist/effect.d.ts",
-      "default": "./dist/effect.js"
+      "bun": "./src/core/effect.ts",
+      "types": "./dist/core/effect.d.ts",
+      "default": "./dist/core/effect.js"
     },
     "./effect/io": {
-      "bun": "./src/effect-io.ts",
-      "types": "./dist/effect-io.d.ts",
-      "default": "./dist/effect-io.js"
+      "bun": "./src/io/effect.ts",
+      "types": "./dist/io/effect.d.ts",
+      "default": "./dist/io/effect.js"
     },
     "./effect/convert": {
-      "bun": "./src/effect-convert.ts",
-      "types": "./dist/effect-convert.d.ts",
-      "default": "./dist/effect-convert.js"
+      "bun": "./src/convert/effect.ts",
+      "types": "./dist/convert/effect.d.ts",
+      "default": "./dist/convert/effect.js"
     },
     "./schema.json": "./dist/schema.json",
     "./project-schema.json": "./dist/project-schema.json"

@@ -49,6 +49,9 @@ An entry exists if and only if its twin exists. Area names are single kebab-case
 `./effect` is the Effect twin of `.` and nothing else. An Effect export that belongs to an area goes
 to that area's `./effect/<area>`, never to `./effect`.
 
+The source tree mirrors the pairs the same way: `src/core/`, `src/io/` and `src/convert/` each hold
+their plain and Effect entry files at the folder root and their implementation in `lib/`.
+
 ### 2. What a flavour means
 
 An operation **can fail** when it throws, rejects or fails with an error class this package exports
@@ -131,7 +134,7 @@ and `./effect/validate`. The plain side's needs decide admission; the Effect twi
 ### 8. Enforcement
 
 - A pairing test reads the entry list from package.json `exports`, including every condition target
-  (`bun.ts`, `node.ts`, `io-browser.ts`), and loads each entry's real module namespace. It fails when
+  (`io/bun.ts`, `io/node.ts`, `io/browser.ts`), and loads each entry's real module namespace. It fails when
   an entry lacks its twin, when a plain operation has no same-named Effect export, or when an Effect
   export outside its flavour root has no plain counterpart and is not a service key or Layer.
 - Type-level assertions check that each pair's parameter types match. Types-only exports, which a

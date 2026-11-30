@@ -12,7 +12,7 @@ exists if and only if its twin does. Supported paths: `.` ↔ `./effect`, `./io`
 plain entries return Promises or are synchronous, Effect entries return Effects, and shared symbols
 (schemas, types, constants, error classes, total functions) are identical on both sides. Effect
 entries never bind a platform; `./io` binds one through export conditions. A new area follows the
-rules in ADR 0035 §7, and `src/entrypoint-pairing.unit.test.ts` fails when an entry lacks its twin
+rules in ADR 0035 §7, and `tests/entrypoint-pairing.unit.test.ts` fails when an entry lacks its twin
 or a pair's names or parameters drift.
 
 - `@supabase/config` (`.`) — pure, browser/edge-safe surface. `CliConfigSchema`/`ProjectConfigSchema`
@@ -33,7 +33,7 @@ or a pair's names or parameters drift.
   return the converted document or throw `CliConfigConvertError` (a plain `Error` subclass with
   `_tag`, `reason`, `detail`, `sourceLine?`), plus the `CliConfigConverted`/`CliConfigConvertedToml`
   and `MovedTomlComment`/`MovedJsoncComment` types. Its import graph reaches only
-  `smol-toml` and `jsonc-parser` (pinned by `src/entrypoint-purity.unit.test.ts`). It does not
+  `smol-toml` and `jsonc-parser` (pinned by `tests/entrypoint-purity.unit.test.ts`). It does not
   re-export `.`.
 - `@supabase/config/io` — a Promise-based file-IO facade for **external, non-Effect Node/Bun
   consumers only**: `loadCliConfig`, `loadCliConfigFile`, `saveCliConfig`, `configJsonPath`,
@@ -58,7 +58,7 @@ or a pair's names or parameters drift.
   `convertCliConfigTomlToJsonc`/`convertCliConfigJsoncToToml` (a `CliConfigConvertError` refusal
   fails typed, anything else is a defect), `CliConfigConvertError` and the convert types.
 - `@supabase/config/internal` (CLI-2234) — NOT covered by semver, and only `apps/cli` may import it
-  (enforced by `src/monorepo-import-contract.unit.test.ts`). Carries `apps/cli`'s own
+  (enforced by `tests/monorepo-import-contract.unit.test.ts`). Carries `apps/cli`'s own
   config-loading entrypoints and contract-guard tests: `loadCliConfig`/`resolveCliConfigValue`/
   `resolveCliConfigSubtree` — the SAME runtime functions `./effect` exports, re-typed here to
   additionally accept the internal-only `cliCompat` option (`InternalLoadCliConfigOptions` for
@@ -87,8 +87,15 @@ or a pair's names or parameters drift.
 - `@supabase/config/schema.json` — generated JSON Schema (draft-07) for `CliConfig` (a
   `dist/` build output); number, integer, boolean, enum and string-list fields also accept `env(VAR)` strings.
 - `@supabase/config/project-schema.json` (CLI-2234) — generated JSON Schema (draft-07) for
-  `ProjectConfig`, derived from `ProjectConfigSchema` (`src/project-config/project-schema.ts`); a
+  `ProjectConfig`, derived from `ProjectConfigSchema` (`src/core/lib/project-config/project-schema.ts`); a
   `dist/` build output alongside `schema.json`.
+
+## Source layout
+
+`src/` holds only area folders (`core/`, `io/`, `convert/`, `internal/`, `shared/`). An area folder
+keeps just its entry files at its root and all implementation in its `lib/`; code used by more than
+one area, such as everything `./convert` shares with `.`, lives in `shared/` and never imports from an
+area. The package-wide guard tests live in `tests/`.
 
 ## Monorepo import rule
 
@@ -106,15 +113,16 @@ or a pair's names or parameters drift.
   registry data, imports it from there; every other symbol in the same import statement stays on
   its public specifier (`.`/`./effect`). Enforced: every `@supabase/config/internal` occurrence
   outside this package must be under `apps/cli/`.
-- Never deep-import this package's internals (e.g. `@supabase/config/src/io.ts`). Only the entrypoints above are supported import paths.
+- Never deep-import this package's internals (e.g. `@supabase/config/src/io/lib/io.ts`). Only the entrypoints above are supported import paths.
 
 ## Pure-graph invariant
 
-`src/index.ts`'s transitive runtime import graph must never grow to include `io.ts`, `paths.ts`,
-`project.ts`, `functions-manifest.ts`, `bun.ts`, `node.ts`, `promise-facade.ts`, `effect.ts`,
-`effect-io.ts`, `effect-convert.ts`, `cli-config.layer.ts`, or `cli-config.service.ts` — that would drag file-IO/Effect-platform
+`src/core/index.ts`'s transitive runtime import graph must never grow to include `io/lib/io.ts`,
+`io/lib/paths.ts`, `io/lib/project.ts`, `io/lib/functions-manifest.ts`, `io/bun.ts`, `io/node.ts`,
+`io/lib/promise-facade.ts`, `core/effect.ts`, `io/effect.ts`, `convert/effect.ts`,
+`io/lib/cli-config.layer.ts`, or `io/lib/cli-config.service.ts` — that would drag file-IO/Effect-platform
 machinery into a graph bundlers (e.g. Studio) need to tree-shake as browser-safe.
-`src/entrypoint-purity.unit.test.ts` enforces this by statically walking `index.ts`'s real relative
+`tests/entrypoint-purity.unit.test.ts` enforces this by statically walking `core/index.ts`'s real relative
 import graph against a hardcoded allowlist, pins the Effect entries' graphs (driven by the exports map) and every entry's exact runtime export surface, and
 asserts the package.json `exports` map shape. Any change that grows the pure graph or the export
 surface must update that test deliberately — it is not meant to be a silent pass.
@@ -170,14 +178,14 @@ broken here). Always run the relevant unit tests for what you changed before con
 done. Besides ordinary behavioral coverage, the following contract tests enforce this package's
 own guarantees and must stay green after any entrypoint or type-surface change:
 
-- `src/entrypoint-purity.unit.test.ts` — the pure-graph invariant above (also walked separately for
-  `src/io-browser.ts`, the `browser` condition target for `./io`), plus pinned export-name
+- `tests/entrypoint-purity.unit.test.ts` — the pure-graph invariant above (also walked separately for
+  `src/io/browser.ts`, the `browser` condition target for `./io`), plus pinned export-name
   snapshots for `.`/`./effect`/`./internal` and the package.json `exports` map shape.
-- `src/monorepo-import-contract.unit.test.ts` — the "Monorepo import rule" above: no internal
+- `tests/monorepo-import-contract.unit.test.ts` — the "Monorepo import rule" above: no internal
   `./io` consumer, no deep `@supabase/config/src/*` import, and no `@supabase/config/internal`
   import outside `apps/cli/` — scanning `apps/` and `packages/` while excluding this package's own
   directory.
-- `src/lib/resolve.unit.test.ts` — behavioral coverage of the public sync resolvers.
+- `src/core/lib/resolve/resolve.unit.test.ts` — behavioral coverage of the public sync resolvers.
 - `scripts/json-schema-postprocess.unit.test.ts` / `scripts/build-artifacts.unit.test.ts` — the
   `$id`/`title`/`description` metadata `withSchemaMetadata` adds, and, against the real generated
   documents, that every config number schema is finite (no non-finite `anyOf` split reaches the
