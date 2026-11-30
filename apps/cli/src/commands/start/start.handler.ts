@@ -693,6 +693,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       storageFileSizeLimit,
       postgresImage,
       postgresConfigImage,
+      postgresMajorVersion,
       serviceVersionOverrides,
       dbHealthTimeoutSeconds,
       storageTargetMigration,
@@ -1224,6 +1225,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         // Already resolved as part of this run's batched pre-pull above — `start` has no
         // per-container lazy resolve of its own, unlike `db start`.
         resolvePostgresImage: Effect.succeed(resolveImage(postgresImage)),
+        postgresMajorVersion,
         dbHealthTimeoutSeconds,
         webhooksEnabled: dbTomlValues.webhooksEnabled,
         setup: {

@@ -88,6 +88,8 @@ interface SpawnRecord {
 type RouteResult = {
   readonly exitCode?: number;
   readonly stdout?: ReadonlyArray<string>;
+  /** Raw stdout bytes, for binary payloads such as the tar `docker cp -` streams. */
+  readonly stdoutBytes?: Uint8Array;
   readonly stderr?: ReadonlyArray<string>;
 };
 
@@ -113,7 +115,10 @@ function mockContainerCliSpawner(route: (args: ReadonlyArray<string>) => RouteRe
         }
 
         const result = route(args);
-        const stdoutBytes = (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
+        const stdoutBytes =
+          result.stdoutBytes !== undefined
+            ? [result.stdoutBytes]
+            : (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
         const stderrBytes = (result.stderr ?? []).map((line) => encoder.encode(`${line}\n`));
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(6000 + spawned.length),
@@ -992,6 +997,37 @@ describe("db start", () => {
         });
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
         // The rollback must never remove the volume this guard detected.
+        expect(rollbackWasAttempted(child.spawned)).toBe(true);
+        expect(volumeRemovals(child.spawned)).toEqual([]);
+      });
+    },
+  );
+
+  it.effect(
+    "an existing volume initialised by a different Postgres major fails without starting Postgres or removing the volume",
+    () => {
+      const base = defaultRoute();
+      return Effect.gen(function* () {
+        const pgVersionTar = yield* Effect.promise(() =>
+          new Bun.Archive({ PG_VERSION: "15\n" }).bytes(),
+        );
+        const { layer, child } = setup({
+          configContents: 'project_id = "test"\n[db]\nmajor_version = 17\n',
+          route: (args) =>
+            args[0] === "cp" && args[1]?.endsWith(":/var/lib/postgresql/data/PG_VERSION")
+              ? { stdoutBytes: pgVersionTar }
+              : base(args),
+        });
+
+        const error = yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.flip);
+
+        expect(error).toMatchObject({
+          _tag: "StartPostgresMajorMismatchError",
+          message:
+            "The local database was initialized by Postgres 15, but this project now runs Postgres 17.",
+          suggestion: expect.stringContaining("supabase stop --no-backup"),
+        });
+        expect(child.spawned.some((s) => s.args[0] === "start")).toBe(false);
         expect(rollbackWasAttempted(child.spawned)).toBe(true);
         expect(volumeRemovals(child.spawned)).toEqual([]);
       });
