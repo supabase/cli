@@ -1,20 +1,20 @@
 import { Command } from "effect/cli";
 
-import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
-import { compose, withContext } from "../../command-internal/command-permissions/model.ts";
-import { branchTarget } from "../../command-internal/branch-target.ts";
-import { lazyPlatformApiFactoryLayer } from "../../auth/lazy-platform-api-factory.layer.ts";
-import { identityStitchLayer } from "../../command-internal/identity-stitch.ts";
-import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
-import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
-import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
-import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
-import { machineErrorContextLayer } from "../../shared/output/machine-error-context.layer.ts";
-import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
-import { stackRuntimeLayer } from "../experimental/stack/stack.command.ts";
-import { stackStatusConfig } from "../experimental/stack/status/status.command.ts";
-import { stackModeStatus } from "./status-stack.handler.ts";
+import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { compose, withContext } from "../../../../command-internal/command-permissions/model.ts";
+import { branchTarget } from "../../../../command-internal/branch-target.ts";
+import { lazyPlatformApiFactoryLayer } from "../../../../auth/lazy-platform-api-factory.layer.ts";
+import { identityStitchLayer } from "../../../../command-internal/identity-stitch.ts";
+import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
+import { commandRuntimeLayer } from "../../../../shared/runtime/command-runtime.layer.ts";
+import { machineErrorContextLayer } from "../../../../shared/output/machine-error-context.layer.ts";
+import { withJsonErrorHandling } from "../../../../shared/output/json-error-handling.ts";
+import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
+import { stackRuntimeLayer } from "../stack.command.ts";
+import { stackStatusConfig } from "./status.command.ts";
+import { stackModeStatus } from "./stack-mode-status.handler.ts";
 
 export const stackModeStatusCommand = Command.make("status", stackStatusConfig).pipe(
   Command.withDescription(

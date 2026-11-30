@@ -4,15 +4,12 @@ import {
   formatLinkedStateBlock,
   linkedStateJsonField,
   resolveLinkedState,
-} from "../../command-internal/linked-state.ts";
-import { MachineErrorContext } from "../../shared/output/machine-error-context.service.ts";
-import { Output } from "../../shared/output/output.service.ts";
-import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
-import type { StackStatusFlags } from "../experimental/stack/status/status.command.ts";
-import {
-  stackStatus,
-  validateStackStatusFlags,
-} from "../experimental/stack/status/status.handler.ts";
+} from "../../../../command-internal/linked-state.ts";
+import { MachineErrorContext } from "../../../../shared/output/machine-error-context.service.ts";
+import { Output } from "../../../../shared/output/output.service.ts";
+import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
+import type { StackStatusFlags } from "./status.command.ts";
+import { stackStatus, validateStackStatusFlags } from "./status.handler.ts";
 
 /** Stack-mode `status`: surfaces the linked project, then runs the stack status handler. */
 export const stackModeStatus = Effect.fn("status.stack")(function* (flags: StackStatusFlags) {

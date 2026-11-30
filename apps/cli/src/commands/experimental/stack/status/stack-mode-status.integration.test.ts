@@ -19,26 +19,26 @@ import {
   type StackCredentials,
 } from "@supabase/stack/effect";
 
-import { cliConfigValuesTestLayer } from "../../../tests/helpers/config-values-layer.ts";
+import { cliConfigValuesTestLayer } from "../../../../../tests/helpers/config-values-layer.ts";
 import {
   mockCommandSettings,
   mockTelemetryStateTracked,
-} from "../../../tests/helpers/command-mocks.ts";
-import { mockOutput, mockProcessControl } from "../../../tests/helpers/mocks.ts";
-import { selection } from "../../../tests/helpers/pins.ts";
-import { unusedGateway } from "../../../tests/helpers/unused-stack.ts";
-import { StackApi, StackTargetResolver } from "../../command-internal/stack-target.ts";
-import { OutputFlag } from "../../command-internal/global-flags.ts";
-import { writeProjectLink } from "../../shared/config/project-link.ts";
-import { projectStateModeLayer } from "../../shared/config/project-state-mode.ts";
-import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
-import { machineErrorContextLayer } from "../../shared/output/machine-error-context.layer.ts";
-import { jsonOutputLayer, streamJsonOutputLayer } from "../../shared/output/output.layer.ts";
-import { runtimeInfoLayer } from "../../shared/runtime/runtime-info.layer.ts";
-import type { StackStatusFlags } from "../experimental/stack/status/status.command.ts";
-import { StackCommandStatusError } from "../experimental/stack/status/status.errors.ts";
-import { stackStatus } from "../experimental/stack/status/status.handler.ts";
-import { stackModeStatus } from "./status-stack.handler.ts";
+} from "../../../../../tests/helpers/command-mocks.ts";
+import { mockOutput, mockProcessControl } from "../../../../../tests/helpers/mocks.ts";
+import { selection } from "../../../../../tests/helpers/pins.ts";
+import { unusedGateway } from "../../../../../tests/helpers/unused-stack.ts";
+import { StackApi, StackTargetResolver } from "../../../../command-internal/stack-target.ts";
+import { OutputFlag } from "../../../../command-internal/global-flags.ts";
+import { writeProjectLink } from "../../../../shared/config/project-link.ts";
+import { projectStateModeLayer } from "../../../../shared/config/project-state-mode.ts";
+import { withJsonErrorHandling } from "../../../../shared/output/json-error-handling.ts";
+import { machineErrorContextLayer } from "../../../../shared/output/machine-error-context.layer.ts";
+import { jsonOutputLayer, streamJsonOutputLayer } from "../../../../shared/output/output.layer.ts";
+import { runtimeInfoLayer } from "../../../../shared/runtime/runtime-info.layer.ts";
+import type { StackStatusFlags } from "./status.command.ts";
+import { StackCommandStatusError } from "./status.errors.ts";
+import { stackStatus } from "./status.handler.ts";
+import { stackModeStatus } from "./stack-mode-status.handler.ts";
 
 const stackId = "a".repeat(64);
 const jwtSecret = "status-test-jwt-secret-with-at-least-32-chars";

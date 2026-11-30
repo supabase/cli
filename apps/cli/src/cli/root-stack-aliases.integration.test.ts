@@ -13,7 +13,7 @@ import {
   YesFlag,
 } from "../command-internal/global-flags.ts";
 import { stackStartAliasCommand, stackStopAliasCommand } from "./root.ts";
-import { stackModeStatusCommand } from "../commands/status/status-stack.command.ts";
+import { stackModeStatusCommand } from "../commands/experimental/stack/status/stack-mode-status.command.ts";
 
 const layerFor = (args: ReadonlyArray<string>, console: Console.Console) =>
   Layer.mergeAll(
