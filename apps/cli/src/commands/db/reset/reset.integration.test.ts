@@ -1310,6 +1310,54 @@ describe("db reset", () => {
       });
     });
 
+    const networkAfterReset = (dbNetworks: ReadonlyArray<string>) => {
+      const base = defaultLocalResetRoute();
+      const networks = Object.fromEntries(dbNetworks.map((name) => [name, {}]));
+      const { layer, child } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        args: ["db", "reset"],
+        isLocal: true,
+        /* The running probe is the bare inspect; the health wait's inspect carries `--format`. */
+        route: (args) =>
+          args[0] === "container" && args[1] === "inspect" && args[2] === DB_ID && args.length === 3
+            ? { stdout: [JSON.stringify([{ NetworkSettings: { Networks: networks } }])] }
+            : base(args),
+      });
+      return withEnvVar(
+        "SUPABASE_NETWORK_ID",
+        undefined,
+        dbReset(DEFAULT_FLAGS).pipe(
+          Effect.provide(layer),
+          Effect.map(() => {
+            const networkOf = (args: ReadonlyArray<string>) => args[args.indexOf("--network") + 1];
+            const network = networkOf(createArgs(child.spawned) ?? []);
+            expect(dbSetupJobCalls(child.spawned).map((job) => networkOf(job.args))).toEqual([
+              network,
+              network,
+              network,
+            ]);
+            return network;
+          }),
+        ),
+      );
+    };
+
+    it.effect("recreates the database on its container's network", () =>
+      Effect.gen(function* () {
+        expect(yield* networkAfterReset(["local-net"])).toBe("local-net");
+      }),
+    );
+
+    it.effect(
+      "recreates on the generated network when the running database's network is ambiguous",
+      () =>
+        Effect.gen(function* () {
+          expect(yield* networkAfterReset(["local-net", "other-net"])).toBe(
+            "supabase_network_test",
+          );
+        }),
+    );
+
     it.effect(
       "recreates when Docker cannot exec the database's health check but it accepts connections",
       () => {

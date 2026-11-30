@@ -41,7 +41,7 @@ import { resolveStorageCredentials, withStorageGatewayFetch } from "../storage-c
 import { awaitStorageReady } from "./await-storage-ready.ts";
 import { waitForHealthyServices } from "./health-check.ts";
 import { buildLocalDbContainerInputs } from "./local-container-inputs.ts";
-import { isLocalDbRunning } from "./local-db-running.ts";
+import { localDbState } from "./local-db-running.ts";
 import { recreateLocalDatabase } from "./recreate-local-database.ts";
 import { KongReloadError, reloadKong, restartContainer } from "./restart-services.ts";
 import { currentStackBackend } from "../stack-backend.ts";
@@ -298,8 +298,8 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
   const debug = yield* DebugFlag;
 
   // Error if the local db container is down.
-  const running = yield* isLocalDbRunning(spawner, fs, path, workdir);
-  if (!running) {
+  const dbState = yield* localDbState(spawner, fs, path, workdir);
+  if (!dbState.exists) {
     return yield* notRunning();
   }
   // "Resetting local database…" then recreate + migrate + seed.
@@ -313,6 +313,9 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
     networkIdFlag,
     runtimeInfo.platform,
     debug,
+    undefined,
+    undefined,
+    dbState.network,
   );
   const {
     context: { projectId, hostname, config, resolvedConfig },

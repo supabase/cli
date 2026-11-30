@@ -45,7 +45,7 @@ export interface LocalDbContainerInputs {
   readonly context: LocalProjectContext;
   readonly values: LocalConfigValues;
   readonly bootstrapConfig: DbBootstrapConfig;
-  /** The forced `--network-id`, or the generated `supabase_network_<project>` fallback. */
+  /** The Docker network, as resolved by {@link resolveDockerNetworkMode}. */
   readonly networkId: string;
   readonly containerOpts: ContainerOpts;
   /** Also this project's volume name and internal Docker network name. */
@@ -88,6 +88,8 @@ export const buildLocalDbContainerInputs = (
   // provided, this function skips its own load. Must correspond to the same `workdir`/`projectRef`
   // this call would otherwise use.
   preloadedContext?: LocalProjectContext,
+  /* The existing db container's network, used when the flag is absent and the env names none. */
+  runningNetworkId?: string,
 ): Effect.Effect<
   LocalDbContainerInputs,
   DbConfigLoadError | InvalidServiceVersionTagError,
@@ -135,6 +137,7 @@ export const buildLocalDbContainerInputs = (
         projectEnvValues,
       ),
       projectId,
+      runningNetworkId,
     });
     // Only needed on Linux; Docker Desktop already resolves `host.docker.internal` elsewhere.
     const extraHosts = platform === "linux" ? ["host.docker.internal:host-gateway"] : [];
