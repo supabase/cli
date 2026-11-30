@@ -256,16 +256,17 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
     const response = yield* TerminalResponse;
     const attempted = yield* Ref.make(false);
     const reportDefect = yield* Ref.make<Cause.Cause<never> | undefined>(undefined);
+    const markWriterDefect = (cause: Cause.Cause<never>) => {
+      const remaining = failureBesideClosedStdout(cause);
+      return remaining !== undefined && Cause.hasDies(remaining) && !Cause.hasInterrupts(cause)
+        ? response.markWriterDefect
+        : Effect.void;
+    };
     const writeTerminal = (write: () => Effect.Effect<void>) =>
       Ref.set(attempted, true).pipe(
         Effect.andThen(response.markAttempt),
         Effect.andThen(Effect.suspend(write)),
-        Effect.tapCause((cause) => {
-          const remaining = failureBesideClosedStdout(cause);
-          return remaining !== undefined && Cause.hasDies(remaining) && !Cause.hasInterrupts(cause)
-            ? response.markWriterDefect
-            : Effect.void;
-        }),
+        Effect.tapCause(markWriterDefect),
       );
 
     return yield* Effect.gen(function* () {
@@ -295,7 +296,8 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
               );
             }
           }
-          yield* response.reportFailure(cause);
+          const report = response.reportFailure(cause);
+          yield* isMachine(output) ? report.pipe(Effect.tapCause(markWriterDefect)) : report;
         }).pipe(
           Effect.catchCause((writeCause) =>
             Cause.hasInterrupts(writeCause)

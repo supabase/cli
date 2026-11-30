@@ -395,6 +395,27 @@ it.live.each([
   }),
 );
 
+it.live("reports a failed JSON write on stderr when the managed handler dies", () =>
+  Effect.gen(function* () {
+    const out = mockOutput({ format: "json" });
+    const writer = Layer.effect(
+      Output,
+      Effect.map(Output, (output) => ({
+        ...output,
+        fail: (error) => output.fail(error).pipe(Effect.andThen(Effect.die(managedError))),
+      })),
+    ).pipe(Layer.provide(out.layer));
+    const attempts = yield* runCommand({
+      out,
+      writer,
+      handler: Effect.die(new Error("unexpected")),
+    });
+    expect(out.failures).toHaveLength(1);
+    expect(attempts).toEqual([7]);
+    expect(out.stderrText).toBe(writerDiagnostic);
+  }),
+);
+
 it.live.each(["working", "failing"] as const)(
   "keeps a partial machine result and its exit code with %s stderr",
   (stderr) =>
