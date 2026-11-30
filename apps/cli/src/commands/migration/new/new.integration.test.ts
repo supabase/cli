@@ -50,8 +50,10 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     Layer.succeed(CommandUX, {
       requireHostedMutationConsent,
       task: (_message, operation) => operation,
-      writeToStderr: () => Effect.void,
-      writeToStdout: (text) => Effect.sync(() => lines.push(`${text}\n`)),
+      writeStderr: () => Effect.void,
+      writeStderrLine: () => Effect.void,
+      writeStdout: (text) => Effect.sync(() => lines.push(text)),
+      writeStdoutLine: (text) => Effect.sync(() => lines.push(`${text}\n`)),
     }),
     Layer.succeed(ResolvedProject, { record: () => Effect.void }),
     mockStdin(opts.isTTY ?? true, opts.piped),

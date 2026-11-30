@@ -35,12 +35,16 @@ interface CommandUXShape {
     operation: Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E, R>;
   /** Writes text unchanged in every format unless suppression is requested. */
-  readonly writeToStderr: (
+  readonly writeStderr: (
     text: string,
     options?: { readonly suppressInMachineMode?: boolean },
   ) => Effect.Effect<void>;
+  /** Same suppression policy as writeStderr; appends a newline when emitted. */
+  readonly writeStderrLine: CommandUXShape["writeStderr"];
+  /** Writes text unchanged in text mode and writes nothing in machine modes. */
+  readonly writeStdout: (text: string) => Effect.Effect<void>;
   /** Appends a newline in text mode and writes nothing in machine modes. */
-  readonly writeToStdout: (message: string) => Effect.Effect<void>;
+  readonly writeStdoutLine: CommandUXShape["writeStdout"];
 }
 
 export class CommandUX extends Context.Service<CommandUX, CommandUXShape>()("supabase/CommandUX") {}
@@ -54,7 +58,7 @@ export class ResolvedProject extends Context.Service<
 >()("supabase/ResolvedProject") {}
 
 interface ResultReadyContext {
-  readonly ux: Pick<CommandUXShape, "writeToStdout">;
+  readonly ux: Pick<CommandUXShape, "writeStdoutLine">;
 }
 
 /**
@@ -133,30 +137,37 @@ const isMachine = (output: Output["Service"]) => output.format !== "text";
 
 // TODO(CLI-3186): Share stderr and task primitives with Output. Until then, delegate to
 // Output so messages pause the same spinner that legacy commands use.
-const commandUX = (output: Output["Service"]): CommandUXShape => ({
-  requireHostedMutationConsent,
-  task: (message, operation) =>
-    isMachine(output)
-      ? operation
-      : Effect.acquireUseRelease(
-          output.task(message),
-          () => operation,
-          (task, exit) =>
-            bestEffort(
-              Effect.suspend(() =>
-                Exit.isFailure(exit) &&
-                Cause.hasFails(exit.cause) &&
-                !Cause.hasDies(exit.cause) &&
-                !Cause.hasInterrupts(exit.cause)
-                  ? task.fail()
-                  : task.clear,
+const commandUX = (output: Output["Service"]): CommandUXShape => {
+  const writeStdout: CommandUXShape["writeStdout"] = (text) =>
+    isMachine(output) ? Effect.void : output.raw(text);
+  const writeStderr: CommandUXShape["writeStderr"] = (text, options) =>
+    options?.suppressInMachineMode && isMachine(output) ? Effect.void : output.raw(text, "stderr");
+  return {
+    requireHostedMutationConsent,
+    task: (message, operation) =>
+      isMachine(output)
+        ? operation
+        : Effect.acquireUseRelease(
+            output.task(message),
+            () => operation,
+            (task, exit) =>
+              bestEffort(
+                Effect.suspend(() =>
+                  Exit.isFailure(exit) &&
+                  Cause.hasFails(exit.cause) &&
+                  !Cause.hasDies(exit.cause) &&
+                  !Cause.hasInterrupts(exit.cause)
+                    ? task.fail()
+                    : task.clear,
+                ),
               ),
-            ),
-        ),
-  writeToStderr: (text, options) =>
-    options?.suppressInMachineMode && isMachine(output) ? Effect.void : output.raw(text, "stderr"),
-  writeToStdout: (message) => (isMachine(output) ? Effect.void : output.raw(`${message}\n`)),
-});
+          ),
+    writeStdout,
+    writeStdoutLine: (text) => writeStdout(`${text}\n`),
+    writeStderr,
+    writeStderrLine: (text, options) => writeStderr(`${text}\n`, options),
+  };
+};
 
 const bestEffort = (effect: Effect.Effect<void>) => effect.pipe(Effect.ignoreCause);
 
@@ -231,7 +242,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       const onResultReady = declaration.hooks?.onResultReady;
       if (onResultReady) {
         yield* onResultReady(result, {
-          ux: { writeToStdout: ux.writeToStdout },
+          ux: { writeStdoutLine: ux.writeStdoutLine },
         });
       }
       if (isMachine(output)) {

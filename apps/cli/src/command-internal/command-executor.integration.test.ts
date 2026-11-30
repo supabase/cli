@@ -211,14 +211,14 @@ it.effect.each(["text", "json", "stream-json"] as const)(
             output,
             handler: () =>
               CommandUX.use((ux) =>
-                ux
-                  .writeToStderr("Working")
-                  .pipe(
-                    Effect.andThen(
-                      ux.writeToStderr(" in text mode\n", { suppressInMachineMode: true }),
-                    ),
-                    Effect.as({ output: { value: "result" }, hookData: { label: "result" } }),
-                  ),
+                Effect.gen(function* () {
+                  yield* ux.writeStderr("Working");
+                  yield* ux.writeStderr(" in text mode", { suppressInMachineMode: true });
+                  yield* ux.writeStderrLine(".");
+                  yield* ux.writeStderrLine("", { suppressInMachineMode: true });
+                  yield* ux.writeStdout("prefix: ");
+                  return { output: { value: "result" }, hookData: { label: "result" } };
+                }),
               ),
             hooks: {
               onResultReady: ({ hookData: { label: value } }, { ux }) =>
@@ -226,7 +226,7 @@ it.effect.each(["text", "json", "stream-json"] as const)(
                   hookCalls++;
                   yield* Deferred.succeed(hookStarted, undefined);
                   yield* Deferred.await(allowHook);
-                  yield* ux.writeToStdout(`Ready: ${value}`);
+                  yield* ux.writeStdoutLine(`Ready: ${value}`);
                 }),
             },
           },
@@ -236,19 +236,24 @@ it.effect.each(["text", "json", "stream-json"] as const)(
       ).pipe(Effect.forkChild);
       yield* Effect.gen(function* () {
         yield* Deferred.await(releaseStarted);
-        expect(out.stderrText).toBe(format === "text" ? "Working in text mode\n" : "Working");
-        expect(out.stdoutText).toBe("");
+        expect(out.stderrText).toBe(format === "text" ? "Working in text mode.\n\n" : "Working.\n");
+        const prefix = format === "text" ? "prefix: " : "";
+        expect(out.stdoutText).toBe(prefix);
         expect(out.events).toEqual([]);
         expect(hookCalls).toBe(0);
         yield* Deferred.succeed(allowRelease, undefined);
         yield* Deferred.await(hookStarted);
-        expect(out.stdoutText).toBe("");
+        expect(out.stdoutText).toBe(prefix);
         expect(out.events).toEqual([]);
         yield* Deferred.succeed(allowHook, undefined);
         yield* Fiber.join(fiber);
         expect(hookCalls).toBe(1);
         expect(out.stdoutText).toBe(
-          format === "text" ? "Ready: result\n" : format === "json" ? '{"value":"result"}\n' : "",
+          format === "text"
+            ? "prefix: Ready: result\n"
+            : format === "json"
+              ? '{"value":"result"}\n'
+              : "",
         );
         expect(out.events).toEqual(
           format === "stream-json"

@@ -45,7 +45,7 @@ export const branchesDelete = Effect.fn("branches.delete")(function* (flags: Bra
   yield* ux
     .task("Deleting branch...", api.v1.deleteABranch({ branch_id_or_ref: branchRef }))
     .pipe(Effect.catch(mapDeleteError));
-  yield* ux.writeToStderr(`Deleted preview branch: ${branchRef}\n`, {
+  yield* ux.writeStderrLine(`Deleted preview branch: ${branchRef}`, {
     suppressInMachineMode: true,
   });
   return { output: { project_ref: branchRef, message: "Deleted preview branch" } } as const;
