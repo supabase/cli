@@ -12,7 +12,8 @@ import {
   WorkdirFlag,
   YesFlag,
 } from "../command-internal/global-flags.ts";
-import { stackStartAliasCommand, stackStatusAliasCommand, stackStopAliasCommand } from "./root.ts";
+import { stackStartAliasCommand, stackStopAliasCommand } from "./root.ts";
+import { stackModeStatusCommand } from "../commands/status/status-stack.command.ts";
 
 const layerFor = (args: ReadonlyArray<string>, console: Console.Console) =>
   Layer.mergeAll(
@@ -29,9 +30,9 @@ const layerFor = (args: ReadonlyArray<string>, console: Console.Console) =>
     mockOutput({ format: "text" }).layer,
   );
 
-// The stack backend aliases `stack start`/`stack status`/`stack stop` to the top-level
-// `start`/`status`/`stop` commands (root.ts) — their `--help` text must describe the
-// top-level command, not leak the `stack <name>` invocation it is built from.
+// The stack backend aliases `stack start`/`stack stop` to the top-level `start`/`stop`, and
+// `status` wraps `stack status` — their `--help` text must describe the top-level command, not
+// leak the `stack <name>` invocation it is built from.
 describe("stack backend top-level alias help text", () => {
   it.effect("`start --help` describes the top-level command, not `stack start`", () =>
     Effect.gen(function* () {
@@ -52,7 +53,7 @@ describe("stack backend top-level alias help text", () => {
     Effect.gen(function* () {
       const { console, calls } = fakeConsole();
       yield* Effect.scoped(
-        Command.runWith(stackStatusAliasCommand, { version: "0.0.0-test" })(["--help"]).pipe(
+        Command.runWith(stackModeStatusCommand, { version: "0.0.0-test" })(["--help"]).pipe(
           Effect.provide(layerFor(["--help"], console)),
         ),
       );

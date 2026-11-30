@@ -28,6 +28,7 @@ import {
   StackApi,
   StackTargetResolver,
 } from "../../../../command-internal/stack-target.ts";
+import type { LinkedStateJsonField } from "../../../../command-internal/linked-state.ts";
 import type { StackStatusFlags } from "./status.command.ts";
 import { StackCommandStatusError } from "./status.errors.ts";
 import { encodeStackEnv, stackEnvOverrides, stackEnvValues } from "./status.env.ts";
@@ -341,8 +342,30 @@ const configDrift = Effect.fn("experimental.stack.status.configDrift")(
     ),
 );
 
+/** Rejects flag combinations `status` cannot honour before any output is produced. */
+export const validateStackStatusFlags = Effect.fnUntraced(function* (flags: StackStatusFlags) {
+  const outputFlag = yield* Effect.serviceOption(OutputFlag);
+  yield* rejectStackOutput(outputFlag).pipe(
+    Effect.mapError(
+      (error) =>
+        new StackCommandStatusError({
+          reason: "flags",
+          message: error.message,
+          suggestion: "Use --output-format json, --output-format text, or --env.",
+          cause: error,
+        }),
+    ),
+  );
+  if (!flags.env && flags.overrideName.length > 0)
+    return yield* new StackCommandStatusError({
+      reason: "flags",
+      message: "--override-name requires --env.",
+    });
+});
+
 export const stackStatus = Effect.fn("experimental.stack.status")(function* (
   flags: StackStatusFlags,
+  linkedProject?: LinkedStateJsonField | null,
 ) {
   const telemetryState = yield* TelemetryState;
   const body = Effect.gen(function* () {
@@ -350,23 +373,7 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
     const settings = yield* CommandSettings;
     const path = yield* Path.Path;
     const api = yield* StackApi;
-    const outputFlag = yield* Effect.serviceOption(OutputFlag);
-    yield* rejectStackOutput(outputFlag).pipe(
-      Effect.mapError(
-        (error) =>
-          new StackCommandStatusError({
-            reason: "flags",
-            message: error.message,
-            suggestion: "Use --output-format json, --output-format text, or --env.",
-            cause: error,
-          }),
-      ),
-    );
-    if (!flags.env && flags.overrideName.length > 0)
-      return yield* new StackCommandStatusError({
-        reason: "flags",
-        message: "--override-name requires --env.",
-      });
+    yield* validateStackStatusFlags(flags);
     const envNames = yield* stackEnvOverrides(flags.overrideName);
     const target = yield* findTarget(settings.workdir, Option.getOrUndefined(flags.stack));
     const locations = {
@@ -441,7 +448,11 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
     );
     if (output.format === "text")
       yield* output.raw(render(report, observed.observed, observed.members, credentials));
-    else yield* output.success("", report);
+    else
+      yield* output.success(
+        "",
+        linkedProject === undefined ? report : { linked_project: linkedProject, ...report },
+      );
   });
   return yield* body.pipe(Effect.ensuring(telemetryState.flush));
 });

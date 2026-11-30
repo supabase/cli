@@ -201,7 +201,7 @@ claimed by every stack of the project.
 ## Selecting the top-level commands
 
 The top-level `supabase start`, `supabase stop`, and `supabase status` commands use the legacy
-backend by default. To make them aliases of the corresponding `supabase stack` commands, set
+backend by default. To route them to the corresponding `supabase stack` commands (`status` wraps `stack status`), set
 `experimental.stack` to `true` in `supabase/config.jsonc`:
 
 ```jsonc
@@ -218,6 +218,13 @@ The selected backend determines accepted flags, help, and completion before the 
 Set the flag to `false`, or remove it, to restore the legacy top-level commands. The explicit
 `supabase stack` namespace is available only when this flag is enabled. `supabase status` is routed
 the same way as `supabase start` and `supabase stop`.
+
+With the flag enabled, `supabase status` reports the linked project or branch, then runs
+`supabase stack status`. Text output starts with the `Linked Project:` block (or `Not linked.`)
+before the stack summary, and JSON or stream-JSON output adds a `linked_project` field, `null` when
+the project is not linked, and the error output carries it too. The link block describes the
+checkout (`--workdir`), not the stack `--stack` selects. `supabase status --env` prints exactly what `supabase stack status --env`
+prints, with no link block. `supabase stack status` itself never reports the linked project.
 
 Root help and root completion resolve the same feature flag from the environment or project
 configuration. Help and completion for `start`, `status`, and `stop` resolve the same backend as the
@@ -510,7 +517,7 @@ them. A directory on an unmounted drive counts as missing, so check with `--dry-
 
 The `experimental.stack` flag (with the usual `SUPABASE_EXPERIMENTAL_STACK=1|0` env
 precedence) routes several command families at once: the top-level `start`/`stop`/`status`
-aliases, the `stack` namespace itself, `db`/`migration`/`test`'s local targets (above), and
+commands, the `stack` namespace itself, `db`/`migration`/`test`'s local targets (above), and
 now `storage ls`/`cp`/`mv`/`rm` and `seed buckets` (including the bucket seeding step inside `db
 reset`). An explicit `--remote` target for `storage`/`seed` is
 unaffected by the flag either way.
