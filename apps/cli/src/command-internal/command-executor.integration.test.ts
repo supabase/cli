@@ -9,6 +9,8 @@ import {
   buildTestRuntime,
   mockCommandPlatformApi,
   mockCommandSettings,
+  mockLinkedProjectCacheTracked,
+  mockTelemetryStateTracked,
 } from "../../tests/helpers/command-mocks.ts";
 import { Analytics } from "../shared/telemetry/analytics.service.ts";
 import { EventCommandExecuted, PropExitCode } from "../shared/telemetry/event-catalog.ts";
@@ -94,6 +96,50 @@ it.effect.each(["managed", "legacy"] as const)(
       yield* Command.runWith(configured, { version: "0.0.0-test" })(["child"]);
       expect(out.stdoutText).toBe("child: PARENT-CHILD\n");
     }).pipe(Effect.provide(Layer.merge(commandExecutorLayer, collaborators(out))));
+  },
+);
+
+it.effect.each(["managed", "legacy"] as const)(
+  "%s propagates resolver failure without entering the handler, caching, or flushing",
+  (adapter) => {
+    const cache = mockLinkedProjectCacheTracked();
+    const telemetry = mockTelemetryStateTracked();
+    const failure = new Error("project resolution failed");
+    let entries = 0;
+    const declaration = {
+      runtime: { required: Layer.empty, completion: commandRuntimeLayer(["test"]) },
+      resolveProject: () => Effect.fail(failure),
+      handler: () => {
+        entries++;
+        return Effect.succeed({ output: { value: "unexpected" } });
+      },
+    };
+    const command = Command.make("test");
+    const configured =
+      adapter === "managed"
+        ? command.pipe(withManagedHandler({ ...declaration, output }))
+        : command.pipe(
+            withLegacyOutputHandler({
+              ...declaration,
+              handler: () => Effect.asVoid(declaration.handler()),
+            }),
+          );
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(Command.runWith(configured, { version: "test" })([]));
+      expect(error).toBe(failure);
+      expect(entries).toBe(0);
+      expect(cache.cacheCount).toBe(0);
+      expect(telemetry.flushCount).toBe(0);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          commandExecutorLayer,
+          collaborators(mockOutput({ format: "text" })),
+          cache.layer,
+          telemetry.layer,
+        ),
+      ),
+    );
   },
 );
 
