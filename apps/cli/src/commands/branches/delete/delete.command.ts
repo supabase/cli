@@ -13,6 +13,7 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { branchesDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { branchesParentTarget } from "../branches.target.ts";
 
 const config = {
@@ -23,6 +24,9 @@ const config = {
   ...projectTargetFlags({ parent: true }),
 } as const;
 export type BranchesDeleteFlags = CliCommand.Command.Config.Infer<typeof config>;
+
+export const resolveBranchesDeleteProject = (flags: BranchesDeleteFlags) =>
+  resolveProjectTarget(flags, { parent: true });
 
 export const BranchesDeleteResult = Schema.Struct({
   project_ref: Schema.String,
@@ -45,6 +49,7 @@ export const branchesDeleteCommand = Command.make("delete", config).pipe(
   withManagedHandler({
     output: BranchesDeleteResult,
     handler: branchesDelete,
+    resolveProject: resolveBranchesDeleteProject,
     runtime: managementApiRuntime(["branches", "delete"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
