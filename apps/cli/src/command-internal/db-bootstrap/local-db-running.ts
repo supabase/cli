@@ -164,8 +164,10 @@ const attachedNetwork = (inspect: Readonly<Record<string, unknown>>): string | u
   return chosen.name.includes("=") || (id !== undefined && id === created) ? id : chosen.name;
 };
 
+type ExistingLocalDbState = Extract<LocalDbState, { readonly exists: true }>;
+
 /** A missing or garbled `State` counts as running, so only an explicit `Running: false` differs. */
-const existingDbState = (inspect: Readonly<Record<string, unknown>>): LocalDbState => {
+const existingDbState = (inspect: Readonly<Record<string, unknown>>): ExistingLocalDbState => {
   const state = isRecord(inspect["State"]) ? inspect["State"] : {};
   const network = attachedNetwork(inspect);
   return {
@@ -176,7 +178,7 @@ const existingDbState = (inspect: Readonly<Record<string, unknown>>): LocalDbSta
   };
 };
 
-const parseInspectStdout = (stdout: string): LocalDbState => {
+export const parseInspectStdout = (stdout: string): ExistingLocalDbState => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
