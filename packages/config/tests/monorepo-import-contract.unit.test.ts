@@ -69,6 +69,23 @@ const importedNames = (specifiers: unknown): ReadonlyArray<string> =>
       })
     : [];
 
+const qualifierNames = (qualifier: unknown): ReadonlyArray<string> => {
+  let current = qualifier;
+  while (Predicate.isObject(current) && current.type === "TSQualifiedName") {
+    current = current.left;
+  }
+  const name = bindingName(current);
+  return name === undefined ? [] : [name];
+};
+
+const requiredSpecifier = (node: Record<string, unknown>): string | undefined =>
+  Predicate.isObject(node.callee) &&
+  node.callee.type === "Identifier" &&
+  node.callee.name === "require" &&
+  Array.isArray(node.arguments)
+    ? stringValue(node.arguments[0])
+    : undefined;
+
 const mockedSpecifier = (node: Record<string, unknown>): string | undefined => {
   const callee = node.callee;
   if (
@@ -105,12 +122,17 @@ function extractConfigImports(file: string, source: string): ReadonlyArray<Confi
       node.type === "TSImportType"
         ? stringValue(node.source)
         : node.type === "CallExpression"
-          ? mockedSpecifier(node)
-          : undefined;
+          ? (mockedSpecifier(node) ?? requiredSpecifier(node))
+          : node.type === "TSExternalModuleReference"
+            ? stringValue(node.expression)
+            : undefined;
     if (specifier !== undefined && isConfigSpecifier(specifier)) {
       found.push({
         specifier,
-        names: importedNames(node.specifiers),
+        names:
+          node.type === "TSImportType"
+            ? qualifierNames(node.qualifier)
+            : importedNames(node.specifiers),
         namespace:
           node.type === "ExportAllDeclaration" ||
           node.type === "ImportExpression" ||
@@ -261,7 +283,11 @@ describe("extractConfigImports", () => {
       { specifier: "@supabase/config/io", names: [], namespace: true },
       { specifier: "@supabase/config/effect", names: [], namespace: true },
       { specifier: "@supabase/config/internal", names: [], namespace: true },
-      { specifier: "@supabase/config/internal", names: [], namespace: false },
+      {
+        specifier: "@supabase/config/internal",
+        names: ["InternalLoadCliConfigOptions"],
+        namespace: false,
+      },
       { specifier: "@supabase/config/effect/io", names: [], namespace: false },
     ]);
   });
@@ -361,6 +387,33 @@ describe("contractViolations", () => {
 });
 
 describe("violationsInSource", () => {
+  test("flags a deprecated name referenced through an inline import type", () => {
+    expect(
+      violationsInSource(
+        "a.ts",
+        'type Load = typeof import("@supabase/config/effect").loadCliConfig;',
+      ),
+    ).toEqual([expect.stringContaining("deprecated IO export(s) loadCliConfig")]);
+  });
+
+  test("allows a non-deprecated name referenced through an inline import type", () => {
+    expect(
+      violationsInSource("a.ts", 'type Config = import("@supabase/config/effect").CliConfig;'),
+    ).toEqual([]);
+  });
+
+  test("flags a direct require of the plain IO entry", () => {
+    expect(violationsInSource("a.ts", 'const io = require("@supabase/config/io");')).toEqual([
+      expect.stringContaining("imports @supabase/config/io"),
+    ]);
+  });
+
+  test("flags an import-equals require of the plain IO entry", () => {
+    expect(violationsInSource("a.ts", 'import io = require("@supabase/config/io");')).toEqual([
+      expect.stringContaining("imports @supabase/config/io"),
+    ]);
+  });
+
   test("reports a file that fails to parse instead of throwing", () => {
     expect(violationsInSource("broken.ts", "import { from @supabase/config")).toEqual([
       expect.stringContaining("broken.ts: could not be parsed"),

@@ -396,11 +396,6 @@ describe("./io is a superset of src/index.ts", () => {
 });
 
 describe("io-browser.ts stays side-effect-free", () => {
-  // Dynamic import so a regression back to a top-level throw fails this test
-  // specifically, instead of crashing the whole file at module-load time.
-  test("importing the module does not throw", () =>
-    expect(import("../browser.ts")).resolves.toBeDefined());
-
   test("calling loadCliConfig rejects with the curated browser-unavailable message", () =>
     expect(ioBrowserFacade.loadCliConfig("/irrelevant")).rejects.toThrow(
       '@supabase/config/io is not available in browser bundles; import the pure surface from "@supabase/config" instead.',

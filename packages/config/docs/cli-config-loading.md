@@ -52,11 +52,10 @@ rule.)
 
 ## The `/io` facade
 
-`@supabase/config` (`.`), `@supabase/config/effect`, `@supabase/config/io`, and
-`@supabase/config/convert` are the package's four published module entrypoints (see the package README's "Entrypoints" section for the full
-contract). `./io` is the one whose names diverge from the vocabulary above: it is a Promise-based
-facade over `./effect`'s programs, for non-Effect consumers, and its seven exports (verified
-against `packages/config/src/io/node.ts`/`bun.ts`) are:
+The package README's "Entrypoints" section is the inventory of published module entrypoints and
+their contract. `./io` is the one whose names diverge from the vocabulary above: it is a
+Promise-based facade whose Effect twin is `./effect/io`, for non-Effect consumers. Its Promise
+operations (see `packages/config/src/io/node.ts`/`bun.ts`) include:
 
 - `loadCliConfig`
 - `saveCliConfig`
@@ -65,9 +64,12 @@ against `packages/config/src/io/node.ts`/`bun.ts`) are:
 - `findCliProjectPaths`
 - `loadCliProjectEnvironment`
 - `inferFunctionsManifest`
+- `configJsonPath`
+- `configTomlPath`
+- `loadDotEnvFile`
 
-Every name here matches its `./effect` counterpart one-to-one (only the return type changes,
-`Effect` to `Promise`) — the subpath itself (`/io` vs `/effect`) is what conveys Promise-vs-Effect.
+Every name here matches its `./effect/io` counterpart one-to-one (only the return type changes,
+`Effect` to `Promise`) — the subpath itself (`/io` vs `/effect/io`) is what conveys Promise-vs-Effect.
 `findCliProjectRootFor`/`findCliProjectPathsFor`/`loadCliProjectEnvironmentFor`/
 `loadFunctionsManifest` were the pre-CLI-2234 names: the first three carried a `For` suffix their
 `./effect` counterparts didn't, and the fourth wrapped `./effect`'s `inferFunctionsManifest` under

@@ -169,20 +169,37 @@ type ParameterMismatches<Plain, Effect> = {
 }[keyof Plain & keyof Effect];
 
 type ReturnKindMismatches<Plain, Effect> = {
-  [K in keyof Plain & keyof Effect]: Equal<Plain[K], Effect[K]> extends true
-    ? never
-    : Plain[K] extends (...args: never[]) => infer PlainReturn
-      ? Effect[K] extends (...args: never[]) => infer EffectReturn
-        ? [EffectReturn] extends [Effect.Effect<unknown, unknown, unknown>]
-          ? [PlainReturn] extends [Effect.Effect<unknown, unknown, unknown>]
-            ? K
-            : never
-          : K
-        : never
-      : never;
+  [K in keyof Plain & keyof Effect]: Plain[K] extends (...args: never[]) => infer PlainReturn
+    ? [PlainReturn] extends [Effect.Effect<unknown, unknown, unknown>]
+      ? K
+      : Equal<Plain[K], Effect[K]> extends true
+        ? never
+        : Effect[K] extends (...args: never[]) => infer EffectReturn
+          ? [EffectReturn] extends [Effect.Effect<unknown, unknown, unknown>]
+            ? never
+            : K
+          : never
+    : never;
 }[keyof Plain & keyof Effect];
 
+const typeCheckedSources = [
+  "core/index.ts",
+  "core/effect.ts",
+  "convert/index.ts",
+  "convert/effect.ts",
+  "io/bun.ts",
+  "io/node.ts",
+  "io/browser.ts",
+  "io/effect.ts",
+];
+
 describe("paired operations take the same parameters", () => {
+  test("the type-level checks cover every module behind the exports map", () => {
+    expect([...typeCheckedSources].sort()).toEqual(
+      [...new Set(entries.flatMap((entry) => entry.sources))].sort(),
+    );
+  });
+
   test("a callable export is callable on both sides", () => {
     expectTypeOf<CallableMismatches<typeof plainCore, typeof effectCore>>().toEqualTypeOf<never>();
     expectTypeOf<
