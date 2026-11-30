@@ -544,6 +544,7 @@ StackStorageUnavailableError
 StartBackupVolumeExistsError
 StartConfigLoadError
 StartInvalidConfigError
+StartPostgresMajorMismatchError
 StartSnippetsDirectoryError
 StartWorkdirError
 StatusConfigLoadError
