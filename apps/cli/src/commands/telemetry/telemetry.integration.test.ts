@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { Command } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
@@ -29,14 +29,14 @@ const writeTelemetryConfig = (dir: string, contents: string) =>
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     yield* fs.writeFileString(path.join(dir, TELEMETRY_FILE), contents);
-  }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
 
 const telemetryConfigExists = (dir: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     return yield* fs.exists(path.join(dir, TELEMETRY_FILE));
-  }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
 
 const readTelemetryConfig = (dir: string) =>
   Effect.gen(function* () {
@@ -46,7 +46,7 @@ const readTelemetryConfig = (dir: string) =>
     return yield* Schema.decodeEffect(
       Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
     )(text);
-  }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
 
 // `dir` is the home the CLI settings resolve. `ambientHome` differs from it when a project
 // `.env` sets `SUPABASE_HOME`.
@@ -68,20 +68,20 @@ function setup(dir: string, optOutEnv: Record<string, string> = {}, ambientHome 
     Layer.provide(mockCliProjectContext()),
     Layer.provide(settingsEnvLayer),
     Layer.provide(envLayer),
-    Layer.provide([BunServices.layer, BunCrypto.layer]),
+    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
   const runtimeLayer = telemetryRuntimeLayer.pipe(
     Layer.provide(configLayer),
     Layer.provide(runtimeInfoLayer),
     Layer.provide(mockTty()),
-    Layer.provide([BunServices.layer, BunCrypto.layer]),
+    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
   const layer = Layer.mergeAll(
     out.layer,
     analytics.layer,
     runtimeLayer,
-    BunServices.layer,
-    BunCrypto.layer,
+    NodeServices.layer,
+    NodeCrypto.layer,
     processControlLayer,
     envLayer,
   );
@@ -103,13 +103,13 @@ function setupWithRealAnalytics(dir: string) {
     Layer.provide(runtimeInfoLayer),
     Layer.provide(cliProjectContextLayer),
     Layer.provide(envLayer),
-    Layer.provide([BunServices.layer, BunCrypto.layer]),
+    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
   const analytics = analyticsLayer.pipe(
     Layer.provide(configLayer),
     Layer.provide(runtimeInfoLayer),
     Layer.provide(ttyLayer),
-    Layer.provide([BunServices.layer, BunCrypto.layer]),
+    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(envLayer),
   );
@@ -117,14 +117,14 @@ function setupWithRealAnalytics(dir: string) {
     Layer.provide(configLayer),
     Layer.provide(runtimeInfoLayer),
     Layer.provide(ttyLayer),
-    Layer.provide([BunServices.layer, BunCrypto.layer]),
+    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
   );
   const layer = Layer.mergeAll(
     out.layer,
     analytics,
     runtimeLayer,
-    BunServices.layer,
-    BunCrypto.layer,
+    NodeServices.layer,
+    NodeCrypto.layer,
     processControlLayer,
     envLayer,
   );
@@ -295,6 +295,6 @@ describe("telemetry integration", () => {
       const status = setup(dir, {}, ambientHome);
       yield* runTelemetry(["telemetry", "status"]).pipe(Effect.provide(status.layer));
       expect(status.out.stdoutText).toBe("Telemetry is disabled.\n");
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(NodeServices.layer));
   });
 });

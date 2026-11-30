@@ -32,6 +32,9 @@ const E2E_EXCLUSIVE_FILES = [
   "src/commands/db/start/start.roles.e2e.test.ts",
 ];
 
+/** E2e files that drive the Node bundle, which only the `e2e-node` project builds against. */
+const NODE_BUNDLE_FILES = ["src/shared/cli/node-bundle.e2e.test.ts"];
+
 const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 
 const textModule = (filePath: string) =>
@@ -120,7 +123,7 @@ export default defineConfig({
           name: "e2e",
           env: UNSET_STACK_SELECTORS,
           include: ["**/*.e2e.test.ts"],
-          exclude: [...configDefaults.exclude, ...E2E_EXCLUSIVE_FILES],
+          exclude: [...configDefaults.exclude, ...E2E_EXCLUSIVE_FILES, ...NODE_BUNDLE_FILES],
           fileParallelism: e2eWorkers > 1,
           maxWorkers: e2eWorkers,
           setupFiles: ["tests/e2e-setup.ts"],
@@ -139,6 +142,19 @@ export default defineConfig({
           maxWorkers: 1,
           sequence: { groupOrder: 2 },
           setupFiles: ["tests/e2e-setup.ts"],
+          globalSetup: ["../../packages/stack/tests/docker-volume-run.ts"],
+          testTimeout: 120_000,
+          hookTimeout: 120_000,
+        },
+      },
+      {
+        test: {
+          // Needs `supabase#build:node` output; CI runs it in its own job.
+          name: "e2e-node",
+          env: UNSET_STACK_SELECTORS,
+          include: NODE_BUNDLE_FILES,
+          fileParallelism: false,
+          maxWorkers: 1,
           globalSetup: ["../../packages/stack/tests/docker-volume-run.ts"],
           testTimeout: 120_000,
           hookTimeout: 120_000,

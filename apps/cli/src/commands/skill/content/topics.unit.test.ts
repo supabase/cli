@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunFileSystem } from "@effect/platform-bun";
+import { NodeFileSystem } from "@effect/platform-node";
 import { Effect, FileSystem, Option } from "effect";
 import { GlobalFlag } from "effect/cli";
 import { fileURLToPath } from "node:url";
@@ -113,7 +113,7 @@ describe("skill topic registry", () => {
         .filter((name) => name.endsWith(".md"))
         .map((name) => name.slice(0, -".md".length));
       expect(files.toSorted()).toEqual([...topicSlugs].toSorted());
-    }).pipe(Effect.provide(BunFileSystem.layer)),
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 
   it("resolves a topic ignoring whitespace and case", () => {

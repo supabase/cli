@@ -55,7 +55,34 @@ const rule = {
   },
 };
 
+const BUN_IMPORT_MESSAGE =
+  "Runtime code uses Node APIs so it runs on Node and Bun; Bun APIs are allowed only in tests and build scripts.";
+
+const isBunModule = (source) =>
+  typeof source === "string" &&
+  (source === "bun" || source.startsWith("bun:") || source.startsWith("@effect/platform-bun"));
+
+const noBunImport = {
+  meta: {
+    type: "problem",
+    docs: { description: "Disallow importing Bun modules in runtime source." },
+  },
+  create(context) {
+    const check = (node) => {
+      if (isBunModule(node.source?.value)) {
+        context.report({ node, message: BUN_IMPORT_MESSAGE });
+      }
+    };
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: check,
+      ImportExpression: check,
+    };
+  },
+};
+
 export default {
   meta: { name: "supabase" },
-  rules: { "no-raw-management-api-url": rule },
+  rules: { "no-raw-management-api-url": rule, "no-bun-import": noBunImport },
 };

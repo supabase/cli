@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { Cause, Effect, Exit, Layer, Option, Schema, Stdio } from "effect";
 import { Command } from "effect/cli";
 
@@ -39,8 +39,8 @@ function setup(
   const layer = Layer.mergeAll(
     out.layer,
     analytics.layer,
-    BunServices.layer,
-    BunCrypto.layer,
+    NodeServices.layer,
+    NodeCrypto.layer,
     processControlLayer,
     Layer.succeed(
       OutputFlag,
@@ -153,7 +153,7 @@ describe("skill display", () => {
         Effect.provide(
           Layer.mergeAll(
             layer,
-            commandRuntimeLayer(["skill", "display"]).pipe(Layer.provide(BunCrypto.layer)),
+            commandRuntimeLayer(["skill", "display"]).pipe(Layer.provide(NodeCrypto.layer)),
             Stdio.layerTest({ args: Effect.succeed(["skill", "display", "-o", outputFlag]) }),
           ),
         ),

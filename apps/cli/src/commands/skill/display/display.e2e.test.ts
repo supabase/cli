@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import { NodeServices } from "@effect/platform-node";
 import { Effect, Schema } from "effect";
 
 import { unsupportedOutputFlagMessage } from "../../../command-internal/output-formats.ts";
@@ -41,7 +41,7 @@ it.live("prints raw markdown for text and carries it in a markdown field for jso
       streamJson?.stdout ?? "",
     );
     expect(event.data.markdown).toBe(text?.stdout);
-  }).pipe(Effect.provide(BunServices.layer)),
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.live("reports an unknown topic as a JSON error envelope listing the topics", () =>
@@ -58,7 +58,7 @@ it.live("reports an unknown topic as a JSON error envelope listing the topics", 
     const envelope = yield* Schema.decodeEffect(Schema.fromJsonString(JsonEnvelope))(result.stdout);
     expect(envelope.error.message).toContain("Unknown skill topic");
     expect(envelope.error.suggestion).toContain("overview");
-  }).pipe(Effect.provide(BunServices.layer)),
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.live("rejects -o table with the command's own error instead of printing", () =>
@@ -78,5 +78,5 @@ it.live("rejects -o table with the command's own error instead of printing", () 
       result.stdout,
     );
     expect(envelope.error.message).toBe(unsupportedOutputFlagMessage("skill display"));
-  }).pipe(Effect.provide(BunServices.layer)),
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

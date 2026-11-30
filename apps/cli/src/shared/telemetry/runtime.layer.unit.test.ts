@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import {
   Config,
   ConfigProvider,
@@ -53,13 +53,13 @@ function buildLayer(opts: {
     Layer.provide(runtimeInfoLayer),
     Layer.provide(cliProjectContextLayer),
     Layer.provide(providerLayer),
-    Layer.provide(BunServices.layer),
+    Layer.provide(NodeServices.layer),
   );
   const telemetryLayer = telemetryRuntimeLayer.pipe(
     Layer.provide(configLayer),
     Layer.provide(runtimeInfoLayer),
     Layer.provide(ttyLayer),
-    Layer.provide([BunServices.layer, BunCrypto.layer]),
+    Layer.provide([NodeServices.layer, NodeCrypto.layer]),
     Layer.provide(providerLayer),
   );
 
@@ -86,7 +86,7 @@ describe("telemetryRuntimeLayer", () => {
           }),
         ),
       );
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("marks the actual first granted invocation as first run", () =>
@@ -101,7 +101,7 @@ describe("telemetryRuntimeLayer", () => {
         expect(runtime.isFirstRun).toBe(true);
         expect(yield* fs.exists(configPath)).toBe(true);
       }).pipe(Effect.provide(buildLayer({ homeDir })));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("treats an empty telemetry.json as a fresh first run instead of crashing", () =>
@@ -117,7 +117,7 @@ describe("telemetryRuntimeLayer", () => {
         expect(runtime.isFirstRun).toBe(true);
         expect(yield* fs.exists(configPath)).toBe(true);
       }).pipe(Effect.provide(buildLayer({ homeDir })));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("reads a structurally invalid telemetry.json as an opt-out and leaves it as is", () =>
@@ -134,7 +134,7 @@ describe("telemetryRuntimeLayer", () => {
         expect(runtime.isFirstRun).toBe(false);
         expect(yield* fs.readFileString(configPath)).toBe(invalid);
       }).pipe(Effect.provide(buildLayer({ homeDir, stdoutIsTty: true })));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect(
@@ -151,7 +151,7 @@ describe("telemetryRuntimeLayer", () => {
           expect(runtime.consent).toBe("denied");
           expect((yield* fs.stat(configPath)).type).toBe("Directory");
         }).pipe(Effect.provide(buildLayer({ homeDir })));
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("honors a legacy disabled telemetry state", () =>
@@ -178,7 +178,7 @@ describe("telemetryRuntimeLayer", () => {
         expect(runtime.isFirstRun).toBe(false);
         expect(yield* fs.exists(configPath)).toBe(true);
       }).pipe(Effect.provide(buildLayer({ homeDir, stdoutIsTty: true })));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   // `consent` is read from disk once at layer-construction time and does not reflect a later
@@ -219,6 +219,6 @@ describe("telemetryRuntimeLayer", () => {
 
         expect(runtime.consent).toBe("granted");
       }).pipe(Effect.provide(buildLayer({ homeDir })));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

@@ -1,5 +1,5 @@
 import { type CliConfig, CliConfigSchema } from "@supabase/config/effect";
-import { BunPath } from "@effect/platform-bun";
+import { NodePath } from "@effect/platform-node";
 import { Effect, FileSystem, Option, Path, Predicate, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
@@ -193,7 +193,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
   const workdir = opts.workdir ?? cliSettings.workdir;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const posixPath = yield* Effect.provide(Path.Path, BunPath.layerPosix);
+  const posixPath = yield* Effect.provide(Path.Path, NodePath.layerPosix);
   const { projectRef, emitSummary } = opts;
   const interactive = opts.interactive ?? true;
   const promptless = opts.promptless ?? false;

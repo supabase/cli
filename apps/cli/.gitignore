@@ -1,4 +1,6 @@
 dist/
+dist-node/
 coverage/
 supabase/
 !docs/supabase/
+dist-aot/
