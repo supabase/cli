@@ -15,7 +15,10 @@ import { failsOn } from "../../../command-internal/fail-on.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
 import type { DbSession } from "../../../command-internal/db-connection.service.ts";
-import { readMigrationCheckFindings } from "../../../command-internal/migration-checks.ts";
+import {
+  preflightMigrationChecks,
+  readMigrationCheckFindings,
+} from "../../../command-internal/migration-checks.ts";
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import type { DbAdvisorsFlags } from "./advisors.command.ts";
@@ -36,7 +39,12 @@ import {
   scanAdvisorLintRow,
 } from "./advisors.format.ts";
 import { fetchPerformanceAdvisors, fetchSecurityAdvisors } from "./advisors.linked.ts";
-import { baselineRules, loadBaselinePolicy, writeBaseline } from "./advisors.baseline.ts";
+import {
+  baselineRules,
+  loadBaselinePolicy,
+  requireBaselineConfig,
+  writeBaseline,
+} from "./advisors.baseline.ts";
 import { splitLintsSql } from "./advisors.lints-sql.ts";
 
 /** Established output-contract suggestion for a missing/invalid access token. */
@@ -189,6 +197,9 @@ const runBaseline = Effect.fn("db.advisors.baseline")(function* (
   dnsResolver: "native" | "https",
 ) {
   const checks = yield* loadBaselinePolicy(target.kind === "linked" ? target.ref : undefined);
+  // Before the connection: a remote read creates a login role first.
+  yield* requireBaselineConfig();
+  yield* preflightMigrationChecks({ ...checks, skip: false });
   const read = withSession(target, dnsResolver, (session) =>
     readMigrationCheckFindings(session, checks).pipe(
       Effect.catchTag(

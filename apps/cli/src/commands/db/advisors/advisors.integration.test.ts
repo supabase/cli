@@ -695,6 +695,15 @@ describe("db advisors — linked", () => {
     },
   );
 
+  it.effect("--baseline without a config file fails before connecting to the database", () => {
+    const { layer, connection } = setup({ rows: [lintRow()] });
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(dbAdvisors(linkedFlags({ baseline: true })));
+      expect(error).toMatchObject({ _tag: "DbAdvisorsBaselineError", reason: "config" });
+      expect(connection.execs).toEqual([]);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("--baseline rejects --type, --level and --fail-on", () => {
     const { layer, api } = setup({ securityLints: [securityLint] });
     return Effect.gen(function* () {
@@ -746,7 +755,7 @@ describe("db advisors — linked", () => {
   it.effect(
     "--baseline extends a matched remote's own exclude list, which replaces the root one",
     () => {
-      const { layer } = setup({
+      const { layer, out } = setup({
         rows: [
           {
             ...securityLint,
@@ -768,6 +777,9 @@ describe("db advisors — linked", () => {
 
         expect(yield* fs.readFileString(configPath)).toBe(
           `[db.migrations.checks.exclude]\nrls_disabled_in_public = ["public.root"]\n\n[remotes.prod]\nproject_id = "${VALID_REF}"\n\n[remotes.prod.db.migrations.checks.exclude]\nrls_disabled_in_public = ["public.kept", "public.legacy"]\n`,
+        );
+        expect(out.stdoutText).toContain(
+          "to [remotes.prod.db.migrations.checks.exclude] in supabase/config.toml",
         );
       }).pipe(Effect.provide(layer));
     },

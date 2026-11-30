@@ -21,7 +21,11 @@ import { aqua, bold } from "./colors.ts";
 import type { DbTomlValues } from "./db-config.toml-read.ts";
 import { DbConnection, type PgConnInput } from "./db-connection.service.ts";
 import { applyMigrations, seedGlobals } from "./migration-apply.ts";
-import { type MigrationChecksReport, migrationChecksRun } from "./migration-checks.ts";
+import {
+  type MigrationChecksReport,
+  migrationChecksRun,
+  preflightMigrationChecks,
+} from "./migration-checks.ts";
 import { listRemoteMigrations, suggestRevertHistory } from "./migration-history.ts";
 import { requireTargetMutationConsent } from "./hosted-consent/hosted-consent.ts";
 import type { HostedMutationConsent } from "./hosted-consent/hosted-consent.token.ts";
@@ -222,6 +226,10 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
           yield* output.raw(confirmSeedAll(seeds), "stderr");
         }
       } else {
+        // Reject unusable check settings before the prompt, roles file, or Vault update.
+        if (pending.length > 0) {
+          yield* preflightMigrationChecks(migrationChecksRun(toml, skipChecks, repairTargetFlags));
+        }
         if (Option.isNone(preapproved)) {
           const parts = [
             ...(globals.length > 0 ? ["create custom roles"] : []),

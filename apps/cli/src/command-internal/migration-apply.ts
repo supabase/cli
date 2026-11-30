@@ -82,7 +82,12 @@ export const isPipelineIncompatible = (sql: string): boolean => {
 
 /** Whether the statement owns a transaction boundary that must not be nested. */
 export const hasTransactionControl = (sql: string): boolean => {
-  const upper = trimLeadingSqlComments(sql).toUpperCase();
+  // PostgreSQL treats a comment as whitespace, so `BEGIN/* x */` and `ROLLBACK /* x */ TO sp`
+  // are boundaries too; blank comments out before looking at the leading words.
+  const upper = trimLeadingSqlComments(sql)
+    .replace(/\/\*[\s\S]*?\*\/|--[^\n]*/gu, " ")
+    .trim()
+    .toUpperCase();
   const words = upper.split(/\s+/u);
   if (words[0] === "ROLLBACK") {
     const toIndex = words[1] === "WORK" || words[1] === "TRANSACTION" ? 2 : 1;
@@ -453,6 +458,9 @@ const execMigrationBatch = <E, C = never>(
       });
 
       const restoreRole = session.restoreRoleSql;
+      // Reported once something may have committed, so a file whose first statement fails
+      // is not claimed as committed. Assigned below, once `outsideOneTransaction` is known.
+      let markCommitted = () => {};
 
       const executeSequentially = (cleanup: string) =>
         Effect.gen(function* () {
@@ -460,6 +468,7 @@ const execMigrationBatch = <E, C = never>(
             yield* session
               .exec(statement)
               .pipe(Effect.mapError((cause) => formatExecBatchError(cause, index, statement)));
+            markCommitted();
             if (restoreRole !== undefined && revertsToLoginRole(statement)) {
               yield* session
                 .exec(restoreRole)
@@ -510,18 +519,29 @@ const execMigrationBatch = <E, C = never>(
       const checkMode: FileCheckMode =
         checkStatements.length === 0 ? "none" : outsideOneTransaction ? "after_commit" : "in_batch";
       yield* Effect.annotateCurrentSpan("migration_checks.mode", checkMode);
-      if (outsideOneTransaction) inBatchCheck?.onAfterCommit();
+      if (outsideOneTransaction) {
+        let marked = false;
+        markCommitted = () => {
+          if (marked) return;
+          marked = true;
+          inBatchCheck?.onAfterCommit();
+        };
+      }
 
       // Session settings must remain active for the nontransactional action, so no transaction
       // boundary is added around this branch.
       if (transactionMode === "none") {
-        return yield* executeSequentially("RESET ALL");
+        yield* executeSequentially("RESET ALL");
+        markCommitted();
+        return;
       }
 
       // A file with authored transaction boundaries owns those semantics; execute statements
       // exactly as written and only record history after they all succeed.
       if (statements.some(hasTransactionControl)) {
-        return yield* executeSequentially("ROLLBACK");
+        yield* executeSequentially("ROLLBACK");
+        markCommitted();
+        return;
       }
 
       // The global statement index of the next statement to run, so error context stays accurate
@@ -613,17 +633,21 @@ const execMigrationBatch = <E, C = never>(
         if (isPipelineIncompatible(statement)) {
           // Flush the open batch, then run the incompatible statement on its own (no
           // surrounding transaction) so PostgreSQL accepts it.
+          const flushing = pending.length > 0;
           yield* flushBatch(false);
+          if (flushing) markCommitted();
           const index = executed;
           yield* session
             .exec(statement)
             .pipe(Effect.mapError((cause) => formatExecBatchError(cause, index, statement)));
+          markCommitted();
           executed += 1;
         } else {
           pending.push(statement);
         }
       }
       yield* flushBatch(true);
+      markCommitted();
     }).pipe(
       Effect.tapError((error) =>
         error instanceof InBatchCheckFailed
@@ -756,7 +780,7 @@ export const applyMigrations = <E>(
           ? Effect.void
           : session.exec("rollback").pipe(
               Effect.ignore,
-              Effect.andThen(tracker.afterCommit(checkedAfterCommit)),
+              Effect.andThen(tracker.afterCommit(checkedAfterCommit, true)),
               Effect.catchTag("MigrationChecksBlockedError", (blocked) =>
                 output.raw(`${yellow("WARNING:")} ${blocked.message}\n`, "stderr"),
               ),

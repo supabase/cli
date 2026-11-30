@@ -70,6 +70,26 @@ export const loadBaselinePolicy = Effect.fn("db.advisors.baseline.policy")(funct
   };
 });
 
+/** Fails unless the checkout has a project config file for the baseline to write into. */
+export const requireBaselineConfig = Effect.fn("db.advisors.baseline.requireConfig")(function* () {
+  const cliSettings = yield* CommandSettings;
+  const configValues = yield* CliConfigValues;
+  const resolvedConfig = yield* configValues
+    .load({ workdir: cliSettings.workdir, projectRef: Option.none() })
+    .pipe(
+      Effect.mapError(
+        (cause) => new DbAdvisorsBaselineError({ message: cause.message, reason: "config" }),
+      ),
+    );
+  if (!resolvedConfig.hasConfigFile) {
+    return yield* new DbAdvisorsBaselineError({
+      message: yield* missingProjectConfigMessageEffect(cliSettings),
+      reason: "config",
+    });
+  }
+  return resolvedConfig;
+});
+
 const fileEntries = (document: unknown, path: ReadonlyArray<string>): ReadonlyArray<string> => {
   const value = getDocumentValue(document, path);
   return Array.isArray(value) ? value.filter((entry) => typeof entry === "string") : [];
@@ -124,19 +144,15 @@ export const writeBaseline = Effect.fn("db.advisors.baseline.write")(function* (
   const configValues = yield* CliConfigValues;
   const configError = (cause: { readonly message: string }) =>
     new DbAdvisorsBaselineError({ message: cause.message, reason: "config" });
-  const resolvedConfig = yield* configValues
-    .load({ workdir: cliSettings.workdir, projectRef: Option.none() })
-    .pipe(Effect.mapError(configError));
-  if (!resolvedConfig.hasConfigFile) {
-    return yield* new DbAdvisorsBaselineError({
-      message: yield* missingProjectConfigMessageEffect(cliSettings),
-      reason: "config",
-    });
-  }
+  const resolvedConfig = yield* requireBaselineConfig();
   // The file as written, without env or `[remotes.*]` overlays, since the edit rewrites it.
   const loaded = yield* resolvedConfig.fileDeclared.pipe(Effect.mapError(configError));
   const configPath = relativeConfigPath(cliSettings.workdir, loaded.path);
 
+  const table =
+    appliedRemote === undefined
+      ? "[db.migrations.checks.exclude]"
+      : `[remotes.${appliedRemote}.db.migrations.checks.exclude]`;
   const added: Array<BaselineExclusion> = [];
   const edits = MIGRATION_CHECK_RULES.flatMap((rule) => {
     const { path, existing } = excludeList(loaded.rawDocument, rule, appliedRemote);
@@ -173,7 +189,7 @@ export const writeBaseline = Effect.fn("db.advisors.baseline.write")(function* (
     const outcome = applyConfigEdits(loaded.rawText, loaded.format, edits);
     if (outcome.kind === "refused") {
       return yield* new DbAdvisorsBaselineError({
-        message: `cannot write ${configPath}: ${outcome.refusal.detail}. Add the entries to [db.migrations.checks.exclude] by hand.`,
+        message: `cannot write ${configPath}: ${outcome.refusal.detail}. Add the entries to ${table} by hand.`,
         reason: "layout",
       });
     }
@@ -194,7 +210,7 @@ export const writeBaseline = Effect.fn("db.advisors.baseline.write")(function* (
   const message =
     added.length === 0
       ? `No new findings: ${configPath} already excludes every current finding.`
-      : `Added ${added.length} ${added.length === 1 ? "object" : "objects"} to [db.migrations.checks.exclude] in ${configPath}.`;
+      : `Added ${added.length} ${added.length === 1 ? "object" : "objects"} to ${table} in ${configPath}.`;
   const result = { baseline: { config: configPath, added, message } };
   if (Option.getOrUndefined(outputFlag) === "json") {
     yield* output.raw(encodeSortedJson(result));

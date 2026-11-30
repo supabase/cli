@@ -403,6 +403,10 @@ layer(testDatabaseLayer, { timeout: 240_000, excludeTestServices: true })(
       ],
       ["authored transaction control", "begin;\ncreate table public.split_t(id int);\ncommit;\n"],
       [
+        "authored transaction control beside comments",
+        "begin/* x */;\ncreate table public.split_t(id int);\ncommit/* y */;\n",
+      ],
+      [
         "transaction=false",
         "-- pg-delta: transaction=false\ncreate table public.split_t(id int);\n",
       ],

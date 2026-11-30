@@ -342,10 +342,12 @@ interface MigrationChecksTracker {
   /**
    * Reads findings after the run commits and reports new warnings and every error. Fails when
    * an error-level finding remains or files in `checkedAfterCommit` could not be verified; the
-   * migrations stay committed either way.
+   * migrations stay committed either way. `announce` also prints the report in machine output,
+   * for a failed run whose error carries no report payload.
    */
   readonly afterCommit: (
     checkedAfterCommit: ReadonlyArray<string>,
+    announce?: boolean,
   ) => Effect.Effect<MigrationChecksReport, MigrationChecksBlockedError, Output>;
   /** Reads findings once after a replay; an error-level finding fails the command. */
   readonly endState: Effect.Effect<MigrationChecksReport, MigrationChecksBlockedError, Output>;
@@ -468,10 +470,11 @@ const reportFindings = Effect.fnUntraced(function* (
   findings: ReadonlyArray<Finding>,
   preexisting: ReadonlySet<string>,
   targetFlags: string,
+  announce: boolean,
 ) {
   const output = yield* Output;
   // Machine output carries the findings in its payload.
-  if (output.format !== "text") return;
+  if (output.format !== "text" && !announce) return;
   yield* output.raw(`${renderReport(findings, preexisting, targetFlags)}\n`, "stderr");
 });
 
@@ -551,9 +554,10 @@ export const startMigrationChecks = Effect.fn("MigrationChecks.start")(function*
   const conclude = Effect.fnUntraced(function* (
     findings: ReadonlyArray<Finding>,
     checkedAfterCommit: ReadonlyArray<string>,
+    announce = false,
   ) {
     if (findings.length > 0) {
-      yield* reportFindings(findings, preexisting, targetFlags);
+      yield* reportFindings(findings, preexisting, targetFlags, announce);
     }
     return yield* annotateReport({
       outcome: findings.length > 0 ? "applied_with_findings" : "passed",
@@ -578,6 +582,7 @@ export const startMigrationChecks = Effect.fn("MigrationChecks.start")(function*
       inBatchCheckError(file, check, preexisting, beforeKeys, targetFlags),
     afterCommit: Effect.fn("MigrationChecks.afterCommit")(function* (
       checkedAfterCommit: ReadonlyArray<string>,
+      announce = false,
     ) {
       if (warnRules === 0 && checkedAfterCommit.length === 0) {
         return yield* annotateReport({ outcome: "passed", findings: [], checkedAfterCommit });
@@ -610,7 +615,7 @@ export const startMigrationChecks = Effect.fn("MigrationChecks.start")(function*
           `Fix the findings in a new migration, run ${baselineCommand(targetFlags)} to exclude the current ones, or set the rule to "warn" or "off" in [db.migrations.checks].`,
         );
       }
-      return yield* conclude(findings.value, checkedAfterCommit);
+      return yield* conclude(findings.value, checkedAfterCommit, announce);
     }),
     endState: Effect.gen(function* () {
       const findings = yield* readAfter();
