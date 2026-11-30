@@ -83,10 +83,12 @@ export const backupVolumeExistsError = () =>
   });
 
 /**
- * An existing data volume was initialised by a different Postgres major than `db.major_version`,
- * which the new image cannot open. Refused before `docker start` so the container never crash-loops.
+ * An existing data volume was initialised by a different Postgres major than the image that will run,
+ * which that image cannot open. Refused before `docker start` so the container never crash-loops.
  */
-class StartPostgresMajorMismatchError extends Data.TaggedError("StartPostgresMajorMismatchError")<{
+export class StartPostgresMajorMismatchError extends Data.TaggedError(
+  "StartPostgresMajorMismatchError",
+)<{
   readonly message: string;
   readonly suggestion?: string;
 }> {
@@ -95,10 +97,10 @@ class StartPostgresMajorMismatchError extends Data.TaggedError("StartPostgresMaj
   }
 }
 
-const postgresMajorMismatchError = (dataMajor: number, configuredMajor: number) =>
+const postgresMajorMismatchError = (dataMajor: number, runningMajor: number) =>
   new StartPostgresMajorMismatchError({
-    message: `The local database was initialized by Postgres ${dataMajor}, but db.major_version is ${configuredMajor}.`,
-    suggestion: `Run ${aqua("supabase stop --no-backup")} to delete the local database (all local data is lost), then ${aqua("supabase start")} to recreate it from your migrations.`,
+    message: `The local database was initialized by Postgres ${dataMajor}, but this project now runs Postgres ${runningMajor}.`,
+    suggestion: `To keep your local data, switch back to Postgres ${dataMajor} and export it with ${aqua("supabase db dump --local --data-only -f local-data.sql")} first. To start fresh, run ${aqua("supabase stop --no-backup")} (all local data is lost), then ${aqua("supabase start")} to recreate the database from your migrations.`,
   });
 
 /** Every failure {@link startDatabase} itself can produce, independent of the caller's own `E`. */
@@ -128,6 +130,8 @@ export interface StartDatabaseInput<E> {
   readonly containerOpts: ContainerOpts;
   /** Fed straight to `buildPostgresStartContainerSpec` — `fromBackup` (if set) drives both the restore-entrypoint variant and the backup-volume-exists guard below. */
   readonly postgresSpec: Omit<PostgresStartServiceInput, "image">;
+  /** Postgres major of the image that will run, compared with an existing data volume's `PG_VERSION`. */
+  readonly postgresMajorVersion: number;
   /**
    * Lazy — evaluated right here rather than pre-resolved. See this module's header. Fixed to
    * `ImagePrepullError` (not generic `E`) since both callers' real implementations either never
@@ -221,8 +225,8 @@ export const startDatabase = <E>(
         ? (containerId) =>
             probePostgresDataDir(spawner, containerId).pipe(
               Effect.flatMap(({ initialized, major }) => {
-                if (major !== undefined && major !== input.setup.majorVersion) {
-                  return Effect.fail(postgresMajorMismatchError(major, input.setup.majorVersion));
+                if (major !== undefined && major !== input.postgresMajorVersion) {
+                  return Effect.fail(postgresMajorMismatchError(major, input.postgresMajorVersion));
                 }
                 dataInitialized = initialized;
                 if (!initialized) input.onFreshVolumeResolved(true);

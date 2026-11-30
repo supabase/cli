@@ -70,6 +70,7 @@ import { serviceContainerIds, serviceContainerName } from "../../command-interna
 import { bindMountSpecSource } from "../../command-internal/docker-bind-classify.ts";
 import { ContainerStartError } from "../../command-internal/db-bootstrap/container-lifecycle.ts";
 import { HealthCheckTimeoutSeconds } from "../../command-internal/db-bootstrap/health-check.ts";
+import { StartPostgresMajorMismatchError } from "../../command-internal/db-bootstrap/start-database.ts";
 import { DbConnectError } from "../../command-internal/db-connection.errors.ts";
 import { DbConnection, type DbSession } from "../../command-internal/db-connection.service.ts";
 import { dockerRunLayer } from "../../command-internal/docker-run.layer.ts";
@@ -3231,9 +3232,10 @@ content_path = "./supabase/templates/custom_notice.html"
             expect(error).toMatchObject({
               _tag: "StartPostgresMajorMismatchError",
               message:
-                "The local database was initialized by Postgres 15, but db.major_version is 17.",
+                "The local database was initialized by Postgres 15, but this project now runs Postgres 17.",
               suggestion: expect.stringContaining("supabase stop --no-backup"),
             });
+            expect(error).toBeInstanceOf(StartPostgresMajorMismatchError);
             expect(child.spawned.some((s) => s.args[0] === "start")).toBe(false);
             expect(rollbackWasAttempted(child.spawned)).toBe(true);
             expect(child.spawned.some((s) => s.args[0] === "volume" && s.args[1] === "prune")).toBe(
@@ -3243,6 +3245,55 @@ content_path = "./supabase/templates/custom_notice.html"
               false,
             );
           }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      const writePostgresPin = Effect.fnUntraced(function* (workdir: string, version: string) {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fs.makeDirectory(path.join(workdir, "supabase", ".temp"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(workdir, "supabase", ".temp", "postgres-version"),
+          `${version}\n`,
+        );
+      });
+
+      it.effect(
+        "compares the volume with the linked project's pinned Postgres, not db.major_version",
+        () =>
+          Effect.gen(function* () {
+            const tar = yield* pgVersionTar(15);
+            const { layer, out, child, workdir } = yield* setup({
+              configContents: 'project_id = "demo"\n[db]\nmajor_version = 17\n',
+              route: initialisedDataDirRoute(tar, defaultRoute()),
+            });
+            yield* writePostgresPin(workdir, "15.8.1.100");
+
+            yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+
+            expect(child.spawned.some((s) => s.args[0] === "start")).toBe(true);
+            expect(out.stderrText).not.toContain("Initialising schema...");
+            expect(dbSetupJobCalls(child.spawned)).toHaveLength(0);
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      it.effect("refuses a volume from the configured major when the pin selects another", () =>
+        Effect.gen(function* () {
+          const tar = yield* pgVersionTar(17);
+          const { layer, child, workdir } = yield* setup({
+            configContents: 'project_id = "demo"\n[db]\nmajor_version = 17\n',
+            route: initialisedDataDirRoute(tar, defaultRoute()),
+          });
+          yield* writePostgresPin(workdir, "15.8.1.100");
+
+          const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+          expect(error).toMatchObject({
+            _tag: "StartPostgresMajorMismatchError",
+            message:
+              "The local database was initialized by Postgres 17, but this project now runs Postgres 15.",
+          });
+          expect(child.spawned.some((s) => s.args[0] === "start")).toBe(false);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       );
 
       it.effect("starts without re-running the database setup when the majors match", () =>

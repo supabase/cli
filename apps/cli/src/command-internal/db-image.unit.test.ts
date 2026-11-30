@@ -55,14 +55,17 @@ describe("resolveDbImage", () => {
       expect(yield* resolve(dir, 14)).toEqual({
         image: pg14Image,
         configImage: pg14Image,
+        effectiveMajorVersion: 14,
       });
       expect(yield* resolve(dir, 15)).toEqual({
         image: pg15Image,
         configImage: pg15Image,
+        effectiveMajorVersion: 15,
       });
       expect(yield* resolve(dir, 17)).toEqual({
         image: dockerfileServiceImage("pg", false),
         configImage: currentPostgres,
+        effectiveMajorVersion: 17,
       });
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
@@ -74,15 +77,18 @@ describe("resolveDbImage", () => {
       expect(yield* resolve(dir, 17, "16.0.0.1")).toEqual({
         image: "supabase/postgres:16.0.0.1-orioledb",
         configImage: "supabase/postgres:16.0.0.1-orioledb",
+        effectiveMajorVersion: 17,
       });
       expect(yield* resolve(dir, 15, "15.1.1.20")).toEqual({
         image: "supabase/postgres:15.1.1.20-orioledb",
         configImage: "supabase/postgres:15.1.1.20-orioledb",
+        effectiveMajorVersion: 15,
       });
       // <= 15.1.1.13 → `orioledb-<ver>`
       expect(yield* resolve(dir, 17, "15.1.0.55")).toEqual({
         image: "supabase/postgres:orioledb-15.1.0.55",
         configImage: "supabase/postgres:orioledb-15.1.0.55",
+        effectiveMajorVersion: 17,
       });
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
@@ -93,6 +99,7 @@ describe("resolveDbImage", () => {
       expect(yield* resolve(dir, 14, "16.0.0.1")).toEqual({
         image: pg14Image,
         configImage: pg14Image,
+        effectiveMajorVersion: 14,
       });
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
@@ -105,6 +112,7 @@ describe("resolveDbImage", () => {
         expect(yield* resolve(dir, 14)).toEqual({
           image: pg14Image,
           configImage: pg14Image,
+          effectiveMajorVersion: 14,
         });
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
     });
@@ -118,10 +126,12 @@ describe("resolveDbImage", () => {
         expect(yield* resolve(dir, 17, orioledb)).toEqual({
           image: expectedPinnedImage("pg", orioledbImage),
           configImage: orioledbImage,
+          effectiveMajorVersion: 17,
         });
         expect(yield* resolve(dir, 17, "17.0.0.000")).toEqual({
           image: "supabase/postgres:17.0.0.000-orioledb",
           configImage: "supabase/postgres:17.0.0.000-orioledb",
+          effectiveMajorVersion: 17,
         });
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
     });
@@ -135,6 +145,7 @@ describe("resolveDbImage", () => {
         expect(yield* resolve(dir, 15)).toEqual({
           image: pinned,
           configImage: pg15Image,
+          effectiveMajorVersion: 15,
         });
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
     });
@@ -147,9 +158,22 @@ describe("resolveDbImage", () => {
         expect(yield* resolve(dir, 15)).toEqual({
           image: "supabase/postgres:15.8.1.100",
           configImage: "supabase/postgres:15.8.1.100",
+          effectiveMajorVersion: 15,
         });
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
     });
+
+    it.effect("reports the pinned image's major when it differs from the configured one", () =>
+      Effect.gen(function* () {
+        const dir = yield* withTemp;
+        yield* writePin(dir, "15.8.1.100");
+        expect(yield* resolve(dir, 17)).toEqual({
+          image: "supabase/postgres:15.8.1.100",
+          configImage: "supabase/postgres:15.8.1.100",
+          effectiveMajorVersion: 15,
+        });
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
 
     it.effect("rewrites a current PG15 pin to its catalog-pinned slim image", () => {
       vi.stubEnv("SUPABASE_USE_SLIM_IMAGES", "true");
@@ -161,6 +185,7 @@ describe("resolveDbImage", () => {
         expect(yield* resolve(dir, 15)).toEqual({
           image: pinned,
           configImage: pg15Image,
+          effectiveMajorVersion: 15,
         });
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
     });
@@ -173,6 +198,7 @@ describe("resolveDbImage", () => {
         expect(yield* resolve(dir, 17)).toEqual({
           image: "supabase/postgres:17.9.9.999",
           configImage: "supabase/postgres:17.9.9.999",
+          effectiveMajorVersion: 17,
         });
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
     });
@@ -187,6 +213,7 @@ describe("resolveDbImage", () => {
         expect(yield* resolve(dir, 17)).toEqual({
           image: pinned,
           configImage: currentPostgres,
+          effectiveMajorVersion: 17,
         });
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
     });

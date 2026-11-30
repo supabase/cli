@@ -280,6 +280,7 @@ const startLocalDatabaseInScope = Effect.fn("DbBootstrap.startLocalDatabase")(fu
     // Only the `db` container's own image, resolved lazily, right where it would be
     // resolved internally otherwise — no other service's image is pre-pulled here.
     resolvePostgresImage,
+    postgresMajorVersion: bootstrapConfig.postgresMajorVersion,
     dbHealthTimeoutSeconds: bootstrapConfig.dbHealthTimeoutSeconds,
     setup,
     webhooksEnabled: dbTomlValues.webhooksEnabled,

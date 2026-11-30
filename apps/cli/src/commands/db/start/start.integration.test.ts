@@ -1043,7 +1043,8 @@ describe("db start", () => {
 
         expect(error).toMatchObject({
           _tag: "StartPostgresMajorMismatchError",
-          message: "The local database was initialized by Postgres 15, but db.major_version is 17.",
+          message:
+            "The local database was initialized by Postgres 15, but this project now runs Postgres 17.",
           suggestion: expect.stringContaining("supabase stop --no-backup"),
         });
         expect(child.spawned.some((s) => s.args[0] === "start")).toBe(false);
