@@ -1281,10 +1281,9 @@ const streamContainerLogs = Effect.fn("functions.serve.streamContainerLogs")(fun
   }
 });
 
-/* Also returns the db's user-defined network, if any, so serve keeps the edge runtime on the stack's network. */
-const assertLocalDbRunning = Effect.fn("functions.serve.assertLocalDbRunning")(function* (
-  projectId: string,
-) {
+/* Fails when the db container is missing or can't be inspected; returns its user-defined network, if
+   any, so serve keeps the edge runtime on the stack's network. */
+const inspectLocalDb = Effect.fn("functions.serve.inspectLocalDb")(function* (projectId: string) {
   const dbId = localDockerId("db", projectId);
   // A spawn failure (neither `docker` nor `podman` on PATH) must keep its
   // cause: blanking stderr here would demote it to a bare "failed to inspect
@@ -1299,8 +1298,7 @@ const assertLocalDbRunning = Effect.fn("functions.serve.assertLocalDbRunning")(f
   );
 
   if (result.exitCode === 0) {
-    const state = parseInspectStdout(result.stdout);
-    return state.exists ? state.network : undefined;
+    return parseInspectStdout(result.stdout).network;
   }
 
   if (result.stderr.includes("No such container") || result.stderr.includes("No such object")) {
@@ -1795,7 +1793,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
 }) {
   const output = yield* Output;
   // No docker precheck here: config resolution runs first, then
-  // `assertLocalDbRunning` below surfaces a down daemon as "failed to
+  // `inspectLocalDb` below surfaces a down daemon as "failed to
   // inspect service: ..." with the install hint as a suggestion. The
   // remote-JWKS fetch is likewise held until after that assertion
   // (`finalizeAuthArtifacts` below), so a down daemon never waits on
@@ -1819,7 +1817,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
       edgeRuntimeVersionOverride,
     );
 
-    const runningNetworkId = yield* assertLocalDbRunning(projectId);
+    const runningNetworkId = yield* inspectLocalDb(projectId);
     const networkMode = resolveDockerNetworkMode({
       explicit: Option.getOrUndefined(input.networkId),
       envNetworkId: yield* supabaseEnvStringWithProjectFallback(
@@ -1842,7 +1840,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
     const authArtifacts = yield* finalizeAuthArtifacts(localAuthArtifacts);
 
     // Resolved here, not earlier: an unreachable-daemon check on the image
-    // resolver would hijack the down-daemon message `assertLocalDbRunning`
+    // resolver would hijack the down-daemon message `inspectLocalDb`
     // is responsible for. Known gap: parsing env-file/function config after
     // this resolve means a broken `--env-file` now surfaces after a slow
     // `docker pull` on cold cache instead of immediately — left open since
