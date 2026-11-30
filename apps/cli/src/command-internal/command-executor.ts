@@ -57,7 +57,7 @@ interface ResultReadyContext {
   readonly ux: Pick<CommandUXShape, "writeStdoutLine">;
 }
 
-interface FailureContext {
+interface FailureReadyContext {
   readonly ux: {
     readonly writeStderrLine: (
       text: string,
@@ -72,8 +72,8 @@ interface FailureContext {
  * for example after result delivery or when the invocation ends.
  */
 interface FailureHooks<E> {
-  /** Runs for typed failures without defects or interruption. Only an emitted line replaces default reporting. */
-  readonly onFailure?: (error: E, context: FailureContext) => Effect.Effect<void>;
+  /** Runs after required cleanup for typed failures without defects or interruption. Only an emitted line replaces default reporting. */
+  readonly onFailureReady?: (error: E, context: FailureReadyContext) => Effect.Effect<void>;
 }
 
 interface ManagedHooks<A, E> extends FailureHooks<E> {
@@ -343,15 +343,18 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
     const writeTerminal = (write: () => Effect.Effect<void>) =>
       writeOutput(markAttempt(response.markAttempt), write);
 
-    const finish = <E>(exit: Exit.Exit<void, E>, onFailure?: FailureHooks<E>["onFailure"]) =>
+    const finish = <E>(
+      exit: Exit.Exit<void, E>,
+      onFailureReady?: FailureHooks<E>["onFailureReady"],
+    ) =>
       Effect.gen(function* () {
         if (Exit.isSuccess(exit)) return;
         // The runner reports defects after shutdown, where a signal can still suppress diagnostics.
         if (!Cause.hasDies(exit.cause) && !Cause.hasInterrupts(exit.cause)) {
           const typed = Cause.findErrorOption(exit.cause);
           if (Option.isSome(typed)) {
-            if (onFailure) {
-              yield* onFailure(typed.value, {
+            if (onFailureReady) {
+              yield* onFailureReady(typed.value, {
                 ux: {
                   writeStderrLine: (text, options) =>
                     options?.suppressInTextMode && !isMachine(output)
@@ -370,15 +373,18 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
         return yield* Effect.failCause(exit.cause);
       });
 
+    // Instrumentation can reject flags before the effect that owns required release runs.
+    const closeRequiredIfNotEntered = (exit: Exit.Exit<unknown, unknown>) =>
+      entered ? Effect.void : Scope.close(requiredScope, exit);
+
     if (!hasOutput(declaration)) {
       const exit = yield* execute(declaration).pipe(
         Effect.onExit((exit) => Scope.close(requiredScope, exit)),
         instrument,
-        // Instrumentation can reject flags before entering the handler.
-        Effect.onExit((exit) => (entered ? Effect.void : Scope.close(requiredScope, exit))),
+        Effect.onExit((exit) => closeRequiredIfNotEntered(exit)),
         Effect.exit,
       );
-      return yield* finish(exit, declaration.hooks?.onFailure);
+      return yield* finish(exit, declaration.hooks?.onFailureReady);
     }
 
     const exit = yield* Effect.gen(function* () {
@@ -396,8 +402,12 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
         );
         yield* writeTerminal(() => output.result(encoded));
       }
-    }).pipe(instrument, Effect.exit);
-    return yield* finish(exit, declaration.hooks?.onFailure);
+    }).pipe(
+      instrument,
+      Effect.onExit((exit) => closeRequiredIfNotEntered(exit)),
+      Effect.exit,
+    );
+    return yield* finish(exit, declaration.hooks?.onFailureReady);
   }).pipe(Effect.scoped);
 
 export const commandExecutorLayer = Layer.succeed(CommandExecutor, { run });

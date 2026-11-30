@@ -23,6 +23,8 @@ import {
   withLegacyOutputHandler,
   withManagedHandler,
 } from "./command-executor.ts";
+import { OutputFlag } from "./global-flags.ts";
+import { InvalidOutputFormatError } from "./output-formats.ts";
 
 const runtime = Layer.merge(commandExecutorLayer, commandRuntimeLayer(["test"]));
 const collaborators = (out: ReturnType<typeof mockOutput>) =>
@@ -57,7 +59,7 @@ it("requires explicit and exclusive result ownership", () => {
   // @ts-expect-error Legacy declarations cannot supply an output schema.
   withLegacyOutputHandler({ handler, runtime, output });
   // @ts-expect-error Legacy declarations cannot supply hooks.
-  withLegacyOutputHandler({ handler, runtime, hooks: { onFailure: () => Effect.void } });
+  withLegacyOutputHandler({ handler, runtime, hooks: { onFailureReady: () => Effect.void } });
   withManagedHandler({
     output,
     handler,
@@ -69,7 +71,7 @@ it("requires explicit and exclusive result ownership", () => {
     handler: () => Effect.void,
     runtime,
     // @ts-expect-error Failure hooks also cannot ask for operation services.
-    hooks: { onFailure: () => Effect.asVoid(LinkedProjectCache) },
+    hooks: { onFailureReady: () => Effect.asVoid(LinkedProjectCache) },
   });
 });
 
@@ -136,7 +138,7 @@ it.effect.each(["managed", "legacy"] as const)(
               ...declaration,
               output,
               hooks: {
-                onFailure: (error, { ux }) => {
+                onFailureReady: (error, { ux }) => {
                   expect(error).toBe(failure);
                   return ux.writeStderrLine(error.message);
                 },
@@ -163,6 +165,38 @@ it.effect.each(["managed", "legacy"] as const)(
     );
   },
 );
+
+it.effect("releases required resources before reporting a rejected output flag", () => {
+  const out = mockOutput({ format: "text" });
+  const events: string[] = [];
+  const record = (event: string) => Effect.sync(() => void events.push(event));
+  const command = Command.make("test").pipe(
+    withManagedHandler({
+      output,
+      runtime: {
+        required: Layer.effectDiscard(
+          Effect.acquireRelease(record("acquire"), () => record("release")),
+        ),
+        completion: commandRuntimeLayer(["test"]),
+      },
+      handler: () => record("handler").pipe(Effect.as({ output: { value: "unexpected" } })),
+      hooks: {
+        onFailureReady: (error, { ux }) =>
+          record("hook").pipe(Effect.andThen(ux.writeStderrLine(error.message))),
+      },
+    }),
+    Command.withGlobalFlags([OutputFlag]),
+  );
+
+  return Effect.gen(function* () {
+    const error = yield* Effect.flip(
+      Command.runWith(command, { version: "test" })(["-o", "table"]),
+    );
+    expect(error).toBeInstanceOf(InvalidOutputFormatError);
+    expect(out.stderrText).toBe(`${error.message}\n`);
+    expect(events).toEqual(["acquire", "release", "hook"]);
+  }).pipe(Effect.provide(Layer.merge(commandExecutorLayer, collaborators(out))));
+});
 
 it.effect("keeps legacy bytes and waits for scoped release on interruption", () => {
   const out = mockOutput({ format: "stream-json" });

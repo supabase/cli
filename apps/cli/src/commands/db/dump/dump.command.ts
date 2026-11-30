@@ -95,7 +95,7 @@ export const dbDumpCommand = Command.make("dump", config).pipe(
     handler: dbDump,
     runtime: dbDumpRuntime,
     hooks: {
-      onFailure: (error, { ux }) =>
+      onFailureReady: (error, { ux }) =>
         Predicate.isTagged(error, "DbDumpRunError")
           ? ux.writeStderrLine(error.message, { suppressInTextMode: true })
           : Effect.void,

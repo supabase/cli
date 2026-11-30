@@ -121,7 +121,7 @@ const runCommand = (options: {
       ),
     };
     const hooks = {
-      onFailure: (
+      onFailureReady: (
         error: Error,
         {
           ux,

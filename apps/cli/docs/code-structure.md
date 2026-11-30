@@ -40,9 +40,10 @@ a present ref before flushing telemetry state once. A missing ref skips only the
 Schema-backed managed handlers return structured output. Their `onResultReady` hook runs after
 successful handler and required-layer cleanup, before the machine result is written.
 
-Schema-backed and void managed handlers can use `onFailure(error, { ux })` for typed failures
-from handler execution, project resolution, or managed flag validation. The hook runs after cleanup
-and is skipped on defects and interruption. Only a stderr line written through the hook's `ux`
+Schema-backed and void managed handlers can use `onFailureReady(error, { ux })` for typed failures
+from handler execution, project resolution, or managed flag validation. The hook runs after cleanup,
+including release of acquired required layers when flag validation rejects before the handler runs.
+The hook is skipped on defects and interruption. Only a stderr line written through the hook's `ux`
 replaces default reporting. `suppressInTextMode` leaves text-mode rendering in place. Legacy
 handlers own their writes and do not use managed hooks.
 
