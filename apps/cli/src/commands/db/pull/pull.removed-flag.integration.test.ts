@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "@effect/vitest"
 import { Cause, Effect, Exit, FileSystem, Layer, Path, Stdio } from "effect";
 import { CliOutput, Command } from "effect/cli";
 
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
 import { GLOBAL_FLAGS } from "../../../command-internal/global-flags.ts";
 import { RemovedSurfaceError } from "../../../command-internal/removed-command.ts";
 import { PROJECT_NOT_LINKED_MESSAGE } from "../../../config/project-ref.service.ts";
@@ -29,8 +30,6 @@ const USE_PG_DELTA_SUGGESTION =
 const EXPERIMENTAL_MESSAGE = "The --experimental structured-dump mode of db pull was removed.";
 const EXPERIMENTAL_SUGGESTION =
   "Use --declarative to pull per-object schema files, or pass --experimental=false (or unset SUPABASE_EXPERIMENTAL) for a migration pull.";
-
-import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
 
 const runDbPull = (
   args: ReadonlyArray<string>,
