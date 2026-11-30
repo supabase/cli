@@ -114,11 +114,15 @@ const mappedError = (
             message: `failed to parse ${path}: ${configParseCauseMessage(error["cause"])}`,
           };
     }
-    case "UnknownSubcommand":
+    case "UnknownSubcommand": {
+      const hinted = CliError.isCliError(error)
+        ? formatCliErrorsForDisplay([error], context).errors[0]
+        : undefined;
       return {
         code: "UnknownSubcommand",
-        message: readString(error, "message") ?? "Unknown subcommand",
+        message: hinted?.message ?? readString(error, "message") ?? "Unknown subcommand",
       };
+    }
     case "ShowHelp": {
       // `ShowHelp` wraps parse errors; if exactly one inner error has a known
       // mapping here, surface that instead of the generic "Help requested"
