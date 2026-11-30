@@ -41,6 +41,7 @@ import {
   isContainerNotFoundMessage,
   spawnContainerCli,
 } from "../../command-internal/container-cli.ts";
+import { parseInspectStdout } from "../../command-internal/db-bootstrap/local-db-running.ts";
 import { inspectContainerState } from "../../command-internal/docker-lifecycle.ts";
 import { isDockerDaemonUnreachable } from "../../command-internal/docker-suggest.ts";
 import { supabaseEnvStringWithProjectFallback } from "../../command-internal/supabase-env.ts";
@@ -1280,6 +1281,7 @@ const streamContainerLogs = Effect.fn("functions.serve.streamContainerLogs")(fun
   }
 });
 
+/* Also returns the db's user-defined network, if any, so serve keeps the edge runtime on the stack's network. */
 const assertLocalDbRunning = Effect.fn("functions.serve.assertLocalDbRunning")(function* (
   projectId: string,
 ) {
@@ -1288,7 +1290,7 @@ const assertLocalDbRunning = Effect.fn("functions.serve.assertLocalDbRunning")(f
   // cause: blanking stderr here would demote it to a bare "failed to inspect
   // service" with no install guidance.
   const result = yield* runChildProcess("docker", ["container", "inspect", dbId], {
-    stdout: "ignore",
+    stdout: "pipe",
     stderr: "pipe",
   }).pipe(
     Effect.catch((cause) =>
@@ -1297,7 +1299,8 @@ const assertLocalDbRunning = Effect.fn("functions.serve.assertLocalDbRunning")(f
   );
 
   if (result.exitCode === 0) {
-    return;
+    const state = parseInspectStdout(result.stdout);
+    return state.exists ? state.network : undefined;
   }
 
   if (result.stderr.includes("No such container") || result.stderr.includes("No such object")) {
@@ -1807,14 +1810,6 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
   let ownsRuntime = false;
   let startedRuntime: StartedRuntime | undefined;
   return yield* Effect.gen(function* () {
-    const networkMode = resolveDockerNetworkMode({
-      explicit: Option.getOrUndefined(input.networkId),
-      envNetworkId: yield* supabaseEnvStringWithProjectFallback(
-        "SUPABASE_NETWORK_ID",
-        resolved.projectEnvValues,
-      ),
-      projectId,
-    });
     const localAuthArtifacts = yield* resolveLocalAuthArtifacts(resolved.auth, resolved.configPath);
     const edgeRuntimeVersionOverride = yield* resolveEdgeRuntimeVersionPin(
       input.dependencies.projectRoot,
@@ -1824,7 +1819,16 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
       edgeRuntimeVersionOverride,
     );
 
-    yield* assertLocalDbRunning(projectId);
+    const runningNetworkId = yield* assertLocalDbRunning(projectId);
+    const networkMode = resolveDockerNetworkMode({
+      explicit: Option.getOrUndefined(input.networkId),
+      envNetworkId: yield* supabaseEnvStringWithProjectFallback(
+        "SUPABASE_NETWORK_ID",
+        resolved.projectEnvValues,
+      ),
+      projectId,
+      runningNetworkId,
+    });
     yield* bestEffortRemoveContainer(containerId);
 
     // Printed here, not in the shared `startEdgeRuntimeContainer` core,

@@ -176,7 +176,7 @@ const existingDbState = (inspect: Readonly<Record<string, unknown>>): LocalDbSta
   };
 };
 
-const parseInspectStdout = (stdout: string): LocalDbState => {
+export const parseInspectStdout = (stdout: string): LocalDbState => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
