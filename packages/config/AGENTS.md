@@ -142,10 +142,10 @@ surface must update that test deliberately — it is not meant to be a silent pa
 3. Verifies every `types`/non-`bun` `default` target (plus both JSON artifacts) declared in
    package.json's `exports` map actually exists on disk.
 4. Runs a tree-shake probe: bundles a probe importing only `CliConfigSchema` from the compiled
-   `dist/index.js` for a `browser` target and asserts the output excludes registry-only code,
+   `dist/core/index.js` for a `browser` target and asserts the output excludes registry-only code,
    proving the package.json `sideEffects: false` claim against real compiled output rather than
    merely asserting it — plus a positive-control probe (bundling `projectConfigMappingRows` from
-   `dist/internal.js`) proving the registry-only marker is actually detectable by this bundling
+   `dist/internal/index.js`) proving the registry-only marker is actually detectable by this bundling
    method before trusting its absence elsewhere as meaningful.
 5. Runs a pack-and-install smoke test: `npm pack`s the real publish tarball (governed by `files`/
    `.npmignore` — the exact thing `npm publish` would ship), extracts it into a fresh, isolated
