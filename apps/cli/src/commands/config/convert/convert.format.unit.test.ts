@@ -1,4 +1,4 @@
-import { CliConfigConvertError } from "@supabase/config/internal";
+import { CliConfigConvertError } from "@supabase/config/effect/convert";
 import { describe, expect, it } from "vitest";
 
 import { toTomlReport } from "./convert-to-toml.format.ts";

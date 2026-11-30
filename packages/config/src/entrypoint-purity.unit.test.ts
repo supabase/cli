@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import * as defaultEntrypoint from "./index.ts";
 import * as effectEntrypoint from "./effect.ts";
 import * as convertEntrypoint from "./convert.ts";
+import * as effectConvertEntrypoint from "./effect-convert.ts";
+import * as effectIoEntrypoint from "./effect-io.ts";
 import * as internalEntrypoint from "./internal.ts";
 
 // `src/index.ts` is the entrypoint Studio (a browser bundle) imports directly. It must stay
@@ -51,6 +53,8 @@ const packageJson = JSON.parse(
       readonly default: DistConditions;
     };
     readonly "./effect": TypesBunDefaultExport;
+    readonly "./effect/io": TypesBunDefaultExport;
+    readonly "./effect/convert": TypesBunDefaultExport;
     readonly "./schema.json": string;
     readonly "./project-schema.json": string;
   };
@@ -342,6 +346,7 @@ const expectedPureGraphFiles = [
   "studio.ts",
   "compute.ts",
   "local.ts",
+  "validate.ts",
 ]
   .map((relativePath) => join(srcDir, relativePath))
   .sort();
@@ -392,6 +397,83 @@ describe("src/io-browser.ts stays browser-safe", () => {
   });
 });
 
+const effectCoreExtraFiles = [
+  "effect-core.ts",
+  "validate-effect.ts",
+  "lift-sync.ts",
+  "project.ts",
+  "config-edit.ts",
+  "jsonc.ts",
+  "paths.ts",
+  "schema-version.ts",
+  "toml-scan.ts",
+];
+
+// TODO(CLI-3314): `./effect` drops its deprecated IO exports, and its graph then stops reaching these.
+const ioGraphFiles = [
+  "effect-io-programs.ts",
+  "cli-config.layer.ts",
+  "cli-config.service.ts",
+  "functions-manifest.ts",
+  "io.ts",
+  "removed-config-keys.ts",
+];
+
+const convertGraphFiles = [
+  "config-convert.ts",
+  "config-convert-comments.ts",
+  "config-convert-effect.ts",
+  "config-convert-toml.ts",
+  "config-convert-toml-parse.ts",
+  "config-convert-values.ts",
+];
+
+const expectedEffectGraphs = {
+  "effect.ts": {
+    files: [...effectCoreExtraFiles, ...ioGraphFiles, "effect.ts"],
+    bareSpecifiers: ["dedent", "effect", "jsonc-parser", "node:crypto", "smol-toml"],
+  },
+  "effect-io.ts": {
+    files: [...effectCoreExtraFiles, ...ioGraphFiles, "effect-io.ts"],
+    bareSpecifiers: ["dedent", "effect", "jsonc-parser", "node:crypto", "smol-toml"],
+  },
+  "effect-convert.ts": {
+    files: [...effectCoreExtraFiles, ...convertGraphFiles, "effect-convert.ts"],
+    bareSpecifiers: ["dedent", "effect", "jsonc-parser", "smol-toml"],
+  },
+} as const;
+
+describe.each(Object.entries(expectedEffectGraphs))(
+  "src/%s import graph is the pure graph plus its pinned extras",
+  (entryFile, { files, bareSpecifiers: expectedBareSpecifiers }) => {
+    test("pins the exact set of files and bare specifiers", () =>
+      runPlatform(
+        Effect.gen(function* () {
+          const graph = yield* collectImportGraph(join(srcDir, entryFile));
+
+          expect([...graph.visitedFiles].sort()).toEqual(
+            [...expectedPureGraphFiles, ...files.map((file) => join(srcDir, file))].sort(),
+          );
+          expect([...graph.bareSpecifiers].sort()).toEqual(expectedBareSpecifiers);
+        }),
+      ));
+  },
+);
+
+describe("src/effect-convert.ts stays clear of the file-IO graph", () => {
+  test("never reaches io.ts, the IO programs or node:crypto", () =>
+    runPlatform(
+      Effect.gen(function* () {
+        const graph = yield* collectImportGraph(join(srcDir, "effect-convert.ts"));
+        const reached = [...graph.visitedFiles].map((file) => file.slice(srcDir.length + 1));
+
+        expect(reached).not.toContain("io.ts");
+        expect(reached).not.toContain("effect-io-programs.ts");
+        expect(graph.bareSpecifiers.has("node:crypto")).toBe(false);
+      }),
+    ));
+});
+
 describe("src/index.ts export surface", () => {
   test("pins the exact set of runtime export names", () => {
     expect(Object.keys(defaultEntrypoint).sort()).toMatchInlineSnapshot(`
@@ -429,6 +511,7 @@ describe("src/index.ts export surface", () => {
         "toProjectConfig",
         "toProjectConfigJsonSchema",
         "unmappedApiFields",
+        "validateCliConfig",
       ]
     `);
   });
@@ -488,12 +571,16 @@ describe("src/effect.ts is a superset of src/index.ts", () => {
     `);
   });
 
-  // `resolveCliConfigValue`/`resolveCliConfigSubtree` are the one exception (see `effect.ts`'s
-  // doc comment): `./effect`'s Effect-typed variant shadows `./index.ts`'s plain sync one, since
-  // explicit named exports win over a star re-export of the same name.
-  const deliberatelyShadowedKeys = new Set(["resolveCliConfigValue", "resolveCliConfigSubtree"]);
+  // `./effect`'s Effect-typed `resolveCliConfigValue`/`resolveCliConfigSubtree`/`validateCliConfig`
+  // shadow `./index.ts`'s plain ones, since explicit named exports win over a star re-export of
+  // the same name.
+  const deliberatelyShadowedKeys = new Set([
+    "resolveCliConfigValue",
+    "resolveCliConfigSubtree",
+    "validateCliConfig",
+  ]);
 
-  test("every runtime export key of index.ts is also exported by effect.ts, identically bound except the deliberately shadowed resolve helpers", () => {
+  test("every runtime export key of index.ts is also exported by effect.ts, identically bound except the shadowed resolve helpers and validateCliConfig", () => {
     const defaultKeys = Object.keys(defaultEntrypoint);
 
     // Guards against both namespace objects being empty due to a broken
@@ -519,12 +606,47 @@ describe("src/effect.ts is a superset of src/index.ts", () => {
   });
 });
 
+describe("src/effect-io.ts and src/effect-convert.ts extend the Effect core", () => {
+  const ownNames = (entrypoint: object) =>
+    Object.keys(entrypoint)
+      .filter((name) => !(name in defaultEntrypoint))
+      .sort();
+
+  test("effect-io.ts pins the exact set of runtime export names beyond the core", () => {
+    expect(ownNames(effectIoEntrypoint)).toMatchInlineSnapshot(`
+      [
+        "CliConfigStore",
+        "cliConfigStoreLayer",
+        "configJsonPath",
+        "configTomlPath",
+        "findCliProjectPaths",
+        "findCliProjectRoot",
+        "inferFunctionsManifest",
+        "loadCliConfig",
+        "loadCliConfigFile",
+        "loadCliProjectEnvironment",
+        "loadDotEnvFile",
+        "saveCliConfig",
+      ]
+    `);
+  });
+
+  test("effect-convert.ts pins the exact set of runtime export names beyond the core", () => {
+    expect(ownNames(effectConvertEntrypoint)).toMatchInlineSnapshot(`
+      [
+        "CliConfigConvertError",
+        "convertCliConfigJsoncToToml",
+        "convertCliConfigTomlToJsonc",
+      ]
+    `);
+  });
+});
+
 describe("src/internal.ts export surface", () => {
   test("pins the exact set of runtime export names", () => {
     expect(Object.keys(internalEntrypoint).sort()).toMatchInlineSnapshot(`
       [
         "AUTH_HOOK_NAMES",
-        "CliConfigConvertError",
         "CliConfigWriteError",
         "DEFAULT_MIGRATION_CHECK_SEVERITY",
         "ENV_CAPTURE_REGEX",
@@ -542,8 +664,6 @@ describe("src/internal.ts export surface", () => {
         "cliConfigSmtpIssues",
         "cliConfigStandIn",
         "collectCliConfigEnvReferences",
-        "convertCliConfigJsoncToToml",
-        "convertCliConfigTomlToJsonc",
         "createCliConfigDocumentText",
         "decodeCliConfigDocumentForValidationEffect",
         "decodeCliConfigWithoutTableRules",
@@ -620,6 +740,8 @@ describe("package.json exports map", () => {
     const conditionObjects = [
       packageJson.exports["."],
       packageJson.exports["./effect"],
+      packageJson.exports["./effect/io"],
+      packageJson.exports["./effect/convert"],
       packageJson.exports["./internal"],
       packageJson.exports["./convert"],
       packageJson.exports["./io"].node,
@@ -632,8 +754,15 @@ describe("package.json exports map", () => {
     }
   });
 
-  test("'.', './effect', './internal', and './convert' lead with the 'bun' condition (CLI-2234)", () => {
-    for (const key of [".", "./effect", "./internal", "./convert"] as const) {
+  test("every Effect entry, './internal' and './convert' lead with the 'bun' condition (CLI-2234)", () => {
+    for (const key of [
+      ".",
+      "./effect",
+      "./effect/io",
+      "./effect/convert",
+      "./internal",
+      "./convert",
+    ] as const) {
       expect(Object.keys(packageJson.exports[key])[0]).toBe("bun");
     }
   });
@@ -646,6 +775,8 @@ describe("package.json exports map", () => {
         "./convert",
         "./io",
         "./effect",
+        "./effect/io",
+        "./effect/convert",
         "./schema.json",
         "./project-schema.json",
       ].sort(),
@@ -666,15 +797,47 @@ describe("package.json exports map", () => {
       }),
     ));
 
-  test("the '.', './effect', './internal', and './convert' bun condition targets exist on disk", () =>
+  test("every single-target bun condition target exists on disk", () =>
     runPlatform(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        for (const key of [".", "./effect", "./internal", "./convert"] as const) {
+        for (const key of [
+          ".",
+          "./effect",
+          "./effect/io",
+          "./effect/convert",
+          "./internal",
+          "./convert",
+        ] as const) {
           const target = packageJson.exports[key].bun;
           const read = yield* Effect.exit(fs.readFile(join(packageRoot, target)));
           expect(Exit.isSuccess(read)).toBe(true);
         }
       }),
     ));
+});
+
+describe("entry purity coverage follows the exports map", () => {
+  const pinnedEntries = [
+    "convert.ts",
+    "effect-convert.ts",
+    "effect-io.ts",
+    "effect.ts",
+    "index.ts",
+    "io-browser.ts",
+  ];
+  const platformBoundEntries = ["bun.ts", "node.ts"];
+
+  test("every module an exports condition points at is pinned above or platform-bound", () => {
+    const sources = Object.entries(packageJson.exports)
+      .filter(([key]) => key !== "./internal" && !key.endsWith(".json"))
+      .flatMap(
+        ([, node]) => JSON.stringify(node).match(/\.\/(?:src|dist)\/[\w-]+\.(?:js|ts)/g) ?? [],
+      )
+      .map((target) => target.replace(/^\.\/(?:src|dist)\//, "").replace(/\.js$/, ".ts"));
+
+    expect([...new Set(sources)].sort()).toEqual(
+      [...pinnedEntries, ...platformBoundEntries].sort(),
+    );
+  });
 });

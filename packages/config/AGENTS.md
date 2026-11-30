@@ -5,9 +5,15 @@ Supabase project configuration package built on Effect V4 Schema — owns the ca
 
 ## Entrypoints
 
-Seven supported import paths total (see ADR 0009's 2026-08-24 decision for the full rationale): five
-module entrypoints (`.`, `./io`, `./effect`, `./convert`, `./internal`) plus two generated JSON Schema
-artifacts (`./schema.json`, `./project-schema.json`).
+Entries come in pairs (ADR 0035): each area has a plain entry and an Effect twin, and an entry
+exists if and only if its twin does. Supported paths: `.` ↔ `./effect`, `./io` ↔ `./effect/io`,
+`./convert` ↔ `./effect/convert`, plus `./internal` and two generated JSON Schema artifacts
+(`./schema.json`, `./project-schema.json`). Paired operations share a name and parameter types;
+plain entries return Promises or are synchronous, Effect entries return Effects, and shared symbols
+(schemas, types, constants, error classes, total functions) are identical on both sides. Effect
+entries never bind a platform; `./io` binds one through export conditions. A new area follows the
+rules in ADR 0035 §7, and `src/entrypoint-pairing.unit.test.ts` fails when an entry lacks its twin
+or a pair's names or parameters drift.
 
 - `@supabase/config` (`.`) — pure, browser/edge-safe surface. `CliConfigSchema`/`ProjectConfigSchema`
   and their derived types, config encoding, sparse-config defaults, the `ProjectConfig` converters
@@ -27,14 +33,30 @@ artifacts (`./schema.json`, `./project-schema.json`).
   return the converted document or throw `CliConfigConvertError` (a plain `Error` subclass with
   `_tag`, `reason`, `detail`, `sourceLine?`), plus the `CliConfigConverted`/`CliConfigConvertedToml`
   and `MovedTomlComment`/`MovedJsoncComment` types. Its import graph reaches only
-  `smol-toml` and `jsonc-parser` (pinned by `src/entrypoint-purity.unit.test.ts`).
+  `smol-toml` and `jsonc-parser` (pinned by `src/entrypoint-purity.unit.test.ts`). It does not
+  re-export `.`.
 - `@supabase/config/io` — a Promise-based file-IO facade for **external, non-Effect Node/Bun
-  consumers only**. Resolved via package.json exports conditions (`bun`/`node`/`browser`/`default`).
-  Has zero internal consumers by design — nothing inside this monorepo should import it.
-- `@supabase/config/effect` — the Effect-native superset. Re-exports everything from `.` plus the
-  Effect-returning config-loading/saving programs, `CliConfigStore`/`cliConfigStoreLayer`,
-  project-environment resolution, and `inferFunctionsManifest` (discovers and validates
-  `supabase/functions/*` on disk).
+  consumers only**: `loadCliConfig`, `loadCliConfigFile`, `saveCliConfig`, `configJsonPath`,
+  `configTomlPath`, `findCliProjectRoot`, `findCliProjectPaths`, `loadCliProjectEnvironment`,
+  `loadDotEnvFile`, `inferFunctionsManifest`, plus everything from `.`. Resolved via package.json
+  exports conditions (`bun`/`node`/`browser`/`default`). Has zero internal consumers by design —
+  nothing inside this monorepo should import it. `configJsonPath`, `configTomlPath` and
+  `loadDotEnvFile` are not on the exported `CliConfigIo` interface (widening it is breaking); they
+  join it in the next major, which also aligns `inferFunctionsManifest` to `{ cwd }`.
+- `@supabase/config/effect` — the Effect twin of `.`: re-exports everything from `.` and shadows
+  `resolveCliConfigValue`/`resolveCliConfigSubtree` (Effect-typed) and `validateCliConfig`
+  (failing with `SchemaError`; the plain function in `.` is the single implementation). Its
+  file-IO exports (`CliConfigStore`/`cliConfigStoreLayer`, `loadCliConfig`, `saveCliConfig`,
+  `loadCliProjectEnvironment`, `inferFunctionsManifest`, …) are `@deprecated` re-declarations,
+  kept until the next major; use `./effect/io`. Never binds a platform.
+- `@supabase/config/effect/io` — `./effect` plus the Effect IO programs (`loadCliConfig`,
+  `loadCliConfigFile`, `saveCliConfig`, `configJsonPath`, `configTomlPath`, `findCliProjectRoot`,
+  `findCliProjectPaths`, `loadCliProjectEnvironment`, `loadDotEnvFile`, `inferFunctionsManifest`)
+  and `CliConfigStore`/`cliConfigStoreLayer`, none deprecated. The programs require
+  `FileSystem`/`Path`; the consumer provides the layers.
+- `@supabase/config/effect/convert` — `./effect` plus Effect-returning
+  `convertCliConfigTomlToJsonc`/`convertCliConfigJsoncToToml` (a `CliConfigConvertError` refusal
+  fails typed, anything else is a defect), `CliConfigConvertError` and the convert types.
 - `@supabase/config/internal` (CLI-2234) — NOT covered by semver, and only `apps/cli` may import it
   (enforced by `src/monorepo-import-contract.unit.test.ts`). Carries `apps/cli`'s own
   config-loading entrypoints and contract-guard tests: `loadCliConfig`/`resolveCliConfigValue`/
@@ -52,7 +74,7 @@ artifacts (`./schema.json`, `./project-schema.json`).
   `AppliedConfigEdit` types — the config diff engine itself, `diffProjectConfig` and its
   `ConfigChange`/`ConfigChangeClass`/`ConfigChangeCounts`/`ConfigChangeSet`/
   `DiffProjectConfigOptions` types, lives on `.`, not here — see above),
-  `updateJsonDocument` (comment-preserving JSON/JSONC rewrite), `convertCliConfigTomlToJsonc` and `convertCliConfigJsoncToToml` (`supabase config convert`, with `--to toml` for the reverse: pure, verified converters that carry comments over; `./internal` wraps the plain `./convert` functions in an Effect failing with `CliConfigConvertError`) with their `MovedTomlComment`/`CliConfigConvertedToml`/`MovedJsoncComment` types, `dualScopeProjectConfigPaths`, the raw `[remotes.*]` helpers `remoteNameForProjectRef`/
+  `updateJsonDocument` (comment-preserving JSON/JSONC rewrite), `dualScopeProjectConfigPaths`, the raw `[remotes.*]` helpers `remoteNameForProjectRef`/
   `remoteProjectIdEntries`, the atomic single-file writers `writeCliConfigDocumentText` (replace) and
   `createCliConfigDocumentText` (create, never replacing)/`CliConfigWriteError`, and the two pipeline stages `loadCliConfig` is built from —
   `parseCliConfigDocumentFile` (discover and parse) with `mergeParsedCliConfig` (merge the
@@ -72,8 +94,9 @@ artifacts (`./schema.json`, `./project-schema.json`).
 
 - A file anywhere in this monorepo that needs **any** Effect-native symbol (the `CliConfigStore`
   service, `loadCliConfig`/`saveCliConfig`, project-environment resolution, functions-manifest
-  inference, etc.) imports everything it needs from `@supabase/config/effect` — never mix that with
-  importing the same package's default entrypoint in the same file.
+  inference, etc.) imports everything it needs from the matching `@supabase/config/effect*` entry (`./effect/io` for
+  IO, `./effect/convert` for converters) — never mix that with importing the same package's
+  default entrypoint in the same file, and do not use the deprecated IO exports of `./effect`.
 - A file that needs only pure symbols (the schema, types, encoding, sparse defaults, errors) imports
   from `@supabase/config`.
 - `@supabase/config/io` is exclusively for external consumers outside this monorepo that aren't
@@ -83,17 +106,16 @@ artifacts (`./schema.json`, `./project-schema.json`).
   registry data, imports it from there; every other symbol in the same import statement stays on
   its public specifier (`.`/`./effect`). Enforced: every `@supabase/config/internal` occurrence
   outside this package must be under `apps/cli/`.
-- Never deep-import this package's internals (e.g. `@supabase/config/src/io.ts`). Only the six
-  entrypoints above are supported import paths.
+- Never deep-import this package's internals (e.g. `@supabase/config/src/io.ts`). Only the entrypoints above are supported import paths.
 
 ## Pure-graph invariant
 
 `src/index.ts`'s transitive runtime import graph must never grow to include `io.ts`, `paths.ts`,
 `project.ts`, `functions-manifest.ts`, `bun.ts`, `node.ts`, `promise-facade.ts`, `effect.ts`,
-`cli-config.layer.ts`, or `cli-config.service.ts` — that would drag file-IO/Effect-platform
+`effect-io.ts`, `effect-convert.ts`, `cli-config.layer.ts`, or `cli-config.service.ts` — that would drag file-IO/Effect-platform
 machinery into a graph bundlers (e.g. Studio) need to tree-shake as browser-safe.
 `src/entrypoint-purity.unit.test.ts` enforces this by statically walking `index.ts`'s real relative
-import graph against a hardcoded allowlist, pins both entrypoints' exact runtime export surfaces, and
+import graph against a hardcoded allowlist, pins the Effect entries' graphs (driven by the exports map) and every entry's exact runtime export surface, and
 asserts the package.json `exports` map shape. Any change that grows the pure graph or the export
 surface must update that test deliberately — it is not meant to be a silent pass.
 

@@ -10,12 +10,15 @@ import * as nodeFacade from "./node.ts";
 import { makeCliConfigIo } from "./promise-facade.ts";
 
 const {
+  configJsonPath,
+  configTomlPath,
   findCliProjectPaths,
   findCliProjectRoot,
   inferFunctionsManifest,
   loadCliConfig,
   loadCliConfigFile,
   loadCliProjectEnvironment,
+  loadDotEnvFile,
   saveCliConfig,
 } = bunFacade;
 
@@ -218,18 +221,142 @@ describe("promise-facade via the Bun entrypoint", () => {
     ));
 });
 
+describe("promise-facade functions beyond CliConfigIo", () => {
+  test("configJsonPath and configTomlPath resolve under the project root found from a nested cwd", () =>
+    runFacadeTest(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { join } = yield* Path.Path;
+        const cwd = yield* makeTempProject();
+        const nested = join(cwd, "apps", "web");
+
+        yield* fs.makeDirectory(join(cwd, "supabase"), { recursive: true });
+        yield* fs.makeDirectory(nested, { recursive: true });
+        yield* fs.writeFileString(join(cwd, "supabase", "config.toml"), 'project_id = "p"\n');
+
+        expect(yield* Effect.promise(() => configJsonPath(nested))).toBe(
+          join(cwd, "supabase", "config.json"),
+        );
+        expect(yield* Effect.promise(() => configTomlPath(nested))).toBe(
+          join(cwd, "supabase", "config.toml"),
+        );
+      }),
+    ));
+
+  test("configJsonPath and configTomlPath fall back to the given cwd when there is no project", () =>
+    runFacadeTest(
+      Effect.gen(function* () {
+        const { join } = yield* Path.Path;
+        const cwd = yield* makeTempProject();
+
+        expect(yield* Effect.promise(() => configJsonPath(cwd))).toBe(
+          join(cwd, "supabase", "config.json"),
+        );
+        expect(yield* Effect.promise(() => configTomlPath(cwd))).toBe(
+          join(cwd, "supabase", "config.toml"),
+        );
+      }),
+    ));
+
+  test("loadDotEnvFile parses an explicit dotenv file and resolves empty for a missing one", () =>
+    runFacadeTest(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { join } = yield* Path.Path;
+        const cwd = yield* makeTempProject();
+        const envPath = join(cwd, "custom.env");
+
+        yield* fs.writeFileString(envPath, "GREETING=hello\nQUOTED='two words'\n");
+
+        expect(yield* Effect.promise(() => loadDotEnvFile(envPath))).toEqual({
+          GREETING: "hello",
+          QUOTED: "two words",
+        });
+        expect(yield* Effect.promise(() => loadDotEnvFile(join(cwd, "missing.env")))).toEqual({});
+      }),
+    ));
+});
+
+describe("promise-facade options arguments", () => {
+  test("findCliProjectRoot and findCliProjectPaths honor search: false", () =>
+    runFacadeTest(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { join } = yield* Path.Path;
+        const cwd = yield* makeTempProject();
+        const nested = join(cwd, "apps", "web");
+
+        yield* fs.makeDirectory(join(cwd, "supabase"), { recursive: true });
+        yield* fs.makeDirectory(nested, { recursive: true });
+        yield* fs.writeFileString(join(cwd, "supabase", "config.toml"), 'project_id = "p"\n');
+
+        expect(yield* Effect.promise(() => findCliProjectRoot(nested))).toBe(cwd);
+        expect(
+          yield* Effect.promise(() => findCliProjectRoot(nested, { search: false })),
+        ).toBeNull();
+        expect(
+          yield* Effect.promise(() => findCliProjectPaths(nested, { search: false })),
+        ).toBeNull();
+        const atRoot = yield* Effect.promise(() => findCliProjectPaths(cwd, { search: false }));
+        expect(atRoot?.projectRoot).toBe(cwd);
+      }),
+    ));
+
+  test("loadCliConfigFile interpolates env() from an explicit cliProjectEnv option", () =>
+    runFacadeTest(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { join } = yield* Path.Path;
+        const cwd = yield* makeTempProject();
+        const configPath = join(cwd, "supabase", "config.toml");
+
+        yield* fs.makeDirectory(join(cwd, "supabase"), { recursive: true });
+        yield* fs.writeFileString(configPath, 'project_id = "env(FACADE_PROJECT_ID)"\n');
+
+        const loaded = yield* Effect.promise(() =>
+          loadCliConfigFile(configPath, {
+            cliProjectEnv: {
+              paths: {
+                projectRoot: cwd,
+                supabaseDir: join(cwd, "supabase"),
+                configPath,
+                envPath: join(cwd, "supabase", ".env"),
+                envLocalPath: join(cwd, "supabase", ".env.local"),
+              },
+              values: { FACADE_PROJECT_ID: "from-options" },
+              loadedPaths: [],
+              sources: { FACADE_PROJECT_ID: "ambient" },
+            },
+          }),
+        );
+
+        expect(loaded.config.project_id).toBe("from-options");
+      }),
+    ));
+
+  test("the new functions reject in the browser stub", () =>
+    Promise.all([
+      expect(ioBrowserFacade.configJsonPath("/irrelevant")).rejects.toThrow(/not available/),
+      expect(ioBrowserFacade.configTomlPath("/irrelevant")).rejects.toThrow(/not available/),
+      expect(ioBrowserFacade.loadDotEnvFile("/irrelevant")).rejects.toThrow(/not available/),
+    ]));
+});
+
 const expectedFacadeFunctionNames = [
+  "configJsonPath",
+  "configTomlPath",
   "findCliProjectPaths",
   "findCliProjectRoot",
   "inferFunctionsManifest",
   "loadCliConfig",
   "loadCliConfigFile",
   "loadCliProjectEnvironment",
+  "loadDotEnvFile",
   "saveCliConfig",
 ];
 
 describe("promise-facade parity between bun.ts, node.ts, and io-browser.ts", () => {
-  test("io-browser.ts exports the same seven facade function names as bun.ts and node.ts", () => {
+  test("io-browser.ts exports the same ten facade function names as bun.ts and node.ts", () => {
     for (const facade of [bunFacade, nodeFacade, ioBrowserFacade]) {
       for (const name of expectedFacadeFunctionNames) {
         expect(typeof (facade as Record<string, unknown>)[name]).toBe("function");

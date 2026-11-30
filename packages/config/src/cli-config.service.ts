@@ -39,7 +39,10 @@ interface CliConfigStoreShape {
     cwd: string,
     options?: LoadCliConfigOptions,
   ) => Effect.Effect<LoadedCliConfig | null, CliConfigStoreError>;
-  readonly loadFile: (path: string) => Effect.Effect<LoadedCliConfig, CliConfigStoreError>;
+  readonly loadFile: (
+    path: string,
+    options?: LoadCliConfigOptions,
+  ) => Effect.Effect<LoadedCliConfig, CliConfigStoreError>;
   readonly save: (
     options: SaveCliConfigOptions,
   ) => Effect.Effect<LoadedCliConfig, CliConfigStoreError>;

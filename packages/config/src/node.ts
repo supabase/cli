@@ -1,8 +1,8 @@
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { Layer } from "effect";
-import { makeCliConfigIo, type CliConfigIo } from "./promise-facade.ts";
+import { makeCliConfigIo, type FullCliConfigIo } from "./promise-facade.ts";
 
-const cliConfigIo: CliConfigIo = makeCliConfigIo(
+const cliConfigIo: FullCliConfigIo = makeCliConfigIo(
   Layer.mergeAll(NodeFileSystem.layer, NodePath.layer),
 );
 
@@ -13,6 +13,9 @@ export const loadCliConfigFile = cliConfigIo.loadCliConfigFile;
 export const loadCliProjectEnvironment = cliConfigIo.loadCliProjectEnvironment;
 export const saveCliConfig = cliConfigIo.saveCliConfig;
 export const inferFunctionsManifest = cliConfigIo.inferFunctionsManifest;
+export const configJsonPath = cliConfigIo.configJsonPath;
+export const configTomlPath = cliConfigIo.configTomlPath;
+export const loadDotEnvFile = cliConfigIo.loadDotEnvFile;
 export type { CliConfigIo } from "./promise-facade.ts";
 // Re-exports every pure symbol from `.` (types, schema, errors, etc.) so
 // `./io` consumers can name `LoadedCliConfig`/`CliProjectPaths`/etc. without

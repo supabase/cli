@@ -1,47 +1,35 @@
-// Effect-native surface — superset of the default entrypoint.
-export * from "./index.ts";
-import type { Effect } from "effect";
-import type { LoadCliConfigOptions } from "./config-document.ts";
-import type { ResolvedCliConfigValue } from "./lib/resolve.ts";
-import * as io from "./io.ts";
-import type { CliProjectEnvironment } from "./project.ts";
-import * as project from "./project.ts";
+import type { CliConfigStore as CliConfigStoreService } from "./cli-config.service.ts";
+import * as programs from "./effect-io-programs.ts";
 
-export { configJsonPath, configTomlPath, saveCliConfig } from "./io.ts";
-export { validateCliConfig } from "./validate.ts";
+export * from "./effect-core.ts";
 
-/** Loads a CLI config document; the internal `cliCompat` option is exposed only via `@supabase/config/internal`. */
-export const loadCliConfig: (
-  cwd: string,
-  options?: LoadCliConfigOptions,
-) => ReturnType<typeof io.loadCliConfig> = io.loadCliConfig;
-
-/** Loads a CLI config document from an explicit file path; see {@link loadCliConfig}. */
-export const loadCliConfigFile: (
-  filePath: string,
-  options?: LoadCliConfigOptions,
-) => ReturnType<typeof io.loadCliConfigFile> = io.loadCliConfigFile;
-
-export { inferFunctionsManifest } from "./functions-manifest.ts";
-export { loadDotEnvFile, loadCliProjectEnvironment } from "./project.ts";
-
-/**
- * Effect-typed counterpart to the sync `resolveCliConfigValue` exported from `.`; the internal
- * `cliCompat` option is exposed only via `@supabase/config/internal`.
- */
-export const resolveCliConfigValue: <T>(
-  value: T,
-  cliProjectEnv: Pick<CliProjectEnvironment, "values">,
-  configPath: string,
-) => Effect.Effect<ResolvedCliConfigValue<T>> = project.resolveCliConfigValue;
-
-/** See {@link resolveCliConfigValue}. */
-export const resolveCliConfigSubtree: <T>(
-  value: T,
-  cliProjectEnv: Pick<CliProjectEnvironment, "values">,
-  pathPrefix: string,
-) => Effect.Effect<ResolvedCliConfigValue<T>> = project.resolveCliConfigSubtree;
-
-export { findCliProjectPaths, findCliProjectRoot } from "./paths.ts";
-export { cliConfigStoreLayer } from "./cli-config.layer.ts";
-export { CliConfigStore } from "./cli-config.service.ts";
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export const configJsonPath: typeof programs.configJsonPath = programs.configJsonPath;
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export const configTomlPath: typeof programs.configTomlPath = programs.configTomlPath;
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export const saveCliConfig: typeof programs.saveCliConfig = programs.saveCliConfig;
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export const loadCliConfig: typeof programs.loadCliConfig = programs.loadCliConfig;
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export const loadCliConfigFile: typeof programs.loadCliConfigFile = programs.loadCliConfigFile;
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export const inferFunctionsManifest: typeof programs.inferFunctionsManifest =
+  programs.inferFunctionsManifest;
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export const loadDotEnvFile: typeof programs.loadDotEnvFile = programs.loadDotEnvFile;
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export const loadCliProjectEnvironment: typeof programs.loadCliProjectEnvironment =
+  programs.loadCliProjectEnvironment;
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export const findCliProjectPaths: typeof programs.findCliProjectPaths =
+  programs.findCliProjectPaths;
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export const findCliProjectRoot: typeof programs.findCliProjectRoot = programs.findCliProjectRoot;
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export const cliConfigStoreLayer: typeof programs.cliConfigStoreLayer =
+  programs.cliConfigStoreLayer;
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export const CliConfigStore: typeof programs.CliConfigStore = programs.CliConfigStore;
+/** @deprecated Import from `@supabase/config/effect/io` instead. */
+export type CliConfigStore = CliConfigStoreService;

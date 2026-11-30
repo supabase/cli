@@ -16,7 +16,7 @@ const makeCliConfigStore = Effect.gen(function* () {
 
   return CliConfigStore.of({
     load: (cwd, options) => providePlatform(loadCliConfig(cwd, options)),
-    loadFile: (filePath) => providePlatform(loadCliConfigFile(filePath)),
+    loadFile: (filePath, options) => providePlatform(loadCliConfigFile(filePath, options)),
     save: (options) => providePlatform(saveCliConfig(options)),
   });
 });

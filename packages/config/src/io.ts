@@ -37,7 +37,7 @@ import {
 } from "./schema-version.ts";
 import { setOwnProperty } from "./lib/own-property.ts";
 import { loadCliProjectEnvironment } from "./project.ts";
-import { validateCliConfig } from "./validate.ts";
+import { validateCliConfig } from "./validate-effect.ts";
 
 function configJsonPathWith(path: Path.Path, cwd: string): string {
   return path.join(cwd, "supabase", "config.json");

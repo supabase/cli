@@ -1,10 +1,10 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { CliConfigSchema, RemotesSchema } from "./base.ts";
 import { isObject } from "./lib/document-value.ts";
 import { normalizeDeprecatedProviderSignupKeys } from "./lib/provider-signup.ts";
 
-const decodeCliConfig = Schema.decodeUnknownEffect(CliConfigSchema);
-const decodeRemotesWithoutChecks = Schema.decodeUnknownEffect(RemotesSchema, {
+const decodeCliConfig = Schema.decodeUnknownSync(CliConfigSchema);
+const decodeRemotesWithoutChecks = Schema.decodeUnknownSync(RemotesSchema, {
   disableChecks: true,
 });
 
@@ -12,12 +12,12 @@ const decodeRemotesWithoutChecks = Schema.decodeUnknownEffect(RemotesSchema, {
  * Decodes a complete CLI config document using the same rules as the config
  * loader: the base document is fully checked, while each remote is decoded
  * structurally with business-rule checks disabled until that remote is
- * selected and merged into the effective config.
+ * selected and merged into the effective config. Throws `SchemaError`.
  */
-export const validateCliConfig = Effect.fn("CliConfig.validate")(function* (value: unknown) {
+export function validateCliConfig(value: unknown) {
   const folded = normalizeDeprecatedProviderSignupKeys(value).document;
   const document = isObject(folded) ? { ...folded, remotes: {} } : folded;
-  const config = yield* decodeCliConfig(document);
+  const config = decodeCliConfig(document);
   const remotes = isObject(folded) ? folded.remotes : undefined;
-  return { ...config, remotes: yield* decodeRemotesWithoutChecks(remotes ?? {}) };
-});
+  return { ...config, remotes: decodeRemotesWithoutChecks(remotes ?? {}) };
+}

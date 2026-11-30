@@ -7,9 +7,10 @@ import type {
 } from "./config-document.ts";
 import type { FunctionsManifest } from "./functions-manifest-model.ts";
 import { inferFunctionsManifest } from "./functions-manifest.ts";
-import type { CliProjectPaths } from "./paths.ts";
+import type { CliProjectPaths, FindCliProjectPathsOptions } from "./paths.ts";
 import type { LoadCliProjectEnvironmentOptions, CliProjectEnvironment } from "./project.ts";
-import { loadCliProjectEnvironment } from "./project.ts";
+import { loadCliProjectEnvironment, loadDotEnvFile } from "./project.ts";
+import { configJsonPath, configTomlPath } from "./io.ts";
 import { findCliProjectPaths, findCliProjectRoot } from "./paths.ts";
 import { cliConfigStoreLayer } from "./cli-config.layer.ts";
 import { CliConfigStore } from "./cli-config.service.ts";
@@ -18,21 +19,38 @@ import { CliConfigStore } from "./cli-config.service.ts";
  * A rejection from `loadCliConfig`, `loadCliConfigFile`, or `saveCliConfig` carries one of
  * `CliConfigParseError`, `CliConfigRemovedKeyError`, `CliConfigFileConflictError`,
  * `CliConfigSchemaVersionError`, `DuplicateRemoteProjectIdError`, `InvalidRemoteProjectIdError`, `CliProjectEnvParseError`, or a
- * `PlatformError` for a host/OS failure — check with `instanceof`.
+ * `PlatformError` for a host/OS failure — check with `instanceof`. `loadDotEnvFile` rejects with
+ * `CliProjectEnvParseError` or `PlatformError`; `configJsonPath` and `configTomlPath` never reject.
  */
 export interface CliConfigIo {
   readonly loadCliConfig: (
     cwd: string,
     options?: LoadCliConfigOptions,
   ) => Promise<LoadedCliConfig | null>;
-  readonly findCliProjectRoot: (cwd: string) => Promise<string | null>;
-  readonly findCliProjectPaths: (cwd: string) => Promise<CliProjectPaths | null>;
-  readonly loadCliConfigFile: (path: string) => Promise<LoadedCliConfig>;
+  readonly findCliProjectRoot: (
+    cwd: string,
+    options?: FindCliProjectPathsOptions,
+  ) => Promise<string | null>;
+  readonly findCliProjectPaths: (
+    cwd: string,
+    options?: FindCliProjectPathsOptions,
+  ) => Promise<CliProjectPaths | null>;
+  readonly loadCliConfigFile: (
+    path: string,
+    options?: LoadCliConfigOptions,
+  ) => Promise<LoadedCliConfig>;
   readonly loadCliProjectEnvironment: (
     options: LoadCliProjectEnvironmentOptions,
   ) => Promise<CliProjectEnvironment | null>;
   readonly saveCliConfig: (options: SaveCliConfigOptions) => Promise<LoadedCliConfig>;
   readonly inferFunctionsManifest: (cwd: string) => Promise<FunctionsManifest>;
+}
+
+/** The facade as built here: `CliConfigIo` plus the functions that join it in the next major. */
+export interface FullCliConfigIo extends CliConfigIo {
+  readonly configJsonPath: (cwd: string) => Promise<string>;
+  readonly configTomlPath: (cwd: string) => Promise<string>;
+  readonly loadDotEnvFile: (path: string) => Promise<Record<string, string>>;
 }
 
 /**
@@ -42,7 +60,7 @@ export interface CliConfigIo {
  */
 export function makeCliConfigIo(
   platformLayer: Layer.Layer<FileSystem.FileSystem | Path.Path>,
-): CliConfigIo {
+): FullCliConfigIo {
   function buildRuntime() {
     return ManagedRuntime.make(
       Layer.mergeAll(platformLayer, cliConfigStoreLayer.pipe(Layer.provide(platformLayer))),
@@ -69,12 +87,16 @@ export function makeCliConfigIo(
   return {
     loadCliConfig: (cwd, options) =>
       run(() => CliConfigStore.use((store) => store.load(cwd, options))),
-    findCliProjectRoot: (cwd) => run(() => findCliProjectRoot(cwd)),
-    findCliProjectPaths: (cwd) => run(() => findCliProjectPaths(cwd)),
-    loadCliConfigFile: (path) => run(() => CliConfigStore.use((store) => store.loadFile(path))),
+    findCliProjectRoot: (cwd, options) => run(() => findCliProjectRoot(cwd, options)),
+    findCliProjectPaths: (cwd, options) => run(() => findCliProjectPaths(cwd, options)),
+    loadCliConfigFile: (path, options) =>
+      run(() => CliConfigStore.use((store) => store.loadFile(path, options))),
     loadCliProjectEnvironment: (options) =>
       run(() => loadCliProjectEnvironment({ ...options, baseEnv: options.baseEnv ?? process.env })),
     saveCliConfig: (options) => run(() => CliConfigStore.use((store) => store.save(options))),
     inferFunctionsManifest: (cwd) => run(() => inferFunctionsManifest({ cwd })),
+    configJsonPath: (cwd) => run(() => configJsonPath(cwd)),
+    configTomlPath: (cwd) => run(() => configTomlPath(cwd)),
+    loadDotEnvFile: (path) => run(() => loadDotEnvFile(path)),
   };
 }

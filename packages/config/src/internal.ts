@@ -1,6 +1,6 @@
 /**
  * Not covered by semver: exists solely for `apps/cli`'s own use, and can change or vanish in
- * any release without notice. External consumers must use `.`, `./effect`, or `./io` instead.
+ * any release without notice. External consumers must use the public entries instead.
  *
  * `loadCliConfig`/`resolveCliConfigValue`/`resolveCliConfigSubtree` below are the same runtime
  * functions `./effect` exports, re-typed here to widen their options parameter to the
@@ -25,12 +25,6 @@ export {
   type ConfigEditValue,
   updateJsonDocument,
 } from "./config-edit.ts";
-export { CliConfigConvertError, type MovedTomlComment } from "./config-convert.ts";
-export type { CliConfigConvertedToml, MovedJsoncComment } from "./config-convert-toml.ts";
-export {
-  convertCliConfigJsoncToToml,
-  convertCliConfigTomlToJsonc,
-} from "./config-convert-effect.ts";
 export { projectConfigApiBlockKeys } from "./project-config/api-attributes.ts";
 export { dualScopeProjectConfigPaths } from "./project-config/project-config.ts";
 export { AUTH_HOOK_NAMES, unmappedSecretApiPaths } from "./project-config/registry-auth.ts";

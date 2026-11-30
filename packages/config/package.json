@@ -63,6 +63,16 @@
       "types": "./dist/effect.d.ts",
       "default": "./dist/effect.js"
     },
+    "./effect/io": {
+      "bun": "./src/effect-io.ts",
+      "types": "./dist/effect-io.d.ts",
+      "default": "./dist/effect-io.js"
+    },
+    "./effect/convert": {
+      "bun": "./src/effect-convert.ts",
+      "types": "./dist/effect-convert.d.ts",
+      "default": "./dist/effect-convert.js"
+    },
     "./schema.json": "./dist/schema.json",
     "./project-schema.json": "./dist/project-schema.json"
   },

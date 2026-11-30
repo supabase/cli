@@ -4,7 +4,7 @@
  * transitive graph. Effect-core `FileSystem`/`Path` TAG references reachable
  * from this graph are fine — they're inert without a platform layer provided.
  * File IO and Effect-native services live at `@supabase/config/io` and
- * `@supabase/config/effect`.
+ * `@supabase/config/effect/io`.
  */
 export {
   CliConfigSchema,
@@ -46,7 +46,7 @@ export {
   resolveCliConfigValue,
   resolveCliConfigSubtree,
 } from "./lib/resolve.ts";
-export type { CliProjectPaths } from "./paths.ts";
+export type { CliProjectPaths, FindCliProjectPathsOptions } from "./paths.ts";
 export { CLI_CONFIG_SCHEMA_URL, PROJECT_CONFIG_SCHEMA_URL } from "./schema-metadata.ts";
 export {
   type EffectiveConfig,
@@ -69,6 +69,7 @@ export {
   toProjectConfig,
   unmappedApiFields,
 } from "./project-config/project-config.ts";
+export { validateCliConfig } from "./validate.ts";
 export { ProjectConfigSchema, toProjectConfigJsonSchema } from "./project-config/project-schema.ts";
 export {
   type ConfigChange,

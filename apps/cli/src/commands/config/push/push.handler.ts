@@ -1,5 +1,9 @@
-import { fromApiProjectConfig, fromConfigDocument } from "@supabase/config";
-import { diffProjectConfig, type ConfigChange } from "@supabase/config/effect";
+import {
+  diffProjectConfig,
+  fromApiProjectConfig,
+  fromConfigDocument,
+  type ConfigChange,
+} from "@supabase/config/effect";
 import { operationDefinitions } from "@supabase/api/effect";
 import { DateTime, Effect, FileSystem, Option, Ref } from "effect";
 
