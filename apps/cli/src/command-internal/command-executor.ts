@@ -45,7 +45,7 @@ interface CommandUXShape {
   readonly writeStdout: (text: string) => Effect.Effect<void>;
   /** Appends a newline in text mode and writes nothing in machine modes. */
   readonly writeStdoutLine: CommandUXShape["writeStdout"];
-  /** Await each write before producing more bytes; writes unchanged in every format. */
+  /** Await each write before producing more bytes. Structured machine results reserve stdout. */
   readonly writeStdoutBytes: (bytes: Uint8Array) => Effect.Effect<void>;
   /** Tracks the project for invocation cleanup, including when subsequent work fails. */
   readonly setProjectRef: (ref: string) => Effect.Effect<void>;
@@ -279,11 +279,18 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
             : Effect.void;
         }),
       );
+    const reservesStdoutForResult =
+      declaration.owner === "executor" && hasOutput(declaration) && isMachine(output);
     const ux = commandUX(output, {
-      writeStdoutBytes: (bytes) =>
-        bytes.byteLength === 0
-          ? Effect.void
-          : writeOutput(markAttempt(response.markStreamAttempt), () => output.rawBytes(bytes)),
+      writeStdoutBytes: (bytes) => {
+        if (bytes.byteLength === 0) return Effect.void;
+        if (reservesStdoutForResult) {
+          return Effect.die(
+            new Error("Cannot write raw bytes to stdout with a structured machine result."),
+          );
+        }
+        return writeOutput(markAttempt(response.markStreamAttempt), () => output.rawBytes(bytes));
+      },
       setProjectRef: (ref) =>
         Effect.sync(() => {
           linkedProject = ref;

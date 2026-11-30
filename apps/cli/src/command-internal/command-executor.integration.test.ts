@@ -240,6 +240,28 @@ it.effect("keeps legacy bytes and waits for scoped release on interruption", () 
   }).pipe(Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))));
 });
 
+it.effect("rejects raw bytes before writing to structured machine stdout", () => {
+  const out = mockOutput({ format: "json" });
+  return Effect.gen(function* () {
+    const exit = yield* CommandExecutor.use((executor) =>
+      executor.run(
+        {
+          owner: "executor",
+          output,
+          handler: () =>
+            CommandUX.use((ux) => ux.writeStdoutBytes(Uint8Array.of(65))).pipe(
+              Effect.as({ output: { value: "result" } }),
+            ),
+        },
+        {},
+        Layer.empty,
+      ),
+    ).pipe(Effect.exit);
+    expect(out.stdoutText).toBe("");
+    expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+  }).pipe(Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))));
+});
+
 it.effect("interrupts a blocked stdout byte write and waits for handler cleanup", () => {
   const out = mockOutput({ format: "stream-json" });
   return Effect.gen(function* () {
