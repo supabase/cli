@@ -22,6 +22,7 @@ import { withTargetPolicy } from "../../command-internal/target/target-policy.ts
 import { projectRefPicker } from "../../config/project-ref.layer.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { stdinLayer } from "../../shared/runtime/stdin.layer.ts";
+import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
 import { linkedProjectCache } from "../../telemetry/linked-project-cache.layer.ts";
@@ -155,8 +156,8 @@ const parseTimeoutMillis = (value: string) =>
 
 /**
  * Runs `use` under an output task, handing it the task's message updater; the task is cleared on
- * success and marked failed or cancelled otherwise. Machine formats show no progress, as for
- * managed commands, so stdout carries only the result.
+ * success and marked failed or cancelled otherwise. Only an interactive text run shows progress,
+ * so machine formats and piped output carry only the result.
  */
 const withTask = <A, E, R>(
   message: string,
@@ -164,7 +165,7 @@ const withTask = <A, E, R>(
 ) =>
   Effect.gen(function* () {
     const output = yield* Output;
-    if (output.format !== "text") return yield* use(() => Effect.void);
+    if (output.format !== "text" || !output.interactive) return yield* use(() => Effect.void);
     const task = yield* output.task(message);
     return yield* use(task.message).pipe(
       Effect.onExit((exit) =>
@@ -363,6 +364,7 @@ const leafOf = (entry: ApiCommandEntry) => {
       const { api: _generated, argument: _argument, ...recorded } = flags;
       return handle(entry, resolved, flags).pipe(
         withCommandTelemetry({ flags: recorded, outputFormats: GLOBAL_OUTPUT_FORMATS }),
+        withJsonErrorHandling,
       );
     }),
     // `stdinLayer`: `--file -` reads the request body from piped stdin. `identityStitchLayer` is

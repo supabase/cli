@@ -1,4 +1,5 @@
 import { Data } from "effect";
+import { apiCommands } from "../commands/api/generated.ts";
 import {
   actionability,
   type CliErrorActionabilityDeclaration,
@@ -23,6 +24,7 @@ const commandOutputFormats: Readonly<Record<string, ReadonlyArray<string>>> = {
   logs: [],
   issues: [],
   "logs sources": [],
+  ...Object.fromEntries(apiCommands.map((entry) => [entry.command.join(" "), []])),
 };
 
 export const outputFormatsForCommand = (path: ReadonlyArray<string>): ReadonlyArray<string> =>

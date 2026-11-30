@@ -56,6 +56,8 @@ export interface HostedConsentScenario {
   readonly command?: Command.Command.Any;
   /** The leaf asks for a typed confirmation instead of a yes/no prompt. */
   readonly typed?: boolean;
+  /** The leaf reports a JSON-mode failure as an error envelope, so the run itself succeeds. */
+  readonly envelopesErrors?: boolean;
   readonly api?: MockCommandPlatformApiOpts;
   readonly setup?: (workdir: string) => Effect.Effect<void, Error, FileSystem.FileSystem>;
   /** Builds the handler call; runs once per case, so per-case state can live in its closure. */
@@ -154,7 +156,12 @@ export function describeHostedConsent(path: string, scenario: HostedConsentScena
     it.effect("refuses JSON output without --yes, changes nothing and prints no payload", () =>
       Effect.gen(function* () {
         const { exit, out, mutations } = yield* runCase({ json: true });
-        expect(failureOf(exit)).toBeInstanceOf(HostedMutationConsentRequiredError);
+        if (scenario.envelopesErrors === true) {
+          expectSuccess(exit);
+          expect(out.failures).toMatchObject([{ code: HostedMutationConsentRequiredError.name }]);
+        } else {
+          expect(failureOf(exit)).toBeInstanceOf(HostedMutationConsentRequiredError);
+        }
         expect(mutations).toBe(0);
         // Only Output.success reaches stdout and records a data key; task.succeed goes to stderr.
         expect(

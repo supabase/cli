@@ -27,6 +27,8 @@ const decodeLines = (text: string) =>
 interface Served {
   readonly status: number;
   readonly body: string;
+  /** Server-side latency before the response is sent. */
+  readonly delayMs?: number;
 }
 
 const json = (status: number, body: unknown): Served => ({
@@ -66,6 +68,7 @@ const runWarehouse = (
                   requests.push(`${incoming.method} ${pathname}`);
                   bodies.push(yield* Effect.promise(() => incoming.text()));
                   const served = route({ method: incoming.method, pathname });
+                  if (served.delayMs !== undefined) yield* Effect.sleep(served.delayMs);
                   return new Response(served.body, {
                     status: served.status,
                     headers: { "content-type": "application/json" },
@@ -127,7 +130,12 @@ it.live("warehouse status prints the consolidated status as text when stdout is 
         },
       },
     });
-    const { result, requests } = yield* runWarehouse(["status"], () => response);
+    // The delay outlasts the output task's spinner delay, which would print a progress line
+    // on a non-TTY stdout.
+    const { result, requests } = yield* runWarehouse(["status"], () => ({
+      ...response,
+      delayMs: 400,
+    }));
 
     requireCliSuccess(result, "warehouse status");
     expect(result.stdout).toBe(
@@ -185,4 +193,22 @@ it.live("warehouse enable --file - reads the request body piped on stdin", () =>
     expect(requests).toEqual([`POST ${ENABLE_PATH}`]);
     expect(decodeJson(bodies[0] ?? "")).toEqual(decodeJson(body));
   }).pipe(Effect.provide(BunServices.layer)),
+);
+
+it.live.each(["json", "stream-json"] as const)(
+  "warehouse status failing after target resolution reports the target under --output-format %s",
+  (format) =>
+    Effect.gen(function* () {
+      const missing = json(404, { message: "Warehouse is not enabled" });
+      const text = yield* runWarehouse(["status"], () => missing);
+      const machine = yield* runWarehouse(["status", "--output-format", format], () => missing);
+
+      expect(text.result.exitCode).not.toBe(0);
+      expect(machine.result.exitCode, machine.result.stderr).toBe(text.result.exitCode);
+      const envelope = decodeLines(machine.result.stdout);
+      expect(envelope).toHaveLength(1);
+      expect(envelope[0]).toMatchObject({
+        target: { kind: "linked", project_ref: REF },
+      });
+    }).pipe(Effect.provide(BunServices.layer)),
 );

@@ -15,6 +15,7 @@ const operation = (overrides: Record<string, unknown>) => ({
 });
 
 const envelope = (attributes: Record<string, unknown>) => ({
+  required: true,
   content: {
     "application/json": {
       schema: {
@@ -38,6 +39,7 @@ const envelope = (attributes: Record<string, unknown>) => ({
 });
 
 const unionEnvelope = (branches: ReadonlyArray<Record<string, unknown>>) => ({
+  required: true,
   content: {
     "application/json": {
       schema: {
@@ -226,6 +228,7 @@ describe("deriveApiCommands", () => {
       "create-thing": operation({
         ...create,
         requestBody: {
+          required: true,
           content: {
             "application/json": {
               schema: {
@@ -247,11 +250,23 @@ describe("deriveApiCommands", () => {
     expect(result.problems.join("\n")).toContain('envelope data declares "id"');
   });
 
+  it("rejects an optional request body, since the runtime always sends one", () => {
+    const result = derive({
+      "create-thing": operation({ ...create, requestBody: { ...envelope({}), required: false } }),
+    });
+
+    expect(result.entries).toEqual([]);
+    expect(result.problems).toEqual([
+      "create-thing: unsupported in this runtime: request body is optional, but the runtime always sends one",
+    ]);
+  });
+
   it("rejects a JSON body that is not a data envelope", () => {
     const result = derive({
       "create-thing": operation({
         ...create,
         requestBody: {
+          required: true,
           content: {
             "application/json": {
               schema: { type: "object", properties: { display_name: { type: "string" } } },

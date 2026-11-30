@@ -291,8 +291,9 @@ interface CliOpts {
   readonly root?: typeof warehouseRoot;
   readonly analytics?: ReturnType<typeof mockAnalytics>;
   /**
-   * The Output layer's resolved format. Defaults to `text` on a terminal and `json` otherwise, the
-   * way an agent run resolves it; a person piping the CLI gets `text`, so tests of that say so.
+   * The Output layer's resolved format; defaults to `text`. A failure under `json` or
+   * `stream-json` is reported on the output and the run succeeds, so tests of machine output say
+   * so and read `out.failures`.
    */
   readonly outputFormat?: OutputFormat;
   /** Whether stdout is a terminal; defaults to a pipe. */
@@ -321,7 +322,7 @@ const execute = (argv: ReadonlyArray<string>, opts: CliOpts) => {
 const setup = (argv: ReadonlyArray<string>, opts: CliOpts) => {
   const interactive = opts.confirmResponses !== undefined;
   const stdoutIsTty = opts.stdoutIsTty ?? interactive;
-  const format = opts.outputFormat ?? (stdoutIsTty ? "text" : "json");
+  const format = opts.outputFormat ?? "text";
   const out = mockOutput({
     format,
     interactive: stdoutIsTty && format === "text",
@@ -367,6 +368,7 @@ const readTimes = (reads: ReadonlyArray<Reply>) => {
   const times: Array<number> = [];
   let now = () => 0;
   const { out, run } = setup(["warehouse", "enable", "--schema", "public", "--wait"], {
+    outputFormat: "json",
     yes: true,
     route: (request) => {
       if (request.method === "GET") times.push(now());
@@ -678,9 +680,9 @@ describe("generated warehouse commands", () => {
         outputFormat: "json",
       });
       return Effect.gen(function* () {
-        const exit = yield* Effect.exit(run);
+        yield* run;
 
-        expect(failureOf(exit)).toBeInstanceOf(ApiCommandUnexpectedResponseError);
+        expect(out.failures).toMatchObject([{ code: "ApiCommandUnexpectedResponseError" }]);
         expect(out.stdoutText).toBe("");
       });
     });
@@ -700,9 +702,9 @@ describe("generated warehouse commands", () => {
         outputFormat: "json",
       });
       return Effect.gen(function* () {
-        const exit = yield* Effect.exit(run);
+        yield* run;
 
-        expect(failureOf(exit)).toBeInstanceOf(ApiCommandUnexpectedResponseError);
+        expect(out.failures).toMatchObject([{ code: "ApiCommandUnexpectedResponseError" }]);
         expect(out.stdoutText).toBe("");
       });
     });
@@ -1177,6 +1179,7 @@ describe("generated warehouse commands", () => {
         };
         const file = `${tempRoot.current}/layout.json`;
         const { sent, out, run } = setup([...argv, "--file", file, ...flags], {
+          outputFormat: "json",
           yes: true,
           route: () => ({ status: 202, body: response }),
         });
@@ -1201,6 +1204,7 @@ describe("generated warehouse commands", () => {
       () => {
         const clear = { data: { type: "warehouse_table_layout", attributes: { sort_by: null } } };
         const { sent, out, run } = setup([...argv, "--body", encodeJson(clear), "--dry-run"], {
+          outputFormat: "json",
           route: accepted,
         });
         return Effect.gen(function* () {
@@ -1262,7 +1266,11 @@ describe("generated warehouse commands", () => {
               .match(/'[^']*'|\S+/g)
               ?.map((token) => token.replace(/^'|'$/g, "")) ?? [];
           const preview = args.includes("--dry-run");
-          const { sent, out, run } = setup(args, { yes: true, route: accepted });
+          const { sent, out, run } = setup(args, {
+            outputFormat: "json",
+            yes: true,
+            route: accepted,
+          });
           yield* run;
           const body = preview
             ? (yield* Schema.decodeEffect(
@@ -1280,16 +1288,30 @@ describe("generated warehouse commands", () => {
     it.effect.each([
       {
         name: "an invalid nested value",
-        sortBy: { kind: "columns", columns: [{ name: "a", direction: "sideways" }] },
+        flag: "--sort-by",
+        value: { kind: "columns", columns: [{ name: "a", direction: "sideways" }] },
         issue: '--sort-by /columns/0/direction: Expected "asc" | "desc"',
       },
       {
         name: "a missing key of the selected variant",
-        sortBy: { kind: "columns" },
+        flag: "--sort-by",
+        value: { kind: "columns" },
         issue: "--sort-by /columns: Missing key",
       },
-    ])("reports only the selected variant's issue for $name in --sort-by", ({ sortBy, issue }) => {
-      const { sent, run } = setup([...argv, "--sort-by", encodeJson(sortBy), "--dry-run"], {
+      {
+        name: "a missing key with only --partition-by supplied",
+        flag: "--partition-by",
+        value: [{ column: "event_at" }],
+        issue: "--partition-by /0/transform: Missing key",
+      },
+      {
+        name: "a missing bucket count with only --partition-by supplied",
+        flag: "--partition-by",
+        value: [{ column: "tenant_id", transform: { kind: "bucket" } }],
+        issue: "--partition-by /0/transform/count: Missing key",
+      },
+    ])("reports only the selected variant's issue for $name in $flag", ({ flag, value, issue }) => {
+      const { sent, run } = setup([...argv, flag, encodeJson(value), "--dry-run"], {
         route: accepted,
       });
       return Effect.gen(function* () {
@@ -1302,6 +1324,7 @@ describe("generated warehouse commands", () => {
 
     it.effect("keeps a JSON null from --sort-by as unmanaged sorting", () => {
       const { sent, out, run } = setup([...argv, "--sort-by", "null", "--dry-run"], {
+        outputFormat: "json",
         route: accepted,
       });
       return Effect.gen(function* () {
@@ -1540,10 +1563,7 @@ describe("generated warehouse commands", () => {
         const body = teardown("disabling", deleteData);
         const { sent, out, run } = setup(
           ["warehouse", "disable", ...(deleteData ? ["--delete-data"] : [])],
-          {
-            yes: true,
-            route: () => ({ status: 202, body }),
-          },
+          { outputFormat: "json", yes: true, route: () => ({ status: 202, body }) },
         );
         return Effect.gen(function* () {
           yield* run;
@@ -1562,6 +1582,7 @@ describe("generated warehouse commands", () => {
 
     it.effect("previews permanent deletion without consent or a command request", () => {
       const { sent, out, run } = setup(["warehouse", "disable", "--delete-data", "--dry-run"], {
+        outputFormat: "json",
         route: accepted,
       });
       return Effect.gen(function* () {
@@ -1578,6 +1599,7 @@ describe("generated warehouse commands", () => {
     it.effect("waits on the accepted cleanup identity and prints the final read", () => {
       const accepted = teardown("disabling");
       const { sent, out, run } = setup(["warehouse", "disable", "--wait"], {
+        outputFormat: "json",
         yes: true,
         route: (request) =>
           request.method === "DELETE"
@@ -1605,7 +1627,7 @@ describe("generated warehouse commands", () => {
             "get",
             ...(requestedId === undefined ? [] : ["--operation-id", requestedId]),
           ],
-          { route: () => ({ status: 200, body }) },
+          { outputFormat: "json", route: () => ({ status: 200, body }) },
         );
         return Effect.gen(function* () {
           yield* run;
@@ -1626,6 +1648,7 @@ describe("generated warehouse commands", () => {
       const final = teardown("disabled");
       let reads = 0;
       const { sent, out, run } = setup(["warehouse", "teardowns", "get", "--wait"], {
+        outputFormat: "json",
         route: () => ({
           status: 200,
           body: reads++ === 0 ? teardown("disabling") : final,
@@ -1853,7 +1876,7 @@ describe("generated warehouse commands", () => {
       ({ command, path, type, attributes }) => {
         const { out, sent, seen, run } = setup(
           ["warehouse", ...command, "--schema", "public", "--table", "a", "--dry-run"],
-          { token: false, route: accepted },
+          { outputFormat: "json", token: false, route: accepted },
         );
         return Effect.gen(function* () {
           yield* run;
@@ -1875,7 +1898,7 @@ describe("generated warehouse commands", () => {
       () => {
         const { out, seen, run } = setup(
           ["warehouse", "enable", "--schema", "public", "--dry-run"],
-          { token: false, route: accepted },
+          { outputFormat: "json", token: false, route: accepted },
         );
         return Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
@@ -1935,6 +1958,7 @@ describe("generated warehouse commands", () => {
 
     it.effect("previews a read with a null body", () => {
       const { out, run } = setup(["warehouse", "status", "--dry-run"], {
+        outputFormat: "json",
         route: ok({}),
       });
       return Effect.gen(function* () {
@@ -1997,6 +2021,7 @@ describe("generated warehouse commands", () => {
       "writes a JSON response with unknown fields unchanged and without a target key",
       () => {
         const { out, run } = setup(["warehouse", "enable", "--schema", "public"], {
+          outputFormat: "json",
           yes: true,
           route: accepted,
         });
@@ -2396,6 +2421,7 @@ describe("generated warehouse commands", () => {
   describe("--wait", () => {
     it.effect("polls the read until the setup succeeds, then prints the final read", () => {
       const { sent, out, run } = setup(["warehouse", "enable", "--schema", "public", "--wait"], {
+        outputFormat: "json",
         yes: true,
         route: enableThenPoll([
           { status: 200, body: statusBody("running") },
@@ -2525,6 +2551,7 @@ describe("generated warehouse commands", () => {
     it.effect("succeeds and prints the final read when a succeeded status carries an error", () => {
       const settled = statusBody("succeeded", "earlier attempt failed");
       const { out, run } = setup(["warehouse", "enable", "--schema", "public", "--wait"], {
+        outputFormat: "json",
         yes: true,
         route: enableThenPoll([{ status: 200, body: settled }]),
       });
@@ -2846,12 +2873,14 @@ describe("generated warehouse commands", () => {
           { yes: true, route: () => ({ status: 202, body: "not json" }), outputFormat: "json" },
         );
         return Effect.gen(function* () {
-          const failure = failureOf(yield* Effect.exit(run));
-          expect(failure).toBeInstanceOf(ApiCommandUnexpectedResponseError);
-          expect(failure).toMatchObject({
-            message: expect.stringContaining("The API accepted the request"),
-            suggestion: "Check the current state before running the command again.",
-          });
+          yield* run;
+          expect(out.failures).toMatchObject([
+            {
+              code: "ApiCommandUnexpectedResponseError",
+              message: expect.stringContaining("The API accepted the request"),
+              suggestion: "Check the current state before running the command again.",
+            },
+          ]);
           expect(out.stdoutText).toBe("");
         });
       },
@@ -2863,9 +2892,8 @@ describe("generated warehouse commands", () => {
         outputFormat: "stream-json",
       });
       return Effect.gen(function* () {
-        expect(failureOf(yield* Effect.exit(run))).toBeInstanceOf(
-          ApiCommandUnexpectedResponseError,
-        );
+        yield* run;
+        expect(out.failures).toMatchObject([{ code: "ApiCommandUnexpectedResponseError" }]);
         expect(out.events).toEqual([]);
       });
     });
@@ -3109,6 +3137,7 @@ describe("generated warehouse commands", () => {
     it.effect("writes a JSON body byte for byte, unknown fields and spacing included", () => {
       const raw = '{"z": 1,  "known": {"future": [1, 2]}}';
       const { out, run } = setup(["warehouse", "status"], {
+        outputFormat: "json",
         route: () => ({ status: 200, body: raw }),
       });
       return Effect.gen(function* () {
@@ -3119,6 +3148,7 @@ describe("generated warehouse commands", () => {
 
     it.effect("writes an empty accepted body as null", () => {
       const { out, run } = setup(["warehouse", "enable", "--schema", "public"], {
+        outputFormat: "json",
         yes: true,
         route: () => ({ status: 202 }),
       });
@@ -3270,6 +3300,7 @@ const consentCommand = commandTreeFor({ apiFeatures: ["warehouse"] }).get(
 )?.command;
 
 describeHostedConsent("warehouse enable", {
+  envelopesErrors: true,
   ...(consentCommand === undefined ? {} : { command: consentCommand }),
   invoke: ({ workdir, yes }) => {
     const { args, sent, run } = execute(["warehouse", "enable", "--schema", "public"], {
@@ -3332,6 +3363,7 @@ const disableConsentCommand = commandTreeFor({ apiFeatures: ["warehouse"] }).get
   "warehouse disable",
 )?.command;
 describeHostedConsent("warehouse disable", {
+  envelopesErrors: true,
   ...(disableConsentCommand === undefined ? {} : { command: disableConsentCommand }),
   invoke: ({ workdir, yes }) => {
     const { args, sent, run } = execute(["warehouse", "disable"], { yes, route: accepted });
@@ -3346,6 +3378,7 @@ const layoutUpdateConsentCommand = commandTreeFor({ apiFeatures: ["warehouse"] }
   "warehouse tables layout update",
 )?.command;
 describeHostedConsent("warehouse tables layout update", {
+  envelopesErrors: true,
   ...(layoutUpdateConsentCommand === undefined ? {} : { command: layoutUpdateConsentCommand }),
   invoke: ({ workdir, yes }) => {
     const body = { data: { type: "warehouse_table_layout", attributes: { sort_by: null } } };
@@ -3362,6 +3395,7 @@ describeHostedConsent("warehouse tables layout update", {
 });
 
 describeHostedConsent("warehouse replication add", {
+  envelopesErrors: true,
   command: commandTreeFor({ apiFeatures: ["warehouse"] }).get("warehouse replication add")!.command,
   invoke: ({ workdir, yes, out }) => {
     const { args, sent, run } = execute(
@@ -3385,6 +3419,7 @@ describeHostedConsent("warehouse replication add", {
 });
 
 describeHostedConsent("warehouse replication remove", {
+  envelopesErrors: true,
   command: commandTreeFor({ apiFeatures: ["warehouse"] }).get("warehouse replication remove")!
     .command,
   invoke: ({ workdir, yes, out }) => {
@@ -3409,6 +3444,7 @@ describeHostedConsent("warehouse replication remove", {
 });
 
 describeHostedConsent("warehouse replication resync", {
+  envelopesErrors: true,
   command: commandTreeFor({ apiFeatures: ["warehouse"] }).get("warehouse replication resync")!
     .command,
   invoke: ({ workdir, yes, out }) => {
@@ -3434,6 +3470,7 @@ describeHostedConsent("warehouse replication resync", {
 });
 
 describeHostedConsent("warehouse replication restart", {
+  envelopesErrors: true,
   command: commandTreeFor({ apiFeatures: ["warehouse"] }).get("warehouse replication restart")!
     .command,
   invoke: ({ workdir, yes }) => {

@@ -1,5 +1,5 @@
 import { operationDefinitions } from "@supabase/api/effect";
-import { Effect, FileSystem, Option, Predicate, Schema, SchemaIssue } from "effect";
+import { Array as Arr, Effect, FileSystem, Option, Predicate, Schema, SchemaIssue } from "effect";
 
 import { Stdin } from "../../shared/runtime/stdin.service.ts";
 import type { ApiFlagValue } from "./api-command-flags.ts";
@@ -259,9 +259,40 @@ const readableMessage = (message: string): string => {
 const formatIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 const missingKeyMessage = formatIssues(new SchemaIssue.MissingKey(undefined)).issues[0]?.message;
 
+const depthOf = (issue: SchemaIssue.Issue): number =>
+  Math.max(0, ...formatIssues(issue).issues.map((found) => found.path?.length ?? 0));
+
+/**
+ * Keeps at each union only the branches whose failure reaches deepest into the input: the branch
+ * the user selected, not the ones that fail on a key they did not supply.
+ */
+const closestBranches = (issue: SchemaIssue.Issue): SchemaIssue.Issue => {
+  switch (issue._tag) {
+    case "Pointer":
+      return new SchemaIssue.Pointer(issue.path, closestBranches(issue.issue));
+    case "Composite":
+      return new SchemaIssue.Composite(
+        issue.ast,
+        Arr.map(issue.issues, closestBranches),
+        issue.input,
+      );
+    case "AnyOf": {
+      const branches = issue.issues.map(closestBranches);
+      const deepest = Math.max(...branches.map(depthOf));
+      return new SchemaIssue.AnyOf(
+        issue.ast,
+        branches.filter((branch) => depthOf(branch) === deepest),
+        issue.input,
+      );
+    }
+    default:
+      return issue;
+  }
+};
+
 /** One line per distinct failure, each naming the flag or argument that supplies the value. */
 const describeIssues = (entry: ApiCommandEntry, issue: SchemaIssue.Issue): string => {
-  const { issues } = formatIssues(issue);
+  const { issues } = formatIssues(closestBranches(issue));
   const failures = issues.some((found) => found.message !== missingKeyMessage)
     ? issues.filter((found) => found.message !== missingKeyMessage)
     : issues;

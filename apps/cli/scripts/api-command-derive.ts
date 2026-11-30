@@ -789,6 +789,11 @@ export function deriveApiCommands(input: DeriveInput): DeriveResult {
     let bodyKeys: ReadonlyArray<string> = [];
     const requestBody = asRecord(resolve(spec, operation.node.requestBody));
     if (requestBody !== undefined) {
+      if (requestBody.required !== true) {
+        fail(
+          "unsupported in this runtime: request body is optional, but the runtime always sends one",
+        );
+      }
       const content = asRecord(requestBody.content) ?? {};
       const mediaTypes = Object.keys(content);
       const bodySchema = asRecord(resolve(spec, asRecord(content["application/json"])?.schema));
