@@ -363,13 +363,27 @@ export function argsWithoutHelpForUnknownSubcommand(
   }
   return args.flatMap((arg, index) => {
     if (!helpIndexes.has(index)) return [arg];
-    if (!arg.startsWith("-") || arg.startsWith("--") || arg === "-h") return [];
-    const rest = arg.replace("h", "");
-    return rest === "-" ? [] : [rest];
+    if (arg.startsWith("--")) return [];
+    const remaining = withoutShortHelp(arg, isValueTakingToken);
+    return remaining === "-" ? [] : [remaining];
   });
 }
 
-/** Operand-position tokens, with flags and their consumed values skipped and `--` ending the scan. */
+/** A short cluster with every `-h` removed, along with an inline `=value` that belonged to it. */
+function withoutShortHelp(token: string, isValueTakingToken: (token: string) => boolean): string {
+  let kept = "-";
+  for (let index = 1; index < token.length; index += 1) {
+    const name = token.charAt(index);
+    if (name !== "h" && isValueTakingToken(`-${name}`)) return kept + token.slice(index);
+    if (token.charAt(index + 1) === "=") {
+      return name === "h" ? kept : kept + token.slice(index);
+    }
+    if (name !== "h") kept += name;
+  }
+  return kept;
+}
+
+/** Operand-position tokens, skipping flags, their values and a root boolean's literal; `--` ends the scan. */
 function positionalTokens(
   args: ReadonlyArray<string>,
   isValueTakingToken: (token: string) => boolean,
@@ -387,6 +401,13 @@ function positionalTokens(
     if (!arg.includes("=") && flag !== undefined && isValueTakingToken(flag)) {
       index += 1;
     } else if (shortClusterConsumesNextToken(arg, isValueTakingToken)) {
+      index += 1;
+    } else if (
+      !arg.includes("=") &&
+      flag !== undefined &&
+      ROOT_BOOLEAN_FLAGS.includes(flag) &&
+      BOOLEAN_FLAG_VALUES.has(args[index + 1] ?? "")
+    ) {
       index += 1;
     }
   }

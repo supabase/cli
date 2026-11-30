@@ -24,6 +24,7 @@ const optInRoots = [
 const run = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const context = { rootCommand: root, args, optInRoots };
+    const output = fakeConsole();
     const exit = yield* withoutParseErrorHelpDump(
       Command.runWith(root, { version: "0.0.0-test" })(
         argsWithoutHelpForUnknownSubcommand(root, args),
@@ -35,14 +36,15 @@ const run = (args: ReadonlyArray<string>) =>
           emptyEnv(),
           CliOutput.layer(textCliOutputFormatter(context)),
           Layer.succeed(CliArgs, { args }),
-          Layer.succeed(Console.Console, fakeConsole().console),
+          Layer.succeed(Console.Console, output.console),
           mockOutput({ format: "text" }).layer,
         ),
       ),
       Effect.exit,
     );
-    if (Exit.isSuccess(exit)) return { failed: false, message: "" };
-    return { failed: true, message: normalizeCause(exit.cause, context).message };
+    const printed = output.calls.join("\n");
+    if (Exit.isSuccess(exit)) return { failed: false, message: "", printed };
+    return { failed: true, message: normalizeCause(exit.cause, context).message, printed };
   });
 
 describe("unknown subcommand with --help", () => {
@@ -78,17 +80,53 @@ describe("unknown subcommand with --help", () => {
     }),
   );
 
-  for (const args of [["--help"], ["db", "--help"], ["db", "push", "--help"], ["link", "--help"]]) {
+  for (const [args, usage] of [
+    [["--help"], "supabase <subcommand>"],
+    [["db", "--help"], "supabase db <subcommand>"],
+    [["db", "push", "--help"], "supabase db push"],
+    [["link", "--help"], "supabase link"],
+  ] as const) {
     it.effect(`\`${args.join(" ")}\` still shows help`, () =>
       Effect.gen(function* () {
         const result = yield* run(args);
         expect(result.failed).toBe(false);
+        expect(result.printed).toContain(usage);
       }),
     );
   }
 
-  it("leaves argv alone when a flag value or the -- terminator holds the help token", () => {
-    const withTerminator = ["db", "--", "bogus", "--help"];
-    expect(argsWithoutHelpForUnknownSubcommand(root, withTerminator)).toEqual(withTerminator);
+  it.effect("fails with a repeated or valued short help flag", () =>
+    Effect.gen(function* () {
+      for (const args of [
+        ["bogus", "-hh"],
+        ["bogus", "-h=true"],
+      ]) {
+        const result = yield* run(args);
+        expect(result.failed).toBe(true);
+        expect(result.message).toContain('Unknown subcommand "bogus"');
+      }
+    }),
+  );
+
+  it("removes every help token and its inline value but keeps other flags", () => {
+    expect(argsWithoutHelpForUnknownSubcommand(root, ["bogus", "-hh"])).toEqual(["bogus"]);
+    expect(argsWithoutHelpForUnknownSubcommand(root, ["bogus", "-h=true"])).toEqual(["bogus"]);
+    expect(argsWithoutHelpForUnknownSubcommand(root, ["bogus", "--help=false", "--debug"])).toEqual(
+      ["bogus", "--debug"],
+    );
+  });
+
+  it("leaves argv alone when the help token is a flag value or follows `--`", () => {
+    for (const args of [
+      ["db", "--", "bogus", "--help"],
+      ["db", "bogus", "--profile", "--help"],
+    ]) {
+      expect(argsWithoutHelpForUnknownSubcommand(root, args)).toEqual(args);
+    }
+  });
+
+  it("leaves a valid command's help alone after a space-separated boolean value", () => {
+    const args = ["--debug", "false", "init", "--force", "--help"];
+    expect(argsWithoutHelpForUnknownSubcommand(root, args)).toEqual(args);
   });
 });
