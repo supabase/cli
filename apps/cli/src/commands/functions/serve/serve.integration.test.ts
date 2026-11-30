@@ -4626,15 +4626,33 @@ describe("functions serve integration", () => {
       },
     );
 
+    /* A db running on `stack-network`; stdout only when piped, as the real `runChildProcess` does. */
+    const runningStackInspect = (args: ReadonlyArray<string>, options: unknown) => {
+      const piped =
+        typeof options === "object" &&
+        options !== null &&
+        "stdout" in options &&
+        options.stdout === "pipe";
+      const inspect = [
+        {
+          State: { Running: true, Status: "running" },
+          HostConfig: { NetworkMode: "stack-network" },
+          NetworkSettings: { Networks: { "stack-network": { NetworkID: "stack-network-id" } } },
+        },
+      ];
+      const stdout = piped && args[2] === "supabase_db_test-project" ? JSON.stringify(inspect) : "";
+      return { exitCode: 0, stdout, stderr: "" };
+    };
+
     it.live(
       "uses SUPABASE_NETWORK_ID as the docker network when no --network-id flag is passed",
       () => {
-        deployMockState.runHandler = (command, args) => {
+        deployMockState.runHandler = (command, args, options) => {
           if (command !== "docker") {
             throw new Error(`unexpected process: ${command}`);
           }
           if (args[0] === "container" && args[1] === "inspect") {
-            return { exitCode: 0, stdout: "", stderr: "" };
+            return runningStackInspect(args, options);
           }
           if (args[0] === "container" && args[1] === "rm") {
             return { exitCode: 0, stdout: "", stderr: "" };
@@ -4667,18 +4685,18 @@ describe("functions serve integration", () => {
           const dockerRun = deployMockState.runCalls.find(
             (call) => call.command === "docker" && call.args[0] === "create",
           );
-          expect(dockerRun?.args).toContain("env-network");
+          expect(extractFlagValues(dockerRun?.args ?? [], "--network")).toEqual(["env-network"]);
         }).pipe((body) => withConfigEnv({ SUPABASE_NETWORK_ID: "env-network" }, body));
       },
     );
 
     it.live("prefers an explicit --network-id flag over SUPABASE_NETWORK_ID", () => {
-      deployMockState.runHandler = (command, args) => {
+      deployMockState.runHandler = (command, args, options) => {
         if (command !== "docker") {
           throw new Error(`unexpected process: ${command}`);
         }
         if (args[0] === "container" && args[1] === "inspect") {
-          return { exitCode: 0, stdout: "", stderr: "" };
+          return runningStackInspect(args, options);
         }
         if (args[0] === "container" && args[1] === "rm") {
           return { exitCode: 0, stdout: "", stderr: "" };
@@ -4707,9 +4725,49 @@ describe("functions serve integration", () => {
         const dockerRun = deployMockState.runCalls.find(
           (call) => call.command === "docker" && call.args[0] === "create",
         );
-        expect(dockerRun?.args).toContain("flag-network");
-        expect(dockerRun?.args).not.toContain("env-network");
+        expect(extractFlagValues(dockerRun?.args ?? [], "--network")).toEqual(["flag-network"]);
       }).pipe((body) => withConfigEnv({ SUPABASE_NETWORK_ID: "env-network" }, body));
+    });
+
+    it.live("keeps the edge runtime on the network the running stack was started on", () => {
+      deployMockState.runHandler = (command, args, options) => {
+        if (command !== "docker") {
+          throw new Error(`unexpected process: ${command}`);
+        }
+        if (args[0] === "container" && args[1] === "inspect") {
+          return runningStackInspect(args, options);
+        }
+        if (args[0] === "container" && args[1] === "rm") {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        if (args[0] === "create" || args[0] === "cp" || args[0] === "start") {
+          return { exitCode: 0, stdout: "edge-runtime-id\n", stderr: "" };
+        }
+        if (args[0] === "exec") {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        throw new Error(`unexpected docker args: ${args.join(" ")}`);
+      };
+      const childSpawner = mockDockerLogSpawner([{ exitCode: 1, stderr: "serve logs failed" }]);
+
+      return Effect.gen(function* () {
+        yield* writeCliConfig(['project_id = "test-project"', ""].join("\n"));
+        yield* writeFunctionFile("hello", "index.ts", 'Deno.serve(() => new Response("hello"))\n');
+        yield* writeFunctionFile("hello", "deno.json", '{"imports":{}}\n');
+
+        const { layer } = setupServe({ childSpawner });
+        const error = yield* functionsServe(baseFlags()).pipe(Effect.provide(layer), Effect.flip);
+
+        expect(error.message).toContain("serve logs failed");
+
+        expect(deployMockState.networkCalls).toEqual([
+          { networkMode: "stack-network", projectId: "test-project" },
+        ]);
+        const dockerRun = deployMockState.runCalls.find(
+          (call) => call.command === "docker" && call.args[0] === "create",
+        );
+        expect(extractFlagValues(dockerRun?.args ?? [], "--network")).toEqual(["stack-network"]);
+      }).pipe((body) => withConfigEnv({ SUPABASE_NETWORK_ID: "" }, body));
     });
   });
 

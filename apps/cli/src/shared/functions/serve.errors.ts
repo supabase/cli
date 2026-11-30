@@ -121,7 +121,7 @@ export class EdgeRuntimeLogStreamLostError extends Data.TaggedError(
   }
 }
 
-/** `assertLocalDbRunning`'s DB container inspect found no such container: `supabase start` hasn't run. */
+/** `inspectLocalDb`'s DB container inspect found no such container: `supabase start` hasn't run. */
 export class ServeLocalDbNotRunningError extends Data.TaggedError("ServeLocalDbNotRunningError")<{
   readonly message: string;
 }> {
@@ -131,7 +131,7 @@ export class ServeLocalDbNotRunningError extends Data.TaggedError("ServeLocalDbN
 }
 
 /**
- * `assertLocalDbRunning`'s DB container inspect failed for a reason other than the container
+ * `inspectLocalDb`'s DB container inspect failed for a reason other than the container
  * missing. `daemonDown` narrows the unreachable-daemon/missing-binary case (from
  * {@link isDockerDaemonUnreachable}) to the dedicated actionable bucket; any other inspect
  * failure keeps a tagged identity of its own instead of the generic bare-`Error` fingerprint.
