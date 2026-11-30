@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { BunServices } from "@effect/platform-bun";
-import { Data, Effect, Exit, FileSystem, Path, type Scope } from "effect";
+import { Data, Effect, Exit, FileSystem, Path, Predicate, type Scope } from "effect";
 import { fileURLToPath } from "node:url";
 import * as defaultEntrypoint from "../src/core/index.ts";
 import * as effectEntrypoint from "../src/core/effect.ts";
@@ -456,24 +456,17 @@ describe.each(Object.entries(expectedEffectGraphs))(
             [...expectedPureGraphFiles, ...files.map((file) => join(srcDir, file))].sort(),
           );
           expect([...graph.bareSpecifiers].sort()).toEqual(expectedBareSpecifiers);
+
+          if (entryFile === "convert/effect.ts") {
+            const reached = [...graph.visitedFiles].map((file) => file.slice(srcDir.length + 1));
+            expect(reached).not.toContain("io/lib/io.ts");
+            expect(reached).not.toContain("io/lib/effect-io-programs.ts");
+            expect(graph.bareSpecifiers.has("node:crypto")).toBe(false);
+          }
         }),
       ));
   },
 );
-
-describe("src/convert/effect.ts stays clear of the file-IO graph", () => {
-  test("never reaches io.ts, the IO programs or node:crypto", () =>
-    runPlatform(
-      Effect.gen(function* () {
-        const graph = yield* collectImportGraph(join(srcDir, "convert/effect.ts"));
-        const reached = [...graph.visitedFiles].map((file) => file.slice(srcDir.length + 1));
-
-        expect(reached).not.toContain("io/lib/io.ts");
-        expect(reached).not.toContain("io/lib/effect-io-programs.ts");
-        expect(graph.bareSpecifiers.has("node:crypto")).toBe(false);
-      }),
-    ));
-});
 
 describe("src/core/index.ts export surface", () => {
   test("pins the exact set of runtime export names", () => {
@@ -830,12 +823,22 @@ describe("entry purity coverage follows the exports map", () => {
   const platformBoundEntries = ["io/bun.ts", "io/node.ts"];
 
   test("every module an exports condition points at is pinned above or platform-bound", () => {
+    const targets = (node: unknown): string[] =>
+      typeof node === "string"
+        ? [node]
+        : Predicate.isObject(node)
+          ? Object.values(node).flatMap(targets)
+          : [];
     const sources = Object.entries(packageJson.exports)
       .filter(([key]) => key !== "./internal" && !key.endsWith(".json"))
-      .flatMap(
-        ([, node]) => JSON.stringify(node).match(/\.\/(?:src|dist)\/[\w/-]+\.(?:js|ts)/g) ?? [],
-      )
-      .map((target) => target.replace(/^\.\/(?:src|dist)\//, "").replace(/\.js$/, ".ts"));
+      .flatMap(([, node]) => targets(node))
+      .map((target) => {
+        const match = /^\.\/(?:src|dist)\/(.+?)(?:\.d)?\.(?:js|ts)$/.exec(target);
+        if (match?.[1] === undefined) {
+          throw new Error(`unrecognised exports target ${target}`);
+        }
+        return `${match[1]}.ts`;
+      });
 
     expect([...new Set(sources)].sort()).toEqual(
       [...pinnedEntries, ...platformBoundEntries].sort(),

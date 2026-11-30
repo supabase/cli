@@ -101,7 +101,8 @@ function extractConfigImports(file: string, source: string): ReadonlyArray<Confi
       node.type === "ImportDeclaration" ||
       node.type === "ExportNamedDeclaration" ||
       node.type === "ExportAllDeclaration" ||
-      node.type === "ImportExpression"
+      node.type === "ImportExpression" ||
+      node.type === "TSImportType"
         ? stringValue(node.source)
         : node.type === "CallExpression"
           ? mockedSpecifier(node)
@@ -112,6 +113,7 @@ function extractConfigImports(file: string, source: string): ReadonlyArray<Confi
         names: importedNames(node.specifiers),
         namespace:
           node.type === "ExportAllDeclaration" ||
+          node.type === "ImportExpression" ||
           (Array.isArray(node.specifiers) &&
             node.specifiers.some(
               (entry) => Predicate.isObject(entry) && entry.type === "ImportNamespaceSpecifier",
@@ -245,6 +247,7 @@ describe("extractConfigImports", () => {
         export * from "@supabase/config/io";
         import * as everything from "@supabase/config/effect";
         const mod = await import("@supabase/config/internal");
+        type Options = import("@supabase/config/internal").InternalLoadCliConfigOptions;
         vi.mock("@supabase/config/effect/io");
       `),
     ).toEqual([
@@ -257,6 +260,7 @@ describe("extractConfigImports", () => {
       { specifier: "@supabase/config/convert", names: ["diffProjectConfig"], namespace: false },
       { specifier: "@supabase/config/io", names: [], namespace: true },
       { specifier: "@supabase/config/effect", names: [], namespace: true },
+      { specifier: "@supabase/config/internal", names: [], namespace: true },
       { specifier: "@supabase/config/internal", names: [], namespace: false },
       { specifier: "@supabase/config/effect/io", names: [], namespace: false },
     ]);
@@ -323,6 +327,26 @@ describe("contractViolations", () => {
     expect(
       violationsFor("a.ts", [{ specifier: "@supabase/config/effect", names: [], namespace: true }]),
     ).toEqual([expect.stringContaining("namespace-imports or star-exports")]);
+  });
+
+  test("flags a dynamic import of ./effect as a namespace import", () => {
+    const imports = extractConfigImports(
+      "a.ts",
+      'const mod = await import("@supabase/config/effect");',
+    );
+    expect(contractViolations("a.ts", imports)).toEqual([
+      expect.stringContaining("namespace-imports or star-exports"),
+    ]);
+  });
+
+  test("flags an inline internal type import outside apps/cli", () => {
+    const imports = extractConfigImports(
+      "a.ts",
+      'type Options = import("@supabase/config/internal").InternalLoadCliConfigOptions;',
+    );
+    expect(contractViolations("a.ts", imports)).toEqual([
+      expect.stringContaining("imports @supabase/config/internal from outside apps/cli/"),
+    ]);
   });
 
   test("flags the plain IO entry, deep imports and ./internal outside apps/cli", () => {

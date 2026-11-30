@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, test } from "vitest";
-import { Context, Layer } from "effect";
+import { Context, Layer, type Effect } from "effect";
 import packageJson from "../package.json" with { type: "json" };
 import { deprecatedEffectIoNames } from "./deprecated-effect-io-names.ts";
 import type * as plainCore from "../src/core/index.ts";
@@ -146,6 +146,18 @@ describe("package.json exports pairing", () => {
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
+type Callable = (...args: never[]) => unknown;
+
+type CallableMismatches<Plain, Effect> = {
+  [K in keyof Plain & keyof Effect]: Plain[K] extends Callable
+    ? Effect[K] extends Callable
+      ? never
+      : K
+    : Effect[K] extends Callable
+      ? K
+      : never;
+}[keyof Plain & keyof Effect];
+
 type ParameterMismatches<Plain, Effect> = {
   [K in keyof Plain & keyof Effect]: Plain[K] extends (...args: infer PlainArgs) => unknown
     ? Effect[K] extends (...args: infer EffectArgs) => unknown
@@ -156,7 +168,49 @@ type ParameterMismatches<Plain, Effect> = {
     : never;
 }[keyof Plain & keyof Effect];
 
+type ReturnKindMismatches<Plain, Effect> = {
+  [K in keyof Plain & keyof Effect]: Equal<Plain[K], Effect[K]> extends true
+    ? never
+    : Plain[K] extends (...args: never[]) => infer PlainReturn
+      ? Effect[K] extends (...args: never[]) => infer EffectReturn
+        ? [EffectReturn] extends [Effect.Effect<unknown, unknown, unknown>]
+          ? [PlainReturn] extends [Effect.Effect<unknown, unknown, unknown>]
+            ? K
+            : never
+          : K
+        : never
+      : never;
+}[keyof Plain & keyof Effect];
+
 describe("paired operations take the same parameters", () => {
+  test("a callable export is callable on both sides", () => {
+    expectTypeOf<CallableMismatches<typeof plainCore, typeof effectCore>>().toEqualTypeOf<never>();
+    expectTypeOf<
+      CallableMismatches<typeof plainConvert, typeof effectConvert>
+    >().toEqualTypeOf<never>();
+    expectTypeOf<CallableMismatches<typeof plainIoBun, typeof effectIo>>().toEqualTypeOf<never>();
+    expectTypeOf<CallableMismatches<typeof plainIoNode, typeof effectIo>>().toEqualTypeOf<never>();
+    expectTypeOf<
+      CallableMismatches<typeof plainIoBrowser, typeof effectIo>
+    >().toEqualTypeOf<never>();
+  });
+
+  test("operations that differ by flavour return an Effect only on the Effect side", () => {
+    expectTypeOf<
+      ReturnKindMismatches<typeof plainCore, typeof effectCore>
+    >().toEqualTypeOf<never>();
+    expectTypeOf<
+      ReturnKindMismatches<typeof plainConvert, typeof effectConvert>
+    >().toEqualTypeOf<never>();
+    expectTypeOf<ReturnKindMismatches<typeof plainIoBun, typeof effectIo>>().toEqualTypeOf<never>();
+    expectTypeOf<
+      ReturnKindMismatches<typeof plainIoNode, typeof effectIo>
+    >().toEqualTypeOf<never>();
+    expectTypeOf<
+      ReturnKindMismatches<typeof plainIoBrowser, typeof effectIo>
+    >().toEqualTypeOf<never>();
+  });
+
   test("core: . and ./effect", () => {
     expectTypeOf<ParameterMismatches<typeof plainCore, typeof effectCore>>().toEqualTypeOf<never>();
   });

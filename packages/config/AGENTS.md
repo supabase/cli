@@ -54,7 +54,7 @@ or a pair's names or parameters drift.
   `findCliProjectPaths`, `loadCliProjectEnvironment`, `loadDotEnvFile`, `inferFunctionsManifest`)
   and `CliConfigStore`/`cliConfigStoreLayer`, none deprecated. The programs require
   `FileSystem`/`Path`; the consumer provides the layers.
-- `@supabase/config/effect/convert` — `./effect` plus Effect-returning
+- `@supabase/config/effect/convert` — the shared Effect core (the deprecated IO aliases live only in `./effect`) plus Effect-returning
   `convertCliConfigTomlToJsonc`/`convertCliConfigJsoncToToml` (a `CliConfigConvertError` refusal
   fails typed, anything else is a defect), `CliConfigConvertError` and the convert types.
 - `@supabase/config/internal` (CLI-2234) — NOT covered by semver, and only `apps/cli` may import it

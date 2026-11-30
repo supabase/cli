@@ -24,7 +24,8 @@ import { CliConfigStore } from "./cli-config.service.ts";
  * `CliConfigParseError`, `CliConfigRemovedKeyError`, `CliConfigFileConflictError`,
  * `CliConfigSchemaVersionError`, `DuplicateRemoteProjectIdError`, `InvalidRemoteProjectIdError`, `CliProjectEnvParseError`, or a
  * `PlatformError` for a host/OS failure — check with `instanceof`. `loadDotEnvFile` rejects with
- * `CliProjectEnvParseError` or `PlatformError`; `configJsonPath` and `configTomlPath` never reject.
+ * `CliProjectEnvParseError` or `PlatformError`; under Node and Bun `configJsonPath` and
+ * `configTomlPath` never reject, while the browser stubs reject when called.
  */
 export interface CliConfigIo {
   readonly loadCliConfig: (
