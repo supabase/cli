@@ -230,7 +230,7 @@ GRANT EXECUTE ON FUNCTION supabase_functions.http_request() TO postgres, anon, a
 
 `;
 
-/** Embedded byte-for-byte into the Postgres container's entrypoint heredoc for PG >= 15 only. */
+/** Embedded byte-for-byte into the Postgres container's entrypoint heredoc. */
 export const START_DB_WEBHOOK_SQL = `BEGIN;
 
 ${WEBHOOK_SCHEMA_SQL}${WEBHOOK_PG_NET_POLICY_SQL}${WEBHOOK_UPDATE_GRANTS_SQL}COMMIT;
