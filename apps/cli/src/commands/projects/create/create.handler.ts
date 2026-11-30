@@ -4,13 +4,24 @@ import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.serv
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import { Tty } from "../../../shared/runtime/tty.service.ts";
+import { agentDetected } from "../../../command-internal/agent-mode.ts";
 import { requireExperimental } from "../../../command-internal/experimental-gate.ts";
 import { projectCreateCore } from "../../../command-internal/project-create-core.ts";
+import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { ProjectsCreateMissingArgError } from "../projects.errors.ts";
 import type { ProjectsCreateFlags } from "./create.command.ts";
 
+const agentNextSteps = (ref: string, projectHost: string) =>
+  [
+    "Next steps:",
+    `  - Project API URL: https://${ref}.${projectHost}`,
+    `  - Get the project's API keys: supabase projects api-keys --project-ref ${ref}`,
+    `  - If the app needs server-side logic, deploy it: supabase functions deploy <function-name> --project-ref ${ref}`,
+  ].join("\n");
+
 export const projectsCreate = Effect.fn("projects.create")(function* (flags: ProjectsCreateFlags) {
   const output = yield* Output;
+  const cliSettings = yield* CommandSettings;
   const linkedProjectCache = yield* LinkedProjectCache;
   const telemetryState = yield* TelemetryState;
   const tty = yield* Tty;
@@ -62,6 +73,9 @@ export const projectsCreate = Effect.fn("projects.create")(function* (flags: Pro
       emitStructuredResult: true,
     });
     yield* Ref.set(createdRef, ref.length > 0 ? Option.some(ref) : Option.none());
+    if (ref.length > 0 && (yield* agentDetected)) {
+      yield* output.info(agentNextSteps(ref, cliSettings.projectHost));
+    }
   }).pipe(
     Effect.ensuring(
       Ref.get(createdRef).pipe(

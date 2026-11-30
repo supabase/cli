@@ -6,7 +6,12 @@ import { CliError, CliOutput, Command } from "effect/cli";
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import { mockOutput, mockTelemetryRuntime, mockTty } from "../../../../tests/helpers/mocks.ts";
 import { ExperimentalRequiredError } from "../../../command-internal/experimental-gate.ts";
-import { GLOBAL_FLAGS, ExperimentalFlag, YesFlag } from "../../../command-internal/global-flags.ts";
+import {
+  AgentFlag,
+  GLOBAL_FLAGS,
+  ExperimentalFlag,
+  YesFlag,
+} from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { textCliOutputFormatter } from "../../../shared/output/text-formatter.ts";
@@ -159,6 +164,37 @@ describe("projects create integration", () => {
         exact: true,
       });
     }).pipe(Effect.provide(layer));
+  });
+
+  const CREATE_FLAGS: ProjectsCreateFlags = {
+    ...BASE_FLAGS,
+    name: Option.some("alpha"),
+    orgId: Option.some("acme"),
+    dbPassword: Option.some("s3cret-pass"),
+    region: Option.some("us-east-1"),
+  };
+
+  const infoMessages = (out: ReturnType<typeof mockOutput>) =>
+    out.messages.filter(({ type }) => type === "info").map(({ message }) => message);
+
+  it.effect("emits next steps as an info message in agent mode", () => {
+    const { layer, out } = setup({ format: "json" });
+    return Effect.gen(function* () {
+      yield* projectsCreate(CREATE_FLAGS);
+      const nextSteps = infoMessages(out).find((message) => message.startsWith("Next steps:"));
+      expect(nextSteps).toContain("https://abcdefghijklmnopqrst.supabase.co");
+      expect(nextSteps).toContain("supabase projects api-keys --project-ref abcdefghijklmnopqrst");
+      expect(nextSteps).toContain("supabase functions deploy");
+      expect(out.stdoutText).not.toContain("Next steps:");
+    }).pipe(Effect.provide(Layer.merge(layer, Layer.succeed(AgentFlag, "yes" as const))));
+  });
+
+  it.effect("emits no next steps outside agent mode", () => {
+    const { layer, out } = setup();
+    return Effect.gen(function* () {
+      yield* projectsCreate(CREATE_FLAGS);
+      expect(infoMessages(out).join("\n")).not.toContain("Next steps:");
+    }).pipe(Effect.provide(Layer.merge(layer, Layer.succeed(AgentFlag, "no" as const))));
   });
 
   it.effect("includes desired_instance_size only when --size is set", () => {
