@@ -22,10 +22,10 @@ export interface OptInRoot {
   readonly feature: ExperimentalFeatureName;
 }
 
-export type ExperimentalFeatureName = "stack" | "compute";
+type ExperimentalFeatureName = "stack" | "compute";
 
 /** How to turn an experimental feature on, by shell variable or project config. */
-export function optInAdvice(feature: ExperimentalFeatureName): string {
+function optInAdvice(feature: ExperimentalFeatureName): string {
   const env = `SUPABASE_EXPERIMENTAL_${feature.toUpperCase()}`;
   return `Set ${env}=1, or set ${feature} = true under [experimental] in your project config and leave ${env} unset.`;
 }
