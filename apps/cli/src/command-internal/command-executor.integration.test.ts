@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Schema } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 
+import { Argument, Command } from "effect/cli";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
 import { Output } from "../shared/output/output.service.ts";
 import { mockOutput } from "../../tests/helpers/mocks.ts";
@@ -16,7 +17,6 @@ import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 import {
   CommandExecutor,
   CommandUX,
-  ResolvedProject,
   commandExecutorLayer,
   withLegacyOutputHandler,
   withManagedHandler,
@@ -54,9 +54,48 @@ it("requires explicit and exclusive result ownership", () => {
     handler,
     runtime,
     // @ts-expect-error Hook effects cannot ask for operation services.
-    hooks: { onResultReady: () => Effect.asVoid(ResolvedProject) },
+    hooks: { onResultReady: () => Effect.asVoid(LinkedProjectCache) },
   });
 });
+
+it.effect.each(["managed", "legacy"] as const)(
+  "%s adapter passes parsed flags and the resolved project to the handler",
+  (adapter) => {
+    const out = mockOutput({ format: "text" });
+    const runtime = { required: Layer.empty, completion: commandRuntimeLayer(["test"]) };
+    const command = Command.make("test", { ref: Argument.String("ref") });
+    const configured =
+      adapter === "managed"
+        ? command.pipe(
+            withManagedHandler({
+              output,
+              runtime,
+              resolveProject: ({ ref }: { ref: string }) => Effect.succeed(`parent-${ref}`),
+              handler: ({ ref }, project) =>
+                CommandUX.use((ux) =>
+                  ux
+                    .writeStdoutLine(`${ref}: ${project.toUpperCase()}`)
+                    .pipe(Effect.as({ output: { value: project } })),
+                ),
+            }),
+          )
+        : command.pipe(
+            withLegacyOutputHandler({
+              runtime,
+              resolveProject: ({ ref }: { ref: string }) =>
+                Effect.succeed(Option.some(`parent-${ref}`)),
+              handler: ({ ref }, project) =>
+                Output.use((writer) =>
+                  writer.raw(`${ref}: ${Option.getOrThrow(project).toUpperCase()}\n`),
+                ),
+            }),
+          );
+    return Effect.gen(function* () {
+      yield* Command.runWith(configured, { version: "0.0.0-test" })(["child"]);
+      expect(out.stdoutText).toBe("child: PARENT-CHILD\n");
+    }).pipe(Effect.provide(Layer.merge(commandExecutorLayer, collaborators(out))));
+  },
+);
 
 it.effect("keeps legacy bytes and waits for scoped release on interruption", () => {
   const out = mockOutput({ format: "stream-json" });
@@ -65,8 +104,9 @@ it.effect("keeps legacy bytes and waits for scoped release on interruption", () 
     const releasing = yield* Deferred.make<void>();
     const release = yield* Deferred.make<void>();
     const released = yield* Deferred.make<void>();
-    const handler = () =>
+    const handler = (...args: [Record<string, never>]) =>
       Effect.gen(function* () {
+        expect(args).toEqual([{}]);
         yield* Effect.acquireRelease(Effect.void, () =>
           Deferred.succeed(releasing, undefined).pipe(
             Effect.andThen(Deferred.await(release)),
@@ -328,9 +368,16 @@ it.effect.each(["cache", "flush"] as const)(
         calls.push(`${label}: ${out.stdoutText.trimEnd()}`);
         if (failure === step) throw new Error(`${step} failed`);
       });
-    return run(() =>
-      ResolvedProject.use((project) =>
-        project.record("parent").pipe(Effect.as({ output: { value: "branch" } })),
+    return CommandExecutor.use((executor) =>
+      executor.run(
+        {
+          owner: "executor",
+          output,
+          resolveProject: () => Effect.succeed("parent"),
+          handler: (_flags, _ref) => Effect.succeed({ output: { value: "branch" } }),
+        },
+        {},
+        Layer.empty,
       ),
     ).pipe(
       Effect.tap(() =>

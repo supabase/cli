@@ -49,14 +49,6 @@ interface CommandUXShape {
 
 export class CommandUX extends Context.Service<CommandUX, CommandUXShape>()("supabase/CommandUX") {}
 
-export class ResolvedProject extends Context.Service<
-  ResolvedProject,
-  {
-    /** Record completed resolution; an absent ref still requests telemetry flush. */
-    readonly record: (ref: string | undefined) => Effect.Effect<void>;
-  }
->()("supabase/ResolvedProject") {}
-
 interface ResultReadyContext {
   readonly ux: Pick<CommandUXShape, "writeStdoutLine">;
 }
@@ -81,21 +73,54 @@ interface ManagedResult<S extends ResultSchema> {
   readonly hookData?: unknown;
 }
 
-interface Declaration<Flags, S extends ResultSchema, A extends ManagedResult<S>, E, R> {
+type ProjectRef = string | Option.Option<string>;
+
+type Handler<Flags, Project extends ProjectRef, A, E, R, PE, PR> =
+  | {
+      readonly resolveProject?: never;
+      readonly handler: (flags: Flags) => Effect.Effect<A, E, R>;
+    }
+  | {
+      readonly resolveProject: (flags: Flags) => Effect.Effect<Project, PE, PR>;
+      readonly handler: (flags: Flags, project: NoInfer<Project>) => Effect.Effect<A, E, R>;
+    };
+
+type Declaration<
+  Flags,
+  Project extends ProjectRef,
+  S extends ResultSchema,
+  A extends ManagedResult<S>,
+  E,
+  R,
+  PE,
+  PR,
+> = Handler<Flags, Project, A, E, R, PE, PR> & {
   readonly output: S;
   readonly hooks?: ManagedHooks<NoInfer<A>>;
-  readonly handler: (flags: Flags) => Effect.Effect<A, E, R>;
-}
+};
 
-interface LegacyDeclaration<Flags, E, R> {
-  readonly output?: never;
-  readonly hooks?: never;
-  readonly handler: (flags: Flags) => Effect.Effect<unknown, E, R>;
-}
+type LegacyDeclaration<Flags, Project extends ProjectRef, E, R, PE, PR> = Handler<
+  Flags,
+  Project,
+  unknown,
+  E,
+  R,
+  PE,
+  PR
+> & { readonly output?: never; readonly hooks?: never };
 
-type ExecutionDeclaration<Flags, S extends ResultSchema, A extends ManagedResult<S>, E, R> =
-  | (Declaration<Flags, S, A, E, R> & { readonly owner: "executor" })
-  | (LegacyDeclaration<Flags, E, R> & { readonly owner: "handler" });
+type ExecutionDeclaration<
+  Flags,
+  Project extends ProjectRef,
+  S extends ResultSchema,
+  A extends ManagedResult<S>,
+  E,
+  R,
+  PE,
+  PR,
+> =
+  | (Declaration<Flags, Project, S, A, E, R, PE, PR> & { readonly owner: "executor" })
+  | (LegacyDeclaration<Flags, Project, E, R, PE, PR> & { readonly owner: "handler" });
 
 type ExecutionServices =
   | Output
@@ -109,6 +134,7 @@ type ExecutionServices =
 interface CommandExecutorShape {
   readonly run: <
     Flags extends Record<string, unknown>,
+    Project extends ProjectRef,
     S extends ResultSchema,
     A extends ManagedResult<S>,
     E,
@@ -116,16 +142,16 @@ interface CommandExecutorShape {
     LA,
     LE,
     LR,
+    PE = never,
+    PR = never,
   >(
-    declaration: ExecutionDeclaration<Flags, S, A, E, R>,
+    declaration: ExecutionDeclaration<Flags, Project, S, A, E, R, PE, PR>,
     flags: Flags,
     required: Layer.Layer<LA, LE, LR>,
   ) => Effect.Effect<
     void,
-    E | LE | InvalidOutputFormatError | RemovedSurfaceError,
-    | Exclude<Exclude<Exclude<Exclude<R, CommandUX>, ResolvedProject>, Scope.Scope>, LA>
-    | LR
-    | ExecutionServices
+    E | PE | LE | InvalidOutputFormatError | RemovedSurfaceError,
+    Exclude<Exclude<Exclude<R | PR, CommandUX>, Scope.Scope>, LA> | LR | ExecutionServices
   >;
 }
 
@@ -184,36 +210,43 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
     const output = yield* Output;
     const cache = yield* LinkedProjectCache;
     const telemetry = yield* TelemetryState;
-    const resolvedProject = yield* Ref.make(Option.none<string | undefined>());
     const ux = commandUX(output);
-    const execute = <A, E, R>(handler: () => Effect.Effect<A, E, R>) =>
-      Effect.suspend(handler).pipe(
-        Effect.provideService(CommandUX, ux),
-        Effect.provideService(ResolvedProject, {
-          record: (ref) => Ref.set(resolvedProject, Option.some(ref)),
-        }),
-        Effect.scoped,
-        Effect.provideContext(services),
-      );
+    let finalize = Effect.void;
+    const start = <A, E, R>(
+      handler: () => Effect.Effect<A, E, R>,
+      project: Option.Option<string>,
+    ) =>
+      Effect.suspend(() => {
+        // Arm cleanup at handler entry, not while resolution is still interruptible.
+        finalize = (
+          Option.isSome(project)
+            ? bestEffort(Effect.suspend(() => cache.cache(project.value)))
+            : Effect.void
+        ).pipe(Effect.ensuring(bestEffort(Effect.suspend(() => telemetry.flush))));
+        return handler();
+      });
+    const execute = <Project extends ProjectRef, A, E, R, PE, PR>(
+      declaration: Handler<typeof flags, Project, A, E, R, PE, PR>,
+    ) =>
+      Effect.gen(function* () {
+        if (!declaration.resolveProject) {
+          return yield* start(() => declaration.handler(flags), Option.none());
+        }
+        const project = yield* declaration.resolveProject(flags);
+        return yield* start(
+          () => declaration.handler(flags, project),
+          typeof project === "string" ? Option.some(project) : project,
+        );
+      }).pipe(Effect.provideService(CommandUX, ux), Effect.scoped, Effect.provideContext(services));
     const instrument = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
       operation.pipe(
-        Effect.ensuring(
-          Ref.get(resolvedProject).pipe(
-            Effect.flatMap((project) => {
-              if (Option.isNone(project)) return Effect.void;
-              const ref = project.value;
-              return (
-                ref === undefined ? Effect.void : bestEffort(Effect.suspend(() => cache.cache(ref)))
-              ).pipe(Effect.ensuring(bestEffort(Effect.suspend(() => telemetry.flush))));
-            }),
-          ),
-        ),
+        Effect.ensuring(Effect.suspend(() => finalize)),
         withCommandTelemetry({ flags }),
       );
 
     if (declaration.owner === "handler") {
       // Legacy writes do not mark a terminal attempt: the runner owns unhandled failures.
-      return yield* instrument(execute(() => declaration.handler(flags))).pipe(
+      return yield* instrument(execute(declaration)).pipe(
         withJsonErrorHandling,
         Scope.use(requiredScope),
         Effect.asVoid,
@@ -236,9 +269,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
 
     const exit = yield* Effect.gen(function* () {
       // Keep handler finalizers inside the services' lifetime, and own release before delivery.
-      const result = yield* execute(() => declaration.handler(flags)).pipe(
-        Scope.use(requiredScope),
-      );
+      const result = yield* execute(declaration).pipe(Scope.use(requiredScope));
       const onResultReady = declaration.hooks?.onResultReady;
       if (onResultReady) {
         yield* onResultReady(result, {
@@ -279,6 +310,7 @@ interface ExecutionRuntime<LA, LE, LR, CA, CE, CR> {
 
 export const withManagedHandler = <
   Flags extends Record<string, unknown>,
+  Project extends ProjectRef,
   S extends ResultSchema,
   A extends ManagedResult<S>,
   E,
@@ -289,8 +321,10 @@ export const withManagedHandler = <
   CA,
   CE,
   CR,
+  PE = never,
+  PR = never,
 >(
-  declaration: Declaration<Flags, S, A, E, R> & {
+  declaration: Declaration<Flags, Project, S, A, E, R, PE, PR> & {
     readonly runtime: ExecutionRuntime<LA, LE, LR, CA, CE, CR>;
   },
 ) =>
@@ -306,6 +340,7 @@ export const withManagedHandler = <
 /** Run a handler that owns its output without delivering an executor result. */
 export const withLegacyOutputHandler = <
   Flags extends Record<string, unknown>,
+  Project extends ProjectRef,
   E,
   R,
   LA,
@@ -314,8 +349,10 @@ export const withLegacyOutputHandler = <
   CA,
   CE,
   CR,
+  PE = never,
+  PR = never,
 >(
-  declaration: LegacyDeclaration<Flags, E, R> & {
+  declaration: LegacyDeclaration<Flags, Project, E, R, PE, PR> & {
     readonly runtime: ExecutionRuntime<LA, LE, LR, CA, CE, CR>;
   },
 ) =>

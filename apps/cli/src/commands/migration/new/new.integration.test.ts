@@ -8,7 +8,7 @@ import { stripAnsi } from "../../../../tests/helpers/ansi.ts";
 import { mockCommandSettings, useTempWorkdir } from "../../../../tests/helpers/command-mocks.ts";
 import { mockStdin } from "../../../../tests/helpers/mocks.ts";
 import { Stdin } from "../../../shared/runtime/stdin.service.ts";
-import { CommandUX, ResolvedProject } from "../../../command-internal/command-executor.ts";
+import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { requireHostedMutationConsent } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import { MigrationNewWriteError } from "./new.errors.ts";
 import { migrationNew } from "./new.handler.ts";
@@ -55,7 +55,6 @@ function setup(workdir: string, opts: SetupOpts = {}) {
       writeStdout: (text) => Effect.sync(() => lines.push(text)),
       writeStdoutLine: (text) => Effect.sync(() => lines.push(`${text}\n`)),
     }),
-    Layer.succeed(ResolvedProject, { record: () => Effect.void }),
     mockStdin(opts.isTTY ?? true, opts.piped),
     mockCommandSettings({ workdir }),
     BunServices.layer,

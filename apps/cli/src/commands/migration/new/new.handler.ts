@@ -1,6 +1,6 @@
 import { Clock, Effect, FileSystem, Path, Stream } from "effect";
 
-import { CommandUX, ResolvedProject } from "../../../command-internal/command-executor.ts";
+import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { Stdin } from "../../../shared/runtime/stdin.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { bold } from "../../../command-internal/colors.ts";
@@ -17,7 +17,6 @@ export const createdMessage = (relativePath: string) =>
 /** Creates and verifies a local migration file, preserving partial SQL if copying stdin fails. */
 export const migrationNew = Effect.fn("migration.new")(function* (flags: MigrationNewFlags) {
   const ux = yield* CommandUX;
-  yield* ResolvedProject.use((project) => project.record(undefined));
   const cliSettings = yield* CommandSettings;
   const stdin = yield* Stdin;
   const fs = yield* FileSystem.FileSystem;

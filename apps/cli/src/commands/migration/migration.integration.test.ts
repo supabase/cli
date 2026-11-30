@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Layer, Predicate } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Path, Predicate } from "effect";
+import { TestClock } from "effect/testing";
 import { CliOutput, Command } from "effect/cli";
 
 import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
@@ -7,11 +8,14 @@ import { commandExecutorLayer } from "../../command-internal/command-executor.ts
 import { GLOBAL_FLAGS } from "../../command-internal/global-flags.ts";
 import {
   buildTestRuntime,
+  isolatedHomeLayer,
   mockCommandPlatformApi,
   mockCommandSettings,
   useTempWorkdir,
 } from "../../../tests/helpers/command-mocks.ts";
-import { mockOutput, mockTelemetryRuntime } from "../../../tests/helpers/mocks.ts";
+import { mockOutput, mockTelemetryRuntime, mockTty } from "../../../tests/helpers/mocks.ts";
+import { stripAnsi } from "../../../tests/helpers/ansi.ts";
+import { readExistingState } from "../../telemetry/telemetry-state.layer.ts";
 import { migrationCommand } from "./migration.command.ts";
 
 // `withGlobalFlags` must come after `withSubcommands` — see
@@ -63,4 +67,46 @@ describe("migration command integration", () => {
       }
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect(
+    "creates the migration, announces it once, and persists telemetry without a project",
+    () => {
+      const out = mockOutput({ format: "text" });
+      const configDir = `${tmp.current}/.supabase`;
+      const now = Date.UTC(2026, 10, 27, 12, 34, 56);
+      const layer = Layer.mergeAll(
+        commandExecutorLayer,
+        buildTestRuntime({
+          out,
+          api: mockCommandPlatformApi(),
+          cliSettings: mockCommandSettings({ workdir: tmp.current }),
+          tty: mockTty({ stdinIsTty: true }),
+          runtimeInfo: isolatedHomeLayer(tmp.current),
+        }),
+        CliOutput.layer(textCliOutputFormatter()),
+        mockTelemetryRuntime({ configDir }),
+      );
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(now);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const telemetryFile = path.join(configDir, "telemetry.json");
+        expect(yield* fs.exists(telemetryFile)).toBe(false);
+        yield* Command.runWith(testRoot, { version: "0.0.0-test" })([
+          "migration",
+          "new",
+          "widgets",
+          "--workdir",
+          tmp.current,
+        ]);
+        const relative = path.join("supabase", "migrations", "20261127123456_widgets.sql");
+        expect(yield* fs.readFileString(path.join(tmp.current, relative))).toBe("");
+        expect(stripAnsi(out.stdoutText)).toBe(`Created new migration at ${relative}\n`);
+        expect(readExistingState(yield* fs.readFileString(telemetryFile))).toMatchObject({
+          enabled: true,
+          sessionLastActiveMs: now,
+        });
+      }).pipe(Effect.provide(layer));
+    },
+  );
 });
