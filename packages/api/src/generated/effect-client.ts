@@ -3092,6 +3092,22 @@ export const versionedEffectOperations = {
           options,
         );
       }),
+    deployEnvironment: (
+      input: typeof operationDefinitions.v2DeployEnvironment.inputSchema.Type,
+      options?: SupabaseApiRequestOptions,
+    ): Effect.Effect<
+      typeof operationDefinitions.v2DeployEnvironment.outputSchema.Type,
+      SupabaseApiError,
+      SupabaseApiClient
+    > =>
+      Effect.gen(function* () {
+        const client = yield* SupabaseApiClient;
+        return yield* client.execute<"v2DeployEnvironment">(
+          operationDefinitions.v2DeployEnvironment,
+          input,
+          options,
+        );
+      }),
     disableWarehouse: (
       input: typeof operationDefinitions.v2DisableWarehouse.inputSchema.Type,
       options?: SupabaseApiRequestOptions,
@@ -3440,6 +3456,22 @@ export const versionedEffectOperations = {
         const client = yield* SupabaseApiClient;
         return yield* client.execute<"v2ListOrganizationGithubConnections">(
           operationDefinitions.v2ListOrganizationGithubConnections,
+          input,
+          options,
+        );
+      }),
+    listOrganizationInvitations: (
+      input: typeof operationDefinitions.v2ListOrganizationInvitations.inputSchema.Type,
+      options?: SupabaseApiRequestOptions,
+    ): Effect.Effect<
+      typeof operationDefinitions.v2ListOrganizationInvitations.outputSchema.Type,
+      SupabaseApiError,
+      SupabaseApiClient
+    > =>
+      Effect.gen(function* () {
+        const client = yield* SupabaseApiClient;
+        return yield* client.execute<"v2ListOrganizationInvitations">(
+          operationDefinitions.v2ListOrganizationInvitations,
           input,
           options,
         );
