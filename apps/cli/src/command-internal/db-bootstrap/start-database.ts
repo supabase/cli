@@ -28,7 +28,6 @@ import type { DockerRun } from "../docker-run.service.ts";
 import {
   ensureNetwork,
   createContainer,
-  postgresDataInitialized,
   volumeExists,
   COMPOSE_PROJECT_LABEL,
   type ContainerCreateError,
@@ -46,6 +45,7 @@ import {
   type StartSetupLocalDatabaseError,
 } from "./db-setup.ts";
 import type { ImagePrepullError } from "./image-prepull.ts";
+import { probePostgresDataDir } from "./pgdata-snapshot.ts";
 import { waitForPostgresReady, type HealthCheckTimeoutError } from "./health-check.ts";
 import { startInternalDbPassword } from "./internal-db-connection.ts";
 import {
@@ -82,11 +82,31 @@ export const backupVolumeExistsError = () =>
     suggestion: `Run ${aqua("supabase stop --no-backup")} to remove existing docker volumes.`,
   });
 
+/**
+ * An existing data volume was initialised by a different Postgres major than `db.major_version`,
+ * which the new image cannot open. Refused before `docker start` so the container never crash-loops.
+ */
+class StartPostgresMajorMismatchError extends Data.TaggedError("StartPostgresMajorMismatchError")<{
+  readonly message: string;
+  readonly suggestion?: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.stopStack;
+  }
+}
+
+const postgresMajorMismatchError = (dataMajor: number, configuredMajor: number) =>
+  new StartPostgresMajorMismatchError({
+    message: `The local database was initialized by Postgres ${dataMajor}, but db.major_version is ${configuredMajor}.`,
+    suggestion: `Run ${aqua("supabase stop --no-backup")} to delete the local database (all local data is lost), then ${aqua("supabase start")} to recreate it from your migrations.`,
+  });
+
 /** Every failure {@link startDatabase} itself can produce, independent of the caller's own `E`. */
 export type StartDatabaseError =
   | NetworkCreateError
   | VolumeInspectError
   | StartBackupVolumeExistsError
+  | StartPostgresMajorMismatchError
   | VolumeCreateError
   | ContainerCreateError
   | ContainerStartError
@@ -190,6 +210,8 @@ export const startDatabase = <E>(
     });
     // A reused volume with no `PG_VERSION` was never initialised, so it still needs the
     // fresh-volume setup. Published before `docker start` so a failed start rolls the volume back.
+    // A reused volume initialised by another major is refused here, with `onFreshVolumeResolved`
+    // still `false`, so rollback removes the stopped container but never the data volume.
     let dataInitialized = true;
     yield* createContainer(
       spawner,
@@ -197,10 +219,14 @@ export const startDatabase = <E>(
       input.containerOpts,
       volumeExisted
         ? (containerId) =>
-            postgresDataInitialized(spawner, containerId).pipe(
-              Effect.map((initialized) => {
+            probePostgresDataDir(spawner, containerId).pipe(
+              Effect.flatMap(({ initialized, major }) => {
+                if (major !== undefined && major !== input.setup.majorVersion) {
+                  return Effect.fail(postgresMajorMismatchError(major, input.setup.majorVersion));
+                }
                 dataInitialized = initialized;
                 if (!initialized) input.onFreshVolumeResolved(true);
+                return Effect.void;
               }),
             )
         : undefined,

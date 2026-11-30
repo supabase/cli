@@ -130,6 +130,8 @@ interface SpawnRecord {
 type RouteResult = {
   readonly exitCode?: number;
   readonly stdout?: ReadonlyArray<string>;
+  /** Raw stdout bytes, for binary payloads such as the tar `docker cp -` streams. */
+  readonly stdoutBytes?: Uint8Array;
   readonly stderr?: ReadonlyArray<string>;
 };
 
@@ -208,7 +210,10 @@ function mockStartContainerCliSpawner(
 
         const response = route(args);
         const result = Effect.isEffect(response) ? yield* response : response;
-        const stdoutBytes = (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
+        const stdoutBytes =
+          result.stdoutBytes !== undefined
+            ? [result.stdoutBytes]
+            : (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
         const stderrBytes = (result.stderr ?? []).map((line) => encoder.encode(`${line}\n`));
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(5000 + spawned.length),
@@ -427,6 +432,27 @@ function uninitialisedDataDirRoute(
           `Error response from daemon: Could not find the file /var/lib/postgresql/data/PG_VERSION in container ${args[1].split(":")[0]}`,
         ],
       };
+    }
+    return base(args);
+  };
+}
+
+/** `docker cp` of the created Postgres container's `PG_VERSION` streams `pgVersionTar`, as when the data directory is initialised. */
+function initialisedDataDirRoute(
+  pgVersionTar: Uint8Array,
+  base: (
+    args: ReadonlyArray<string>,
+  ) => RouteResult | Effect.Effect<RouteResult, PlatformError.PlatformError>,
+): (
+  args: ReadonlyArray<string>,
+) => RouteResult | Effect.Effect<RouteResult, PlatformError.PlatformError> {
+  return (args) => {
+    if (
+      args[0] === "cp" &&
+      args[1]?.endsWith(":/var/lib/postgresql/data/PG_VERSION") === true &&
+      args[2] === "-"
+    ) {
+      return { stdoutBytes: pgVersionTar };
     }
     return base(args);
   };
@@ -3184,6 +3210,56 @@ content_path = "./supabase/templates/custom_notice.html"
             }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         );
       }
+    });
+
+    describe("a reused volume initialised by a different Postgres major", () => {
+      const pgVersionTar = (major: number) =>
+        Effect.promise(() => new Bun.Archive({ PG_VERSION: `${major}\n` }).bytes());
+
+      it.effect(
+        "fails before starting Postgres, pointing at supabase stop --no-backup, and keeps the volume",
+        () =>
+          Effect.gen(function* () {
+            const tar = yield* pgVersionTar(15);
+            const { layer, child } = yield* setup({
+              configContents: 'project_id = "demo"\n[db]\nmajor_version = 17\n',
+              route: initialisedDataDirRoute(tar, defaultRoute()),
+            });
+
+            const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+            expect(error).toMatchObject({
+              _tag: "StartPostgresMajorMismatchError",
+              message:
+                "The local database was initialized by Postgres 15, but db.major_version is 17.",
+              suggestion: expect.stringContaining("supabase stop --no-backup"),
+            });
+            expect(child.spawned.some((s) => s.args[0] === "start")).toBe(false);
+            expect(rollbackWasAttempted(child.spawned)).toBe(true);
+            expect(child.spawned.some((s) => s.args[0] === "volume" && s.args[1] === "prune")).toBe(
+              false,
+            );
+            expect(child.spawned.some((s) => s.args[0] === "volume" && s.args[1] === "rm")).toBe(
+              false,
+            );
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      it.effect("starts without re-running the database setup when the majors match", () =>
+        Effect.gen(function* () {
+          const tar = yield* pgVersionTar(17);
+          const { layer, out, child } = yield* setup({
+            configContents: 'project_id = "demo"\n[db]\nmajor_version = 17\n',
+            route: initialisedDataDirRoute(tar, defaultRoute()),
+          });
+
+          yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+
+          expect(child.spawned.some((s) => s.args[0] === "start")).toBe(true);
+          expect(out.stderrText).not.toContain("Initialising schema...");
+          expect(dbSetupJobCalls(child.spawned)).toHaveLength(0);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
     });
 
     it.effect("seeds a configured bucket on a fresh volume with storage enabled", () =>
