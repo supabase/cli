@@ -7,7 +7,7 @@
 # adjacent lines, and catalog PRs for neighbouring aliases are often open at the same time.
 FROM supabase/postgres:17.12.0.005 AS pg
 
-FROM supabase/postgres:15.20.0.005 AS pg15
+FROM supabase/postgres:15.20.0.006 AS pg15
 
 # New always-on service alias: extend SERVICE_IMAGE_ALIASES in
 # shared/services/services.shared.ts and DOCKERFILE_ALIAS_BY_SERVICE in
