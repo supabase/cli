@@ -17,12 +17,12 @@ If the declarative schema directory holds `.sql` files, read "Declarative schema
 
 ## Pushing to a hosted project
 
-- Use the ref resolved in step 5 in every command below. The "Confirmation required" error also names the resolved ref.
+- Use the ref resolved in step 5 in every command below.
 - Run `db push --remote="$PROJECT_REF" --dry-run` first. It changes no data. Seeds are pushed only with `--include-seed`, and custom roles only with `--include-roles`; add them to the dry run too. `--include-roles` does nothing if `supabase/roles.sql` is missing. In JSON (the agent default), read `migrations`, `seeds`, and `roles`. `upToDate: true` means nothing is pending.
 - Show the user the target, the list, and each pending file's SQL, and ask. Redact secret literals (tokens, keys, passwords) in the SQL you show, keeping the rest.
 - Unless `--skip-vault` is passed, `db push` also updates vault secrets from the `[db.vault]` section of the config when it applies migrations. The dry run does not list them. Before asking, read that section and name the keys, never the values, to the user.
 - The CLI reads the migration files, the selected seed and role files, and the `[db.vault]` config on every run. Leave them unchanged until the push finishes. If any changes, run the dry run again and ask again.
-- Only after the user approves, run `db push --remote="$PROJECT_REF"` with exactly the flags of the approved dry run (`--include-seed`, `--include-roles`, `--skip-vault`, `--include-all` as used) and only `--dry-run` removed. The approval covers every pending migration at once. If the CLI reports "Confirmation required ... Nothing was changed", re-run the same command with `--yes` added. If the run succeeds, it is done; never repeat a hosted push.
+- Only after the user approves, run `db push --remote="$PROJECT_REF"` with `--yes` added and exactly the flags of the approved dry run (`--include-seed`, `--include-roles`, `--skip-vault`, `--include-all` as used), minus `--dry-run`. The approval covers every pending migration at once. If the run succeeds, it is done; never repeat a hosted push.
 - Use `db push`, not `migration up --remote`: only `db push` has `--dry-run` and `--skip-vault`.
 - Without `--remote`, `db push` and `migration up` apply locally and never ask for approval.
 - If a push fails, read the error before anything else. Files run one at a time, so earlier ones may already be applied, and a file with its own BEGIN/COMMIT or a no-transaction directive may be partly applied. Run `migration list --remote="$PROJECT_REF"` to see which. Before editing or retrying a migration that may be partly applied, inspect the affected hosted objects with `db query --remote="$PROJECT_REF" --read-only`, tell the user which statements already took effect, and make the fix account for them. Then dry-run and ask the user again. For auth or connection errors, follow the Errors guidance in the overview and do not edit migrations. Never re-run a failing command unchanged.
@@ -55,11 +55,11 @@ Run `supabase migration list --remote="$PROJECT_REF"` first, then match the situ
 - **The hosted schema has changes that no local migration contains.** After the history matches, `supabase db pull --remote="$PROJECT_REF" "$MIGRATION_NAME"` writes the difference as a new local migration.
 
 - `migration fetch` changes no hosted data. It overwrites matching local `<version>_<name>.sql` files with the recorded statements, so comments are lost, without asking. A file with the same version and another name is left alone and can duplicate. Commit or back up `supabase/migrations` first and check `git status` after.
-- `db pull --remote` writes local migration files and records them as applied in the remote history without running the SQL on the hosted database. Approval comes before the first run, since `SUPABASE_YES` may skip the confirmation error: run `supabase db diff --remote="$PROJECT_REF"` (read-only), show the user the SQL (redacted as above), and ask. If the CLI still reports "Confirmation required", re-run with `--yes`. If the diff changed since the user saw it, ask again. "No schema changes found" means there is nothing to pull; the command still exits with an error.
+- `db pull --remote` writes local migration files and records them as applied in the remote history without running the SQL on the hosted database. Before running it, run `supabase db diff --remote="$PROJECT_REF"` (read-only), show the user the SQL (redacted as above), and ask. Only after the user approves, run the pull with `--yes` added. If the diff changed since the user saw it, ask again. "No schema changes found" means there is nothing to pull; the command still exits with an error.
 - `db push --include-all` runs the SQL of the older migrations. Use it only when the user confirms they were never applied.
 - Pass explicit versions to `migration repair`. It edits only the history table and runs no SQL. With no versions it rewrites the whole history table: `--status applied` replaces it with the local files, and `--status reverted` clears it. Never run it without versions.
 - `applied` needs a local file `supabase/migrations/<version>_*.sql` per version and fails without changing anything if one is missing. `reverted` removes the versions from the history.
-- On a hosted target, `migration repair` needs approval. The error names only a count, so list the versions and the status to the user yourself. Run it once; never repeat a repair that succeeded. A local target never asks.
+- On a hosted target, `migration repair` needs approval: list the versions and the status to the user and ask, then run it once with `--yes` added. Never repeat a repair that succeeded. A local target never asks.
 
 ## Resetting
 
