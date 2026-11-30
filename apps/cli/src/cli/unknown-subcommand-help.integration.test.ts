@@ -69,6 +69,7 @@ describe("unknown subcommand with --help", () => {
       const result = yield* run(["stack", "--help"]);
       expect(result.failed).toBe(true);
       expect(result.message).toContain("SUPABASE_EXPERIMENTAL_STACK=1");
+      expect(result.message).not.toContain("Did you mean");
     }),
   );
 

@@ -10,8 +10,6 @@ import { formatInvalidValueMessage } from "./invalid-value-message.ts";
 export interface CliErrorSuggestionContext {
   readonly rootCommand: Command.Command.Any;
   readonly args: ReadonlyArray<string>;
-  /** The root the stack opt-in would select; set only while the legacy backend is active. */
-  readonly stackRootCommand?: Command.Command.Any;
   /** Roots that add commands behind an experimental setting that is currently off. */
   readonly optInRoots?: ReadonlyArray<OptInRoot>;
 }
@@ -342,8 +340,9 @@ function buildStackOptInHint(
   error: CliError.UnrecognizedOption,
   context: CliErrorSuggestionContext,
 ): string | undefined {
-  if (!context.stackRootCommand || !error.command) return undefined;
-  const command = findCommand(context.stackRootCommand, error.command.slice(1));
+  const stackRoot = context.optInRoots?.find(({ feature }) => feature === "stack")?.root;
+  if (!stackRoot || !error.command) return undefined;
+  const command = findCommand(stackRoot, error.command.slice(1));
   if (!command || !commandFlagsFor(command).some((flag) => flagMatchesOption(flag, error.option))) {
     return undefined;
   }
@@ -464,7 +463,7 @@ export function formatCliErrorsForDisplay(
         changed = true;
         formatted.push({
           _tag: error._tag,
-          message: `${error.message}\n\n  Hint: ${hint}`,
+          message: `${error.message.split("\n\n")[0]}\n\n  Hint: ${hint}`,
           source: error,
           changed: true,
         });

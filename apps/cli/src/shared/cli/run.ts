@@ -134,7 +134,10 @@ const globalFlagsWithValues: ReadonlySet<string> = GLOBAL_VALUE_FLAG_TOKENS;
 const selfManagedSignalCommands: ReadonlyArray<ReadonlyArray<string>> = [["functions", "serve"]];
 
 /** Positional command-path tokens from argv, skipping global flags and their values. */
-export function extractCommandPath(args: ReadonlyArray<string>): ReadonlyArray<string> {
+export function extractCommandPath(
+  args: ReadonlyArray<string>,
+  isValueTakingToken: (token: string) => boolean = isGlobalValueFlagToken,
+): ReadonlyArray<string> {
   const commandArgs: Array<string> = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -142,9 +145,9 @@ export function extractCommandPath(args: ReadonlyArray<string>): ReadonlyArray<s
     if (arg === "--") return commandArgs;
     if (arg.startsWith("-")) {
       const [flag] = arg.split("=", 1);
-      if (!arg.includes("=") && flag !== undefined && globalFlagsWithValues.has(flag)) {
+      if (!arg.includes("=") && flag !== undefined && isValueTakingToken(flag)) {
         index += 1;
-      } else if (shortClusterConsumesNextToken(arg, isGlobalValueFlagToken)) {
+      } else if (shortClusterConsumesNextToken(arg, isValueTakingToken)) {
         index += 1;
       } else if (
         !arg.includes("=") &&
@@ -348,7 +351,7 @@ export function argsWithoutHelpForUnknownSubcommand(
   }
   if (helpIndexes.size === 0) return args;
 
-  const positionals = positionalTokens(args, isValueTakingToken);
+  const positionals = extractCommandPath(args, isValueTakingToken);
   const path = resolvedCommandPathForArgv(rootCommand, positionals);
   const next = positionals[path.length - 1];
   const leaf = findCommand(rootCommand, path.slice(1));
@@ -381,37 +384,6 @@ function withoutShortHelp(token: string, isValueTakingToken: (token: string) => 
     if (name !== "h") kept += name;
   }
   return kept;
-}
-
-/** Operand-position tokens, skipping flags, their values and a root boolean's literal; `--` ends the scan. */
-function positionalTokens(
-  args: ReadonlyArray<string>,
-  isValueTakingToken: (token: string) => boolean,
-): ReadonlyArray<string> {
-  const positionals: Array<string> = [];
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (arg === undefined) continue;
-    if (arg === "--") break;
-    if (!arg.startsWith("-")) {
-      positionals.push(arg);
-      continue;
-    }
-    const [flag] = arg.split("=", 1);
-    if (!arg.includes("=") && flag !== undefined && isValueTakingToken(flag)) {
-      index += 1;
-    } else if (shortClusterConsumesNextToken(arg, isValueTakingToken)) {
-      index += 1;
-    } else if (
-      !arg.includes("=") &&
-      flag !== undefined &&
-      ROOT_BOOLEAN_FLAGS.includes(flag) &&
-      BOOLEAN_FLAG_VALUES.has(args[index + 1] ?? "")
-    ) {
-      index += 1;
-    }
-  }
-  return positionals;
 }
 
 /**
@@ -485,12 +457,11 @@ export function shouldUseGlobalSignalInterrupt(args: ReadonlyArray<string>): boo
 function suggestionContextFor(
   rootCommand: Command.Command.Any,
   args: ReadonlyArray<string>,
-  options: Pick<RunCliOptions, "stackRootCommand" | "optInRoots">,
+  options: Pick<RunCliOptions, "optInRoots">,
 ): CliErrorSuggestionContext {
   return {
     rootCommand,
     args,
-    ...(options.stackRootCommand ? { stackRootCommand: options.stackRootCommand } : {}),
     ...(options.optInRoots ? { optInRoots: options.optInRoots } : {}),
   };
 }
@@ -714,9 +685,7 @@ export interface RunCliOptions<BeforeParseError = never> {
   readonly beforeParse?: Effect.Effect<void, BeforeParseError, FileSystem.FileSystem | Path.Path>;
   /** The selected root's agent default, applied to failures `runCli` renders itself. */
   readonly agentDefaultOutputFormat: OutputFormat;
-  /** The root the stack opt-in would select, so a rejected stack-only flag can name the opt-in. */
-  readonly stackRootCommand?: Command.Command.Any;
-  /** Roots for each experimental feature that is off, so an unknown subcommand can name its setting. */
+  /** Roots for each experimental feature that is off, so a rejected command or flag can name its setting. */
   readonly optInRoots?: ReadonlyArray<OptInRoot>;
   readonly analyticsLayer: Layer.Layer<
     Analytics,
