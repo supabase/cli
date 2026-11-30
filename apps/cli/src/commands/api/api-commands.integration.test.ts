@@ -13,6 +13,7 @@ import {
   Path,
   Schema,
   Stdio,
+  Tracer,
 } from "effect";
 import { CliOutput, Command } from "effect/cli";
 import * as TestClock from "effect/testing/TestClock";
@@ -353,6 +354,40 @@ const statusMessage = (polling: string, status: string): RegExp =>
 
 const driveClock = <A, E>(fiber: Fiber.Fiber<A, E>) =>
   Effect.raceFirst(Effect.forever(TestClock.adjust("2 seconds")), Fiber.await(fiber));
+
+const running: Reply = { status: 200, body: statusBody("running") };
+const succeeded: Reply = { status: 200, body: statusBody("succeeded") };
+
+/**
+ * A `warehouse enable --wait` over `reads`, advanced a second at a time. `times` fills with the
+ * controlled-clock second at which each read reached the API.
+ */
+const readTimes = (reads: ReadonlyArray<Reply>) => {
+  const route = enableThenPoll(reads);
+  const times: Array<number> = [];
+  let now = () => 0;
+  const { out, run } = setup(["warehouse", "enable", "--schema", "public", "--wait"], {
+    yes: true,
+    route: (request) => {
+      if (request.method === "GET") times.push(now());
+      return route(request);
+    },
+  });
+  const drive = Effect.gen(function* () {
+    const clock = yield* TestClock.testClockWith(Effect.succeed);
+    now = () => clock.currentTimeMillisUnsafe() / 1000;
+    const fiber = yield* run.pipe(Effect.forkChild({ startImmediately: true }));
+    yield* Effect.yieldNow.pipe(
+      Effect.repeat({ until: () => times.length > 0 || fiber.pollUnsafe() !== undefined }),
+    );
+    yield* TestClock.adjust("1 second").pipe(
+      Effect.andThen(Effect.yieldNow),
+      Effect.repeat({ until: () => fiber.pollUnsafe() !== undefined }),
+    );
+    yield* Fiber.join(fiber);
+  });
+  return { out, times, run, drive };
+};
 
 describe("generated warehouse commands", () => {
   describe("incremental replication", () => {
@@ -1315,6 +1350,24 @@ describe("generated warehouse commands", () => {
         expect(sent).toEqual([]);
       });
     });
+
+    it.effect(
+      "reports an unexpected key of a --sort-by value as one escaped JSON pointer segment",
+      () => {
+        const { sent, run } = setup([...argv, "--sort-by", '{"kind":"none","nulls/first":true}'], {
+          yes: true,
+          route: accepted,
+        });
+        return Effect.gen(function* () {
+          const failure = failureOf(yield* Effect.exit(run));
+          expect(failure).toBeInstanceOf(ApiCommandUsageError);
+          expect(failure).toMatchObject({
+            message: expect.stringContaining("--sort-by /nulls~1first: "),
+          });
+          expect(sent).toEqual([]);
+        });
+      },
+    );
 
     it.effect.each([
       { flags: ["--reset-table"] },
@@ -2558,36 +2611,60 @@ describe("generated warehouse commands", () => {
       },
     );
 
-    it.effect("retries a 503 and waits out a 429 Retry-After until the read settles", () => {
-      const route = enableThenPoll([
-        { status: 503, body: { error: { code: "unavailable", message: "try later" } } },
-        {
-          status: 429,
-          body: { error: { code: "throttled", message: "slow down" } },
-          headers: { "retry-after": "30" },
-        },
-        { status: 200, body: statusBody("succeeded") },
-      ]);
-      const { sent, out, run } = setup(["warehouse", "enable", "--schema", "public", "--wait"], {
-        yes: true,
-        route,
-      });
-      const reads = () => sent.filter((request) => request.method === "GET").length;
+    it.effect.each([
+      {
+        name: "backs off from 1s doubling to a 10s cap",
+        reads: [...Array.from({ length: 6 }, () => running), succeeded],
+        times: [0, 1, 3, 7, 15, 25, 35],
+      },
+      {
+        name: "retries a 503 after the backoff, one request per poll",
+        reads: [{ status: 503, body: "<html>down</html>" }, succeeded],
+        times: [0, 1],
+      },
+      {
+        name: "waits out a 429 Retry-After longer than the backoff",
+        reads: [{ status: 429, headers: { "retry-after": "5" } }, succeeded],
+        times: [0, 5],
+      },
+      {
+        name: "waits out a 503 Retry-After longer than the backoff",
+        reads: [{ status: 503, headers: { "retry-after": "5" } }, succeeded],
+        times: [0, 5],
+      },
+      {
+        name: "retries a 500 after the backoff despite a Retry-After",
+        reads: [{ status: 500, headers: { "retry-after": "5" } }, succeeded],
+        times: [0, 1],
+      },
+      {
+        name: "never retries sooner than the backoff for a shorter Retry-After",
+        reads: [{ status: 429, headers: { "retry-after": "0" } }, succeeded],
+        times: [0, 1],
+      },
+      {
+        name: "reads a Retry-After given as an HTTP date",
+        reads: [
+          { status: 503, headers: { "retry-after": "Thu, 01 Jan 1970 00:00:07 GMT" } },
+          succeeded,
+        ],
+        times: [0, 7],
+      },
+      {
+        name: "retries a 503 and then waits out a 429 Retry-After until the read settles",
+        reads: [{ status: 503 }, { status: 429, headers: { "retry-after": "30" } }, succeeded],
+        times: [0, 1, 31],
+      },
+    ] satisfies ReadonlyArray<{
+      readonly name: string;
+      readonly reads: ReadonlyArray<Reply>;
+      readonly times: ReadonlyArray<number>;
+    }>)("$name", ({ reads, times }) => {
+      const read = readTimes(reads);
       return Effect.gen(function* () {
-        const fiber = yield* run.pipe(Effect.forkChild({ startImmediately: true }));
-        yield* TestClock.adjust("1 second").pipe(
-          Effect.andThen(Effect.yieldNow),
-          Effect.repeat({ until: () => reads() >= 2 || fiber.pollUnsafe() !== undefined }),
-        );
-        for (let second = 0; second < 25; second += 1) {
-          yield* TestClock.adjust("1 second");
-          yield* Effect.yieldNow;
-        }
-        expect(reads()).toBe(2);
-        yield* driveClock(fiber);
-        yield* Fiber.join(fiber);
-        expect(reads()).toBe(3);
-        expect(out.stdoutText).toBe(encodeJson(statusBody("succeeded")));
+        yield* read.drive;
+        expect(read.times).toEqual(times);
+        expect(read.out.stdoutText).toBe(encodeJson(statusBody("succeeded")));
       });
     });
 
@@ -2608,21 +2685,37 @@ describe("generated warehouse commands", () => {
       });
     });
 
-    it.effect("names the last failed read when the wait times out before any status", () => {
+    it.effect.each([
+      {
+        name: "names the last failed read when the wait times out before any status",
+        reads: [{ status: 503, body: "<html>down</html>" }],
+        last: "Last observed status: unavailable. The last read failed (HTTP 503).",
+      },
+      {
+        name: "names the last failed read next to the last status read",
+        reads: [running, { status: 503 }],
+        last: "Last observed status: running. The last read failed (HTTP 503).",
+      },
+      {
+        name: "does not blame a failed read the wait recovered from",
+        reads: [{ status: 503 }, running],
+        last: "Last observed status: running.",
+      },
+    ] satisfies ReadonlyArray<{
+      readonly name: string;
+      readonly reads: ReadonlyArray<Reply>;
+      readonly last: string;
+    }>)("$name when it times out", ({ reads, last }) => {
       const { run } = setup(
         ["warehouse", "enable", "--schema", "public", "--wait", "--timeout", "10s"],
-        { yes: true, route: enableThenPoll([{ status: 503, body: "<html>down</html>" }]) },
+        { yes: true, route: enableThenPoll(reads) },
       );
       return Effect.gen(function* () {
         const fiber = yield* run.pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
         yield* driveClock(fiber);
         const failure = yield* Fiber.join(fiber);
         expect(failure).toBeInstanceOf(ApiCommandWaitTimeoutError);
-        expect(failure).toMatchObject({
-          message: expect.stringContaining(
-            "Last observed status: unavailable. The last read failed (HTTP 503).",
-          ),
-        });
+        expect((failure as ApiCommandWaitTimeoutError).message.endsWith(last)).toBe(true);
       });
     });
 
@@ -2953,6 +3046,33 @@ describe("generated warehouse commands", () => {
         yield* Fiber.interrupt(fiber);
         expect(out.stdoutText).toBe("");
         expect(out.taskSettlements).toEqual([{ type: "clear" }, { type: "cancel" }]);
+      });
+    });
+
+    it.effect("records the wait outcome on its span when the run is interrupted mid-wait", () => {
+      const spans: Array<Tracer.NativeSpan> = [];
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span);
+          return span;
+        },
+      });
+      const read = readTimes([running]);
+      return Effect.gen(function* () {
+        const fiber = yield* read.run.pipe(
+          Effect.withTracer(tracer),
+          Effect.withTracerEnabled(true),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Effect.yieldNow.pipe(
+          Effect.repeat({ until: () => read.times.length > 0 || fiber.pollUnsafe() !== undefined }),
+        );
+        yield* Fiber.interrupt(fiber);
+        const attributes = spans.find((span) => span.name === "api-command.wait")?.attributes;
+        expect(attributes?.get("wait.outcome")).toBe("interrupted");
+        expect(attributes?.get("wait.attempts")).toBe(1);
+        expect(attributes?.get("wait.transient_failures")).toBe(0);
       });
     });
 

@@ -1,10 +1,17 @@
-import type { ApiClient, OperationId, OperationInput } from "@supabase/api/effect";
+import type {
+  ApiClient,
+  OperationId,
+  OperationInput,
+  SupabaseApiRawRequestOptions,
+} from "@supabase/api/effect";
 import { operationPermissions } from "@supabase/api/permissions";
 import {
+  Cause,
   Clock,
   DateTime,
   Duration,
   Effect,
+  Exit,
   Option,
   Predicate,
   Ref,
@@ -282,8 +289,9 @@ const requestOutcome = (
   api: ApiClient,
   entry: ApiRequestEntry,
   decoded: OperationInput<OperationId>,
+  options?: SupabaseApiRawRequestOptions,
 ) =>
-  api.executeRaw<OperationId>(definitionOf(entry), decoded).pipe(
+  api.executeRaw<OperationId>(definitionOf(entry), decoded, options).pipe(
     Effect.flatMap((response) =>
       response.status < 200 || response.status >= 300
         ? Effect.succeed<RequestOutcome>({ _tag: "Rejected", response })
@@ -415,7 +423,7 @@ interface WaitProgress {
 }
 
 /** One scheduled poll: a read of the operation, or a transient failure the next poll retries. */
-export type PollOutcome =
+type PollOutcome =
   | { readonly _tag: "Read"; readonly done: boolean; readonly response: ApiCommandResponse }
   | {
       readonly _tag: "Transient";
@@ -425,8 +433,11 @@ export type PollOutcome =
 
 const MILLIS_PER_MINUTE = 60_000;
 
+/** A poll is one request: the wait's own schedule retries, so the client's retry policy stays off. */
+const POLL_REQUEST_OPTIONS: SupabaseApiRawRequestOptions = { retry: { maxRetries: 0 } };
+
 /** The delay a `Retry-After` header asks for, as delta-seconds or an HTTP date. */
-export const retryAfterMillis = (headers: Headers.Headers, now: number): number | undefined => {
+const retryAfterMillis = (headers: Headers.Headers, now: number): number | undefined => {
   const value = Option.getOrUndefined(Headers.get(headers, "retry-after"))?.trim();
   if (value === undefined || value === "") return undefined;
   if (/^\d+$/u.test(value)) return Number(value) * 1000;
@@ -435,7 +446,7 @@ export const retryAfterMillis = (headers: Headers.Headers, now: number): number 
 };
 
 /** Backoff from 1s doubling to a 10s cap; a longer `Retry-After` on a throttled poll wins. */
-export const pollSchedule = Schedule.exponential(POLL_BASE_DELAY).pipe(
+const pollSchedule = Schedule.exponential(POLL_BASE_DELAY).pipe(
   Schedule.setInputType<PollOutcome>(),
   Schedule.modifyDelay(({ input, duration }) =>
     Effect.succeed(
@@ -480,8 +491,7 @@ const timeoutMessage = (
   after: Acceptance | undefined,
 ): string => {
   const report = `${wait.read} to report ${wait.succeeded.join(" or ")}`;
-  const failure =
-    status === null && transient !== undefined ? ` The last read failed (${transient}).` : "";
+  const failure = transient === undefined ? "" : ` The last read failed (${transient}).`;
   const last = `Last observed status: ${status === null ? "unavailable" : sanitizeErrorBody(status)}.${failure}`;
   return after === undefined
     ? `Timed out waiting for ${report}. ${last}`
@@ -586,7 +596,8 @@ export const linkedReadInput = Effect.fnUntraced(function* (input: {
  * Polls the read operation until it reports a terminal status and returns the final response. A
  * failed status, a timeout, or a non-2xx read other than 429 and 5xx (a 409 included) ends the
  * wait with an error; the failure reason only supplies its message. A 429, a 5xx and a failure in
- * transit leave the next poll to retry until the timeout.
+ * transit leave the next poll to retry until the timeout. Each poll is one request, since the wait
+ * owns the retries, and a `Retry-After` on a 429 or 503 sets the earliest next poll.
  */
 export const waitForOperation = Effect.fn("api-command.wait")(function* (input: WaitInput) {
   const { wait, readEntry, readInput } = input;
@@ -643,7 +654,7 @@ export const waitForOperation = Effect.fn("api-command.wait")(function* (input: 
 
   const poll = Effect.gen(function* () {
     yield* Ref.update(attempts, (count) => count + 1);
-    const outcome = yield* requestOutcome(input.api, readEntry, decoded);
+    const outcome = yield* requestOutcome(input.api, readEntry, decoded, POLL_REQUEST_OPTIONS);
     switch (outcome._tag) {
       case "Unreached":
         return yield* transient(networkCause(outcome.error), undefined);
@@ -653,7 +664,7 @@ export const waitForOperation = Effect.fn("api-command.wait")(function* (input: 
           return yield* statusError(readEntry.operationId, response, after, undefined);
         }
         const retryAfter =
-          response.status === 429
+          response.status === 429 || response.status === 503
             ? retryAfterMillis(response.headers, yield* Clock.currentTimeMillis)
             : undefined;
         return yield* transient(`HTTP ${response.status}`, retryAfter);
@@ -661,6 +672,7 @@ export const waitForOperation = Effect.fn("api-command.wait")(function* (input: 
       case "Success": {
         const read = readPoll(wait, outcome.response);
         yield* Ref.set(lastStatus, read.status ?? null);
+        yield* Ref.set(lastTransient, undefined);
         const classified = yield* classify(wait, read, suggestion, after);
         if (read.status !== undefined) yield* report(read.status);
         return classified;
@@ -668,13 +680,18 @@ export const waitForOperation = Effect.fn("api-command.wait")(function* (input: 
     }
   }).pipe(Effect.withTracerEnabled(false));
 
-  const annotateWait = (outcome: string) =>
+  const annotateWait = <A>(exit: Exit.Exit<A, { readonly _tag: string }>) =>
     Effect.all([Ref.get(attempts), Ref.get(transientFailures)]).pipe(
       Effect.flatMap(([count, retried]) =>
         Effect.annotateCurrentSpan({
           "wait.attempts": count,
           "wait.transient_failures": retried,
-          "wait.outcome": outcome,
+          "wait.outcome": Exit.isSuccess(exit)
+            ? "succeeded"
+            : Option.match(Exit.findErrorOption(exit), {
+                onSome: (error) => error._tag,
+                onNone: () => (Cause.hasInterrupts(exit.cause) ? "interrupted" : "defect"),
+              }),
         }),
       ),
     );
@@ -698,11 +715,10 @@ export const waitForOperation = Effect.fn("api-command.wait")(function* (input: 
           ),
         ),
     }),
-    Effect.tapError((error) => annotateWait(error._tag)),
+    Effect.onExit(annotateWait),
   );
   if (outcome._tag === "Transient") {
     return yield* Effect.die("the poll schedule ended on a transient failure");
   }
-  yield* annotateWait("succeeded");
   return outcome.response;
 });

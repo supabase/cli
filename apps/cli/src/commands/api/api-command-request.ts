@@ -165,7 +165,9 @@ type Path = ReadonlyArray<PropertyKey>;
 /** Input fields of which a request needs at least one; a single path means that field is required. */
 type Requirement = ReadonlyArray<Path>;
 
-const pathKey = (path: Path) => path.map(String).join("/");
+/** RFC 6901 pointer of `path`, encoded the way the binding pointers are. */
+const pointerOf = (path: Path) =>
+  path.map((key) => `/${String(key).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
 
 /**
  * Requirements an issue tree reports missing: every required key is one requirement, and a union
@@ -199,7 +201,7 @@ const missingKeyPaths = (
         const childRequirements = missingKeyPaths(child, path);
         if (childRequirements?.length !== 1) return undefined;
         for (const alternative of childRequirements[0]!) {
-          alternatives.set(pathKey(alternative), alternative);
+          alternatives.set(pointerOf(alternative), alternative);
         }
       }
       return alternatives.size === 0 ? undefined : [[...alternatives.values()]];
@@ -211,7 +213,7 @@ const missingKeyPaths = (
 
 /** The flag binding that supplies the input field at `path`, if one covers it. */
 const flagAt = (entry: ApiCommandEntry, path: Path) => {
-  const pointer = `/${path.map(String).join("/")}`;
+  const pointer = pointerOf(path);
   for (const binding of entry.bindings) {
     if (binding.source !== "flag") continue;
     if (binding.location === "body" && binding.pointer === pointer) return binding;
@@ -221,8 +223,6 @@ const flagAt = (entry: ApiCommandEntry, path: Path) => {
   }
   return undefined;
 };
-
-const pointerOf = (path: Path) => path.map((key) => `/${String(key)}`).join("");
 
 /**
  * The CLI surface that supplies the input at `path`: a flag (followed by the JSON pointer inside
