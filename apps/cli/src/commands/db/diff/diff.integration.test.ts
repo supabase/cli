@@ -3721,6 +3721,7 @@ describe("db diff permissions through the real resolver and cache", () => {
     requests.map(({ method, path }) => `${method} ${path}`);
   const poolerRequest = `GET /v1/projects/${VALID_REF}/config/database/pooler`;
   const loginRoleRequest = `POST /v1/projects/${VALID_REF}/cli/login-role`;
+  const banListRequest = `POST /v1/projects/${VALID_REF}/network-bans/retrieve`;
   const cacheRequest = `GET https://api.supabase.com/v1/projects/${VALID_REF}`;
   const cacheCalls = (calls: ReadonlyArray<{ readonly method: string; readonly url: string }>) =>
     calls.map(({ method, url }) => `${method} ${url}`);
@@ -3734,7 +3735,7 @@ describe("db diff permissions through the real resolver and cache", () => {
       yield* dbDiff(flags({ remote: Option.some({ _tag: "Ref", ref: VALID_REF } as const) })).pipe(
         Effect.provide(s.layer),
       );
-      expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
       expect(cacheCalls(s.projectHttp.calls)).toEqual([cacheRequest]);
       expect(yield* fs.exists(`${tmp.current}/supabase/.temp/linked-project.json`)).toBe(true);
       assertPermissionDrift({
@@ -3786,7 +3787,7 @@ describe("db diff permissions through the real resolver and cache", () => {
         yield* dbDiff(flags({ from: Option.some(refs.from), to: Option.some(refs.to) })).pipe(
           Effect.provide(s.layer),
         );
-        expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+        expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
         expect(cacheCalls(s.projectHttp.calls)).toEqual([cacheRequest]);
         expect(yield* fs.exists(`${tmp.current}/supabase/.temp/linked-project.json`)).toBe(true);
         assertPermissionDrift({
@@ -3815,7 +3816,7 @@ describe("db diff permissions through the real resolver and cache", () => {
           projectRef: Option.some(VALID_REF),
         }),
       ).pipe(Effect.provide(s.layer));
-      expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
       expect(cacheCalls(s.projectHttp.calls)).toEqual([cacheRequest]);
       assertPermissionDrift({
         command: "db diff",
@@ -3863,7 +3864,7 @@ describe("db diff permissions through the real resolver and cache", () => {
         yield* dbDiff(flags({ from: Option.some(VALID_REF), to: Option.some(VALID_REF) })).pipe(
           Effect.provide(s.layer),
         );
-        expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+        expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
         assertPermissionDrift({
           command: "db diff",
           activeFlags: { from: VALID_REF, to: VALID_REF },

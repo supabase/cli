@@ -1651,6 +1651,7 @@ describe("db dump permissions through the real resolver and cache", () => {
     requests.map(({ method, path }) => `${method} ${path}`);
   const poolerRequest = `GET /v1/projects/${VALID_REF}/config/database/pooler`;
   const loginRoleRequest = `POST /v1/projects/${VALID_REF}/cli/login-role`;
+  const banListRequest = `POST /v1/projects/${VALID_REF}/network-bans/retrieve`;
 
   it.effect("mints a login role and fills the cache for a --remote=<ref> target", () => {
     const { layer, out, projectHttp } = setup({
@@ -1666,7 +1667,7 @@ describe("db dump permissions through the real resolver and cache", () => {
         Effect.provide(layer),
       );
       expect(out.stdoutText).toBe("CREATE SCHEMA x;\n");
-      expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
       expect(projectHttp.calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
         `GET https://api.supabase.com/v1/projects/${VALID_REF}`,
       ]);
@@ -1766,7 +1767,12 @@ describe("db dump permissions through the real resolver and cache", () => {
       yield* dbDump(flags({ remote: REMOTE_LINKED })).pipe(Effect.provide(layer));
       expect(docker.allOpts).toHaveLength(2);
       expect(docker.allOpts[1]?.env["PGHOST"]).toBe("aws-0-us-east-1.pooler.supabase.com");
-      expect(asLines(requests)).toEqual([loginRoleRequest, poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([
+        loginRoleRequest,
+        poolerRequest,
+        banListRequest,
+        loginRoleRequest,
+      ]);
       assertPermissionDrift({
         command: "db dump",
         activeFlags: { remote: true },

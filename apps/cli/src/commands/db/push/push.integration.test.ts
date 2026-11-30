@@ -1076,6 +1076,7 @@ describe("db push", () => {
       }).pipe(Effect.provide(layer));
       expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+        `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
         `POST /v1/projects/${VALID_REF}/cli/login-role`,
       ]);
       expect(projectHttp.calls.map(({ method, url }) => `${method} ${url}`)).toEqual([

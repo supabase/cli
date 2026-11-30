@@ -1201,6 +1201,10 @@ describe("dbConfigResolver (linked config ordering)", () => {
             },
             {
               method: "POST",
+              path: `/v1/projects/${adHocRef}/network-bans/retrieve`,
+            },
+            {
+              method: "POST",
               path: `/v1/projects/${adHocRef}/cli/login-role`,
             },
           ]);
@@ -1367,6 +1371,10 @@ describe("dbConfigResolver (linked config ordering)", () => {
               {
                 method: "GET",
                 path: `/v1/projects/${adHocRef}/config/database/pooler`,
+              },
+              {
+                method: "POST",
+                path: `/v1/projects/${adHocRef}/network-bans/retrieve`,
               },
               {
                 method: "POST",
@@ -2025,6 +2033,7 @@ describe("dbConfigResolver (Management API calls)", () => {
             }),
         });
         const forbiddenResponse = () => Response.json({ message: "Forbidden" }, { status: 403 });
+        let retrieveCalls = 0;
         return Effect.gen(function* () {
           yield* stubManagementApi(requests, (method, path) => {
             if (method === "GET" && path === `/v1/projects/${ref}/config/database/pooler`) {
@@ -2037,9 +2046,12 @@ describe("dbConfigResolver (Management API calls)", () => {
               );
             }
             if (method === "POST" && path === `/v1/projects/${ref}/network-bans/retrieve`) {
+              retrieveCalls += 1;
               return forbidden === "retrieve"
                 ? forbiddenResponse()
-                : Response.json({ banned_ipv4_addresses: ["203.0.113.7"] });
+                : Response.json({
+                    banned_ipv4_addresses: retrieveCalls === 1 ? [] : ["203.0.113.7"],
+                  });
             }
             if (method === "DELETE" && path === `/v1/projects/${ref}/network-bans`) {
               return forbiddenResponse();
@@ -2141,6 +2153,7 @@ describe("dbConfigResolver (container pooler fallback)", () => {
       }
       expect(requests).toEqual([
         { method: "GET", path: poolerPath },
+        { method: "POST", path: `/v1/projects/${ref}/network-bans/retrieve` },
         { method: "POST", path: loginRolePath },
       ]);
       assertFallbackDrift(requests, { linked: true });
@@ -2258,6 +2271,7 @@ describe("resolveLinkedConn libpq TLS", () => {
   const api = mockCommandPlatformApiService({
     v1: {
       getPoolerConfig: () => Effect.succeed(primaryPoolerConfigs(ref)),
+      listAllNetworkBans: () => Effect.succeed({ banned_ipv4_addresses: [] }),
       createLoginRole: () =>
         Effect.succeed({ role: "cli_login_x", password: "temp", ttl_seconds: 3600 }),
     },
@@ -2856,8 +2870,13 @@ describe("dbConfigResolver.resolveConnection", () => {
       requests: Array<{ readonly method: string; readonly path: string }>,
       bans: ReadonlyArray<string>,
       failing?: "retrieve" | "delete",
-    ) =>
-      stubManagementApi(requests, (method, path) => {
+      options: {
+        readonly baseline?: ReadonlyArray<string> | "fail";
+        readonly deleteBodies?: Array<unknown>;
+      } = {},
+    ) => {
+      let retrieveCalls = 0;
+      return stubManagementApi(requests, (method, path, body) => {
         if (method === "GET" && path === `/v1/projects/${ref}/config/database/pooler`) {
           return Response.json(primaryPoolerConfigs(ref));
         }
@@ -2868,17 +2887,23 @@ describe("dbConfigResolver.resolveConnection", () => {
           );
         }
         if (method === "POST" && path === `/v1/projects/${ref}/network-bans/retrieve`) {
-          return failing === "retrieve"
+          retrieveCalls += 1;
+          const baseline = options.baseline ?? [];
+          return failing === "retrieve" || (retrieveCalls === 1 && baseline === "fail")
             ? Response.json({ message: "listing broke" }, { status: 500 })
-            : Response.json({ banned_ipv4_addresses: bans });
+            : Response.json({
+                banned_ipv4_addresses: retrieveCalls === 1 ? baseline : bans,
+              });
         }
         if (method === "DELETE" && path === `/v1/projects/${ref}/network-bans`) {
+          options.deleteBodies?.push(JSON.parse(String(body)));
           return failing === "delete"
             ? Response.json({ message: "removal broke" }, { status: 500 })
             : Response.json({});
         }
         return undefined;
       });
+    };
     const failingConnect = (
       failures: number,
       failure: (cfg: PgConnInput) => DbConnectError = () =>
@@ -3002,7 +3027,7 @@ describe("dbConfigResolver.resolveConnection", () => {
         );
         expect(SUGGEST_CA_VERIFICATION).not.toBe(SUGGEST_ENV_VAR);
         expect(connection.attempts.count).toBe(1);
-        expect(requests.some((request) => request.path.includes("network-bans"))).toBe(false);
+        expect(requests.filter((request) => request.path.includes("network-bans"))).toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
     });
 
@@ -3054,7 +3079,7 @@ describe("dbConfigResolver.resolveConnection", () => {
           ),
         );
         expect(connection.attempts.count).toBe(1);
-        expect(requests.some((request) => request.path.includes("network-bans"))).toBe(false);
+        expect(requests.filter((request) => request.path.includes("network-bans"))).toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
     });
 
@@ -3278,8 +3303,8 @@ describe("dbConfigResolver.resolveConnection", () => {
           }
           if (method === "POST" && path === `/v1/projects/${ref}/network-bans/retrieve`) {
             listCalls += 1;
-            return listCalls === 1
-              ? Response.json({ banned_ipv4_addresses: ["203.0.113.7"] })
+            return listCalls <= 2
+              ? Response.json({ banned_ipv4_addresses: listCalls === 1 ? [] : ["203.0.113.7"] })
               : Response.json({ message: "listing broke" }, { status: 500 });
           }
           if (method === "DELETE" && path === `/v1/projects/${ref}/network-bans`) {
@@ -3297,6 +3322,116 @@ describe("dbConfigResolver.resolveConnection", () => {
         const exit = yield* Fiber.await(fiber);
         expect(failureText(exit)).toContain("DbConfigUnbanStatusError");
         expect(listCalls).toBeGreaterThan(1);
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+    });
+
+    it.effect("removes only the bans that appeared while connecting under a --yes approval", () => {
+      const requests: Array<{ readonly method: string; readonly path: string }> = [];
+      const deleteBodies: Array<unknown> = [];
+      const connection = failingConnect(3);
+      return Effect.gen(function* () {
+        yield* bannedRequests(requests, ["198.51.100.2", "203.0.113.7"], undefined, {
+          baseline: ["198.51.100.2"],
+          deleteBodies,
+        });
+        const { fiber, advance } = yield* forkResolve(
+          inputFor(linkedTarget(ref, { source: "flag", matchesLinkedRef: false }), {
+            networkBanRemoval: yield* approval,
+          }),
+          connection.layer,
+        );
+        yield* advance(3);
+        const r = yield* Fiber.join(fiber);
+        expect(r.conn).toMatchObject({ user: `cli_login_role.${ref}` });
+        expect(deleteBodies).toEqual([
+          expect.objectContaining({ ipv4_addresses: ["203.0.113.7"] }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+    });
+
+    it.effect("never removes bans that were already there under --yes and names them", () => {
+      const requests: Array<{ readonly method: string; readonly path: string }> = [];
+      const connection = failingConnect(Number.POSITIVE_INFINITY);
+      return Effect.gen(function* () {
+        yield* bannedRequests(requests, ["203.0.113.7", "198.51.100.2"], undefined, {
+          baseline: ["203.0.113.7", "198.51.100.2"],
+        });
+        const { fiber, advance } = yield* forkResolve(
+          inputFor(linkedTarget(ref, { source: "flag", matchesLinkedRef: false }), {
+            networkBanRemoval: yield* approval,
+          }),
+          connection.layer,
+        );
+        yield* advance(8);
+        const exit = yield* Fiber.await(fiber);
+        const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none();
+        expect(error).toEqual(
+          Option.some(
+            expect.objectContaining({
+              _tag: "LinkedDbNetworkBannedError",
+              message:
+                "Network bans (203.0.113.7, 198.51.100.2) may be blocking the connection. They were already on the project before this command connected, so it does not remove them.",
+              suggestion: `If they should be lifted, run supabase network-bans remove --db-unban-ip 203.0.113.7,198.51.100.2 --experimental --yes --remote=${ref}`,
+            }),
+          ),
+        );
+        expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+    });
+
+    it.effect("removes nothing under --yes when the bans could not be listed up front", () => {
+      const requests: Array<{ readonly method: string; readonly path: string }> = [];
+      const connection = failingConnect(Number.POSITIVE_INFINITY);
+      return Effect.gen(function* () {
+        yield* bannedRequests(requests, ["203.0.113.7"], undefined, { baseline: "fail" });
+        const { fiber, advance } = yield* forkResolve(
+          inputFor(linkedTarget(ref, { source: "flag", matchesLinkedRef: false }), {
+            networkBanRemoval: yield* approval,
+          }),
+          connection.layer,
+        );
+        yield* advance(8);
+        const exit = yield* Fiber.await(fiber);
+        const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none();
+        expect(error).toEqual(
+          Option.some(
+            expect.objectContaining({
+              _tag: "LinkedDbNetworkBannedError",
+              message:
+                "Network bans (203.0.113.7) may be blocking the connection. This command could not list the bans before it connected, so it does not remove any.",
+              suggestion: `If they should be lifted, run supabase network-bans remove --db-unban-ip 203.0.113.7 --experimental --yes --remote=${ref}`,
+            }),
+          ),
+        );
+        expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+    });
+
+    it.effect("asks for --yes naming only the bans that appeared while connecting", () => {
+      const requests: Array<{ readonly method: string; readonly path: string }> = [];
+      const connection = failingConnect(Number.POSITIVE_INFINITY);
+      return Effect.gen(function* () {
+        yield* bannedRequests(requests, ["198.51.100.2", "203.0.113.7"], undefined, {
+          baseline: ["198.51.100.2"],
+        });
+        const { fiber, advance } = yield* forkResolve(
+          inputFor(linkedTarget(ref, { source: "flag", matchesLinkedRef: false })),
+          connection.layer,
+        );
+        yield* advance(8);
+        const exit = yield* Fiber.await(fiber);
+        const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none();
+        expect(error).toEqual(
+          Option.some(
+            expect.objectContaining({
+              _tag: "LinkedDbNetworkBannedError",
+              message:
+                "Network bans (203.0.113.7) may be blocking the connection. Removing them clears every listed address, so it needs --yes.",
+              suggestion: `Re-run with --yes to remove them, or run supabase network-bans remove --db-unban-ip 203.0.113.7 --experimental --yes --remote=${ref}`,
+            }),
+          ),
+        );
+        expect(requests.some((request) => request.method === "DELETE")).toBe(false);
       }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
     });
   });
