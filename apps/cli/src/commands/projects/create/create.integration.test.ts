@@ -174,27 +174,36 @@ describe("projects create integration", () => {
     region: Option.some("us-east-1"),
   };
 
-  const infoMessages = (out: ReturnType<typeof mockOutput>) =>
-    out.messages.filter(({ type }) => type === "info").map(({ message }) => message);
+  const agentMode = (mode: "yes" | "no") => Layer.succeed(AgentFlag, mode);
 
-  it.effect("emits next steps as an info message in agent mode", () => {
-    const { layer, out } = setup({ format: "json" });
-    return Effect.gen(function* () {
-      yield* projectsCreate(CREATE_FLAGS);
-      const nextSteps = infoMessages(out).find((message) => message.startsWith("Next steps:"));
-      expect(nextSteps).toContain("https://abcdefghijklmnopqrst.supabase.co");
-      expect(nextSteps).toContain("supabase projects api-keys --project-ref abcdefghijklmnopqrst");
-      expect(nextSteps).toContain("supabase functions deploy");
-      expect(out.stdoutText).not.toContain("Next steps:");
-    }).pipe(Effect.provide(Layer.merge(layer, Layer.succeed(AgentFlag, "yes" as const))));
-  });
-
-  it.effect("emits no next steps outside agent mode", () => {
+  it.effect("prints next steps on stderr in agent mode", () => {
     const { layer, out } = setup();
     return Effect.gen(function* () {
       yield* projectsCreate(CREATE_FLAGS);
-      expect(infoMessages(out).join("\n")).not.toContain("Next steps:");
-    }).pipe(Effect.provide(Layer.merge(layer, Layer.succeed(AgentFlag, "no" as const))));
+      expect(out.stderrText).toContain("Next steps:");
+      expect(out.stderrText).toContain("https://abcdefghijklmnopqrst.supabase.co");
+      expect(out.stderrText).toContain("supabase projects api-keys --remote=abcdefghijklmnopqrst");
+      expect(out.stderrText).toContain("supabase functions deploy");
+      expect(out.stdoutText).not.toContain("Next steps:");
+    }).pipe(Effect.provide(Layer.merge(layer, agentMode("yes"))));
+  });
+
+  it.effect("keeps -o json stdout free of next steps in agent mode", () => {
+    const { layer, out } = setup({ outputFlag: "json" });
+    return Effect.gen(function* () {
+      yield* projectsCreate(CREATE_FLAGS);
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({ id: "abcdefghijklmnopqrst" });
+      expect(out.stderrText).toContain("Next steps:");
+    }).pipe(Effect.provide(Layer.merge(layer, agentMode("yes"))));
+  });
+
+  it.effect("prints no next steps outside agent mode", () => {
+    const { layer, out } = setup();
+    return Effect.gen(function* () {
+      yield* projectsCreate(CREATE_FLAGS);
+      expect(out.stderrText).not.toContain("Next steps:");
+      expect(out.stdoutText).not.toContain("Next steps:");
+    }).pipe(Effect.provide(Layer.merge(layer, agentMode("no"))));
   });
 
   it.effect("includes desired_instance_size only when --size is set", () => {

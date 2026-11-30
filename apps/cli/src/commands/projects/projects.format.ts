@@ -85,6 +85,16 @@ export function renderProjectCreateTable(project: unknown): string {
   return renderGlamourTable(CREATE_HEADERS, rows);
 }
 
+/** `projects create` follow-up commands, shown to coding agents only. */
+export function renderProjectCreateNextSteps(ref: string, projectHost: string): string {
+  return [
+    "Next steps:",
+    ...(projectHost.length > 0 ? [`  - Project API URL: https://${ref}.${projectHost}`] : []),
+    `  - Get the project's API keys: supabase projects api-keys --remote=${ref}`,
+    `  - If the app needs server-side logic, deploy it: supabase functions deploy <function-name> --remote=${ref}`,
+  ].join("\n");
+}
+
 /**
  * `projects api-keys` pretty table: the KEY VALUE column shows `******`
  * when the api key is nullable-null.

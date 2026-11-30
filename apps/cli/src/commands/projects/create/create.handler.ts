@@ -7,17 +7,11 @@ import { Tty } from "../../../shared/runtime/tty.service.ts";
 import { agentDetected } from "../../../command-internal/agent-mode.ts";
 import { requireExperimental } from "../../../command-internal/experimental-gate.ts";
 import { projectCreateCore } from "../../../command-internal/project-create-core.ts";
+import { emitNudge } from "../../../command-internal/stack-nudge.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { ProjectsCreateMissingArgError } from "../projects.errors.ts";
+import { renderProjectCreateNextSteps } from "../projects.format.ts";
 import type { ProjectsCreateFlags } from "./create.command.ts";
-
-const agentNextSteps = (ref: string, projectHost: string) =>
-  [
-    "Next steps:",
-    `  - Project API URL: https://${ref}.${projectHost}`,
-    `  - Get the project's API keys: supabase projects api-keys --project-ref ${ref}`,
-    `  - If the app needs server-side logic, deploy it: supabase functions deploy <function-name> --project-ref ${ref}`,
-  ].join("\n");
 
 export const projectsCreate = Effect.fn("projects.create")(function* (flags: ProjectsCreateFlags) {
   const output = yield* Output;
@@ -74,7 +68,7 @@ export const projectsCreate = Effect.fn("projects.create")(function* (flags: Pro
     });
     yield* Ref.set(createdRef, ref.length > 0 ? Option.some(ref) : Option.none());
     if (ref.length > 0 && (yield* agentDetected)) {
-      yield* output.info(agentNextSteps(ref, cliSettings.projectHost));
+      yield* emitNudge(renderProjectCreateNextSteps(ref, cliSettings.projectHost));
     }
   }).pipe(
     Effect.ensuring(
