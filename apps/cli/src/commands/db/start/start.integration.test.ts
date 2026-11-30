@@ -818,7 +818,7 @@ describe("db start", () => {
         expect(out.stderrText).not.toContain("Starting database from backup...");
         expect(createArgs(child.spawned)).not.toBeUndefined();
         expect(out.stderrText).toContain("Initialising schema...");
-        // Default config: realtime, storage, and auth are all enabled (PG >= 15 default).
+        // Default config: realtime, storage, and auth are all enabled.
         expect(dbSetupJobCalls(child.spawned)).toHaveLength(3);
         expect(yield* readCurrentBranch(tempRoot.current)).toBe("main");
         expect(out.stderrText).not.toContain("Finished");

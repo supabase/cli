@@ -1272,7 +1272,7 @@ describe("db reset", () => {
           expect(removedContainers(child.spawned)).toContain(DB_ID);
           expect(removedVolumes(child.spawned)).toContain(DB_ID);
           expect(createArgs(child.spawned)).not.toBeUndefined();
-          // Default config: realtime, storage, and auth are all enabled (PG >= 15 default).
+          // Default config: realtime, storage, and auth are all enabled.
           expect(dbSetupJobCalls(child.spawned)).toHaveLength(3);
           expect(out.stderrText).toContain("Restarting containers...\n");
           // Satellite restarts (storage/auth/realtime/pooler); Kong reloads after them and again
