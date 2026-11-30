@@ -26,7 +26,9 @@ const parse = (
     const context = {
       rootCommand: root,
       args,
-      ...(options.stackRoot ? { stackRootCommand: options.stackRoot } : {}),
+      ...(options.stackRoot
+        ? { optInRoots: [{ feature: "stack" as const, root: options.stackRoot }] }
+        : {}),
     };
     const exit = yield* withoutParseErrorHelpDump(
       Command.runWith(root, { version: "0.0.0-test" })(args),

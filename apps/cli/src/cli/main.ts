@@ -7,6 +7,7 @@ import { upgradeNoticeHook } from "../command-internal/upgrade-notice.ts";
 import { analyticsLayerFor } from "../telemetry/analytics.layer.ts";
 import { defaultCompleteDeps, tryComplete } from "./complete.ts";
 import { resolveProjectStateSelection } from "../command-internal/stack-backend.ts";
+import { resolveApiCommandFeatures } from "../commands/api/api-command-features.ts";
 import { resolveComputeEnabled } from "../commands/experimental/compute/compute-backend.ts";
 import { cliConfigProviderLayer } from "../shared/config/cli-config-provider.layer.ts";
 import { cliEntrypointForFeatures, rootCommandForFeatures } from "./root.ts";
@@ -28,12 +29,16 @@ const selectionExit = await Effect.runPromiseExit(
       args,
       cwd: process.cwd(),
     });
-    return { projectState, stackBackend, computeEnabled };
+    const apiFeatures = yield* resolveApiCommandFeatures({
+      args,
+      cwd: process.cwd(),
+    });
+    return { projectState, stackBackend, computeEnabled, apiFeatures };
   }).pipe(Effect.provide(Layer.mergeAll(BunServices.layer, cliConfigProviderLayer))),
 );
 const selectedFeatures = Exit.isSuccess(selectionExit)
   ? selectionExit.value
-  : ({ stackBackend: "legacy", computeEnabled: false } as const);
+  : ({ stackBackend: "legacy", computeEnabled: false, apiFeatures: [] } as const);
 const { rootCommand: selectedRoot, agentDefaultOutputFormat } = cliEntrypointForFeatures(
   selectedFeatures,
   args,
@@ -42,6 +47,17 @@ const stackRootCommand =
   selectedFeatures.stackBackend === "stack"
     ? undefined
     : rootCommandForFeatures({ ...selectedFeatures, stackBackend: "stack" });
+const optInRoots = [
+  ...(stackRootCommand ? [{ feature: "stack" as const, root: stackRootCommand }] : []),
+  ...(selectedFeatures.computeEnabled
+    ? []
+    : [
+        {
+          feature: "compute" as const,
+          root: rootCommandForFeatures({ ...selectedFeatures, computeEnabled: true }),
+        },
+      ]),
+];
 const selectionCause = Exit.isFailure(selectionExit) ? selectionExit.cause : undefined;
 const selectedProjectState = Exit.isSuccess(selectionExit)
   ? selectionExit.value.projectState
@@ -68,7 +84,7 @@ if (
           : "legacy",
       ).pipe(Layer.provide(FetchHttpClient.layer)),
       agentDefaultOutputFormat,
-      ...(stackRootCommand ? { stackRootCommand } : {}),
+      optInRoots,
       afterSuccess: upgradeNoticeHook,
       ...(selectionCause ? { beforeParse: Effect.failCause(selectionCause) } : {}),
     }),

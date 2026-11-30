@@ -1,8 +1,8 @@
 import { BunFileSystem, BunPath } from "@effect/platform-bun";
 import { Console, Data, Effect, FileSystem, Layer, Path, type PlatformError, Schema } from "effect";
-import { toCliConfigJsonSchema } from "../src/base.ts";
-import { toProjectConfigJsonSchema } from "../src/project-config/project-schema.ts";
-import { CLI_CONFIG_SCHEMA_URL, PROJECT_CONFIG_SCHEMA_URL } from "../src/schema-metadata.ts";
+import { toCliConfigJsonSchema } from "../src/core/lib/cli-config/base.ts";
+import { toProjectConfigJsonSchema } from "../src/core/lib/project-config/project-schema.ts";
+import { CLI_CONFIG_SCHEMA_URL, PROJECT_CONFIG_SCHEMA_URL } from "../src/shared/schema-metadata.ts";
 import { withSchemaMetadata } from "./json-schema-postprocess.ts";
 
 const packageRoot = Effect.gen(function* () {
@@ -130,7 +130,7 @@ const renderJsonSchema = Effect.fnUntraced(function* (
 });
 
 /**
- * Proves `sideEffects: false` against the real compiled `dist/index.js`, not by
+ * Proves `sideEffects: false` against the real compiled `dist/core/index.js`, not by
  * assertion alone: bundles a probe importing only `CliConfigSchema` for a
  * browser target, since its registry graph has real side effects but must still
  * tree-shake away. A positive-control probe confirms the test's marker is
@@ -140,8 +140,8 @@ const verifyTreeShaking = Effect.fnUntraced(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* packageRoot;
-  const distIndexPath = yield* fs.realPath(path.join(root, "dist", "index.js"));
-  const distInternalPath = yield* fs.realPath(path.join(root, "dist", "internal.js"));
+  const distIndexPath = yield* fs.realPath(path.join(root, "dist", "core", "index.js"));
+  const distInternalPath = yield* fs.realPath(path.join(root, "dist", "internal", "index.js"));
   // `mkdtemp` can return a path through a symlinked prefix (e.g. macOS's
   // `/var` -> `/private/var`) that Bun's bundler resolves canonically; compute
   // the relative specifier against that same canonical form, or `path.relative`
@@ -181,7 +181,7 @@ const verifyTreeShaking = Effect.fnUntraced(function* () {
       return yield* Effect.promise(() => output.text());
     });
 
-    // Only appears in `src/project-config/registry*.ts`; `CliConfigSchema`'s own
+    // Only appears in `src/core/lib/project-config/registry*.ts`; `CliConfigSchema`'s own
     // field names (`base.ts`/`api.ts`) use `schemas`, not `db_schema`.
     const REGISTRY_ONLY_MARKER = "db_schema";
     // Derived at runtime from `CliConfigSchema`'s own `api.enabled` description,
@@ -203,7 +203,7 @@ const verifyTreeShaking = Effect.fnUntraced(function* () {
       return yield* Effect.die(
         new Error(
           `tree-shake probe's positive control failed: bundling { projectConfigMappingRows } from ` +
-            `dist/internal.js did not include marker ${yield* encodeJson(REGISTRY_ONLY_MARKER)} — this ` +
+            `dist/internal/index.js did not include marker ${yield* encodeJson(REGISTRY_ONLY_MARKER)} — this ` +
             `probe methodology can no longer detect the marker it's meant to prove absent below, so its ` +
             `absence from the CliConfigSchema-only probe would be meaningless.`,
         ),
@@ -218,7 +218,7 @@ const verifyTreeShaking = Effect.fnUntraced(function* () {
     if (code.includes(REGISTRY_ONLY_MARKER)) {
       return yield* Effect.die(
         new Error(
-          `tree-shake probe failed: bundling only { CliConfigSchema } from dist/index.js still pulled in ` +
+          `tree-shake probe failed: bundling only { CliConfigSchema } from dist/core/index.js still pulled in ` +
             `registry-only code (found marker ${yield* encodeJson(REGISTRY_ONLY_MARKER)} from ` +
             `project-config/registry.ts). "sideEffects": false is not holding for this package — ` +
             `investigate before trusting the tree-shaking claim.`,
@@ -284,7 +284,15 @@ function buildSmokeTestScript(): string {
     'assert.equal(typeof toCliConfigJsonSchema(), "object", "toCliConfigJsonSchema() did not return an object");',
     "",
     'const effectMod = await import("@supabase/config/effect");',
-    "assert.ok(effectMod.loadCliConfig, \"loadCliConfig missing from './effect'\");",
+    "assert.ok(effectMod.validateCliConfig, \"validateCliConfig missing from './effect'\");",
+    "",
+    'const effectIoMod = await import("@supabase/config/effect/io");',
+    "assert.ok(effectIoMod.loadCliConfig, \"loadCliConfig missing from './effect/io'\");",
+    "assert.equal(effectMod.loadCliConfig, effectIoMod.loadCliConfig, \"deprecated './effect' loadCliConfig diverged from './effect/io'\");",
+    "assert.equal(effectMod.CliConfigStore, effectIoMod.CliConfigStore, \"deprecated './effect' CliConfigStore diverged from './effect/io'\");",
+    "",
+    'const effectConvertMod = await import("@supabase/config/effect/convert");',
+    "assert.ok(effectConvertMod.convertCliConfigTomlToJsonc, \"convertCliConfigTomlToJsonc missing from './effect/convert'\");",
     "",
     'const ioMod = await import("@supabase/config/io");',
     "assert.ok(ioMod.loadCliConfig, \"loadCliConfig missing from './io'\");",

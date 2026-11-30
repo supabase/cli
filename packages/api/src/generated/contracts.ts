@@ -12113,7 +12113,7 @@ export const V2CreateLogDrainOutput = Schema.Struct({
                 }),
               ),
           ),
-          tls: Schema.optionalKey(Schema.Boolean),
+          tls: Schema.Boolean,
           structured_data: Schema.optionalKey(Schema.String),
           cipher_key: Schema.optionalKey(Schema.String),
           ca_cert: Schema.optionalKey(Schema.String),
@@ -12146,9 +12146,9 @@ export const V2CreateLogDrainOutput = Schema.Struct({
         }).annotate({ title: "last9" }),
         Schema.Struct({
           endpoint: Schema.optionalKey(Schema.String),
-          protocol: Schema.optionalKey(Schema.String),
-          gzip: Schema.optionalKey(Schema.Boolean),
-          headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+          protocol: Schema.String,
+          gzip: Schema.Boolean,
+          headers: Schema.Record(Schema.String, Schema.String),
         }).annotate({ title: "otlp" }),
       ]),
       backend_type: Schema.Union([
@@ -12594,6 +12594,7 @@ export const V2CreateOrganizationInvitationsOutput = Schema.Struct({
       code: Schema.Union([
         Schema.Literals([
           "bad_request",
+          "conflict",
           "forbidden",
           "internal_server_error",
           "not_found",
@@ -12622,6 +12623,8 @@ export const V2CreateOrganizationInvitationsOutput = Schema.Struct({
           "compute_not_enabled",
           "compute_request_rejected",
           "compute_unavailable",
+          "environment_deploy_launch_failed",
+          "environment_deploy_partially_failed",
           "environment_root_project_required",
           "environment_secret_not_found",
           "environment_variable_already_exists",
@@ -13377,6 +13380,198 @@ export const V2DeployAComputeInstanceOutput = Schema.Struct({
       instances_error: Schema.optionalKey(Schema.String),
     }),
   }),
+});
+export const V2DeployEnvironmentInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  environment: Schema.Literals(["production", "development"]),
+});
+export const V2DeployEnvironmentOutput = Schema.Struct({
+  error: Schema.optionalKey(
+    Schema.Struct({
+      id: Schema.optionalKey(Schema.String),
+      code: Schema.Union([
+        Schema.Literals([
+          "bad_request",
+          "conflict",
+          "forbidden",
+          "internal_server_error",
+          "not_found",
+          "payment_required",
+          "rate_limit_exceeded",
+          "request_timeout",
+          "request_too_large",
+          "unauthorized",
+          "validation_failed",
+          "warehouse_selection_empty",
+          "warehouse_selection_conflict",
+          "warehouse_selection_changed",
+          "warehouse_lifecycle_conflict",
+          "warehouse_setup_invalid",
+          "warehouse_not_found",
+          "warehouse_metrics_unavailable",
+          "warehouse_setup_unavailable",
+          "agentic_credential_not_found",
+          "backup_unsupported",
+          "branch_admin_required",
+          "compute_build_context_too_large",
+          "compute_build_in_progress",
+          "compute_deploy_rate_limit_exceeded",
+          "compute_instance_limit_exceeded",
+          "compute_instance_not_found",
+          "compute_not_enabled",
+          "compute_request_rejected",
+          "compute_unavailable",
+          "environment_deploy_launch_failed",
+          "environment_deploy_partially_failed",
+          "environment_root_project_required",
+          "environment_secret_not_found",
+          "environment_variable_already_exists",
+          "environment_variable_limit_reached",
+          "environment_variable_not_found",
+          "notebook_cell_duplicate",
+          "notebook_cell_unknown",
+          "notebook_disabled",
+          "notebook_not_found",
+          "notebook_sort_invalid",
+          "organization_invitation_email_delivery_failed",
+          "organization_invitations_partially_failed",
+          "organization_inviter_email_missing",
+          "organization_role_name_invalid",
+          "organization_role_not_entitled",
+          "pagination_cursor_invalid",
+          "project_branch_resync_unsupported",
+          "project_not_found",
+          "project_privatelink_disabled",
+          "project_transfer_disabled",
+          "delivery_not_found",
+          "endpoint_disabled",
+          "endpoint_event_type_not_subscribed",
+          "endpoint_not_found",
+          "endpoint_url_unresolvable",
+          "webhooks_access_disabled",
+        ]),
+        OpenString,
+      ]),
+      message: Schema.String,
+      description: Schema.optionalKey(Schema.String),
+      links: Schema.optionalKey(
+        Schema.Record(
+          Schema.String,
+          Schema.Struct({
+            href: Schema.String,
+            rel: Schema.optionalKey(Schema.String),
+            title: Schema.optionalKey(Schema.String),
+            type: Schema.optionalKey(Schema.String),
+            describedby: Schema.optionalKey(Schema.String),
+            meta: Schema.optionalKey(
+              Schema.Record(Schema.String, Schema.Json.annotate({ expected: "JSON value" })),
+            ),
+          }),
+        ),
+      ),
+      meta: Schema.optionalKey(
+        Schema.Record(Schema.String, Schema.Json.annotate({ expected: "JSON value" })),
+      ),
+      issues: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            id: Schema.optionalKey(Schema.String),
+            code: Schema.String,
+            message: Schema.String,
+            description: Schema.optionalKey(Schema.String),
+            links: Schema.optionalKey(
+              Schema.Record(
+                Schema.String,
+                Schema.Struct({
+                  href: Schema.String,
+                  rel: Schema.optionalKey(Schema.String),
+                  title: Schema.optionalKey(Schema.String),
+                  type: Schema.optionalKey(Schema.String),
+                  describedby: Schema.optionalKey(Schema.String),
+                  meta: Schema.optionalKey(
+                    Schema.Record(Schema.String, Schema.Json.annotate({ expected: "JSON value" })),
+                  ),
+                }),
+              ),
+            ),
+            meta: Schema.Struct({
+              branch_id: Schema.String.annotate({
+                description: "ID of the branch.",
+                format: "uuid",
+              }).check(
+                Schema.isPattern(
+                  new RegExp(
+                    "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "u",
+                  ),
+                ).annotate({
+                  expected:
+                    "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                }),
+              ),
+              project_ref: Schema.String.annotate({
+                description: "Ref of the project backing the branch.",
+              }),
+            }),
+          }),
+        ),
+      ),
+    }),
+  ),
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("environment_deployment").annotate({ description: "Resource type." }),
+      attributes: Schema.Struct({
+        branch_id: Schema.String.annotate({
+          description: "ID of the branch.",
+          format: "uuid",
+        }).check(
+          Schema.isPattern(
+            new RegExp(
+              "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "u",
+            ),
+          ).annotate({
+            expected:
+              "a string matching the RegExp ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          }),
+        ),
+        project_ref: Schema.String.annotate({
+          description: "Ref of the project backing the branch.",
+        }),
+        branch_name: Schema.String.annotate({ description: "Name of the branch." }),
+        workflow_run_id: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "ID of the run started on the branch. Poll it with `GET /v1/projects/{project_ref}/actions/{workflow_run_id}`.",
+          }),
+        ),
+        skipped_reason: Schema.optionalKey(
+          Schema.Union([
+            Schema.Literals([
+              "deletion_scheduled",
+              "project_not_healthy",
+              "no_git_connection",
+            ]).annotate({
+              description:
+                "Why no run was started: the branch is scheduled for deletion, its project is not `ACTIVE_HEALTHY` (for example paused) or it has no GitHub connection (the project is not connected to a repository or the branch tracks no git branch).",
+            }),
+            OpenString,
+          ]),
+        ),
+      }),
+    }),
+  ),
 });
 export const V2DisableWarehouseInput = Schema.Struct({
   ref: Schema.String.check(
@@ -16703,7 +16898,7 @@ export const V2ListLogDrainsOutput = Schema.Struct({
                   }),
                 ),
             ),
-            tls: Schema.optionalKey(Schema.Boolean),
+            tls: Schema.Boolean,
             structured_data: Schema.optionalKey(Schema.String),
             cipher_key: Schema.optionalKey(Schema.String),
             ca_cert: Schema.optionalKey(Schema.String),
@@ -16736,9 +16931,9 @@ export const V2ListLogDrainsOutput = Schema.Struct({
           }).annotate({ title: "last9" }),
           Schema.Struct({
             endpoint: Schema.optionalKey(Schema.String),
-            protocol: Schema.optionalKey(Schema.String),
-            gzip: Schema.optionalKey(Schema.Boolean),
-            headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+            protocol: Schema.String,
+            gzip: Schema.Boolean,
+            headers: Schema.Record(Schema.String, Schema.String),
           }).annotate({ title: "otlp" }),
         ]),
         backend_type: Schema.Union([
@@ -17008,6 +17203,142 @@ export const V2ListOrganizationGithubConnectionsOutput = Schema.Struct({
           }).annotate({ description: "The user who created the connection, if still known" }),
           Schema.Null,
         ]),
+      }),
+    }),
+  ),
+  links: Schema.Struct({
+    first: Schema.optionalKey(
+      Schema.Union([
+        Schema.String.annotate({ description: "URL path to the first page if available." }),
+        Schema.Null,
+      ]),
+    ),
+    prev: Schema.Union([
+      Schema.String.annotate({ description: "URL path to the previous page." }),
+      Schema.Null,
+    ]),
+    next: Schema.Union([
+      Schema.String.annotate({ description: "URL path to the next page." }),
+      Schema.Null,
+    ]),
+    last: Schema.optionalKey(
+      Schema.Union([
+        Schema.String.annotate({ description: "URL path to the last page if available." }),
+        Schema.Null,
+      ]),
+    ),
+  }),
+});
+export const V2ListOrganizationInvitationsInput = Schema.Struct({
+  slug: Schema.String.check(
+    Schema.isPattern(new RegExp("^[\\w-]+$", "u")).annotate({
+      expected: "a string matching the RegExp ^[\\w-]+$",
+    }),
+  ),
+  page: Schema.optionalKey(
+    Schema.Struct({
+      before: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+        }).check(
+          Schema.isPattern(new RegExp("^\\d{1,15}$", "u")).annotate({
+            expected: "a string matching the RegExp ^\\d{1,15}$",
+          }),
+        ),
+      ),
+      after: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+        }).check(
+          Schema.isPattern(new RegExp("^\\d{1,15}$", "u")).annotate({
+            expected: "a string matching the RegExp ^\\d{1,15}$",
+          }),
+        ),
+      ),
+      size: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+        }).check(
+          Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
+            expected: "a string matching the RegExp ^-?\\d+$",
+          }),
+        ),
+      ),
+    }),
+  ),
+  filter: Schema.optionalKey(
+    Schema.Struct({
+      email: Schema.optionalKey(
+        Schema.String.annotate({ format: "email" }).check(
+          Schema.isPattern(
+            new RegExp(
+              "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+              "u",
+            ),
+          ).annotate({
+            expected:
+              "a string matching the RegExp ^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+          }),
+        ),
+      ),
+    }),
+  ),
+});
+export const V2ListOrganizationInvitationsOutput = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("organization_invitation").annotate({ description: "Resource type." }),
+      id: Schema.String.annotate({ description: "Invitation id" }).check(
+        Schema.isPattern(new RegExp("^\\d{1,15}$", "u")).annotate({
+          expected: "a string matching the RegExp ^\\d{1,15}$",
+        }),
+      ),
+      attributes: Schema.Struct({
+        email: Schema.String.annotate({
+          description: "Email address of the invitation recipient.",
+          format: "email",
+        }).check(
+          Schema.isPattern(
+            new RegExp(
+              "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+              "u",
+            ),
+          ).annotate({
+            expected:
+              "a string matching the RegExp ^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+          }),
+        ),
+        role: Schema.Union([
+          Schema.Union([
+            Schema.Literals(["owner", "administrator", "developer", "read-only", "no-access"]),
+            Schema.Null,
+          ]).annotate({
+            description:
+              "Role the invitee will receive. For project-scoped invitations this is the base role name. Null if the role no longer exists.",
+          }),
+          OpenString,
+        ]),
+        projects: Schema.Array(
+          Schema.Struct({
+            ref: Schema.String.annotate({ description: "Project ref" }),
+            name: Schema.String.annotate({ description: "Project name" }),
+          }),
+        ).annotate({
+          description: "Projects the role is scoped to. Empty array for org-wide invitations.",
+        }),
+        require_sso: Schema.Boolean.annotate({
+          description:
+            "Whether the invitation is bound to an SSO provider, so it can only be accepted by an SSO account from that provider. Pending invitations are unique per email and SSO binding; to re-create one, send the same `require_sso` value as the original request.",
+        }),
+        invited_at: Schema.String.annotate({
+          description: "When the invitation was created (ISO 8601).",
+        }),
+        expires_at: Schema.String.annotate({
+          description:
+            "When the invitation link stops working (ISO 8601), 24 hours after `invited_at`. The invitation remains listed after this until it is deleted.",
+        }),
       }),
     }),
   ),
@@ -21522,7 +21853,7 @@ export const V2UpdateLogDrainOutput = Schema.Struct({
                 }),
               ),
           ),
-          tls: Schema.optionalKey(Schema.Boolean),
+          tls: Schema.Boolean,
           structured_data: Schema.optionalKey(Schema.String),
           cipher_key: Schema.optionalKey(Schema.String),
           ca_cert: Schema.optionalKey(Schema.String),
@@ -21555,9 +21886,9 @@ export const V2UpdateLogDrainOutput = Schema.Struct({
         }).annotate({ title: "last9" }),
         Schema.Struct({
           endpoint: Schema.optionalKey(Schema.String),
-          protocol: Schema.optionalKey(Schema.String),
-          gzip: Schema.optionalKey(Schema.Boolean),
-          headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+          protocol: Schema.String,
+          gzip: Schema.Boolean,
+          headers: Schema.Record(Schema.String, Schema.String),
         }).annotate({ title: "otlp" }),
       ]),
       backend_type: Schema.Union([
@@ -22539,6 +22870,7 @@ export const openApiOperationIdMap = {
   "v2-delete-private-link-association-for-database": "v2DeletePrivateLinkAssociationForDatabase",
   "v2-delete-project-function": "v2DeleteProjectFunction",
   "v2-deploy-a-compute-instance": "v2DeployAComputeInstance",
+  "v2-deploy-environment": "v2DeployEnvironment",
   "v2-disable-warehouse": "v2DisableWarehouse",
   "v2-download-project-backup": "v2DownloadProjectBackup",
   "v2-enable-warehouse": "v2EnableWarehouse",
@@ -22561,6 +22893,7 @@ export const openApiOperationIdMap = {
   "v2-list-log-drains": "v2ListLogDrains",
   "v2-list-notebooks": "v2ListNotebooks",
   "v2-list-organization-github-connections": "v2ListOrganizationGithubConnections",
+  "v2-list-organization-invitations": "v2ListOrganizationInvitations",
   "v2-list-organization-maintenance-windows": "v2ListOrganizationMaintenanceWindows",
   "v2-list-organization-members": "v2ListOrganizationMembers",
   "v2-list-organization-projects": "v2ListOrganizationProjects",
@@ -25744,6 +26077,20 @@ export const operationDefinitions = {
     inputSchema: V2DeployAComputeInstanceInput,
     outputSchema: V2DeployAComputeInstanceOutput,
   },
+  v2DeployEnvironment: {
+    id: "v2DeployEnvironment",
+    description:
+      "Starts a run on every branch that uses the environment: the default branch for `production`, every other branch for `development`. Runs are asynchronous. Poll each one with `GET /v1/projects/{project_ref}/actions/{workflow_run_id}`. A branch is skipped and listed with a `skipped_reason` when it is scheduled for deletion, not healthy (for example paused) or has no GitHub connection.\n\nThis endpoint is currently in its **Beta** stage.",
+    method: "POST",
+    path: "/v2/projects/{ref}/environments/{environment}/deploy",
+    pathParams: ["ref", "environment"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2DeployEnvironmentInput,
+    outputSchema: V2DeployEnvironmentOutput,
+  },
   v2DisableWarehouse: {
     id: "v2DisableWarehouse",
     description:
@@ -25843,7 +26190,7 @@ export const operationDefinitions = {
   v2GetWarehouseConnection: {
     id: "v2GetWarehouseConnection",
     description:
-      "Returns the public Arrow Flight SQL endpoint resolved from the project's Warehouse routing, with TLS required on port 443. Status is configured availability and query connectivity is not checked, so DNS readiness does not prove a query will succeed. Login uses a role in the source project database with that role's existing password (postgres uses the project database password), including when the catalog and storage are in another project. The role needs supabase_warehouse_reader membership, which is separate from Management API authorization. No passwords, tokens, catalog credentials or private endpoints are returned, and endpoint, host and port are null unless status is available or pending. Example client: `usql -W 'flightsql://postgres@<host>:443?tls=enabled'`.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Returns the public Arrow Flight SQL endpoint resolved from the project's Warehouse routing, with TLS required on port 443. Status is configured availability and query connectivity is not checked, so DNS readiness does not prove a query will succeed. Login uses a role in the source project database with that role's existing password (postgres uses the project database password), including when the catalog and storage are in another project. The role needs supabase_warehouse_reader membership, which is separate from Management API authorization. No passwords, tokens, catalog credentials or private endpoints are returned, and endpoint, host and port are null unless status is available or pending. Example client: Databow. See the [Databow installation guide](https://docs.columnar.tech/databow/installation/) for setup instructions, then connect with `databow --driver flightsql --uri 'grpc+tls://<host>:443' --username postgres --password '<password>'`.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "GET",
     path: "/v2/projects/{ref}/warehouse/connection",
     pathParams: ["ref"],
@@ -26048,6 +26395,20 @@ export const operationDefinitions = {
     response: { kind: "json" },
     inputSchema: V2ListOrganizationGithubConnectionsInput,
     outputSchema: V2ListOrganizationGithubConnectionsOutput,
+  },
+  v2ListOrganizationInvitations: {
+    id: "v2ListOrganizationInvitations",
+    description:
+      "Returns a cursor-paginated list of invitations that have been sent but not yet accepted. Invitation links stop working 24 hours after `invited_at` (see `expires_at`), but an expired invitation stays listed and still blocks re-inviting the same email with the same SSO requirement until it is deleted. To resend, delete it first and create it again with the same `require_sso` value as the original request; revoking an invitation to the owner role requires an owner.",
+    method: "GET",
+    path: "/v2/organizations/{slug}/members/invitations",
+    pathParams: ["slug"],
+    queryParams: ["page", "filter"],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2ListOrganizationInvitationsInput,
+    outputSchema: V2ListOrganizationInvitationsOutput,
   },
   v2ListOrganizationMaintenanceWindows: {
     id: "v2ListOrganizationMaintenanceWindows",

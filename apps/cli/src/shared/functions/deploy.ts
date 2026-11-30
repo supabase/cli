@@ -11,7 +11,7 @@ import {
 import {
   inferFunctionsManifest,
   type ResolvedFunctionConfig as ManifestFunctionConfig,
-} from "@supabase/config/effect";
+} from "@supabase/config/effect/io";
 import { cliConfigFormatForPath, parseJsonc } from "@supabase/config/internal";
 import {
   Cause,

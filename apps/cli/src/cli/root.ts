@@ -18,11 +18,15 @@ import { stackStopCommand } from "../commands/experimental/stack/stop/stop.comma
 import { stackStatusCommand } from "../commands/experimental/stack/status/status.command.ts";
 import type { StackBackend } from "../command-internal/stack-backend.ts";
 import { isFunctionsServePath, stackBackendLayer } from "../command-internal/stack-backend.ts";
-import type { ExperimentalFeatureFlagError } from "../shared/config/experimental-feature.ts";
+import type {
+  ExperimentalFeature,
+  ExperimentalFeatureFlagError,
+} from "../shared/config/experimental-feature.ts";
 import {
   type ProjectStateMode,
   projectStateModeLayer,
 } from "../shared/config/project-state-mode.ts";
+import { withApiCommands } from "../commands/api/runtime.ts";
 import { computeCommand } from "../commands/experimental/compute/compute.command.ts";
 import { feedbackCommand } from "../commands/feedback/feedback.command.ts";
 import { functionsCommand } from "../commands/functions/functions.command.ts";
@@ -46,6 +50,7 @@ import { pullCommand } from "../commands/pull/pull.command.ts";
 import { secretsCommand } from "../commands/secrets/secrets.command.ts";
 import { seedCommand } from "../commands/seed/seed.command.ts";
 import { servicesCommand } from "../commands/services/services.command.ts";
+import { skillCommand } from "../commands/skill/skill.command.ts";
 import { snippetsCommand } from "../commands/snippets/snippets.command.ts";
 import { sslEnforcementCommand } from "../commands/ssl-enforcement/ssl-enforcement.command.ts";
 import { ssoCommand } from "../commands/sso/sso.command.ts";
@@ -149,66 +154,78 @@ interface RootCommandFeatures {
   readonly projectState?: Exit.Exit<ProjectStateMode, ExperimentalFeatureFlagError>;
   readonly stackBackend?: StackBackend;
   readonly computeEnabled?: boolean;
+  readonly apiFeatures?: ReadonlyArray<ExperimentalFeature>;
 }
 
-/** Agents default to stream-json for Stack-backed `functions serve`, which rejects json. */
+/**
+ * Agents default to json, except stream-json for Stack-backed `functions serve` (which rejects
+ * json) and text for `skill display` (whose primary output is a markdown document).
+ */
 const agentDefaultOutputFormatFor = (
   features: RootCommandFeatures,
   args: ReadonlyArray<string>,
-): OutputFormat =>
-  features.stackBackend === "stack" && isFunctionsServePath(extractCommandPath(args))
-    ? "stream-json"
-    : "json";
+): OutputFormat => {
+  const path = extractCommandPath(args);
+  if (features.stackBackend === "stack" && isFunctionsServePath(path)) return "stream-json";
+  if (path[0] === "skill" && path[1] === "display") return "text";
+  return "json";
+};
 
 export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
   Command.make("supabase").pipe(
     Command.withDescription(rootDescription(CLI_VERSION)),
-    Command.withSubcommands([
-      backupsCommand,
-      bootstrapCommand,
-      branchesCommand,
-      completionCommand,
-      ...(options.computeEnabled ? [computeCommand] : []),
-      configCommand,
-      dbCommand,
-      domainsCommand,
-      encryptionCommand,
-      feedbackCommand,
-      functionsCommand,
-      genCommand,
-      initCommand,
-      inspectCommand,
-      issueCommand,
-      issuesCommand,
-      linkCommand,
-      loginCommand,
-      logoutCommand,
-      logsCommandFor(),
-      migrationCommand,
-      networkBansCommand,
-      networkRestrictionsCommand,
-      notebooksCommand,
-      orgsCommand,
-      postgresConfigCommand,
-      projectsCommand,
-      pullCommand,
-      secretsCommand,
-      seedCommand,
-      servicesCommand,
-      snippetsCommand,
-      sslEnforcementCommand,
-      ssoCommand,
-      ...(options.stackBackend === "stack" ? [stackCommand] : []),
-      options.stackBackend === "stack" ? stackStartAliasCommand : startCommand,
-      options.stackBackend === "stack" ? stackStatusAliasCommand : statusCommand,
-      options.stackBackend === "stack" ? stackStopAliasCommand : stopCommand,
-      storageCommand,
-      telemetryCommand,
-      testCommand,
-      unlinkCommand,
-      vanitySubdomainsCommand,
-      whoamiCommand,
-    ]),
+    Command.withSubcommands(
+      withApiCommands(
+        [
+          backupsCommand,
+          bootstrapCommand,
+          branchesCommand,
+          completionCommand,
+          ...(options.computeEnabled ? [computeCommand] : []),
+          configCommand,
+          dbCommand,
+          domainsCommand,
+          encryptionCommand,
+          feedbackCommand,
+          functionsCommand,
+          genCommand,
+          initCommand,
+          inspectCommand,
+          issueCommand,
+          issuesCommand,
+          linkCommand,
+          loginCommand,
+          logoutCommand,
+          logsCommandFor(),
+          migrationCommand,
+          networkBansCommand,
+          networkRestrictionsCommand,
+          notebooksCommand,
+          orgsCommand,
+          postgresConfigCommand,
+          projectsCommand,
+          pullCommand,
+          secretsCommand,
+          seedCommand,
+          servicesCommand,
+          skillCommand,
+          snippetsCommand,
+          sslEnforcementCommand,
+          ssoCommand,
+          ...(options.stackBackend === "stack" ? [stackCommand] : []),
+          options.stackBackend === "stack" ? stackStartAliasCommand : startCommand,
+          options.stackBackend === "stack" ? stackStatusAliasCommand : statusCommand,
+          options.stackBackend === "stack" ? stackStopAliasCommand : stopCommand,
+          storageCommand,
+          telemetryCommand,
+          testCommand,
+          unlinkCommand,
+          vanitySubdomainsCommand,
+          whoamiCommand,
+        ],
+        options.apiFeatures ?? [],
+      ),
+    ),
     Command.provide(
       Layer.unwrap(
         Effect.gen(function* () {

@@ -1,4 +1,4 @@
-import type { CliConfigConvertError, MovedTomlComment } from "@supabase/config/internal";
+import type { CliConfigConvertError, MovedTomlComment } from "@supabase/config/effect/convert";
 
 import { escapeControlCharacters } from "../../../shared/output/escape-control-characters.ts";
 import { shellQuoteArgument, type ShellPlatform } from "../../../command-internal/shell-quote.ts";
