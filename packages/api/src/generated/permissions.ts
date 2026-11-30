@@ -466,7 +466,12 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
     fga: [["environment_secrets_write"]],
     oauthScope: "secrets:write",
   },
+  "v2-deploy-environment": {
+    fga: [["branching_development_write"], ["branching_production_write"]],
+    oauthScope: "environment:write",
+  },
   "v2-list-organization-roles": { fga: [["members_read"]], oauthScope: "organizations:read" },
+  "v2-list-organization-invitations": { fga: [["members_read"]], oauthScope: "organizations:read" },
   "v2-create-organization-invitations": {
     fga: [["members_write"]],
     oauthScope: "organizations:write",
