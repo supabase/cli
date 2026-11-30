@@ -58,6 +58,23 @@
       }
     },
     {
+      // Runtime code stays on Node APIs so it runs on Node and Bun. Imports use a plugin rule, not
+      // `no-restricted-imports`, which the overrides below replace per file.
+      "files": ["apps/cli/src/**", "packages/stack/src/**"],
+      "excludeFiles": ["**/*.test.ts"],
+      "jsPlugins": ["./tools/oxlint/supabase-plugin.js"],
+      "rules": {
+        "supabase/no-bun-import": "error",
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "Bun",
+            "message": "Runtime code uses Node APIs so it runs on Node and Bun; Bun APIs are allowed only in tests and build scripts."
+          }
+        ]
+      }
+    },
+    {
       // Ambient env reads go through `CliConfigValues` (registry names) or the shared env-option
       // helpers, so a stray `process.env` can't bypass the flag > shell > .env > config order.
       "files": ["apps/cli/src/**"],

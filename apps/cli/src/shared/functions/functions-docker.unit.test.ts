@@ -264,24 +264,29 @@ describe("edgeRuntimeCacheVolume", () => {
 
 describe("containerArchiveBytes", () => {
   // Regular-file tar entries parsed straight from the ustar headers.
-  function tarRegularFileEntries(archive: Uint8Array): ReadonlyArray<[string, number]> {
+  function tarRegularFileEntries(
+    archive: Uint8Array,
+  ): ReadonlyArray<{ name: string; mode: number; content: string }> {
     const decoder = new TextDecoder();
     const parseOctal = (field: Uint8Array) =>
       Number.parseInt(decoder.decode(field).replaceAll("\0", "").trim() || "0", 8);
-    const entries: Array<[string, number]> = [];
+    const entries: Array<{ name: string; mode: number; content: string }> = [];
     let offset = 0;
 
     while (offset + 512 <= archive.byteLength) {
       const header = archive.subarray(offset, offset + 512);
       if (header.every((byte) => byte === 0)) break;
 
+      const size = parseOctal(header.subarray(124, 136));
       const type = header[156];
       if (type === 0 || type === 0x30) {
-        const name = decoder.decode(header.subarray(0, 100)).replaceAll("\0", "");
-        entries.push([name, parseOctal(header.subarray(100, 108))]);
+        entries.push({
+          name: decoder.decode(header.subarray(0, 100)).replaceAll("\0", ""),
+          mode: parseOctal(header.subarray(100, 108)),
+          content: decoder.decode(archive.subarray(offset + 512, offset + 512 + size)),
+        });
       }
 
-      const size = parseOctal(header.subarray(124, 136));
       offset += 512 + Math.ceil(size / 512) * 512;
     }
 
@@ -293,11 +298,9 @@ describe("containerArchiveBytes", () => {
     () => {
       return Effect.gen(function* () {
         const archive = yield* containerArchiveBytes({ "/root/index.ts": "export const x = 1;\n" });
-        expect(tarRegularFileEntries(archive)).toEqual([["root/index.ts", 0o644]]);
-        const size = "export const x = 1;\n".length;
-        expect(new TextDecoder().decode(archive.subarray(512, 512 + size))).toBe(
-          "export const x = 1;\n",
-        );
+        expect(tarRegularFileEntries(archive)).toEqual([
+          { name: "root/index.ts", mode: 0o644, content: "export const x = 1;\n" },
+        ]);
       });
     },
   );

@@ -19,10 +19,13 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
 };
 
 const decodeEntities = (text: string) =>
-  text.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|(amp|lt|gt|quot|apos));/g, (_, dec, hex, name) =>
-    name === undefined
-      ? String.fromCodePoint(Number.parseInt(dec ?? hex, dec === undefined ? 16 : 10))
-      : NAMED_ENTITIES[name]!,
+  text.replace(
+    /&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|(amp|lt|gt|quot|apos));/g,
+    (entity, dec, hex, name) => {
+      if (name !== undefined) return NAMED_ENTITIES[name]!;
+      const codePoint = Number.parseInt(dec ?? hex, dec === undefined ? 16 : 10);
+      return codePoint > 0x10ffff ? entity : String.fromCodePoint(codePoint);
+    },
   );
 
 const inlineNodes = (

@@ -5,7 +5,7 @@ import { FetchHttpClient } from "effect/http";
 import { DnsResolverFlag } from "./global-flags.ts";
 import { DbConnectError } from "./db-connection.errors.ts";
 import { resolveHostsOverHttps } from "./db-dns.ts";
-import { pinAddressInit, runsOnBun, type TlsFetchRequestInit } from "./fetch-tls.ts";
+import { createAddressPinner, runsOnBun, type TlsFetchRequestInit } from "./fetch-tls.ts";
 
 /**
  * The result of rewriting an HTTPS request URL so the TCP connection dials
@@ -89,7 +89,8 @@ const interruptOnAbort = (signal: AbortSignal) =>
  * Produces a custom `fetch` implementation that DNS-over-HTTPS-resolves the
  * request hostname before dialing. Bun gets the IP as the URL authority plus
  * `tls.serverName`, so it validates the TLS certificate against the original
- * hostname; Node keeps the original URL and pins the IP through an undici dispatcher.
+ * hostname; Node keeps the original URL and pins the IP through an undici dispatcher
+ * that resolves redirect hosts through the same resolver.
  *
  * Returns a standard `fetch` function suitable for use as
  * `FetchHttpClient.Fetch`'s context value.
@@ -99,6 +100,7 @@ const interruptOnAbort = (signal: AbortSignal) =>
 export function dohFetch(opts: DohFetchOptions): typeof globalThis.fetch {
   const { dnsResolver, resolver = resolveHostsOverHttps } = opts;
   const innerFetch: FetchFn = opts.innerFetch ?? globalThis.fetch;
+  const pinAddress = runsOnBun ? undefined : createAddressPinner(resolver);
 
   const fetchImpl: FetchFn = (input, init) =>
     Effect.runPromise(
@@ -129,9 +131,9 @@ export function dohFetch(opts: DohFetchOptions): typeof globalThis.fetch {
           return yield* Effect.promise(() => innerFetch(input, init));
         }
 
-        if (!runsOnBun) {
+        if (pinAddress !== undefined) {
           return yield* Effect.promise(() =>
-            innerFetch(input, { ...init, ...pinAddressInit(host, firstIp) }),
+            innerFetch(input, { ...init, ...pinAddress(host, firstIp) }),
           );
         }
 

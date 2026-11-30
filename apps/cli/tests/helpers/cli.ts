@@ -33,6 +33,7 @@ export { stripAnsi } from "./ansi.ts";
 const BINARY_EXT = process.platform === "win32" ? ".exe" : "";
 const SHIM_PATH = fileURLToPath(new URL("../../dist/supabase.js", import.meta.url));
 const BINARY_PATH = fileURLToPath(new URL(`../../dist/supabase${BINARY_EXT}`, import.meta.url));
+const NODE_BUNDLE_PATH = fileURLToPath(new URL("../../dist-node/main.js", import.meta.url));
 
 // E2E subprocesses should only enter agent output mode when a test explicitly
 // opts in via `options.env`. Keep this list aligned with @vercel/detect-agent
@@ -588,6 +589,8 @@ export interface SpawnSupabaseOptions {
   readonly exitTimeoutMs?: number;
   /** Close the read end of this stream at spawn, like a `| head` reader that has already exited. */
   readonly closeStream?: "stdout" | "stderr";
+  /** Run the Node bundle (`dist-node/main.js`) directly under `node` instead of the shim and compiled binary. */
+  readonly nodeBundle?: boolean;
 }
 
 export interface SpawnedSupabase {
@@ -678,20 +681,32 @@ const spawnSupabaseProgram = Effect.fnUntraced(function* (
   for (const [key, value] of Object.entries(mergedEnv)) {
     if (value !== undefined) env[key] = value;
   }
-  const artifactsExist = (yield* pathExists(fs, SHIM_PATH)) && (yield* pathExists(fs, BINARY_PATH));
-  if (!artifactsExist) {
-    return yield* new CliBuildArtifactsError({
-      message:
-        `Missing CLI build artifacts. Run \`pnpm --filter supabase build\` before invoking e2e tests.\n` +
-        `  expected shim:   ${SHIM_PATH}\n` +
-        `  expected binary: ${BINARY_PATH}`,
-    });
+  const nodeBundle = options?.nodeBundle === true;
+  if (nodeBundle) {
+    if (!(yield* pathExists(fs, NODE_BUNDLE_PATH))) {
+      return yield* new CliBuildArtifactsError({
+        message:
+          `Missing Node bundle. Run \`pnpm exec turbo run supabase#build:node\` before invoking it.\n` +
+          `  expected bundle: ${NODE_BUNDLE_PATH}`,
+      });
+    }
+  } else {
+    const artifactsExist =
+      (yield* pathExists(fs, SHIM_PATH)) && (yield* pathExists(fs, BINARY_PATH));
+    if (!artifactsExist) {
+      return yield* new CliBuildArtifactsError({
+        message:
+          `Missing CLI build artifacts. Run \`pnpm --filter supabase build\` before invoking e2e tests.\n` +
+          `  expected shim:   ${SHIM_PATH}\n` +
+          `  expected binary: ${BINARY_PATH}`,
+      });
+    }
+    // Exercise the same shim + compiled shell binary handoff that published
+    // packages use. `SUPABASE_CLI_BINARY_OVERRIDE` points the shim at the local
+    // build artifact without needing platform wrapper packages.
+    env["SUPABASE_CLI_BINARY_OVERRIDE"] = BINARY_PATH;
   }
-  // Exercise the same shim + compiled shell binary handoff that published
-  // packages use. `SUPABASE_CLI_BINARY_OVERRIDE` points the shim at the local
-  // build artifact without needing platform wrapper packages.
-  env["SUPABASE_CLI_BINARY_OVERRIDE"] = BINARY_PATH;
-  const shimArgs = [SHIM_PATH, ...args];
+  const shimArgs = [nodeBundle ? NODE_BUNDLE_PATH : SHIM_PATH, ...args];
   const commandArgs = options?.closeStream
     ? ["-e", closedStreamRelay(yield* encodeArgv(shimArgs), options.closeStream)]
     : shimArgs;

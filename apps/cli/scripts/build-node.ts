@@ -19,7 +19,7 @@ const libPgQueryWasmBesideBundle: Bun.BunPlugin = {
       path: Bun.resolveSync("@libpg-query/parser/wasm/index.js", args.importer),
     }));
     build.onResolve({ filter: /^\.\/libpg-query\.wasm$/ }, (args) =>
-      args.importer.endsWith("/@libpg-query/parser/wasm/index.js")
+      args.importer.replaceAll("\\", "/").endsWith("/@libpg-query/parser/wasm/index.js")
         ? {
             path: Bun.fileURLToPath(new URL(args.path, Bun.pathToFileURL(args.importer))),
             namespace: "beside-bundle",

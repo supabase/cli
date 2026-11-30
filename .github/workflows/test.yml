@@ -430,6 +430,44 @@ jobs:
         if: always()
         run: sudo systemctl stop docker.socket docker.service
 
+  test-node-bundle:
+    if: |
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
+      (github.event_name == 'merge_group' ||
+        inputs.force ||
+        github.event.pull_request.draft == false)
+    name: Run Node bundle smoke test
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
+          tools: node bun pnpm
+          sticky-disks: "true"
+          docker-images: "true"
+
+      # The shipped CLI is the compiled binary; the Node bundle has no other CI coverage, so this
+      # runs it under `node`: startup, the libpg-query wasm beside it, and the stack owner process
+      # it re-spawns.
+      - name: Build Node bundle
+        run: pnpm exec turbo run supabase#build:node
+
+      - name: Run Node bundle smoke test
+        run: pnpm --filter supabase test:e2e:node
+
+      # Releases /var/lib/docker so the image disk unmounts cleanly.
+      - name: Stop Docker
+        if: always()
+        run: sudo systemctl stop docker.socket docker.service
+
   test-stack-e2e:
     if: |
       !(github.event.pull_request.head.repo.full_name == github.repository &&
@@ -549,6 +587,7 @@ jobs:
       [
         platform-changes,
         test-e2e,
+        test-node-bundle,
         test-stack-e2e,
         test-stack-native-scenarios,
         test-stack-podman-integration,
@@ -563,10 +602,11 @@ jobs:
             exit 1
           fi
           if [ "${{ needs.test-e2e.result }}" = "failure" ] || [ "${{ needs.test-e2e.result }}" = "cancelled" ] || \
+            [ "${{ needs.test-node-bundle.result }}" = "failure" ] || [ "${{ needs.test-node-bundle.result }}" = "cancelled" ] || \
             [ "${{ needs.test-stack-e2e.result }}" = "failure" ] || [ "${{ needs.test-stack-e2e.result }}" = "cancelled" ] || \
             [ "${{ needs.test-stack-native-scenarios.result }}" = "failure" ] || [ "${{ needs.test-stack-native-scenarios.result }}" = "cancelled" ] || \
             [ "${{ needs.test-stack-podman-integration.result }}" = "failure" ] || [ "${{ needs.test-stack-podman-integration.result }}" = "cancelled" ]; then
-            echo "::error ::One or more e2e jobs failed: cli=${{ needs.test-e2e.result }}, stack=${{ needs.test-stack-e2e.result }}, stack-native-scenarios=${{ needs.test-stack-native-scenarios.result }}, stack-podman-integration=${{ needs.test-stack-podman-integration.result }}"
+            echo "::error ::One or more e2e jobs failed: cli=${{ needs.test-e2e.result }}, node-bundle=${{ needs.test-node-bundle.result }}, stack=${{ needs.test-stack-e2e.result }}, stack-native-scenarios=${{ needs.test-stack-native-scenarios.result }}, stack-podman-integration=${{ needs.test-stack-podman-integration.result }}"
             exit 1
           fi
-          echo "All e2e jobs reported: cli=${{ needs.test-e2e.result }}, stack=${{ needs.test-stack-e2e.result }}, stack-native-scenarios=${{ needs.test-stack-native-scenarios.result }}, stack-podman-integration=${{ needs.test-stack-podman-integration.result }}"
+          echo "All e2e jobs reported: cli=${{ needs.test-e2e.result }}, node-bundle=${{ needs.test-node-bundle.result }}, stack=${{ needs.test-stack-e2e.result }}, stack-native-scenarios=${{ needs.test-stack-native-scenarios.result }}, stack-podman-integration=${{ needs.test-stack-podman-integration.result }}"

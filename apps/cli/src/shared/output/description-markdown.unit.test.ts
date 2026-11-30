@@ -57,6 +57,12 @@ describe("description authoring contract", () => {
     },
   );
 
+  it("decodes numeric references and leaves out-of-range ones as written", () => {
+    expect(renderDescriptionMarkdown("&#65;&#x42; &#1114112; &#x110000;", false)).toBe(
+      "AB &#1114112; &#x110000;",
+    );
+  });
+
   it("preserves source containing tabs rather than changing executable code", () => {
     const source = "```sh\n\techo 'tab\tinside'\n```";
     expect(renderDescriptionMarkdown(source, true)).toBe(source);

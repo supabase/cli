@@ -908,7 +908,7 @@ export function isolatedHomeLayer(
   return Layer.mergeAll(mockRuntimeInfo({ homeDir }), processEnvLayer(env));
 }
 
-// Wraps the real Bun `FileSystem` and fails a chosen `writeFileString` with a `PlatformError`,
+// Wraps the real `NodeServices` `FileSystem` and fails a chosen `writeFileString` with a `PlatformError`,
 // so cleanup-on-failure paths (e.g. the pg-delta multi-file migration writer) can be exercised
 // deterministically. Every other call delegates to the real filesystem, so config reads/earlier
 // writes behave normally. Merge this after `NodeServices.layer` (last-wins) so it overrides only

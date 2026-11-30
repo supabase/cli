@@ -429,8 +429,8 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     NodeCrypto.layer,
     recorder.layer,
     // `child.layer` must be listed after `NodeServices.layer` — `Layer.mergeAll` resolves a
-    // duplicate service tag to whichever layer is listed last, so this mock overrides Bun's
-    // real `ChildProcessSpawner` instead of the reverse.
+    // duplicate service tag to whichever layer is listed last, so this mock overrides the real
+    // `NodeServices` `ChildProcessSpawner` instead of the reverse.
     child.layer,
     runtimeInfo,
     processControl.layer,
