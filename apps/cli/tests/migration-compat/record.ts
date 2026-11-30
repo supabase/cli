@@ -1,4 +1,4 @@
-import { BunRuntime, BunServices } from "@effect/platform-bun";
+import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Config, Console, Data, Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Baseline, type MachineOutput } from "./machine-output.ts";
@@ -147,4 +147,4 @@ const record = Effect.fn("MigrationCompat.record")(function* () {
   yield* Console.log(`Recorded ${scenario.cases.length} cases in ${target}`);
 }, Effect.scoped);
 
-BunRuntime.runMain(record().pipe(Effect.provide(BunServices.layer)));
+NodeRuntime.runMain(record().pipe(Effect.provide(NodeServices.layer)));

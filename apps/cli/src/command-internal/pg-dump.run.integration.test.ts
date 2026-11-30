@@ -4,7 +4,7 @@ import { Effect, Layer, Option, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { Stack } from "@supabase/stack/effect";
 import { streamPgDumpWithClient, transformManagedDumpLine } from "./pg-dump.run.ts";
-import { dumpRoleScript } from "./pg-dump.scripts.ts";
+import { dumpRoleScript, dumpSchemaScript } from "./pg-dump.scripts.ts";
 import { expandScript } from "./pg-dump.env.ts";
 import { NetworkIdFlag } from "./global-flags.ts";
 import { DockerRun } from "./docker-run.service.ts";
@@ -135,6 +135,24 @@ describe("managed pg_dump runner", () => {
       '-- REVOKE SELECT ON TABLE "storage" FROM "anon";',
     ],
     [
+      'GRANT ALL ON FUNCTION "extensions"."armor"("bytea") TO "postgres";',
+      "pg_dump --schema-only",
+      { EXCLUDED_SCHEMAS: "auth|extensions" },
+      '-- GRANT ALL ON FUNCTION "extensions"."armor"("bytea") TO "postgres";',
+    ],
+    [
+      'REVOKE ALL ON FUNCTION "public"."match"("query" "extensions"."vector") FROM PUBLIC;',
+      "pg_dump --schema-only",
+      { EXCLUDED_SCHEMAS: "auth|extensions" },
+      'REVOKE ALL ON FUNCTION "public"."match"("query" "extensions"."vector") FROM PUBLIC;',
+    ],
+    [
+      'GRANT SELECT ON TABLE "public"."docs" TO "pgbouncer";',
+      "pg_dump --schema-only",
+      { EXCLUDED_SCHEMAS: "auth|pgbouncer" },
+      'GRANT SELECT ON TABLE "public"."docs" TO "pgbouncer";',
+    ],
+    [
       'GRANT ALL ON FOREIGN DATA WRAPPER "wrapper" TO "authenticated";',
       "pg_dump --schema-only",
       {},
@@ -153,15 +171,18 @@ describe("managed pg_dump runner", () => {
       expect(transformManagedDumpLine(input, script, env)).toBe(expected);
   });
 
-  it.live.skipIf(process.platform === "win32")("filters role dumps through the CLI script", () =>
+  it.live.skipIf(process.platform === "win32")("filters dumps through the CLI scripts", () =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       for (const [input, script, env, expected] of cases) {
-        if (!script.includes("pg_dumpall")) continue;
+        if (script.includes("--data-only")) continue;
+        const [tool, cliScript, trailer] = script.includes("pg_dumpall")
+          ? ["pg_dumpall", dumpRoleScript, "RESET ALL;\n"]
+          : ["pg_dump", dumpSchemaScript, ""];
         const child = yield* spawner.spawn(
           ChildProcess.make(
             "bash",
-            ["-c", `pg_dumpall() { printf '%s\\n' "$DUMP_INPUT"; }\n${dumpRoleScript}`],
+            ["-c", `${tool}() { printf '%s\\n' "$DUMP_INPUT"; }\n${cliScript}`],
             {
               env: {
                 PGHOST: "127.0.0.1",
@@ -174,6 +195,8 @@ describe("managed pg_dump runner", () => {
                 EXTRA_SED: "",
                 ...env,
                 DUMP_INPUT: input,
+                /* BSD sed leaves T to Y out of [A-Z] under this collation. */
+                LC_ALL: process.platform === "darwin" ? "et_EE.ISO8859-1" : "C",
               },
               stdin: "ignore",
               stderr: "inherit",
@@ -185,7 +208,7 @@ describe("managed pg_dump runner", () => {
           { concurrency: "unbounded" },
         );
         expect(exitCode).toBe(0);
-        expect(stdout).toBe(`${expected === undefined ? "" : `${expected}\n`}RESET ALL;\n`);
+        expect(stdout).toBe(`${expected === undefined ? "" : `${expected}\n`}${trailer}`);
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
