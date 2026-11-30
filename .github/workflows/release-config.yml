@@ -236,7 +236,16 @@ jobs:
           # The root .gitignore's bare `dist` line once pruned dist/ from the
           # packlist entirely (the reason packages/config/.npmignore exists) —
           # never publish a tarball without its compiled entrypoint.
-          test -f package/dist/index.js
+          # Node only resolves export targets that start with `./` and stay inside the package.
+          root_export="$(jq -r '.exports["."].default' package/package.json)"
+          if [[ "${root_export}" != ./* || "${root_export}" == *..* ]]; then
+            echo "exports[\".\"].default is ${root_export}; Node requires a ./-relative target inside the package." >&2
+            exit 1
+          fi
+          if [[ ! -f "package/${root_export}" ]]; then
+            echo "Release tarball is missing its root entrypoint ${root_export} (exports[\".\"].default)." >&2
+            exit 1
+          fi
           [[ "$(jq -r .name package/package.json)" == "@supabase/config" ]]
           [[ "$(jq -r .version package/package.json)" == "${VERSION}" ]]
           if [[ "$(jq -r .private package/package.json)" == "true" ]]; then

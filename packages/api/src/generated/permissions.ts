@@ -337,6 +337,10 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
     fga: [["organization_projects_read"]],
     oauthScope: "projects:read",
   },
+  "v2-restart-warehouse-replication": {
+    fga: [["project_admin_write", "database_write"]],
+    oauthScope: "database:write",
+  },
   "v2-add-warehouse-replication": {
     fga: [["project_admin_write", "database_write"]],
     oauthScope: "database:write",
@@ -350,6 +354,8 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
     oauthScope: "database:write",
   },
   "v2-get-warehouse-capacity": { fga: [["database_read"]], oauthScope: "database:read" },
+  "v2-get-warehouse-ingestion-stats": { fga: [["database_read"]], oauthScope: "database:read" },
+  "v2-get-warehouse-storage-stats": { fga: [["database_read"]], oauthScope: "database:read" },
   "v2-get-warehouse-query-stats": { fga: [["database_read"]], oauthScope: "database:read" },
   "v2-disable-warehouse": {
     fga: [["project_admin_write", "database_write"]],
@@ -389,6 +395,7 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
   },
   "v2-run-project-advisors": { fga: [["advisors_read"]] },
   "v2-download-project-backup": { fga: [["backups_write"]], oauthScope: "database:write" },
+  "v2-project-get-downloadable-backups": { fga: [["backups_read"]], oauthScope: "database:read" },
   "v2-create-a-branch": {
     fga: [["branching_development_create"], ["branching_production_create"]],
     oauthScope: "environment:write",
@@ -430,7 +437,41 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
     oauthScope: "edge_functions:write",
   },
   "v2-deploy-a-compute-instance": { fga: [["workers_write"]], oauthScope: "edge_functions:write" },
+  "v2-projects-database-cloneable-backups": {
+    fga: [["backups_read"]],
+    oauthScope: "database:read",
+  },
+  "v2-projects-database-clone-status": { fga: [["backups_read"]], oauthScope: "database:read" },
+  "v2-list-environment-variables": {
+    fga: [["environment_variables_read"]],
+    oauthScope: "environment:read",
+  },
+  "v2-set-environment-variable": {
+    fga: [["environment_variables_write"]],
+    oauthScope: "environment:write",
+  },
+  "v2-delete-environment-variable": {
+    fga: [["environment_variables_write"]],
+    oauthScope: "environment:write",
+  },
+  "v2-list-environment-secrets": {
+    fga: [["environment_secrets_read"]],
+    oauthScope: "secrets:read",
+  },
+  "v2-set-environment-secret": {
+    fga: [["environment_secrets_write"]],
+    oauthScope: "secrets:write",
+  },
+  "v2-delete-environment-secret": {
+    fga: [["environment_secrets_write"]],
+    oauthScope: "secrets:write",
+  },
+  "v2-deploy-environment": {
+    fga: [["branching_development_write"], ["branching_production_write"]],
+    oauthScope: "environment:write",
+  },
   "v2-list-organization-roles": { fga: [["members_read"]], oauthScope: "organizations:read" },
+  "v2-list-organization-invitations": { fga: [["members_read"]], oauthScope: "organizations:read" },
   "v2-create-organization-invitations": {
     fga: [["members_write"]],
     oauthScope: "organizations:write",

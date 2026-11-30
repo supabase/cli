@@ -1310,6 +1310,54 @@ describe("db reset", () => {
       });
     });
 
+    const networkAfterReset = (dbNetworks: ReadonlyArray<string>) => {
+      const base = defaultLocalResetRoute();
+      const networks = Object.fromEntries(dbNetworks.map((name) => [name, {}]));
+      const { layer, child } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        args: ["db", "reset"],
+        isLocal: true,
+        /* The running probe is the bare inspect; the health wait's inspect carries `--format`. */
+        route: (args) =>
+          args[0] === "container" && args[1] === "inspect" && args[2] === DB_ID && args.length === 3
+            ? { stdout: [JSON.stringify([{ NetworkSettings: { Networks: networks } }])] }
+            : base(args),
+      });
+      return withEnvVar(
+        "SUPABASE_NETWORK_ID",
+        undefined,
+        dbReset(DEFAULT_FLAGS).pipe(
+          Effect.provide(layer),
+          Effect.map(() => {
+            const networkOf = (args: ReadonlyArray<string>) => args[args.indexOf("--network") + 1];
+            const network = networkOf(createArgs(child.spawned) ?? []);
+            expect(dbSetupJobCalls(child.spawned).map((job) => networkOf(job.args))).toEqual([
+              network,
+              network,
+              network,
+            ]);
+            return network;
+          }),
+        ),
+      );
+    };
+
+    it.effect("recreates the database on its container's network", () =>
+      Effect.gen(function* () {
+        expect(yield* networkAfterReset(["local-net"])).toBe("local-net");
+      }),
+    );
+
+    it.effect(
+      "recreates on the generated network when the running database's network is ambiguous",
+      () =>
+        Effect.gen(function* () {
+          expect(yield* networkAfterReset(["local-net", "other-net"])).toBe(
+            "supabase_network_test",
+          );
+        }),
+    );
+
     it.effect(
       "recreates when Docker cannot exec the database's health check but it accepts connections",
       () => {
@@ -2205,6 +2253,25 @@ describe("db reset", () => {
         );
       },
     );
+
+    it.effect("warns and completes a local reset when objects_metadata_path is invalid", () => {
+      const { layer, out, requests } = setup(tmp.current, {
+        toml: 'project_id = "test"\n[storage.buckets.images]\nobjects_path = "./assets"\nobjects_metadata_path = "./assets.json"\n',
+        files: { "supabase/assets/a.txt": "hello", "supabase/assets.json": "{" },
+        args: ["db", "reset"],
+        isLocal: true,
+        storageRoutes: [{ method: "GET", match: "/storage/v1/bucket", body: [] }],
+      });
+      return Effect.gen(function* () {
+        yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+        expect(out.stderrText).toContain(
+          "WARNING: skipped seeding storage buckets: Invalid objects_metadata_path for bucket images: ",
+        );
+        expect(out.stderrText).toContain("assets.json is not valid JSON.");
+        expect(out.stderrText).toContain("Finished ");
+        expect(requests).toEqual([]);
+      });
+    });
 
     it.effect(
       "keeps a vector bucket that is missing from config.toml (prune declines by default)",

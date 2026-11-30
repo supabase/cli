@@ -11159,6 +11159,16 @@
           "201": {
             "description": ""
           },
+          "400": {
+            "description": "The project does not have the PITR add-on, or the request cannot be fulfilled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanGateErrorBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized"
           },
@@ -12006,6 +12016,139 @@
         "x-oauth-scope": "projects:read"
       }
     },
+    "/v2/projects/{ref}/warehouse/replication/restart": {
+      "post": {
+        "description": "Starts a stopped managed pipeline or restarts a starting, started or failed pipeline, preserving the selected tables and saved layouts. Restart interrupts replication; in-progress initial copies may restart from scratch. If lost-slot recreation is configured, startup can rebuild destination tables. The response confirms acceptance only. Incomplete setup markers are preserved and require a successful setup retry. Inspect warehouse status for runtime diagnostics and observed table progress; these observations do not identify completion of this request. Inspect state before retrying an uncertain response.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "operationId": "v2-restart-warehouse-replication",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2WarehouseRestartResponse_Output"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "This feature requires the Pro, Team, or Enterprise organization plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Managed Warehouse pipeline not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Warehouse lifecycle or runtime state does not permit restart",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Restart outcome uncertain; inspect runtime and table state before retrying",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start or restart Warehouse replication",
+        "tags": ["Projects Warehouse"],
+        "x-allowed-plans": ["Pro", "Team", "Enterprise"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: database:write",
+            "position": "after"
+          },
+          {
+            "name": "Only available on Pro, Team, Enterprise",
+            "position": "before"
+          },
+          {
+            "name": "Alpha",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["pipelines"],
+        "x-fga-permissions": [["project_admin_write", "database_write"]],
+        "x-oauth-scope": "database:write",
+        "x-operation": {
+          "group": "warehouse.replication",
+          "method": "restart"
+        },
+        "x-scalar-stability": "experimental"
+      }
+    },
     "/v2/projects/{ref}/warehouse/replication/add": {
       "post": {
         "description": "Adds one eligible source table or the currently eligible tables in a schema to an enabled Warehouse. Existing selections and layouts are preserved; already-selected tables are unchanged. Schema selection excludes future tables, except future partitions of selected partition roots. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline remains stopped and requires an explicit start before copying. Initial copy adds source reads; duration is unknown. Unsafe reattachment of retained data is rejected. The response describes configuration and restart acceptance, not completed copy or streaming. Failures may have partial effects; inspect table and pipeline state before retrying.\n\nThis endpoint is currently in its **Alpha** stage.",
@@ -12467,7 +12610,7 @@
     },
     "/v2/projects/{ref}/warehouse/capacity": {
       "get": {
-        "description": "Returns capacity, admission, assignment-wait, and activation measurements over a bounded time range, using the project’s stored Warehouse placement. Use since or both from and to; the default is the last 30 minutes. Each measurement includes its definition, unit, aggregation, requested and effective ranges, rate_window_seconds, source-sample freshness, availability, coverage, and full series with dimension labels such as reason, kind, and result. Executor invocations in flight are distinct from worker admission grants. Occupied admission includes active plus pending grants. The configured admission limit does not imply an open gate or spare capacity. Missing, stale, and insufficient observations remain unavailable or null; they do not establish healthy or idle capacity. Point timestamps are evaluation times; last_sample_at is the original source-sample time. Rates and latency quantiles describe the effective rate window at each point, not the entire requested range. Each request returns up to eight measurements, and a failure of one measurement does not discard the other results. No raw queries or backend selectors are accepted.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "description": "Returns capacity, admission, assignment-wait, and activation measurements over a bounded time\nrange, using the project’s stored Warehouse placement. Use `since` or both `from` and `to`;\nthe default is the last 30 minutes.\n\nEach measurement includes its definition, unit, aggregation, requested and effective ranges,\n`rate_window_seconds`, source-sample freshness, availability, coverage, and full series with\ndimension labels such as `reason`, `kind`, and `result`.\n\nExecutor invocations in flight are distinct from worker admission grants. Occupied admission\nincludes active plus pending grants. The configured admission limit does not imply an open\ngate or spare capacity. Missing, stale, and insufficient observations remain unavailable or\n`null`; they do not establish healthy or idle capacity.\n\nPoint timestamps are evaluation times; `last_sample_at` is the original source-sample time.\nRates and latency quantiles describe the effective rate window at each point, not the entire\nrequested range.\n\nEach request returns up to eight measurements, and a failure of one measurement does not\ndiscard the other results. No raw queries or backend selectors are accepted.\n\nThis endpoint is currently in its **Alpha** stage.",
         "operationId": "v2-get-warehouse-capacity",
         "parameters": [
           {
@@ -12497,7 +12640,7 @@
             "name": "from",
             "required": false,
             "in": "query",
-            "description": "Range start as an ISO timestamp, within the last 30 days. Requires to; cannot be combined with since.",
+            "description": "Range start as an ISO 8601 timestamp with seconds and a time zone, for example `2026-11-18T09:30:00Z`, within the last 30 days. Requires to; cannot be combined with since.",
             "schema": {
               "format": "date-time",
               "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
@@ -12508,7 +12651,7 @@
             "name": "to",
             "required": false,
             "in": "query",
-            "description": "Range end as an ISO timestamp, no later than server time. Requires from; cannot be combined with since. The service tolerates up to 60 seconds of request delay or clock skew.",
+            "description": "Range end as an ISO 8601 timestamp with seconds and a time zone, for example `2026-11-18T09:30:00Z`, no later than server time. Requires from; cannot be combined with since. The service tolerates up to 60 seconds of request delay or clock skew.",
             "schema": {
               "format": "date-time",
               "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
@@ -12519,7 +12662,7 @@
             "name": "attributes",
             "required": false,
             "in": "query",
-            "description": "Up to eight distinct measurements. Defaults to query_in_flight, worker_admission_limit, worker_admission_active, worker_admission_pending, worker_admission_occupied, admission_rejection_rate, assignment_wait_p95, activation_duration_p95. Supply a comma-separated list. Allowed measurements: query_in_flight, worker_admission_limit, worker_admission_active, worker_admission_pending, worker_admission_occupied, admission_rejection_rate, assignment_wait_mean, assignment_wait_p95, activation_rate, activation_duration_mean, activation_duration_p95.",
+            "description": "Up to eight distinct measurements. Defaults to `query_in_flight`, `worker_admission_limit`, `worker_admission_active`, `worker_admission_pending`, `worker_admission_occupied`, `admission_rejection_rate`, `assignment_wait_p95`, `activation_duration_p95`. Supply a comma-separated list. Allowed measurements: `query_in_flight`, `worker_admission_limit`, `worker_admission_active`, `worker_admission_pending`, `worker_admission_occupied`, `admission_rejection_rate`, `assignment_wait_mean`, `assignment_wait_p95`, `activation_rate`, `activation_duration_mean`, `activation_duration_p95`.",
             "schema": {
               "type": "string"
             }
@@ -12528,7 +12671,7 @@
             "name": "interval",
             "required": false,
             "in": "query",
-            "description": "Defaults to 1m. The effective step increases to stay within 1441 points per series. Rate and latency windows are at least 5m.",
+            "description": "Defaults to 1m. The effective step increases to stay within 1,441 points per series. Rate and latency windows are at least 5m.",
             "schema": {
               "type": "string",
               "enum": ["1m", "5m", "10m", "30m", "1h", "1d"]
@@ -12649,6 +12792,374 @@
         "x-scalar-stability": "experimental"
       }
     },
+    "/v2/projects/{ref}/warehouse/ingestion-stats": {
+      "get": {
+        "description": "Returns DuckLake ingestion throughput and WAL lag from the authorized pipelines and their independently resolved ETL regions. Select from six measurements: events received/processed per second, bytes received/processed per second, replication WAL lag and receive WAL lag. All six are selected by default. Use since or both from and to; defaults to the last 30 minutes. Rates describe each effective rate window. Pipeline IDs and worker, replication-path or event-type dimensions are retained. WAL lag is bytes; negative sentinels become null. Processed throughput acknowledges destination acceptance, not guaranteed durability. Missing, stale and unavailable values remain null. No raw queries or backend selection are accepted. A failure of one measurement does not discard successful siblings. Maintenance, inline-flush and sampled storage-health measurements are available from storage-stats.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "operationId": "v2-get-warehouse-ingestion-stats",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "required": false,
+            "in": "query",
+            "description": "Look back from server time, for example 30m, 2h, or 1d. Defaults to 30m when from/to are omitted. Maximum 30d. Cannot be combined with from/to.",
+            "schema": {
+              "pattern": "^[1-9]\\d*(s|m|h|d)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Range start as an ISO 8601 timestamp with seconds and a time zone, for example `2026-11-18T09:30:00Z`, within the last 30 days. Requires to; cannot be combined with since.",
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Range end as an ISO 8601 timestamp with seconds and a time zone, for example `2026-11-18T09:30:00Z`, no later than server time. Requires from; cannot be combined with since. The service tolerates up to 60 seconds of request delay or clock skew.",
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "attributes",
+            "required": false,
+            "in": "query",
+            "description": "Up to eight distinct measurements. Defaults to `ingestion_events_received_rate`, `ingestion_events_processed_rate`, `ingestion_bytes_received_rate`, `ingestion_bytes_processed_rate`, `replication_wal_lag_bytes`, `replication_receive_wal_lag_bytes`. Supply a comma-separated list. Allowed measurements: `ingestion_events_received_rate`, `ingestion_events_processed_rate`, `ingestion_bytes_received_rate`, `ingestion_bytes_processed_rate`, `replication_wal_lag_bytes`, `replication_receive_wal_lag_bytes`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "interval",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to 1m. The effective step increases to stay within 1,441 points per series. Rate windows are at least 5m.",
+            "schema": {
+              "type": "string",
+              "enum": ["1m", "5m", "10m", "30m", "1h", "1d"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2WarehouseIngestionStatsResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed: Invalid measurement selection, range, interval, or query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "This feature requires the Pro, Team, or Enterprise organization plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "warehouse_metrics_unavailable: Metrics query capacity is temporarily unavailable; retry after a short delay. warehouse_setup_unavailable: Warehouse feature or project metadata unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Inspect Warehouse ingestion throughput and WAL lag",
+        "tags": ["Projects Warehouse"],
+        "x-allowed-plans": ["Pro", "Team", "Enterprise"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: database:read",
+            "position": "after"
+          },
+          {
+            "name": "Only available on Pro, Team, Enterprise",
+            "position": "before"
+          },
+          {
+            "name": "Alpha",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["pipelines"],
+        "x-fga-permissions": [["database_read"]],
+        "x-oauth-scope": "database:read",
+        "x-operation": {
+          "group": "warehouse.inspect",
+          "method": "ingestion-stats"
+        },
+        "x-scalar-stability": "experimental"
+      }
+    },
+    "/v2/projects/{ref}/warehouse/storage-stats": {
+      "get": {
+        "description": "Returns up to eight DuckLake maintenance, inline-flush or sampled storage-health measurements from the authorized pipelines and their independently resolved ETL regions. Use since or both from and to; defaults to the last 30 minutes. Rates describe each effective rate window. Pipeline IDs and allowed operation, outcome, table or controller-process dimensions are retained. Table summary means are observations across tables and time, not current inventories. Sampled health has unknown observation freshness: last_sample_at is scrape receipt, not a successful recent health sample. Catalog-wide metrics require the collector exclusive-ownership gate; shared catalogs remain unavailable. Maintenance pause outcomes differ from run outcomes, and result availability is per controller process without global latest-run ordering. Missing, stale and unavailable values remain null. No raw queries or backend selection are accepted. A failure of one measurement does not discard successful siblings. Throughput and WAL lag are available from ingestion-stats.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "operationId": "v2-get-warehouse-storage-stats",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "required": false,
+            "in": "query",
+            "description": "Look back from server time, for example 30m, 2h, or 1d. Defaults to 30m when from/to are omitted. Maximum 30d. Cannot be combined with from/to.",
+            "schema": {
+              "pattern": "^[1-9]\\d*(s|m|h|d)$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Range start as an ISO 8601 timestamp with seconds and a time zone, for example `2026-11-18T09:30:00Z`, within the last 30 days. Requires to; cannot be combined with since.",
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Range end as an ISO 8601 timestamp with seconds and a time zone, for example `2026-11-18T09:30:00Z`, no later than server time. Requires from; cannot be combined with since. The service tolerates up to 60 seconds of request delay or clock skew.",
+            "schema": {
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "attributes",
+            "required": false,
+            "in": "query",
+            "description": "Up to eight distinct measurements. Defaults to `maintenance_pause_active`, `maintenance_run_rate`, `inline_flush_rows_rate`, `table_active_data_file_avg_size_bytes_mean`, `table_small_file_ratio_mean`, `table_deleted_row_ratio_mean`, `catalog_deletion_backlog_bytes`, `catalog_oldest_deletion_age`. Supply a comma-separated list. Allowed measurements: `maintenance_request_rate`, `maintenance_pause_active`, `maintenance_pause_duration_mean`, `maintenance_run_rate`, `maintenance_results_available`, `maintenance_merge_adjacent_files_created_rate`, `maintenance_rewrite_data_files_created_rate`, `maintenance_expired_snapshots_rate`, `maintenance_cleaned_up_files_rate`, `inline_flush_rows_rate`, `inline_flush_rows_mean`, `inline_flush_duration_mean`, `table_active_data_files_mean`, `table_active_data_bytes_mean`, `table_active_data_file_avg_size_bytes_mean`, `table_small_file_ratio_mean`, `table_active_delete_files_mean`, `table_active_delete_bytes_mean`, `table_deleted_row_ratio_mean`, `table_inlined_data_bytes`, `catalog_active_data_files`, `catalog_snapshots`, `catalog_oldest_snapshot_age`, `catalog_deletion_backlog_files`, `catalog_deletion_backlog_bytes`, `catalog_oldest_deletion_age`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "interval",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to 1m. The effective step increases to stay within 1,441 points per series. Rate and latency windows are at least 5m.",
+            "schema": {
+              "type": "string",
+              "enum": ["1m", "5m", "10m", "30m", "1h", "1d"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2WarehouseStorageStatsResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed: Invalid measurement selection, range, interval, or query parameter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "This feature requires the Pro, Team, or Enterprise organization plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "warehouse_metrics_unavailable: Metrics query capacity is temporarily unavailable; retry after a short delay. warehouse_setup_unavailable: Warehouse feature or project metadata unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Inspect Warehouse storage and maintenance statistics",
+        "tags": ["Projects Warehouse"],
+        "x-allowed-plans": ["Pro", "Team", "Enterprise"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: database:read",
+            "position": "after"
+          },
+          {
+            "name": "Only available on Pro, Team, Enterprise",
+            "position": "before"
+          },
+          {
+            "name": "Alpha",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["pipelines"],
+        "x-fga-permissions": [["database_read"]],
+        "x-oauth-scope": "database:read",
+        "x-operation": {
+          "group": "warehouse.inspect",
+          "method": "storage-stats"
+        },
+        "x-scalar-stability": "experimental"
+      }
+    },
     "/v2/projects/{ref}/warehouse/query-stats": {
       "get": {
         "description": "Returns aggregate workload measurements over a bounded time range, using the project’s stored Warehouse placement. Use since or both from and to; the default is the last 30 minutes. Each measurement includes its definition, unit, aggregation, requested and effective ranges, rate_window_seconds, source-sample freshness, availability, and full series with dimension labels. Point timestamps are evaluation times; last_sample_at is the original source-sample time. Rates and latency quantiles describe the effective rate window at each point, not the entire requested range. Do not average interval percentiles into a whole-range percentile. Executor invocations include metadata/schema work and are not counts of user SQL statements. Timeouts are included in errors; cancellation is separate. Missing and unavailable values remain null. No query history, individual-query attribution, raw queries, or backend selectors are exposed. Each request returns up to eight measurements. A failure of one measurement does not discard the other results.\n\nThis endpoint is currently in its **Alpha** stage.",
@@ -12681,7 +13192,7 @@
             "name": "from",
             "required": false,
             "in": "query",
-            "description": "Range start as an ISO timestamp, within the last 30 days. Requires to; cannot be combined with since.",
+            "description": "Range start as an ISO 8601 timestamp with seconds and a time zone, for example `2026-11-18T09:30:00Z`, within the last 30 days. Requires to; cannot be combined with since.",
             "schema": {
               "format": "date-time",
               "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
@@ -12692,7 +13203,7 @@
             "name": "to",
             "required": false,
             "in": "query",
-            "description": "Range end as an ISO timestamp, no later than server time. Requires from; cannot be combined with since. The service tolerates up to 60 seconds of request delay or clock skew.",
+            "description": "Range end as an ISO 8601 timestamp with seconds and a time zone, for example `2026-11-18T09:30:00Z`, no later than server time. Requires from; cannot be combined with since. The service tolerates up to 60 seconds of request delay or clock skew.",
             "schema": {
               "format": "date-time",
               "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
@@ -12703,7 +13214,7 @@
             "name": "attributes",
             "required": false,
             "in": "query",
-            "description": "Up to eight distinct measurements. Defaults to query_rate, query_duration_p50, query_duration_p95, query_duration_p99, query_error_rate, query_timeout_rate. Supply a comma-separated list. Allowed measurements: query_rate, query_error_rate, query_timeout_rate, query_canceled_rate, query_duration_mean, query_duration_p50, query_duration_p95, query_duration_p99, duckdb_duration_mean, rpc_rate, rpc_duration_mean, rpc_duration_p95.",
+            "description": "Up to eight distinct measurements. Defaults to `query_rate`, `query_duration_p50`, `query_duration_p95`, `query_duration_p99`, `query_error_rate`, `query_timeout_rate`. Supply a comma-separated list. Allowed measurements: `query_rate`, `query_error_rate`, `query_timeout_rate`, `query_canceled_rate`, `query_duration_mean`, `query_duration_p50`, `query_duration_p95`, `query_duration_p99`, `duckdb_duration_mean`, `rpc_rate`, `rpc_duration_mean`, `rpc_duration_p95`.",
             "schema": {
               "type": "string"
             }
@@ -12712,7 +13223,7 @@
             "name": "interval",
             "required": false,
             "in": "query",
-            "description": "Defaults to 1m. The effective step increases to stay within 1441 points per series. Rate and latency windows are at least 5m.",
+            "description": "Defaults to 1m. The effective step increases to stay within 1,441 points per series. Rate and latency windows are at least 5m.",
             "schema": {
               "type": "string",
               "enum": ["1m", "5m", "10m", "30m", "1h", "1d"]
@@ -13542,7 +14053,7 @@
     },
     "/v2/projects/{ref}/warehouse/status": {
       "get": {
-        "description": "Returns provisioning, configured compute, replication, cleanup lifecycle and supported capabilities, including when individual dependencies are unavailable. Enabled Warehouse state is independent of the selected table count. Readiness is inferred from configuration and replication; query connectivity is not checked. Does not inspect the FDW. Observation timestamps are retrieval times, separate from table sync lag, pipeline apply lag and feedback age. Read access remains available without a replication entitlement; mutation endpoints enforce their own entitlements and permissions.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "description": "Returns provisioning, configured compute, replication, cleanup lifecycle and supported capabilities, including when individual dependencies are unavailable. Enabled Warehouse state is independent of the selected table count. Readiness is inferred from configuration and replication; query connectivity is not checked. Does not inspect the FDW. Observation timestamps are retrieval times, separate from table sync lag, pipeline apply lag and feedback age. Read access remains available without a replication entitlement; mutation endpoints enforce their own entitlements and permissions. Runtime diagnostics classify current failures. Table errors and progress are explicitly current, last-known or unavailable; they do not establish completion of a particular restart or resync. Capabilities describe Management API operations: workload_metrics includes query-stats and capacity; query_explain does not describe SQL EXPLAIN through the Warehouse connection.\n\nThis endpoint is currently in its **Alpha** stage.",
         "operationId": "v2-get-warehouse-status",
         "parameters": [
           {
@@ -13640,7 +14151,7 @@
     },
     "/v2/projects/{ref}/warehouse/connection": {
       "get": {
-        "description": "Returns the public Arrow Flight SQL endpoint resolved from the project's Warehouse routing, with TLS required on port 443. Status is configured availability and query connectivity is not checked, so DNS readiness does not prove a query will succeed. Login uses a role in the source project database with that role's existing password (postgres uses the project database password), including when the catalog and storage are in another project. The role needs supabase_warehouse_reader membership, which is separate from Management API authorization. No passwords, tokens, catalog credentials or private endpoints are returned, and endpoint, host and port are null unless status is available or pending. Example client: usql -W 'flightsql://postgres@<host>:443?tls=enabled'.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "description": "Returns the public Arrow Flight SQL endpoint resolved from the project's Warehouse routing, with TLS required on port 443. Status is configured availability and query connectivity is not checked, so DNS readiness does not prove a query will succeed. Login uses a role in the source project database with that role's existing password (postgres uses the project database password), including when the catalog and storage are in another project. The role needs supabase_warehouse_reader membership, which is separate from Management API authorization. No passwords, tokens, catalog credentials or private endpoints are returned, and endpoint, host and port are null unless status is available or pending. Example client: Databow. See the [Databow installation guide](https://docs.columnar.tech/databow/installation/) for setup instructions, then connect with `databow --driver flightsql --uri 'grpc+tls://<host>:443' --username postgres --password '<password>'`.\n\nThis endpoint is currently in its **Alpha** stage.",
         "operationId": "v2-get-warehouse-connection",
         "parameters": [
           {
@@ -14829,9 +15340,107 @@
             "position": "after"
           }
         ],
-        "x-endpoint-owners": ["infra", "control-plane"],
+        "x-endpoint-owners": ["managed-postgres", "control-plane"],
         "x-fga-permissions": [["backups_write"]],
         "x-oauth-scope": "database:write"
+      }
+    },
+    "/v2/projects/{ref}/backups/downloadable-backups": {
+      "get": {
+        "operationId": "v2-project-get-downloadable-backups",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadableBackupsResponse_Output"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Failed to get project backups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Gets backups that might be downloadable, but potentially not restorable.",
+        "tags": ["Projects"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: database:read",
+            "position": "after"
+          }
+        ],
+        "x-endpoint-owners": ["managed-postgres", "control-plane"],
+        "x-fga-permissions": [["backups_read"]],
+        "x-oauth-scope": "database:read"
       }
     },
     "/v2/projects/{ref}/branches": {
@@ -15158,18 +15767,22 @@
             "in": "query",
             "schema": {
               "properties": {
-                "size": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 100
+                "before": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "minLength": 1
                 },
                 "after": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
                   "type": "string",
                   "minLength": 1
                 },
-                "before": {
+                "size": {
+                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "example": "10",
+                  "default": "20",
                   "type": "string",
-                  "minLength": 1
+                  "pattern": "^-?\\d+$"
                 }
               },
               "type": "object"
@@ -16696,6 +17309,1020 @@
         "x-scalar-stability": "experimental"
       }
     },
+    "/v2/projects/{ref}/database/clone/cloneable-backups": {
+      "get": {
+        "operationId": "v2-projects-database-cloneable-backups",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloneableBackupsResponse_Output"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Failed to list cloneable backups candidates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the valid physical backups that can be used to clone into a new project",
+        "tags": ["Projects"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: database:read",
+            "position": "after"
+          }
+        ],
+        "x-endpoint-owners": ["managed-postgres", "control-plane"],
+        "x-fga-permissions": [["backups_read"]],
+        "x-oauth-scope": "database:read"
+      }
+    },
+    "/v2/projects/{ref}/database/clone/status": {
+      "get": {
+        "operationId": "v2-projects-database-clone-status",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloneStatusResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request for clone project status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Failed to retrieve clone project status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Retrieve the current status of an existing cloning process",
+        "tags": ["Projects"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: database:read",
+            "position": "after"
+          }
+        ],
+        "x-endpoint-owners": ["managed-postgres", "control-plane"],
+        "x-fga-permissions": [["backups_read"]],
+        "x-oauth-scope": "database:read"
+      }
+    },
+    "/v2/projects/{ref}/environments/{environment}/variables": {
+      "get": {
+        "description": "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
+        "operationId": "v2-list-environment-variables",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "required": true,
+            "in": "path",
+            "description": "Environment of the project. The default branch uses `production`, every other branch `development`.",
+            "schema": {
+              "type": "string",
+              "enum": ["production", "development"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2ListEnvironmentVariablesResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not the root project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List variables of an environment",
+        "tags": ["Environments"],
+        "x-badges": [
+          {
+            "name": "Beta",
+            "position": "before"
+          },
+          {
+            "name": "OAuth scope: environment:read",
+            "position": "after"
+          }
+        ],
+        "x-endpoint-owners": ["control-plane"],
+        "x-fga-permissions": [["environment_variables_read"]],
+        "x-oauth-scope": "environment:read",
+        "x-scalar-stability": "experimental"
+      }
+    },
+    "/v2/projects/{ref}/environments/{environment}/variables/{name}": {
+      "put": {
+        "description": "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
+        "operationId": "v2-set-environment-variable",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "required": true,
+            "in": "path",
+            "description": "Environment of the project. The default branch uses `production`, every other branch `development`.",
+            "schema": {
+              "type": "string",
+              "enum": ["production", "development"]
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "description": "Name of the variable or secret. Variables and secrets share one namespace. Must not start with the SUPABASE_ prefix.",
+            "schema": {
+              "maxLength": 256,
+              "pattern": "^(?!SUPABASE_)[A-Za-z_][A-Za-z0-9_]*$",
+              "example": "API_URL",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SetEnvironmentVariableRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2EnvironmentVariableResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not the root project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The name belongs to a secret of the environment, or the environment holds the maximum number of entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or replace a variable in an environment",
+        "tags": ["Environments"],
+        "x-badges": [
+          {
+            "name": "Beta",
+            "position": "before"
+          },
+          {
+            "name": "OAuth scope: environment:write",
+            "position": "after"
+          }
+        ],
+        "x-endpoint-owners": ["control-plane"],
+        "x-fga-permissions": [["environment_variables_write"]],
+        "x-oauth-scope": "environment:write",
+        "x-scalar-stability": "experimental"
+      },
+      "delete": {
+        "description": "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
+        "operationId": "v2-delete-environment-variable",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "required": true,
+            "in": "path",
+            "description": "Environment of the project. The default branch uses `production`, every other branch `development`.",
+            "schema": {
+              "type": "string",
+              "enum": ["production", "development"]
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "description": "Name of the variable or secret. Variables and secrets share one namespace. Must not start with the SUPABASE_ prefix.",
+            "schema": {
+              "maxLength": 256,
+              "pattern": "^(?!SUPABASE_)[A-Za-z_][A-Za-z0-9_]*$",
+              "example": "API_URL",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "Not the root project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Variable not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a variable from an environment",
+        "tags": ["Environments"],
+        "x-badges": [
+          {
+            "name": "Beta",
+            "position": "before"
+          },
+          {
+            "name": "OAuth scope: environment:write",
+            "position": "after"
+          }
+        ],
+        "x-endpoint-owners": ["control-plane"],
+        "x-fga-permissions": [["environment_variables_write"]],
+        "x-oauth-scope": "environment:write",
+        "x-scalar-stability": "experimental"
+      }
+    },
+    "/v2/projects/{ref}/environments/{environment}/secrets": {
+      "get": {
+        "description": "Returns the names of the secrets. Secret values are never returned.\n\nThis endpoint is currently in its **Beta** stage.",
+        "operationId": "v2-list-environment-secrets",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "required": true,
+            "in": "path",
+            "description": "Environment of the project. The default branch uses `production`, every other branch `development`.",
+            "schema": {
+              "type": "string",
+              "enum": ["production", "development"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2ListEnvironmentSecretsResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not the root project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List secrets of an environment",
+        "tags": ["Environments"],
+        "x-badges": [
+          {
+            "name": "Beta",
+            "position": "before"
+          },
+          {
+            "name": "OAuth scope: secrets:read",
+            "position": "after"
+          }
+        ],
+        "x-endpoint-owners": ["control-plane"],
+        "x-fga-permissions": [["environment_secrets_read"]],
+        "x-oauth-scope": "secrets:read",
+        "x-scalar-stability": "experimental"
+      }
+    },
+    "/v2/projects/{ref}/environments/{environment}/secrets/{name}": {
+      "put": {
+        "description": "Encrypts the value with the environment's data encryption key and stores it. The value cannot be read back.\n\nThis endpoint is currently in its **Beta** stage.",
+        "operationId": "v2-set-environment-secret",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "required": true,
+            "in": "path",
+            "description": "Environment of the project. The default branch uses `production`, every other branch `development`.",
+            "schema": {
+              "type": "string",
+              "enum": ["production", "development"]
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "description": "Name of the variable or secret. Variables and secrets share one namespace. Must not start with the SUPABASE_ prefix.",
+            "schema": {
+              "maxLength": 256,
+              "pattern": "^(?!SUPABASE_)[A-Za-z_][A-Za-z0-9_]*$",
+              "example": "API_URL",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2SetEnvironmentSecretRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2EnvironmentSecretResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not the root project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The name belongs to a variable of the environment, or the environment holds the maximum number of entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or replace a secret in an environment",
+        "tags": ["Environments"],
+        "x-badges": [
+          {
+            "name": "Beta",
+            "position": "before"
+          },
+          {
+            "name": "OAuth scope: secrets:write",
+            "position": "after"
+          }
+        ],
+        "x-endpoint-owners": ["control-plane"],
+        "x-fga-permissions": [["environment_secrets_write"]],
+        "x-oauth-scope": "secrets:write",
+        "x-scalar-stability": "experimental"
+      },
+      "delete": {
+        "description": "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
+        "operationId": "v2-delete-environment-secret",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "required": true,
+            "in": "path",
+            "description": "Environment of the project. The default branch uses `production`, every other branch `development`.",
+            "schema": {
+              "type": "string",
+              "enum": ["production", "development"]
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "description": "Name of the variable or secret. Variables and secrets share one namespace. Must not start with the SUPABASE_ prefix.",
+            "schema": {
+              "maxLength": 256,
+              "pattern": "^(?!SUPABASE_)[A-Za-z_][A-Za-z0-9_]*$",
+              "example": "API_URL",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "Not the root project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Secret not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a secret from an environment",
+        "tags": ["Environments"],
+        "x-badges": [
+          {
+            "name": "Beta",
+            "position": "before"
+          },
+          {
+            "name": "OAuth scope: secrets:write",
+            "position": "after"
+          }
+        ],
+        "x-endpoint-owners": ["control-plane"],
+        "x-fga-permissions": [["environment_secrets_write"]],
+        "x-oauth-scope": "secrets:write",
+        "x-scalar-stability": "experimental"
+      }
+    },
+    "/v2/projects/{ref}/environments/{environment}/deploy": {
+      "post": {
+        "description": "Starts a run on every branch that uses the environment: the default branch for `production`, every other branch for `development`. Runs are asynchronous. Poll each one with `GET /v1/projects/{project_ref}/actions/{workflow_run_id}`. A branch is skipped and listed with a `skipped_reason` when it is scheduled for deletion, not healthy (for example paused) or has no GitHub connection.\n\nThis endpoint is currently in its **Beta** stage.",
+        "operationId": "v2-deploy-environment",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "required": true,
+            "in": "path",
+            "description": "Environment of the project. The default branch uses `production`, every other branch `development`.",
+            "schema": {
+              "type": "string",
+              "enum": ["production", "development"]
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2DeployEnvironmentResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not the root project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Failed to start a run on any branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Deploy an environment to its branches",
+        "tags": ["Environments"],
+        "x-badges": [
+          {
+            "name": "Beta",
+            "position": "before"
+          },
+          {
+            "name": "OAuth scope: environment:write",
+            "position": "after"
+          }
+        ],
+        "x-endpoint-owners": ["dev-workflows"],
+        "x-fga-permissions": [["branching_development_write"], ["branching_production_write"]],
+        "x-oauth-scope": "environment:write",
+        "x-scalar-stability": "experimental"
+      }
+    },
     "/v2/organizations/{slug}/roles": {
       "get": {
         "description": "Returns a list of org-level roles for the organization.",
@@ -16774,6 +18401,142 @@
       }
     },
     "/v2/organizations/{slug}/members/invitations": {
+      "get": {
+        "description": "Returns a cursor-paginated list of invitations that have been sent but not yet accepted. Invitation links stop working 24 hours after `invited_at` (see `expires_at`), but an expired invitation stays listed and still blocks re-inviting the same email with the same SSO requirement until it is deleted. To resend, delete it first and create it again with the same `require_sso` value as the original request; revoking an invitation to the owner role requires an owner.",
+        "operationId": "v2-list-organization-invitations",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "description": "Organization slug",
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "example": "tsrqponmlkjihgfedcba",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "properties": {
+                "before": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "pattern": "^\\d{1,15}$",
+                  "example": "1024"
+                },
+                "after": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "pattern": "^\\d{1,15}$",
+                  "example": "1024"
+                },
+                "size": {
+                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "example": "10",
+                  "default": "20",
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                }
+              },
+              "type": "object"
+            },
+            "style": "deepObject"
+          },
+          {
+            "name": "filter",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "properties": {
+                "email": {
+                  "type": "string",
+                  "format": "email",
+                  "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                }
+              },
+              "type": "object"
+            },
+            "style": "deepObject"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2ListInvitationsResponse_Output"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "This feature requires the Team, or Enterprise organization plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lists pending organization invitations",
+        "tags": ["Organizations Members Invitations"],
+        "x-allowed-plans": ["Team", "Enterprise"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: organizations:read",
+            "position": "after"
+          },
+          {
+            "name": "Only available on Team, Enterprise",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["control-plane"],
+        "x-fga-permissions": [["members_read"]],
+        "x-oauth-scope": "organizations:read"
+      },
       "post": {
         "description": "Creates member invitations for an organization. Each invitation can have different role and project scope settings.",
         "operationId": "v2-create-organization-invitations",
@@ -16833,6 +18596,16 @@
           },
           "403": {
             "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An invitation with the same SSO requirement is already pending for one of the emails, or the user is already a member. Delete the pending invitation to resend it; revoking an invitation to the owner role requires an owner.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16941,6 +18714,16 @@
               }
             }
           },
+          "404": {
+            "description": "No pending invitation exists for one of the emails.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded",
             "content": {
@@ -16997,20 +18780,24 @@
             "in": "query",
             "schema": {
               "properties": {
-                "size": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 100
+                "before": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 "after": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
                   "type": "string",
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
-                "before": {
+                "size": {
+                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "example": "10",
+                  "default": "20",
                   "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  "pattern": "^-?\\d+$"
                 }
               },
               "type": "object"
@@ -17341,18 +19128,22 @@
             "in": "query",
             "schema": {
               "properties": {
-                "size": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 100
+                "before": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "minLength": 1
                 },
                 "after": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
                   "type": "string",
                   "minLength": 1
                 },
-                "before": {
+                "size": {
+                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "example": "10",
+                  "default": "20",
                   "type": "string",
-                  "minLength": 1
+                  "pattern": "^-?\\d+$"
                 }
               },
               "type": "object"
@@ -17463,26 +19254,28 @@
             "in": "query",
             "schema": {
               "properties": {
-                "size": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 100
+                "before": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "minLength": 20,
+                  "maxLength": 20,
+                  "pattern": "^[a-z]+$",
+                  "example": "abcdefghijklmnopqrst"
                 },
                 "after": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
                   "type": "string",
                   "minLength": 20,
                   "maxLength": 20,
                   "pattern": "^[a-z]+$",
-                  "description": "Project ref",
                   "example": "abcdefghijklmnopqrst"
                 },
-                "before": {
+                "size": {
+                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "example": "10",
+                  "default": "20",
                   "type": "string",
-                  "minLength": 20,
-                  "maxLength": 20,
-                  "pattern": "^[a-z]+$",
-                  "description": "Project ref",
-                  "example": "abcdefghijklmnopqrst"
+                  "pattern": "^-?\\d+$"
                 }
               },
               "type": "object"
@@ -17676,23 +19469,25 @@
           },
           {
             "in": "query",
-            "name": "page[offset]",
+            "name": "page",
             "schema": {
-              "default": "0",
-              "type": "string",
-              "pattern": "^\\d+$"
+              "type": "object",
+              "properties": {
+                "offset": {
+                  "description": "Offset for offset-based pagination.\n\nOffset should be dividable by `page[limit]` without a reminder (`offset % limit === 0`), otherwise it will cause weird behavior when used on a frontend.",
+                  "default": "0",
+                  "type": "string",
+                  "pattern": "^\\d+$"
+                },
+                "limit": {
+                  "description": "Up to how many records to return.",
+                  "default": "20",
+                  "type": "string",
+                  "pattern": "^\\d+$"
+                }
+              }
             },
-            "description": "Offset for offset-based pagination.\n\nOffset should be dividable by `page[limit]` without a reminder (`offset % limit === 0`), otherwise it will cause weird behavior when used on a frontend."
-          },
-          {
-            "in": "query",
-            "name": "page[limit]",
-            "schema": {
-              "default": "20",
-              "type": "string",
-              "pattern": "^\\d+$"
-            },
-            "description": "Up to how many records to return."
+            "style": "deepObject"
           }
         ],
         "tags": ["Project webhooks"],
@@ -22627,33 +24422,32 @@
           },
           {
             "in": "query",
-            "name": "page[before]",
+            "name": "page",
             "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              "type": "object",
+              "properties": {
+                "before": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "after": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "size": {
+                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "example": "10",
+                  "default": "20",
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                }
+              }
             },
-            "description": "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param."
-          },
-          {
-            "in": "query",
-            "name": "page[after]",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            },
-            "description": "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param."
-          },
-          {
-            "in": "query",
-            "name": "page[size]",
-            "schema": {
-              "default": "20",
-              "type": "string",
-              "pattern": "^\\d+$"
-            },
-            "description": "Up to how many records to return."
+            "style": "deepObject"
           }
         ],
         "tags": ["Project webhooks"],
@@ -26080,23 +27874,25 @@
           },
           {
             "in": "query",
-            "name": "page[offset]",
+            "name": "page",
             "schema": {
-              "default": "0",
-              "type": "string",
-              "pattern": "^\\d+$"
+              "type": "object",
+              "properties": {
+                "offset": {
+                  "description": "Offset for offset-based pagination.\n\nOffset should be dividable by `page[limit]` without a reminder (`offset % limit === 0`), otherwise it will cause weird behavior when used on a frontend.",
+                  "default": "0",
+                  "type": "string",
+                  "pattern": "^\\d+$"
+                },
+                "limit": {
+                  "description": "Up to how many records to return.",
+                  "default": "20",
+                  "type": "string",
+                  "pattern": "^\\d+$"
+                }
+              }
             },
-            "description": "Offset for offset-based pagination.\n\nOffset should be dividable by `page[limit]` without a reminder (`offset % limit === 0`), otherwise it will cause weird behavior when used on a frontend."
-          },
-          {
-            "in": "query",
-            "name": "page[limit]",
-            "schema": {
-              "default": "20",
-              "type": "string",
-              "pattern": "^\\d+$"
-            },
-            "description": "Up to how many records to return."
+            "style": "deepObject"
           }
         ],
         "tags": ["Organization webhooks"],
@@ -31019,33 +32815,32 @@
           },
           {
             "in": "query",
-            "name": "page[before]",
+            "name": "page",
             "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              "type": "object",
+              "properties": {
+                "before": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "after": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "size": {
+                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "example": "10",
+                  "default": "20",
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                }
+              }
             },
-            "description": "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param."
-          },
-          {
-            "in": "query",
-            "name": "page[after]",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            },
-            "description": "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param."
-          },
-          {
-            "in": "query",
-            "name": "page[size]",
-            "schema": {
-              "default": "20",
-              "type": "string",
-              "pattern": "^\\d+$"
-            },
-            "description": "Up to how many records to return."
+            "style": "deepObject"
           }
         ],
         "tags": ["Organization webhooks"],
@@ -34697,7 +36492,7 @@
                 "description": "Entitlement feature key that failed the check"
               },
               "upgrade_url": {
-                "description": "Billing page URL for the organization, present when the org is resolvable",
+                "description": "Dashboard URL where the feature can be unlocked: the organization billing page, or the project add-ons page when a per-project add-on is missing. Present when the organization or project is resolvable",
                 "type": "string"
               }
             },
@@ -40532,6 +42327,21 @@
                       "items": {
                         "type": "number"
                       }
+                    },
+                    "extension_name": {
+                      "type": "string"
+                    },
+                    "installed_version": {
+                      "type": "string"
+                    },
+                    "default_version": {
+                      "type": "string"
+                    },
+                    "foreign_key": {
+                      "type": "string"
+                    },
+                    "arguments": {
+                      "type": "string"
                     }
                   }
                 },
@@ -44408,6 +46218,225 @@
         },
         "required": ["projects", "pagination"]
       },
+      "V2WarehouseRestartResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "Resource type.",
+                "enum": ["warehouse_replication_restart"]
+              },
+              "id": {
+                "type": "string"
+              },
+              "attributes": {
+                "type": "object",
+                "properties": {
+                  "pipeline_id": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": ["start", "restart"]
+                  },
+                  "application_status": {
+                    "type": "string",
+                    "description": "The runtime request was accepted. This does not establish resumed replication or completed initial copies.",
+                    "enum": ["accepted"]
+                  },
+                  "pipeline_status_before": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pipeline_id",
+                  "action",
+                  "application_status",
+                  "pipeline_status_before"
+                ]
+              }
+            },
+            "required": ["type", "id", "attributes"]
+          }
+        },
+        "required": ["data"]
+      },
+      "APIErrorObject": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "bad_request",
+              "conflict",
+              "forbidden",
+              "internal_server_error",
+              "not_found",
+              "payment_required",
+              "rate_limit_exceeded",
+              "request_timeout",
+              "request_too_large",
+              "unauthorized",
+              "validation_failed",
+              "warehouse_selection_empty",
+              "warehouse_selection_conflict",
+              "warehouse_selection_changed",
+              "warehouse_lifecycle_conflict",
+              "warehouse_setup_invalid",
+              "warehouse_not_found",
+              "warehouse_metrics_unavailable",
+              "warehouse_setup_unavailable",
+              "agentic_credential_not_found",
+              "backup_unsupported",
+              "branch_admin_required",
+              "compute_build_context_too_large",
+              "compute_build_in_progress",
+              "compute_deploy_rate_limit_exceeded",
+              "compute_instance_limit_exceeded",
+              "compute_instance_not_found",
+              "compute_not_enabled",
+              "compute_request_rejected",
+              "compute_unavailable",
+              "environment_deploy_launch_failed",
+              "environment_deploy_partially_failed",
+              "environment_root_project_required",
+              "environment_secret_not_found",
+              "environment_variable_already_exists",
+              "environment_variable_limit_reached",
+              "environment_variable_not_found",
+              "notebook_cell_duplicate",
+              "notebook_cell_unknown",
+              "notebook_disabled",
+              "notebook_not_found",
+              "notebook_sort_invalid",
+              "organization_invitation_email_delivery_failed",
+              "organization_invitations_partially_failed",
+              "organization_inviter_email_missing",
+              "organization_role_name_invalid",
+              "organization_role_not_entitled",
+              "pagination_cursor_invalid",
+              "project_branch_resync_unsupported",
+              "project_not_found",
+              "project_privatelink_disabled",
+              "project_transfer_disabled",
+              "delivery_not_found",
+              "endpoint_disabled",
+              "endpoint_event_type_not_subscribed",
+              "endpoint_not_found",
+              "endpoint_url_unresolvable",
+              "webhooks_access_disabled"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "links": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "href": {
+                  "type": "string"
+                },
+                "rel": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "describedby": {
+                  "type": "string"
+                },
+                "meta": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              },
+              "required": ["href"]
+            }
+          },
+          "meta": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "links": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "href": {
+                        "type": "string"
+                      },
+                      "rel": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "type": "string"
+                      },
+                      "describedby": {
+                        "type": "string"
+                      },
+                      "meta": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": ["href"]
+                  }
+                },
+                "meta": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              },
+              "required": ["code", "message"]
+            }
+          }
+        },
+        "required": ["code", "message"],
+        "ref": "APIErrorObject"
+      },
+      "ErrorResponseBody": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/APIErrorObject"
+          }
+        },
+        "required": ["error"]
+      },
       "V2WarehouseReplicationRequest": {
         "type": "object",
         "properties": {
@@ -44617,171 +46646,6 @@
         },
         "required": ["data"]
       },
-      "APIErrorObject": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string",
-            "enum": [
-              "bad_request",
-              "forbidden",
-              "internal_server_error",
-              "not_found",
-              "payment_required",
-              "rate_limit_exceeded",
-              "request_timeout",
-              "request_too_large",
-              "unauthorized",
-              "validation_failed",
-              "warehouse_selection_empty",
-              "warehouse_selection_conflict",
-              "warehouse_selection_changed",
-              "warehouse_lifecycle_conflict",
-              "warehouse_setup_invalid",
-              "warehouse_not_found",
-              "warehouse_metrics_unavailable",
-              "warehouse_setup_unavailable",
-              "agentic_credential_not_found",
-              "backup_unsupported",
-              "branch_admin_required",
-              "compute_build_context_too_large",
-              "compute_build_in_progress",
-              "compute_deploy_rate_limit_exceeded",
-              "compute_instance_limit_exceeded",
-              "compute_instance_not_found",
-              "compute_not_enabled",
-              "compute_request_rejected",
-              "compute_unavailable",
-              "notebook_cell_duplicate",
-              "notebook_cell_unknown",
-              "notebook_disabled",
-              "notebook_not_found",
-              "notebook_sort_invalid",
-              "organization_invitation_email_delivery_failed",
-              "organization_invitations_partially_failed",
-              "organization_inviter_email_missing",
-              "organization_role_name_invalid",
-              "organization_role_not_entitled",
-              "pagination_cursor_invalid",
-              "project_branch_resync_unsupported",
-              "project_not_found",
-              "project_privatelink_disabled",
-              "project_transfer_disabled",
-              "delivery_not_found",
-              "endpoint_disabled",
-              "endpoint_event_type_not_subscribed",
-              "endpoint_not_found",
-              "endpoint_url_unresolvable",
-              "webhooks_access_disabled"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "links": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "object",
-              "properties": {
-                "href": {
-                  "type": "string"
-                },
-                "rel": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                },
-                "type": {
-                  "type": "string"
-                },
-                "describedby": {
-                  "type": "string"
-                },
-                "meta": {
-                  "type": "object",
-                  "additionalProperties": {}
-                }
-              },
-              "required": ["href"]
-            }
-          },
-          "meta": {
-            "type": "object",
-            "additionalProperties": {}
-          },
-          "issues": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "code": {
-                  "type": "string"
-                },
-                "message": {
-                  "type": "string"
-                },
-                "description": {
-                  "type": "string"
-                },
-                "links": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "object",
-                    "properties": {
-                      "href": {
-                        "type": "string"
-                      },
-                      "rel": {
-                        "type": "string"
-                      },
-                      "title": {
-                        "type": "string"
-                      },
-                      "type": {
-                        "type": "string"
-                      },
-                      "describedby": {
-                        "type": "string"
-                      },
-                      "meta": {
-                        "type": "object",
-                        "additionalProperties": {}
-                      }
-                    },
-                    "required": ["href"]
-                  }
-                },
-                "meta": {
-                  "type": "object",
-                  "additionalProperties": {}
-                }
-              },
-              "required": ["code", "message"]
-            }
-          }
-        },
-        "required": ["code", "message"],
-        "ref": "APIErrorObject"
-      },
-      "ErrorResponseBody": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "$ref": "#/components/schemas/APIErrorObject"
-          }
-        },
-        "required": ["error"]
-      },
       "V2WarehouseResyncRequest": {
         "type": "object",
         "properties": {
@@ -44799,7 +46663,7 @@
                   "schema": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "Literal source PostgreSQL schema. Omit table to select its current tables."
+                    "description": "Literal source PostgreSQL schema of the table."
                   },
                   "table": {
                     "type": "string",
@@ -45017,29 +46881,17 @@
                 "id": {
                   "type": "string",
                   "enum": [
-                    "query_rate",
-                    "query_error_rate",
-                    "query_timeout_rate",
-                    "query_canceled_rate",
-                    "query_duration_mean",
-                    "query_duration_p50",
-                    "query_duration_p95",
-                    "query_duration_p99",
-                    "duckdb_duration_mean",
-                    "assignment_wait_mean",
-                    "assignment_wait_p95",
                     "query_in_flight",
-                    "admission_rejection_rate",
                     "worker_admission_limit",
                     "worker_admission_active",
                     "worker_admission_pending",
                     "worker_admission_occupied",
+                    "admission_rejection_rate",
+                    "assignment_wait_mean",
+                    "assignment_wait_p95",
                     "activation_rate",
                     "activation_duration_mean",
-                    "activation_duration_p95",
-                    "rpc_rate",
-                    "rpc_duration_mean",
-                    "rpc_duration_p95"
+                    "activation_duration_p95"
                   ]
                 },
                 "attributes": {
@@ -45048,87 +46900,8 @@
                     "project_ref": {
                       "type": "string"
                     },
-                    "metric": {
-                      "type": "string",
-                      "enum": [
-                        "query_rate",
-                        "query_error_rate",
-                        "query_timeout_rate",
-                        "query_canceled_rate",
-                        "query_duration_mean",
-                        "query_duration_p50",
-                        "query_duration_p95",
-                        "query_duration_p99",
-                        "duckdb_duration_mean",
-                        "assignment_wait_mean",
-                        "assignment_wait_p95",
-                        "query_in_flight",
-                        "admission_rejection_rate",
-                        "worker_admission_limit",
-                        "worker_admission_active",
-                        "worker_admission_pending",
-                        "worker_admission_occupied",
-                        "activation_rate",
-                        "activation_duration_mean",
-                        "activation_duration_p95",
-                        "rpc_rate",
-                        "rpc_duration_mean",
-                        "rpc_duration_p95"
-                      ]
-                    },
-                    "unit": {
-                      "type": "string",
-                      "enum": ["per_second", "seconds", "queries", "grants"]
-                    },
-                    "aggregation": {
-                      "type": "string",
-                      "enum": ["rate", "sum", "mean", "p50", "p95", "p99", "occupied"]
-                    },
                     "definition": {
                       "type": "string"
-                    },
-                    "requested": {
-                      "type": "object",
-                      "properties": {
-                        "metric": {
-                          "type": "string",
-                          "enum": [
-                            "query_rate",
-                            "query_error_rate",
-                            "query_timeout_rate",
-                            "query_canceled_rate",
-                            "query_duration_mean",
-                            "query_duration_p50",
-                            "query_duration_p95",
-                            "query_duration_p99",
-                            "duckdb_duration_mean",
-                            "assignment_wait_mean",
-                            "assignment_wait_p95",
-                            "query_in_flight",
-                            "admission_rejection_rate",
-                            "worker_admission_limit",
-                            "worker_admission_active",
-                            "worker_admission_pending",
-                            "worker_admission_occupied",
-                            "activation_rate",
-                            "activation_duration_mean",
-                            "activation_duration_p95",
-                            "rpc_rate",
-                            "rpc_duration_mean",
-                            "rpc_duration_p95"
-                          ]
-                        },
-                        "start": {
-                          "type": "number"
-                        },
-                        "end": {
-                          "type": "number"
-                        },
-                        "step": {
-                          "type": "number"
-                        }
-                      },
-                      "required": ["metric", "start", "end"]
                     },
                     "effective": {
                       "type": "object",
@@ -45165,7 +46938,7 @@
                       ]
                     },
                     "last_sample_at": {
-                      "description": "Latest observed source sample timestamp in Unix seconds; not the query evaluation timestamp.",
+                      "description": "Latest scraped sample timestamp in Unix seconds; not the query evaluation timestamp or proof of a successful recent health observation.",
                       "type": "number",
                       "nullable": true
                     },
@@ -45212,20 +46985,515 @@
                         },
                         "required": ["labels", "points", "coverage"]
                       }
+                    },
+                    "metric": {
+                      "type": "string",
+                      "enum": [
+                        "query_in_flight",
+                        "worker_admission_limit",
+                        "worker_admission_active",
+                        "worker_admission_pending",
+                        "worker_admission_occupied",
+                        "admission_rejection_rate",
+                        "assignment_wait_mean",
+                        "assignment_wait_p95",
+                        "activation_rate",
+                        "activation_duration_mean",
+                        "activation_duration_p95"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": ["queries", "grants", "per_second", "seconds"]
+                    },
+                    "aggregation": {
+                      "type": "string",
+                      "enum": ["sum", "occupied", "rate", "mean", "p95"]
+                    },
+                    "requested": {
+                      "type": "object",
+                      "properties": {
+                        "metric": {
+                          "type": "string",
+                          "enum": [
+                            "query_in_flight",
+                            "worker_admission_limit",
+                            "worker_admission_active",
+                            "worker_admission_pending",
+                            "worker_admission_occupied",
+                            "admission_rejection_rate",
+                            "assignment_wait_mean",
+                            "assignment_wait_p95",
+                            "activation_rate",
+                            "activation_duration_mean",
+                            "activation_duration_p95"
+                          ]
+                        },
+                        "start": {
+                          "type": "number"
+                        },
+                        "end": {
+                          "type": "number"
+                        },
+                        "step": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["metric", "start", "end"]
                     }
                   },
                   "required": [
                     "project_ref",
-                    "metric",
-                    "unit",
-                    "aggregation",
                     "definition",
-                    "requested",
                     "effective",
                     "scrape_interval_seconds",
                     "availability",
                     "last_sample_at",
-                    "series"
+                    "series",
+                    "metric",
+                    "unit",
+                    "aggregation",
+                    "requested"
+                  ]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
+          }
+        },
+        "required": ["data"]
+      },
+      "V2WarehouseIngestionStatsResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["warehouse_metric"]
+                },
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "ingestion_events_received_rate",
+                    "ingestion_events_processed_rate",
+                    "ingestion_bytes_received_rate",
+                    "ingestion_bytes_processed_rate",
+                    "replication_wal_lag_bytes",
+                    "replication_receive_wal_lag_bytes"
+                  ]
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "project_ref": {
+                      "type": "string"
+                    },
+                    "definition": {
+                      "type": "string"
+                    },
+                    "effective": {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "number"
+                        },
+                        "end": {
+                          "type": "number"
+                        },
+                        "step": {
+                          "type": "number"
+                        },
+                        "rate_window_seconds": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["start", "end", "step", "rate_window_seconds"]
+                    },
+                    "scrape_interval_seconds": {
+                      "type": "number"
+                    },
+                    "availability": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "partial",
+                        "stale",
+                        "no_data",
+                        "insufficient_data",
+                        "not_provisioned",
+                        "disabled",
+                        "unavailable"
+                      ]
+                    },
+                    "last_sample_at": {
+                      "description": "Latest scraped sample timestamp in Unix seconds; not the query evaluation timestamp or proof of a successful recent health observation.",
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "series": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "labels": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "points": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "timestamp": {
+                                  "type": "number"
+                                },
+                                "value": {
+                                  "type": "number",
+                                  "nullable": true
+                                }
+                              },
+                              "required": ["timestamp", "value"]
+                            }
+                          },
+                          "coverage": {
+                            "type": "object",
+                            "properties": {
+                              "returned_points": {
+                                "type": "number"
+                              },
+                              "expected_points": {
+                                "type": "number"
+                              }
+                            },
+                            "required": ["returned_points", "expected_points"],
+                            "description": "Grid point coverage, not proof that every worker was scraped."
+                          }
+                        },
+                        "required": ["labels", "points", "coverage"]
+                      }
+                    },
+                    "metric": {
+                      "type": "string",
+                      "enum": [
+                        "ingestion_events_received_rate",
+                        "ingestion_events_processed_rate",
+                        "ingestion_bytes_received_rate",
+                        "ingestion_bytes_processed_rate",
+                        "replication_wal_lag_bytes",
+                        "replication_receive_wal_lag_bytes"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": ["per_second", "bytes_per_second", "bytes"]
+                    },
+                    "aggregation": {
+                      "type": "string",
+                      "enum": ["rate", "max"]
+                    },
+                    "requested": {
+                      "type": "object",
+                      "properties": {
+                        "metric": {
+                          "type": "string",
+                          "enum": [
+                            "ingestion_events_received_rate",
+                            "ingestion_events_processed_rate",
+                            "ingestion_bytes_received_rate",
+                            "ingestion_bytes_processed_rate",
+                            "replication_wal_lag_bytes",
+                            "replication_receive_wal_lag_bytes"
+                          ]
+                        },
+                        "start": {
+                          "type": "number"
+                        },
+                        "end": {
+                          "type": "number"
+                        },
+                        "step": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["metric", "start", "end"]
+                    }
+                  },
+                  "required": [
+                    "project_ref",
+                    "definition",
+                    "effective",
+                    "scrape_interval_seconds",
+                    "availability",
+                    "last_sample_at",
+                    "series",
+                    "metric",
+                    "unit",
+                    "aggregation",
+                    "requested"
+                  ]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
+          }
+        },
+        "required": ["data"]
+      },
+      "V2WarehouseStorageStatsResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["warehouse_metric"]
+                },
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "maintenance_request_rate",
+                    "maintenance_pause_active",
+                    "maintenance_pause_duration_mean",
+                    "maintenance_run_rate",
+                    "maintenance_results_available",
+                    "maintenance_merge_adjacent_files_created_rate",
+                    "maintenance_rewrite_data_files_created_rate",
+                    "maintenance_expired_snapshots_rate",
+                    "maintenance_cleaned_up_files_rate",
+                    "inline_flush_rows_rate",
+                    "inline_flush_rows_mean",
+                    "inline_flush_duration_mean",
+                    "table_active_data_files_mean",
+                    "table_active_data_bytes_mean",
+                    "table_active_data_file_avg_size_bytes_mean",
+                    "table_small_file_ratio_mean",
+                    "table_active_delete_files_mean",
+                    "table_active_delete_bytes_mean",
+                    "table_deleted_row_ratio_mean",
+                    "table_inlined_data_bytes",
+                    "catalog_active_data_files",
+                    "catalog_snapshots",
+                    "catalog_oldest_snapshot_age",
+                    "catalog_deletion_backlog_files",
+                    "catalog_deletion_backlog_bytes",
+                    "catalog_oldest_deletion_age"
+                  ]
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "project_ref": {
+                      "type": "string"
+                    },
+                    "definition": {
+                      "type": "string"
+                    },
+                    "effective": {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "number"
+                        },
+                        "end": {
+                          "type": "number"
+                        },
+                        "step": {
+                          "type": "number"
+                        },
+                        "rate_window_seconds": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["start", "end", "step", "rate_window_seconds"]
+                    },
+                    "scrape_interval_seconds": {
+                      "type": "number"
+                    },
+                    "availability": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "partial",
+                        "stale",
+                        "no_data",
+                        "insufficient_data",
+                        "not_provisioned",
+                        "disabled",
+                        "unavailable"
+                      ]
+                    },
+                    "last_sample_at": {
+                      "description": "Latest scraped sample timestamp in Unix seconds; not the query evaluation timestamp or proof of a successful recent health observation.",
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "series": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "labels": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "points": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "timestamp": {
+                                  "type": "number"
+                                },
+                                "value": {
+                                  "type": "number",
+                                  "nullable": true
+                                }
+                              },
+                              "required": ["timestamp", "value"]
+                            }
+                          },
+                          "coverage": {
+                            "type": "object",
+                            "properties": {
+                              "returned_points": {
+                                "type": "number"
+                              },
+                              "expected_points": {
+                                "type": "number"
+                              }
+                            },
+                            "required": ["returned_points", "expected_points"],
+                            "description": "Grid point coverage, not proof that every worker was scraped."
+                          }
+                        },
+                        "required": ["labels", "points", "coverage"]
+                      }
+                    },
+                    "metric": {
+                      "type": "string",
+                      "enum": [
+                        "maintenance_request_rate",
+                        "maintenance_pause_active",
+                        "maintenance_pause_duration_mean",
+                        "maintenance_run_rate",
+                        "maintenance_results_available",
+                        "maintenance_merge_adjacent_files_created_rate",
+                        "maintenance_rewrite_data_files_created_rate",
+                        "maintenance_expired_snapshots_rate",
+                        "maintenance_cleaned_up_files_rate",
+                        "inline_flush_rows_rate",
+                        "inline_flush_rows_mean",
+                        "inline_flush_duration_mean",
+                        "table_active_data_files_mean",
+                        "table_active_data_bytes_mean",
+                        "table_active_data_file_avg_size_bytes_mean",
+                        "table_small_file_ratio_mean",
+                        "table_active_delete_files_mean",
+                        "table_active_delete_bytes_mean",
+                        "table_deleted_row_ratio_mean",
+                        "table_inlined_data_bytes",
+                        "catalog_active_data_files",
+                        "catalog_snapshots",
+                        "catalog_oldest_snapshot_age",
+                        "catalog_deletion_backlog_files",
+                        "catalog_deletion_backlog_bytes",
+                        "catalog_oldest_deletion_age"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "per_second",
+                        "boolean",
+                        "seconds",
+                        "rows",
+                        "files",
+                        "bytes",
+                        "ratio",
+                        "snapshots"
+                      ]
+                    },
+                    "aggregation": {
+                      "type": "string",
+                      "enum": ["rate", "max", "mean"]
+                    },
+                    "requested": {
+                      "type": "object",
+                      "properties": {
+                        "metric": {
+                          "type": "string",
+                          "enum": [
+                            "maintenance_request_rate",
+                            "maintenance_pause_active",
+                            "maintenance_pause_duration_mean",
+                            "maintenance_run_rate",
+                            "maintenance_results_available",
+                            "maintenance_merge_adjacent_files_created_rate",
+                            "maintenance_rewrite_data_files_created_rate",
+                            "maintenance_expired_snapshots_rate",
+                            "maintenance_cleaned_up_files_rate",
+                            "inline_flush_rows_rate",
+                            "inline_flush_rows_mean",
+                            "inline_flush_duration_mean",
+                            "table_active_data_files_mean",
+                            "table_active_data_bytes_mean",
+                            "table_active_data_file_avg_size_bytes_mean",
+                            "table_small_file_ratio_mean",
+                            "table_active_delete_files_mean",
+                            "table_active_delete_bytes_mean",
+                            "table_deleted_row_ratio_mean",
+                            "table_inlined_data_bytes",
+                            "catalog_active_data_files",
+                            "catalog_snapshots",
+                            "catalog_oldest_snapshot_age",
+                            "catalog_deletion_backlog_files",
+                            "catalog_deletion_backlog_bytes",
+                            "catalog_oldest_deletion_age"
+                          ]
+                        },
+                        "start": {
+                          "type": "number"
+                        },
+                        "end": {
+                          "type": "number"
+                        },
+                        "step": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["metric", "start", "end"]
+                    },
+                    "observation_freshness": {
+                      "description": "Present for sampled ETL health: successful source-observation freshness is unknown. last_sample_at reports scrape receipt only, not a successful catalog or table sample.",
+                      "type": "string",
+                      "enum": ["unknown"]
+                    }
+                  },
+                  "required": [
+                    "project_ref",
+                    "definition",
+                    "effective",
+                    "scrape_interval_seconds",
+                    "availability",
+                    "last_sample_at",
+                    "series",
+                    "metric",
+                    "unit",
+                    "aggregation",
+                    "requested"
                   ]
                 }
               },
@@ -45260,17 +47528,6 @@
                     "query_duration_p95",
                     "query_duration_p99",
                     "duckdb_duration_mean",
-                    "assignment_wait_mean",
-                    "assignment_wait_p95",
-                    "query_in_flight",
-                    "admission_rejection_rate",
-                    "worker_admission_limit",
-                    "worker_admission_active",
-                    "worker_admission_pending",
-                    "worker_admission_occupied",
-                    "activation_rate",
-                    "activation_duration_mean",
-                    "activation_duration_p95",
                     "rpc_rate",
                     "rpc_duration_mean",
                     "rpc_duration_p95"
@@ -45282,87 +47539,8 @@
                     "project_ref": {
                       "type": "string"
                     },
-                    "metric": {
-                      "type": "string",
-                      "enum": [
-                        "query_rate",
-                        "query_error_rate",
-                        "query_timeout_rate",
-                        "query_canceled_rate",
-                        "query_duration_mean",
-                        "query_duration_p50",
-                        "query_duration_p95",
-                        "query_duration_p99",
-                        "duckdb_duration_mean",
-                        "assignment_wait_mean",
-                        "assignment_wait_p95",
-                        "query_in_flight",
-                        "admission_rejection_rate",
-                        "worker_admission_limit",
-                        "worker_admission_active",
-                        "worker_admission_pending",
-                        "worker_admission_occupied",
-                        "activation_rate",
-                        "activation_duration_mean",
-                        "activation_duration_p95",
-                        "rpc_rate",
-                        "rpc_duration_mean",
-                        "rpc_duration_p95"
-                      ]
-                    },
-                    "unit": {
-                      "type": "string",
-                      "enum": ["per_second", "seconds", "queries", "grants"]
-                    },
-                    "aggregation": {
-                      "type": "string",
-                      "enum": ["rate", "sum", "mean", "p50", "p95", "p99", "occupied"]
-                    },
                     "definition": {
                       "type": "string"
-                    },
-                    "requested": {
-                      "type": "object",
-                      "properties": {
-                        "metric": {
-                          "type": "string",
-                          "enum": [
-                            "query_rate",
-                            "query_error_rate",
-                            "query_timeout_rate",
-                            "query_canceled_rate",
-                            "query_duration_mean",
-                            "query_duration_p50",
-                            "query_duration_p95",
-                            "query_duration_p99",
-                            "duckdb_duration_mean",
-                            "assignment_wait_mean",
-                            "assignment_wait_p95",
-                            "query_in_flight",
-                            "admission_rejection_rate",
-                            "worker_admission_limit",
-                            "worker_admission_active",
-                            "worker_admission_pending",
-                            "worker_admission_occupied",
-                            "activation_rate",
-                            "activation_duration_mean",
-                            "activation_duration_p95",
-                            "rpc_rate",
-                            "rpc_duration_mean",
-                            "rpc_duration_p95"
-                          ]
-                        },
-                        "start": {
-                          "type": "number"
-                        },
-                        "end": {
-                          "type": "number"
-                        },
-                        "step": {
-                          "type": "number"
-                        }
-                      },
-                      "required": ["metric", "start", "end"]
                     },
                     "effective": {
                       "type": "object",
@@ -45399,7 +47577,7 @@
                       ]
                     },
                     "last_sample_at": {
-                      "description": "Latest observed source sample timestamp in Unix seconds; not the query evaluation timestamp.",
+                      "description": "Latest scraped sample timestamp in Unix seconds; not the query evaluation timestamp or proof of a successful recent health observation.",
                       "type": "number",
                       "nullable": true
                     },
@@ -45446,20 +47624,77 @@
                         },
                         "required": ["labels", "points", "coverage"]
                       }
+                    },
+                    "metric": {
+                      "type": "string",
+                      "enum": [
+                        "query_rate",
+                        "query_error_rate",
+                        "query_timeout_rate",
+                        "query_canceled_rate",
+                        "query_duration_mean",
+                        "query_duration_p50",
+                        "query_duration_p95",
+                        "query_duration_p99",
+                        "duckdb_duration_mean",
+                        "rpc_rate",
+                        "rpc_duration_mean",
+                        "rpc_duration_p95"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": ["per_second", "seconds"]
+                    },
+                    "aggregation": {
+                      "type": "string",
+                      "enum": ["rate", "mean", "p50", "p95", "p99"]
+                    },
+                    "requested": {
+                      "type": "object",
+                      "properties": {
+                        "metric": {
+                          "type": "string",
+                          "enum": [
+                            "query_rate",
+                            "query_error_rate",
+                            "query_timeout_rate",
+                            "query_canceled_rate",
+                            "query_duration_mean",
+                            "query_duration_p50",
+                            "query_duration_p95",
+                            "query_duration_p99",
+                            "duckdb_duration_mean",
+                            "rpc_rate",
+                            "rpc_duration_mean",
+                            "rpc_duration_p95"
+                          ]
+                        },
+                        "start": {
+                          "type": "number"
+                        },
+                        "end": {
+                          "type": "number"
+                        },
+                        "step": {
+                          "type": "number"
+                        }
+                      },
+                      "required": ["metric", "start", "end"]
                     }
                   },
                   "required": [
                     "project_ref",
-                    "metric",
-                    "unit",
-                    "aggregation",
                     "definition",
-                    "requested",
                     "effective",
                     "scrape_interval_seconds",
                     "availability",
                     "last_sample_at",
-                    "series"
+                    "series",
+                    "metric",
+                    "unit",
+                    "aggregation",
+                    "requested"
                   ]
                 }
               },
@@ -46264,6 +48499,29 @@
                         "type": "string",
                         "minLength": 1
                       },
+                      "diagnostic": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string",
+                            "enum": [
+                              "out_of_memory",
+                              "process_exited",
+                              "crash_loop",
+                              "image_unavailable",
+                              "configuration_error",
+                              "startup_failed",
+                              "runtime_failed"
+                            ]
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "description": "Safe classification of the current runtime failure. Includes static customer guidance, without exit codes, provider messages or worker logs; does not establish its underlying cause. Unrecognized or malformed diagnostics are returned as `null`.",
+                        "nullable": true
+                      },
                       "status": {
                         "type": "string",
                         "enum": [
@@ -46296,7 +48554,7 @@
                         "nullable": true
                       }
                     },
-                    "required": ["id", "status", "observed_at", "unavailable_reason"],
+                    "required": ["id", "diagnostic", "status", "observed_at", "unavailable_reason"],
                     "nullable": true
                   },
                   "replication": {
@@ -46360,7 +48618,7 @@
                           "flush_lag_bytes",
                           "feedback_age_ms"
                         ],
-                        "description": "Postgres replication feedback. Null means Postgres reported no value; lag times also become null shortly after a caught-up slot sees no new WAL, while flush_lag_bytes, the WAL not yet confirmed flushed, reads 0. Feedback age measures time since the last response and does not establish how current query results are.",
+                        "description": "Slot health can remain visible during runtime recovery. Lag measurements and feedback age are unavailable unless the pipeline is started.",
                         "nullable": true
                       },
                       "unavailable_reason": {
@@ -46404,6 +48662,62 @@
                         ],
                         "nullable": true
                       },
+                      "progress": {
+                        "type": "object",
+                        "properties": {
+                          "observation": {
+                            "type": "string",
+                            "enum": ["current", "last_known", "unavailable"]
+                          },
+                          "selected": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "queued": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "copying_table": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "copied_table": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "following_wal": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "error": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "unknown": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "observation",
+                          "selected",
+                          "queued",
+                          "copying_table",
+                          "copied_table",
+                          "following_wal",
+                          "error",
+                          "unknown"
+                        ],
+                        "description": "Observed states of the selected tables, not completion or percentage of a specific mutation. Last-known states may predate a restart or resync. Null when the selection is unavailable.",
+                        "nullable": true
+                      },
                       "items": {
                         "type": "array",
                         "items": {
@@ -46431,6 +48745,61 @@
                                 "error",
                                 null
                               ],
+                              "nullable": true
+                            },
+                            "state_observation": {
+                              "type": "string",
+                              "enum": ["current", "last_known", "unavailable"]
+                            },
+                            "error": {
+                              "type": "object",
+                              "properties": {
+                                "reason": {
+                                  "type": "string"
+                                },
+                                "solution": {
+                                  "type": "string",
+                                  "nullable": true
+                                },
+                                "retry_policy": {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "policy": {
+                                          "type": "string",
+                                          "enum": ["no_retry"]
+                                        }
+                                      },
+                                      "required": ["policy"]
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "policy": {
+                                          "type": "string",
+                                          "enum": ["manual_retry"]
+                                        }
+                                      },
+                                      "required": ["policy"]
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "policy": {
+                                          "type": "string",
+                                          "enum": ["timed_retry"]
+                                        },
+                                        "next_retry": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["policy", "next_retry"]
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": ["reason", "solution", "retry_policy"],
                               "nullable": true
                             },
                             "sync_lag": {
@@ -46485,11 +48854,19 @@
                               "nullable": true
                             }
                           },
-                          "required": ["id", "schema", "name", "replication_state", "sync_lag"]
+                          "required": [
+                            "id",
+                            "schema",
+                            "name",
+                            "replication_state",
+                            "state_observation",
+                            "error",
+                            "sync_lag"
+                          ]
                         }
                       }
                     },
-                    "required": ["status", "observed_at", "unavailable_reason", "items"]
+                    "required": ["status", "observed_at", "unavailable_reason", "progress", "items"]
                   },
                   "capabilities": {
                     "type": "object",
@@ -46498,10 +48875,12 @@
                         "type": "boolean"
                       },
                       "workload_metrics": {
-                        "type": "boolean"
+                        "type": "boolean",
+                        "description": "Query statistics and capacity inspection are supported by the Management API. Metric availability is reported separately."
                       },
                       "query_explain": {
-                        "type": "boolean"
+                        "type": "boolean",
+                        "description": "Whether the Management API supports a query-explain operation. SQL EXPLAIN through the Warehouse connection is independent of this flag."
                       },
                       "table_layout_read": {
                         "type": "boolean"
@@ -46517,6 +48896,9 @@
                       },
                       "table_resync": {
                         "type": "boolean"
+                      },
+                      "replication_restart": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -46527,7 +48909,8 @@
                       "table_layout_update",
                       "replication_add",
                       "replication_remove",
-                      "table_resync"
+                      "table_resync",
+                      "replication_restart"
                     ],
                     "description": "Complete operations supported by this API, not caller authorization. Each operation still requires its feature, entitlement and project permission checks."
                   }
@@ -47278,7 +49661,7 @@
                         "type": "boolean"
                       },
                       "sort_by": {
-                        "description": "Omit to preserve the saved sorting. Null makes sorting unmanaged. The none selector explicitly clears sorting. Otherwise, supply the complete sort selector.",
+                        "description": "Omit to preserve the saved sorting. Null makes sorting unmanaged. The none selector explicitly clears sorting. Otherwise, supply the complete sort selector. Example: `{\"kind\":\"columns\",\"columns\":[{\"name\":\"tenant_id\",\"direction\":\"asc\"},{\"name\":\"event_at\",\"direction\":\"desc\",\"nulls\":\"last\"}]}`. Sort by the primary key with `{\"kind\":\"primary_key\"}` or clear sorting with `{\"kind\":\"none\"}`.",
                         "anyOf": [
                           {
                             "oneOf": [
@@ -47441,7 +49824,7 @@
                           "required": ["column", "transform"],
                           "additionalProperties": false
                         },
-                        "description": "Omit to preserve the saved partitioning. Null makes partitioning unmanaged. An empty list explicitly clears partitioning. Otherwise, supply all ordered partition keys.",
+                        "description": "Omit to preserve the saved partitioning. Null makes partitioning unmanaged. An empty list explicitly clears partitioning. Otherwise, supply all ordered partition keys. Day example: `[{\"column\":\"event_at\",\"transform\":{\"kind\":\"day\"}}]`. Bucket example: `[{\"column\":\"tenant_id\",\"transform\":{\"kind\":\"bucket\",\"count\":8}}]`. Use `[]` to clear or `null` to stop managing partitioning.",
                         "nullable": true
                       }
                     },
@@ -47456,7 +49839,7 @@
                         "type": "boolean"
                       },
                       "sort_by": {
-                        "description": "Omit to preserve the saved sorting. Null makes sorting unmanaged. The none selector explicitly clears sorting. Otherwise, supply the complete sort selector.",
+                        "description": "Omit to preserve the saved sorting. Null makes sorting unmanaged. The none selector explicitly clears sorting. Otherwise, supply the complete sort selector. Example: `{\"kind\":\"columns\",\"columns\":[{\"name\":\"tenant_id\",\"direction\":\"asc\"},{\"name\":\"event_at\",\"direction\":\"desc\",\"nulls\":\"last\"}]}`. Sort by the primary key with `{\"kind\":\"primary_key\"}` or clear sorting with `{\"kind\":\"none\"}`.",
                         "anyOf": [
                           {
                             "oneOf": [
@@ -47619,7 +50002,7 @@
                           "required": ["column", "transform"],
                           "additionalProperties": false
                         },
-                        "description": "Omit to preserve the saved partitioning. Null makes partitioning unmanaged. An empty list explicitly clears partitioning. Otherwise, supply all ordered partition keys.",
+                        "description": "Omit to preserve the saved partitioning. Null makes partitioning unmanaged. An empty list explicitly clears partitioning. Otherwise, supply all ordered partition keys. Day example: `[{\"column\":\"event_at\",\"transform\":{\"kind\":\"day\"}}]`. Bucket example: `[{\"column\":\"tenant_id\",\"transform\":{\"kind\":\"bucket\",\"count\":8}}]`. Use `[]` to clear or `null` to stop managing partitioning.",
                         "nullable": true
                       }
                     },
@@ -47773,6 +50156,7 @@
                               "type": "string"
                             }
                           },
+                          "required": ["tls"],
                           "title": "syslog"
                         },
                         {
@@ -47835,6 +50219,7 @@
                               }
                             }
                           },
+                          "required": ["protocol", "gzip", "headers"],
                           "title": "otlp"
                         }
                       ]
@@ -48239,6 +50624,7 @@
                             "type": "string"
                           }
                         },
+                        "required": ["tls"],
                         "title": "syslog"
                       },
                       {
@@ -48301,6 +50687,7 @@
                             }
                           }
                         },
+                        "required": ["protocol", "gzip", "headers"],
                         "title": "otlp"
                       }
                     ]
@@ -48784,6 +51171,21 @@
                               "items": {
                                 "type": "number"
                               }
+                            },
+                            "extension_name": {
+                              "type": "string"
+                            },
+                            "installed_version": {
+                              "type": "string"
+                            },
+                            "default_version": {
+                              "type": "string"
+                            },
+                            "foreign_key": {
+                              "type": "string"
+                            },
+                            "arguments": {
+                              "type": "string"
                             }
                           }
                         },
@@ -48863,6 +51265,48 @@
               }
             },
             "required": ["type", "id", "attributes"]
+          }
+        },
+        "required": ["data"]
+      },
+      "DownloadableBackupsResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["project_downloadable_backup"]
+                },
+                "id": {
+                  "type": "number"
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "is_physical_backup": {
+                      "type": "boolean"
+                    },
+                    "inserted_at": {
+                      "type": "string"
+                    },
+                    "project_ref": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["COMPLETED", "FAILED", "PENDING", "REMOVED", "ARCHIVED", "CANCELLED"]
+                    }
+                  },
+                  "required": ["is_physical_backup", "inserted_at", "project_ref", "status"]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
           }
         },
         "required": ["data"]
@@ -51237,6 +53681,550 @@
         },
         "required": ["data"]
       },
+      "CloneableBackupsResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["project_cloneable_backup"]
+                },
+                "id": {
+                  "type": "number"
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "is_physical_backup": {
+                      "type": "boolean"
+                    },
+                    "inserted_at": {
+                      "type": "string"
+                    },
+                    "project_ref": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["COMPLETED", "FAILED", "PENDING", "REMOVED", "ARCHIVED", "CANCELLED"]
+                    }
+                  },
+                  "required": ["is_physical_backup", "inserted_at", "project_ref", "status"]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
+          }
+        },
+        "required": ["data"]
+      },
+      "CloneStatusResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["project_clone_status"]
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "inserted_at": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "target_project": {
+                      "type": "object",
+                      "properties": {
+                        "ref": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["ref", "name"],
+                      "description": "The destination cloned project"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": ["COMPLETED", "IN_PROGRESS", "FAILED", "REMOVED"],
+                      "description": "The cloning status"
+                    }
+                  },
+                  "required": ["inserted_at", "updated_at", "target_project", "status"]
+                }
+              },
+              "required": ["type", "attributes"]
+            }
+          }
+        },
+        "required": ["data"]
+      },
+      "V2ListEnvironmentVariablesResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["environment_variable"]
+                },
+                "id": {
+                  "type": "string",
+                  "description": "Name of the variable or secret."
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 24576,
+                      "description": "Value of the variable."
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    }
+                  },
+                  "required": ["value", "created_at", "updated_at"]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
+          }
+        },
+        "required": ["data"]
+      },
+      "V2SetEnvironmentVariableRequest": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "Resource type.",
+                "enum": ["environment_variable"]
+              },
+              "attributes": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 24576,
+                    "pattern": "^[^\\r\\n]*$",
+                    "description": "Value of the variable. Must be a single line. Escape line breaks yourself, for example as `\\n`."
+                  }
+                },
+                "required": ["value"]
+              }
+            },
+            "required": ["type", "attributes"]
+          }
+        },
+        "required": ["data"]
+      },
+      "V2EnvironmentVariableResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "Resource type.",
+                "enum": ["environment_variable"]
+              },
+              "id": {
+                "type": "string",
+                "description": "Name of the variable or secret."
+              },
+              "attributes": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 24576,
+                    "description": "Value of the variable."
+                  },
+                  "created_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": ["value", "created_at", "updated_at"]
+              }
+            },
+            "required": ["type", "id", "attributes"]
+          }
+        },
+        "required": ["data"]
+      },
+      "V2ListEnvironmentSecretsResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["environment_secret"]
+                },
+                "id": {
+                  "type": "string",
+                  "description": "Name of the variable or secret."
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    }
+                  },
+                  "required": ["created_at", "updated_at"]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
+          }
+        },
+        "required": ["data"]
+      },
+      "V2SetEnvironmentSecretRequest": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "Resource type.",
+                "enum": ["environment_secret"]
+              },
+              "attributes": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 24576,
+                    "pattern": "^[^\\r\\n]*$",
+                    "description": "Value of the secret. It is encrypted at rest and never returned by the API. Must be a single line. Escape line breaks yourself, for example as `\\n`."
+                  }
+                },
+                "required": ["value"]
+              }
+            },
+            "required": ["type", "attributes"]
+          }
+        },
+        "required": ["data"]
+      },
+      "V2EnvironmentSecretResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "Resource type.",
+                "enum": ["environment_secret"]
+              },
+              "id": {
+                "type": "string",
+                "description": "Name of the variable or secret."
+              },
+              "attributes": {
+                "type": "object",
+                "properties": {
+                  "created_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  }
+                },
+                "required": ["created_at", "updated_at"]
+              }
+            },
+            "required": ["type", "id", "attributes"]
+          }
+        },
+        "required": ["data"]
+      },
+      "V2DeployEnvironmentResponse_Output": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "bad_request",
+                  "conflict",
+                  "forbidden",
+                  "internal_server_error",
+                  "not_found",
+                  "payment_required",
+                  "rate_limit_exceeded",
+                  "request_timeout",
+                  "request_too_large",
+                  "unauthorized",
+                  "validation_failed",
+                  "warehouse_selection_empty",
+                  "warehouse_selection_conflict",
+                  "warehouse_selection_changed",
+                  "warehouse_lifecycle_conflict",
+                  "warehouse_setup_invalid",
+                  "warehouse_not_found",
+                  "warehouse_metrics_unavailable",
+                  "warehouse_setup_unavailable",
+                  "agentic_credential_not_found",
+                  "backup_unsupported",
+                  "branch_admin_required",
+                  "compute_build_context_too_large",
+                  "compute_build_in_progress",
+                  "compute_deploy_rate_limit_exceeded",
+                  "compute_instance_limit_exceeded",
+                  "compute_instance_not_found",
+                  "compute_not_enabled",
+                  "compute_request_rejected",
+                  "compute_unavailable",
+                  "environment_deploy_launch_failed",
+                  "environment_deploy_partially_failed",
+                  "environment_root_project_required",
+                  "environment_secret_not_found",
+                  "environment_variable_already_exists",
+                  "environment_variable_limit_reached",
+                  "environment_variable_not_found",
+                  "notebook_cell_duplicate",
+                  "notebook_cell_unknown",
+                  "notebook_disabled",
+                  "notebook_not_found",
+                  "notebook_sort_invalid",
+                  "organization_invitation_email_delivery_failed",
+                  "organization_invitations_partially_failed",
+                  "organization_inviter_email_missing",
+                  "organization_role_name_invalid",
+                  "organization_role_not_entitled",
+                  "pagination_cursor_invalid",
+                  "project_branch_resync_unsupported",
+                  "project_not_found",
+                  "project_privatelink_disabled",
+                  "project_transfer_disabled",
+                  "delivery_not_found",
+                  "endpoint_disabled",
+                  "endpoint_event_type_not_subscribed",
+                  "endpoint_not_found",
+                  "endpoint_url_unresolvable",
+                  "webhooks_access_disabled"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "links": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "href": {
+                      "type": "string"
+                    },
+                    "rel": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "describedby": {
+                      "type": "string"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["href"]
+                }
+              },
+              "meta": {
+                "type": "object",
+                "additionalProperties": {}
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "links": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "href": {
+                            "type": "string"
+                          },
+                          "rel": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "describedby": {
+                            "type": "string"
+                          },
+                          "meta": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": ["href"]
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "branch_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "description": "ID of the branch."
+                        },
+                        "project_ref": {
+                          "type": "string",
+                          "description": "Ref of the project backing the branch."
+                        }
+                      },
+                      "required": ["branch_id", "project_ref"]
+                    }
+                  },
+                  "required": ["code", "message", "meta"]
+                }
+              }
+            },
+            "required": ["code", "message"]
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["environment_deployment"]
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "branch_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "description": "ID of the branch."
+                    },
+                    "project_ref": {
+                      "type": "string",
+                      "description": "Ref of the project backing the branch."
+                    },
+                    "branch_name": {
+                      "type": "string",
+                      "description": "Name of the branch."
+                    },
+                    "workflow_run_id": {
+                      "description": "ID of the run started on the branch. Poll it with `GET /v1/projects/{project_ref}/actions/{workflow_run_id}`.",
+                      "type": "string"
+                    },
+                    "skipped_reason": {
+                      "description": "Why no run was started: the branch is scheduled for deletion, its project is not `ACTIVE_HEALTHY` (for example paused) or it has no GitHub connection (the project is not connected to a repository or the branch tracks no git branch).",
+                      "type": "string",
+                      "enum": ["deletion_scheduled", "project_not_healthy", "no_git_connection"]
+                    }
+                  },
+                  "required": ["branch_id", "project_ref", "branch_name"]
+                }
+              },
+              "required": ["type", "attributes"]
+            }
+          }
+        },
+        "required": ["data"]
+      },
       "V2ListRolesResponse_Output": {
         "type": "object",
         "properties": {
@@ -51267,6 +54255,129 @@
           }
         },
         "required": ["data"]
+      },
+      "V2ListInvitationsResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["organization_invitation"]
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^\\d{1,15}$",
+                  "description": "Invitation id",
+                  "example": "1024"
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                      "description": "Email address of the invitation recipient.",
+                      "example": "hello@example.com"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "administrator",
+                        "developer",
+                        "read-only",
+                        "no-access",
+                        null
+                      ],
+                      "description": "Role the invitee will receive. For project-scoped invitations this is the base role name. Null if the role no longer exists.",
+                      "example": "developer",
+                      "nullable": true
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ref": {
+                            "type": "string",
+                            "description": "Project ref",
+                            "example": "abcjuqabhgwjjutfvtpa"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "Project name"
+                          }
+                        },
+                        "required": ["ref", "name"]
+                      },
+                      "description": "Projects the role is scoped to. Empty array for org-wide invitations."
+                    },
+                    "require_sso": {
+                      "type": "boolean",
+                      "description": "Whether the invitation is bound to an SSO provider, so it can only be accepted by an SSO account from that provider. Pending invitations are unique per email and SSO binding; to re-create one, send the same `require_sso` value as the original request."
+                    },
+                    "invited_at": {
+                      "type": "string",
+                      "description": "When the invitation was created (ISO 8601).",
+                      "example": "2026-09-04T18:23:40.324Z"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "description": "When the invitation link stops working (ISO 8601), 24 hours after `invited_at`. The invitation remains listed after this until it is deleted.",
+                      "example": "2026-09-05T18:23:40.324Z"
+                    }
+                  },
+                  "required": [
+                    "email",
+                    "role",
+                    "projects",
+                    "require_sso",
+                    "invited_at",
+                    "expires_at"
+                  ]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
+          },
+          "links": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "description": "URL path to the first page if available.",
+                "example": "/v2/organizations/my-org/members/invitations?page[size]=10",
+                "type": "string",
+                "nullable": true
+              },
+              "prev": {
+                "description": "URL path to the previous page.",
+                "example": "/v2/organizations/my-org/members/invitations?page[size]=10&page[before]=019adf7d-4513-74c5-bb9a-f1bc0f7a95d7",
+                "type": "string",
+                "nullable": true
+              },
+              "next": {
+                "description": "URL path to the next page.",
+                "example": "/v2/organizations/my-org/members/invitations?page[size]=10&page[after]=019adf7d-4513-7062-b292-78b86cc470a4",
+                "type": "string",
+                "nullable": true
+              },
+              "last": {
+                "description": "URL path to the last page if available.",
+                "example": "/v2/organizations/my-org/members/invitations?page[size]=10&page[after]=019adf7d-4513-71ba-b264-21900edb4295",
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": ["prev", "next"]
+          }
+        },
+        "required": ["data", "links"]
       },
       "V2CreateInvitationsRequest": {
         "type": "object",
@@ -51346,6 +54457,7 @@
                 "type": "string",
                 "enum": [
                   "bad_request",
+                  "conflict",
                   "forbidden",
                   "internal_server_error",
                   "not_found",
@@ -51374,6 +54486,13 @@
                   "compute_not_enabled",
                   "compute_request_rejected",
                   "compute_unavailable",
+                  "environment_deploy_launch_failed",
+                  "environment_deploy_partially_failed",
+                  "environment_root_project_required",
+                  "environment_secret_not_found",
+                  "environment_variable_already_exists",
+                  "environment_variable_limit_reached",
+                  "environment_variable_not_found",
                   "notebook_cell_duplicate",
                   "notebook_cell_unknown",
                   "notebook_disabled",

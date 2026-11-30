@@ -5,7 +5,7 @@ import {
   type CliConfig,
   type ResolvedCliConfigValue,
   type ResolvedFunctionConfig as ManifestFunctionConfig,
-} from "@supabase/config/effect";
+} from "@supabase/config/effect/io";
 import {
   defaultJwtSecret,
   defaultPublishableKey,
