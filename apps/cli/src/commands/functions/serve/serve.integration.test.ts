@@ -4586,8 +4586,7 @@ describe("functions serve integration", () => {
           const dockerRun = deployMockState.runCalls.find(
             (call) => call.command === "docker" && call.args[0] === "create",
           );
-          expect(dockerRun?.args).toContain("env-network");
-          expect(dockerRun?.args).not.toContain("stack-network");
+          expect(extractFlagValues(dockerRun?.args ?? [], "--network")).toEqual(["env-network"]);
         }).pipe((body) => withConfigEnv({ SUPABASE_NETWORK_ID: "env-network" }, body));
       },
     );
@@ -4627,9 +4626,7 @@ describe("functions serve integration", () => {
         const dockerRun = deployMockState.runCalls.find(
           (call) => call.command === "docker" && call.args[0] === "create",
         );
-        expect(dockerRun?.args).toContain("flag-network");
-        expect(dockerRun?.args).not.toContain("env-network");
-        expect(dockerRun?.args).not.toContain("stack-network");
+        expect(extractFlagValues(dockerRun?.args ?? [], "--network")).toEqual(["flag-network"]);
       }).pipe((body) => withConfigEnv({ SUPABASE_NETWORK_ID: "env-network" }, body));
     });
 
@@ -4660,7 +4657,9 @@ describe("functions serve integration", () => {
         yield* writeFunctionFile("hello", "deno.json", '{"imports":{}}\n');
 
         const { layer } = setupServe({ childSpawner });
-        yield* functionsServe(baseFlags()).pipe(Effect.provide(layer), Effect.flip);
+        const error = yield* functionsServe(baseFlags()).pipe(Effect.provide(layer), Effect.flip);
+
+        expect(error.message).toContain("serve logs failed");
 
         expect(deployMockState.networkCalls).toEqual([
           { networkMode: "stack-network", projectId: "test-project" },
