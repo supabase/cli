@@ -88,7 +88,7 @@ export const buildLocalDbContainerInputs = (
   // provided, this function skips its own load. Must correspond to the same `workdir`/`projectRef`
   // this call would otherwise use.
   preloadedContext?: LocalProjectContext,
-  /* The existing db container's network, used when the flag is absent and the env names none. */
+  /** The existing db container's network, used when the flag is absent and the env names none. */
   runningNetworkId?: string,
 ): Effect.Effect<
   LocalDbContainerInputs,
