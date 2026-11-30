@@ -1,7 +1,11 @@
 import { Command } from "effect/cli";
 
 import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
-import { compose, withContext } from "../../../../command-internal/command-permissions/model.ts";
+import {
+  compose,
+  withCondition,
+  withContext,
+} from "../../../../command-internal/command-permissions/model.ts";
 import { branchTarget } from "../../../../command-internal/branch-target.ts";
 import { lazyPlatformApiFactoryLayer } from "../../../../auth/lazy-platform-api-factory.layer.ts";
 import { identityStitchLayer } from "../../../../command-internal/identity-stitch.ts";
@@ -37,10 +41,13 @@ export const stackModeStatusCommand = Command.make("status", stackStatusConfig).
   ]),
   withPermissions(
     compose(
-      { operations: [], noApiEffectFlags: ["stack", "env", "override-name"] },
-      withContext(
-        branchTarget,
-        "the linked project ref (SUPABASE_PROJECT_ID or supabase/.link.json) differs from its parent project, and an access token resolves",
+      { operations: [], noApiEffectFlags: ["stack", "override-name"] },
+      withCondition(
+        withContext(
+          branchTarget,
+          "the linked project ref (SUPABASE_PROJECT_ID or supabase/.link.json) differs from its parent project, and an access token resolves",
+        ),
+        { flag: "env", is: false },
       ),
     ),
   ),

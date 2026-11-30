@@ -9,27 +9,26 @@ import { MachineErrorContext } from "../../../../shared/output/machine-error-con
 import { Output } from "../../../../shared/output/output.service.ts";
 import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import type { StackStatusFlags } from "./status.command.ts";
-import { stackStatus, validateStackStatusFlags } from "./status.handler.ts";
+import { inspectStackStatus, validateStackStatusFlags } from "./status.handler.ts";
 
-/** Stack-mode `status`: surfaces the linked project, then runs the stack status handler. */
+/** Stack-mode `status`: surfaces the linked project, then reports the stack. */
 export const stackModeStatus = Effect.fn("status.stack")(function* (flags: StackStatusFlags) {
   const telemetryState = yield* TelemetryState;
-  const linkedProject = yield* Effect.gen(function* () {
+  return yield* Effect.gen(function* () {
     yield* validateStackStatusFlags(flags);
-    if (flags.env) return undefined;
+    if (flags.env) return yield* inspectStackStatus(flags);
 
     const output = yield* Output;
     const linkedState = yield* resolveLinkedState();
     if (output.format === "text") {
       yield* output.raw(formatLinkedStateBlock(linkedState));
-      return undefined;
+      return yield* inspectStackStatus(flags);
     }
     const linkedProject = linkedStateJsonField(linkedState);
     const machineErrorContext = yield* Effect.serviceOption(MachineErrorContext);
     if (Option.isSome(machineErrorContext)) {
       yield* machineErrorContext.value.set({ linked_project: linkedProject });
     }
-    return linkedProject;
+    return yield* inspectStackStatus(flags, linkedProject);
   }).pipe(Effect.ensuring(telemetryState.flush));
-  return yield* stackStatus(flags, linkedProject);
 });

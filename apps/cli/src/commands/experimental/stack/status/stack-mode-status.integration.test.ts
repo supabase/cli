@@ -141,21 +141,23 @@ const LinkedProjectPayload = Schema.Struct({
 
 const capturingStdio = () => {
   const stdout: string[] = [];
-  const sink = Sink.forEach((item: string | Uint8Array) =>
-    Effect.sync(() => {
-      stdout.push(typeof item === "string" ? item : new TextDecoder().decode(item));
-    }),
-  );
+  const stderr: string[] = [];
+  const sinkInto = (chunks: string[]) =>
+    Sink.forEach((item: string | Uint8Array) =>
+      Effect.sync(() => {
+        chunks.push(typeof item === "string" ? item : new TextDecoder().decode(item));
+      }),
+    );
   const layer = Layer.succeed(
     Stdio.Stdio,
     Stdio.make({
       args: Effect.succeed([]),
       stdin: Stream.empty,
-      stdout: () => sink,
-      stderr: () => sink,
+      stdout: () => sinkInto(stdout),
+      stderr: () => sinkInto(stderr),
     }),
   );
-  return { layer, stdout };
+  return { layer, stdout, stderr };
 };
 
 const MachineEnvelope = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
@@ -326,6 +328,7 @@ it.effect.each(["json", "stream-json"] as const)(
         machineOutput: true,
       });
       yield* stackModeStatus(flags()).pipe(withJsonErrorHandling, Effect.provide(layer));
+      expect(stdio.stdout).toHaveLength(1);
       const envelope = yield* Schema.decodeEffect(MachineEnvelope)(stdio.stdout[0] ?? "");
       expect(envelope.error).toMatchObject({ code: "ExperimentalStackStatusError" });
       expect(envelope.linked_project).toEqual({
