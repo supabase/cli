@@ -1,5 +1,5 @@
 import { BunPath } from "@effect/platform-bun";
-import { inferFunctionsManifest } from "@supabase/config/effect";
+import { inferFunctionsManifest } from "@supabase/config/effect/io";
 import { Effect, FileSystem, Option, Path, Predicate, Result } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 

@@ -1,4 +1,4 @@
-import { findCliProjectRoot } from "@supabase/config/effect";
+import { findCliProjectRoot } from "@supabase/config/effect/io";
 import {
   Config,
   ConfigProvider,

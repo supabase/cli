@@ -1,4 +1,4 @@
-import { convertCliConfigTomlToJsonc } from "@supabase/config/internal";
+import { convertCliConfigTomlToJsonc } from "@supabase/config/effect/convert";
 import { Effect, FileSystem, Option, Path } from "effect";
 
 import { CommandSettings } from "../../../config/command-settings.service.ts";

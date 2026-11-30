@@ -1,4 +1,4 @@
-import { CliConfigSchema, findCliProjectPaths } from "@supabase/config/effect";
+import { CliConfigSchema, findCliProjectPaths } from "@supabase/config/effect/io";
 import { cliConfigFormatForPath, parseCliConfigDocument } from "@supabase/config/internal";
 import { Config, Data, Effect, FileSystem, Option, Path, Predicate, Result, Schema } from "effect";
 import { pickCliConfigKey } from "../../config/cli-config-key.ts";

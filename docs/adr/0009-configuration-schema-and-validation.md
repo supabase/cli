@@ -20,6 +20,8 @@
 
 ## Decision: `@supabase/config` Package Architecture (2026-08-24)
 
+> [ADR 0035](0035-config-entry-point-pairing.md) replaces the entry-point layout in this section.
+
 CLI-2231 resolves the "`@supabase/config` package architecture" bullet above (the rest of this ADR's key decisions remain open). The package exports three entrypoints plus a generated JSON Schema artifact:
 
 - `@supabase/config` (`.`) — pure, browser/edge-safe surface: `ProjectConfigSchema` and its derived types, config encoding (`encodeProjectConfigToJson`/`Toml`), sparse-config defaults (`getDefaultProjectConfig`, `omitDefaultValues`, `subtractProjectConfig`), and the error classes. No file IO, no Effect-returning function, and no `@effect/platform-*`/`node:`/`bun:` module anywhere in its transitive import graph — enforced by `entrypoint-purity.unit.test.ts`, which statically walks the real relative import graph and asserts it against a hardcoded allowlist (so both additions and removals to the pure surface are a deliberate review event).
