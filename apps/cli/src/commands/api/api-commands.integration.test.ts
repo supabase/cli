@@ -931,11 +931,11 @@ describe("generated warehouse commands", () => {
         yield* run;
         expect(out.stdoutText).toContain("query_duration_p95");
         expect(out.stdoutText).toContain("partial");
-        expect(out.stdoutText).toMatch(/Requested[\s\S]*1795000000/);
+        expect(out.stdoutText).toMatch(/Requested[\s\S]*2026-11-18T11:06:40Z/);
         expect(out.stdoutText).toMatch(/Effective[\s\S]*Rate window seconds\s+300/);
         expect(out.stdoutText).toMatch(/Method\s+DoGet/);
-        expect(out.stdoutText).toMatch(/1795001740\s*[|│]?\s*0\.2/);
-        expect(out.stdoutText).toMatch(/1795001800\s*[|│]?\s*-/);
+        expect(out.stdoutText).toMatch(/2026-11-18T11:35:40Z\s*[|│]?\s*0\.2/);
+        expect(out.stdoutText).toMatch(/2026-11-18T11:36:40Z\s*[|│]?\s*-/);
         expect(out.stdoutText.trimStart().startsWith("{")).toBe(false);
       });
     });
@@ -990,8 +990,8 @@ describe("generated warehouse commands", () => {
           expect(out.stdoutText.match(/Result\s+success/g)).toHaveLength(2);
           expect(out.stdoutText).toMatch(/\bUNIT\b[\s\S]*\bseconds\b/);
           expect(out.stdoutText).toMatch(/\bAVAILABILITY\b[\s\S]*\bpartial\b/);
-          expect(out.stdoutText).toMatch(/1795001800\s*[|│]?\s*-/);
-          expect(out.stdoutText).toMatch(/1795001800\s*[|│]?\s*0\.01/);
+          expect(out.stdoutText).toMatch(/2026-11-18T11:36:40Z\s*[|│]?\s*-/);
+          expect(out.stdoutText).toMatch(/2026-11-18T11:36:40Z\s*[|│]?\s*0\.01/);
         });
       },
     );
@@ -1242,22 +1242,25 @@ describe("generated warehouse commands", () => {
       });
     });
 
-    it.effect("locates a nested --sort-by failure by its JSON pointer", () => {
-      const sortBy = encodeJson({
-        kind: "columns",
-        columns: [{ name: "a", direction: "sideways" }],
-      });
-      const { sent, run } = setup([...argv, "--sort-by", sortBy, "--dry-run"], {
+    it.effect.each([
+      {
+        name: "an invalid nested value",
+        sortBy: { kind: "columns", columns: [{ name: "a", direction: "sideways" }] },
+        issue: '--sort-by /columns/0/direction: Expected "asc" | "desc"',
+      },
+      {
+        name: "a missing key of the selected variant",
+        sortBy: { kind: "columns" },
+        issue: "--sort-by /columns: Missing key",
+      },
+    ])("reports only the selected variant's issue for $name in --sort-by", ({ sortBy, issue }) => {
+      const { sent, run } = setup([...argv, "--sort-by", encodeJson(sortBy), "--dry-run"], {
         route: accepted,
       });
       return Effect.gen(function* () {
         const failure = failureOf(yield* Effect.exit(run));
         expect(failure).toBeInstanceOf(ApiCommandUsageError);
-        expect(failure).toMatchObject({
-          message: expect.stringContaining(
-            '--sort-by /columns/0/direction: Expected "asc" | "desc"',
-          ),
-        });
+        expect(failure).toMatchObject({ message: `The request is not valid: ${issue}` });
         expect(sent).toEqual([]);
       });
     });
@@ -2703,7 +2706,7 @@ describe("generated warehouse commands", () => {
       });
     });
 
-    it.effect("keeps the API bytes for json and shows the request as a task", () => {
+    it.effect("keeps the API bytes for json and shows no progress", () => {
       const { out, run } = setup(["warehouse", "status", "--output-format", "json"], {
         route: ok(RICH_STATUS),
         outputFormat: "json",
@@ -2712,9 +2715,7 @@ describe("generated warehouse commands", () => {
       return Effect.gen(function* () {
         yield* run;
         expect(out.stdoutText).toBe(encodeJson(RICH_STATUS));
-        expect(out.progressEvents).toEqual([
-          { type: "start", message: "Get consolidated Warehouse status and capabilities" },
-        ]);
+        expect(out.progressEvents).toEqual([]);
       });
     });
 

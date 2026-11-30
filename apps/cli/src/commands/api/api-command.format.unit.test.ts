@@ -76,4 +76,78 @@ describe("renderResponseText", () => {
     expect(output).toContain("table-11");
     expect(output).not.toContain("omitted");
   });
+
+  describe("resource lists", () => {
+    const metric = (id: string, value: number) => ({
+      type: "warehouse_metric",
+      id,
+      attributes: {
+        project_ref: "abcdefghijklmnopqrst",
+        unit: "seconds",
+        definition: "Executor duration through terminal outcome, including assignment wait.",
+        scrape_interval_seconds: 60,
+        rate_window_seconds: 300,
+        last_sample_at: 1795001740,
+        effective: { start: 1795000000, step: 60 },
+        points: [{ timestamp: 1795001740, value }],
+      },
+    });
+
+    it("hoists constant columns, moves long text to the details and renders unix seconds as ISO", () => {
+      expect(renderResponseText({ data: [metric("p95", 0.2), metric("p50", 0.1)] })).toBe(
+        [
+          "Warehouse metric",
+          "  Project ref              abcdefghijklmnopqrst",
+          "  Unit                     seconds",
+          "  Scrape interval seconds  60",
+          "  Rate window seconds      300",
+          "  Last sample at           2026-11-18T11:35:40Z",
+          "   ID  ",
+          "  -----",
+          "   p95 ",
+          "   p50 ",
+          "",
+          "Warehouse metric p95",
+          "  Definition  Executor duration through terminal outcome, including assignment wait.",
+          "  Effective",
+          "    Start  2026-11-18T11:06:40Z",
+          "    Step   60",
+          "  Points",
+          "     TIMESTAMP            | VALUE ",
+          "    ----------------------|-------",
+          "     2026-11-18T11:35:40Z | 0.2   ",
+          "",
+          "Warehouse metric p50",
+          "  Definition  Executor duration through terminal outcome, including assignment wait.",
+          "  Effective",
+          "    Start  2026-11-18T11:06:40Z",
+          "    Step   60",
+          "  Points",
+          "     TIMESTAMP            | VALUE ",
+          "    ----------------------|-------",
+          "     2026-11-18T11:35:40Z | 0.1   ",
+          "",
+        ].join("\n"),
+      );
+    });
+
+    it("hoists nothing from a single row", () => {
+      const output = renderResponseText({ data: [metric("p95", 0.2)] });
+      expect(output).toContain("LAST SAMPLE AT");
+      expect(output).not.toContain("Last sample at");
+    });
+  });
+
+  it("keeps numbers raw unless a timestamp key holds unix seconds", () => {
+    expect(
+      renderResponseText({ rate_window_seconds: 300, timestamp: 42, ended_at: 1795001740 }),
+    ).toBe(
+      [
+        "Rate window seconds  300",
+        "Timestamp            42",
+        "Ended at             2026-11-18T11:35:40Z",
+        "",
+      ].join("\n"),
+    );
+  });
 });

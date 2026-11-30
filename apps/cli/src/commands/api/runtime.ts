@@ -155,7 +155,8 @@ const parseTimeoutMillis = (value: string) =>
 
 /**
  * Runs `use` under an output task, handing it the task's message updater; the task is cleared on
- * success and marked failed or cancelled otherwise.
+ * success and marked failed or cancelled otherwise. Machine formats show no progress, as for
+ * managed commands, so stdout carries only the result.
  */
 const withTask = <A, E, R>(
   message: string,
@@ -163,6 +164,7 @@ const withTask = <A, E, R>(
 ) =>
   Effect.gen(function* () {
     const output = yield* Output;
+    if (output.format !== "text") return yield* use(() => Effect.void);
     const task = yield* output.task(message);
     return yield* use(task.message).pipe(
       Effect.onExit((exit) =>

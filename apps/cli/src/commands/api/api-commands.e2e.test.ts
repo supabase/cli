@@ -154,7 +154,7 @@ it.live("warehouse status prints the consolidated status as text when stdout is 
   }).pipe(Effect.provide(BunServices.layer)),
 );
 
-it.live("warehouse enable --wait --output-format stream-json logs progress before the result", () =>
+it.live("warehouse enable --wait --output-format stream-json writes only the final result", () =>
   Effect.gen(function* () {
     const accepted = json(202, { data: { attributes: { selection_id: SEL } } });
     const settled = statusBody("succeeded");
@@ -164,15 +164,9 @@ it.live("warehouse enable --wait --output-format stream-json logs progress befor
     );
 
     requireCliSuccess(result, "warehouse enable --wait stream-json");
-    const frames = decodeLines(result.stdout) as ReadonlyArray<{ type: string }>;
-    expect(frames.at(-1)).toEqual({
-      type: "result",
-      data: decodeJson(settled.body),
-      timestamp: expect.any(String),
-    });
-    expect(frames.filter((frame) => frame.type === "result")).toHaveLength(1);
-    expect(frames.slice(0, -1).every((frame) => frame.type === "log")).toBe(true);
-    expect(frames.length).toBeGreaterThan(1);
+    expect(decodeLines(result.stdout)).toEqual([
+      { type: "result", data: decodeJson(settled.body), timestamp: expect.any(String) },
+    ]);
   }).pipe(Effect.provide(BunServices.layer)),
 );
 

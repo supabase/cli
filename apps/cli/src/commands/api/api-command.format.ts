@@ -1,3 +1,4 @@
+import { DateTime } from "effect";
 import { renderGlamourTable } from "../../output/glamour-table.ts";
 import { escapeControlCharacters } from "../../shared/output/escape-control-characters.ts";
 import type { ApiRequestPreview } from "./api-command-request.ts";
@@ -5,6 +6,10 @@ import type { ApiRequestPreview } from "./api-command-request.ts";
 const INDENT = "  ";
 const SAMPLE_SERIES_KEY = "points";
 const SAMPLE_PREVIEW_LIMIT = 10;
+const LONG_TEXT_LENGTH = 40;
+const UNIX_SECONDS_MIN = 1_000_000_000;
+const UNIX_SECONDS_MAX = 10_000_000_000;
+const TIMESTAMP_KEYS: ReadonlySet<string> = new Set(["timestamp", "start", "end"]);
 const ACRONYMS: ReadonlySet<string> = new Set(["id", "url", "fdw", "dns", "api", "sql", "tls"]);
 
 type JsonObject = Readonly<Record<string, unknown>>;
@@ -29,15 +34,31 @@ const humanize = (key: string): string =>
     })
     .join(" ");
 
-const scalarText = (value: unknown): string => {
+const isTimestampKey = (key: string): boolean => TIMESTAMP_KEYS.has(key) || key.endsWith("_at");
+
+/** ISO 8601 UTC without milliseconds, the format the inspect `--from` and `--to` flags accept. */
+const unixSecondsText = (seconds: number): string =>
+  DateTime.formatIso(DateTime.makeUnsafe(seconds * 1000)).replace(".000Z", "Z");
+
+const scalarText = (value: unknown, key?: string): string => {
   if (value === null || value === undefined) return "-";
   if (typeof value === "boolean") return value ? "yes" : "no";
   if (typeof value === "string") return value === "" ? "-" : escapeControlCharacters(value);
+  if (
+    typeof value === "number" &&
+    key !== undefined &&
+    isTimestampKey(key) &&
+    Number.isInteger(value) &&
+    value >= UNIX_SECONDS_MIN &&
+    value < UNIX_SECONDS_MAX
+  ) {
+    return unixSecondsText(value);
+  }
   return escapeControlCharacters(String(value));
 };
 
-const cellText = (value: unknown): string =>
-  isScalar(value) || value === undefined ? scalarText(value) : compactJson(value);
+const cellText = (value: unknown, key?: string): string =>
+  isScalar(value) || value === undefined ? scalarText(value, key) : compactJson(value);
 
 const isObjectArray = (value: unknown): value is ReadonlyArray<JsonObject> =>
   Array.isArray(value) && value.length > 0 && value.every(isObject);
@@ -60,7 +81,7 @@ const objectTable = (
 ): ReadonlyArray<string> =>
   tableLines(
     columns.map((column) => humanize(column).toUpperCase()),
-    items.map((item) => columns.map((column) => cellText(item[column]))),
+    items.map((item) => columns.map((column) => cellText(item[column], column))),
     indent,
   );
 
@@ -71,11 +92,11 @@ const unionKeys = (items: ReadonlyArray<JsonObject>): ReadonlyArray<string> => {
 };
 
 /** The inline text of a value that fits on one line, or `undefined` when it needs its own block. */
-const inlineText = (value: unknown): string | undefined => {
-  if (isScalar(value) || value === undefined) return scalarText(value);
+const inlineText = (value: unknown, key?: string): string | undefined => {
+  if (isScalar(value) || value === undefined) return scalarText(value, key);
   if (Array.isArray(value)) {
     if (value.length === 0) return "-";
-    if (value.every(isScalar)) return value.map(scalarText).join(", ");
+    if (value.every(isScalar)) return value.map((item) => scalarText(item)).join(", ");
     return undefined;
   }
   return isObject(value) && Object.keys(value).length > 0 ? undefined : "-";
@@ -84,7 +105,12 @@ const inlineText = (value: unknown): string | undefined => {
 const blockLines = (entries: ReadonlyArray<readonly [string, unknown]>, indent: string) => {
   const rows = entries.map(([key, value]) => {
     const series = key === SAMPLE_SERIES_KEY && Array.isArray(value) && value.length > 0;
-    return { label: humanize(key), value, series, inline: series ? undefined : inlineText(value) };
+    return {
+      label: humanize(key),
+      value,
+      series,
+      inline: series ? undefined : inlineText(value, key),
+    };
   });
   const width = Math.max(
     0,
@@ -127,7 +153,7 @@ const arrayLines = (
     return [...notice, ...objectTable(preview, unionKeys(preview), indent)];
   }
   if (preview.every(isScalar))
-    return [...notice, `${indent}${INDENT}${preview.map(scalarText).join(", ")}`];
+    return [...notice, `${indent}${INDENT}${preview.map((item) => scalarText(item)).join(", ")}`];
   return [
     ...notice,
     ...preview.flatMap((item, index) => {
@@ -167,11 +193,34 @@ const resourceLines = (document: JsonObject): ReadonlyArray<string> | undefined 
       rows.some((row) => row[column] !== undefined),
     );
     const nested = new Set(columns.filter((column) => rows.some((row) => !isScalar(row[column]))));
-    const summary = columns.filter((column) => !nested.has(column));
+    const longText = new Set(
+      columns.filter((column) =>
+        rows.some((row) => {
+          const value = row[column];
+          return typeof value === "string" && value.length > LONG_TEXT_LENGTH;
+        }),
+      ),
+    );
+    const scalarColumns = columns.filter((column) => !nested.has(column) && !longText.has(column));
+    const hoisted =
+      rows.length < 2
+        ? []
+        : scalarColumns.filter(
+            (column) =>
+              column !== "id" &&
+              rows.every((row) => row[column] !== undefined) &&
+              new Set(rows.map((row) => cellText(row[column], column))).size === 1,
+          );
+    const summary = scalarColumns.filter((column) => !hoisted.includes(column));
+    const detailEntries = (resource: JsonObject & { readonly attributes: JsonObject }) => {
+      const entries = resourceEntries(resource).filter(([, value]) => value !== undefined);
+      return [
+        ...entries.filter(([key]) => longText.has(key)),
+        ...entries.filter(([key]) => nested.has(key)),
+      ];
+    };
     const details = data.flatMap((resource, index) => {
-      const entries = resourceEntries(resource).filter(
-        ([key, value]) => nested.has(key) && value !== undefined,
-      );
+      const entries = detailEntries(resource);
       if (entries.length === 0) return [];
       const id = resource["id"];
       const name = id === undefined || id === null ? `item ${index + 1}` : scalarText(id);
@@ -179,6 +228,12 @@ const resourceLines = (document: JsonObject): ReadonlyArray<string> | undefined 
     });
     return [
       humanize(String(data[0]?.["type"])),
+      ...(hoisted.length === 0
+        ? []
+        : blockLines(
+            hoisted.map((column) => [column, rows[0]?.[column]] as const),
+            INDENT,
+          )),
       ...(summary.length === 0 ? [] : objectTable(rows, summary, "")),
       ...details,
     ];
