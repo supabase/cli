@@ -5,7 +5,7 @@
 # a catalog update. Everything else in this file (this comment, kong, the one-shot job
 # images) is hand- or Dependabot-managed. Keep a line between image lines: git conflicts on edits to
 # adjacent lines, and catalog PRs for neighbouring aliases are often open at the same time.
-FROM supabase/postgres:17.12.0.005 AS pg
+FROM supabase/postgres:17.12.0.006 AS pg
 
 FROM supabase/postgres:15.20.0.006 AS pg15
 
