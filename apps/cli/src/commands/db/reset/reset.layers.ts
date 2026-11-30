@@ -78,7 +78,7 @@ export const dbResetRuntimeLayer = Layer.mergeAll(
   // remote `db reset` that reaches the confirmation prompt fails with a missing-service defect.
   stdinLayer,
   dockerRunLayer,
-  // Backs `isLocalDbRunning`'s direct Engine-API probe (+ its `--debug` trace).
+  // Backs `localDbState`'s direct Engine-API probe (+ its `--debug` trace).
   localDockerEngineLayer.pipe(Layer.provide(debugLoggerLayer)),
   // Exposed so `db reset --local` can open the project stack and reset its database instance.
   stackApiLayer,
