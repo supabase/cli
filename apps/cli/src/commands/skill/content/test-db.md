@@ -27,7 +27,7 @@ Use `supabase test db` to run pgTAP database tests. Read the overview first (`su
 
 ## Test failure or setup failure
 
-A failure is a real test failure when `pg_prove` ran your files and reported `Failed test`, or a SQL error from the test's own statements. Fix the test or the schema, then run again. Never reset the database or re-run unchanged. For a schema fix, add a migration (`supabase skill display migrations`); never edit a migration that is already applied.
+A failure is a real test failure when `pg_prove` ran your files and reported `Failed test`, or a SQL error from the test's own statements. Fix the test or the schema, then run again. Never reset the database or re-run unchanged. For a schema fix, add a new migration; never edit a migration that is already applied.
 
 A failure is a setup failure when the tests never ran or ran against the wrong state. Take the next step for what you see:
 
@@ -37,7 +37,7 @@ A failure is a setup failure when the tests never ran or ran against the wrong s
 - **"Cannot detect source of '<path>'" with a Perl stack trace and `exit 2`.** A file path does not exist. Fix the path.
 - **`pg_prove run failed: ...` (experimental stack backend).** Check that every path exists, fix it, and run once.
 - **`relation ... does not exist`, `function ... does not exist`, or a schema assertion such as `has_table` or `has_column` failing for an object your migrations define.** Pending migrations may not be applied locally. Run `supabase migration list --output-format json`: a row with an empty `remote` is not applied to the local database (the JSON key is `remote`; the text column is "Local DB"). Apply it with `supabase migration up`, then run the tests. If the object is not in any migration, the schema or the test is wrong: fix it.
-- **`migration up` or a reset fails with "Found local migration files to be inserted before the last migration".** Run `supabase skill display migrations` and follow it. Never guess `--include-all`.
+- **`migration up` or a reset fails with "Found local migration files to be inserted before the last migration".** Ask the user whether the older files were ever applied. Never guess `--include-all`.
 
 ## When to reset
 
@@ -46,7 +46,7 @@ A failure is a setup failure when the tests never ran or ran against the wrong s
 - Use `migration up` when the cause is pending migrations. It keeps local data.
 - A reset helps only when the local database is not what the migrations describe: an earlier run left committed rows behind (for example `duplicate key value violates unique constraint` or `already exists` from a test that passed on a clean database), the schema was changed outside migrations, or a migration file was edited after it was applied. In the last two cases an assertion on an object your migrations define can fail even though `migration list` shows every migration applied.
 - A reset does not help when the cause is the test or the schema code: a wrong expectation, a SQL or syntax error in a test, a plan mismatch, missing files, a stopped stack, or a missing extension.
-- A reset deletes all local data. Run it only after the user confirms the data can be discarded, and see `supabase skill display migrations` for `db reset`. After it, run the tests once. If they still fail, the cause is not local state; fix the test or the schema.
+- A reset deletes all local data. Run `supabase db reset` only after the user confirms the data can be discarded. After it, run the tests once. If they still fail, the cause is not local state; fix the test or the schema.
 
 ## Hosted databases
 
