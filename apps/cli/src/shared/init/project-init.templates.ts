@@ -514,8 +514,6 @@ export const INIT_GITIGNORE_TEMPLATE = `# Supabase
 
 export const INIT_README_TEMPLATE = `# Supabase directory
 
-[![Made with Supabase](https://supabase.com/badge-made-with-supabase.svg)](https://supabase.com)
-
 This directory holds your [Supabase project configuration](https://supabase.com/docs/guides/local-development/cli/config). \`supabase init\` created it, and it
 is meant to be committed to git.
 
@@ -535,20 +533,16 @@ These appear as you use them:
 
 - \`supabase login\`: Connects the Supabase CLI to your Supabase account by logging in with your personal access token.
 - \`supabase start\`: Starts the full local stack in containers. Requires a [local container runtime](https://supabase.com/docs/guides/local-development/cli/getting-started#running-a-local-supabase-project).
-- \`supabase migration new <name>\`: Creates a new, empty migration file locally.
-- \`supabase db reset\`: Resets the local database based off all local migrations, then runs \`seed.sql\`.
 - \`supabase link\`: Links this directory to a hosted project.
-- \`supabase db push\`: Applies your local migrations to the linked project.
-- \`supabase gen types\`: Generates types from your Postgres schema.
 
 Run \`supabase --help\` for everything else, or see
 https://supabase.com/docs/guides/local-development.
 
 ## What is Supabase?
 
-[Supabase](https://supabase.com) helps you build a complete backend platform, from your database to application logic. And you can start for free!
+[Supabase](https://supabase.com) is an open source Postgres development platform. Every project includes a full Postgres database, and you can add the other products together or separately. You can start for free.
 
-We're an open-source platform with several components that you can use together or separately:
+Supabase offers:
 
 - [Postgres database](https://supabase.com/docs/guides/database/overview): Every project is a **full Postgres database**, the world's most trusted relational database.
 - [Authentication](https://supabase.com/docs/guides/auth): Add authentication and authorization to your app, including popular auth methods like passwords, magic links, one-time passwords, social sign-in, and SSO.
