@@ -2,7 +2,7 @@ import { Config, Effect, FileSystem, Option, Path, Predicate } from "effect";
 import type { Stack } from "@supabase/stack/effect";
 
 import { CommandSettings } from "../../../config/command-settings.service.ts";
-import { CommandByteStream, CommandUX } from "../../../command-internal/command-executor.ts";
+import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { hostedMutationPreapproval } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import { resolveTarget } from "../../../command-internal/target/resolve-target.ts";
@@ -72,8 +72,7 @@ const toOpenFileError = (cause: { readonly message: string }) =>
   new DbDumpOpenFileError({ message: `failed to open dump file: ${cause.message}` });
 
 export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
-  const { writeStderr, writeStderrLine, setProjectRef } = yield* CommandUX;
-  const stdout = yield* CommandByteStream;
+  const { withByteSink, writeStderr, writeStderrLine, setProjectRef } = yield* CommandUX;
   const resolver = yield* DbConfigResolver;
   const cliSettings = yield* CommandSettings;
   const fs = yield* FileSystem.FileSystem;
@@ -285,7 +284,7 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
   if (flags.dryRun) {
     yield* writeStderrLine("DRY RUN: *only* printing the pg_dump script to console.");
     yield* writeStderrLine(`Dumping ${mode.verb} from ${db} database...`);
-    yield* stdout.withSink((sink) =>
+    yield* withByteSink((sink) =>
       sink.write(new TextEncoder().encode(`${expandScript(mode.script, modeEnv)}\n`)),
     );
     // Still prints "Dumped schema to <abs>." on dry-run, without creating/truncating
@@ -372,7 +371,7 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
       : // stdout: write each chunk straight to stdout (binary-safe, no decode).
         // On a pooler retry the partial first-attempt bytes are left on
         // stdout (a pipe can't be rewound); streaming matches that.
-        stdout.withSink((sink) =>
+        withByteSink((sink) =>
           streamPgDumpWithClient({
             image,
             script: mode.script,

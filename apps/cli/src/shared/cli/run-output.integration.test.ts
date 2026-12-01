@@ -23,7 +23,6 @@ import {
   withEnvVar,
 } from "../../../tests/helpers/command-mocks.ts";
 import {
-  CommandByteStream,
   CommandUX,
   commandExecutorLayer,
   withLegacyOutputHandler,
@@ -87,11 +86,7 @@ type OutputHarness = ReturnType<typeof mockOutput>;
 
 const runCommand = (options: {
   readonly owner?: "managed" | "legacy" | "legacy baseline";
-  readonly byteStreamHandler?: Effect.Effect<
-    void,
-    Error,
-    CommandByteStream | CommandUX | Scope.Scope | string
-  >;
+  readonly byteStreamHandler?: Effect.Effect<void, Error, CommandUX | Scope.Scope | string>;
   readonly handler?: Effect.Effect<
     typeof result,
     Error,
@@ -152,7 +147,6 @@ const runCommand = (options: {
             withManagedHandler({
               runtime,
               handler: () => byteStreamHandler,
-              byteStream: ({ deliver }) => Effect.succeed({ write: deliver }),
               hooks,
             }),
           )
@@ -358,8 +352,7 @@ it.live.each([
       ),
       failureHook: scenario === "before output" ? "silent" : "report",
       byteStreamHandler: Effect.gen(function* () {
-        const { writeStderrLine } = yield* CommandUX;
-        const { withSink } = yield* CommandByteStream;
+        const { writeStderrLine, withByteSink } = yield* CommandUX;
         if (scenario === "before output") yield* writeStderrLine("handler progress");
         const chunk = yield* RequiredResource;
         yield* Effect.addFinalizer(() =>
@@ -367,7 +360,7 @@ it.live.each([
             events.push("handler released");
           }),
         );
-        yield* withSink((sink) =>
+        yield* withByteSink((sink) =>
           sink.write(
             scenario === "before output" ? new Uint8Array(0) : new TextEncoder().encode(chunk),
           ),

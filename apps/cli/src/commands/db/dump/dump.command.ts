@@ -10,7 +10,6 @@ import { linkedProjectCache } from "../../../telemetry/linked-project-cache.laye
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { parseSchemaFlags } from "../../../command-internal/schema-flags.ts";
-import { dbDumpByteStream } from "./dump-byte-stream.ts";
 import { dbDump } from "./dump.handler.ts";
 import { dbDumpRuntime } from "./dump.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
@@ -94,7 +93,6 @@ export const dbDumpCommand = Command.make("dump", config).pipe(
   withManagedHandler({
     config,
     handler: dbDump,
-    byteStream: dbDumpByteStream,
     runtime: dbDumpRuntime,
     hooks: {
       onFailureReady: (error, { ux }) =>

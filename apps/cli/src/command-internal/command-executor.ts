@@ -18,7 +18,6 @@ import { failureBesideClosedStdout, ignoreStdoutClosed } from "../shared/output/
 import { withJsonErrorHandling } from "../shared/output/json-error-handling.ts";
 import { normalizeCliError } from "../shared/output/normalize-error.ts";
 import { Output } from "../shared/output/output.service.ts";
-import type { OutputFormat } from "../shared/output/types.ts";
 import type { ProcessControl } from "../shared/runtime/process-control.service.ts";
 import type { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
 import type { Analytics } from "../shared/telemetry/analytics.service.ts";
@@ -30,6 +29,10 @@ import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts
 import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 
 interface CommandUXShape {
+  /** Open a sink for one managed output attempt. Await writes and use the sink only inside the callback. */
+  readonly withByteSink: <A, E, R>(
+    use: (sink: ByteSink) => Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, Exclude<R, Scope.Scope>>;
   readonly requireHostedMutationConsent: typeof requireHostedMutationConsent;
   readonly task: <A, E, R>(
     message: string,
@@ -50,6 +53,7 @@ interface CommandUXShape {
   readonly setProjectRef: (ref: string) => Effect.Effect<void>;
 }
 
+/** Apply shared UX policy to immediate interaction; these writes do not signal final success. */
 export class CommandUX extends Context.Service<CommandUX, CommandUXShape>()("supabase/CommandUX") {}
 
 interface ByteSink {
@@ -57,20 +61,10 @@ interface ByteSink {
   readonly write: (chunk: Uint8Array) => Effect.Effect<void>;
 }
 
-/** Acquires the command's byte sink for one attempt. Await delivery before producing more bytes. */
-export type ByteStreamAdapter = (context: {
-  readonly format: OutputFormat;
-  readonly deliver: ByteSink["write"];
-}) => Effect.Effect<ByteSink, never, Scope.Scope>;
-
-export class CommandByteStream extends Context.Service<
-  CommandByteStream,
-  {
-    readonly withSink: <A, E, R>(
-      use: (sink: ByteSink) => Effect.Effect<A, E, R>,
-    ) => Effect.Effect<A, E, Exclude<R, Scope.Scope>>;
-  }
->()("supabase/CommandByteStream") {}
+// CLI v3 writes the original bytes even when a machine output mode is selected.
+const v3PassthroughByteStreamAdapter = (deliver: ByteSink["write"]): ByteSink => ({
+  write: deliver,
+});
 
 interface ResultReadyContext {
   readonly ux: Pick<CommandUXShape, "writeStdoutLine">;
@@ -98,7 +92,7 @@ interface FailureHooks<E> {
 interface ManagedHooks<A, E> extends FailureHooks<E> {
   /**
    * Runs once in every output mode after the handler returns and required cleanup succeeds.
-   * Failure or interruption before that point skips the hook.
+   * Use only data and services that survive cleanup. Failure or interruption skips the hook.
    * The executor waits for the hook to succeed before encoding or writing a machine result.
    */
   readonly onResultReady?: (result: A, context: ResultReadyContext) => Effect.Effect<void>;
@@ -170,12 +164,7 @@ type ManagedDeclaration<
   R,
   PE,
   PR,
-> = (
-  | Declaration<Flags, Project, S, A, E, R, PE, PR>
-  | VoidDeclaration<Flags, Project, E, R, PE, PR>
-) & {
-  readonly byteStream?: ByteStreamAdapter;
-};
+> = Declaration<Flags, Project, S, A, E, R, PE, PR> | VoidDeclaration<Flags, Project, E, R, PE, PR>;
 
 const hasOutput = <D extends { readonly output?: ResultSchema }>(
   declaration: D,
@@ -224,9 +213,7 @@ interface CommandExecutorShape {
   ) => Effect.Effect<
     void,
     E | PE | LE | InvalidOutputFormatError | RemovedSurfaceError,
-    | Exclude<Exclude<Exclude<Exclude<R | PR, CommandUX>, CommandByteStream>, Scope.Scope>, LA>
-    | LR
-    | ExecutionServices
+    Exclude<Exclude<Exclude<R | PR, CommandUX>, Scope.Scope>, LA> | LR | ExecutionServices
   >;
 }
 
@@ -240,7 +227,7 @@ const isMachine = (output: Output["Service"]) => output.format !== "text";
 // Output so messages pause the same spinner that legacy commands use.
 const commandUX = (
   output: Output["Service"],
-  invocation: Pick<CommandUXShape, "setProjectRef">,
+  invocation: Pick<CommandUXShape, "setProjectRef" | "withByteSink">,
 ): CommandUXShape => {
   const writeStdout: CommandUXShape["writeStdout"] = (text) =>
     isMachine(output) ? Effect.void : output.raw(text);
@@ -305,11 +292,10 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
             : Effect.void;
         }),
       );
-    const withSink: CommandByteStream["Service"]["withSink"] = (use) =>
+    const withByteSink: CommandUXShape["withByteSink"] = (use) =>
       Effect.gen(function* () {
-        const adapter = declaration.owner === "executor" ? declaration.byteStream : undefined;
-        if (adapter === undefined) {
-          return yield* Effect.die(new Error("Command did not declare byteStream."));
+        if (declaration.owner !== "executor") {
+          return yield* Effect.die(new Error("Byte sinks require executor-managed output."));
         }
         if (hasOutput(declaration) && isMachine(output)) {
           return yield* Effect.die(
@@ -330,18 +316,18 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
             closed = true;
           }),
         );
-        const sink = yield* adapter({
-          format: output.format,
-          deliver: guarded((bytes) =>
+        const sink = v3PassthroughByteStreamAdapter(
+          guarded((bytes) =>
             // Opening an empty stream does not reserve stdout from the failure reporter.
             bytes.byteLength === 0
               ? Effect.void
               : writeOutput(markAttempt(response.markStreamAttempt), () => output.rawBytes(bytes)),
           ),
-        });
-        return yield* use({ write: guarded(sink.write) });
+        );
+        return yield* use(sink);
       }).pipe(Effect.scoped);
     const ux = commandUX(output, {
+      withByteSink,
       setProjectRef: (ref) =>
         Effect.sync(() => {
           linkedProject = ref;
@@ -367,7 +353,6 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
     const inInvocation = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.provideService(CommandUX, ux),
-        Effect.provideService(CommandByteStream, { withSink }),
         Effect.scoped,
         Effect.provideContext(services),
       );

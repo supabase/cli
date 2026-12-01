@@ -55,6 +55,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
       writeStdout: (text) => Effect.sync(() => lines.push(text)),
       writeStdoutLine: (text) => Effect.sync(() => lines.push(`${text}\n`)),
       setProjectRef: () => Effect.die("Unexpected project tracking"),
+      withByteSink: () => Effect.die("Unexpected byte stream"),
     }),
     mockStdin(opts.isTTY ?? true, opts.piped),
     mockCommandSettings({ workdir }),
