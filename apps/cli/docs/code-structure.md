@@ -27,6 +27,17 @@ This split keeps the service contract readable on its own and prevents large imp
 
 ## Command execution
 
+Use this map when adding a managed command or deciding where a change belongs. For the rationale, see
+[ADR 0036: A Shared Execution Layer for CLI Commands](../../../docs/adr/0036-a-shared-execution-layer-for-cli-commands.md).
+
+| Interface                          | Use it for                                                                                                                                                                                                                                             |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Declaration (`withManagedHandler`) | Connect inputs to the handler. Declare a schema in `output` for a final structured result.                                                                                                                                                             |
+| `handler`                          | Run the operation, produce its data, and decide whether to retry or fail. Return the declared result instead of formatting it for machine output.                                                                                                      |
+| `CommandUX`                        | Use for every handler message, including progress and prompts. `CommandUX` applies the active output mode, so handlers do not branch on format. Use `withByteSink` for incremental byte writes and send messages to stderr while stdout carries bytes. |
+| `hooks`                            | Register optional callbacks for named points in a managed command's lifecycle. The command defines what to do; the executor decides whether and when each callback runs.                                                                               |
+| `CommandExecutor.run`              | Apply shared delivery, failure, cancellation, and cleanup policy. Change it for behavior shared across commands, not for a command-specific payload.                                                                                                   |
+
 Both `withManagedHandler` and `withLegacyOutputHandler` accept an optional `resolveProject`.
 It receives the parsed flags and runs before the handler, with access to the required runtime
 services. Return a `string` for a required ref or `Option<string>` for an optional ref. The handler
@@ -37,28 +48,18 @@ If resolution fails, the executor does not start the handler, cache a ref, or fl
 state. Once the handler starts, the executor finalizes even on failure or interruption: it caches
 a present ref before flushing telemetry state once. A missing ref skips only the cache write.
 
-Schema-backed managed handlers return structured output. Their `onResultReady` hook runs after
-successful handler and required-layer cleanup, before the machine result is written.
+In v3, the shared writer passes bytes through unchanged in all output modes. A command cannot stream bytes alongside a structured machine result on the same stdout. The [db dump handler](../src/commands/db/dump/dump.handler.ts), for
+example, opens a byte stream for stdout but uses a file sink for `--file` writes.
 
-Managed commands may supply a `byteStream` adapter independently of their `output` schema. For
-each `CommandByteStream.withSink` call, the executor acquires the adapter's sink in a fresh scope.
-The adapter receives the selected output format and an awaited `deliver` function. Both the handler
-and adapter await each write before producing more bytes. The executor tracks actual delivery
-attempts and rejects writes after the scope closes. Ordinary `CommandUX` writes are not part of
-this stream. A command with a schema can return a machine result without opening a stream, but
-cannot open a byte stream alongside a structured machine result on the same stdout.
+### Lifecycle Hooks
 
-The `dbDumpByteStream` adapter forwards bytes unchanged in text, JSON, and stream-json. `db dump`
-uses it for each stdout attempt, including retries, empty dumps, and dry runs. Real `--file` writes
-use only the file sink. Once any nonempty chunk is attempted, machine failures are not appended to
-stdout. Opening a sink or delivering an empty chunk alone does not change failure reporting.
+Use a hook when a message should wait until the command's outcome is known and required cleanup has finished.
+Legacy handlers own their output and do not use managed hooks.
 
-Schema-backed and void managed handlers can use `onFailureReady(error, { ux })` for typed failures
-from handler execution, project resolution, or managed flag validation. The hook runs after cleanup,
-including release of acquired required layers when flag validation rejects before the handler runs.
-The hook is skipped on defects and interruption. Only a stderr line written through the hook's `ux`
-replaces default reporting. `suppressInTextMode` leaves text-mode rendering in place. Legacy
-handlers own their writes and do not use managed hooks.
+- `hooks.onResultReady` lets a schema-backed command present its result after cleanup succeeds and before the executor writes machine output.
+- `hooks.onFailureReady` lets a schema-backed or void command report a typed failure from flag validation, project resolution, or the handler. Even if validation fails before the handler starts, the executor releases any acquired required layers first. Defects and interruption skip this hook.
+
+To replace default failure reporting, write a stderr line through the failure hook's `ux`. Use `suppressInTextMode` to keep default reporting in text mode.
 
 ## Dependency Direction
 
