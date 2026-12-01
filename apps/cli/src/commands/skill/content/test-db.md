@@ -14,13 +14,13 @@ Use `supabase test db` to run pgTAP database tests. Read the overview first (`su
 - Relative paths resolve against the current directory, not the project root. Pass absolute paths.
 - Check that a path exists before running. On the default Docker backend, a mistyped directory is created empty at the resolved path and reports "no pgTAP tests found". With `SUPABASE_EXPERIMENTAL_STACK=1` it may instead fail with `pg_prove run failed: ...`.
 - `supabase test new "$TEST_NAME"` writes `supabase/tests/<name>_test.sql` from a template. The template plans one test and runs none, so it fails with "Bad plan" until you add assertions and set `plan(<n>)` to the real count.
-- Wrap each test in `BEGIN; ... ROLLBACK;` so it leaves no rows behind, as the template does.
+- Wrap each test in `BEGIN; ... ROLLBACK;`, as the template does, so its changes are not kept. Never add `COMMIT` to a test.
 
 ## Reading the output
 
 - stdout is the raw `pg_prove` output in every output mode, with no JSON envelope. Read it, not only the exit code.
 - A file prints `<path> .. ok` when it passes. A failed assertion prints `# Failed test <n>: "<description>"`, usually with `have:` and `want:` lines, then `Failed <x>/<y> subtests`.
-- `Dubious, test returned <n>` with `Bad plan. You planned <x> tests but ran <y>` means the file stopped early. The cause is on stderr, for example `psql:<file>:<line>: ERROR: ...`, which names the failing statement. A plan count that is wrong without a stderr error means `plan(<n>)` does not match the number of assertions.
+- `Bad plan. You planned <x> tests but ran <y>` means the count in `plan(<n>)` differs from the assertions that ran; `Dubious, test returned <n>` is the resulting nonzero exit. If stderr also shows `psql:<file>:<line>: ERROR: ...`, the file stopped at that statement. Without such an error, fix `plan(<n>)` or the assertions.
 - The end of the output has `Files=`, `Tests=`, and `Result: PASS`, `FAIL`, or `NOTESTS`.
 - A run failure exits 1 with TAP on stdout and a one-line plain-text message on stderr, such as `error running container: exit 1` or `error running pg_prove: exit 1`, even in JSON mode. It does not say whether tests failed or the setup did, so use the TAP to tell them apart.
 - Errors raised before `pg_prove` runs (stack not running, pgTAP could not be enabled, approval needed) are normal JSON error envelopes with `message` and `suggestion`, and print no TAP. TAP on stdout means `pg_prove` ran; no TAP means a pre-run error.
@@ -31,8 +31,8 @@ A failure is a real test failure when `pg_prove` ran your files and reported `Fa
 
 A failure is a setup failure when the tests never ran or ran against the wrong state. Take the next step for what you see:
 
-- **`DbConnectError`, `ECONNREFUSED`, or "The local stack database is unavailable or not running".** The stack is not running. Start it as in the overview, then run the tests once. If Docker is not running, ask the user to start it.
-- **"failed to enable pgTAP: ...".** The `pgtap` extension could not be created. Check with `supabase db query --read-only "select name, installed_version from pg_available_extensions where name = 'pgtap'"`. No row means the database does not offer pgTAP. A permission error means the user must install it with a privileged role. Report either to the user.
+- **`DbConnectError`, `ECONNREFUSED`, or "The local stack database is unavailable or not running".** The database could not be reached. Run `supabase status`. If the stack is stopped, start it as in the overview, then run the tests once. If it is running but the database is unhealthy, or Docker is not running, report it to the user instead of restarting.
+- **"failed to enable pgTAP: ...".** The `pgtap` extension could not be created. Run this on the database where the tests ran: `supabase db query --read-only "select name, installed_version from pg_available_extensions where name = 'pgtap'"`, with `--remote=<approved target>` added for a hosted run. No row means the database does not offer pgTAP. A permission error means the user must install it with a privileged role. Report either to the user.
 - **"no pgTAP tests found in <path>" with `Result: NOTESTS`.** The path has no `.sql` or `.pg` files. Check the path, or create a test with `supabase test new "$TEST_NAME"`.
 - **"Cannot detect source of '<path>'" with a Perl stack trace and `exit 2`.** A file path does not exist. Fix the path.
 - **`pg_prove run failed: ...` (experimental stack backend).** Check that every path exists, fix it, and run once.
@@ -41,18 +41,18 @@ A failure is a setup failure when the tests never ran or ran against the wrong s
 
 ## When to reset
 
-`supabase test db` does not reset anything, and a reset does not fix a failing assertion. Reset is not the first step after a failure.
+`supabase test db` does not reset anything. Reset is not the first step after a failure: decide by the cause.
 
 - Use `migration up` when the cause is pending migrations. It keeps local data.
-- A reset helps only when the local database is not what the migrations describe: an earlier run left committed rows behind (for example `duplicate key value violates unique constraint` or `already exists` from a test that passed on a clean database), the schema was changed outside migrations, or a migration file was edited after it was applied.
-- A reset does not help with a failed assertion, a SQL or syntax error in a test, a plan mismatch, missing files, a stopped stack, or a missing extension.
+- A reset helps only when the local database is not what the migrations describe: an earlier run left committed rows behind (for example `duplicate key value violates unique constraint` or `already exists` from a test that passed on a clean database), the schema was changed outside migrations, or a migration file was edited after it was applied. In the last two cases an assertion on an object your migrations define can fail even though `migration list` shows every migration applied.
+- A reset does not help when the cause is the test or the schema code: a wrong expectation, a SQL or syntax error in a test, a plan mismatch, missing files, a stopped stack, or a missing extension.
 - A reset deletes all local data. Run it only after the user confirms the data can be discarded, and see `supabase skill display migrations` for `db reset`. After it, run the tests once. If they still fail, the cause is not local state; fix the test or the schema.
 
 ## Hosted databases
 
 - `--remote` is supported: `--remote` for the linked project, or `--remote=<ref|branch|url>`. Prefer running tests locally. Run against a hosted database only when the user asks for it.
-- The command is not read-only. It creates `pgtap` on the hosted database, runs your test files there as SQL, and drops `pgtap` afterwards unless it was already installed. A test without `ROLLBACK` writes to hosted data.
-- Unless approval is already present, the first run fails with "Confirmation required: Run pgTAP tests". The error does not list the files. Show the user the target resolved to a ref, the test paths, and the SQL in them, and ask. After the user approves, re-run the same command with `--yes` added and `--remote=<ref>`. If it succeeds, do not run it again.
+- The command is not read-only. It creates `pgtap` on the hosted database, runs your test files there as SQL, and drops `pgtap` afterwards unless it was already installed. Test SQL can write hosted data: read it for writes and transaction boundaries. A `ROLLBACK` undoes only the current transaction, not anything committed earlier in the file.
+- Unless approval is already present, the first run fails with "Confirmation required: Run pgTAP tests". The error does not list the files. Resolve bare `--remote` to a specific ref first. Show the user the target (name a URL by its host, port, and database), the test paths, and the SQL in them, and ask. A run with `--yes` can also remove the project's network bans while connecting; tell the user. After the user approves, re-run the same command with `--yes` added and `--remote=<target>` set to the exact approved ref, branch, or URL. If it succeeds, do not run it again.
 - Credentials and linking work as in the overview.
 
 ## Examples
