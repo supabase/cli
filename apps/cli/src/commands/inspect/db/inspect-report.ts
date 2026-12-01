@@ -1,7 +1,10 @@
 import { Effect, Option } from "effect";
 
 import { DnsResolverFlag, OutputFlag } from "../../../command-internal/global-flags.ts";
-import { unsupportedOutputFlagMessage } from "../../../command-internal/output-formats.ts";
+import {
+  type InspectDbReportName,
+  unsupportedOutputFlagMessage,
+} from "../../../command-internal/output-formats.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import { renderReportText } from "../../../output/report-render-text.ts";
 import type { Report } from "../../../output/report.types.ts";
@@ -12,7 +15,7 @@ import { resolveInspectConnection, type InspectConnectionFlags } from "./inspect
 
 /** A report-producing `inspect db` subcommand: its version-specific SQL and a pure rows-to-`Report` mapping. */
 export interface InspectReportSpec {
-  readonly name: string;
+  readonly name: InspectDbReportName;
   readonly sql: (serverVersionNum: number) => string;
   readonly report: (
     rows: ReadonlyArray<Record<string, unknown>>,

@@ -2,14 +2,22 @@ import { Array as Arr } from "effect";
 import type { Command, HelpDoc } from "effect/cli";
 import { deprecatedShortDescription } from "../../command-internal/command-access-policy.ts";
 
-/** The usage starts with the command path, root first, followed by placeholders. */
+/* Our effect patch drops HelpDoc.commandPath, so read the path from the usage. */
+export function commandPathOf(doc: HelpDoc.HelpDoc): ReadonlyArray<string> {
+  const path: Array<string> = [];
+  for (const token of doc.usage.split(" ").slice(1)) {
+    if (token.startsWith("<") || token.startsWith("[")) break;
+    path.push(token);
+  }
+  return path;
+}
+
 export function commandForDoc(
   root: Command.Command.Any,
   doc: HelpDoc.HelpDoc,
 ): Command.Command.Any | undefined {
   let current = root;
-  for (const token of doc.usage.split(" ").slice(1)) {
-    if (token.startsWith("<") || token.startsWith("[")) break;
+  for (const token of commandPathOf(doc)) {
     const next = current.subcommands
       .flatMap((group) => group.commands)
       .find((command) => command.name === token || command.alias === token);

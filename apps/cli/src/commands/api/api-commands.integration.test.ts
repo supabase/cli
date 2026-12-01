@@ -22,7 +22,6 @@ import { respondToComplete } from "../../cli/complete.ts";
 import { rootCommandForFeatures } from "../../cli/root.ts";
 import { ExperimentalFlag, ROOT_GLOBAL_FLAGS } from "../../command-internal/global-flags.ts";
 import { HostedMutationConsentRequiredError } from "../../command-internal/hosted-consent/hosted-consent.errors.ts";
-import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
 import { ExperimentalFeatureFlagError } from "../../shared/config/experimental-feature.ts";
 import { normalizeCause } from "../../shared/output/normalize-error.ts";
 import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
@@ -1974,16 +1973,24 @@ describe("generated warehouse commands", () => {
     });
 
     it.effect.each([
-      { name: "a send", argv: ["warehouse", "enable", "--schema", "public"] },
-      { name: "a dry run", argv: ["warehouse", "enable", "--schema", "public", "--dry-run"] },
-      { name: "a read", argv: ["warehouse", "status"] },
-    ])("rejects -o json for $name as a usage error and sends nothing", ({ argv }) => {
+      {
+        name: "a send",
+        argv: ["warehouse", "enable", "--schema", "public"],
+        command: "warehouse enable",
+      },
+      {
+        name: "a dry run",
+        argv: ["warehouse", "enable", "--schema", "public", "--dry-run"],
+        command: "warehouse enable",
+      },
+      { name: "a read", argv: ["warehouse", "status"], command: "warehouse status" },
+    ])("rejects -o json for $name as a usage error and sends nothing", ({ argv, command }) => {
       const { sent, run } = setup([...argv, "-o", "json"], { yes: true, route: accepted });
       return Effect.gen(function* () {
         const exit = yield* Effect.exit(run);
         expect(failureOf(exit)).toEqual(
           new ApiCommandUsageError({
-            message: unsupportedOutputFlagMessage(argv.slice(0, 2).join(" ")),
+            message: `the -o/--output flag is not supported by ${command}; use --output-format json|stream-json instead.`,
           }),
         );
         expect(sent).toEqual([]);

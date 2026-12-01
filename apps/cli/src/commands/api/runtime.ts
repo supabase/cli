@@ -213,7 +213,7 @@ const handle = Effect.fn("api-command.run")(function* (
   yield* Effect.gen(function* () {
     if (Option.isSome(outputFlag)) {
       return yield* new ApiCommandUsageError({
-        message: unsupportedOutputFlagMessage(entry.command.join(" ")),
+        message: unsupportedOutputFlagMessage(entry),
       });
     }
     const waiting = resolved !== undefined && flags.wait === true;

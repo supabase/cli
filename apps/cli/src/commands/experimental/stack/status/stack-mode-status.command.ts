@@ -6,6 +6,7 @@ import {
   withCondition,
   withContext,
 } from "../../../../command-internal/command-permissions/model.ts";
+import { withOutputFlagRejected } from "../../../../command-internal/output-formats.ts";
 import { branchTarget } from "../../../../command-internal/branch-target.ts";
 import { lazyPlatformApiFactoryLayer } from "../../../../auth/lazy-platform-api-factory.layer.ts";
 import { identityStitchLayer } from "../../../../command-internal/identity-stitch.ts";
@@ -64,5 +65,6 @@ export const stackModeStatusCommand = Command.make("status", stackStatusConfig).
   Command.provide(machineErrorContextLayer),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(stackStatusConfig),
+  withOutputFlagRejected,
   withTargetPolicy({ group: "local-only", consent: "none" }),
 );

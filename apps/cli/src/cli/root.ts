@@ -65,6 +65,7 @@ import { vanitySubdomainsCommand } from "../commands/vanity-subdomains/vanity-su
 import { whoamiCommand } from "../commands/whoami/whoami.command.ts";
 import { CLI_VERSION, cliBuildChannel } from "../shared/cli/version.ts";
 import { commandExecutorLayer } from "../command-internal/command-executor.ts";
+import { withOutputFlagRejected } from "../command-internal/output-formats.ts";
 import { commandTargetLayer } from "../shared/output/command-target.layer.ts";
 import { machineErrorContextLayer } from "../shared/output/machine-error-context.layer.ts";
 import { outputLayerFor } from "../shared/output/output.layer.ts";
@@ -88,6 +89,7 @@ import {
 // start`/`stack status`/`stack stop`, aliased to the top level — their help text
 // is rewritten below so `--help` refers to `supabase start` etc., not `stack start`.
 export const stackStartAliasCommand = stackStartCommand.pipe(
+  withOutputFlagRejected,
   Command.provide(commandRuntimeLayer(["start"])),
   Command.provide(stackRuntimeLayer),
   Command.provide(stackStartRuntimeLayer),
@@ -104,6 +106,7 @@ export const stackStartAliasCommand = stackStartCommand.pipe(
   ]),
 );
 export const stackStopAliasCommand = stackStopCommand.pipe(
+  withOutputFlagRejected,
   Command.provide(commandRuntimeLayer(["stop"])),
   Command.provide(stackRuntimeLayer),
   Command.withShortDescription("Stop the local Supabase stack"),

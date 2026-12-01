@@ -1,5 +1,5 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun";
-import { Cause, Clock, DateTime, Effect, Layer, Option } from "effect";
+import { Cause, Clock, Context, DateTime, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 import { GlobalFlag } from "effect/cli";
@@ -7,7 +7,7 @@ import type { Command, Param, Primitive } from "effect/cli";
 import type { PlatformError } from "effect/PlatformError";
 import process from "node:process";
 import { deprecatedShortDescription } from "../command-internal/command-access-policy.ts";
-import { outputFormatsForCommand } from "../command-internal/output-formats.ts";
+import { acceptedOutputFormats } from "../command-internal/output-formats.ts";
 import { unwrapParam } from "../command-internal/param-introspection.ts";
 import { REMOTE_FLAG_NAME } from "../command-internal/target/remote-vocabulary.ts";
 import { isValidBase0Int64, parseUintBase0 } from "../shared/config/parse-uint.ts";
@@ -670,6 +670,7 @@ function remoteTakesWord(
  */
 function isValidFlagValue(
   matchedPath: ReadonlyArray<string>,
+  annotations: Context.Context<never>,
   flag: FlagDescriptor,
   value: string,
 ): boolean {
@@ -696,7 +697,7 @@ function isValidFlagValue(
       return parseBoolLiteral(value) !== undefined;
     case "Choice":
       if (flag.name === "output") {
-        return outputFormatsForCommand(matchedPath).includes(value);
+        return acceptedOutputFormats(matchedPath, annotations).includes(value);
       }
       return flag.choiceKeys !== undefined && flag.choiceKeys.includes(value);
     case "Int":
@@ -752,6 +753,7 @@ function findUnresolvedFlagToken(
   toComplete: string,
   inScopeFlags: ReadonlyArray<FlagDescriptor>,
   matchedPath: ReadonlyArray<string>,
+  annotations: Context.Context<never>,
 ): string | undefined {
   // A trailing flag with no value counts as unresolved only when `toComplete` is itself
   // flag-shaped; otherwise it's understood to be mid-value-completion instead.
@@ -771,7 +773,8 @@ function findUnresolvedFlagToken(
       if (resolved === undefined) return token;
 
       if (equalsIndex !== -1) {
-        if (!isValidFlagValue(matchedPath, resolved, token.slice(equalsIndex + 1))) return token;
+        if (!isValidFlagValue(matchedPath, annotations, resolved, token.slice(equalsIndex + 1)))
+          return token;
         continue;
       }
       if (resolved.isBoolean) continue;
@@ -781,7 +784,8 @@ function findUnresolvedFlagToken(
       }
       const value = trimmedArgs[index];
       index++; // skip the consumed value token
-      if (value !== undefined && !isValidFlagValue(matchedPath, resolved, value)) return value;
+      if (value !== undefined && !isValidFlagValue(matchedPath, annotations, resolved, value))
+        return value;
       continue;
     }
 
@@ -790,7 +794,8 @@ function findUnresolvedFlagToken(
     // An attached value (`-o=json`, or a non-boolean's `-ojson`) is validated before the
     // boolean short-circuit below, since a boolean shorthand can also take an explicit value.
     if (cluster.attachedValue !== undefined) {
-      if (!isValidFlagValue(matchedPath, cluster.flag, cluster.attachedValue)) return token;
+      if (!isValidFlagValue(matchedPath, annotations, cluster.flag, cluster.attachedValue))
+        return token;
       continue;
     }
     if (cluster.flag.isBoolean) continue;
@@ -800,7 +805,8 @@ function findUnresolvedFlagToken(
     }
     const value = trimmedArgs[index];
     index++; // skip the consumed value token
-    if (value !== undefined && !isValidFlagValue(matchedPath, cluster.flag, value)) return value;
+    if (value !== undefined && !isValidFlagValue(matchedPath, annotations, cluster.flag, value))
+      return value;
   }
   return undefined;
 }
@@ -869,7 +875,15 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
   const { remoteLeaf } = input;
   const isAtRoot = matchedPath.length === 0;
 
-  if (findUnresolvedFlagToken(trimmedArgs, toComplete, inScopeFlags, matchedPath) !== undefined) {
+  if (
+    findUnresolvedFlagToken(
+      trimmedArgs,
+      toComplete,
+      inScopeFlags,
+      matchedPath,
+      finalCommand.annotations,
+    ) !== undefined
+  ) {
     return { candidates: [], directive: CompletionDirective.Default };
   }
 

@@ -553,6 +553,23 @@ describe("respondToComplete", () => {
       expect(result).toEqual({ candidates: [], directive: CompletionDirective.Default });
     });
 
+    it.each([{ path: ["whoami"] }, { path: ["stack", "status"] }, { path: ["status"] }])(
+      "rejects $path -o json on a command that rejects -o",
+      ({ path }) => {
+        const root = rootCommandForFeatures({ stackBackend: "stack" });
+        const control = respondToComplete(root, [
+          "__complete",
+          ...path,
+          "--output-format",
+          "json",
+          "--de",
+        ]);
+        expect(control?.candidates.map((candidate) => candidate.name)).toContain("--debug");
+        const result = respondToComplete(root, ["__complete", ...path, "-o", "json", "--de"]);
+        expect(result).toEqual({ candidates: [], directive: CompletionDirective.Default });
+      },
+    );
+
     it("rejects db query's own local values (table/csv) everywhere else", () => {
       const result = respondToComplete(rootCommand, ["__complete", "--output", "table", ""]);
       expect(result).toEqual({ candidates: [], directive: CompletionDirective.Default });
