@@ -226,12 +226,18 @@ function mockConnection(
     /** Makes the `pg_replication_slots` COUNT query itself fail (permanent, non-retryable). */
     replicationSlotQueryFails?: boolean;
     /** Fails one exact statement with the given SQLSTATE `code` (or no code, for a non-PgError failure). */
-    failStatement?: { readonly sql: string; readonly code?: string; readonly message: string };
+    failStatement?: {
+      readonly sql: string;
+      readonly code?: string;
+      readonly message: string;
+      readonly hint?: string;
+    };
     /** Like `failStatement`, for several statements. */
     failStatements?: ReadonlyArray<{
       readonly sql: string;
       readonly code?: string;
       readonly message: string;
+      readonly hint?: string;
     }>;
     /** When set, an `exec` whose SQL contains this substring fails instead of succeeding. */
     execFailsOn?: string;
@@ -265,7 +271,13 @@ function mockConnection(
               ...(opts.failStatements ?? []),
             ].find((statement) => statement.sql === sql);
             if (failure !== undefined) {
-              return Effect.fail(new DbExecError({ message: failure.message, code: failure.code }));
+              return Effect.fail(
+                new DbExecError({
+                  message: failure.message,
+                  code: failure.code,
+                  ...(failure.hint === undefined ? {} : { hint: failure.hint }),
+                }),
+              );
             }
             return Effect.void;
           }),
@@ -996,11 +1008,17 @@ function setup(
     stdinIsTty?: boolean;
     replicationSlotCounts?: ReadonlyArray<number>;
     replicationSlotQueryFails?: boolean;
-    failStatement?: { readonly sql: string; readonly code?: string; readonly message: string };
+    failStatement?: {
+      readonly sql: string;
+      readonly code?: string;
+      readonly message: string;
+      readonly hint?: string;
+    };
     failStatements?: ReadonlyArray<{
       readonly sql: string;
       readonly code?: string;
       readonly message: string;
+      readonly hint?: string;
     }>;
     // Simulates an unlinked workdir: the project-ref resolver fails with `ProjectRefNotLinkedError`
     // absent an explicit `--remote=<ref>`, instead of falling back to `opts.ref`.
@@ -3071,13 +3089,18 @@ describe("db reset", () => {
           toml: 'project_id = "test"\n',
           files: migrationFile("20240101000000"),
           confirm: [true],
-          failStatement: { sql: dropObjectsSql, code: "53200", message: "out of shared memory" },
+          failStatement: {
+            sql: dropObjectsSql,
+            code: "53200",
+            message: "out of shared memory",
+            hint: "You might need to increase max_locks_per_transaction.",
+          },
         });
         return Effect.gen(function* () {
           yield* dbReset({ ...DEFAULT_FLAGS, remote: REMOTE_LINKED }).pipe(Effect.provide(layer));
           expect(conn.execs).toContain("ROLLBACK");
           expect(conn.execs).toContain(dropObjectsEachSql);
-          expect(out.stderrText).toContain("dropping them one at a time");
+          expect(out.stderrText).toContain("dropping them in separate transactions");
           expect(out.stderrText).toContain("Applying migration 20240101000000_test.sql...");
         });
       },
@@ -3093,8 +3116,18 @@ describe("db reset", () => {
           args: ["db", "reset", `--remote=${url}`],
           confirm: [true],
           failStatements: [
-            { sql: dropObjectsSql, code: "53200", message: "out of shared memory" },
-            { sql: dropObjectsEachSql, code: "53200", message: "out of shared memory" },
+            {
+              sql: dropObjectsSql,
+              code: "53200",
+              message: "out of shared memory",
+              hint: "You might need to increase max_locks_per_transaction.",
+            },
+            {
+              sql: dropObjectsEachSql,
+              code: "53200",
+              message: "out of shared memory",
+              hint: "You might need to increase max_locks_per_transaction.",
+            },
           ],
         });
         return Effect.gen(function* () {
@@ -3112,7 +3145,7 @@ describe("db reset", () => {
               ),
             });
             expect(Option.getOrUndefined(Cause.findErrorOption(exit.cause))).toMatchObject({
-              suggestion: expect.stringContaining("The database is partly reset"),
+              suggestion: expect.stringContaining("The database may be partly reset"),
             });
           }
           expect(out.stderrText).not.toContain("Applying migration");

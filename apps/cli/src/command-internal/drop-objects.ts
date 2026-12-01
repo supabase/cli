@@ -24,20 +24,18 @@ export class MigrationDropError extends Data.TaggedError("MigrationDropError")<{
 }
 
 /**
- * A PL/pgSQL `DO` block that clears the migration history, drops user schemas, non-managed
- * extensions, and `public`-schema objects, drops every RLS policy and every non-Supabase
- * publication database-wide (not just in `public`), and truncates the managed
- * `auth`/`supabase_functions` tables. The schema loop anti-joins `pg_depend` scoped by `classid`
- * to `pg_namespace` rows so an oid collision with another catalog cannot hide a user schema.
- * With `commitEach`, every step commits on its own, so the block must run outside an explicit
- * transaction.
+ * A PL/pgSQL `DO` block that drops user schemas, non-managed extensions, and `public`-schema
+ * objects, drops every RLS policy and every non-Supabase publication database-wide (not just in
+ * `public`), and truncates the migration history and the managed `auth`/`supabase_functions`
+ * tables. The schema loop anti-joins `pg_depend` scoped by `classid` to `pg_namespace` rows so an
+ * oid collision with another catalog cannot hide a user schema. With `commitEach`, every step
+ * commits on its own, so the block must run outside an explicit transaction, and the migration
+ * history is cleared first so a partial reset never reports migrations as applied.
  */
 const dropObjectsBlock = (commitEach: boolean): string => {
   const commit = commitEach ? "\n    commit;" : "";
-  return `do $$ declare
-  rec record;
-begin
-  -- Cleared first so a partial per-object reset never reports migrations as applied.
+  const migrationsFirst = commitEach
+    ? `
   for rec in
     select *
     from pg_class c
@@ -46,7 +44,14 @@ begin
     raise notice 'truncating table: %.%', rec.relnamespace::regnamespace::name, rec.relname;
     execute format('truncate %I.%I cascade', rec.relnamespace::regnamespace::name, rec.relname);${commit}
   end loop;
-
+`
+    : "";
+  const migrationsLater = commitEach
+    ? ""
+    : "\n      or c.relnamespace::regnamespace::name = 'supabase_migrations'";
+  return `do $$ declare
+  rec record;
+begin${migrationsFirst}
   -- schemas
   for rec in
     select pn.*
@@ -122,13 +127,13 @@ begin
     execute format('drop table if exists %I.%I cascade', rec.relnamespace::regnamespace::name, rec.relname);${commit}
   end loop;
 
-  -- truncate tables in auth and webhooks schema
+  -- truncate tables in auth, webhooks, and migrations schema
   for rec in
     select *
     from pg_class c
     where
       (c.relnamespace::regnamespace::name = 'auth' and c.relname != 'schema_migrations'
-      or c.relnamespace::regnamespace::name = 'supabase_functions' and c.relname != 'migrations')
+      or c.relnamespace::regnamespace::name = 'supabase_functions' and c.relname != 'migrations'${migrationsLater})
       and c.relkind = 'r'
   loop
     raise notice 'truncating table: %.%', rec.relnamespace::regnamespace::name, rec.relname;
@@ -188,27 +193,31 @@ export const dropObjectsSql = dropObjectsBlock(false);
 /** The drop block with a commit after every step, for databases too large for one transaction. */
 export const dropObjectsEachSql = dropObjectsBlock(true);
 
-/** SQLSTATE 53200 also covers plain out-of-memory; only a full lock table names shared memory. */
+/**
+ * SQLSTATE 53200 also covers plain out-of-memory. Only a full lock table names
+ * max_locks_per_transaction in its hint, and setting names stay untranslated in every locale.
+ */
 const isLockExhaustion = (error: DbExecError): boolean =>
-  error.code === "53200" && /out of shared memory/iu.test(error.message);
+  error.code === "53200" && /\bmax_locks_per_transaction\b/u.test(error.hint ?? "");
 
 const PARTIAL_STATE =
-  "The database is partly reset: objects dropped before this error stay dropped and the migration history is cleared.";
+  "The database may be partly reset: objects dropped before this error stay dropped, and the migration history may already be cleared.";
 
 const maxLocksSuggestion = (ref: string | undefined, isLocal: boolean, rerun: string): string => {
-  const cause =
-    "A single schema or table has more dependent objects than Postgres can lock in one transaction.";
+  const cause = `A single schema or table has more dependent objects than Postgres can lock in one transaction. Check the current limit with ${aqua(
+    "show max_locks_per_transaction;",
+  )} and raise it above that value.`;
   if (isLocal) {
-    return `${cause} Set max_locks_per_transaction = 1024 under [db.settings] in supabase/config.toml, restart the local stack with ${aqua("supabase stop")} and ${aqua("supabase start")}, then ${rerun}.`;
+    return `${cause} Set it under [db.settings] in supabase/config.toml (for example max_locks_per_transaction = 1024), restart the local stack with ${aqua("supabase stop")} and ${aqua("supabase start")}, then ${rerun}.`;
   }
   if (ref === undefined) {
-    return `${cause} Set max_locks_per_transaction (for example 1024) in postgresql.conf and restart Postgres, then ${rerun}.`;
+    return `${cause} Set it in postgresql.conf (for example max_locks_per_transaction = 1024) and restart Postgres, then ${rerun}.`;
   }
-  return `${cause} Raise max_locks_per_transaction with ${aqua(
+  return `${cause} Run ${aqua(
     `supabase postgres-config update --experimental --remote=${ref} --config max_locks_per_transaction=1024`,
-  )}, or set max_locks_per_transaction = 1024 under [db.settings] in supabase/config.toml and run ${aqua(
+  )}, or set it under [db.settings] in supabase/config.toml and run ${aqua(
     `supabase config push --remote=${ref}`,
-  )}. Both restart the database: wait for the restart to finish, then ${rerun}.`;
+  )}, using a value that suits your database in place of 1024. Both restart the database: wait for the restart to finish, then ${rerun}.`;
 };
 
 const projectRefOf = (target: ResolvedTarget, projectHost: string): string | undefined => {
@@ -232,8 +241,9 @@ export interface DropUserSchemasOptions<E> {
 
 /**
  * Drops every user-created object in one transaction, so a failure changes nothing. Only when
- * that transaction runs out of lock slots does it retry with a commit after every step, where a
- * failure leaves the database partly reset and the suggestion says so.
+ * that transaction runs out of lock slots and rolls back cleanly does it retry with a commit
+ * after every step, where a failure may leave the database partly reset and the suggestion says
+ * so.
  */
 export const dropUserSchemas = Effect.fn("DropObjects.dropUserSchemas")(function* <E>(
   session: DbSession,
@@ -242,46 +252,55 @@ export const dropUserSchemas = Effect.fn("DropObjects.dropUserSchemas")(function
   const output = yield* Output;
   const { projectHost } = yield* CommandSettings;
   const rerun = options.rerun ?? "run the command again";
+  const fail = (error: DbExecError) => options.mapError(error.message);
+  yield* Effect.annotateCurrentSpan({ "drop.strategy": "transaction" });
   // No `RESET ALL` before the drop: resetting would clear caller-supplied DB
   // URL runtime params (e.g. `options=-c statement_timeout=…`) on the remote
   // `db reset --db-url` path before the destructive statement runs.
-  const atomic = session
-    .exec("BEGIN")
-    .pipe(
-      Effect.andThen(
-        session
-          .exec(dropObjectsSql)
-          .pipe(Effect.tapError(() => session.exec("ROLLBACK").pipe(Effect.ignore))),
-      ),
-      Effect.andThen(session.exec("COMMIT")),
-    );
-  const eachObject = Effect.gen(function* () {
-    yield* output.raw(
-      "Too many objects to drop in one transaction; dropping them one at a time instead.\n",
-      "stderr",
-    );
-    yield* session
-      .exec(dropObjectsEachSql)
-      .pipe(
-        Effect.mapError((error) =>
-          options.mapError(
-            error.message,
-            `${PARTIAL_STATE} ${
-              isLockExhaustion(error)
-                ? maxLocksSuggestion(
-                    projectRefOf(options.target, projectHost),
-                    options.isLocal,
-                    rerun,
-                  )
-                : `Fix the error above, then ${rerun}.`
-            }`,
-          ),
-        ),
-      );
-  });
-  yield* atomic.pipe(
-    Effect.catch((error: DbExecError) =>
-      isLockExhaustion(error) ? eachObject : Effect.fail(options.mapError(error.message)),
-    ),
+  yield* session.exec("BEGIN").pipe(Effect.mapError(fail));
+  const dropFailure = yield* session.exec(dropObjectsSql).pipe(
+    Effect.match({
+      onFailure: (error) => error,
+      onSuccess: () => undefined,
+    }),
   );
+  if (dropFailure === undefined) {
+    yield* session.exec("COMMIT").pipe(Effect.mapError(fail));
+    return;
+  }
+  yield* session
+    .exec("ROLLBACK")
+    .pipe(
+      Effect.mapError((rollbackError) =>
+        options.mapError(
+          `${dropFailure.message}\nRolling back the failed drop also failed: ${rollbackError.message}`,
+        ),
+      ),
+    );
+  if (!isLockExhaustion(dropFailure)) {
+    return yield* Effect.fail(fail(dropFailure));
+  }
+  yield* Effect.annotateCurrentSpan({ "drop.strategy": "per-object" });
+  yield* output.raw(
+    "Too many objects to drop in one transaction; dropping them in separate transactions instead.\n",
+    "stderr",
+  );
+  yield* session
+    .exec(dropObjectsEachSql)
+    .pipe(
+      Effect.mapError((error) =>
+        options.mapError(
+          error.message,
+          `${PARTIAL_STATE} ${
+            isLockExhaustion(error)
+              ? maxLocksSuggestion(
+                  projectRefOf(options.target, projectHost),
+                  options.isLocal,
+                  rerun,
+                )
+              : `Fix the error above, then ${rerun}.`
+          }`,
+        ),
+      ),
+    );
 });

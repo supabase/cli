@@ -77,7 +77,7 @@ interface SetupOpts {
   readonly failDrop?: boolean;
   /** Fails these exact statements with the given SQLSTATE. */
   readonly failStatements?: Readonly<
-    Record<string, { readonly code: string; readonly message: string }>
+    Record<string, { readonly code: string; readonly message: string; readonly hint?: string }>
   >;
   readonly failSeed?: boolean;
   readonly seedTable?: ReadonlyArray<{ path: string; hash: string }>;
@@ -377,7 +377,11 @@ describe("migration down", () => {
     const { layer, execs, queries } = setup(tmp.current, {
       remote: ["20240101000000", "20240102000000"],
       failStatements: {
-        [dropObjectsSql]: { code: "53200", message: "out of shared memory" },
+        [dropObjectsSql]: {
+          code: "53200",
+          message: "out of shared memory",
+          hint: "You might need to increase max_locks_per_transaction.",
+        },
       },
     });
     return Effect.gen(function* () {
@@ -395,8 +399,16 @@ describe("migration down", () => {
         interactive: true,
         remote: ["20240101000000", "20240102000000"],
         failStatements: {
-          [dropObjectsSql]: { code: "53200", message: "out of shared memory" },
-          [dropObjectsEachSql]: { code: "53200", message: "out of shared memory" },
+          [dropObjectsSql]: {
+            code: "53200",
+            message: "out of shared memory",
+            hint: "You might need to increase max_locks_per_transaction.",
+          },
+          [dropObjectsEachSql]: {
+            code: "53200",
+            message: "out of shared memory",
+            hint: "You might need to increase max_locks_per_transaction.",
+          },
         },
       });
       return Effect.gen(function* () {
@@ -408,7 +420,7 @@ describe("migration down", () => {
         const suggestion = stripAnsi(
           error instanceof MigrationDropError ? (error.suggestion ?? "") : "",
         );
-        expect(suggestion).toContain("The database is partly reset");
+        expect(suggestion).toContain("The database may be partly reset");
         expect(suggestion).toContain(
           `--remote=${VALID_REF} --config max_locks_per_transaction=1024`,
         );

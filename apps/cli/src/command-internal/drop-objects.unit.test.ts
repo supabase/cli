@@ -13,7 +13,11 @@ import {
 } from "./drop-objects.ts";
 import type { ResolvedTarget } from "./target/resolve-target.ts";
 
-const LOCKS_EXHAUSTED = { code: "53200", message: "out of shared memory" } as const;
+const LOCKS_EXHAUSTED = {
+  code: "53200",
+  message: "out of shared memory",
+  hint: "You might need to increase max_locks_per_transaction.",
+} as const;
 const REF = "abcdefghijklmnopqrst";
 const LINKED: ResolvedTarget = {
   kind: "linked",
@@ -29,7 +33,9 @@ class DropFailed {
   ) {}
 }
 
-type Failures = Partial<Record<string, { readonly code?: string; readonly message: string }>>;
+type Failures = Partial<
+  Record<string, { readonly code?: string; readonly message: string; readonly hint?: string }>
+>;
 
 const fakeSession = (failures: Failures) => {
   const execs: Array<string> = [];
@@ -103,12 +109,40 @@ describe("dropUserSchemas", () => {
     }),
   );
 
+  it.effect("falls back on a translated lock-exhaustion error", () =>
+    Effect.gen(function* () {
+      const result = yield* run({
+        [dropObjectsSql]: {
+          code: "53200",
+          message: "mémoire partagée épuisée",
+          hint: "Vous pourriez avoir besoin d'augmenter max_locks_per_transaction.",
+        },
+      });
+      expect(Exit.isSuccess(result.exit)).toBe(true);
+      expect(result.execs).toContain(dropObjectsEachSql);
+    }),
+  );
+
+  it.effect("does not fall back when the rollback fails, and reports both errors", () =>
+    Effect.gen(function* () {
+      const result = yield* run({
+        [dropObjectsSql]: LOCKS_EXHAUSTED,
+        ROLLBACK: { message: "connection terminated" },
+      });
+      expect(result.execs).not.toContain(dropObjectsEachSql);
+      const error = failure(result);
+      expect(error.message).toContain("out of shared memory");
+      expect(error.message).toContain("connection terminated");
+      expect(error.suggestion).toBeUndefined();
+    }),
+  );
+
   it.effect("rolls back and drops object by object when the transaction runs out of locks", () =>
     Effect.gen(function* () {
       const result = yield* run({ [dropObjectsSql]: LOCKS_EXHAUSTED });
       expect(Exit.isSuccess(result.exit)).toBe(true);
       expect(result.execs).toEqual(["BEGIN", dropObjectsSql, "ROLLBACK", dropObjectsEachSql]);
-      expect(result.stderr).toContain("dropping them one at a time");
+      expect(result.stderr).toContain("dropping them in separate transactions");
     }),
   );
 
@@ -120,7 +154,7 @@ describe("dropUserSchemas", () => {
       });
       const error = failure(result);
       expect(error.message).toBe("must be owner of table t");
-      expect(error.suggestion).toContain("The database is partly reset");
+      expect(error.suggestion).toContain("The database may be partly reset");
       expect(error.suggestion).toContain("Fix the error above, then run the command again.");
       expect(error.suggestion).not.toContain("max_locks_per_transaction");
     }),
@@ -148,7 +182,8 @@ describe("dropUserSchemas", () => {
         [dropObjectsEachSql]: LOCKS_EXHAUSTED,
       });
       const { suggestion } = failure(result);
-      expect(suggestion).toContain("The database is partly reset");
+      expect(suggestion).toContain("The database may be partly reset");
+      expect(suggestion).toContain("show max_locks_per_transaction;");
       expect(suggestion).toContain(
         `supabase postgres-config update --experimental --remote=${REF} --config max_locks_per_transaction=1024`,
       );
@@ -206,11 +241,21 @@ describe("dropUserSchemas", () => {
   );
 });
 
-describe("dropObjectsEachSql", () => {
-  it("clears the migration history before dropping anything", () => {
-    const truncate = dropObjectsEachSql.indexOf("'supabase_migrations'");
-    const firstDrop = dropObjectsEachSql.indexOf("drop schema");
-    expect(truncate).toBeGreaterThan(-1);
-    expect(truncate).toBeLessThan(firstDrop);
+const count = (haystack: string, needle: string): number => haystack.split(needle).length - 1;
+
+describe("drop SQL", () => {
+  it("commits after every step only in the per-object block", () => {
+    expect(count(dropObjectsSql, "commit;")).toBe(0);
+    expect(count(dropObjectsEachSql, "commit;")).toBe(count(dropObjectsEachSql, "execute format("));
+  });
+
+  it("clears the migration history first only in the per-object block", () => {
+    const history = "'supabase_migrations'";
+    expect(dropObjectsEachSql.indexOf(history)).toBeLessThan(
+      dropObjectsEachSql.indexOf("drop schema if exists"),
+    );
+    expect(dropObjectsSql.indexOf(history)).toBeGreaterThan(
+      dropObjectsSql.indexOf("drop table if exists"),
+    );
   });
 });
