@@ -18,6 +18,9 @@ const TOPIC_BYTE_CAP = 12 * 1024;
 
 const byteLength = (text: string) => new TextEncoder().encode(text).length;
 
+const relatedOf = (topic: { readonly slug: string; readonly related?: ReadonlyArray<string> }) =>
+  topic.related ?? [];
+
 interface PublishedCommand {
   readonly path: ReadonlyArray<string>;
   readonly flags: ReadonlySet<string>;
@@ -116,6 +119,13 @@ describe("skill topic registry", () => {
     }).pipe(Effect.provide(BunFileSystem.layer)),
   );
 
+  it("lists every other topic in the overview", () => {
+    const overview = topics.find((topic) => topic.slug === "overview");
+    for (const slug of topicSlugs.filter((candidate) => candidate !== "overview")) {
+      expect(overview?.body, slug).toContain(`supabase skill display ${slug}`);
+    }
+  });
+
   it("resolves a topic ignoring whitespace and case", () => {
     expect(Option.map(resolveTopic(" Overview "), (topic) => topic.slug)).toEqual(
       Option.some("overview"),
@@ -178,6 +188,13 @@ describe.each(topics)("skill topic $slug content", (topic) => {
     for (const match of topic.body.matchAll(/supabase skill display\s+([a-z][a-z0-9-]*)/g)) {
       expect(topicSlugs).toContain(match[1]);
     }
+  });
+
+  it("lists only other registered topics as related", () => {
+    const related = relatedOf(topic);
+    for (const slug of related) expect(topicSlugs).toContain(slug);
+    expect(related).not.toContain(topic.slug);
+    expect(new Set(related).size).toBe(related.length);
   });
 
   it("renders within its size cap", () => {
