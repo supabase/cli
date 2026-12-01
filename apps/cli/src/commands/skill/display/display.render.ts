@@ -5,6 +5,7 @@ interface RenderableTopic {
   readonly title: string;
   readonly summary: string;
   readonly body: string;
+  readonly related?: ReadonlyArray<string>;
 }
 
 const STABLE_OR_PRERELEASE = /^[1-9]\d*\.\d+\.\d+(-(beta|next)\.\d+)?$/;
@@ -16,21 +17,17 @@ export const releaseNotesUrl = (version: string): string =>
   STABLE_OR_PRERELEASE.test(version) ? `${RELEASES_URL}/tag/v${version}` : RELEASES_URL;
 
 /** Renders a topic as markdown ending in a single newline. */
-export const renderTopic = (
-  topic: RenderableTopic,
-  version: string,
-  registry: ReadonlyArray<RenderableTopic> = topics,
-): string => {
-  const others = registry.filter((other) => other.slug !== topic.slug);
-  const moreTopics =
-    others.length === 0
+export const renderTopic = (topic: RenderableTopic, version: string): string => {
+  const related = (topic.related ?? []).flatMap((slug) => {
+    const found = topics.find((candidate) => candidate.slug === slug);
+    return found === undefined ? [] : [`- \`supabase skill display ${slug}\`: ${found.summary}`];
+  });
+  const relatedTopics = [
+    ...(related.length === 0 ? [] : ["## Related topics", "", ...related, ""]),
+    ...(topic.slug === "overview"
       ? []
-      : [
-          "## More topics",
-          "",
-          ...others.map((other) => `- \`supabase skill display ${other.slug}\`: ${other.summary}`),
-          "",
-        ];
+      : ["Run `supabase skill display` for the overview and the full topic list.", ""]),
+  ];
   return [
     `# ${topic.title}`,
     "",
@@ -40,7 +37,7 @@ export const renderTopic = (
     "",
     "---",
     "",
-    ...moreTopics,
+    ...relatedTopics,
     "## Links",
     "",
     `- ${STABLE_OR_PRERELEASE.test(version) ? "Release notes for this version" : "CLI releases"}: ${releaseNotesUrl(version)}`,
