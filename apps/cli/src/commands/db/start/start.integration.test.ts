@@ -321,15 +321,19 @@ interface DbContainerState {
 function leftBehindDbRoute(
   state: DbContainerState,
   base: (args: ReadonlyArray<string>) => RouteResult,
+  network?: string,
 ): (args: ReadonlyArray<string>) => RouteResult {
   let removed = false;
+  const networks = network === undefined ? {} : { [network]: {} };
   return (args) => {
     if (args[0] === "container" && args[1] === "rm" && args.includes(DB_CONTAINER)) {
       removed = true;
       return { exitCode: 0 };
     }
     if (!removed && args[0] === "container" && args[1] === "inspect" && args[2] === DB_CONTAINER) {
-      return { stdout: [JSON.stringify([{ State: state }])] };
+      return {
+        stdout: [JSON.stringify([{ State: state, NetworkSettings: { Networks: networks } }])],
+      };
     }
     if (!removed && args[0] === "create" && containerNameFromCreateArgs(args) === DB_CONTAINER) {
       return {
@@ -689,6 +693,19 @@ describe("db start", () => {
         }).pipe(withEmptyConfigEnv);
       },
     );
+
+    it.effect("brings a stopped db container back up on its network", () => {
+      const { layer, child } = setup({
+        route: leftBehindDbRoute({ Running: false, Status: "exited" }, defaultRoute(), "local-net"),
+        projectId: DB_PROJECT_ID,
+      });
+      return Effect.gen(function* () {
+        yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+        const args = createArgs(child.spawned);
+        const networkIndex = args?.indexOf("--network") ?? -1;
+        expect(args?.[networkIndex + 1]).toBe("local-net");
+      }).pipe(withEmptyConfigEnv);
+    });
 
     it.effect.each(["Engine API", "container CLI"] as const)(
       "inside Bitbucket Pipelines the %s-reported stopped container fails with a supabase stop suggestion and is left in place",

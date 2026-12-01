@@ -147,7 +147,10 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 /* Built-in networks are skipped: Docker rejects aliases on them. A network created by id, or named
    with `=` (which `--network` rejects), goes back by id. Podman's mode is always `bridge`. */
-const attachedNetwork = (inspect: Readonly<Record<string, unknown>>): string | undefined => {
+const attachedNetwork = (
+  inspect: Readonly<Record<string, unknown>>,
+  byName?: boolean,
+): string | undefined => {
   const hostConfig = isRecord(inspect["HostConfig"]) ? inspect["HostConfig"] : {};
   const created = hostConfig["NetworkMode"];
   const settings = isRecord(inspect["NetworkSettings"]) ? inspect["NetworkSettings"] : {};
@@ -161,15 +164,23 @@ const attachedNetwork = (inspect: Readonly<Record<string, unknown>>): string | u
     ) ?? (attached.length === 1 ? attached[0] : undefined);
   if (chosen === undefined) return undefined;
   const id = typeof chosen.id === "string" && chosen.id.length > 0 ? chosen.id : undefined;
-  return chosen.name.includes("=") || (id !== undefined && id === created) ? id : chosen.name;
+  /* `byName` keeps a plain name over the id the container was created with; an all-hex name
+     could resolve to another network's id. */
+  const named = byName === true && /^(?![0-9a-f]+$)[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(chosen.name);
+  return chosen.name.includes("=") || (!named && id !== undefined && id === created)
+    ? id
+    : chosen.name;
 };
 
 type ExistingLocalDbState = Extract<LocalDbState, { readonly exists: true }>;
 
 /** A missing or garbled `State` counts as running, so only an explicit `Running: false` differs. */
-const existingDbState = (inspect: Readonly<Record<string, unknown>>): ExistingLocalDbState => {
+const existingDbState = (
+  inspect: Readonly<Record<string, unknown>>,
+  byName?: boolean,
+): ExistingLocalDbState => {
   const state = isRecord(inspect["State"]) ? inspect["State"] : {};
-  const network = attachedNetwork(inspect);
+  const network = attachedNetwork(inspect, byName);
   return {
     exists: true,
     running: state["Running"] !== false,
@@ -178,7 +189,7 @@ const existingDbState = (inspect: Readonly<Record<string, unknown>>): ExistingLo
   };
 };
 
-export const parseInspectStdout = (stdout: string): ExistingLocalDbState => {
+export const parseInspectStdout = (stdout: string, byName?: boolean): ExistingLocalDbState => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -186,7 +197,7 @@ export const parseInspectStdout = (stdout: string): ExistingLocalDbState => {
     parsed = undefined;
   }
   const first: unknown = Array.isArray(parsed) ? parsed[0] : undefined;
-  return existingDbState(isRecord(first) ? first : {});
+  return existingDbState(isRecord(first) ? first : {}, byName);
 };
 
 /**

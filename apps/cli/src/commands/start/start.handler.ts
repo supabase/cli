@@ -35,6 +35,7 @@ import {
   resolveEmailTemplateContentPath,
 } from "../../command-internal/config-validate.ts";
 import {
+  containerCliOutput,
   dockerSupportsHealthStartInterval,
   isContainerNotFoundMessage,
 } from "../../command-internal/container-cli.ts";
@@ -135,6 +136,7 @@ import {
   rollbackStart,
 } from "../../command-internal/db-bootstrap/rollback.ts";
 import { resolveDbBootstrapConfig } from "../../command-internal/db-bootstrap/bootstrap-config.ts";
+import { parseInspectStdout } from "../../command-internal/db-bootstrap/local-db-running.ts";
 import { startDatabase } from "../../command-internal/db-bootstrap/start-database.ts";
 import { START_SERVICES } from "./start.services.ts";
 import {
@@ -595,6 +597,14 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       // Bring-up's data-directory probe decides whether a reused volume still needs setup.
       state?.running === false && state.status.length > 0;
     const shouldRecoverStoppedStack = isRecoverableStoppedState(dbState) && !inBitbucketPipeline;
+    /* Read before recovery removes the container. Recovery prunes the project's networks, which
+       can leave an id stale, so a plain name is preferred. */
+    const stoppedDbNetworkId = shouldRecoverStoppedStack
+      ? yield* containerCliOutput(spawner, ["container", "inspect", dbContainerId]).pipe(
+          Effect.map(({ stdout }) => parseInspectStdout(stdout, true).network),
+          Effect.orElseSucceed(() => undefined),
+        )
+      : undefined;
     yield* Effect.annotateCurrentSpan({
       "start.already_running": dbState?.running === true,
       "start.recover_stopped_stack": shouldRecoverStoppedStack,
@@ -785,9 +795,8 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
           ),
         );
 
-    // `--network-id` wins over the generated `supabase_network_<project>` fallback, falling back
-    // to `SUPABASE_NETWORK_ID` only when the flag was never passed. See
-    // {@link resolveDockerNetworkMode} for the full flag/env precedence.
+    // `--network-id`, then `SUPABASE_NETWORK_ID`, then a stopped stack's network, then the
+    // generated `supabase_network_<project>`; see {@link resolveDockerNetworkMode}.
     const networkIdFlag = yield* NetworkIdFlag;
     const networkId = resolveDockerNetworkMode({
       explicit: Option.getOrUndefined(networkIdFlag),
@@ -796,6 +805,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         projectEnvValues,
       ),
       projectId,
+      existingDbNetworkId: stoppedDbNetworkId,
     });
     // Linux-only `host.docker.internal:host-gateway` extra host; empty on darwin/windows, where
     // Docker Desktop already resolves that hostname.
