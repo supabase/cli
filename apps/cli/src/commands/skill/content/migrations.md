@@ -21,7 +21,7 @@ If the declarative schema directory holds `.sql` files, read "Declarative schema
 - Run `db push --remote="$PROJECT_REF" --dry-run` first, without `--yes` and with `SUPABASE_YES` unset: with either, its connection retry may remove the project's network bans. It changes no data. Seeds are pushed only with `--include-seed`, and custom roles only with `--include-roles`; add them to the dry run too. `--include-roles` does nothing if `supabase/roles.sql` is missing. In JSON (the agent default), read `migrations`, `seeds`, and `roles`. `upToDate: true` means nothing is pending.
 - Show the user the target, the list, and each pending file's SQL, and ask. Redact secret literals (tokens, keys, passwords) in the SQL you show, keeping the rest.
 - Unless `--skip-vault` is passed, `db push` also updates vault secrets from the `[db.vault]` section of the config when it applies migrations. A `[remotes.<name>]` block matching the target can add or override them. The dry run does not list them. Before asking, read both and name the keys, never the values, to the user.
-- The CLI reads the migration, seed, and role files and the `[db.vault]` config on every run. Leave them unchanged until the push finishes; if any changes, dry-run and ask again.
+- The CLI reads the migration files, the selected seed and role files, and the `[db.vault]` config on every run. Leave them unchanged until the push finishes; if any changes, dry-run and ask again.
 - Only after the user approves, run `db push --remote="$PROJECT_REF"` with `--yes` added and exactly the flags of the approved dry run (`--include-seed`, `--include-roles`, `--skip-vault`, `--include-all` as used), minus `--dry-run`. The approval covers every pending migration at once. If the run succeeds, it is done; never repeat a hosted push.
 - Use `db push`, not `migration up --remote`: only `db push` has `--dry-run` and `--skip-vault`.
 - Without `--remote`, `db push` and `migration up` apply locally and never ask for approval.
@@ -47,7 +47,7 @@ If the declarative schema directory holds `.sql` files, read "Declarative schema
 
 ## When remote history differs from local
 
-Run `migration list --remote="$PROJECT_REF"` first, then match the situation.
+Run `supabase migration list --remote="$PROJECT_REF"` first, then match the situation.
 
 - **`db push` reports "Remote migration versions not found in local migrations directory".** The history has versions with no local file. Ask the user whether the files are in version control and up to date. If not, run `supabase migration fetch --remote="$PROJECT_REF"`. If the user confirms those versions should no longer count as applied, use `migration repair --status reverted` with explicit versions.
 - **`db push` reports "Found local migration files to be inserted before the last migration on remote database".** Ask the user whether the SQL was ever applied. If not, run `db push --remote="$PROJECT_REF" --include-all`, after a dry run with the same flags. If it was applied another way, use `migration repair --status applied` with explicit versions.

@@ -15,32 +15,31 @@ Use this topic for Edge Functions: creating, serving, deploying, and downloading
 
 ## Serving locally
 
-`functions serve` runs in the foreground until it is stopped, so a plain tool call that waits for it never returns. Interrupting it before it is ready leaves a half-started runtime. `FunctionsServeStackError:lifecycle` has several causes (see "When something fails").
+`functions serve` runs in the foreground until it is stopped, so a plain tool call that waits for it never returns. Stop it with SIGINT or SIGTERM, including during startup: it then removes the runtime it created, or restores the settings of a Functions service that `supabase start` manages. If startup itself fails, see "When something fails".
 
-- Start it as a background process in your shell tool, or with `nohup supabase functions serve > "$LOG" 2>&1 &` where `LOG` is a log file outside the repository. Do not run it in the foreground and interrupt it after a timeout.
+- Start it as a background process in your shell tool, or with `nohup supabase functions serve > "$LOG" 2>&1 & echo $!` where `LOG` is a log file outside the repository; keep the printed PID to stop it later. Do not run it in the foreground and interrupt it after a timeout.
 - Make sure the local stack is running first: run `supabase status`, and `supabase start` if it is stopped.
 - Do not treat the first output as readiness. The legacy Docker backend prints "Setting up Edge Functions runtime..." on stderr and then streams the runtime logs. When using the experimental stack backend (`SUPABASE_EXPERIMENTAL_STACK=1`), it prints `Serving Functions at <url>`; with the `stream-json` format it emits a result event holding `instance_id` and `url`. Agents get `stream-json` by default there; JSON output is rejected.
-- Confirm readiness by calling the function: `curl -i "<api-url>/functions/v1/<name>"` where the API URL comes from `supabase status`, with the header `apikey: <publishable key>` (the key is in `supabase status`; the default template expects it). An HTTP response of any status, even 401, shows the runtime is up. A connection error means it is not.
+- Confirm readiness by calling the function you intend to use: `curl -i "<api-url>/functions/v1/<name>"` where the API URL comes from `supabase status`, with the credentials that function requires (for the default template, the header `apikey: <publishable key>` from `supabase status`; for `--auth user`, a signed-in user's access token). Check for the response the function is expected to give. A connection error or a 5xx from the runtime means it is not ready; a 401 means the call lacks valid credentials, not that the function works.
 - It serves every function in `supabase/functions`. Positional function names are accepted but all functions are still served.
 - The legacy backend watches the files and restarts the runtime after edits. The stack backend has no watcher: after editing a function, stop `serve` and start it again.
-- To stop it, run `kill <pid>` (SIGTERM) on the serve process, not the shell that started it. The legacy backend prints `Stopped serving supabase/functions` and removes its container; the stack backend prints nothing on stop. Never use `kill -9`: it leaves the runtime behind. `supabase stop` also stops the runtime.
+- To stop it, run `kill <pid>` (SIGTERM) on the serve process, not the shell that started it. The legacy backend prints `Stopped serving supabase/functions` and removes its container; the stack backend prints nothing on stop. Never use `kill -9`: it can bypass cleanup and leave the runtime or changed settings behind. `supabase stop` also stops the runtime.
 - Under the experimental stack backend, `--import-map`, `--inspect`, `--inspect-mode`, and `--inspect-main` are rejected with a flags error. Remove them.
 
 ## Secrets and environment
 
 - Local serve reads `supabase/functions/.env` and `supabase/functions/<name>/.env`. `--env-file <path>` replaces both. After changing an env file, stop `serve` and start it again.
 - Never put secrets in `index.ts`, the config, or a committed file. Use `Deno.env.get("NAME")` in the function.
-- Hosted functions do not read local `.env` files. Set their secrets with `supabase secrets set NAME=<value>` or `supabase secrets set --env-file <path>`, which changes the hosted project and needs approval in the same way as deploy. `supabase secrets list` shows names.
+- Hosted functions do not read local `.env` files. Set their secrets with `supabase secrets set NAME=<value>` or `supabase secrets set --env-file <path>`, which changes the hosted project and needs approval in the same way as deploy: show the user the project ref and the secret names, with literal values redacted from any command you display. `supabase secrets list` shows names.
 - Deploy does not send secrets. If a deployed function reports a missing variable, show the user which names the code reads and ask before setting them. Never print secret values in your replies.
 
 ## Deploying to a hosted project
 
-- Deploy is a hosted change. Unless approval is already present, the first run fails with "Confirmation required: Deploy N Function(s)". The error names the action and usually the target, not function names or flags. Nothing was deployed.
-- Show the user the exact command, the project ref, and the function names (the directories in `supabase/functions`, or the ones you named), then ask. If the user named no project, ask which one.
-- After the user approves, re-run the same command with `--yes` added and with `--remote=<ref>` instead of bare `--remote`. Keep the same function names and flags. If the run succeeds, it is done; never deploy twice.
-- Without function names it deploys every function in `supabase/functions`. Name the functions the user asked for.
+- Deploy is a hosted change. Unless approval is already present, the first run fails with "Confirmation required: Deploy N Function(s)". The error shows the action, the counts, and usually the target, but not function names or flags. Nothing was deployed.
+- Name the functions to deploy explicitly: the ones the user asked for, or, for a full deploy, the directories in `supabase/functions` that the config does not disable. Show the user the exact command, the project ref, and that list of function names, then ask. If the user named no project, ask which one.
+- After the user approves, re-run the same command with `--yes` added and with `--remote=<ref>` instead of bare `--remote`. Keep the same function names and flags. Leave the function files, `deno.json`, import map, and config unchanged until it finishes; if the list or any of them changed, ask again. If the run succeeds, it is done; never deploy twice.
 - Add `--no-verify-jwt` only when the user asks for a function that is public. It turns off the JWT check for what is deployed.
-- `--prune` deletes hosted functions that are missing locally. Use it only when the user asked for it. The error gives only a count ("delete M Functions with --prune"), so before asking, compare `supabase functions list --remote=<ref>` with the directories in `supabase/functions` and show the user which functions would be deleted.
+- `--prune` deletes hosted functions that are missing locally. Use it only when the user asked for it. The error gives only a count ("delete M Functions with --prune"), so before asking, compare `supabase functions list --remote=<ref>` with the functions you are deploying and show the user which hosted functions would be deleted. Before adding `--yes`, check both lists again and ask again if either changed.
 - Deploy bundles with Docker when it is available and falls back to server-side bundling when it is not. `--use-api` skips Docker. `--jobs` (parallel deploys) needs `--use-api`.
 - `--import-map` points at an import map file. Otherwise each function's own `deno.json` is used.
 - If a deploy fails after approval, read the error before anything else. If it is a bundling error, fix the code or the import and ask the user again before re-deploying. For credential errors, follow the overview. Never re-run unchanged.
@@ -52,26 +51,27 @@ Use this topic for Edge Functions: creating, serving, deploying, and downloading
 
 ## When something fails
 
-- **`FunctionsServeStackError:lifecycle`.** Read the message:
+- **A stack-backend startup error.** Read the message:
   - "The local stack is not running." Run `supabase status`, then `supabase start`, then start `serve` again in the background.
-  - "Standalone Functions instance ... is already active." Another serve or stack is holding the instance. Run `supabase stop`, then start `serve` again.
+  - "Standalone Functions instance ... is already active." Another standalone Functions session holds it. The CLI suggests stopping the stack before starting another session: ask the user, run `supabase stop`, then start `serve` again.
   - A Docker inspect error. Ask the user to start Docker.
 - **"supabase start is not running." (legacy backend only).** Run `supabase start`, then start `serve` again.
 - **A Docker connection error from `serve` or from a Docker-based download.** Ask the user to start Docker. For deploy and download, `--use-api` avoids it. Serve needs Docker.
 - **`serve` exits right after starting.** Read its log file for the runtime error, usually a syntax error or a failed import in a function. Fix it, then start again.
-- **A function returns 401.** Check the `withSupabase` auth option in the function's `index.ts` to see what it expects: an `apikey` header with the publishable key, or a user access token. Fix the caller. To make the function public, ask the user first, then edit `index.ts` or deploy with `--no-verify-jwt`. `functions new --auth` cannot change an existing function.
+- **A function returns 401.** Two checks can cause it: the runtime's JWT verification (on when `verify_jwt = true`, as in the `user` template) and the handler's own auth check. Read the response body and the serve log to see which one, then check the `withSupabase` auth option in `index.ts` for what the function expects: an `apikey` header with the publishable key, or a signed-in user's access token. Fix the caller. To make the function public, ask the user first, then change the check in `index.ts` or the `verify_jwt` setting in the config; `--no-verify-jwt` applies to hosted deploys, not to this local failure. `functions new --auth` cannot change an existing function.
 - **"Confirmation required".** See Deploying. This is the approval step, not a bug.
 - **"Access token not provided" or a project-not-linked error.** Follow the Errors guidance in the overview; for bare `--remote` ask the user which project to use and pass `--remote=<ref>`.
 
 ## Examples
 
 ```bash
+# Alternatives: pick one.
 supabase functions new hello-world
 supabase functions new hello-world --auth user
 supabase functions serve --env-file supabase/functions/.env.local
 supabase functions list --remote="$PROJECT_REF"
 supabase functions deploy hello-world --remote="$PROJECT_REF"
-supabase functions deploy --use-api --remote="$PROJECT_REF"
+supabase functions deploy hello-world --use-api --remote="$PROJECT_REF"
 supabase functions download hello-world --remote="$PROJECT_REF"
 supabase secrets set --env-file supabase/functions/.env.production --remote="$PROJECT_REF"
 ```
