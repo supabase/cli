@@ -743,10 +743,15 @@ function mockResetStackApi(opts: {
   readonly unavailableAfterReset?: boolean;
   /** Fails every database status read, as an unreachable or mismatched owner does. */
   readonly statusFailure?: StackError;
+  /** Changes database status reads once the reset has started the database again, as a concurrent stop or a crash does. */
+  readonly statusAfterReset?: "owner-unavailable" | "stopped";
+  /** Fails every composition start. */
+  readonly compositionStartFailure?: StackError;
 }) {
   let resetCalls = 0;
   let stopCalls = 0;
   let startCalls = 0;
+  let compositionStartCalls = 0;
   let databaseRunning = opts.ready;
   const database = serviceCreation("database");
   const storage = serviceCreation("storage");
@@ -812,12 +817,25 @@ function mockResetStackApi(opts: {
         );
   const dbStatus =
     opts.statusFailure === undefined
-      ? Effect.sync(() =>
-          makeStackObservation(DB_ID, database, {
-            lifecycle: databaseRunning ? "running" : "stopped",
-            health: databaseRunning ? "healthy" : undefined,
-            endpoints: [{ name: "sql", protocol: "tcp", host: "127.0.0.1", port: 54329 }],
-          }),
+      ? Effect.suspend(() =>
+          opts.statusAfterReset === "owner-unavailable" && resetCalls > 0
+            ? Effect.fail(
+                new StackError({
+                  operation: "status",
+                  message: "owner unavailable",
+                  reason: "owner-unavailable",
+                }),
+              )
+            : Effect.succeed(
+                makeStackObservation(DB_ID, database, {
+                  lifecycle:
+                    databaseRunning && !(opts.statusAfterReset === "stopped" && resetCalls > 0)
+                      ? "running"
+                      : "stopped",
+                  health: databaseRunning ? "healthy" : undefined,
+                  endpoints: [{ name: "sql", protocol: "tcp", host: "127.0.0.1", port: 54329 }],
+                }),
+              ),
         )
       : Effect.fail(opts.statusFailure);
   const db = stackService(DB_ID, database, dbStatus, {
@@ -893,16 +911,20 @@ function mockResetStackApi(opts: {
           }),
         );
       }),
-      start: Effect.sync(() => {
-        startCalls++;
-        databaseRunning = true;
-        return members.map((member) =>
-          makeStackObservation(member.id, serviceCreation(member.service), {
-            lifecycle: "running",
-            health: "healthy",
-          }),
-        );
-      }),
+      start:
+        opts.compositionStartFailure === undefined
+          ? Effect.sync(() => {
+              startCalls++;
+              compositionStartCalls++;
+              databaseRunning = true;
+              return members.map((member) =>
+                makeStackObservation(member.id, serviceCreation(member.service), {
+                  lifecycle: "running",
+                  health: "healthy",
+                }),
+              );
+            })
+          : Effect.fail(opts.compositionStartFailure),
       restart: Effect.die("unused"),
     },
     startupEndpointChanges: Effect.die("unused"),
@@ -943,6 +965,9 @@ function mockResetStackApi(opts: {
     },
     get startCalls() {
       return startCalls;
+    },
+    get compositionStartCalls() {
+      return compositionStartCalls;
     },
   };
 }
@@ -1012,6 +1037,10 @@ function setup(
     stackPostgresOnly?: boolean;
     stackUnavailableAfterReset?: boolean;
     stackStatusFailure?: StackError;
+    stackStatusAfterReset?: "owner-unavailable" | "stopped";
+    stackCompositionStartFailure?: StackError;
+    /** Runs after each stack catalog apply is recorded. */
+    stackCatalogApply?: Effect.Effect<void>;
     httpClient?: Layer.Layer<HttpClient.HttpClient>;
     /** Runs the real `DbConfigResolver` and linked-project cache against `workdir`. */
     realLayers?: boolean;
@@ -1062,6 +1091,8 @@ function setup(
     postgresOnly: opts.stackPostgresOnly,
     unavailableAfterReset: opts.stackUnavailableAfterReset,
     statusFailure: opts.stackStatusFailure,
+    statusAfterReset: opts.stackStatusAfterReset,
+    compositionStartFailure: opts.stackCompositionStartFailure,
   });
   const catalog =
     opts.stackBackend === true
@@ -1069,7 +1100,10 @@ function setup(
           const applied: Array<StackCatalogSetupInput> = [];
           return {
             layer: Layer.succeed(StackCatalogSetup, {
-              apply: (input) => Effect.sync(() => void applied.push(input)),
+              apply: (input) =>
+                Effect.sync(() => void applied.push(input)).pipe(
+                  Effect.andThen(opts.stackCatalogApply ?? Effect.void),
+                ),
             }),
             applied,
           };
@@ -1725,11 +1759,12 @@ describe("db reset", () => {
       });
     });
 
-    it.effect("leaves the stopped composition after a migration failure", () => {
+    it.effect("resumes the stopped services after a migration failure", () => {
       const { layer, stackApi } = setup(tmp.current, {
         toml: 'project_id = "test"\n',
         files: { ...migrationFile("20240101000000", "create table stack_reset_failure ();") },
         execFailsOn: "create table stack_reset_failure",
+        execFailsMessage: "migration rejected",
         args: ["db", "reset"],
         isLocal: true,
         stackBackend: true,
@@ -1737,10 +1772,109 @@ describe("db reset", () => {
       return Effect.gen(function* () {
         const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
         expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain("migration rejected");
+        }
         expect(stackApi.stopCalls).toBe(1);
-        expect(stackApi.startCalls).toBe(1);
+        expect(stackApi.compositionStartCalls).toBe(1);
       });
     });
+
+    it.effect("warns and keeps the migration failure when resuming the services fails", () => {
+      const { layer, out } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        files: { ...migrationFile("20240101000000", "create table stack_reset_failure ();") },
+        execFailsOn: "create table stack_reset_failure",
+        execFailsMessage: "migration rejected",
+        args: ["db", "reset"],
+        isLocal: true,
+        stackBackend: true,
+        stackCompositionStartFailure: new StackError({
+          operation: "start",
+          message: "start rejected",
+        }),
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain("migration rejected");
+        }
+        expect(out.stderrText).toContain(
+          "WARNING: local stack services were left stopped: start rejected\nRun supabase stack stop, then supabase stack start to recover the stack.\n",
+        );
+      });
+    });
+
+    it.effect("leaves the services stopped when the stack is stopped during a failed reset", () => {
+      const { layer, out, stackApi } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        files: { ...migrationFile("20240101000000", "create table stack_reset_failure ();") },
+        execFailsOn: "create table stack_reset_failure",
+        execFailsMessage: "migration rejected",
+        args: ["db", "reset"],
+        isLocal: true,
+        stackBackend: true,
+        stackStatusAfterReset: "owner-unavailable",
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain("migration rejected");
+        }
+        expect(stackApi.compositionStartCalls).toBe(0);
+        expect(out.stderrText).not.toContain("WARNING");
+      });
+    });
+
+    it.effect("warns when the database is stopped during a failed reset", () => {
+      const { layer, out, stackApi } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        files: { ...migrationFile("20240101000000", "create table stack_reset_failure ();") },
+        execFailsOn: "create table stack_reset_failure",
+        execFailsMessage: "migration rejected",
+        args: ["db", "reset"],
+        isLocal: true,
+        stackBackend: true,
+        stackStatusAfterReset: "stopped",
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain("migration rejected");
+        }
+        expect(stackApi.compositionStartCalls).toBe(0);
+        expect(out.stderrText).toContain(
+          "WARNING: local stack services were left stopped: the local database is stopped\nRun supabase stack stop, then supabase stack start to recover the stack.\n",
+        );
+      });
+    });
+
+    it.effect(
+      "resumes the stopped services when the reset is interrupted while setting up the database",
+      () =>
+        Effect.gen(function* () {
+          const applying = yield* Deferred.make<void>();
+          const { layer, stackApi } = setup(tmp.current, {
+            toml: 'project_id = "test"\n',
+            args: ["db", "reset"],
+            isLocal: true,
+            stackBackend: true,
+            stackCatalogApply: Deferred.succeed(applying, undefined).pipe(
+              Effect.andThen(Effect.never),
+            ),
+          });
+          const fiber = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.forkChild);
+          yield* Deferred.await(applying);
+          yield* Fiber.interrupt(fiber);
+          const exit = yield* Fiber.await(fiber);
+
+          expect(Exit.hasInterrupts(exit)).toBe(true);
+          expect(stackApi.compositionStartCalls).toBe(1);
+        }),
+    );
 
     it.effect("seeds stack buckets through the stack API listener with stack JWTs", () => {
       const requests: Array<{ readonly url: string; readonly authorization: string }> = [];

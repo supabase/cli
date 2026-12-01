@@ -176,6 +176,12 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
         ),
       ),
     );
+    const stackFlags = yield* selectedStackFlags;
+    const leftStopped = (reason: string) =>
+      output.raw(
+        `${yellow("WARNING:")} local stack services were left stopped: ${reason}\nRun supabase stack stop${stackFlags}, then supabase stack start${stackFlags} to recover the stack.\n`,
+        "stderr",
+      );
     yield* output.raw(`Resetting local database${toLogMessage(input.version)}\n`, "stderr");
     yield* Effect.gen(function* () {
       yield* opened.value.stack.composition.stop.pipe(
@@ -224,6 +230,20 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
               ? resetFailed(`failed to connect after reset: ${cause.message}`)
               : resetFailed(cause.message),
       ),
+      /* Restart the services stopped above unless the stack was stopped meanwhile. */
+      Effect.onError(() =>
+        opened.value.database.status.pipe(
+          Effect.flatMap(({ lifecycle }) =>
+            lifecycle === "running"
+              ? opened.value.stack.composition.start
+              : leftStopped(`the local database is ${lifecycle}`),
+          ),
+          Effect.catch((cause) =>
+            cause.reason === "owner-unavailable" ? Effect.void : leftStopped(cause.message),
+          ),
+          Effect.withSpan("DbBootstrap.restoreStackServices"),
+        ),
+      ),
     );
     yield* opened.value.stack.composition.start.pipe(
       Effect.mapError((cause) =>
@@ -233,7 +253,6 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
     // Bucket creation and object seeding are owned by the CLI, not the stack runtime; the
     // gateway's lazy activation serves requests through `dormant`/`starting`, so seeding never
     // waits for `ready`. See docs/stack-commands.md#storage-and-bucket-seeding.
-    const stackFlags = yield* selectedStackFlags;
     const skipSeeding = (
       reason: string,
       nextStep = `Run supabase seed buckets${stackFlags} once Storage is available.`,
