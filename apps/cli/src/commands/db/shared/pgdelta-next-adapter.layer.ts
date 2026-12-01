@@ -3,7 +3,9 @@ import type { Pool } from "pg";
 import {
   serializeSnapshot,
   encodeId,
+  type Delta as PgDeltaDelta,
   type Diagnostic as PgDeltaDiagnostic,
+  type StableId as PgDeltaStableId,
 } from "@supabase/pg-delta/core";
 import {
   buildSchemaExport,
@@ -40,7 +42,10 @@ import {
   type PgDeltaNextOperation,
 } from "./pgdelta-next-adapter.service.ts";
 import type { PgDeltaErrorDiagnostic, PgDeltaRemovalSummary } from "./pgdelta-engine.service.ts";
-import { PG_DELTA_NEXT_SKIPPED_STATEMENT_CODE } from "./pgdelta-next-diagnostics.ts";
+import {
+  PG_DELTA_NEXT_SCHEMA_SCOPE_EXCLUDED_CODE,
+  PG_DELTA_NEXT_SKIPPED_STATEMENT_CODE,
+} from "./pgdelta-next-diagnostics.ts";
 
 interface PgDeltaNextLibraryDiagnostic<Subject> {
   readonly code: string;
@@ -289,6 +294,67 @@ function skippedStatementDiagnostics(
   }));
 }
 
+/** True when the object, or the object a comment, ACL or label hangs off, lives in a schema. */
+function belongsToSchema(id: PgDeltaStableId): boolean {
+  if (id.kind === "schema") return true;
+  if ("target" in id) return belongsToSchema(id.target);
+  return "schema" in id && typeof id.schema === "string";
+}
+
+function filteredDeltaSubject(delta: PgDeltaDelta): PgDeltaStableId | undefined {
+  switch (delta.verb) {
+    case "add":
+      return delta.fact.id;
+    case "set":
+      return delta.id;
+    case "link":
+      return delta.edge.from;
+    case "remove":
+    case "unlink":
+      // Leaving removals of unselected objects alone is the point of a scoped run.
+      return undefined;
+    default: {
+      const exhaustive: never = delta;
+      return exhaustive;
+    }
+  }
+}
+
+function readFilteredDeltas(plan: unknown): readonly PgDeltaDelta[] {
+  if (typeof plan !== "object" || plan === null) return [];
+  const filtered: unknown = Reflect.get(plan, "filteredDeltas");
+  return Array.isArray(filtered) ? filtered : [];
+}
+
+/**
+ * A `--schema` run keeps only objects in the selected schemas, so an object that belongs to
+ * no schema (a role, an event trigger whose function is elsewhere) is filtered out. pg-delta
+ * reports those in `filteredDeltas`; this turns the ones the declared state adds or changes
+ * into warnings so the run is never silently incomplete.
+ */
+export function schemaScopeExcludedDiagnostics(
+  generatedPlan: unknown,
+  schema: readonly string[] | undefined,
+): PgDeltaNextDiagnostic[] {
+  if (schema === undefined || schema.length === 0) return [];
+  const subjects = new Map<string, PgDeltaStableId>();
+  for (const delta of readFilteredDeltas(generatedPlan)) {
+    const subject = filteredDeltaSubject(delta);
+    if (subject === undefined || belongsToSchema(subject)) continue;
+    subjects.set(encodeId(subject), subject);
+  }
+  return [...subjects]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([encoded, subject]) => ({
+      origin: "plan",
+      code: PG_DELTA_NEXT_SCHEMA_SCOPE_EXCLUDED_CODE,
+      severity: "warning",
+      subject: encoded,
+      message: `${encoded} belongs to no schema, so the --schema filter left its changes out`,
+      context: { kind: subject.kind, schemas: [...schema] },
+    }));
+}
+
 function normalizePgDeltaNextRenderedFiles(
   files: readonly PgDeltaNextLibraryRenderedFile[],
 ): PgDeltaNextRenderedFile[] {
@@ -320,6 +386,13 @@ export function pgDeltaNextProfile(schema: readonly string[] | undefined): Integ
                   { all: [{ kind: "schema" }, { name: selected }] },
                   { target: { schema: selected } },
                   { target: { kind: "schema", name: selected } },
+                  // An event trigger belongs to no schema, so it follows the function it runs.
+                  {
+                    all: [
+                      { kind: "eventTrigger" },
+                      { edgeTo: { kind: "function", schema: selected } },
+                    ],
+                  },
                 ],
               },
             },
@@ -464,6 +537,7 @@ function makePgDeltaNextAdapter<FactBase, PlanOptions extends object, Plan, Subj
             libraries.encodeSubject,
           ),
           ...normalizePgDeltaNextDiagnostics(planDiagnostics, "plan", libraries.encodeSubject),
+          ...schemaScopeExcludedDiagnostics(generatedPlan, input.schema),
         ];
         return {
           changes: rendered.changes,
@@ -562,6 +636,7 @@ function makePgDeltaNextAdapter<FactBase, PlanOptions extends object, Plan, Subj
             ),
             ...normalizePgDeltaNextDiagnostics(planDiagnostics, "plan", libraries.encodeSubject),
             ...skippedStatementDiagnostics(result.skipped),
+            ...schemaScopeExcludedDiagnostics(result.plan, input.schema),
           ],
           hazards: libraries.summarizeHazards(result.plan, libraryDiagnostics),
           skipped: result.skipped.map((skipped) => ({

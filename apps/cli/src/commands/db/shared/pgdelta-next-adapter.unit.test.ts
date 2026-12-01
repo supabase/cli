@@ -11,6 +11,7 @@ import {
   pgDeltaNextAdapterLayerFromLibraries,
   pgDeltaNextDefaultFormatOptions,
   pgDeltaNextProfile,
+  schemaScopeExcludedDiagnostics,
   summarizePgDeltaNextHazards,
   summarizePgDeltaNextRemovals,
   type PgDeltaNextLibraries,
@@ -381,6 +382,130 @@ describe("PgDeltaNextAdapter", () => {
     ]) {
       expect(sql).not.toContain(leakedName);
     }
+  });
+
+  it("keeps an event trigger whose function is in a selected schema in a scoped plan", () => {
+    const schemaPublic = { kind: "schema", name: "public" } satisfies StableId;
+    const schemaPrivate = { kind: "schema", name: "private_data" } satisfies StableId;
+    const selectedFunction = {
+      kind: "function",
+      schema: "public",
+      name: "on_ddl",
+      args: [],
+    } satisfies StableId;
+    const unselectedFunction = {
+      kind: "function",
+      schema: "private_data",
+      name: "audit_ddl",
+      args: [],
+    } satisfies StableId;
+    const selectedTrigger = { kind: "eventTrigger", name: "log_ddl" } satisfies StableId;
+    const unselectedTrigger = { kind: "eventTrigger", name: "audit_ddl" } satisfies StableId;
+    const routine = (id: typeof selectedFunction | typeof unselectedFunction, parent: StableId) =>
+      ({
+        id,
+        parent,
+        payload: {
+          language: "plpgsql",
+          returnType: "event_trigger",
+          body: " begin null; end ",
+        },
+      }) satisfies Fact;
+    const eventTrigger = (
+      id: typeof selectedTrigger | typeof unselectedTrigger,
+      fn: typeof selectedFunction | typeof unselectedFunction,
+    ) =>
+      ({
+        id,
+        payload: {
+          event: "ddl_command_end",
+          enabled: "O",
+          tags: [],
+          functionSchema: fn.schema,
+          functionName: fn.name,
+        },
+      }) satisfies Fact;
+
+    const sourceFacts: Fact[] = [
+      { id: schemaPublic, payload: {} },
+      { id: schemaPrivate, payload: {} },
+      routine(selectedFunction, schemaPublic),
+      routine(unselectedFunction, schemaPrivate),
+    ];
+    const desiredFacts: Fact[] = [
+      ...sourceFacts,
+      eventTrigger(selectedTrigger, selectedFunction),
+      eventTrigger(unselectedTrigger, unselectedFunction),
+      {
+        id: { kind: "comment", target: selectedTrigger },
+        parent: selectedTrigger,
+        payload: { text: "logs ddl" },
+      },
+    ];
+    const desiredEdges = [
+      { from: selectedTrigger, to: selectedFunction, kind: "depends" },
+      { from: unselectedTrigger, to: unselectedFunction, kind: "depends" },
+    ] as const;
+
+    const generated = plan(
+      buildFactBase(sourceFacts, []),
+      buildFactBase(desiredFacts, [...desiredEdges]),
+      { policy: pgDeltaNextProfile(["public"]).policy },
+    );
+    const sql = renderPlanFiles(generated, { allowDrops: true })
+      .files.map((file) => file.contents)
+      .join("\n");
+
+    expect(sql).toContain('CREATE EVENT TRIGGER "log_ddl"');
+    expect(sql).toContain('EXECUTE FUNCTION "public"."on_ddl"()');
+    expect(sql).not.toContain("audit_ddl");
+    // A comment hangs off the trigger, not its function, so the scope still filters it;
+    // both it and the unselected trigger are reported instead of dropped silently.
+    expect(sql).not.toContain("logs ddl");
+    expect(schemaScopeExcludedDiagnostics(generated, ["public"])).toEqual([
+      {
+        origin: "plan",
+        code: "schema_scope_excluded",
+        severity: "warning",
+        subject: "comment:(eventTrigger:log_ddl)",
+        message:
+          "comment:(eventTrigger:log_ddl) belongs to no schema, so the --schema filter left its changes out",
+        context: { kind: "comment", schemas: ["public"] },
+      },
+      {
+        origin: "plan",
+        code: "schema_scope_excluded",
+        severity: "warning",
+        subject: "eventTrigger:audit_ddl",
+        message:
+          "eventTrigger:audit_ddl belongs to no schema, so the --schema filter left its changes out",
+        context: { kind: "eventTrigger", schemas: ["public"] },
+      },
+    ]);
+    expect(schemaScopeExcludedDiagnostics(generated, undefined)).toEqual([]);
+  });
+
+  it("reports no schema-scope exclusions for schema objects or removals", () => {
+    const role = { kind: "role", name: "retired_role" } satisfies StableId;
+    const table = { kind: "table", schema: "private_data", name: "hidden" } satisfies StableId;
+    expect(
+      schemaScopeExcludedDiagnostics(
+        {
+          filteredDeltas: [
+            { verb: "remove", fact: { id: role, payload: {} } },
+            { verb: "add", fact: { id: table, payload: {} } },
+            { verb: "add", fact: { id: { kind: "schema", name: "private_data" }, payload: {} } },
+            {
+              verb: "add",
+              fact: { id: { kind: "comment", target: table }, parent: table, payload: {} },
+            },
+            { verb: "set", id: role, attr: "login", from: false, to: true },
+            { verb: "link", edge: { from: role, to: table, kind: "depends" } },
+          ],
+        },
+        ["public"],
+      ).map((diagnostic) => diagnostic.subject),
+    ).toEqual(["role:retired_role"]);
   });
 
   it.effect(
