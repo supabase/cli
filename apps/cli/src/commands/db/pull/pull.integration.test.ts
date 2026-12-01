@@ -2258,6 +2258,7 @@ describe("db pull permissions through the real resolver and cache", () => {
     requests.map(({ method, path }) => `${method} ${path}`);
   const poolerRequest = `GET /v1/projects/${VALID_REF}/config/database/pooler`;
   const loginRoleRequest = `POST /v1/projects/${VALID_REF}/cli/login-role`;
+  const banListRequest = `POST /v1/projects/${VALID_REF}/network-bans/retrieve`;
   const cacheRequest = `GET https://api.supabase.com/v1/projects/${VALID_REF}`;
   const savedRef = { "supabase/.temp/project-ref": VALID_REF };
 
@@ -2274,7 +2275,7 @@ describe("db pull permissions through the real resolver and cache", () => {
         }),
       ).pipe(Effect.provide(s.layer));
       expect(s.engineCalls.map((call) => call.operation)).toEqual(["export"]);
-      expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
       expect(s.projectHttp.calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
         cacheRequest,
       ]);
@@ -2382,7 +2383,12 @@ describe("db pull permissions through the real resolver and cache", () => {
       expect(error.message).toBe("No schema changes found");
       expect(s.dumpCalls).toHaveLength(2);
       expect(s.dumpCalls[1]?.env["PGHOST"]).toBe("aws-0-us-east-1.pooler.supabase.com");
-      expect(asLines(requests)).toEqual([loginRoleRequest, poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([
+        loginRoleRequest,
+        poolerRequest,
+        banListRequest,
+        loginRoleRequest,
+      ]);
       assertPermissionDrift({
         command: "db pull",
         activeFlags: { remote: true },

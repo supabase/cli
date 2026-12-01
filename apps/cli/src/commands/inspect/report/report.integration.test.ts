@@ -703,6 +703,7 @@ describe("inspect report through the real database-config resolver", () => {
       );
       expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+        `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
         `POST /v1/projects/${VALID_REF}/cli/login-role`,
       ]);
       const { files } = yield* dateFolderContents(base);

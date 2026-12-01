@@ -1100,6 +1100,7 @@ describe("db schema declarative generate permissions through the real resolver a
   const asLines = (requests: ReadonlyArray<StubbedRequest>) =>
     requests.map(({ method, path }) => `${method} ${path}`);
   const loginRoleRequest = `POST /v1/projects/${VALID_REF}/cli/login-role`;
+  const banListRequest = `POST /v1/projects/${VALID_REF}/network-bans/retrieve`;
   const poolerRequest = `GET /v1/projects/${VALID_REF}/config/database/pooler`;
   const cacheRequest = `GET https://api.supabase.com/v1/projects/${VALID_REF}`;
   const cacheCalls = (calls: ReadonlyArray<{ readonly method: string; readonly url: string }>) =>
@@ -1225,7 +1226,7 @@ describe("db schema declarative generate permissions through the real resolver a
         flags({ remote: Option.some({ _tag: "Ref", ref: VALID_REF } as const) }),
       ).pipe(Effect.provide(s.layer));
       expect(s.engineExportCalls).toHaveLength(1);
-      expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
       assertPermissionDrift({
         command: "db schema declarative generate",
         activeFlags: { remote: VALID_REF },

@@ -95,14 +95,14 @@ const networkBanEntries = [
     kind: "best-effort",
     when: [{ flag: "password", present: false }],
     context:
-      "after three failed attempts to connect through the pooler as the temporary login role",
+      "before minting the temporary login role for a pooler connection, and again after three failed attempts to connect as it",
   },
   {
     operationId: "v1-delete-network-bans",
     kind: "best-effort",
     when: [{ flag: "password", present: false }],
     context:
-      "after three failed attempts to connect through the pooler as the temporary login role",
+      "under --yes and not --dry-run, after three failed attempts to connect through the pooler as the temporary login role, for bans that appeared since the first listing",
   },
 ] as const satisfies ReadonlyArray<Omit<OperationEntry, "source">>;
 
@@ -160,13 +160,15 @@ const poolerFallbackEntries: ReadonlyArray<Omit<OperationEntry, "source">> = [
     operationId: "v1-list-all-network-bans",
     kind: "best-effort",
     when: [{ flag: "password", present: false }],
-    context: "the same retry, after three failed attempts to connect as the temporary login role",
+    context:
+      "the same retry, before minting the temporary login role and again after three failed attempts to connect as it",
   },
   {
     operationId: "v1-delete-network-bans",
     kind: "best-effort",
     when: [{ flag: "password", present: false }],
-    context: "the same retry, after three failed attempts to connect as the temporary login role",
+    context:
+      "the same retry, under --yes and not --dry-run, after three failed attempts to connect as the temporary login role, for bans that appeared since the first listing",
   },
 ];
 
@@ -191,12 +193,19 @@ export const dbConfigPoolerFallback = block(
   })),
 );
 
+/** How the temp-role retry treats bans that appear while connecting: remove, ask for `--yes`, or never touch. */
+export type NetworkBanHandling = "remove" | "require-yes" | "dry-run";
+
 /**
- * Only a `--yes`-sourced approval may clear bans; a prompt answer never does, since removal clears
- * every listed address.
+ * A dry run never removes bans. Otherwise only a `--yes`-sourced approval may; a prompt answer never
+ * does, since removal lifts the ban for the whole project.
  */
-const canRemoveNetworkBans = (input: DbConnectionInput): boolean =>
-  Option.exists(input.networkBanRemoval, (approval) => approval.via === "yes");
+const networkBanHandling = (input: DbConnectionInput): NetworkBanHandling =>
+  input.dryRun === true
+    ? "dry-run"
+    : Option.exists(input.networkBanRemoval, (approval) => approval.via === "yes")
+      ? "remove"
+      : "require-yes";
 
 const DIRECT_PORT = 5432;
 const TCP_PROBE_TIMEOUT = Duration.seconds(5);
@@ -314,31 +323,85 @@ const removeBans = Effect.fnUntraced(function* (ref: string, addrs: ReadonlyArra
     .pipe(Effect.catch(unbanErrorMapper));
 });
 
-const networkBannedError = (ref: string, addrs: ReadonlyArray<string>) =>
-  new Errors.LinkedDbNetworkBannedError({
-    message: `Network bans (${addrs.join(", ")}) may be blocking the connection. Removing them clears every listed address, so it needs --yes.`,
-    suggestion: `Re-run with --yes to remove them, or run supabase network-bans remove --db-unban-ip ${addrs.join(",")} --experimental --yes --remote=${ref}`,
+const networkBannedError = (ref: string, bans: BanState, handling: NetworkBanHandling) => {
+  if (bans.added.length > 0) {
+    const addrs = bans.added;
+    return handling === "dry-run"
+      ? new Errors.LinkedDbNetworkBannedError({
+          message: `Network bans (${addrs.join(", ")}) may be blocking the connection. A dry run never removes them.`,
+          suggestion: `Run supabase network-bans remove --db-unban-ip ${addrs.join(",")} --experimental --yes --remote=${ref}, then re-run the dry run.`,
+        })
+      : new Errors.LinkedDbNetworkBannedError({
+          message: `Network bans (${addrs.join(", ")}) may be blocking the connection. Removing them clears every listed address, so it needs --yes.`,
+          suggestion: `Re-run with --yes to remove them, or run supabase network-bans remove --db-unban-ip ${addrs.join(",")} --experimental --yes --remote=${ref}`,
+        });
+  }
+  const addrs = bans.preexisting;
+  return new Errors.LinkedDbNetworkBannedError({
+    message: bans.baselineKnown
+      ? `Network bans (${addrs.join(", ")}) may be blocking the connection. They were already on the project before this command connected, so it does not remove them.`
+      : `Network bans (${addrs.join(", ")}) may be blocking the connection. This command could not list the bans before it connected, so it does not remove any.`,
+    suggestion: `If they should be lifted, run supabase network-bans remove --db-unban-ip ${addrs.join(",")} --experimental --yes --remote=${ref}`,
   });
+};
 
+/** `added` appeared after the baseline listing; `preexisting` was there before or has no baseline. */
 interface BanState {
-  readonly listed: ReadonlyArray<string>;
+  readonly added: ReadonlyArray<string>;
+  readonly preexisting: ReadonlyArray<string>;
+  readonly baselineKnown: boolean;
   readonly failure: Option.Option<DbConfigError>;
 }
 
-const NO_BANS: BanState = { listed: [], failure: Option.none() };
+const NO_BANS: BanState = {
+  added: [],
+  preexisting: [],
+  baselineKnown: false,
+  failure: Option.none(),
+};
+
+const classifyBans = (
+  baseline: Option.Option<ReadonlySet<string>>,
+  listed: ReadonlyArray<string>,
+): BanState =>
+  Option.match(baseline, {
+    onNone: () => ({ ...NO_BANS, preexisting: listed }),
+    onSome: (known) => ({
+      added: listed.filter((addr) => !known.has(addr)),
+      preexisting: listed.filter((addr) => known.has(addr)),
+      baselineKnown: true,
+      failure: Option.none(),
+    }),
+  });
+
+const snapshotBans = Effect.fn("DbConfig.snapshotBans")(function* (ref: string) {
+  const debug = yield* DebugLogger;
+  const baseline = yield* listBans(ref).pipe(
+    Effect.map((addrs): Option.Option<ReadonlySet<string>> => Option.some(new Set(addrs))),
+    Effect.catch((listError) =>
+      debug.debug(listError.message).pipe(Effect.as(Option.none<ReadonlySet<string>>())),
+    ),
+  );
+  if (Option.isSome(baseline)) {
+    yield* Effect.annotateCurrentSpan("network_bans.baseline_count", baseline.value.size);
+  }
+  return baseline;
+});
 
 // Verify-connect with backoff while the pooler refreshes the temp password. From attempt 3 on, look
-// for network bans on the project: with approval they are removed and a failed removal is what the
-// run reports if the retries run out; without it the last listing is reported instead. A rejected
-// server certificate or an IP rejected by the project's network restrictions ends the loop at
-// once: neither changes between attempts, and bans do not cause them. Every other failure keeps
-// retrying, dial failures included, because a ban surfaces as a dial failure and only the retry
-// path lists bans.
+// for network bans that appeared since `baseline`: with approval only those are removed and a failed
+// removal is what the run reports if the retries run out; without it the last listing is reported
+// instead. Bans already in the baseline, or any ban when the baseline is unknown, are never removed.
+// A rejected server certificate or an IP rejected by the project's network restrictions ends the
+// loop at once: neither changes between attempts, and bans do not cause them. Every other failure
+// keeps retrying, dial failures included, because a ban surfaces as a dial failure and only the
+// retry path lists bans.
 const waitForTempRole = Effect.fn("DbConfig.waitForTempRole")(function* (
   ref: string,
   conn: PgConnInput,
   dnsResolver: "native" | "https",
-  removeNetworkBans: boolean,
+  networkBans: NetworkBanHandling,
+  baseline: Option.Option<ReadonlySet<string>>,
   dashboardUrl: string,
 ) {
   const dbConn = yield* DbConnection;
@@ -373,8 +436,8 @@ const waitForTempRole = Effect.fn("DbConfig.waitForTempRole")(function* (
         if (n > MAX_RETRIES) {
           if (Option.isSome(bans.failure)) return Effect.fail(bans.failure.value);
           return Effect.fail(
-            bans.listed.length > 0
-              ? networkBannedError(ref, bans.listed)
+            bans.added.length + bans.preexisting.length > 0
+              ? networkBannedError(ref, bans, networkBans)
               : new Errors.DbConfigConnectTempRoleError({
                   message: `failed to connect as temp role: ${cause.message}`,
                   suggestion: SUGGEST_ENV_VAR,
@@ -401,20 +464,28 @@ const waitForTempRole = Effect.fn("DbConfig.waitForTempRole")(function* (
                       BanState,
                       DbConfigError,
                       CommandPlatformApiFactory | Output
-                    > =>
-                      addrs.length > 0 && removeNetworkBans
-                        ? removeBans(ref, addrs).pipe(
-                            Effect.as(NO_BANS),
+                    > => {
+                      const state = classifyBans(baseline, addrs);
+                      return state.added.length > 0 && networkBans === "remove"
+                        ? removeBans(ref, state.added).pipe(
+                            Effect.tap(() =>
+                              Effect.annotateCurrentSpan(
+                                "network_bans.removed_count",
+                                state.added.length,
+                              ),
+                            ),
+                            Effect.as<BanState>({ ...state, added: [] }),
                             Effect.catch((removeError) =>
                               debug.debug(removeError.message).pipe(
                                 Effect.as<BanState>({
-                                  listed: addrs,
+                                  ...state,
                                   failure: Option.some(removeError),
                                 }),
                               ),
                             ),
                           )
-                        : Effect.succeed({ listed: addrs, failure: Option.none() }),
+                        : Effect.succeed(state);
+                    },
                   ),
                   Effect.catch((listError) => debug.debug(listError.message).pipe(Effect.as(bans))),
                 );
@@ -558,7 +629,7 @@ const resolvePoolerConn = Effect.fn("DbConfig.resolvePoolerConn")(function* (
   // `ref` from the Management API instead.
   ignoreSavedUrl = false,
   resolveVaultSecrets = true,
-  removeNetworkBans: boolean,
+  networkBans: NetworkBanHandling,
   dashboardUrl: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -591,10 +662,11 @@ const resolvePoolerConn = Effect.fn("DbConfig.resolvePoolerConn")(function* (
   if (password.length > 0) return Option.some({ ...poolerConn, password });
   // Mint a temp role; preserve Supavisor's `<user>.<ref>` tenant suffix.
   const originalUser = poolerConn.user;
+  const baseline = yield* snapshotBans(ref);
   const withRole = yield* initLoginRole(ref, poolerConn);
   const finalUser = originalUser.endsWith(`.${ref}`) ? `${withRole.user}.${ref}` : withRole.user;
   const tempConn = { ...withRole, user: finalUser };
-  yield* waitForTempRole(ref, tempConn, dnsResolver, removeNetworkBans, dashboardUrl);
+  yield* waitForTempRole(ref, tempConn, dnsResolver, networkBans, baseline, dashboardUrl);
   return Option.some(tempConn);
 });
 
@@ -620,8 +692,8 @@ export const resolveLinkedConn = Effect.fn("DbConfig.resolveLinkedConn")(functio
   dnsResolver: "native" | "https",
   explicitPassword: Option.Option<string>,
   options: {
-    /** Whether the temp-role retry may clear listed bans; only a `--yes` approval sets it. */
-    readonly removeNetworkBans: boolean;
+    /** How the temp-role retry treats listed bans. */
+    readonly networkBans: NetworkBanHandling;
     /** The active profile's dashboard, linked from the network restrictions hint. */
     readonly dashboardUrl: string;
     readonly adHocProjectRef?: boolean;
@@ -643,7 +715,7 @@ export const resolveLinkedConn = Effect.fn("DbConfig.resolveLinkedConn")(functio
     resolveVaultSecrets = true,
     fetchPoolerFromApi = false,
     hasPasswordFlag = false,
-    removeNetworkBans,
+    networkBans,
     dashboardUrl,
     poolerUrl = Option.none<string>(),
   } = options;
@@ -701,7 +773,7 @@ export const resolveLinkedConn = Effect.fn("DbConfig.resolveLinkedConn")(functio
     adHocProjectRef || fetchPoolerFromApi,
     adHocProjectRef,
     resolveVaultSecrets,
-    removeNetworkBans,
+    networkBans,
     dashboardUrl,
   );
   if (Option.isNone(poolerConn)) {
@@ -927,7 +999,7 @@ export const dbConfigResolverLayer = Layer.effect(
         readonly resolveVaultSecrets: boolean;
         readonly adHocProjectRef: boolean;
         readonly hasPasswordFlag: boolean;
-        readonly removeNetworkBans: boolean;
+        readonly networkBans: NetworkBanHandling;
         readonly poolerUrl: Option.Option<string>;
       },
     ) =>
@@ -948,7 +1020,7 @@ export const dbConfigResolverLayer = Layer.effect(
             resolveVaultSecrets: options.resolveVaultSecrets,
             fetchPoolerFromApi: true,
             hasPasswordFlag: options.hasPasswordFlag,
-            removeNetworkBans: options.removeNetworkBans,
+            networkBans: options.networkBans,
             poolerUrl: options.poolerUrl,
             dashboardUrl: cliSettings.dashboardUrl,
           },
@@ -993,7 +1065,7 @@ export const dbConfigResolverLayer = Layer.effect(
               resolveVaultSecrets,
               adHocProjectRef: !target.matchesLinkedRef,
               hasPasswordFlag: input.hasPasswordFlag ?? false,
-              removeNetworkBans: canRemoveNetworkBans(input),
+              networkBans: networkBanHandling(input),
               poolerUrl: Option.fromNullishOr(target.poolerUrl),
             }),
           );
@@ -1048,7 +1120,7 @@ export const dbConfigResolverLayer = Layer.effect(
             true,
             !target.matchesLinkedRef,
             input.resolveVaultSecrets ?? true,
-            canRemoveNetworkBans(input),
+            networkBanHandling(input),
             cliSettings.dashboardUrl,
           );
         }).pipe(

@@ -1356,6 +1356,7 @@ describe("migration squash", () => {
         expect(s.queries.some((q) => q.sql.includes("INSERT INTO supabase_migrations"))).toBe(true);
         expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
           `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+          `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
           `POST /v1/projects/${VALID_REF}/cli/login-role`,
         ]);
         expect(s.http.calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
