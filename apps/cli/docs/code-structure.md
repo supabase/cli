@@ -25,6 +25,22 @@ src/
 
 This split keeps the service contract readable on its own and prevents large implementation files from turning the service definition into a mixed abstraction + wiring file. The flatter layout is preferred because it maximizes colocation and avoids adding extra folders when the file suffix already communicates the role clearly.
 
+## Command execution
+
+Both `withManagedHandler` and `withLegacyOutputHandler` accept an optional `resolveProject`.
+It receives the parsed flags and runs before the handler, with access to the required runtime
+services. Return a `string` for a required ref or `Option<string>` for an optional ref. The handler
+receives the same flags and the resolver's result as its second argument. Without a resolver, the
+handler receives only the flags.
+
+If resolution fails, the executor does not start the handler, cache a ref, or flush telemetry
+state. Once the handler starts, the executor finalizes even on failure or interruption: it caches
+a present ref before flushing telemetry state once. A missing ref skips only the cache write.
+
+Managed handlers return structured output. Their `onResultReady` hook runs after successful handler
+and required-layer cleanup, before the machine result is written. Legacy handlers own their writes
+and do not use this hook.
+
 ## Dependency Direction
 
 - `cli/` may import from `commands/`, `docs/`, and concern slices.

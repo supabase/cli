@@ -24,7 +24,7 @@ supabase start
 
 - Bare `--remote` and hosted-only commands need a linked project or `SUPABASE_PROJECT_ID`. If a command reports that the project is not linked, ask the user which project to use, then pass `--remote=<ref>`. Run `supabase link <ref>` only when the user wants to set the checkout's default project.
 - A project ref, a branch, or bare `--remote` goes through the Management API and needs an access token. Use `supabase login` interactively, or `SUPABASE_ACCESS_TOKEN` in the environment (CI or agents). `--remote=<postgres url>` needs only the credentials in the URL.
-- Database commands such as `db push`, `db pull`, `migration list`, and `migration repair` may also need the database password. Pass `--password` or set `SUPABASE_DB_PASSWORD`. Never write the password into files.
+- Database commands such as `db push`, `db pull`, `migration list`, and `migration repair` work with an access token alone when the target is a project ref, a branch, or bare `--remote`: the CLI creates a temporary login role. Pass `--password` or set `SUPABASE_DB_PASSWORD` only if the CLI reports a password, login, or temporary-role failure, or the user supplies it. Never write the password into files.
 
 ```bash
 supabase link "$PROJECT_REF"
@@ -35,7 +35,7 @@ Set `PROJECT_REF` to the real project ref before running it.
 ## Hosted changes need user approval
 
 - When the CLI detects an agent, it never prompts. Unless approval is already present, a command that changes a hosted project fails on its first run with a "Confirmation required" error. The error says nothing was changed and suggests asking the user. This is the designed path, not a bug.
-- Show the user what will change, using the error's details and the command, and ask. Never show a password or a full Postgres URL; name a URL target by its host, port, and database. Only after the user approves, re-run the same command with `--yes` added.
+- Show the user the target and what will change, taken from the command and its inputs (the SQL, files, or versions) plus any details in the error, and ask. Never show a password or a full Postgres URL; name a URL target by its host, port, and database. Only after the user approves, re-run the same command with `--yes` added.
 - `SUPABASE_YES=1` exported in the shell counts as approval, so hosted changes run with no confirmation error. When it is set, ask the user before running any command that changes a hosted project. `supabase/.env` and other `.env` files are ignored, and piping `y` does not work.
 - Read-only alternatives need no approval. Examples are `db query --read-only` and `db push --dry-run`.
 
@@ -57,3 +57,8 @@ supabase db query --remote --read-only "select 1"
 ## Topics
 
 - Before running `supabase db query`, run `supabase skill display db-query`.
+- Before any schema change or migration command, run `supabase skill display migrations`.
+
+```bash
+supabase skill display migrations
+```

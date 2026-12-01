@@ -544,3 +544,66 @@ export const pgDataRestoreArchive = (
   containerPath: PGDATA_PARENT_PATH,
   tar: fs.stream(tarPath),
 });
+
+/** Docker's, Podman's and older Docker clients' `cp` diagnostics for a missing `PG_VERSION`. */
+const PG_VERSION_MISSING_PATTERN =
+  /could not find the file \S*\/PG_VERSION in container|"\S*\/PG_VERSION" could not be found on container|no such container:path: \S+:\S*\/PG_VERSION/iu;
+
+const PG_VERSION_ENTRY = "PG_VERSION";
+
+/** What {@link probePostgresDataDir} learned about a created, not-yet-started container's data directory. */
+export interface PostgresDataProbe {
+  /** Whether `initdb` already ran. Resolves `true` whenever the probe is ambiguous. */
+  readonly initialized: boolean;
+  /** The Postgres major that initialised the directory, when `PG_VERSION` could be read. */
+  readonly major: number | undefined;
+}
+
+const PG_MAJOR_PATTERN = /^\d+$/u;
+
+/**
+ * Whether the Postgres data directory of a created, not-yet-started container already holds a
+ * cluster (`PG_VERSION`, written by `initdb`), and which major wrote it. Only a diagnostic
+ * reporting `PG_VERSION` itself as missing resolves `initialized: false`; every other outcome
+ * resolves `true`, so an ambiguous probe never runs setup over real data, and an unreadable
+ * `PG_VERSION` leaves `major` undefined so it never blocks a start.
+ */
+export const probePostgresDataDir = Effect.fn("PgDataSnapshot.probeDataDir")(function* (
+  spawner: Spawner,
+  containerId: string,
+) {
+  const probe = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const child = yield* spawnContainerCli(
+        spawner,
+        ["cp", `${containerId}:${POSTGRES_DATA_DIR}/${PG_VERSION_ENTRY}`, "-"],
+        { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+      );
+      const [exitCode, stderr, scan] = yield* Effect.all(
+        [
+          child.exitCode.pipe(Effect.map(Number)),
+          collectText(child.stderr),
+          Stream.runFold(
+            child.stdout,
+            () => initialTarScanState([PG_VERSION_ENTRY], PG_VERSION_ENTRY),
+            scanTarChunkForEntries,
+          ),
+        ],
+        { concurrency: "unbounded" },
+      );
+      if (exitCode !== 0) {
+        return { initialized: !PG_VERSION_MISSING_PATTERN.test(stderr), major: undefined };
+      }
+      const text = tarScanCapturedText(scan)?.trim();
+      return {
+        initialized: true,
+        major: text !== undefined && PG_MAJOR_PATTERN.test(text) ? Number(text) : undefined,
+      };
+    }),
+  ).pipe(Effect.orElseSucceed((): PostgresDataProbe => ({ initialized: true, major: undefined })));
+  yield* Effect.annotateCurrentSpan({
+    "db.data_initialized": probe.initialized,
+    ...(probe.major === undefined ? {} : { "db.data_major_version": probe.major }),
+  });
+  return probe;
+});

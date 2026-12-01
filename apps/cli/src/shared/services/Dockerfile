@@ -5,9 +5,9 @@
 # a catalog update. Everything else in this file (this comment, kong, the one-shot job
 # images) is hand- or Dependabot-managed. Keep a line between image lines: git conflicts on edits to
 # adjacent lines, and catalog PRs for neighbouring aliases are often open at the same time.
-FROM supabase/postgres:17.12.0.005 AS pg
+FROM supabase/postgres:17.12.0.006 AS pg
 
-FROM supabase/postgres:15.20.0.005 AS pg15
+FROM supabase/postgres:15.20.0.006 AS pg15
 
 # New always-on service alias: extend SERVICE_IMAGE_ALIASES in
 # shared/services/services.shared.ts and DOCKERFILE_ALIAS_BY_SERVICE in
@@ -32,7 +32,7 @@ FROM supabase/supavisor:2.10.3 AS supavisor
 
 FROM supabase/gotrue:v2.199.0 AS gotrue
 
-FROM supabase/realtime:v2.180.3 AS realtime
+FROM supabase/realtime:v2.180.5 AS realtime
 
 FROM supabase/storage-api:v1.101.4 AS storage
 
