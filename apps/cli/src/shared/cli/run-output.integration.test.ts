@@ -23,6 +23,7 @@ import {
   withEnvVar,
 } from "../../../tests/helpers/command-mocks.ts";
 import {
+  CommandByteStream,
   CommandUX,
   commandExecutorLayer,
   withLegacyOutputHandler,
@@ -86,7 +87,11 @@ type OutputHarness = ReturnType<typeof mockOutput>;
 
 const runCommand = (options: {
   readonly owner?: "managed" | "legacy" | "legacy baseline";
-  readonly voidHandler?: Effect.Effect<void, Error, CommandUX | Scope.Scope | string>;
+  readonly byteStreamHandler?: Effect.Effect<
+    void,
+    Error,
+    CommandByteStream | CommandUX | Scope.Scope | string
+  >;
   readonly handler?: Effect.Effect<
     typeof result,
     Error,
@@ -109,7 +114,7 @@ const runCommand = (options: {
     const attempts: number[] = [];
     let exitCode: number | undefined;
     const handler = () => options.handler ?? Effect.succeed(result);
-    const voidHandler = options.voidHandler;
+    const byteStreamHandler = options.byteStreamHandler;
     const runtime = {
       required: options.required ?? Layer.succeed(RequiredResource, "done"),
       completion: Layer.mergeAll(
@@ -142,8 +147,15 @@ const runCommand = (options: {
     };
     const command = Command.make("supabase").pipe(Command.withGlobalFlags([OutputFormatFlag]));
     const root =
-      voidHandler !== undefined
-        ? command.pipe(withManagedHandler({ runtime, handler: () => voidHandler, hooks }))
+      byteStreamHandler !== undefined
+        ? command.pipe(
+            withManagedHandler({
+              runtime,
+              handler: () => byteStreamHandler,
+              byteStream: ({ deliver }) => Effect.succeed({ write: deliver }),
+              hooks,
+            }),
+          )
         : options.owner === "legacy baseline"
           ? command.pipe(
               Command.withHandler(() =>
@@ -345,8 +357,9 @@ it.live.each([
         ),
       ),
       failureHook: scenario === "before output" ? "silent" : "report",
-      voidHandler: Effect.gen(function* () {
-        const { writeStdoutBytes, writeStderrLine } = yield* CommandUX;
+      byteStreamHandler: Effect.gen(function* () {
+        const { writeStderrLine } = yield* CommandUX;
+        const { withSink } = yield* CommandByteStream;
         if (scenario === "before output") yield* writeStderrLine("handler progress");
         const chunk = yield* RequiredResource;
         yield* Effect.addFinalizer(() =>
@@ -354,8 +367,10 @@ it.live.each([
             events.push("handler released");
           }),
         );
-        yield* writeStdoutBytes(
-          scenario === "before output" ? new Uint8Array(0) : new TextEncoder().encode(chunk),
+        yield* withSink((sink) =>
+          sink.write(
+            scenario === "before output" ? new Uint8Array(0) : new TextEncoder().encode(chunk),
+          ),
         );
         if (scenario === "before output" || scenario === "partial output")
           return yield* Effect.fail(managedError);

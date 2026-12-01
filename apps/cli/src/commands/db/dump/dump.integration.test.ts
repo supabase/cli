@@ -100,6 +100,7 @@ import type { DatabaseInstance, ServiceCreation, Stack, StackError } from "@supa
 import type { InitializationCommand, PostgresCommand } from "@supabase/stack/commands";
 import type { InitializationCommandOptions, PostgresCommandOptions } from "@supabase/stack/effect";
 import type { DbDumpFlags } from "./dump.command.ts";
+import { dbDumpByteStream } from "./dump-byte-stream.ts";
 import { dbDump as handler } from "./dump.handler.ts";
 import {
   CommandExecutor,
@@ -345,7 +346,8 @@ function mockDockerRun(opts: {
   stdout?: string;
   stderr?: string;
   runFails?: boolean;
-  // A queue of results, one per runCapture call (for the pooler-fallback retry).
+  onDockerStream?: Effect.Effect<void>;
+  // A queue of results for the pooler-fallback retry.
   // Falls back to the single exitCode/stdout/stderr result when exhausted.
   results?: ReadonlyArray<DockerResult>;
 }) {
@@ -377,6 +379,7 @@ function mockDockerRun(opts: {
     runStream: (runOpts, streamOpts) =>
       Effect.gen(function* () {
         allOpts.push(runOpts);
+        yield* opts.onDockerStream ?? Effect.void;
         if (opts.runFails === true) {
           return yield* new DockerRunError({
             message: "failed to run docker: not found",
@@ -462,6 +465,7 @@ interface SetupOpts {
   runFails?: boolean;
   results?: ReadonlyArray<DockerResult>;
   onRun?: (run: RunPostgresClientOptions<unknown>) => Effect.Effect<void>;
+  onDockerStream?: Effect.Effect<void>;
   poolerFallback?: Option.Option<PgConnInput>;
   poolerFallbackFails?: boolean;
   networkId?: string;
@@ -554,7 +558,7 @@ function setup(opts: SetupOpts = {}) {
 
 const dbDump = (flags: DbDumpFlags) =>
   CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", handler }, flags, Layer.empty),
+    executor.run({ owner: "executor", handler, byteStream: dbDumpByteStream }, flags, Layer.empty),
   );
 
 const REMOTE_LINKED: DbDumpFlags["remote"] = Option.some({ _tag: "Linked" });
@@ -1363,7 +1367,7 @@ describe("db dump integration", () => {
       isLocal: false,
       poolerFallback: Option.some(POOLER_CONN),
       results: [
-        { exitCode: 1, stderr: IPV6_STDERR },
+        { exitCode: 1, stderr: IPV6_STDERR, stdout: "-- first attempt\n" },
         { exitCode: 0, stdout: "CREATE SCHEMA x;\n" },
       ],
     });
@@ -1375,9 +1379,63 @@ describe("db dump integration", () => {
       expect(docker.allOpts[1]?.env["PGHOST"]).toBe(POOLER_CONN.host);
       expect(out.stderrText).toContain("does not support IPv6");
       expect(out.stderrText).toContain("Retrying via the IPv4 connection pooler.");
-      expect(out.stdoutText).toBe("CREATE SCHEMA x;\n");
+      expect(out.stdoutText).toBe("-- first attempt\nCREATE SCHEMA x;\n");
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect.each(["empty", "retry", "dry run", "file"] as const)(
+    "scopes stdout sinks to dump attempts: %s",
+    (scenario) => {
+      const retry = scenario === "retry";
+      const dryRun = scenario === "dry run";
+      const file = dryRun || scenario === "file";
+      const events: string[] = [];
+      const { layer } = setup({
+        ...(retry
+          ? {
+              conn: REMOTE_CONN,
+              isLocal: false,
+              poolerFallback: Option.some(POOLER_CONN),
+              results: [{ exitCode: 1, stderr: IPV6_STDERR }, { exitCode: 0 }],
+            }
+          : { isLocal: true }),
+        onDockerStream: Effect.sync(() => void events.push("run")),
+      });
+      return Effect.gen(function* () {
+        const path = yield* Path.Path;
+        yield* CommandExecutor.use((executor) =>
+          executor.run(
+            {
+              owner: "executor",
+              handler,
+              byteStream: (context) =>
+                Effect.acquireRelease(
+                  Effect.sync(() => void events.push("open")).pipe(
+                    Effect.andThen(dbDumpByteStream(context)),
+                  ),
+                  () => Effect.sync(() => void events.push("close")),
+                ),
+            },
+            flags({
+              dryRun,
+              file: file ? Option.some(path.join(tmp.current, "attempt.sql")) : Option.none(),
+              ...(retry ? { remote: REMOTE_LINKED } : {}),
+            }),
+            Layer.empty,
+          ),
+        );
+        expect(events).toEqual(
+          retry
+            ? ["open", "run", "close", "open", "run", "close"]
+            : dryRun
+              ? ["open", "close"]
+              : file
+                ? ["run"]
+                : ["open", "run", "close"],
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.effect("linked: keeps the pooler's TLS settings on the IPv4 retry", () => {
     const { layer, docker } = setup({

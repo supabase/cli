@@ -40,6 +40,19 @@ a present ref before flushing telemetry state once. A missing ref skips only the
 Schema-backed managed handlers return structured output. Their `onResultReady` hook runs after
 successful handler and required-layer cleanup, before the machine result is written.
 
+Managed commands may supply a `byteStream` adapter independently of their `output` schema. For
+each `CommandByteStream.withSink` call, the executor acquires the adapter's sink in a fresh scope.
+The adapter receives the selected output format and an awaited `deliver` function. Both the handler
+and adapter await each write before producing more bytes. The executor tracks actual delivery
+attempts and rejects writes after the scope closes. Ordinary `CommandUX` writes are not part of
+this stream. A command with a schema can return a machine result without opening a stream, but
+cannot open a byte stream alongside a structured machine result on the same stdout.
+
+The `dbDumpByteStream` adapter forwards bytes unchanged in text, JSON, and stream-json. `db dump`
+uses it for each stdout attempt, including retries, empty dumps, and dry runs. Real `--file` writes
+use only the file sink. Once any nonempty chunk is attempted, machine failures are not appended to
+stdout. Opening a sink or delivering an empty chunk alone does not change failure reporting.
+
 Schema-backed and void managed handlers can use `onFailureReady(error, { ux })` for typed failures
 from handler execution, project resolution, or managed flag validation. The hook runs after cleanup,
 including release of acquired required layers when flag validation rejects before the handler runs.

@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
+import { Cause, Data, Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 
 import { Argument, Command } from "effect/cli";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
@@ -18,6 +18,8 @@ import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts
 import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 import {
   CommandExecutor,
+  CommandByteStream,
+  type ByteStreamAdapter,
   CommandUX,
   commandExecutorLayer,
   withLegacyOutputHandler,
@@ -35,6 +37,7 @@ const collaborators = (out: ReturnType<typeof mockOutput>) =>
   });
 
 const output = Schema.Struct({ value: Schema.String });
+const passthrough: ByteStreamAdapter = ({ deliver }) => Effect.succeed({ write: deliver });
 
 it("requires the handler to return the declared result", () => {
   // @ts-expect-error The declared schema requires a string value.
@@ -240,25 +243,117 @@ it.effect("keeps legacy bytes and waits for scoped release on interruption", () 
   }).pipe(Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))));
 });
 
-it.effect("rejects raw bytes before writing to structured machine stdout", () => {
-  const out = mockOutput({ format: "json" });
+it.effect.each(["json", "stream-json"] as const)(
+  "rejects opening a byte stream with a %s result",
+  (format) => {
+    const out = mockOutput({ format });
+    return Effect.gen(function* () {
+      const exit = yield* CommandExecutor.use((executor) =>
+        executor.run(
+          {
+            owner: "executor",
+            output,
+            byteStream: () => Effect.die(new Error("Adapter should not be acquired")),
+            handler: () =>
+              CommandByteStream.use(({ withSink }) =>
+                withSink(() => Effect.succeed({ output: { value: "result" } })),
+              ),
+          },
+          {},
+          Layer.empty,
+        ),
+      ).pipe(Effect.exit);
+      expect(out.stdoutText).toBe("");
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toEqual(
+        new Error("Cannot write raw bytes to stdout with a structured machine result."),
+      );
+    }).pipe(Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))));
+  },
+);
+
+it.effect.each(["text", "json", "stream-json"] as const)(
+  "forwards binary chunks without framing in %s",
+  (format) => {
+    const out = mockOutput({ format });
+    const first = Uint8Array.of(0, 0xff, 0xf0);
+    const second = Uint8Array.of(0x9f, 0x8d, 0x8a);
+    const writes: Uint8Array[] = [];
+    return Effect.gen(function* () {
+      const writer = yield* Output;
+      yield* CommandExecutor.use((executor) =>
+        executor.run(
+          {
+            owner: "executor",
+            byteStream: passthrough,
+            handler: () =>
+              CommandByteStream.use(({ withSink }) =>
+                withSink((sink) =>
+                  Effect.gen(function* () {
+                    yield* sink.write(first);
+                    expect(writes).toEqual([first]);
+                    yield* sink.write(second);
+                  }),
+                ),
+              ),
+          },
+          {},
+          Layer.empty,
+        ),
+      ).pipe(
+        Effect.provideService(Output, {
+          ...writer,
+          rawBytes: (bytes) => Effect.sync(() => void writes.push(bytes.slice())),
+        }),
+      );
+      expect(writes).toEqual([first, second]);
+      expect(out.stdoutText).toBe("");
+      expect(out.events).toEqual([]);
+    }).pipe(Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))));
+  },
+);
+
+it.effect("delivers the supplied adapter's bytes and closes both writers after the attempt", () => {
+  const out = mockOutput({ format: "stream-json" });
   return Effect.gen(function* () {
+    let deliverAfterClose = Effect.void;
+    class AfterStream extends Data.TaggedError("AfterStream") {}
+    const error = new AfterStream();
     const exit = yield* CommandExecutor.use((executor) =>
       executor.run(
         {
           owner: "executor",
-          output,
+          byteStream: ({ format, deliver }) =>
+            Effect.sync(() => {
+              deliverAfterClose = deliver(Uint8Array.of(88));
+              return {
+                write: (chunk: Uint8Array) =>
+                  deliver(Uint8Array.of(format === "stream-json" ? 62 : 63, ...chunk)),
+              };
+            }),
           handler: () =>
-            CommandUX.use((ux) => ux.writeStdoutBytes(Uint8Array.of(65))).pipe(
-              Effect.as({ output: { value: "result" } }),
+            CommandByteStream.use(({ withSink }) =>
+              Effect.gen(function* () {
+                const lateWrite = yield* withSink((sink) =>
+                  sink.write(Uint8Array.of(65)).pipe(Effect.as(sink.write(Uint8Array.of(88)))),
+                );
+                for (const write of [lateWrite, deliverAfterClose]) {
+                  const closed = yield* Effect.exit(write);
+                  expect(Exit.isFailure(closed) && Cause.squash(closed.cause)).toEqual(
+                    new Error("Cannot write to a closed byte stream."),
+                  );
+                }
+                return yield* error;
+              }),
             ),
         },
         {},
         Layer.empty,
       ),
     ).pipe(Effect.exit);
-    expect(out.stdoutText).toBe("");
-    expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(error);
+    expect(out.stdoutText).toBe(">A");
+    expect(out.events).toEqual([]);
+    expect(out.failures).toEqual([]);
   }).pipe(Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))));
 });
 
@@ -274,15 +369,16 @@ it.effect("interrupts a blocked stdout byte write and waits for handler cleanup"
       executor.run(
         {
           owner: "executor",
+          byteStream: passthrough,
           handler: () =>
             Effect.gen(function* () {
-              const ux = yield* CommandUX;
+              const { withSink } = yield* CommandByteStream;
               yield* Effect.addFinalizer(() =>
                 Deferred.succeed(releasing, undefined).pipe(
                   Effect.andThen(Deferred.await(release)),
                 ),
               );
-              yield* ux.writeStdoutBytes(Uint8Array.of(65));
+              yield* withSink((sink) => sink.write(Uint8Array.of(65)));
               advanced = true;
             }),
         },
@@ -429,6 +525,7 @@ it.effect.each(["text", "json", "stream-json"] as const)(
           {
             owner: "executor",
             output,
+            byteStream: () => Effect.die(new Error("Unused adapter should not be acquired")),
             handler: () =>
               CommandUX.use((ux) =>
                 Effect.gen(function* () {
@@ -565,7 +662,11 @@ it.effect.each([
           : {
               owner: "executor",
               resolveProject: () => Effect.succeed("parent"),
-              handler: () => CommandUX.use((ux) => ux.writeStdoutBytes(Uint8Array.of(65))),
+              byteStream: passthrough,
+              handler: () =>
+                CommandByteStream.use(({ withSink }) =>
+                  withSink((sink) => sink.write(Uint8Array.of(65))),
+                ),
             },
         {},
         Layer.empty,

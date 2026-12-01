@@ -2,7 +2,7 @@ import { Config, Effect, FileSystem, Option, Path, Predicate } from "effect";
 import type { Stack } from "@supabase/stack/effect";
 
 import { CommandSettings } from "../../../config/command-settings.service.ts";
-import { CommandUX } from "../../../command-internal/command-executor.ts";
+import { CommandByteStream, CommandUX } from "../../../command-internal/command-executor.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { hostedMutationPreapproval } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import { resolveTarget } from "../../../command-internal/target/resolve-target.ts";
@@ -72,7 +72,8 @@ const toOpenFileError = (cause: { readonly message: string }) =>
   new DbDumpOpenFileError({ message: `failed to open dump file: ${cause.message}` });
 
 export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
-  const { writeStderr, writeStderrLine, writeStdoutBytes, setProjectRef } = yield* CommandUX;
+  const { writeStderr, writeStderrLine, setProjectRef } = yield* CommandUX;
+  const stdout = yield* CommandByteStream;
   const resolver = yield* DbConfigResolver;
   const cliSettings = yield* CommandSettings;
   const fs = yield* FileSystem.FileSystem;
@@ -284,7 +285,9 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
   if (flags.dryRun) {
     yield* writeStderrLine("DRY RUN: *only* printing the pg_dump script to console.");
     yield* writeStderrLine(`Dumping ${mode.verb} from ${db} database...`);
-    yield* writeStdoutBytes(new TextEncoder().encode(`${expandScript(mode.script, modeEnv)}\n`));
+    yield* stdout.withSink((sink) =>
+      sink.write(new TextEncoder().encode(`${expandScript(mode.script, modeEnv)}\n`)),
+    );
     // Still prints "Dumped schema to <abs>." on dry-run, without creating/truncating
     // the file.
     if (Option.isSome(fileFlag)) {
@@ -369,23 +372,25 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
       : // stdout: write each chunk straight to stdout (binary-safe, no decode).
         // On a pooler retry the partial first-attempt bytes are left on
         // stdout (a pipe can't be rewound); streaming matches that.
-        streamPgDumpWithClient({
-          image,
-          script: mode.script,
-          env,
-          onStdout: trackNonAscii
-            ? (chunk) =>
-                Effect.suspend(() => {
-                  for (let i = 0; !sawNonAscii && i < chunk.length; i += 1) {
-                    if (chunk[i]! > 0x7f) sawNonAscii = true;
-                  }
-                  return writeStdoutBytes(chunk);
-                })
-            : writeStdoutBytes,
-          projectEnvValues: projectEnv,
-          client: dumpClient,
-          forceHostNetwork: backend.kind === "stack",
-        });
+        stdout.withSink((sink) =>
+          streamPgDumpWithClient({
+            image,
+            script: mode.script,
+            env,
+            onStdout: trackNonAscii
+              ? (chunk) =>
+                  Effect.suspend(() => {
+                    for (let i = 0; !sawNonAscii && i < chunk.length; i += 1) {
+                      if (chunk[i]! > 0x7f) sawNonAscii = true;
+                    }
+                    return sink.write(chunk);
+                  })
+              : sink.write,
+            projectEnvValues: projectEnv,
+            client: dumpClient,
+            forceHostNetwork: backend.kind === "stack",
+          }),
+        );
 
   // 7b. IPv6 → IPv4-pooler retry, shared with `db pull`: a linked dump can reach the
   //     direct host from the CLI process yet fail inside the container on an
