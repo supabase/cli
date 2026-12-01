@@ -512,6 +512,49 @@ export const INIT_GITIGNORE_TEMPLATE = `# Supabase
 .env.*.local
 `;
 
+export const INIT_README_TEMPLATE = `# Supabase directory
+
+This directory holds your [Supabase project configuration](https://supabase.com/docs/guides/local-development/cli/config). \`supabase init\` created it, and it
+is meant to be committed to git.
+
+## What is here
+
+- \`config.toml\`: configuration for the local stack and the linked project.
+- \`.gitignore\`: keeps local CLI state out of git.
+- \`.temp/\`: CLI state, such as the linked project. Git-ignored.
+
+These appear as you use them:
+
+- \`migrations/\`: database migrations, applied in order. Created by \`supabase migration new <name>\`.
+- \`seed.sql\`: seed data loaded by \`supabase db reset\`. You create this file.
+- \`functions/\`: Edge Functions. Created by \`supabase functions new <name>\`.
+
+## Common commands
+
+- \`supabase login\`: Connects the Supabase CLI to your Supabase account by logging in with your personal access token.
+- \`supabase start\`: Starts the full local stack in containers. Requires a [local container runtime](https://supabase.com/docs/guides/local-development/cli/getting-started#running-a-local-supabase-project).
+- \`supabase link\`: Links this directory to a hosted project.
+
+Run \`supabase --help\` for everything else, or see
+https://supabase.com/docs/guides/local-development.
+
+## What is Supabase?
+
+[Supabase](https://supabase.com) is an open source Postgres development platform. Every project includes a full Postgres database, and you can add the other products together or separately. You can start for free.
+
+Supabase offers:
+
+- [Postgres database](https://supabase.com/docs/guides/database/overview): Every project is a **full Postgres database**, the world's most trusted relational database.
+- [Authentication](https://supabase.com/docs/guides/auth): Add authentication and authorization to your app, including popular auth methods like passwords, magic links, one-time passwords, social sign-in, and SSO.
+- [Edge Functions](https://supabase.com/docs/guides/functions): Author, deploy, and monitor serverless functions distributed globally at the edge, close to your users.
+- [Storage](https://supabase.com/docs/guides/storage): Store, organize, and serve large files, from videos to images.
+- [Realtime](https://supabase.com/docs/guides/realtime): Send and receive messages to connected clients, great for chat applications, collaborative tools, live dashboards, multiplayer games, and more.
+- [Vector](https://supabase.com/docs/guides/ai): Integrate your favorite ML models to store, index, and search vector embeddings.
+- [Queues](https://supabase.com/docs/guides/queues): Create and manage Queues with any Postgres tooling.
+- [Cron](https://supabase.com/docs/guides/cron): Simplify scheduling recurring Cron Jobs with cron syntax and monitoring Job runs inside Postgres.
+- Data APIs: Use our [REST](https://supabase.com/docs/guides/api) and [GraphQL APIs](https://supabase.com/docs/guides/api) automatically generated from your database's schemas.
+`;
+
 export const VSCODE_EXTENSIONS_TEMPLATE = `{
   "recommendations": ["denoland.vscode-deno"]
 }
