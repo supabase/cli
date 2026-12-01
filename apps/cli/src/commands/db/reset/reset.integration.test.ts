@@ -117,6 +117,7 @@ import {
   type Observation,
 } from "@supabase/stack/effect";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
+import { dropObjectsEachSql, dropObjectsSql } from "../../../command-internal/drop-objects.ts";
 import type {
   DbConnectionInput,
   ResolvedDbConnection,
@@ -226,6 +227,12 @@ function mockConnection(
     replicationSlotQueryFails?: boolean;
     /** Fails one exact statement with the given SQLSTATE `code` (or no code, for a non-PgError failure). */
     failStatement?: { readonly sql: string; readonly code?: string; readonly message: string };
+    /** Like `failStatement`, for several statements. */
+    failStatements?: ReadonlyArray<{
+      readonly sql: string;
+      readonly code?: string;
+      readonly message: string;
+    }>;
     /** When set, an `exec` whose SQL contains this substring fails instead of succeeding. */
     execFailsOn?: string;
     execFailsMessage?: string;
@@ -253,13 +260,12 @@ function mockConnection(
               );
             }
             execs.push(sql);
-            if (opts.failStatement !== undefined && sql === opts.failStatement.sql) {
-              return Effect.fail(
-                new DbExecError({
-                  message: opts.failStatement.message,
-                  code: opts.failStatement.code,
-                }),
-              );
+            const failure = [
+              ...(opts.failStatement === undefined ? [] : [opts.failStatement]),
+              ...(opts.failStatements ?? []),
+            ].find((statement) => statement.sql === sql);
+            if (failure !== undefined) {
+              return Effect.fail(new DbExecError({ message: failure.message, code: failure.code }));
             }
             return Effect.void;
           }),
@@ -991,6 +997,11 @@ function setup(
     replicationSlotCounts?: ReadonlyArray<number>;
     replicationSlotQueryFails?: boolean;
     failStatement?: { readonly sql: string; readonly code?: string; readonly message: string };
+    failStatements?: ReadonlyArray<{
+      readonly sql: string;
+      readonly code?: string;
+      readonly message: string;
+    }>;
     // Simulates an unlinked workdir: the project-ref resolver fails with `ProjectRefNotLinkedError`
     // absent an explicit `--remote=<ref>`, instead of falling back to `opts.ref`.
     linkedFails?: boolean;
@@ -3037,6 +3048,103 @@ describe("db reset", () => {
         expect(out.stderrText).toContain("Applying migration 20240101000000_test.sql...");
         expect(out.stderrText).toContain("Seeding data from supabase/seed.sql...");
         expect(linkedCache.cached).toBe(true);
+      });
+    });
+
+    it.effect("drops every object in one transaction on a remote reset", () => {
+      const { layer, conn } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        confirm: [true],
+      });
+      return Effect.gen(function* () {
+        yield* dbReset({ ...DEFAULT_FLAGS, remote: REMOTE_LINKED }).pipe(Effect.provide(layer));
+        const start = conn.execs.indexOf("BEGIN");
+        expect(conn.execs.slice(start, start + 3)).toEqual(["BEGIN", dropObjectsSql, "COMMIT"]);
+        expect(conn.execs).not.toContain(dropObjectsEachSql);
+      });
+    });
+
+    it.effect(
+      "drops object by object and finishes the reset when the transaction runs out of locks",
+      () => {
+        const { layer, out, conn } = setup(tmp.current, {
+          toml: 'project_id = "test"\n',
+          files: migrationFile("20240101000000"),
+          confirm: [true],
+          failStatement: { sql: dropObjectsSql, code: "53200", message: "out of shared memory" },
+        });
+        return Effect.gen(function* () {
+          yield* dbReset({ ...DEFAULT_FLAGS, remote: REMOTE_LINKED }).pipe(Effect.provide(layer));
+          expect(conn.execs).toContain("ROLLBACK");
+          expect(conn.execs).toContain(dropObjectsEachSql);
+          expect(out.stderrText).toContain("dropping them one at a time");
+          expect(out.stderrText).toContain("Applying migration 20240101000000_test.sql...");
+        });
+      },
+    );
+
+    it.effect(
+      "names the ref from a pooler --remote=<db-url> when one object still exhausts the lock table",
+      () => {
+        const url = `postgresql://postgres.${VALID_REF}:secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres`;
+        const { layer, out } = setup(tmp.current, {
+          toml: 'project_id = "test"\n',
+          files: migrationFile("20240101000000"),
+          args: ["db", "reset", `--remote=${url}`],
+          confirm: [true],
+          failStatements: [
+            { sql: dropObjectsSql, code: "53200", message: "out of shared memory" },
+            { sql: dropObjectsEachSql, code: "53200", message: "out of shared memory" },
+          ],
+        });
+        return Effect.gen(function* () {
+          const exit = yield* dbReset({
+            ...DEFAULT_FLAGS,
+            remote: Option.some({ _tag: "DbUrl", url } as const),
+          }).pipe(Effect.provide(layer), Effect.exit);
+          expect(Exit.isFailure(exit)).toBe(true);
+          if (Exit.isFailure(exit)) {
+            expect(Option.getOrUndefined(Cause.findErrorOption(exit.cause))).toMatchObject({
+              _tag: "DbResetApplyError",
+              message: "out of shared memory",
+              suggestion: expect.stringContaining(
+                `supabase postgres-config update --experimental --remote=${VALID_REF} --config max_locks_per_transaction=1024`,
+              ),
+            });
+            expect(Option.getOrUndefined(Cause.findErrorOption(exit.cause))).toMatchObject({
+              suggestion: expect.stringContaining("The database is partly reset"),
+            });
+          }
+          expect(out.stderrText).not.toContain("Applying migration");
+        });
+      },
+    );
+
+    it.effect("leaves the suggestion unset when the transaction fails for another reason", () => {
+      const { layer, conn } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        confirm: [true],
+        failStatement: {
+          sql: dropObjectsSql,
+          code: "42501",
+          message: "must be owner of table t",
+        },
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbReset({ ...DEFAULT_FLAGS, remote: REMOTE_LINKED }).pipe(
+          Effect.provide(layer),
+          Effect.exit,
+        );
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+          expect(error).toMatchObject({
+            _tag: "DbResetApplyError",
+            message: "must be owner of table t",
+          });
+          expect(error).not.toHaveProperty("suggestion");
+        }
+        expect(conn.execs).not.toContain(dropObjectsEachSql);
       });
     });
 
