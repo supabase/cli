@@ -21,12 +21,14 @@ import {
   summaryCredentials,
 } from "../stack-summary.ts";
 import {
+  mapTargetError,
+  missingStackAdvice,
+  otherBranchStacks,
+  rejectStackOutput,
   StackApi,
   StackTargetResolver,
-  mapTargetError,
-  rejectStackOutput,
-  validateStackTarget,
 } from "../../../../command-internal/stack-target.ts";
+import type { LinkedStateJsonField } from "../../../../command-internal/linked-state.ts";
 import type { StackStatusFlags } from "./status.command.ts";
 import { StackCommandStatusError } from "./status.errors.ts";
 import { encodeStackEnv, stackEnvOverrides, stackEnvValues } from "./status.env.ts";
@@ -246,23 +248,20 @@ const render = (
 
 const findTarget = Effect.fn("experimental.stack.status.findTarget")(function* (
   projectRoot: string,
-  name: string | undefined,
-  id: string | undefined,
+  stack: string | undefined,
 ) {
   const resolver = yield* StackTargetResolver;
   const target = yield* resolver
     .resolve({
       projectRoot,
-      ...(name === undefined ? {} : { name }),
-      ...(id === undefined ? {} : { id }),
+      ...(stack === undefined ? {} : { stack }),
       runtime: "auto",
     })
     .pipe(Effect.mapError(mapTargetError((props) => new StackCommandStatusError(props))));
   if (target.id === undefined || target.definition === undefined)
     return yield* new StackCommandStatusError({
       reason: "not-found",
-      message: "No managed stack exists for the selected project.",
-      suggestion: "Run supabase stack start first.",
+      ...missingStackAdvice(target.name, yield* otherBranchStacks(target.projectRoot, target.name)),
     });
   return {
     ...target,
@@ -343,115 +342,126 @@ const configDrift = Effect.fn("experimental.stack.status.configDrift")(
     ),
 );
 
+/** Rejects flag combinations `status` cannot honour before any output is produced. */
+export const validateStackStatusFlags = Effect.fnUntraced(function* (flags: StackStatusFlags) {
+  const outputFlag = yield* Effect.serviceOption(OutputFlag);
+  yield* rejectStackOutput(outputFlag).pipe(
+    Effect.mapError(
+      (error) =>
+        new StackCommandStatusError({
+          reason: "flags",
+          message: error.message,
+          suggestion: "Use --output-format json, --output-format text, or --env.",
+          cause: error,
+        }),
+    ),
+  );
+  if (!flags.env && flags.overrideName.length > 0)
+    return yield* new StackCommandStatusError({
+      reason: "flags",
+      message: "--override-name requires --env.",
+    });
+});
+
+/** Inspects and reports the stack; callers validate flags and flush telemetry around it. */
+export const inspectStackStatus = Effect.fnUntraced(function* (
+  flags: StackStatusFlags,
+  linkedProject: Option.Option<LinkedStateJsonField | null>,
+) {
+  const output = yield* Output;
+  const settings = yield* CommandSettings;
+  const path = yield* Path.Path;
+  const api = yield* StackApi;
+  const envNames = yield* stackEnvOverrides(flags.overrideName);
+  const target = yield* findTarget(settings.workdir, Option.getOrUndefined(flags.stack));
+  const locations = {
+    stateRoot: path.join(settings.supabaseHome, "stacks"),
+    cacheRoot: path.join(settings.supabaseHome, "cache", "stack"),
+  };
+  const stack = yield* api
+    .open({ ...locations, id: target.id })
+    .pipe(Effect.mapError(mapStackError));
+  const observed = yield* observe(stack, target.owner);
+  const memberIds = new Set(observed.members.map(({ id }) => id));
+  const members = observed.observed.flatMap(({ instance, observation }) =>
+    memberIds.has(instance.id) ? [{ service: instance.service, observation }] : [],
+  );
+  if (flags.env) {
+    const database = observed.observed.find(
+      ({ instance }) => memberIds.has(instance.id) && instance.service === "database",
+    );
+    const databaseObservation = database?.observation;
+    if (
+      target.owner === "unavailable" ||
+      database === undefined ||
+      databaseObservation === undefined ||
+      databaseObservation.lifecycle !== "running"
+    )
+      return yield* new StackCommandStatusError({
+        reason: "lifecycle",
+        message: "The stack owner or primary database is unavailable for environment export.",
+        suggestion: "Run supabase stack start first.",
+      });
+    if (databaseObservation.config.service !== "database")
+      return yield* new StackCommandStatusError({
+        reason: "lifecycle",
+        message: "The primary database configuration is unavailable for environment export.",
+        suggestion: "Run supabase stack start first.",
+      });
+    const identity = yield* stack.credentials.get.pipe(Effect.mapError(mapStackError));
+    if (identity === undefined)
+      return yield* new StackCommandStatusError({
+        reason: "lifecycle",
+        message: "The stack's active credentials are unavailable for environment export.",
+        suggestion: "Run supabase stack start first.",
+      });
+    const connections = stackConnections(members);
+    const values = stackEnvValues(connections, identity, envNames);
+    if (output.format === "text") yield* output.raw(yield* encodeStackEnv(values));
+    else yield* output.result(values);
+    return;
+  }
+  const functionsMember = observed.observed.find(
+    ({ instance }) => memberIds.has(instance.id) && instance.service === "functions",
+  );
+  /* Debug is a start flag, not project config, so the saved mode is requested back. */
+  const savedFunctions = target.definition.instances.find(
+    ({ id }) => id === functionsMember?.instance.id,
+  )?.creation;
+  const config = yield* configDrift(
+    stack,
+    target.definition.identity.projectRoot,
+    functionsMember !== undefined,
+    savedFunctions?.service === "functions" && savedFunctions.config.debug === true,
+  );
+  const credentials = yield* summaryCredentials(stack.credentials.get, output.warn);
+  const connections = stackConnections(members);
+  const report = reportFor(
+    target.definition,
+    target.owner,
+    observed.observed,
+    observed.members,
+    config,
+    connectionEnv(connections, credentials),
+  );
+  if (output.format === "text")
+    yield* output.raw(render(report, observed.observed, observed.members, credentials));
+  else
+    yield* output.success(
+      "",
+      Option.match(linkedProject, {
+        onNone: () => report,
+        onSome: (linked_project) => ({ linked_project, ...report }),
+      }),
+    );
+});
+
 export const stackStatus = Effect.fn("experimental.stack.status")(function* (
   flags: StackStatusFlags,
 ) {
   const telemetryState = yield* TelemetryState;
-  const body = Effect.gen(function* () {
-    const output = yield* Output;
-    const settings = yield* CommandSettings;
-    const path = yield* Path.Path;
-    const api = yield* StackApi;
-    const outputFlag = yield* Effect.serviceOption(OutputFlag);
-    yield* rejectStackOutput(outputFlag).pipe(
-      Effect.mapError(
-        (error) =>
-          new StackCommandStatusError({
-            reason: "flags",
-            message: error.message,
-            suggestion: "Use --output-format json, --output-format text, or --env.",
-            cause: error,
-          }),
-      ),
-    );
-    yield* validateStackTarget({
-      stack: Option.getOrUndefined(flags.stack),
-      stackId: Option.getOrUndefined(flags.stackId),
-    }).pipe(Effect.mapError(mapTargetError((props) => new StackCommandStatusError(props))));
-    if (!flags.env && flags.overrideName.length > 0)
-      return yield* new StackCommandStatusError({
-        reason: "flags",
-        message: "--override-name requires --env.",
-      });
-    const envNames = yield* stackEnvOverrides(flags.overrideName);
-    const target = yield* findTarget(
-      settings.workdir,
-      Option.getOrUndefined(flags.stack),
-      Option.getOrUndefined(flags.stackId),
-    );
-    const locations = {
-      stateRoot: path.join(settings.supabaseHome, "stacks"),
-      cacheRoot: path.join(settings.supabaseHome, "cache", "stack"),
-    };
-    const stack = yield* api
-      .open({ ...locations, id: target.id })
-      .pipe(Effect.mapError(mapStackError));
-    const observed = yield* observe(stack, target.owner);
-    const memberIds = new Set(observed.members.map(({ id }) => id));
-    const members = observed.observed.flatMap(({ instance, observation }) =>
-      memberIds.has(instance.id) ? [{ service: instance.service, observation }] : [],
-    );
-    if (flags.env) {
-      const database = observed.observed.find(
-        ({ instance }) => memberIds.has(instance.id) && instance.service === "database",
-      );
-      const databaseObservation = database?.observation;
-      if (
-        target.owner === "unavailable" ||
-        database === undefined ||
-        databaseObservation === undefined ||
-        databaseObservation.lifecycle !== "running"
-      )
-        return yield* new StackCommandStatusError({
-          reason: "lifecycle",
-          message: "The stack owner or primary database is unavailable for environment export.",
-          suggestion: "Run supabase stack start first.",
-        });
-      if (databaseObservation.config.service !== "database")
-        return yield* new StackCommandStatusError({
-          reason: "lifecycle",
-          message: "The primary database configuration is unavailable for environment export.",
-          suggestion: "Run supabase stack start first.",
-        });
-      const identity = yield* stack.credentials.get.pipe(Effect.mapError(mapStackError));
-      if (identity === undefined)
-        return yield* new StackCommandStatusError({
-          reason: "lifecycle",
-          message: "The stack's active credentials are unavailable for environment export.",
-          suggestion: "Run supabase stack start first.",
-        });
-      const connections = stackConnections(members);
-      const values = stackEnvValues(connections, identity, envNames);
-      if (output.format === "text") yield* output.raw(yield* encodeStackEnv(values));
-      else yield* output.result(values);
-      return;
-    }
-    const functionsMember = observed.observed.find(
-      ({ instance }) => memberIds.has(instance.id) && instance.service === "functions",
-    );
-    /* Debug is a start flag, not project config, so the saved mode is requested back. */
-    const savedFunctions = target.definition.instances.find(
-      ({ id }) => id === functionsMember?.instance.id,
-    )?.creation;
-    const config = yield* configDrift(
-      stack,
-      target.definition.identity.projectRoot,
-      functionsMember !== undefined,
-      savedFunctions?.service === "functions" && savedFunctions.config.debug === true,
-    );
-    const credentials = yield* summaryCredentials(stack.credentials.get, output.warn);
-    const connections = stackConnections(members);
-    const report = reportFor(
-      target.definition,
-      target.owner,
-      observed.observed,
-      observed.members,
-      config,
-      connectionEnv(connections, credentials),
-    );
-    if (output.format === "text")
-      yield* output.raw(render(report, observed.observed, observed.members, credentials));
-    else yield* output.success("", report);
-  });
-  return yield* body.pipe(Effect.ensuring(telemetryState.flush));
+  return yield* Effect.gen(function* () {
+    yield* validateStackStatusFlags(flags);
+    yield* inspectStackStatus(flags, Option.none());
+  }).pipe(Effect.ensuring(telemetryState.flush));
 });

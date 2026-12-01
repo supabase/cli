@@ -15,17 +15,22 @@ import {
   removeContainer,
   removeVolume,
   createContainer,
-  postgresDataInitialized,
   volumeExists,
 } from "./container-lifecycle.ts";
+import { containerArchiveBytes } from "../../shared/functions/functions-docker.ts";
 import { useTempWorkdir } from "../../../tests/helpers/command-mocks.ts";
 import type { StartContainerSpec } from "./docker-create-args.ts";
+import { probePostgresDataDir } from "./pgdata-snapshot.ts";
 
 const workdir = useTempWorkdir("supabase-start-container-lifecycle-");
 
 /** Per-call handler, for multi-step orchestration (volume create -> container create -> start). */
 function mockSpawner(
-  handler: (args: ReadonlyArray<string>) => { exitCode: number; stdout?: string; stderr?: string },
+  handler: (args: ReadonlyArray<string>) => {
+    exitCode: number;
+    stdout?: string | Uint8Array;
+    stderr?: string;
+  },
 ) {
   const encoder = new TextEncoder();
   const spawned: Array<ReadonlyArray<string>> = [];
@@ -56,7 +61,9 @@ function mockSpawner(
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         stdout: Stream.fromIterable(
-          result.stdout !== undefined ? [encoder.encode(result.stdout)] : [],
+          result.stdout === undefined
+            ? []
+            : [typeof result.stdout === "string" ? encoder.encode(result.stdout) : result.stdout],
         ),
         stderr: Stream.fromIterable(
           result.stderr !== undefined ? [encoder.encode(result.stderr)] : [],
@@ -300,7 +307,7 @@ describe("createContainer", () => {
   describe("Docker's first health check", () => {
     const steady = { test: ["CMD", "true"], intervalSeconds: 10, timeoutSeconds: 2, retries: 3 };
     const steadyFlags = {
-      "--health-cmd": "true",
+      "--health-cmd": "exec true",
       "--health-interval": "10s",
       "--health-timeout": "2s",
       "--health-retries": "3",
@@ -602,7 +609,7 @@ describe("createContainer beforeStart", () => {
         mock.spawner,
         spec,
         { projectId: "proj", isBitbucketPipeline: false, workdir: workdir.current, extraHosts: [] },
-        (containerId) => postgresDataInitialized(mock.spawner, containerId).pipe(Effect.asVoid),
+        (containerId) => probePostgresDataDir(mock.spawner, containerId).pipe(Effect.asVoid),
       ).pipe(
         Effect.map((containerId) => {
           expect(containerId).toBe("container-id-hook");
@@ -819,15 +826,39 @@ describe("volumeExists", () => {
   });
 });
 
-describe("postgresDataInitialized", () => {
+describe("probePostgresDataDir", () => {
   const pgVersionProbe = ["cp", "container-id-pg:/var/lib/postgresql/data/PG_VERSION", "-"];
 
   it.live("resolves true when PG_VERSION can be copied out (cp exits 0)", () => {
     const mock = mockSpawner(() => ({ exitCode: 0 }));
-    return postgresDataInitialized(mock.spawner, "container-id-pg").pipe(
-      Effect.map((initialized) => {
-        expect(initialized).toBe(true);
+    return probePostgresDataDir(mock.spawner, "container-id-pg").pipe(
+      Effect.map((probe) => {
+        expect(probe.initialized).toBe(true);
         expect(mock.spawned).toEqual([pgVersionProbe]);
+      }),
+    );
+  });
+
+  for (const [text, major] of [
+    ["15\n", 15],
+    ["17\n", 17],
+    ["not a version\n", undefined],
+  ] as const) {
+    it.live(`reads major ${String(major)} from a PG_VERSION holding ${JSON.stringify(text)}`, () =>
+      Effect.gen(function* () {
+        const stdout = yield* Effect.promise(() => containerArchiveBytes({ PG_VERSION: text }));
+        const mock = mockSpawner(() => ({ exitCode: 0, stdout }));
+        const probe = yield* probePostgresDataDir(mock.spawner, "container-id-pg");
+        expect(probe).toEqual({ initialized: true, major });
+      }),
+    );
+  }
+
+  it.live("leaves the major undefined when cp exits 0 without a tar stream", () => {
+    const mock = mockSpawner(() => ({ exitCode: 0, stdout: "15\n" }));
+    return probePostgresDataDir(mock.spawner, "container-id-pg").pipe(
+      Effect.map((probe) => {
+        expect(probe).toEqual({ initialized: true, major: undefined });
       }),
     );
   });
@@ -845,9 +876,9 @@ describe("postgresDataInitialized", () => {
   for (const [runtime, stderr] of Object.entries(missingFileStderr)) {
     it.live(`resolves false when ${runtime} reports the PG_VERSION file missing`, () => {
       const mock = mockSpawner(() => ({ exitCode: 1, stderr }));
-      return postgresDataInitialized(mock.spawner, "container-id-pg").pipe(
-        Effect.map((initialized) => {
-          expect(initialized).toBe(false);
+      return probePostgresDataDir(mock.spawner, "container-id-pg").pipe(
+        Effect.map((probe) => {
+          expect(probe.initialized).toBe(false);
         }),
       );
     });
@@ -874,9 +905,9 @@ describe("postgresDataInitialized", () => {
   for (const [cause, stderr] of Object.entries(otherFailureStderr)) {
     it.live(`resolves true (never re-seeds) on a non-zero exit with ${cause}`, () => {
       const mock = mockSpawner(() => ({ exitCode: 1, stderr }));
-      return postgresDataInitialized(mock.spawner, "container-id-pg").pipe(
-        Effect.map((initialized) => {
-          expect(initialized).toBe(true);
+      return probePostgresDataDir(mock.spawner, "container-id-pg").pipe(
+        Effect.map((probe) => {
+          expect(probe.initialized).toBe(true);
         }),
       );
     });
@@ -893,9 +924,9 @@ describe("postgresDataInitialized", () => {
         }),
       ),
     );
-    return postgresDataInitialized(spawner, "container-id-pg").pipe(
-      Effect.map((initialized) => {
-        expect(initialized).toBe(true);
+    return probePostgresDataDir(spawner, "container-id-pg").pipe(
+      Effect.map((probe) => {
+        expect(probe.initialized).toBe(true);
       }),
     );
   });

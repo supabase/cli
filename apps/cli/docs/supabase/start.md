@@ -2,9 +2,9 @@
 
 Starts the Supabase local development stack.
 
-Requires `supabase/config.toml` to be created in your current working directory by running `supabase init`.
+Requires a project config in your current working directory: the `supabase/config.jsonc` that `supabase init` creates, or an existing `supabase/config.json` or `supabase/config.toml`.
 
-All service containers are started by default. You can exclude those not needed by passing in `-x` flag. To exclude multiple containers, either pass in a comma separated string, such as `-x gotrue,imgproxy`, or specify `-x` flag multiple times.
+All service containers are started by default. The `-x` flag accepts comma-separated service names or repeated occurrences.
 
 > It is recommended to have at least 7GB of RAM to start all services.
 

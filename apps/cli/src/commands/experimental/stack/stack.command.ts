@@ -7,8 +7,7 @@ import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts
 import { dbConnectionLayer } from "../../../command-internal/db-connection.sql-pg.layer.ts";
 import { stackCatalogSetupLayer } from "../../../command-internal/stack-catalog-setup.ts";
 import { httpClientLayer } from "../../../auth/http-debug.layer.ts";
-import { commandCredentialsLayer } from "../../../auth/command-credentials.layer.ts";
-import { commandPlatformApiFactoryLayer } from "../../../auth/command-platform-api-factory.layer.ts";
+import { lazyPlatformApiFactoryLayer } from "../../../auth/lazy-platform-api-factory.layer.ts";
 import { identityStitchLayer } from "../../../command-internal/identity-stitch.ts";
 import { stackStartCommand as stackStartCommandBase } from "./start/start.command.ts";
 import { stackStopCommand as stackStopCommandBase } from "./stop/stop.command.ts";
@@ -16,6 +15,7 @@ import { stackStatusCommand as stackStatusCommandBase } from "./status/status.co
 import { stackDestroyCommand as stackDestroyCommandBase } from "./destroy/destroy.command.ts";
 import { stackLogsCommand as stackLogsCommandBase } from "./logs/logs.command.ts";
 import { stackListCommand as stackListCommandBase } from "./list/list.command.ts";
+import { stackPruneCommand as stackPruneCommandBase } from "./prune/prune.command.ts";
 import { stackRestartCommand as stackRestartCommandBase } from "./restart/restart.command.ts";
 import { stackInstallCommand as stackInstallCommandBase } from "./install/install.command.ts";
 import { stackOutdatedCommand as stackOutdatedCommandBase } from "./outdated/outdated.command.ts";
@@ -40,21 +40,10 @@ export const stackRuntimeLayer = Layer.mergeAll(
   telemetryStateLayer,
 );
 
-const startCliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
 const startHttpClient = httpClientLayer.pipe(Layer.provide(debugLoggerLayer));
-const startCredentials = commandCredentialsLayer.pipe(
-  Layer.provide(startCliSettings),
-  Layer.provide(debugLoggerLayer),
-);
-const startPlatformApiFactory = commandPlatformApiFactoryLayer.pipe(
-  Layer.provide(startCredentials),
-  Layer.provide(startCliSettings),
-  Layer.provide(debugLoggerLayer),
-  Layer.provide(identityStitchLayer),
-);
 export const stackStartRuntimeLayer = Layer.mergeAll(
   startHttpClient,
-  startPlatformApiFactory,
+  lazyPlatformApiFactoryLayer,
   identityStitchLayer,
 );
 
@@ -76,6 +65,9 @@ const stackLogsCommand = stackLogsCommandBase.pipe(
 );
 const stackListCommand = stackListCommandBase.pipe(
   Command.provide(commandRuntimeLayer(["stack", "list"])),
+);
+const stackPruneCommand = stackPruneCommandBase.pipe(
+  Command.provide(commandRuntimeLayer(["stack", "prune"])),
 );
 const stackRestartCommand = stackRestartCommandBase.pipe(
   Command.provide(commandRuntimeLayer(["stack", "restart"])),
@@ -102,6 +94,7 @@ export const stackCommand = Command.make("stack").pipe(
     stackListCommand,
     stackLogsCommand,
     stackOutdatedCommand,
+    stackPruneCommand,
     stackRestartCommand,
     stackStartCommand,
     stackStatusCommand,

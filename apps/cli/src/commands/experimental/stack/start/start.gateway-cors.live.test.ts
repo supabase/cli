@@ -1,10 +1,22 @@
 import { randomUUID } from "node:crypto";
 
 import { BunServices } from "@effect/platform-bun";
-import { Cause, Data, Effect, Exit, FileSystem, Layer, Path, Schedule, Schema } from "effect";
+import {
+  Cause,
+  Data,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Path,
+  Predicate,
+  Schedule,
+  Schema,
+} from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { describe, expect } from "vitest";
 
+import { parseJsonc } from "@supabase/config/internal";
 import { overrideStackPorts } from "../../../../../tests/helpers/cli.ts";
 import { type LiveFixtures, test } from "../../../../../tests/helpers/live.ts";
 
@@ -25,6 +37,9 @@ Deno.serve((req) => {
   return new Response("ok", { headers });
 });
 `;
+
+const encodeConfig = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeConfig = Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Unknown));
 
 const ApiKeysSchema = Schema.Array(
   Schema.Struct({ api_key: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
@@ -173,7 +188,7 @@ function startStack(cliEffect: LiveFixtures["cliEffect"]) {
       Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(StackStartSchema))),
     ),
     (stack) =>
-      cliEffect(["stack", "destroy", "--stack-id", stack.id, "--yes"], { env: stackEnv }).pipe(
+      cliEffect(["stack", "destroy", "--stack", stack.id, "--yes"], { env: stackEnv }).pipe(
         Effect.flatMap((result) => requireSuccess(result, "stack destroy")),
         Effect.orDie,
       ),
@@ -199,8 +214,18 @@ function deployFunctions(cliEffect: LiveFixtures["cliEffect"], ref: string, slug
     }),
   );
   return Effect.acquireRelease(Effect.void, () => deleteAll).pipe(
-    Effect.andThen(cliEffect(["functions", "deploy", "--yes", `--remote=${ref}`])),
-    Effect.flatMap((result) => requireSuccess(result, "functions deploy")),
+    Effect.andThen(
+      cliEffect(["functions", "deploy", "--yes", `--remote=${ref}`]).pipe(
+        Effect.flatMap((result) => requireSuccess(result, "functions deploy")),
+        // A fresh project's permissions can take a moment to reach the Management API.
+        Effect.retry({
+          schedule: Schedule.spaced("5 seconds"),
+          times: 12,
+          while: (error) =>
+            error instanceof GatewayCorsLiveError && /status 403/u.test(error.message),
+        }),
+      ),
+    ),
   );
 }
 
@@ -222,13 +247,21 @@ describe("stack gateway CORS (live)", () => {
               yield* fs.makeDirectory(directory, { recursive: true });
               yield* fs.writeFileString(path.join(directory, "index.ts"), functionSource);
             }
-            const configPath = path.join(workspace.path, "supabase", "config.toml");
+            const configPath = path.join(workspace.path, "supabase", "config.jsonc");
             yield* Effect.promise(() => overrideStackPorts(workspace.path));
-            const config = yield* fs.readFileString(configPath);
-            yield* fs.writeFileString(
-              configPath,
-              `${config.replace("[experimental]\n", "[experimental]\nstack = true\n")}\n[functions.${slug}]\nverify_jwt = false\n\n[functions.${jwtSlug}]\nverify_jwt = true\n`,
-            );
+            const config = yield* decodeConfig(parseJsonc(yield* fs.readFileString(configPath)));
+            const updated = yield* encodeConfig({
+              ...config,
+              experimental: {
+                ...(Predicate.isObject(config.experimental) ? config.experimental : {}),
+                stack: true,
+              },
+              functions: {
+                [slug]: { verify_jwt: false },
+                [jwtSlug]: { verify_jwt: true },
+              },
+            });
+            yield* fs.writeFileString(configPath, `${updated}\n`);
 
             const keys = yield* cliEffect([
               "projects",
@@ -253,12 +286,19 @@ describe("stack gateway CORS (live)", () => {
             const readiness = probes.filter(
               (probe) =>
                 probe.name === "POST function, allowed origin" ||
-                probe.name === "POST verify_jwt function, invalid Bearer",
+                probe.name === "POST verify_jwt function, invalid Bearer" ||
+                probe.name.startsWith("OPTIONS /rest/v1/"),
             );
-            // A fresh deploy can briefly answer 404 before the edge picks it up.
+            // A fresh deploy can briefly answer 404, and a fresh project's REST edge 403, before
+            // the gateway serves it.
             yield* runProbes(stagingUrl, readiness).pipe(
               Effect.filterOrFail(
-                ([plain, jwt]) => plain?.status === 200 && jwt !== undefined && jwt.status !== 404,
+                ([plain, jwt, ...rest]) =>
+                  plain?.status === 200 &&
+                  jwt !== undefined &&
+                  jwt.status !== 404 &&
+                  rest.length === 2 &&
+                  rest.every((row) => row.status !== 403),
                 (rows) =>
                   new GatewayCorsLiveError({
                     message: `functions not ready: ${JSON.stringify(rows)}`,
@@ -274,7 +314,29 @@ describe("stack gateway CORS (live)", () => {
               gatewayProbes(slug, jwtSlug, stack.env.PUBLISHABLE_KEY),
             );
 
-            expect(local).toEqual(staging);
+            const normalize = (rows: typeof staging) =>
+              rows.map((row) => {
+                const probe = probes.find((candidate) => candidate.name === row.probe);
+                return Object.fromEntries(
+                  Object.entries(row).map(([name, value]) => {
+                    if (
+                      name === "access-control-allow-headers" &&
+                      probe?.method === "OPTIONS" &&
+                      probe.path.startsWith("/rest/") &&
+                      !new Headers(probe.headers).has("Access-Control-Request-Headers")
+                    ) {
+                      // Gateways may omit allowed headers when the preflight requests none.
+                      expect(
+                        [null, "accept-profile,apikey,authorization,x-client-info"],
+                        `${probe.name}: ${name}`,
+                      ).toContain(value);
+                      return [name, null];
+                    }
+                    return [name, value];
+                  }),
+                );
+              });
+            expect(normalize(local)).toEqual(normalize(staging));
           }),
         ).pipe(
           Effect.provide(

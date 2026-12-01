@@ -49,10 +49,18 @@ export const PropStackRuntime = "stack_runtime";
 export const PropConfigKey = "config_key";
 // Set only once a command reads its project's config file.
 export const PropConfigFormat = "config_format";
+// Set only once `config convert` knows its target: at once with `--to toml`, otherwise after the read.
+export const PropConvertTarget = "convert_target";
+// Set only when `config convert --to toml` is given a reason by flag or prompt.
+export const PropConvertReason = "convert_reason";
+// Set only after `config convert` renders a conversion.
+export const PropConvertMovedCommentCount = "convert_moved_comment_count";
 // Set only once `functions serve` on the Docker runtime reaches its final outcome.
 export const PropServeEndReason = "serve_end_reason";
 // Set only when the Edge Runtime container's exit code is known at that outcome.
 export const PropEdgeRuntimeExitCode = "edge_runtime_exit_code";
+// Set only when skill display resolves a known topic.
+export const PropSkillTopic = "skill_topic";
 // Reserved for a closed workflow label; nothing emits it until a closed
 // vocabulary is agreed (tests assert its absence on failure events).
 export const PropWorkflow = "workflow";
@@ -117,3 +125,6 @@ export const EnvSignalValueKeys: ReadonlyArray<string> = [
   "TERM_PROGRAM_VERSION",
   "TERM_COLOR_MODE",
 ];
+
+// Env vars recorded as "true", "false" or "invalid", parsed the way config booleans are.
+export const EnvSignalBooleanKeys: ReadonlyArray<string> = ["SUPABASE_EXPERIMENTAL_STACK"];

@@ -262,7 +262,6 @@ flowchart TD
     pub --> rel["softprops/action-gh-release (empty draft)<br/>→ upload-release-assets.ts upload (gh release upload per asset)<br/>→ upload-release-assets.ts verify → gh release edit --draft=false<br/>(--latest=false for maintenance)"]
     rel --> hb["publish-homebrew<br/>App-token-authed clone of homebrew-tap<br/>update-homebrew.ts --name <brew_name><br/>(beta, stable, maintenance)"]
     rel --> sc["publish-scoop<br/>App-token-authed clone of scoop-bucket<br/>update-scoop.ts --name <scoop_name><br/>(beta, stable, maintenance)"]
-    rel --> sucs["setup-cli-smoke<br/>install via supabase/setup-cli<br/>(v1/v2 GitHub Release download, v3 npm)"]
     hb --> vic["verify-install-channels<br/>real brew/scoop/install-script installs<br/>against the live channels"]
     sc --> vic
 ```
@@ -281,7 +280,13 @@ gh workflow run release.yml \
 
 Auto-trigger paths leave `version` empty: semantic-release computes it from commits since the last tag. A dispatch with an empty `version` does the same for the dispatched ref, and fails if the channel does not match the ref or if semantic-release computes no release.
 
-The `develop` and `next` plans wait, up to 120 minutes, until the `publish` job of any in-flight `Release` run on `main` has finished before reading tags: that job pushes the stable tag after the npm publish, so a prerelease planned earlier would miss it and compute a stale version. The rest of the `main` run (Homebrew, Scoop, smoke tests) does not delay the plan. If the wait times out, the plan job fails; re-run it once that job has finished.
+The `develop` and `next` plans wait, up to 120 minutes, until the `publish` job of any in-flight `Release` run on `main` that is past the stable sign-off has finished before reading tags: that job pushes the stable tag after the npm publish, so a prerelease planned earlier would miss it and compute a stale version. The rest of the `main` run (Homebrew, Scoop, smoke tests) does not delay the plan. If the wait times out, the plan job fails; re-run it once that job has finished.
+
+A non-dry-run `stable` release is gated by the `cli-stable-release` environment (required reviewers: the `cli` team, deployments limited to `main`). Approving the deploy PR fast-forwards `main`; the `Release` run then waits in `Approve stable release` until a `cli` team member approves it under "Review deployments". Rejecting stops the release without a Slack failure alert: `main` stays ahead of the last stable tag and the next stable release includes those commits. The plan job fails a real stable release when the environment lacks a required-reviewers rule, because GitHub otherwise creates a missing environment unprotected.
+
+- A stable run waiting for sign-off, or a `main` run queued behind one, does not block `develop` or `next` plans; the in-flight wait above counts a `main` run only once it is past the sign-off.
+- Maintenance releases are not gated.
+- The concurrency group allows one `Release` run per ref, so a waiting run holds `main`'s slot and a newer push to `main` queues behind it (a still-newer push replaces the queued one). Reject the stale waiting run to let the newer one through.
 
 The plan job refuses a dispatch when:
 
@@ -363,7 +368,7 @@ A `develop-into-next` conflict PR is resolved by Claude (the `claude.opus` model
 
 Workflows on the sync branch run with repository secrets, so Claude never pushes a change under `.github/`. Claude resolves and fixes workflow files like any other, but those edits are posted as a review of suggestions, with a diff for file additions and deletions; a conflicted workflow keeps `develop`'s side until then. A maintainer reviews them and uses **Commit suggestions**, so the workflow change runs only once a person commits it, and repair waits for that. The publish job refuses to push when the merge's `.github/` differs from git's own merge (with `develop`'s side on conflicts) or a later commit touches `.github/`, and the repair token has no `workflows` permission. Claude's other edits run in the sync PR's CI before anyone reviews them, and land through a maintainer's approval or `Sync repair`'s approval under the conditions above.
 
-The PR is authored by the release App, so the person who resolved it can approve it. This is an accepted decision: sync resolvers are trusted maintainers with write access, and the resolution content is not independently reviewed. `bot-pr-auto-merge.yml` excludes both sync heads so the bot never approves or auto-merges them; only `Sync repair` approves, on the conditions above. This is an accepted decision: Claude's resolution and its own judgement of which findings the merge introduced reach `next` without a person reviewing them. **Approving the PR fast-forwards the target to the PR head** and deletes the sync branch; do not use the merge button (the repo is squash-only and squashing destroys the merge ancestry the sync relies on). The `Require fast-forward` check fails on these PRs to enforce that.
+The PR is authored by the release App, so the person who resolved it can approve it. This is an accepted decision: sync resolvers are trusted maintainers with write access, and the resolution content is not independently reviewed. The hourly `bot-pr-auto-merge.yml` sweep approves and queues only routine bot PRs (`dependabot/*`, `sync/api-package`, `slim-bump/*`, `slim-hotfix/*`) and ignores both sync heads, release-notes, deploy and cut PRs, so it never approves or auto-merges them; a push by anyone other than the bot removes its approval and auto-merge; to hold a bot PR, add `do not merge`, mark it draft, or dismiss `supabase-oss`'s approval, and the sweep withdraws its approval, auto-merge and queue entry and never re-approves (turning off auto-merge alone is not a hold); only `Sync repair` approves, on the conditions above. This is an accepted decision: Claude's resolution and its own judgement of which findings the merge introduced reach `next` without a person reviewing them. **Approving the PR fast-forwards the target to the PR head** and deletes the sync branch; do not use the merge button (the repo is squash-only and squashing destroys the merge ancestry the sync relies on). The `Require fast-forward` check fails on these PRs to enforce that.
 
 #### Fast-forward on approval
 
@@ -377,7 +382,7 @@ The PR is authored by the release App, so the person who resolved it can approve
 
 Before pushing, the job checks, in order:
 
-1. **Approver access.** The approver must have `admin`, `maintain`, or `write` permission on the repository. Otherwise the run ends green with a notice and nothing is pushed.
+1. **Approver access.** The approver must have `admin`, `maintain`, or `write` permission on the repository. Otherwise the run ends green with a notice and nothing is pushed. An approval from `supabase-oss` only moves a sync PR; on a deploy or cut PR the job comments and refuses, so a maintainer must approve.
 2. **Approved commit is the head.** The approval's commit must equal the current PR head, and the PR must be open and not a draft. A stale approval is rejected with a comment; re-approve the new head.
 3. **Required checks are green on the head.** `Check code quality`, `Run unit and integration tests`, `Run end-to-end tests`, and `Lint Pull Request` must all have succeeded. They are read from the PR's own check rollup (GraphQL), counting only GitHub Actions runs attached to this PR, so runs of another PR on the same commit cannot satisfy or mask a check. Deploy PRs and hotfix PRs into `main` run the full suite (`test.yml` also triggers on PRs into `main`), so these checks exist on the deploy PR head.
 4. **Major guard (any promotion into `main`).** If the commits since the last stable tag include a breaking `!` title, the PR needs the `release-major` label. Without it the job comments and fails.
@@ -486,7 +491,7 @@ Keep two to three stable majors supported at the same time, roughly six to twelv
 
 `v<N>.x` runs its own frozen copy of the release pipeline, so a fix to release infrastructure on `develop` does not reach an active maintenance line unless someone ports it. **Changes to the paths below must be cherry-picked to every active `v*.x` branch** (via a `backport/*` PR) when they are needed to keep releasing from it, and a PR that touches them should flag this when a `v*.x` branch exists.
 
-- Release workflows: `release.yml`, `release-shared.yml`, `build-cli-artifacts.yml`, `release-smoke-test.yml`, `setup-cli-smoke-test.yml`, `verify-install-channels.yml`, `backfill-release-notes.yml`, `propose-release-notes.yml`, `slack-notify.yml`.
+- Release workflows: `release.yml`, `release-shared.yml`, `build-cli-artifacts.yml`, `release-smoke-test.yml`, `verify-install-channels.yml`, `backfill-release-notes.yml`, `propose-release-notes.yml`, `slack-notify.yml`.
 - Live e2e workflows: `live-e2e.yml`, `live-e2e-suite.yml`, `live-e2e-gate.yml`, `live-e2e-notify.yml`.
 - PR gating on `v*.x`: `test.yml`, `lint-pull-request.yml`, `run-ci.yml`, `branch-policy.yml`.
 - Composite action `.github/actions/setup`.
@@ -494,7 +499,7 @@ Keep two to three stable majors supported at the same time, roughly six to twelv
 - Scripts in `apps/cli/scripts/`: `build.ts`, `build-binary.ts`, `compile-options.ts`, `macos-signing.ts`, `publish.ts`, `release-channels.ts`, `sync-versions.ts`, `update-homebrew.ts`, `update-scoop.ts`, `upload-release-assets.ts`, `analyze-commits-title.js`, `backfill-release-notes.ts`, `propose-release-notes.ts`.
 - The `release` block in `apps/cli/package.json` and the smoke tests under `apps/cli/tests/`.
 
-`fast-forward.yml`, `sync-branches.yml`, and the `main`/`develop`/`next` promotion paths act on those branches only, so they have no `v*.x` copy to maintain.
+`fast-forward.yml`, `sync-branches.yml`, and the `main`/`develop`/`next` promotion paths act on those branches only, so they have no `v*.x` copy to maintain. `setup-cli-smoke-test.yml` runs on a schedule from `develop` and tests every dist-tag whose version depends on the `@supabase/cli-*` platform packages, `v<N>.stable` included, so it has none either.
 
 ### What each job does
 
@@ -532,10 +537,13 @@ Both updaters run automatically from `release-shared.yml`'s `publish-homebrew` a
 
 ### Post-publish: install-channel verification
 
-Once the channels are live, two reusable workflows run automatically (last in `release-shared.yml`, non-gating — by the time they run the artifacts are already published, so a failure surfaces as a red post-release signal rather than blocking distribution):
+Once the channels are live, a reusable workflow runs automatically (last in `release-shared.yml`, non-gating — by the time it runs the artifacts are already published, so a failure surfaces as a red post-release signal rather than blocking distribution):
 
-- `[setup-cli-smoke-test.yml](../../../.github/workflows/setup-cli-smoke-test.yml)` (`setup-cli-smoke` job) — installs the released version through `supabase/setup-cli` v1 and v2 (the GitHub Release download path) and v3 (the npm package) on Linux, macOS, Windows, and Alpine. v3 waits on each runner until npm serves the version (up to 15 minutes) and warns when setup-cli installed from somewhere other than npm, since the GitHub release fallback is a supported path; the fallback is added as a notice to the success Slack message on `stable`/`maintenance` and posted as its own notice on `beta`/`next`, which get no success message; one ubuntu job forces the GitHub release fallback.
 - `[verify-install-channels.yml](../../../.github/workflows/verify-install-channels.yml)` (`verify-install-channels` job) — runs a **real** `brew install` (macOS **and** Linux, so both the `on_macos` and `on_linux` stanzas of the formula are exercised), `scoop install`, and `curl|bash` install of the **published** install script (fetched from the release asset, not the repo checkout) against the just-published Homebrew tap, Scoop bucket, and GitHub Release. Each leg then asserts `supabase --version` matches and runs `supabase --help` to exercise the actual command tree. brew, scoop, and the install script each verify the published `sha256`/`hash` against the downloaded tarball, so this is the signal that would have caught CLI v2.107.0 (where the brew/scoop manifests shipped checksums that did not match the release tarballs and every `brew install` / `scoop install` failed). It only runs for `beta`/`stable`/`maintenance` (the channels that publish brew/scoop) and can be dispatched manually against any already-published version via the Actions tab.
+
+### Daily: setup-cli smoke test
+
+[`setup-cli-smoke-test.yml`](../../../.github/workflows/setup-cli-smoke-test.yml) runs every day on a schedule, outside the release pipeline. It tests the newest version on each npm dist-tag whose version depends on the `@supabase/cli-*` platform packages (today `latest`, `beta`, `next`, and `v2.stable`). Older lines, such as the `hotfix` dist-tag, download the binary in a postinstall script that setup-cli v3 does not run, so they are skipped. Versions published less than three hours earlier are skipped too: right after a publish, npm can still serve an older package list, and `npm install` then skips the new platform package without an error, so a check run right after publishing reports fallbacks that are only propagation delay. Each version is installed through `supabase/setup-cli` v1 and v2 (the GitHub Release download path) and v3 (the npm package) on Linux, macOS, Windows, and Alpine, and one ubuntu job forces the v3 GitHub release fallback. Scheduled runs post to Slack, naming the affected versions, when a job fails or when v3 fell back from npm to the GitHub release. They also post when no version could be picked, or when `latest` does not depend on the platform packages, so a run never passes without testing anything. Because the check runs once a day, a `beta` or `next` version that a newer one replaces within a day is never tested, and a broken release can take up to a day to show up. To test a specific version, dispatch the workflow with `version`; manual runs do not post to Slack.
 
 ### Code signing (macOS)
 

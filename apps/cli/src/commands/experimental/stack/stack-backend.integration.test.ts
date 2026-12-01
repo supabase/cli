@@ -82,6 +82,7 @@ stack = true
         expect(yield* resolve({ args: ["storage", "ls"], cwd: root, env: {} })).toBe("stack");
         expect(yield* resolve({ args: ["seed", "buckets"], cwd: root, env: {} })).toBe("stack");
         expect(yield* resolve({ args: ["services"], cwd: root, env: {} })).toBe("stack");
+        expect(yield* resolve({ args: ["issues"], cwd: root, env: {} })).toBe("stack");
         expect(yield* resolve({ args: ["logs"], cwd: root, env: {} })).toBeUndefined();
         expect(yield* resolve({ args: ["logs", "sources"], cwd: root, env: {} })).toBeUndefined();
       }),
@@ -464,6 +465,7 @@ stack = true
               "list",
               "logs",
               "outdated",
+              "prune",
               "restart",
               "start",
               "status",
@@ -475,8 +477,8 @@ stack = true
     }
     expect(completionFlags("stack", "status")).toContain("--override-name");
     expect(completionFlags("stack", "status")).toContain("--env");
-    expect(completionFlags("stack", "status")).toContain("--stack-id");
-    expect(completionFlags("legacy", "status")).not.toContain("--stack-id");
+    expect(completionFlags("stack", "status")).toContain("--stack");
+    expect(completionFlags("legacy", "status")).not.toContain("--stack");
     expect(completionFlags("legacy", "status")).not.toContain("--env");
   });
 });

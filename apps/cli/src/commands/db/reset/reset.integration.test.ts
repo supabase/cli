@@ -98,6 +98,7 @@ import {
   YesFlag,
 } from "../../../command-internal/global-flags.ts";
 import type { OutputFormat } from "../../../shared/output/types.ts";
+import { defaultSecretKey } from "../../../shared/stack-constants.ts";
 import { dockerRunLayer } from "../../../command-internal/docker-run.layer.ts";
 import { stackBackendLayer } from "../../../command-internal/stack-backend.ts";
 import { projectStateModeLayer } from "../../../shared/config/project-state-mode.ts";
@@ -123,6 +124,7 @@ import type {
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { DbConfigConnectTempRoleError } from "../../../command-internal/db-config.errors.ts";
 import { generateLocalJwt } from "../../../command-internal/local-jwt.ts";
+import { HealthCheckTimeoutSeconds } from "../../../command-internal/db-bootstrap/health-check.ts";
 import { LocalDockerEngine } from "../../../command-internal/db-bootstrap/local-db-running.ts";
 import { DbConnectError, DbExecError } from "../../../command-internal/db-connection.errors.ts";
 import {
@@ -212,8 +214,8 @@ function mockResolver(opts: {
 
 /**
  * A single `DbConnection` mock shared by both the remote path (tracks `execs`/`queries` for
- * drop-schema/migrate/seed assertions) and the native local recreate path (the PG14 branch's
- * `session.exec`/`.query` calls) — `dbReset` composes exactly one `DbConnection` layer.
+ * drop-schema/migrate/seed assertions) and the native local recreate path — `dbReset` composes
+ * exactly one `DbConnection` layer.
  */
 function mockConnection(
   opts: {
@@ -306,6 +308,8 @@ const PROJECT_ID = "test";
 const DB_ID = `supabase_db_${PROJECT_ID}`;
 const KONG_ID = `supabase_kong_${PROJECT_ID}`;
 const STORAGE_ID = `supabase_storage_${PROJECT_ID}`;
+const REST_ID = `supabase_rest_${PROJECT_ID}`;
+const POSTGREST_READY_PATH = "/rest-admin/v1/ready";
 
 const HEALTHY_STATE = '{"Running":true,"Status":"running","Health":{"Status":"healthy"}}';
 const STOPPED_STATE = '{"Running":false,"Status":"exited"}';
@@ -403,7 +407,7 @@ const restartedContainers = (spawned: ReadonlyArray<SpawnRecord>): ReadonlyArray
 const kongReloadCalls = (spawned: ReadonlyArray<SpawnRecord>): ReadonlyArray<SpawnRecord> =>
   spawned.filter((s) => s.args[0] === "exec" && s.args[1] === KONG_ID);
 
-/** The three PG15+ one-shot migrate jobs (`startSetupLocalDatabase`'s `DockerRun` calls). */
+/** The three one-shot migrate jobs (`startSetupLocalDatabase`'s `DockerRun` calls). */
 const dbSetupJobCalls = (spawned: ReadonlyArray<SpawnRecord>): ReadonlyArray<SpawnRecord> =>
   spawned.filter((s) => s.args[0] === "run" && s.args[1] === "--rm");
 
@@ -474,6 +478,30 @@ const alwaysReadyHttpClientLayer = Layer.succeed(
     Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }))),
   ),
 );
+
+/** Appends each gateway request to `timeline` (flagged when sent after `finished()`), answering PostgREST's readiness probe with `readyStatus`. */
+function timelineHttpClientLayer(
+  timeline: Array<string>,
+  readyProbes: Array<{ readonly origin: string; readonly apikey: string }>,
+  readyStatus: number,
+  finished: () => boolean,
+) {
+  return Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) =>
+      Effect.sync(() => {
+        const url = new URL(request.url);
+        const path = url.pathname;
+        timeline.push(`${request.method} ${path}${finished() ? " after finish" : ""}`);
+        if (path === POSTGREST_READY_PATH) {
+          readyProbes.push({ origin: url.origin, apikey: request.headers["apikey"] ?? "" });
+        }
+        const status = path === POSTGREST_READY_PATH ? readyStatus : 200;
+        return HttpClientResponse.fromWeb(request, new Response(null, { status }));
+      }),
+    ),
+  );
+}
 
 /** Records every request the reset's bucket-seeding gateway client issues, responding 200 to all. */
 function recordingStackStorageHttpClient() {
@@ -967,6 +995,8 @@ function setup(
     // absent an explicit `--remote=<ref>`, instead of falling back to `opts.ref`.
     linkedFails?: boolean;
     stackBackend?: boolean;
+    /** `--stack`. */
+    stack?: string;
     stackDatabaseReady?: boolean;
     stackStorageReady?: boolean;
     stackStorageState?:
@@ -1053,6 +1083,9 @@ function setup(
       : Layer.succeed(
           HttpClient.HttpClient,
           HttpClient.make((request) => {
+            if (request.url.endsWith(POSTGREST_READY_PATH)) {
+              return Effect.succeed(jsonResponse(request, 200, {}));
+            }
             const reqBody = request.body;
             const body =
               reqBody instanceof HttpBody.Uint8Array
@@ -1091,7 +1124,7 @@ function setup(
           env: { SUPABASE_ACCESS_TOKEN: VALID_TOKEN },
         })
       : resolver.layer,
-    mockCommandSettings({ workdir }),
+    mockCommandSettings({ workdir, ...(opts.stack === undefined ? {} : { stack: opts.stack }) }),
     BunServices.layer,
     BunCrypto.layer,
     recorder.layer,
@@ -1165,13 +1198,64 @@ const migrationFile = (version: string, body = "create table t ();") => ({
   [`supabase/migrations/${version}_test.sql`]: body,
 });
 
-const PG14_TOML = 'project_id = "test"\n[db]\nmajor_version = 14\n';
 const FAST_HEALTH_TOML = '[db]\nhealth_timeout = "1s"\n';
 
 describe("db reset", () => {
   const tmp = useTempWorkdir("supabase-db-reset-");
 
-  describe("local reset — PG15+", () => {
+  /* Records PostgREST's restart (after the seed or not), Kong reloads and gateway requests. */
+  function postgrestScenario(opts: {
+    readonly toml?: string;
+    readonly readyStatus?: number;
+    readonly restInspectError?: string;
+    readonly kongReloadFailsAfterRest?: boolean;
+  }) {
+    const timeline: Array<string> = [];
+    const readyProbes: Array<{ readonly origin: string; readonly apikey: string }> = [];
+    let seeded = (): boolean => false;
+    let finished = (): boolean => false;
+    const base = defaultLocalResetRoute();
+    const ctx = setup(tmp.current, {
+      toml: opts.toml ?? 'project_id = "test"\n',
+      files: {
+        ...migrationFile("20240101000000", "create table rest_seed_marker (id integer);"),
+        "supabase/seed.sql": "insert into rest_seed_marker values (1);",
+      },
+      args: ["db", "reset"],
+      isLocal: true,
+      httpClient: timelineHttpClientLayer(timeline, readyProbes, opts.readyStatus ?? 200, () =>
+        finished(),
+      ),
+      route: (args) => {
+        if (args[0] === "restart" && args[1] === REST_ID) {
+          timeline.push(seeded() ? "restart rest after seed" : "restart rest before seed");
+        }
+        if (args[0] === "exec" && args[1] === KONG_ID) {
+          timeline.push("reload kong");
+          if (
+            opts.kongReloadFailsAfterRest === true &&
+            timeline.includes("restart rest after seed")
+          ) {
+            return { exitCode: 1, stderr: ["reload failed"] };
+          }
+        }
+        if (
+          opts.restInspectError !== undefined &&
+          args[0] === "container" &&
+          args[1] === "inspect" &&
+          args[2] === REST_ID
+        ) {
+          return { exitCode: 1, stderr: [opts.restInspectError] };
+        }
+        return base(args);
+      },
+    });
+    seeded = () => ctx.conn.execs.some((sql) => sql.includes("insert into rest_seed_marker"));
+    finished = () => ctx.out.stderrText.includes("Finished supabase db reset");
+    return { ...ctx, timeline, readyProbes };
+  }
+
+  describe("local reset", () => {
     it.effect("recreates the container, waits healthy, and runs the setup pipeline", () => {
       const { layer, out, child, telemetry } = setup(tmp.current, {
         toml: 'project_id = "test"\n',
@@ -1188,10 +1272,11 @@ describe("db reset", () => {
           expect(removedContainers(child.spawned)).toContain(DB_ID);
           expect(removedVolumes(child.spawned)).toContain(DB_ID);
           expect(createArgs(child.spawned)).not.toBeUndefined();
-          // Default config: realtime, storage, and auth are all enabled (PG >= 15 default).
+          // Default config: realtime, storage, and auth are all enabled.
           expect(dbSetupJobCalls(child.spawned)).toHaveLength(3);
           expect(out.stderrText).toContain("Restarting containers...\n");
-          // Satellite restarts (storage/auth/realtime/pooler), then Kong reload.
+          // Satellite restarts (storage/auth/realtime/pooler); Kong reloads after them and again
+          // after PostgREST's restart.
           expect(restartedContainers(child.spawned)).toEqual(
             expect.arrayContaining([
               "supabase_storage_test",
@@ -1200,7 +1285,7 @@ describe("db reset", () => {
               "supabase_pooler_test",
             ]),
           );
-          expect(kongReloadCalls(child.spawned)).toHaveLength(1);
+          expect(kongReloadCalls(child.spawned)).toHaveLength(2);
           // The temp workdir sits outside any git checkout, so the branch is unknown and
           // the "Finished" line omits the clause instead of falsely claiming "main".
           expect(out.stderrText).toContain("Finished supabase db reset.\n");
@@ -1223,6 +1308,54 @@ describe("db reset", () => {
         expect(createArgs(child.spawned)).toContain("--health-start-interval");
       });
     });
+
+    const networkAfterReset = (dbNetworks: ReadonlyArray<string>) => {
+      const base = defaultLocalResetRoute();
+      const networks = Object.fromEntries(dbNetworks.map((name) => [name, {}]));
+      const { layer, child } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        args: ["db", "reset"],
+        isLocal: true,
+        /* The running probe is the bare inspect; the health wait's inspect carries `--format`. */
+        route: (args) =>
+          args[0] === "container" && args[1] === "inspect" && args[2] === DB_ID && args.length === 3
+            ? { stdout: [JSON.stringify([{ NetworkSettings: { Networks: networks } }])] }
+            : base(args),
+      });
+      return withEnvVar(
+        "SUPABASE_NETWORK_ID",
+        undefined,
+        dbReset(DEFAULT_FLAGS).pipe(
+          Effect.provide(layer),
+          Effect.map(() => {
+            const networkOf = (args: ReadonlyArray<string>) => args[args.indexOf("--network") + 1];
+            const network = networkOf(createArgs(child.spawned) ?? []);
+            expect(dbSetupJobCalls(child.spawned).map((job) => networkOf(job.args))).toEqual([
+              network,
+              network,
+              network,
+            ]);
+            return network;
+          }),
+        ),
+      );
+    };
+
+    it.effect("recreates the database on its container's network", () =>
+      Effect.gen(function* () {
+        expect(yield* networkAfterReset(["local-net"])).toBe("local-net");
+      }),
+    );
+
+    it.effect(
+      "recreates on the generated network when the running database's network is ambiguous",
+      () =>
+        Effect.gen(function* () {
+          expect(yield* networkAfterReset(["local-net", "other-net"])).toBe(
+            "supabase_network_test",
+          );
+        }),
+    );
 
     it.effect(
       "recreates when Docker cannot exec the database's health check but it accepts connections",
@@ -1273,7 +1406,7 @@ describe("db reset", () => {
       },
     );
 
-    it.effect("reapplies migrations and seeds after a default local reset (PG15)", () => {
+    it.effect("reapplies migrations and seeds after a default local reset", () => {
       const { layer, conn } = setup(tmp.current, {
         toml: 'project_id = "test"\n',
         files: {
@@ -1768,6 +1901,26 @@ describe("db reset", () => {
       });
     });
 
+    it.effect("keeps the selected stack in the advice when storage is disabled", () => {
+      const { layer, out } = setup(tmp.current, {
+        toml: BUCKET_TOML,
+        args: ["db", "reset", "--stack", "feature"],
+        isLocal: true,
+        stackBackend: true,
+        stack: "feature",
+        stackStorageState: "disabled",
+        stackApiEndpoint: { url: "http://127.0.0.1:55424", port: 55424 },
+        httpClient: recordingStackStorageHttpClient().layer,
+      });
+      return Effect.gen(function* () {
+        yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+        expect(out.stderrText).toContain(
+          "run supabase stack stop --stack feature followed by supabase stack start --stack feature " +
+            "without -x storage, then supabase seed buckets --stack feature.",
+        );
+      });
+    });
+
     it.effect(
       "skips seeding storage buckets and issues no requests when storage is disabled",
       () => {
@@ -2099,6 +2252,25 @@ describe("db reset", () => {
         );
       },
     );
+
+    it.effect("warns and completes a local reset when objects_metadata_path is invalid", () => {
+      const { layer, out, requests } = setup(tmp.current, {
+        toml: 'project_id = "test"\n[storage.buckets.images]\nobjects_path = "./assets"\nobjects_metadata_path = "./assets.json"\n',
+        files: { "supabase/assets/a.txt": "hello", "supabase/assets.json": "{" },
+        args: ["db", "reset"],
+        isLocal: true,
+        storageRoutes: [{ method: "GET", match: "/storage/v1/bucket", body: [] }],
+      });
+      return Effect.gen(function* () {
+        yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+        expect(out.stderrText).toContain(
+          "WARNING: skipped seeding storage buckets: Invalid objects_metadata_path for bucket images: ",
+        );
+        expect(out.stderrText).toContain("assets.json is not valid JSON.");
+        expect(out.stderrText).toContain("Finished ");
+        expect(requests).toEqual([]);
+      });
+    });
 
     it.effect(
       "keeps a vector bucket that is missing from config.toml (prune declines by default)",
@@ -2554,7 +2726,88 @@ describe("db reset", () => {
             "supabase_pooler_test",
           ]),
         );
-        expect(kongReloadCalls(child.spawned)).toHaveLength(1);
+        expect(kongReloadCalls(child.spawned)).toHaveLength(2);
+      });
+    });
+
+    it.effect("restarts PostgREST after the seed and waits for it before finishing", () => {
+      const { layer, out, timeline, readyProbes } = postgrestScenario({});
+      return withEnvVar(
+        "DOCKER_HOST",
+        undefined,
+        Effect.gen(function* () {
+          yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+          expect(timeline).toEqual([
+            "reload kong",
+            "restart rest after seed",
+            "reload kong",
+            `HEAD ${POSTGREST_READY_PATH}`,
+          ]);
+          expect(readyProbes).toEqual([
+            { origin: "http://127.0.0.1:54321", apikey: defaultSecretKey },
+          ]);
+          expect(out.stderrText).toContain("Finished supabase db reset.\n");
+        }),
+      );
+    });
+
+    it.effect("warns but still finishes when PostgREST never becomes ready", () => {
+      const { layer, out, timeline } = postgrestScenario({
+        readyStatus: 503,
+      });
+      return Effect.gen(function* () {
+        yield* dbReset(DEFAULT_FLAGS).pipe(
+          Effect.provide(layer),
+          Effect.provideService(HealthCheckTimeoutSeconds, 0),
+        );
+        expect(timeline).toContain(`HEAD ${POSTGREST_READY_PATH}`);
+        expect(out.stderrText).toContain(
+          `WARNING: PostgREST may not serve the reset schema yet: ${REST_ID} unexpected status 503`,
+        );
+        expect(out.stderrText).toContain("Finished supabase db reset.\n");
+      });
+    });
+
+    it.effect("skips PostgREST when it is excluded from the stack", () => {
+      const { layer, out, timeline } = postgrestScenario({
+        restInspectError: `Error: No such container: ${REST_ID}`,
+      });
+      return Effect.gen(function* () {
+        yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+        expect(timeline).toEqual(["reload kong"]);
+        expect(out.stderrText).not.toContain("PostgREST may not serve");
+        expect(out.stderrText).toContain("Finished supabase db reset.\n");
+      });
+    });
+
+    it.effect("warns and skips PostgREST when inspecting it fails for another reason", () => {
+      const { layer, out, timeline } = postgrestScenario({
+        restInspectError: "Cannot connect to the Docker daemon",
+      });
+      return Effect.gen(function* () {
+        yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+        expect(timeline).toEqual(["reload kong"]);
+        expect(out.stderrText).toContain(
+          "WARNING: PostgREST may not serve the reset schema yet: failed to inspect container health: Cannot connect to the Docker daemon",
+        );
+        expect(out.stderrText).toContain("Finished supabase db reset.\n");
+      });
+    });
+
+    it.effect("warns with Kong's recovery steps when the reload after PostgREST fails", () => {
+      const { layer, out, timeline } = postgrestScenario({
+        kongReloadFailsAfterRest: true,
+      });
+      return Effect.gen(function* () {
+        yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+        expect(timeline.some((entry) => entry.startsWith(`HEAD ${POSTGREST_READY_PATH}`))).toBe(
+          false,
+        );
+        expect(out.stderrText).toContain(
+          "WARNING: PostgREST may not serve the reset schema yet: failed to reload kong",
+        );
+        expect(out.stderrText).toContain(`docker restart ${KONG_ID}`);
+        expect(out.stderrText).toContain("Finished supabase db reset.\n");
       });
     });
   });
@@ -2632,382 +2885,6 @@ describe("db reset", () => {
         expect(restartedContainers(child.spawned)).toHaveLength(4);
       });
     });
-  });
-
-  describe("local reset — PG14", () => {
-    it.effect(
-      "resets when Docker cannot exec the restarted database's health check but it accepts connections",
-      () => {
-        const base = defaultLocalResetRoute();
-        const { layer, out, child } = setup(tmp.current, {
-          toml: PG14_TOML,
-          args: ["db", "reset", "--local"],
-          isLocal: true,
-          route: (args) =>
-            args[0] === "container" && args[1] === "inspect" && args[2] === DB_ID
-              ? { stdout: [EXEC_FAILED_STATE] }
-              : base(args),
-        });
-        return Effect.gen(function* () {
-          yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-
-          expect(restartedContainers(child.spawned)).toContain(DB_ID);
-          expect(out.stderrText).toContain("Finished supabase db reset.\n");
-        });
-      },
-    );
-
-    it.effect(
-      "recreates via the four-statement DROP/CREATE sequence, then initDatabase + RestartDatabase",
-      () => {
-        const { layer, out, child, conn } = setup(tmp.current, {
-          toml: PG14_TOML,
-          args: ["db", "reset"],
-          isLocal: true,
-        });
-        return Effect.gen(function* () {
-          yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-          // recreateDatabase: no container/volume removal at all on this branch.
-          expect(removedContainers(child.spawned)).toHaveLength(0);
-          expect(
-            conn.execs.some((sql) => sql === "DROP DATABASE IF EXISTS postgres WITH (FORCE)"),
-          ).toBe(true);
-          expect(
-            conn.execs.some((sql) => sql === "CREATE DATABASE postgres WITH OWNER postgres"),
-          ).toBe(true);
-          expect(
-            conn.execs.some((sql) => sql === "DROP DATABASE IF EXISTS _supabase WITH (FORCE)"),
-          ).toBe(true);
-          expect(
-            conn.execs.some((sql) => sql === "CREATE DATABASE _supabase WITH OWNER postgres"),
-          ).toBe(true);
-          // initDatabase: schema SQL execs directly over the session — no PG15+ one-shot jobs.
-          expect(dbSetupJobCalls(child.spawned)).toHaveLength(0);
-          expect(conn.execs.length).toBeGreaterThan(4);
-          // Restarting containers logs first, then a real `docker restart` of `db`, then the
-          // satellite restarts + Kong reload.
-          expect(out.stderrText).toContain("Restarting containers...\n");
-          const dbRestartIndex = child.spawned.findIndex(
-            (s) => s.args[0] === "restart" && s.args[1] === DB_ID,
-          );
-          const kongReloadIndex = child.spawned.findIndex(
-            (s) => s.args[0] === "exec" && s.args[1] === KONG_ID,
-          );
-          expect(dbRestartIndex).toBeGreaterThanOrEqual(0);
-          expect(kongReloadIndex).toBeGreaterThan(dbRestartIndex);
-        });
-      },
-    );
-
-    it.effect("attaches the batch error context to a failed DROP/CREATE DATABASE statement", () => {
-      // Built as a migration file and run through a batch executor, so a failure gets the same
-      // rich context (`At statement: <index>` + statement text) a real migration failure would.
-      const { layer } = setup(tmp.current, {
-        toml: PG14_TOML,
-        args: ["db", "reset"],
-        isLocal: true,
-        failStatement: {
-          sql: "CREATE DATABASE postgres WITH OWNER postgres",
-          message: "permission denied to create database",
-        },
-      });
-      return Effect.gen(function* () {
-        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
-        expect(Exit.isFailure(exit)).toBe(true);
-        if (Exit.isFailure(exit)) {
-          const causeText = Cause.pretty(exit.cause);
-          expect(causeText).toContain("permission denied to create database");
-          expect(causeText).toContain("At statement: 1");
-          expect(causeText).toContain("CREATE DATABASE postgres WITH OWNER postgres");
-        }
-      });
-    });
-
-    it.effect("swallows a disconnect-clients failure when the code is invalid_catalog_name", () => {
-      const { layer, conn } = setup(tmp.current, {
-        toml: PG14_TOML,
-        args: ["db", "reset"],
-        isLocal: true,
-        failStatement: {
-          sql: "ALTER DATABASE postgres ALLOW_CONNECTIONS false",
-          code: "3D000",
-          message: 'database "postgres" does not exist',
-        },
-      });
-      return Effect.gen(function* () {
-        yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-        expect(
-          conn.execs.some((sql) => sql === "CREATE DATABASE postgres WITH OWNER postgres"),
-        ).toBe(true);
-      });
-    });
-
-    it.effect("surfaces a disconnect-clients failure for any other error code", () => {
-      const { layer } = setup(tmp.current, {
-        toml: PG14_TOML,
-        args: ["db", "reset"],
-        isLocal: true,
-        failStatement: {
-          sql: "ALTER DATABASE postgres ALLOW_CONNECTIONS false",
-          code: "42501",
-          message: "permission denied",
-        },
-      });
-      return Effect.gen(function* () {
-        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
-        expect(Exit.isFailure(exit)).toBe(true);
-        if (Exit.isFailure(exit)) {
-          expect(Cause.pretty(exit.cause)).toContain("failed to disconnect clients");
-        }
-      });
-    });
-
-    it.effect("swallows a disconnect-clients failure that is not a PgError at all", () => {
-      const { layer, conn } = setup(tmp.current, {
-        toml: PG14_TOML,
-        args: ["db", "reset"],
-        isLocal: true,
-        failStatement: {
-          sql: "ALTER DATABASE postgres ALLOW_CONNECTIONS false",
-          message: "connection reset by peer",
-        },
-      });
-      return Effect.gen(function* () {
-        yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-        expect(
-          conn.execs.some((sql) => sql === "CREATE DATABASE postgres WITH OWNER postgres"),
-        ).toBe(true);
-      });
-    });
-
-    it.effect(
-      "swallows a disconnect-clients failure carrying a node system errno, not a real SQLSTATE",
-      () => {
-        // `extractSqlState` returns any string `code` found in the cause chain, including a bare
-        // node errno like `ECONNRESET` — not a real SQLSTATE. The discriminator must check
-        // `isSqlState(code)` before comparing against `3D000`, not just `code !== undefined`.
-        const { layer, conn } = setup(tmp.current, {
-          toml: PG14_TOML,
-          args: ["db", "reset"],
-          isLocal: true,
-          failStatement: {
-            sql: "ALTER DATABASE postgres ALLOW_CONNECTIONS false",
-            code: "ECONNRESET",
-            message: "socket hang up",
-          },
-        });
-        return Effect.gen(function* () {
-          yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-          expect(
-            conn.execs.some((sql) => sql === "CREATE DATABASE postgres WITH OWNER postgres"),
-          ).toBe(true);
-        });
-      },
-    );
-
-    it.live(
-      "retries the replication-slot drain on a constant 1-second backoff",
-      () => {
-        const { layer, conn } = setup(tmp.current, {
-          toml: PG14_TOML,
-          args: ["db", "reset"],
-          isLocal: true,
-          replicationSlotCounts: [2, 1, 0],
-        });
-        return Effect.gen(function* () {
-          yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-          const countCalls = conn.queries.filter((q) => q.sql === COUNT_REPLICATION_SLOTS);
-          expect(countCalls).toHaveLength(3);
-        });
-      },
-      10_000,
-    );
-
-    it.effect("fails permanently (no retry) when counting replication slots itself fails", () => {
-      const { layer, conn } = setup(tmp.current, {
-        toml: PG14_TOML,
-        args: ["db", "reset"],
-        isLocal: true,
-        replicationSlotQueryFails: true,
-      });
-      return Effect.gen(function* () {
-        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
-        expect(Exit.isFailure(exit)).toBe(true);
-        if (Exit.isFailure(exit)) {
-          expect(Cause.pretty(exit.cause)).toContain("failed to count replication slots");
-        }
-        // A single attempt — the permanent failure never retries.
-        const countCalls = conn.queries.filter((q) => q.sql === COUNT_REPLICATION_SLOTS);
-        expect(countCalls).toHaveLength(1);
-      });
-    });
-
-    it.live(
-      "exhausts all 10 retries and fails when replication slots never drain",
-      () => {
-        const { layer } = setup(tmp.current, {
-          toml: PG14_TOML,
-          args: ["db", "reset"],
-          isLocal: true,
-          replicationSlotCounts: [1],
-        });
-        return Effect.gen(function* () {
-          const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toContain("replication slots still active");
-          }
-        });
-      },
-      20_000,
-    );
-
-    it.effect("passes --no-seed and the resolved version to the final MigrateAndSeed step", () => {
-      const { layer, conn } = setup(tmp.current, {
-        noSeed: true,
-        toml: PG14_TOML,
-        files: { "supabase/seed.sql": "insert into t values (9);" },
-        args: ["db", "reset"],
-        isLocal: true,
-      });
-      return Effect.gen(function* () {
-        yield* dbReset({ ...DEFAULT_FLAGS, noSeed: Option.some(true) }).pipe(Effect.provide(layer));
-        expect(conn.execs.some((sql) => sql.includes("insert into t values (9)"))).toBe(false);
-      });
-    });
-
-    it.effect("reapplies migrations and seeds after a default local reset (PG14)", () => {
-      const { layer, conn } = setup(tmp.current, {
-        toml: PG14_TOML,
-        files: {
-          ...migrationFile("20240101000000", "create table pg14_marker ();"),
-          "supabase/seed.sql": "insert into pg14_seed_marker values (1);",
-        },
-        args: ["db", "reset"],
-        isLocal: true,
-      });
-      return Effect.gen(function* () {
-        yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-        expect(conn.execs.some((sql) => sql.includes("create table pg14_marker ()"))).toBe(true);
-        expect(
-          conn.execs.some((sql) => sql.includes("insert into pg14_seed_marker values (1)")),
-        ).toBe(true);
-      });
-    });
-
-    it.effect("installs pg_net before replay when Database Webhooks is enabled (PG14)", () => {
-      const { layer, conn } = setup(tmp.current, {
-        toml: `${PG14_TOML}[experimental.webhooks]\nenabled = true\n`,
-        files: migrationFile(
-          "20240101000000",
-          "select net.http_post(url := 'https://example.com');",
-        ),
-        args: ["db", "reset"],
-        isLocal: true,
-      });
-      return Effect.gen(function* () {
-        yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-        const pgNetIndex = conn.execs.findIndex((sql) =>
-          sql.includes("create extension if not exists pg_net schema extensions"),
-        );
-        const migrationIndex = conn.execs.findIndex((sql) => sql.includes("https://example.com"));
-        expect(pgNetIndex).toBeGreaterThanOrEqual(0);
-        expect(migrationIndex).toBeGreaterThan(pgNetIndex);
-        // The PG14 dump installs pg_net unconditionally, so it's dropped first and only
-        // recreated because webhooks are enabled.
-        const dropIndex = conn.execs.findIndex((sql) =>
-          sql.includes("drop extension if exists pg_net"),
-        );
-        expect(dropIndex).toBeGreaterThanOrEqual(0);
-        expect(pgNetIndex).toBeGreaterThan(dropIndex);
-      });
-    });
-
-    it.effect("drops the PG14 dump's implicit pg_net when Database Webhooks is disabled", () => {
-      // Without this drop, a PG14 `db reset` would leave pg_net installed and diverge from
-      // `supabase start`, surfacing as drift in the next engine's shadow baseline.
-      const { layer, conn } = setup(tmp.current, {
-        toml: PG14_TOML,
-        args: ["db", "reset"],
-        isLocal: true,
-      });
-      return Effect.gen(function* () {
-        yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-        expect(conn.execs.some((sql) => sql.includes("drop extension if exists pg_net"))).toBe(
-          true,
-        );
-        expect(
-          conn.execs.some((sql) =>
-            sql.includes("create extension if not exists pg_net schema extensions"),
-          ),
-        ).toBe(false);
-      });
-    });
-
-    it.effect(
-      "passes the resolved --version cutoff through to the final MigrateAndSeed step (PG14)",
-      () => {
-        const { layer, conn } = setup(tmp.current, {
-          toml: PG14_TOML,
-          files: {
-            ...migrationFile("20240101000000", "create table version_one_marker ();"),
-            ...migrationFile("20240202000000", "create table version_two_marker ();"),
-          },
-          args: ["db", "reset"],
-          isLocal: true,
-        });
-        return Effect.gen(function* () {
-          yield* dbReset({
-            ...DEFAULT_FLAGS,
-            version: Option.some("20240101000000"),
-          }).pipe(Effect.provide(layer));
-          expect(conn.execs.some((sql) => sql.includes("create table version_one_marker ()"))).toBe(
-            true,
-          );
-          expect(conn.execs.some((sql) => sql.includes("create table version_two_marker ()"))).toBe(
-            false,
-          );
-        });
-      },
-    );
-
-    it.effect(
-      "does NOT run globals.sql on the PG14 reset path (deliberately different from db start's PG14 path)",
-      () => {
-        const { layer, conn } = setup(tmp.current, {
-          toml: PG14_TOML,
-          args: ["db", "reset"],
-          isLocal: true,
-        });
-        return Effect.gen(function* () {
-          yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-          // A fingerprint unique to `START_DB_GLOBALS_SQL` must never appear in this reset's execs.
-          expect(conn.execs.some((sql) => sql.includes("CREATE ROLE anon"))).toBe(false);
-        });
-      },
-    );
-
-    it.effect(
-      "resolves db.migrations.schema_paths against supabase/ before applying it on an experimental PG14 reset",
-      () => {
-        // `recreateLocalDatabase14` must pass the normalized `toml.schemaPaths` (resolved by
-        // `checkDbConfig`) into the final `migrateAndSeed` call — the raw `["schema.sql"]` pattern
-        // would glob-match against the workdir root instead of `supabase/schema.sql`.
-        const { layer, conn } = setup(tmp.current, {
-          toml: 'project_id = "test"\n[db]\nmajor_version = 14\n[db.migrations]\nschema_paths = ["schema.sql"]\n\n[experimental.pgdelta]\nenabled = false\n',
-          files: { "supabase/schema.sql": "create table schema_paths_marker ();" },
-          args: ["db", "reset"],
-          isLocal: true,
-          experimental: true,
-        });
-        return Effect.gen(function* () {
-          yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-          expect(
-            conn.execs.some((sql) => sql.includes("create table schema_paths_marker ()")),
-          ).toBe(true);
-        });
-      },
-    );
   });
 
   describe("local reset — health timeouts", () => {
@@ -3181,6 +3058,7 @@ describe("db reset", () => {
         }).pipe(Effect.provide(layer));
         expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
           `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+          `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
           `POST /v1/projects/${VALID_REF}/cli/login-role`,
         ]);
         expect(projectHttp.calls.map(({ method, url }) => `${method} ${url}`)).toEqual([

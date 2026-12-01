@@ -88,6 +88,7 @@ import {
   ProjectRefResolver,
   PROJECT_NOT_LINKED_MESSAGE,
 } from "../../../config/project-ref.service.ts";
+import { SUGGEST_CA_VERIFICATION } from "../../../command-internal/connect-errors.ts";
 import { dbConfig } from "../../../command-internal/db-config.layer.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { type DbSession, DbConnection } from "../../../command-internal/db-connection.service.ts";
@@ -339,7 +340,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     runCapture: () => Effect.die("runCapture unused"),
     runStream: (runOpts, streamOpts) =>
       Effect.gen(function* () {
-        // The shadow's own PG15+ one-shot jobs share this `runStream` but always set
+        // The shadow's own one-shot jobs share this `runStream` but always set
         // `skipImageResolve: true`; succeed them unconditionally so they're never
         // counted alongside the real `dumpCalls` this suite asserts on.
         if (runOpts.skipImageResolve === true) {
@@ -1391,6 +1392,24 @@ describe("db pull", () => {
     }).pipe(Effect.provide(s.layer));
   });
 
+  it.effect("an initial-pull dump carries the CA suggestion on a rejected certificate", () => {
+    const s = setup(tmp.current, {
+      remoteVersions: [],
+      dumpExitCode: 1,
+      dumpStderr: "SSL error: certificate verify failed",
+      yes: true,
+    });
+    return Effect.gen(function* () {
+      const error = yield* dbPull(
+        flags({ remote: REMOTE_LINKED, diffEngine: Option.some("migra") }),
+      ).pipe(Effect.flip);
+      expect(error).toMatchObject({
+        message: "error running container: exit 1",
+        suggestion: SUGGEST_CA_VERIFICATION,
+      });
+    }).pipe(Effect.provide(s.layer));
+  });
+
   it.effect("an in-sync pull (empty diff) fails with 'No schema changes found'", () => {
     const s = setup(tmp.current, {
       migrations: ["20240101000000"],
@@ -2031,8 +2050,7 @@ describe("db pull", () => {
     "a linked [remotes.<ref>] db.major_version override reaches the shadow's OWN container spec, not just toml",
     () => {
       // The remote's own container spec must reflect the `[remotes.<ref>]` override too,
-      // not just the config read for pg-delta/schema_paths; `major_version` is used as a
-      // probe since PG <= 14 is the only branch that emits `--tmpfs` on `docker create`.
+      // not just the config read for pg-delta/schema_paths; the image tag's major is the probe.
       const s = setup(tmp.current, {
         migrations: ["20240101000000"],
         files: {
@@ -2044,7 +2062,7 @@ describe("db pull", () => {
             'project_id = "abcdefghijklmnopqrst"',
             "",
             "[remotes.staging.db]",
-            "major_version = 14",
+            "major_version = 15",
             "",
           ].join("\n"),
         },
@@ -2056,7 +2074,7 @@ describe("db pull", () => {
       return Effect.gen(function* () {
         yield* dbPull(flags({ remote: REMOTE_LINKED, diffEngine: Option.some("migra") }));
         const createArgs = s.shadowSpawned.find((c) => c.args[0] === "create")?.args ?? [];
-        expect(createArgs).toContain("--tmpfs");
+        expect(createArgs.some((arg) => /postgres:15\./.test(arg))).toBe(true);
       }).pipe(Effect.provide(s.layer));
     },
   );
@@ -2240,6 +2258,7 @@ describe("db pull permissions through the real resolver and cache", () => {
     requests.map(({ method, path }) => `${method} ${path}`);
   const poolerRequest = `GET /v1/projects/${VALID_REF}/config/database/pooler`;
   const loginRoleRequest = `POST /v1/projects/${VALID_REF}/cli/login-role`;
+  const banListRequest = `POST /v1/projects/${VALID_REF}/network-bans/retrieve`;
   const cacheRequest = `GET https://api.supabase.com/v1/projects/${VALID_REF}`;
   const savedRef = { "supabase/.temp/project-ref": VALID_REF };
 
@@ -2256,7 +2275,7 @@ describe("db pull permissions through the real resolver and cache", () => {
         }),
       ).pipe(Effect.provide(s.layer));
       expect(s.engineCalls.map((call) => call.operation)).toEqual(["export"]);
-      expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
       expect(s.projectHttp.calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
         cacheRequest,
       ]);
@@ -2364,7 +2383,12 @@ describe("db pull permissions through the real resolver and cache", () => {
       expect(error.message).toBe("No schema changes found");
       expect(s.dumpCalls).toHaveLength(2);
       expect(s.dumpCalls[1]?.env["PGHOST"]).toBe("aws-0-us-east-1.pooler.supabase.com");
-      expect(asLines(requests)).toEqual([loginRoleRequest, poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([
+        loginRoleRequest,
+        poolerRequest,
+        banListRequest,
+        loginRoleRequest,
+      ]);
       assertPermissionDrift({
         command: "db pull",
         activeFlags: { remote: true },

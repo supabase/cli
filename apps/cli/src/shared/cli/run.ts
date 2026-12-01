@@ -1,5 +1,5 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun";
-import { CliConfigStore } from "@supabase/config/effect";
+import { CliConfigStore } from "@supabase/config/effect/io";
 import {
   Cause,
   Config,
@@ -12,6 +12,7 @@ import {
   Path,
   PlatformError,
   Predicate,
+  Ref,
   Runtime,
   Scope,
   Stdio,
@@ -28,7 +29,7 @@ import type { ProjectLinkState } from "../config/project-link-state.service.ts";
 import { legacyProjectStateLayer } from "../config/legacy-project-state.layer.ts";
 import type { LegacyProjectState } from "../config/legacy-project-state.service.ts";
 import { jsonCliOutputFormatter } from "../output/json-formatter.ts";
-import { textCliOutputFormatter } from "../output/text-formatter.ts";
+import { textCliOutputLayer } from "../output/text-cli-output.layer.ts";
 import { outputLayerFor } from "../output/output.layer.ts";
 import { failureBesideClosedStdout, ignoreStdoutClosed } from "../output/errors.ts";
 import { normalizeCause } from "../output/normalize-error.ts";
@@ -61,6 +62,7 @@ import { GLOBAL_VALUE_FLAG_TOKENS } from "./flag-groups.ts";
 import {
   BOOLEAN_FLAG_VALUES,
   resolveAgentOutputFormatFromArgs,
+  resolveAgentModeFromArgs,
   ROOT_BOOLEAN_FLAGS,
 } from "./agent-output.ts";
 import {
@@ -70,9 +72,12 @@ import {
   remoteOperandCapacity,
   type RemoteArgvLeaf,
 } from "./remote-argv.ts";
+import { commandInternals } from "../../docs/docs-introspection.ts";
 import { SuccessTrailer, successTrailerLayer } from "./success-trailer.ts";
-import type { CliErrorSuggestionContext } from "./subcommand-flag-suggestions.ts";
+import { TerminalResponse } from "./terminal-response.service.ts";
+import type { CliErrorSuggestionContext, OptInRoot } from "./subcommand-flag-suggestions.ts";
 import {
+  findCommand,
   flagAliasesFor,
   isRemoteFlagMisuse,
   isValueTakingFlagTokenFor,
@@ -111,8 +116,7 @@ export type CliRootCommand = Command.Command<"supabase", {}, {}, unknown, Allowe
 
 // Global flags that consume their following argv token as a value; missing one here would make
 // `extractCommandPath` mistake its value for a command-path segment, and leave scanners below
-// unable to skip past it. Derived from `PERSISTENT_VALUE_FLAG_NAMES` so the two registries can't
-// drift apart.
+// unable to skip past it. See `GLOBAL_VALUE_FLAG_TOKENS` for what it holds.
 //
 // `extractCommandPath` treats a recognized bare boolean literal (`--debug false`) as consuming a
 // token too, but `rootFlagTokens`/`firstPositionalIndex` keep the stricter rule that a bare
@@ -130,7 +134,10 @@ const globalFlagsWithValues: ReadonlySet<string> = GLOBAL_VALUE_FLAG_TOKENS;
 const selfManagedSignalCommands: ReadonlyArray<ReadonlyArray<string>> = [["functions", "serve"]];
 
 /** Positional command-path tokens from argv, skipping global flags and their values. */
-export function extractCommandPath(args: ReadonlyArray<string>): ReadonlyArray<string> {
+export function extractCommandPath(
+  args: ReadonlyArray<string>,
+  isValueTakingToken: (token: string) => boolean = isGlobalValueFlagToken,
+): ReadonlyArray<string> {
   const commandArgs: Array<string> = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -138,9 +145,9 @@ export function extractCommandPath(args: ReadonlyArray<string>): ReadonlyArray<s
     if (arg === "--") return commandArgs;
     if (arg.startsWith("-")) {
       const [flag] = arg.split("=", 1);
-      if (!arg.includes("=") && flag !== undefined && globalFlagsWithValues.has(flag)) {
+      if (!arg.includes("=") && flag !== undefined && isValueTakingToken(flag)) {
         index += 1;
-      } else if (shortClusterConsumesNextToken(arg, isGlobalValueFlagToken)) {
+      } else if (shortClusterConsumesNextToken(arg, isValueTakingToken)) {
         index += 1;
       } else if (
         !arg.includes("=") &&
@@ -325,6 +332,61 @@ function firstPositionalIndex(
 }
 
 /**
+ * `args` without the help flag when it would hide an unrecognised subcommand, else `args` itself.
+ * The CLI library serves `--help` before it reports `UnknownSubcommand`, so `bogus --help` would
+ * print the parent's help and exit 0; without the flag the parser reports the unknown word.
+ */
+export function argsWithoutHelpForUnknownSubcommand(
+  rootCommand: Command.Command.Any,
+  args: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const isValueTakingToken = valueTakingFlagTokenPredicateForArgv(rootCommand, args);
+  const helpIndexes = new Set<number>();
+  for (const { token, index } of rootFlagTokens(args, isValueTakingToken)) {
+    if (isFlagOccurrence(token, "--help") || isFlagOccurrence(token, "-h")) {
+      helpIndexes.add(index);
+    } else if ([...shortClusterFlagNames(token, isValueTakingToken)].includes("-h")) {
+      helpIndexes.add(index);
+    }
+  }
+  if (helpIndexes.size === 0) return args;
+
+  const positionals = extractCommandPath(args, isValueTakingToken);
+  const path = resolvedCommandPathForArgv(rootCommand, positionals);
+  const next = positionals[path.length - 1];
+  const leaf = findCommand(rootCommand, path.slice(1));
+  // A command that takes operands reads the next word as one, so only a pure group can reject it.
+  if (
+    next === undefined ||
+    leaf === undefined ||
+    leaf.subcommands.length === 0 ||
+    commandInternals(leaf).config.arguments.length > 0
+  ) {
+    return args;
+  }
+  return args.flatMap((arg, index) => {
+    if (!helpIndexes.has(index)) return [arg];
+    if (arg.startsWith("--")) return [];
+    const remaining = withoutShortHelp(arg, isValueTakingToken);
+    return remaining === "-" ? [] : [remaining];
+  });
+}
+
+/** A short cluster with every `-h` removed, along with an inline `=value` that belonged to it. */
+function withoutShortHelp(token: string, isValueTakingToken: (token: string) => boolean): string {
+  let kept = "-";
+  for (let index = 1; index < token.length; index += 1) {
+    const name = token.charAt(index);
+    if (name !== "h" && isValueTakingToken(`-${name}`)) return kept + token.slice(index);
+    if (token.charAt(index + 1) === "=") {
+      return name === "h" ? kept : kept + token.slice(index);
+    }
+    if (name !== "h") kept += name;
+  }
+  return kept;
+}
+
+/**
  * Whether argv sets the root `--version` flag, in any spelling that marks it as changed: bare,
  * valued (`--version=false` included), or followed by a space-form operand (`--version true`,
  * since the version built-in is served before the stray operand is validated). A subcommand's
@@ -395,15 +457,23 @@ export function shouldUseGlobalSignalInterrupt(args: ReadonlyArray<string>): boo
 function suggestionContextFor(
   rootCommand: Command.Command.Any,
   args: ReadonlyArray<string>,
-  stackRootCommand: Command.Command.Any | undefined,
+  options: Pick<RunCliOptions, "optInRoots">,
 ): CliErrorSuggestionContext {
-  return { rootCommand, args, ...(stackRootCommand ? { stackRootCommand } : {}) };
+  return {
+    rootCommand,
+    args,
+    ...(options.optInRoots ? { optInRoots: options.optInRoots } : {}),
+  };
 }
 
-function formatterLayerFor(context: CliErrorSuggestionContext, format: OutputFormat) {
+function formatterLayerFor(
+  context: CliErrorSuggestionContext,
+  format: OutputFormat,
+  agentMode: boolean,
+) {
   return format === "json" || format === "stream-json"
     ? CliOutput.layer(jsonCliOutputFormatter(context))
-    : CliOutput.layer(textCliOutputFormatter(context));
+    : textCliOutputLayer(context, undefined, agentMode);
 }
 
 /**
@@ -615,8 +685,8 @@ export interface RunCliOptions<BeforeParseError = never> {
   readonly beforeParse?: Effect.Effect<void, BeforeParseError, FileSystem.FileSystem | Path.Path>;
   /** The selected root's agent default, applied to failures `runCli` renders itself. */
   readonly agentDefaultOutputFormat: OutputFormat;
-  /** The root the stack opt-in would select, so a rejected stack-only flag can name the opt-in. */
-  readonly stackRootCommand?: Command.Command.Any;
+  /** Roots for each experimental feature that is off, so a rejected command or flag can name its setting. */
+  readonly optInRoots?: ReadonlyArray<OptInRoot>;
   readonly analyticsLayer: Layer.Layer<
     Analytics,
     Config.ConfigError | PlatformError.PlatformError,
@@ -650,6 +720,7 @@ export function cliProgramFor<
   cliArgs: CliArgsShape,
   options: RunCliOptions<BeforeParseError>,
   outputFormat: OutputFormat,
+  agentMode = false,
 ) {
   const { args } = cliArgs;
   const runtimeLayer = Layer.mergeAll(processControlLayer, runtimeInfoLayer, ttyLayer);
@@ -671,8 +742,9 @@ export function cliProgramFor<
   );
   const commandProgram = options.beforeParse ?? Effect.void;
   const commandLayer = formatterLayerFor(
-    suggestionContextFor(rootCommand, args, options.stackRootCommand),
+    suggestionContextFor(rootCommand, args, options),
     outputFormat,
+    agentMode,
   ).pipe(Layer.provideMerge(options.analyticsLayer));
   const cliProgramLayer = telemetryRuntimeLayer.pipe(
     Layer.provideMerge(cliSettingsLayerFor(runtimeLayer)),
@@ -689,7 +761,11 @@ export function cliProgramFor<
   );
   return withoutParseErrorHelpDump(
     commandProgram.pipe(
-      Effect.andThen(Command.runWith(rootCommand, { version: CLI_VERSION })(args)),
+      Effect.andThen(
+        Command.runWith(rootCommand, { version: CLI_VERSION })(
+          argsWithoutHelpForUnknownSubcommand(rootCommand, args),
+        ),
+      ),
     ),
     {
       rootCommand,
@@ -729,13 +805,20 @@ export const runCli = Effect.fnUntraced(function* <
 
   // Same shape `formatterLayerFor` builds below, so `normalizeCause`'s fallback path can reuse
   // `formatCliErrorsForDisplay` and surface the same subcommand-flag hint the formatters would.
-  const suggestionContext = suggestionContextFor(rootCommand, args, options.stackRootCommand);
+  const suggestionContext = suggestionContextFor(rootCommand, args, options);
   const useGlobalSignalInterrupt = shouldUseGlobalSignalInterrupt(args);
-  const outputFormat = yield* Effect.gen(function* () {
+  const { outputFormat, agentMode } = yield* Effect.gen(function* () {
     const aiTool = yield* AiTool;
-    return resolveAgentOutputFormatFromArgs(args, aiTool.name, options.agentDefaultOutputFormat);
+    return {
+      outputFormat: resolveAgentOutputFormatFromArgs(
+        args,
+        aiTool.name,
+        options.agentDefaultOutputFormat,
+      ),
+      agentMode: resolveAgentModeFromArgs(args, aiTool.name),
+    };
   }).pipe(Effect.provide(aiToolLayer));
-  const cliProgram = cliProgramFor(rootCommand, cliArgs, options, outputFormat);
+  const cliProgram = cliProgramFor(rootCommand, cliArgs, options, outputFormat, agentMode);
 
   const signalAwareLayer = processControlLayer.pipe(
     Layer.provideMerge(runtimeInfoLayer),
@@ -795,7 +878,28 @@ export const runCli = Effect.fnUntraced(function* <
       const processControl = yield* ProcessControl;
       const output = yield* Output;
       const successTrailer = yield* SuccessTrailer;
-      const exit = yield* program.pipe(Effect.exit);
+      const terminalResponse = yield* Ref.make<"pending" | "attempted" | "writer-defect">(
+        "pending",
+      );
+      const reportFailure = (cause: Cause.Cause<unknown>) =>
+        shouldReportFailure(exitCodeForFailure(cause))
+          ? ignoreStdoutClosed(output.fail(normalizeCause(cause, suggestionContext)))
+          : Effect.void;
+      const exit = yield* program.pipe(
+        Effect.provideService(TerminalResponse, {
+          reportFailure: (cause) => {
+            const remaining = failureBesideClosedStdout(cause);
+            return remaining !== undefined && shouldReportFailure(exitCodeForFailure(remaining))
+              ? Ref.set(terminalResponse, "attempted").pipe(
+                  Effect.andThen(() => reportFailure(remaining)),
+                )
+              : Effect.void;
+          },
+          markAttempt: Ref.set(terminalResponse, "attempted"),
+          markWriterDefect: Ref.set(terminalResponse, "writer-defect"),
+        }),
+        Effect.exit,
+      );
       const afterSuccessHook = options.afterSuccess;
       const afterSuccess = (code: number, cleanShowHelp: boolean) =>
         code === 0
@@ -837,8 +941,13 @@ export const runCli = Effect.fnUntraced(function* <
         const exitCode = exitCodeForFailure(cause);
         // See `shouldReportFailure` and `exitCodeForFailure` for the exit-code/reporting rules; a
         // literal `--help` never reaches this branch — it exits 0 via the success path below.
-        if (shouldReportFailure(exitCode)) {
-          yield* ignoreStdoutClosed(output.fail(normalizeCause(cause, suggestionContext)));
+        const response = yield* Ref.get(terminalResponse);
+        if (response === "pending") {
+          yield* reportFailure(cause);
+        } else if (response === "writer-defect" && shouldReportFailure(exitCode)) {
+          yield* Effect.suspend(() =>
+            output.raw("Failed to write command output.\n", "stderr"),
+          ).pipe(Effect.withSpan("cli.reportWriterDefect"), Effect.ignoreCause);
         }
         yield* afterSuccess(exitCode, true);
         return exitCode;

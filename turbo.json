@@ -26,16 +26,14 @@
     "fmt:fix": {
       "cache": false
     },
+    "api-commands:check": {
+      "cache": false
+    },
     "knip:check": {
       "cache": false
     },
     "knip:fix": {
       "cache": false
-    },
-    "@supabase/docs#types:check": {
-      "cache": true,
-      "dependsOn": ["transit"],
-      "outputs": [".source/**"]
     },
     "test:unit:run": {
       "cache": false,
@@ -51,7 +49,7 @@
     },
     "supabase#build": {
       "cache": true,
-      "dependsOn": ["@supabase/config#build"],
+      "dependsOn": ["supabase#schemas:generate"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/mise.lock",
@@ -75,27 +73,29 @@
       "cache": false,
       "outputs": ["src/functions/generated/**"]
     },
-    "@supabase/docs#generate": {
+    "supabase#schemas:generate": {
       "cache": true,
-      "dependsOn": ["supabase#build", "@supabase/config#build"],
+      "dependsOn": ["@supabase/config#build"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "!content/docs/commands/**",
-        "!public/schemas/**",
-        "$TURBO_ROOT$/mise.lock"
+        "!schemas/**",
+        "$TURBO_ROOT$/mise.lock",
+        "$TURBO_ROOT$/packages/stack/package.json",
+        "$TURBO_ROOT$/packages/stack/src/**"
       ],
-      "outputs": ["content/docs/commands/**", "public/schemas/**"]
+      "outputs": ["schemas/**"]
     },
-    "@supabase/docs#build": {
+    "supabase#api-commands:generate": {
       "cache": true,
-      "dependsOn": ["generate"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "!content/docs/commands/**",
-        "!public/schemas/**",
-        "$TURBO_ROOT$/mise.lock"
+        "!src/commands/api/generated*",
+        "$TURBO_ROOT$/mise.lock",
+        "$TURBO_ROOT$/.oxfmtrc.json",
+        "$TURBO_ROOT$/packages/api/src/generated/openapi.json",
+        "$TURBO_ROOT$/packages/api/src/generated/contracts.ts"
       ],
-      "outputs": [".next/**"]
+      "outputs": ["src/commands/api/generated.ts", "src/commands/api/generated.md"]
     },
     "supabase#test:live": {
       "cache": false,
@@ -110,11 +110,6 @@
     "supabase#test:smoke": {
       "cache": false,
       "passThroughEnv": ["*"]
-    },
-    "@supabase/docs#dev": {
-      "cache": false,
-      "dependsOn": ["@supabase/docs#generate"],
-      "persistent": true
     },
     "supabase#test:e2e:run": {
       "cache": false,

@@ -1,9 +1,5 @@
-/**
- * Native TS implementation of `start` — see `SIDE_EFFECTS.md` for the full
- * behavior contract.
- */
 import { BunPath } from "@effect/platform-bun";
-import { inferFunctionsManifest } from "@supabase/config/effect";
+import { inferFunctionsManifest } from "@supabase/config/effect/io";
 import { Effect, FileSystem, Option, Path, Predicate, Result } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -49,7 +45,6 @@ import {
   withStorageGatewayFetch,
 } from "../../command-internal/storage-credentials.ts";
 import { decryptSecretMap } from "../../shared/config/vault-decrypt.ts";
-import { parseDuration } from "../../command-internal/duration.ts";
 import { configureLoopbackProxyBypass } from "../../command-internal/hostname.ts";
 import {
   cliProjectFilterValue,
@@ -85,6 +80,7 @@ import {
   resolveGotrueSessions,
   resolveGotrueWeb3,
   resolveLocalConfigValues,
+  resolveStartAuthDurations,
   resolveLocalJwks,
   resolveThirdPartyProviders,
   type LocalConfigValues,
@@ -109,6 +105,7 @@ import {
   StatusListError,
 } from "../../command-internal/status-errors.ts";
 import { renderStatusPretty } from "../../command-internal/status-pretty.ts";
+import { maybeShowStartStackNudge } from "../../command-internal/stack-nudge.ts";
 import {
   gateStatusState,
   resolveStatusLocalState,
@@ -138,7 +135,6 @@ import {
   rollbackStart,
 } from "../../command-internal/db-bootstrap/rollback.ts";
 import { resolveDbBootstrapConfig } from "../../command-internal/db-bootstrap/bootstrap-config.ts";
-import { warnIfPostgres14Deprecated } from "../../command-internal/db-image.ts";
 import { startDatabase } from "../../command-internal/db-bootstrap/start-database.ts";
 import { START_SERVICES } from "./start.services.ts";
 import {
@@ -190,7 +186,10 @@ import { buildSupavisorContainerSpec } from "./services/supavisor.service.ts";
 /** The analytics API key's only possible value; never configurable. */
 const ANALYTICS_API_KEY = "api-key";
 
-/** Multiplies the service health budget when Logflare or Vector start; see SIDE_EFFECTS.md. */
+/**
+ * Multiplies the service health budget when Logflare or Vector start: Logflare migrates its
+ * database before serving `/health`, and Vector starts only after Logflare answers.
+ */
 const ANALYTICS_HEALTH_TIMEOUT_FACTOR = 2;
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -475,19 +474,17 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       cliSettings.workdir,
       fs,
     );
-    // Duration fields (duration syntax) are otherwise only parsed inside GoTrue's own env
-    // builder, which never runs when auth is disabled or `gotrue` is excluded — so a malformed
-    // value must be validated eagerly here or it would be silently accepted.
-    const gotrueSessionsForValidation = resolveGotrueSessions(config.auth.sessions);
-    yield* wrapConfigOverride("auth.email.max_frequency", () =>
-      parseDuration(resolvedEmail.max_frequency),
-    );
+    // Durations are otherwise only parsed inside GoTrue's env builder, which never runs when
+    // auth is disabled or `gotrue` is excluded.
+    yield* resolveStartAuthDurations(
+      config,
+      cliSettings.workdir,
+      context.document,
+      context.resolvedConfig.hasConfigFile ? context.resolvedConfig.loaded.path : undefined,
+    ).pipe(Effect.mapError(startConfigError));
     // `resolveLocalConfigValues`'s own SMS validation only runs when auth is enabled, so this is
     // the only place a malformed `auth.sms.*` override is caught when auth is disabled.
     const smsForValidation = yield* tryStartConfig(() => resolveAuthSms(config.auth.sms));
-    yield* wrapConfigOverride("auth.sms.max_frequency", () =>
-      parseDuration(smsForValidation.max_frequency),
-    );
     // `resolveAuthSms` already downgrades `enable_signup` when no provider is enabled; this only
     // detects whether that branch fired, to print the matching warning.
     if (
@@ -500,19 +497,6 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     ) {
       yield* output.raw("WARN: no SMS provider is enabled. Disabling phone login\n", "stderr");
     }
-    const sessionsTimebox = gotrueSessionsForValidation?.timebox;
-    if (sessionsTimebox !== undefined) {
-      yield* wrapConfigOverride("auth.sessions.timebox", () => parseDuration(sessionsTimebox));
-    }
-    const sessionsInactivityTimeout = gotrueSessionsForValidation?.inactivity_timeout;
-    if (sessionsInactivityTimeout !== undefined) {
-      yield* wrapConfigOverride("auth.sessions.inactivity_timeout", () =>
-        parseDuration(sessionsInactivityTimeout),
-      );
-    }
-    yield* wrapConfigOverride("auth.mfa.phone.max_frequency", () =>
-      parseDuration(resolveAuthMfa(config.auth.mfa).phone.max_frequency),
-    );
     // These GoTrue overrides must validate unconditionally too, regardless of
     // `auth.enabled`/`--exclude gotrue`. The resolvers already throw internally on a bad
     // override, so calling each once here is simpler than re-deriving every field individually.
@@ -552,7 +536,6 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     const dbTomlValues = yield* checkDbConfig(fs, path, cliSettings.workdir).pipe(
       Effect.withSpan("start.validateDbConfig"),
     );
-    yield* warnIfPostgres14Deprecated(config.db.major_version);
 
     const dbContainerId = localDbContainerId(projectId);
     const filterValue = cliProjectFilterValue(projectId);
@@ -710,6 +693,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       storageFileSizeLimit,
       postgresImage,
       postgresConfigImage,
+      postgresMajorVersion,
       serviceVersionOverrides,
       dbHealthTimeoutSeconds,
       storageTargetMigration,
@@ -1178,6 +1162,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     // interrupt), and there's no non-mutable way to thread a value computed mid-effect into a
     // sibling failure handler.
     let isFreshVolume = false;
+    let healthFailureIgnored = false;
 
     // 8. Bring-up order: network -> Postgres (+ health wait, gated on `--ignore-health-check`
     // like every other service below) -> the fresh-volume-gated `SetupLocalDatabase` equivalent,
@@ -1240,6 +1225,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         // Already resolved as part of this run's batched pre-pull above — `start` has no
         // per-container lazy resolve of its own, unlike `db start`.
         resolvePostgresImage: Effect.succeed(resolveImage(postgresImage)),
+        postgresMajorVersion,
         dbHealthTimeoutSeconds,
         webhooksEnabled: dbTomlValues.webhooksEnabled,
         setup: {
@@ -1295,6 +1281,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         if (flags.ignoreHealthCheck && isUnhealthyStartError(error)) {
           // Downgrades to a warning and short-circuits the rest of this phase, falling through
           // to the same unconditional tail every other path reaches.
+          healthFailureIgnored = true;
           yield* output.raw(`${healthWarningText(error)}\n`, "stderr");
           return { kind: "postgresUnhealthyIgnored" as const };
         }
@@ -1376,11 +1363,9 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
             platform: runtimeInfo.platform,
           };
           const runtime: StartedRuntime = yield* startStackEdgeRuntimeContainer(edgeRuntimeInput);
-          // Not calling `runtime.cleanup` here: unlike every other service (`createContainer`'s
-          // `restartPolicy: "unless-stopped"`), Edge Runtime sets no Docker restart policy, so
-          // its bind-mounted host temp files must still exist for as long as the container can
-          // be reattached to. `startStackEdgeRuntimeContainer` already runs cleanup internally on
-          // a failed or interrupted bring-up, so only the success path must leave it alone.
+          // Not calling `runtime.cleanup` here: `stop` or a failed-start rollback reclaims Edge
+          // Runtime's staged env file, and `startStackEdgeRuntimeContainer` already runs cleanup
+          // internally on a failed or interrupted bring-up.
           started.set(runtime.containerId, edgeRuntimeInput.image);
           edgeRuntimeGateway = {
             containerId: runtime.containerId,
@@ -1512,7 +1497,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       // pipe's comment for why `onError`, not `tapError`, is required).
       yield* Effect.gen(function* () {
         // 9. Bulk health check over every non-Postgres started container, at the service
-        // timeout (doubled when Logflare or Vector start; see SIDE_EFFECTS.md).
+        // timeout (doubled when Logflare or Vector start; see `ANALYTICS_HEALTH_TIMEOUT_FACTOR`).
         if (output.format === "text") {
           yield* output.raw(START_WAITING_FOR_HEALTH_CHECKS_MESSAGE, "stderr");
         }
@@ -1602,6 +1587,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
               }
             }
             // Downgrade to a warning and fall through to the success path, no rollback.
+            healthFailureIgnored = true;
             yield* output.raw(`${healthWarningText(error)}\n`, "stderr");
             if (error.readinessAssumed !== undefined) {
               yield* output.raw(
@@ -1678,8 +1664,10 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       const { values: statusValues, names } = yield* buildStatusValues(statusExcluded, values);
       yield* output.raw(renderStatusPretty(statusValues, names));
       yield* output.raw(startSecurityNotice(), "stderr");
+      if (!healthFailureIgnored) yield* maybeShowStartStackNudge(configFile);
     } else {
       const { values: statusValues } = yield* buildStatusValues(statusExcluded, values);
+      if (!healthFailureIgnored) yield* maybeShowStartStackNudge(configFile);
       yield* output.success("", statusValues);
     }
   }).pipe(Effect.scoped, Effect.ensuring(telemetryState.flush));

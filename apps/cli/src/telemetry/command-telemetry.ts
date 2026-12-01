@@ -28,7 +28,8 @@ import {
   classifyCliErrorActionability,
   unknownProcessControlledFailureActionability,
 } from "../shared/telemetry/error-actionability.ts";
-import { DbAdvisorsFailOnError } from "../commands/db/advisors/advisors.errors.ts";
+import { ConfigValidateProblemsError } from "../commands/config/validate/validate.errors.ts";
+import { DbAdvisorsFailOnError } from "../command-internal/advisors/advisors.errors.ts";
 import { DbLintFailOnError } from "../commands/db/lint/lint.errors.ts";
 import {
   EventCommandExecuted,
@@ -69,13 +70,11 @@ import {
   type CommandTelemetryAttributeValues,
 } from "./command-telemetry-attributes.ts";
 
-/**
- * Classifies a command that succeeded its Effect but recorded a nonzero exit code through
- * ProcessControl. `db lint`/`db advisors` do this in machine mode after a `--fail-on` trigger, to
- * keep the JSON payload on stdout intact, so their telemetry derives from the same typed error
- * their text mode raises.
- */
+/** Classifies a command that records a nonzero exit code through ProcessControl instead of failing: `db lint`/`db advisors` after a machine-mode `--fail-on` trigger, and `config validate` when it reports problems. */
 function processControlledFailureActionability(command: string): CliErrorActionability {
+  if (command === "config validate") {
+    return classifyCliErrorActionability(new ConfigValidateProblemsError({ message: "" }));
+  }
   if (command === "db lint") {
     return classifyCliErrorActionability(new DbLintFailOnError({ message: "" }));
   }
@@ -526,7 +525,11 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
         );
         const finishedAt = yield* Clock.currentTimeMillis;
         // A config failure the command swallowed must not label a success or an unrelated failure.
-        const { [PropConfigKey]: configKey, ...recordedAttributes } = yield* Ref.get(attributes);
+        const {
+          [PropConfigKey]: configKey,
+          processControlledFailure,
+          ...recordedAttributes
+        } = yield* Ref.get(attributes);
 
         // A command that resolves its own `--output` (e.g. `db query`, defaulting `table`/`json`
         // by agent mode) records it here; read optionally so commands that don't provide the
@@ -580,7 +583,9 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
           failureCause !== undefined
             ? failureTelemetryPropertiesForCause(failureCause)
             : recordedExitCode === 1
-              ? toFailureTelemetryProperties(processControlledFailureActionability(command))
+              ? toFailureTelemetryProperties(
+                  processControlledFailure ?? processControlledFailureActionability(command),
+                )
               : {};
         const entitlement =
           failureCause !== undefined ? normalizeCause(failureCause).entitlement : undefined;
