@@ -1,5 +1,6 @@
 import { Option } from "effect";
 import dbQueryBody from "./db-query.md" with { type: "text" };
+import functionsBody from "./functions.md" with { type: "text" };
 import migrationsBody from "./migrations.md" with { type: "text" };
 import overviewBody from "./overview.md" with { type: "text" };
 
@@ -15,6 +16,12 @@ export const topics = [
     title: "Running SQL with db query",
     summary: "Run SQL safely against local and hosted databases.",
     body: dbQueryBody,
+  },
+  {
+    slug: "functions",
+    title: "Edge Functions: new, serve, deploy, download",
+    summary: "Create, serve, deploy, and download Edge Functions.",
+    body: functionsBody,
   },
   {
     slug: "migrations",
