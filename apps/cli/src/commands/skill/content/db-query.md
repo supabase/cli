@@ -3,7 +3,7 @@ Use `supabase db query` for ad-hoc reads and inspection. Read the overview first
 ## When to use it
 
 - Use `db query` to read data and inspect the schema.
-- Do not use it for schema changes. Those go through migrations, starting with `supabase migration new <name>`.
+- Do not use it for schema changes. Those go through migrations, starting with `supabase migration new <name>`. Run `supabase skill display migrations` first.
 - Never run DDL (`create`, `alter`, `drop`) through `db query --remote`.
 
 ## Targets
