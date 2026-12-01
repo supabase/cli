@@ -89,7 +89,7 @@ export function renderProjectCreateTable(project: unknown): string {
 export function renderProjectCreateNextSteps(ref: string, projectHost: string): string {
   return [
     "Next steps:",
-    ...(projectHost.length > 0 ? [`  - Project API URL: https://${ref}.${projectHost}`] : []),
+    `  - Project API URL: https://${ref}.${projectHost}`,
     `  - Get the project's API keys: supabase projects api-keys --remote=${ref}`,
     `  - If the app needs server-side logic, deploy it: supabase functions deploy <function-name> --remote=${ref}`,
   ].join("\n");
