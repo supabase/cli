@@ -301,10 +301,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
       const ref = linkedProject;
       const cacheProject = ref === undefined ? Effect.void : Effect.suspend(() => cache.cache(ref));
       const flush = Effect.suspend(() => telemetry.flush);
-      // Preserve db dump's exit behavior if a cache or telemetry finalizer defects after delivery.
-      return declaration.owner === "executor" && declaration.output === undefined
-        ? cacheProject.pipe(Effect.ensuring(flush))
-        : bestEffort(cacheProject).pipe(Effect.ensuring(bestEffort(flush)));
+      return bestEffort(cacheProject).pipe(Effect.ensuring(bestEffort(flush)));
     });
     const start = <A, E, R>(
       handler: () => Effect.Effect<A, E, R>,

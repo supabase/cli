@@ -538,9 +538,14 @@ it.effect.each(["handler failure", "release defect", "interruption", "hook failu
   },
 );
 
-it.effect.each(["cache", "flush"] as const)(
-  "delivers one result before optional %s fails",
-  (failure) => {
+it.effect.each([
+  { delivery: "structured", failure: "cache" },
+  { delivery: "structured", failure: "flush" },
+  { delivery: "streamed", failure: "cache" },
+  { delivery: "streamed", failure: "flush" },
+] as const)(
+  "preserves $delivery output and success when optional $failure fails",
+  ({ delivery, failure }) => {
     const out = mockOutput({ format: "json" });
     const calls: string[] = [];
     const optional = (step: "cache" | "flush", label: string) =>
@@ -550,20 +555,30 @@ it.effect.each(["cache", "flush"] as const)(
       });
     return CommandExecutor.use((executor) =>
       executor.run(
-        {
-          owner: "executor",
-          output,
-          resolveProject: () => Effect.succeed("parent"),
-          handler: (_flags, _ref) => Effect.succeed({ output: { value: "branch" } }),
-        },
+        delivery === "structured"
+          ? {
+              owner: "executor",
+              output,
+              resolveProject: () => Effect.succeed("parent"),
+              handler: () => Effect.succeed({ output: { value: "branch" } }),
+            }
+          : {
+              owner: "executor",
+              resolveProject: () => Effect.succeed("parent"),
+              handler: () => CommandUX.use((ux) => ux.writeStdoutBytes(Uint8Array.of(65))),
+            },
         {},
         Layer.empty,
       ),
     ).pipe(
       Effect.tap(() =>
         Effect.sync(() => {
-          expect(calls).toEqual(['cache parent: {"value":"branch"}', 'flush: {"value":"branch"}']);
-          expect(out.stdoutText).toBe('{"value":"branch"}\n');
+          const expected = delivery === "structured" ? '{"value":"branch"}\n' : "A";
+          expect(calls).toEqual([
+            `cache parent: ${expected.trimEnd()}`,
+            `flush: ${expected.trimEnd()}`,
+          ]);
+          expect(out.stdoutText).toBe(expected);
           expect(out.failures).toEqual([]);
         }),
       ),
