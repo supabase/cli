@@ -77,6 +77,16 @@ describe("skill display", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("resolves the migration alias and records the canonical slug", () => {
+    const { out, analytics, layer } = setup();
+    return Effect.gen(function* () {
+      yield* run(["skill", "display", "migration"]);
+      expect(out.stdoutText.startsWith("# Schema changes and migrations")).toBe(true);
+      const event = analytics.captured.find((entry) => entry.event === EventCommandExecuted);
+      expect(event?.properties[PropSkillTopic]).toBe("migrations");
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("returns the rendered topic in a markdown field for json", () => {
     const { out, analytics, layer } = setup({ format: "json" });
     return Effect.gen(function* () {
