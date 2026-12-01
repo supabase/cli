@@ -366,7 +366,7 @@ export const validateStackStatusFlags = Effect.fnUntraced(function* (flags: Stac
 /** Inspects and reports the stack; callers validate flags and flush telemetry around it. */
 export const inspectStackStatus = Effect.fnUntraced(function* (
   flags: StackStatusFlags,
-  linkedProject?: LinkedStateJsonField | null,
+  linkedProject: Option.Option<LinkedStateJsonField | null>,
 ) {
   const output = yield* Output;
   const settings = yield* CommandSettings;
@@ -449,7 +449,10 @@ export const inspectStackStatus = Effect.fnUntraced(function* (
   else
     yield* output.success(
       "",
-      linkedProject === undefined ? report : { linked_project: linkedProject, ...report },
+      Option.match(linkedProject, {
+        onNone: () => report,
+        onSome: (linked_project) => ({ linked_project, ...report }),
+      }),
     );
 });
 
@@ -459,6 +462,6 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
   const telemetryState = yield* TelemetryState;
   return yield* Effect.gen(function* () {
     yield* validateStackStatusFlags(flags);
-    yield* inspectStackStatus(flags);
+    yield* inspectStackStatus(flags, Option.none());
   }).pipe(Effect.ensuring(telemetryState.flush));
 });

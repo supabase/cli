@@ -16,19 +16,19 @@ export const stackModeStatus = Effect.fn("status.stack")(function* (flags: Stack
   const telemetryState = yield* TelemetryState;
   return yield* Effect.gen(function* () {
     yield* validateStackStatusFlags(flags);
-    if (flags.env) return yield* inspectStackStatus(flags);
+    if (flags.env) return yield* inspectStackStatus(flags, Option.none());
 
     const output = yield* Output;
     const linkedState = yield* resolveLinkedState();
     if (output.format === "text") {
       yield* output.raw(formatLinkedStateBlock(linkedState));
-      return yield* inspectStackStatus(flags);
+      return yield* inspectStackStatus(flags, Option.none());
     }
     const linkedProject = linkedStateJsonField(linkedState);
     const machineErrorContext = yield* Effect.serviceOption(MachineErrorContext);
     if (Option.isSome(machineErrorContext)) {
       yield* machineErrorContext.value.set({ linked_project: linkedProject });
     }
-    return yield* inspectStackStatus(flags, linkedProject);
+    return yield* inspectStackStatus(flags, Option.some(linkedProject));
   }).pipe(Effect.ensuring(telemetryState.flush));
 });
