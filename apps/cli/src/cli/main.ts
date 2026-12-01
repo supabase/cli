@@ -9,6 +9,7 @@ import { defaultCompleteDeps, tryComplete } from "./complete.ts";
 import { resolveProjectStateSelection } from "../command-internal/stack-backend.ts";
 import { resolveApiCommandFeatures } from "../commands/api/api-command-features.ts";
 import { resolveComputeEnabled } from "../commands/experimental/compute/compute-backend.ts";
+import { resolveEnvironmentsEnabled } from "../commands/experimental/env/env-backend.ts";
 import { cliConfigProviderLayer } from "../shared/config/cli-config-provider.layer.ts";
 import { cliEntrypointForFeatures, rootCommandForFeatures } from "./root.ts";
 
@@ -29,16 +30,25 @@ const selectionExit = await Effect.runPromiseExit(
       args,
       cwd: process.cwd(),
     });
+    const environmentsEnabled = yield* resolveEnvironmentsEnabled({
+      args,
+      cwd: process.cwd(),
+    });
     const apiFeatures = yield* resolveApiCommandFeatures({
       args,
       cwd: process.cwd(),
     });
-    return { projectState, stackBackend, computeEnabled, apiFeatures };
+    return { projectState, stackBackend, computeEnabled, environmentsEnabled, apiFeatures };
   }).pipe(Effect.provide(Layer.mergeAll(BunServices.layer, cliConfigProviderLayer))),
 );
 const selectedFeatures = Exit.isSuccess(selectionExit)
   ? selectionExit.value
-  : ({ stackBackend: "legacy", computeEnabled: false, apiFeatures: [] } as const);
+  : ({
+      stackBackend: "legacy",
+      computeEnabled: false,
+      environmentsEnabled: false,
+      apiFeatures: [],
+    } as const);
 const { rootCommand: selectedRoot, agentDefaultOutputFormat } = cliEntrypointForFeatures(
   selectedFeatures,
   args,
@@ -55,6 +65,14 @@ const optInRoots = [
         {
           feature: "compute" as const,
           root: rootCommandForFeatures({ ...selectedFeatures, computeEnabled: true }),
+        },
+      ]),
+  ...(selectedFeatures.environmentsEnabled
+    ? []
+    : [
+        {
+          feature: "environments" as const,
+          root: rootCommandForFeatures({ ...selectedFeatures, environmentsEnabled: true }),
         },
       ]),
 ];

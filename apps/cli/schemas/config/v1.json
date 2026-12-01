@@ -4335,6 +4335,18 @@
             }
           ]
         },
+        "environments": {
+          "description": "Enable the experimental env command family.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string",
+              "pattern": "^env\\((.*)\\)$"
+            }
+          ]
+        },
         "warehouse": {
           "type": "object",
           "properties": {
@@ -9272,6 +9284,18 @@
                     "properties": {
                       "compute": {
                         "description": "Enable the experimental compute command family.",
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^env\\((.*)\\)$"
+                          }
+                        ]
+                      },
+                      "environments": {
+                        "description": "Enable the experimental env command family.",
                         "anyOf": [
                           {
                             "type": "boolean"

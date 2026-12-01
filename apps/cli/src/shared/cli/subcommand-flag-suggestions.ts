@@ -20,7 +20,7 @@ export interface OptInRoot {
   readonly feature: ExperimentalFeatureName;
 }
 
-type ExperimentalFeatureName = "stack" | "compute";
+type ExperimentalFeatureName = "stack" | "compute" | "environments";
 
 /** How to turn an experimental feature on, by shell variable or project config. */
 function optInAdvice(feature: ExperimentalFeatureName): string {

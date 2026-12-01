@@ -28,6 +28,7 @@ import {
 } from "../shared/config/project-state-mode.ts";
 import { withApiCommands } from "../commands/api/runtime.ts";
 import { computeCommand } from "../commands/experimental/compute/compute.command.ts";
+import { envCommand } from "../commands/experimental/env/env.command.ts";
 import { feedbackCommand } from "../commands/feedback/feedback.command.ts";
 import { functionsCommand } from "../commands/functions/functions.command.ts";
 import { genCommand } from "../commands/gen/gen.command.ts";
@@ -154,6 +155,7 @@ interface RootCommandFeatures {
   readonly projectState?: Exit.Exit<ProjectStateMode, ExperimentalFeatureFlagError>;
   readonly stackBackend?: StackBackend;
   readonly computeEnabled?: boolean;
+  readonly environmentsEnabled?: boolean;
   readonly apiFeatures?: ReadonlyArray<ExperimentalFeature>;
 }
 
@@ -186,6 +188,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           dbCommand,
           domainsCommand,
           encryptionCommand,
+          ...(options.environmentsEnabled ? [envCommand] : []),
           feedbackCommand,
           functionsCommand,
           genCommand,

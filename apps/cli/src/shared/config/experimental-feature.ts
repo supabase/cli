@@ -23,6 +23,7 @@ export class ExperimentalFeatureFlagError extends Data.TaggedError("Experimental
 const featureSchemas = {
   stack: CliConfigSchema.fields.experimental.to.fields.stack,
   compute: CliConfigSchema.fields.experimental.to.fields.compute,
+  environments: CliConfigSchema.fields.experimental.to.fields.environments,
   warehouse: CliConfigSchema.fields.experimental.to.fields.warehouse,
 } as const;
 
@@ -81,6 +82,7 @@ export const readExperimentalFeatureConfig = (input: {
 const featureKeys = {
   stack: CliConfigKeys.experimental.stack,
   compute: CliConfigKeys.experimental.compute,
+  environments: CliConfigKeys.experimental.environments,
   warehouse: CliConfigKeys.experimental.warehouse.enabled,
 } as const;
 

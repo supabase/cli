@@ -236,6 +236,10 @@ EdgeRuntimeLogStreamLostError
 EdgeRuntimeScriptError
 EncryptionNetworkError
 EncryptionUnexpectedStatusError
+EnvSetInputError
+EnvSetNetworkError
+EnvSetSecretArgumentError
+EnvSetUnexpectedStatusError
 ExperimentalFeatureFlagError
 ExperimentalRequiredError
 ExperimentalStackDestroyError
