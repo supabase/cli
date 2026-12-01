@@ -57,6 +57,12 @@ const config = {
     ),
     Flag.withDefault(false),
   ),
+  exitCode: Flag.Boolean("exit-code").pipe(
+    Flag.withDescription(
+      "Exit with status 2 when schema changes are found, without prompting, writing or applying a migration (errors keep exiting 1).",
+    ),
+    Flag.withDefault(false),
+  ),
 } as const;
 
 // `--no-cache` is a shared flag on the `declarative` group (read from the parent),
@@ -81,6 +87,7 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
         "apply",
         "no-apply",
         "fail-on-destructive",
+        "exit-code",
         "no-cache",
         "strict-coverage",
         ...STACK_SELECTOR_FLAG_NAMES,
@@ -107,6 +114,7 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
             apply: merged.apply,
             "no-apply": merged.noApply,
             "fail-on-destructive": merged.failOnDestructive,
+            "exit-code": merged.exitCode,
           },
           // Telemetry reports changed flags by canonical name, so map the shorthands: `sync
           // -s public -f out.sql` must log `schema`/`file`.

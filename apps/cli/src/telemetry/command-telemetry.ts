@@ -543,18 +543,20 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
         // trigger so the machine payload on stdout stays intact. Treat a non-zero process exit
         // code as 1 even when the Effect succeeded; otherwise fall back to the Effect's own exit.
         //
-        // `config diff --exit-code` is the one exception: it sets exit code 2 to signal drift
-        // without failing the Effect (`diff.handler.ts`'s own 0/1/2 convention — 2 means "drift
-        // found", not "command failed"), so its real exit code is recorded truthfully instead of
-        // collapsing into the process-controlled failure bucket below.
+        // `--exit-code` on `config diff` and `db schema declarative sync` is the exception: it
+        // sets exit code 2 to signal drift without failing the Effect (0/1/2 convention — 2 means
+        // "drift found", not "command failed"), so its real exit code is recorded truthfully
+        // instead of collapsing into the process-controlled failure bucket below.
         const processExitCode = yield* processControl.getExitCode;
-        const isConfigDiffDriftSignal =
-          Exit.isSuccess(exit) && command === "config diff" && processExitCode === 2;
+        const isDriftSignal =
+          Exit.isSuccess(exit) &&
+          (command === "config diff" || command === "db schema declarative sync") &&
+          processExitCode === 2;
         // A closed stdout alone ends the command with exit 0, as `runCli` reports it.
         const failureCause = Exit.isFailure(exit)
           ? failureBesideClosedStdout(exit.cause)
           : undefined;
-        const recordedExitCode = isConfigDiffDriftSignal
+        const recordedExitCode = isDriftSignal
           ? 2
           : failureCause !== undefined || (processExitCode !== undefined && processExitCode !== 0)
             ? 1

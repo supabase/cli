@@ -1383,9 +1383,10 @@ describe("withCommandTelemetry", () => {
     );
   });
 
-  it.live(
-    "records config diff --exit-code drift (exit 2) truthfully, without failure metadata",
-    () => {
+  it.live.each(["config diff", "db schema declarative sync"])(
+    "records %s --exit-code drift (exit 2) truthfully, without failure metadata",
+    (command) => {
+      const commandPath = command.split(" ");
       const analytics = mockContextualAnalytics();
       const processControl = mockProcessControl();
 
@@ -1399,8 +1400,8 @@ describe("withCommandTelemetry", () => {
             analytics.layer,
             processControl.layer,
             mockOutput({ format: "json" }).layer,
-            Stdio.layerTest({ args: Effect.succeed(["config", "diff", "--exit-code"]) }),
-            commandRuntimeLayer(["config", "diff"]).pipe(Layer.provide(BunCrypto.layer)),
+            Stdio.layerTest({ args: Effect.succeed([...commandPath, "--exit-code"]) }),
+            commandRuntimeLayer(commandPath).pipe(Layer.provide(BunCrypto.layer)),
           ),
         ),
         Effect.tap(() =>
@@ -1420,7 +1421,7 @@ describe("withCommandTelemetry", () => {
   it.live(
     "still collapses another command's process-controlled exit 2 to 1 (unknown classification)",
     () => {
-      // Only `config diff` gets the drift-signal exception above — any other
+      // Only the `--exit-code` commands get the drift-signal exception above — any other
       // command setting exit code 2 without failing the Effect keeps today's
       // behavior: collapse to 1 and fall back to the unknown classification.
       const analytics = mockContextualAnalytics();
