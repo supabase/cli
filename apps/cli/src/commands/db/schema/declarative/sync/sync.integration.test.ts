@@ -1444,9 +1444,12 @@ describe("db schema declarative sync integration", () => {
     }).pipe(Effect.provide(s.layer));
   });
 
-  it.effect(
-    "--exit-code exits 2 on a diff, printing the SQL without prompting, writing or applying",
-    () => {
+  it.effect.each([
+    { name: "alone", apply: Option.none<boolean>() },
+    { name: "with --apply", apply: Option.some(true) },
+  ])(
+    "--exit-code $name exits 2 on a diff, printing the SQL without prompting, writing or applying",
+    ({ apply }) => {
       const s = setup(tmp.current, {
         stdinIsTty: true,
         diffSql: "ALTER TABLE a ADD COLUMN b int;\n",
@@ -1455,7 +1458,7 @@ describe("db schema declarative sync integration", () => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         yield* seedDeclarative(tmp.current);
-        yield* dbSchemaDeclarativeSync(flags({ exitCode: true }));
+        yield* dbSchemaDeclarativeSync(flags({ exitCode: true, apply }));
         expect(s.processControl.exitCode).toBe(2);
         expect(s.out.stderrText).toContain("ALTER TABLE a ADD COLUMN b int;");
         expect(s.out.stderrText).toContain("Exiting 2: schema changes found (--exit-code).");
