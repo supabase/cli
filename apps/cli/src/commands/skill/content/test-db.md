@@ -1,0 +1,68 @@
+Use `supabase test db` to run pgTAP database tests. Read the overview first (`supabase skill display`) for targeting, credentials, and the approval flow that this topic builds on.
+
+## What it does
+
+- `supabase test db` runs `pg_prove` over every `.sql` and `.pg` file under the test paths, recursively, against the local database. The stack must be running (`supabase status`, `supabase start`).
+- It creates the `pgtap` extension for the run and drops it afterwards, unless it was already installed. It does not apply migrations, reset the database, or start the stack.
+- Tests run against the local database as it is now. Pending migrations are not applied, and rows that an earlier run committed are still there.
+- Without `--remote`, it never asks for approval.
+
+## Test files
+
+- The default path is `supabase/tests` in the project (the folder that contains `supabase/`, or `--workdir`). No config setting changes it.
+- Pass files or directories as arguments to run only those: `supabase test db "$TEST_PATH"`. Pass several to run several.
+- Relative paths resolve against the current directory, not the project root. Pass absolute paths.
+- Check that a path exists before running. A mistyped directory is created empty in the current directory and reports "no pgTAP tests found".
+- `supabase test new "$TEST_NAME"` writes `supabase/tests/<name>_test.sql` from a template. The template plans one test and runs none, so it fails with "Bad plan" until you add assertions and set `plan(<n>)` to the real count.
+- Wrap each test in `BEGIN; ... ROLLBACK;` so it leaves no rows behind, as the template does.
+
+## Reading the output
+
+- stdout is the raw `pg_prove` output in every output mode, with no JSON envelope. Read it, not only the exit code.
+- A file prints `<path> .. ok` when it passes. A failed assertion prints `# Failed test <n>: "<description>"`, usually with `have:` and `want:` lines, then `Failed <x>/<y> subtests`.
+- `Dubious, test returned <n>` with `Bad plan. You planned <x> tests but ran <y>` means the file stopped early. The cause is on stderr, for example `psql:<file>:<line>: ERROR: ...`, which names the failing statement. A plan count that is wrong without a stderr error means `plan(<n>)` does not match the number of assertions.
+- The end of the output has `Files=`, `Tests=`, and `Result: PASS`, `FAIL`, or `NOTESTS`.
+- Any failing run exits 1 with a one-line message on stderr, such as `error running container: exit 1` or `error running pg_prove: exit 1`. In JSON mode this line is plain text, not an envelope. It does not say whether tests failed or the setup did, so use the output to tell them apart.
+
+## Test failure or setup failure
+
+A failure is a real test failure when `pg_prove` ran your files and reported `Failed test`, or a SQL error from the test's own statements. Fix the test or the schema, then run again. Never reset the database or re-run unchanged. For a schema fix, add a migration (`supabase skill display migrations`); never edit a migration that is already applied.
+
+A failure is a setup failure when the tests never ran or ran against the wrong state. Take the next step for what you see:
+
+- **`DbConnectError`, `ECONNREFUSED`, or "The local stack database is unavailable or not running".** The stack is not running. Run `supabase status`; if it is stopped, run `supabase start`, then run the tests. If Docker is not running, ask the user to start it. Never restart the stack in a loop.
+- **"failed to enable pgTAP: ...".** The `pgtap` extension could not be created. Check with `supabase db query --read-only "select name, installed_version from pg_available_extensions where name = 'pgtap'"`. No row means the database does not offer pgTAP. A permission error means the user must install it with a privileged role. Report either to the user.
+- **"no pgTAP tests found in <path>" with `Result: NOTESTS`.** The path has no `.sql` or `.pg` files. Check the path, or create a test with `supabase test new "$TEST_NAME"`.
+- **"Cannot detect source of '<path>'" with a Perl stack trace and `exit 2`.** A file path does not exist. Fix the path.
+- **`relation ... does not exist`, `function ... does not exist`, or a schema assertion such as `has_table` or `has_column` failing for an object your migrations define.** Pending migrations may not be applied locally. Run `supabase migration list`: a row with an empty `remote` is not applied to the local database. Apply it with `supabase migration up`, then run the tests. If the object is not in any migration, the schema or the test is wrong: fix it.
+
+## When to reset
+
+`supabase test db` does not reset anything, and a reset does not fix a failing assertion. Reset is not the first step after a failure.
+
+- Use `migration up` when the cause is pending migrations. It keeps local data.
+- A reset helps only when the local database is not what the migrations describe: an earlier run left committed rows behind (for example `duplicate key value violates unique constraint` or `already exists` from a test that passed on a clean database), the schema was changed outside migrations, or a migration file was edited after it was applied.
+- A reset does not help with a failed assertion, a SQL or syntax error in a test, a plan mismatch, missing files, a stopped stack, or a missing extension.
+- A reset deletes all local data. Run it only after the user confirms the data can be discarded, and see `supabase skill display migrations` for `db reset`. After it, run the tests once. If they still fail, the cause is not local state; fix the test or the schema.
+
+## Hosted databases
+
+- `--remote` is supported: `--remote` for the linked project, or `--remote=<ref|branch|url>`. Prefer running tests locally. Run against a hosted database only when the user asks for it.
+- The command is not read-only. It creates `pgtap` on the hosted database, runs your test files there as SQL, and drops `pgtap` afterwards unless it was already installed. A test without `ROLLBACK` writes to hosted data.
+- Unless approval is already present, the first run fails with "Confirmation required: Run pgTAP tests". The error does not list the files. Show the user the target resolved to a ref, the test paths, and the SQL in them, and ask. After the user approves, re-run the same command with `--yes` added and `--remote=<ref>`. If it succeeds, do not run it again.
+- Credentials and linking work as in the overview.
+
+## Examples
+
+```bash
+supabase status
+supabase start
+supabase test new "$TEST_NAME"
+supabase test db
+supabase test db "$TEST_PATH"
+supabase migration list
+supabase migration up
+supabase test db --remote="$PROJECT_REF"
+```
+
+Set `TEST_NAME`, `TEST_PATH`, and `PROJECT_REF` to real values. Run the last example only as described in "Hosted databases".

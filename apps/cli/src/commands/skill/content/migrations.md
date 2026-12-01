@@ -13,7 +13,6 @@ If the declarative schema directory holds `.sql` files, read "Declarative schema
 7. After a successful push, run `migration list --remote="$PROJECT_REF"` again to confirm local and remote match.
 
 - Never edit a migration that the remote history already lists. Add a new migration instead.
-- On a local connection error, run `supabase status` first; run `supabase start` only if the stack is stopped.
 
 ## Pushing to a hosted project
 
