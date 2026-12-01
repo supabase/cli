@@ -33,39 +33,37 @@ Use `supabase storage` to list, copy, move, and delete Storage objects. Read the
 - `mv` works only inside one bucket. Moving across buckets fails with "Moving between buckets is unsupported". Move across buckets by downloading with `cp -r`, uploading with `cp -r`, then removing the originals with `rm` after the user agrees. At least one of the two paths must name an object path, not a bare bucket. A directory needs `-r`.
 - `rm` of an object needs the full path. A bucket-only path, or a path ending in `/`, without `-r` fails with "You must specify -r flag to delete directories." `rm -r ss:///<bucket>` deletes every object in the bucket and then the bucket itself.
 - Never run `rm -r` with no path. It deletes every object in every bucket, and the buckets. Always name the bucket and prefix.
-- A missing object on `rm` is not an error. The command exits 0 and writes `Object not found: <path>` to stderr. Check `deleted` in the JSON result before you report success.
-- A missing prefix on `mv -r` fails with `Object not found: <src>/`. Run `ls` to find the right prefix.
+- `rm` of an object that does not exist, without `-r`, exits 0 and writes `Object not found: <path>` to stderr. Read stderr for that note and check `deleted` in the JSON result before you report success. With `-r`, a missing path fails.
+- `mv -r` of a prefix with no objects fails with `Object not found:` followed by the source path. Run `ls` to find the right prefix.
 
 ## Approval and read-only commands
 
-- Read-only: `ls`, and `cp` downloads. They need no approval on a local or hosted target.
-- Changes: `cp` uploads, `mv`, and `rm`. On a hosted target (`--remote`), each fails on its first run with "Confirmation required" and changes nothing. The error does not repeat which objects will change. Show the user the exact command, the resolved target, and the object paths (for `rm -r` and `mv -r`, run `ls -r` on the path first and show the count), then ask.
-- Only after the user approves, re-run the same command with `--remote=<ref>` for the exact approved ref and `--yes` added. If it succeeds, it is done; never repeat it.
+- Read-only, no approval on any target: `ls` and `cp` downloads.
+- Changes: `cp` uploads, `mv`, and `rm`. On a hosted target, each follows the overview's approval flow. The error does not repeat which objects will change, so show the user the exact command, the resolved target, and the object paths. For `rm -r` and `mv -r`, run `ls -r` on the path first and show the count.
 - Treat `rm` as irreversible: there is no trash, and `rm -r` of a bucket removes the bucket. Say so when you ask.
-- A local `rm` needs approval too when an agent is detected, because there is no prompt to ask on. It fails with "Deleting objects needs confirmation, and a non-text output format has no prompt to ask on." Show the user the paths, then re-run with `--yes` added after they approve. Local `cp` and `mv` need no approval.
-- If `SUPABASE_YES=1` is exported in the shell, hosted changes run without a confirmation error. Ask the user before any hosted upload, move, or delete in that case.
+- A local `rm` also needs approval whenever the output format is not text (JSON, which is the default for agents), because there is no prompt to ask on. It fails with "Deleting objects needs confirmation, and a non-text output format has no prompt to ask on." Show the user the paths, then re-run with `--yes` added after they approve. In text mode it prompts per bucket instead. Local `cp` and `mv` need no approval.
 
 ## Gateway credentials
 
 - The CLI talks to the Storage API gateway with a service-role key. You never pass it on the command line.
-- Local: the key comes from the project config (`auth.service_role_key`, or one derived from `auth.jwt_secret`), or from the running stack. `SUPABASE_API_*` and `SUPABASE_AUTH_*` environment variables override the config.
+- Local, legacy backend: the key comes from the project config (`auth.service_role_key`, or one derived from `auth.jwt_secret`). `SUPABASE_API_*` and `SUPABASE_AUTH_*` environment variables override the config. With the experimental stack backend, the key comes from the running stack.
 - Hosted: the CLI uses `SUPABASE_AUTH_SERVICE_ROLE_KEY` if it is set in the shell. Otherwise it fetches the key from the Management API with an access token (`supabase login`, or `SUPABASE_ACCESS_TOKEN`) that is allowed to read project API keys. Never write a service-role key into a file or show it to the user.
 - Other `[remotes.*]` config blocks can apply when `--remote` matches them. The CLI prints `Loading config override: [remotes.<name>]` when one does.
 
 ## When a command fails
 
 - "must set the --experimental flag": add `--experimental` and run the same command once.
-- `Error status 401` or `Error status 403` from the gateway on a local target: the keys derived from config do not match the running stack. Run `supabase status`. Check `auth.jwt_secret` in the config, and unset any stale `SUPABASE_AUTH_*` or `SUPABASE_API_*` variables in the shell. If the config changed after the stack started, run `supabase stop` then `supabase start` once. Do not restart in a loop.
+- `Error status 401` or `Error status 403` from the gateway on a local target, legacy backend only: the keys derived from config do not match the running stack. Run `supabase status`. Check `auth.jwt_secret` in the config, and unset any stale `SUPABASE_AUTH_*` or `SUPABASE_API_*` variables in the shell. If the config changed after the stack started, run `supabase stop` then `supabase start` once. Do not restart in a loop.
 - `Error status 401` or `Error status 403` on a hosted target: the `SUPABASE_AUTH_SERVICE_ROLE_KEY` in the shell does not belong to this project. Unset it so the CLI fetches the key, or ask the user for the right key. Check that `--remote=<ref>` names the project you intended.
 - "Authorization failed for the access token and project ref pair": the token cannot read this project's API keys. A 401 means log in again with `supabase login`. A not-found body means the ref is wrong; ask the user for the right one. A forbidden body means the token lacks the project's API-key read scopes; ask the user for a token that has them. Do not retry unchanged.
 - `failed to get api keys: ...`: the Management API was unreachable. Check the network, then run the command once more only after the cause is fixed.
-- "Anon key not found.": the Management API returned no usable key for the project, even when the service-role key is what is missing. Ask the user to check the project's API keys in the dashboard, or to supply `SUPABASE_AUTH_SERVICE_ROLE_KEY`.
+- "Anon key not found.": the Management API returned neither an anon nor a service-role key. Confirm the project ref in `--remote=<ref>`, ask the user for an access token that can read the project's API keys, or ask them to set `SUPABASE_AUTH_SERVICE_ROLE_KEY`.
 - `failed to execute http request: ...` on a local target: the Storage service is not reachable. Run `supabase status`. If a connection-refused error shows the stack is stopped, run `supabase start`. If the CLI says another process may be listening on the API port, run the `lsof` command it prints, stop the conflicting process, or set a different `api.port` in the config.
 - "Cannot find project ref. Have you run supabase link?": bare `--remote` on an unlinked checkout. Ask the user which project to use and pass `--remote=<ref>`.
 - `Bucket not found` on a single upload: create the bucket. Add it under `[storage.buckets.<name>]` and run `supabase seed buckets --experimental`, with `--remote=<ref>` and approval for a hosted target. Or upload with `cp -r` to a path with a prefix.
 - `Object not found` on a download or move: run `ls` on the parent prefix to find the real name, then fix the path.
 - A failed or partial `cp -r` or `mv -r`: run `ls -r` on the destination to see what landed, then re-run only the missing part. Recursive uploads overwrite, so they are safe to run again once the cause is fixed.
-- A stack error such as "No stack is registered for this project": run `supabase start`. "Storage is disabled for this stack": enable `storage.enabled` in the config, then run `supabase start` without `--exclude storage`.
+- Experimental stack backend only: "No stack is registered for this project" means run `supabase start`. "Storage is disabled for this stack" means enable `storage.enabled` in the config, then run `supabase start` without `--exclude storage`. A gateway 502 or 503 means run `supabase logs --service storage`, then `supabase stack restart` once.
 
 ## Reading results
 
