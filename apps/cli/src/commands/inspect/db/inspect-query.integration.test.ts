@@ -511,6 +511,7 @@ describe("inspect db through the real database-config resolver", () => {
   const tempRoot = useTempWorkdir("supabase-inspect-db-int-");
   const poolerRequest = `GET /v1/projects/${VALID_REF}/config/database/pooler`;
   const loginRoleRequest = `POST /v1/projects/${VALID_REF}/cli/login-role`;
+  const banListRequest = `POST /v1/projects/${VALID_REF}/network-bans/retrieve`;
   const asLines = (requests: ReadonlyArray<StubbedRequest>) =>
     requests.map(({ method, path }) => `${method} ${path}`);
 
@@ -541,7 +542,7 @@ describe("inspect db through the real database-config resolver", () => {
         yield* inspectDbDbStats(
           flags({ remote: Option.some({ _tag: "Ref", ref: VALID_REF } as const) }),
         );
-        expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+        expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
         expect(connection.connectCalls[0]?.cfg.host).toBe("aws-0-us-east-1.pooler.supabase.com");
         expect(out.stdoutText).toContain("8192 kB");
         expect(INSPECT_DB_LEAVES).toHaveLength(28);
@@ -580,7 +581,7 @@ describe("inspect db through the real database-config resolver", () => {
     return Effect.gen(function* () {
       yield* stubManagementApi(requests, serveLinkedDatabase(VALID_REF));
       yield* inspectDbDbStats(flags({ projectRef: Option.some(VALID_REF) }));
-      expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
       assertPermissionDrift({
         command: "inspect db db-stats",
         activeFlags: { linked: false, "project-ref": VALID_REF },
