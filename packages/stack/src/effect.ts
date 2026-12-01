@@ -600,6 +600,12 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
         return yield* run(current.rpc).pipe(Effect.tapError(dropIfGone(current)));
       }),
     ).pipe(Effect.retry({ times: 1, while: ownerGone }), Effect.provideContext(services));
+  const ownerFailure = (operation: string, cause: unknown, access: HostAccess | undefined) =>
+    Effect.gen(function* () {
+      const detail =
+        lostMidCall(cause) && access !== undefined ? yield* observeLostOwner(access) : undefined;
+      return yield* failure(operation, cause, undefined, detail);
+    });
   const call = <A, E, R>(
     operation: string,
     run: (rpc: Client) => Effect.Effect<A, E, R>,
@@ -609,14 +615,7 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
       const reached = yield* Ref.make<HostAccess | undefined>(undefined);
       return yield* invoke(run, reach, reached).pipe(
         Effect.catch((cause) =>
-          Effect.gen(function* () {
-            const access = yield* Ref.get(reached);
-            const detail =
-              lostMidCall(cause) && access !== undefined
-                ? yield* observeLostOwner(access)
-                : undefined;
-            return yield* failure(operation, cause, undefined, detail);
-          }),
+          Ref.get(reached).pipe(Effect.flatMap((access) => ownerFailure(operation, cause, access))),
         ),
       );
     });
@@ -849,7 +848,9 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
               started = true;
             }),
           ),
-          Stream.mapError((cause) => failure("command", cause)),
+          Stream.catch((cause) =>
+            Stream.fromEffect(ownerFailure("command", cause, current.access)),
+          ),
           Stream.runForEach((event): Effect.Effect<void, E | StackError, R> =>
             Match.valueTags(event, {
               Attached: () =>
