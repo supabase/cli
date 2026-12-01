@@ -14,7 +14,11 @@ import {
 import { Command, type Param } from "effect/cli";
 
 import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
-import { failureBesideClosedStdout, ignoreStdoutClosed } from "../shared/output/errors.ts";
+import {
+  failureBesideClosedStdout,
+  ignoreStdoutClosed,
+  reportsOnStderr,
+} from "../shared/output/errors.ts";
 import { withJsonErrorHandling } from "../shared/output/json-error-handling.ts";
 import { normalizeCliError } from "../shared/output/normalize-error.ts";
 import { Output } from "../shared/output/output.service.ts";
@@ -70,26 +74,12 @@ interface ResultReadyContext {
   readonly ux: Pick<CommandUXShape, "writeStdoutLine">;
 }
 
-interface FailureReadyContext {
-  readonly ux: {
-    readonly writeStderrLine: (
-      text: string,
-      options?: { readonly suppressInTextMode?: boolean },
-    ) => Effect.Effect<void>;
-  };
-}
-
 /**
  * Hooks let commands react to named events while the executor owns their order.
  * Add a hook when a command needs to act at a distinct point in its lifecycle,
  * for example after result delivery or when the invocation ends.
  */
-interface FailureHooks<E> {
-  /** Runs after required cleanup for typed failures without defects or interruption. Only an emitted line replaces default reporting. */
-  readonly onFailureReady?: (error: E, context: FailureReadyContext) => Effect.Effect<void>;
-}
-
-interface ManagedHooks<A, E> extends FailureHooks<E> {
+interface ManagedHooks<A> {
   /**
    * Runs once in every output mode after the handler returns and required cleanup succeeds.
    * Use only data and services that survive cleanup. Failure or interruption skips the hook.
@@ -127,7 +117,7 @@ type Declaration<
   PR,
 > = Handler<Flags, Project, A, E, R, PE, PR> & {
   readonly output: S;
-  readonly hooks?: ManagedHooks<NoInfer<A>, ManagedFailure<E, PE>>;
+  readonly hooks?: ManagedHooks<NoInfer<A>>;
 };
 
 type LegacyDeclaration<Flags, Project extends ProjectRef, E, R, PE, PR> = Handler<
@@ -150,10 +140,8 @@ type VoidDeclaration<Flags, Project extends ProjectRef, E, R, PE, PR> = Handler<
   PR
 > & {
   readonly output?: never;
-  readonly hooks?: FailureHooks<ManagedFailure<E, PE>> & { readonly onResultReady?: never };
+  readonly hooks?: never;
 };
-
-type ManagedFailure<E, PE> = NoInfer<E | PE> | InvalidOutputFormatError | RemovedSurfaceError;
 
 type ManagedDeclaration<
   Flags,
@@ -384,31 +372,17 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
     const writeTerminal = (write: () => Effect.Effect<void>) =>
       writeOutput(markAttempt(response.markAttempt), write);
 
-    const finish = <E>(
-      exit: Exit.Exit<void, E>,
-      onFailureReady?: FailureHooks<E>["onFailureReady"],
-    ) =>
+    const finish = <Failure>(exit: Exit.Exit<void, Failure>) =>
       Effect.gen(function* () {
         if (Exit.isSuccess(exit)) return;
         // The runner reports defects after shutdown, where a signal can still suppress diagnostics.
         if (!Cause.hasDies(exit.cause) && !Cause.hasInterrupts(exit.cause)) {
           const typed = Cause.findErrorOption(exit.cause);
-          if (Option.isSome(typed)) {
-            if (onFailureReady) {
-              yield* onFailureReady(typed.value, {
-                ux: {
-                  writeStderrLine: (text, options) =>
-                    options?.suppressInTextMode && !isMachine(output)
-                      ? Effect.void
-                      : writeTerminal(() => ux.writeStderrLine(text)),
-                },
-              });
-            }
-            if (isMachine(output) && !(yield* Ref.get(attempted))) {
-              yield* ignoreStdoutClosed(
-                writeTerminal(() => output.fail(normalizeCliError(typed.value))),
-              );
-            }
+          if (Option.isSome(typed) && isMachine(output) && !(yield* Ref.get(attempted))) {
+            const error = normalizeCliError(typed.value);
+            yield* reportsOnStderr(typed.value)
+              ? writeTerminal(() => ux.writeStderrLine(error.message))
+              : ignoreStdoutClosed(writeTerminal(() => output.fail(error)));
           }
         }
         return yield* Effect.failCause(exit.cause);
@@ -425,7 +399,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
         Effect.onExit((exit) => closeRequiredIfNotEntered(exit)),
         Effect.exit,
       );
-      return yield* finish(exit, declaration.hooks?.onFailureReady);
+      return yield* finish(exit);
     }
 
     const exit = yield* Effect.gen(function* () {
@@ -448,7 +422,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
       Effect.onExit((exit) => closeRequiredIfNotEntered(exit)),
       Effect.exit,
     );
-    return yield* finish(exit, declaration.hooks?.onFailureReady);
+    return yield* finish(exit);
   }).pipe(Effect.scoped);
 
 export const commandExecutorLayer = Layer.succeed(CommandExecutor, { run });

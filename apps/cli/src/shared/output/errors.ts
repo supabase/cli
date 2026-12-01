@@ -31,6 +31,19 @@ export class NonInteractiveError extends Data.TaggedError("NonInteractiveError")
 }
 
 /**
+ * Symbol under which an error class declares that machine modes report it as a plain stderr
+ * line, leaving stdout without a structured error.
+ */
+export const ReportOnStderrId: unique symbol = Symbol("@supabase/cli/output/ReportOnStderr");
+
+/** Whether an error declares the stderr report through `ReportOnStderrId`. */
+export const reportsOnStderr = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  ReportOnStderrId in error &&
+  error[ReportOnStderrId] === true;
+
+/**
  * The process reading stdout closed it, for example `supabase … | head`. It ends the command
  * through its finalizers and exits 0, the way a Unix tool stops on a broken pipe.
  */

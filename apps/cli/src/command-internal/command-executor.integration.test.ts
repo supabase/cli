@@ -59,19 +59,13 @@ it("requires explicit and exclusive result ownership", () => {
   // @ts-expect-error Legacy declarations cannot supply an output schema.
   withLegacyOutputHandler({ handler, runtime, output });
   // @ts-expect-error Legacy declarations cannot supply hooks.
-  withLegacyOutputHandler({ handler, runtime, hooks: { onFailureReady: () => Effect.void } });
+  withLegacyOutputHandler({ handler, runtime, hooks: { onResultReady: () => Effect.void } });
   withManagedHandler({
     output,
     handler,
     runtime,
     // @ts-expect-error Hook effects cannot ask for operation services.
     hooks: { onResultReady: () => Effect.asVoid(LinkedProjectCache) },
-  });
-  withManagedHandler({
-    handler: () => Effect.void,
-    runtime,
-    // @ts-expect-error Failure hooks also cannot ask for operation services.
-    hooks: { onFailureReady: () => Effect.asVoid(LinkedProjectCache) },
   });
 });
 
@@ -137,12 +131,6 @@ it.effect.each(["managed", "legacy"] as const)(
             withManagedHandler({
               ...declaration,
               output,
-              hooks: {
-                onFailureReady: (error, { ux }) => {
-                  expect(error).toBe(failure);
-                  return ux.writeStderrLine(error.message);
-                },
-              },
             }),
           )
         : command.pipe(
@@ -154,7 +142,6 @@ it.effect.each(["managed", "legacy"] as const)(
     return Effect.gen(function* () {
       const error = yield* Effect.flip(Command.runWith(configured, { version: "test" })([]));
       expect(error).toBe(failure);
-      expect(out.stderrText).toBe(adapter === "managed" ? "project resolution failed\n" : "");
       expect(entries).toBe(0);
       expect(cache.cacheCount).toBe(0);
       expect(telemetry.flushCount).toBe(0);
@@ -180,10 +167,6 @@ it.effect("releases required resources before reporting a rejected output flag",
         completion: commandRuntimeLayer(["test"]),
       },
       handler: () => record("handler").pipe(Effect.as({ output: { value: "unexpected" } })),
-      hooks: {
-        onFailureReady: (error, { ux }) =>
-          record("hook").pipe(Effect.andThen(ux.writeStderrLine(error.message))),
-      },
     }),
     Command.withGlobalFlags([OutputFlag]),
   );
@@ -193,8 +176,7 @@ it.effect("releases required resources before reporting a rejected output flag",
       Command.runWith(command, { version: "test" })(["-o", "table"]),
     );
     expect(error).toBeInstanceOf(InvalidOutputFormatError);
-    expect(out.stderrText).toBe(`${error.message}\n`);
-    expect(events).toEqual(["acquire", "release", "hook"]);
+    expect(events).toEqual(["acquire", "release"]);
   }).pipe(Effect.provide(Layer.merge(commandExecutorLayer, collaborators(out))));
 });
 

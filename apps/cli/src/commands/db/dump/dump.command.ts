@@ -1,4 +1,3 @@
-import { Effect, Predicate } from "effect";
 import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
@@ -94,12 +93,6 @@ export const dbDumpCommand = Command.make("dump", config).pipe(
     config,
     handler: dbDump,
     runtime: dbDumpRuntime,
-    hooks: {
-      onFailureReady: (error, { ux }) =>
-        Predicate.isTagged(error, "DbDumpRunError")
-          ? ux.writeStderrLine(error.message, { suppressInTextMode: true })
-          : Effect.void,
-    },
   }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),

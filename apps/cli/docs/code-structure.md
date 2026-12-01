@@ -56,10 +56,14 @@ example, opens a byte stream for stdout but uses a file sink for `--file` writes
 Use a hook when a message should wait until the command's outcome is known and required cleanup has finished.
 Legacy handlers own their output and do not use managed hooks.
 
-- `hooks.onResultReady` lets a schema-backed command present its result after cleanup succeeds and before the executor writes machine output.
-- `hooks.onFailureReady` lets a schema-backed or void command report a typed failure from flag validation, project resolution, or the handler. Even if validation fails before the handler starts, the executor releases any acquired required layers first. Defects and interruption skip this hook.
+`hooks.onResultReady` lets a schema-backed command present its result after cleanup succeeds and before the executor writes machine output.
 
-To replace default failure reporting, write a stderr line through the failure hook's `ux`. Use `suppressInTextMode` to keep default reporting in text mode.
+### Failure Reporting
+
+In machine modes, a typed failure is reported as a structured error on stdout. Two cases send a plain message to stderr instead, and neither changes text-mode reporting:
+
+- The first non-empty write to a `withByteSink` stream reserves stdout for bytes for the rest of the invocation. Later failures, including errors during cleanup, go to stderr. Opening a stream without writing reserves nothing.
+- An error class that declares `ReportOnStderrId` (see [output errors](../src/shared/output/errors.ts)) goes to stderr even when stdout is empty. `DbDumpRunError` declares it, so a failed `pg_dump` never puts a structured error where a script expects SQL.
 
 ## Dependency Direction
 

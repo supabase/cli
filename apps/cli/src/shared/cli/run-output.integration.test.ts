@@ -29,7 +29,7 @@ import {
   withManagedHandler,
 } from "../../command-internal/command-executor.ts";
 import { OutputFormatFlag } from "../../command-internal/global-flags.ts";
-import { StdoutClosedError } from "../output/errors.ts";
+import { ReportOnStderrId, StdoutClosedError } from "../output/errors.ts";
 import { withJsonErrorHandling } from "../output/json-error-handling.ts";
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { Output } from "../output/output.service.ts";
@@ -92,7 +92,6 @@ const runCommand = (options: {
     Error,
     ProcessControl | Scope.Scope | Output | string
   >;
-  readonly failureHook?: "report" | "machine only" | "silent";
   readonly required?: Layer.Layer<string, Error>;
   readonly out: OutputHarness;
   readonly format?: "text" | "json";
@@ -120,26 +119,6 @@ const runCommand = (options: {
         commandRuntimeLayer(["test"]),
       ),
     };
-    const hooks = {
-      onFailureReady: (
-        error: Error,
-        {
-          ux,
-        }: {
-          ux: {
-            writeStderrLine: (
-              text: string,
-              options: { suppressInTextMode: boolean },
-            ) => Effect.Effect<void>;
-          };
-        },
-      ) =>
-        options.failureHook === "silent" || options.failureHook === undefined
-          ? Effect.void
-          : ux.writeStderrLine(`hook: ${error.message}`, {
-              suppressInTextMode: options.failureHook === "machine only",
-            }),
-    };
     const command = Command.make("supabase").pipe(Command.withGlobalFlags([OutputFormatFlag]));
     const root =
       byteStreamHandler !== undefined
@@ -147,7 +126,6 @@ const runCommand = (options: {
             withManagedHandler({
               runtime,
               handler: () => byteStreamHandler,
-              hooks,
             }),
           )
         : options.owner === "legacy baseline"
@@ -164,7 +142,6 @@ const runCommand = (options: {
                   output: Schema.Struct({ value: Schema.String }),
                   handler: () => Effect.map(handler(), (output) => ({ output })),
                   runtime,
-                  hooks,
                 }),
               );
     const argv = process.argv;
@@ -350,7 +327,6 @@ it.live.each([
             ),
         ),
       ),
-      failureHook: scenario === "before output" ? "silent" : "report",
       byteStreamHandler: Effect.gen(function* () {
         const { writeStderrLine, withByteSink } = yield* CommandUX;
         if (scenario === "before output") yield* writeStderrLine("handler progress");
@@ -382,13 +358,11 @@ it.live.each([
     expect(out.stderrText).toBe(
       scenario === "failed writer"
         ? writerDiagnostic
-        : scenario === "partial output"
-          ? "hook: managed failure\n"
-          : scenario === "release defect"
-            ? "managed failure\n"
-            : scenario === "before output"
-              ? "handler progress\n"
-              : "",
+        : scenario === "partial output" || scenario === "release defect"
+          ? "managed failure\n"
+          : scenario === "before output"
+            ? "handler progress\n"
+            : "",
     );
     expect(attempts).toEqual([
       scenario === "closed stdout" ? 0 : scenario === "failed writer" ? 1 : 7,
@@ -419,59 +393,39 @@ it.live("releases required services before writing a machine result", () =>
   }),
 );
 
-it.live.each([
-  { format: "json", hook: "silent", custom: false },
-  { format: "json", hook: "machine only", custom: true },
-  { format: "text", hook: "machine only", custom: false },
-  { format: "text", hook: "report", custom: true },
-] as const)("routes a typed $format failure with a $hook hook", ({ format, hook, custom }) =>
+it.live.each(["json", "text"] as const)("routes a %s failure before a sink opens", (format) =>
   Effect.gen(function* () {
     const out = mockOutput({ format });
     const attempts = yield* runCommand({
       out,
       format,
-      failureHook: hook,
       handler: Effect.fail(managedError),
       duringDrain: () =>
         Effect.sync(() => {
-          expect(out.failures).toEqual(!custom && format === "json" ? report : []);
+          expect(out.failures).toEqual(format === "json" ? report : []);
         }),
     });
     expect(out.stdoutText).toBe("");
-    expect(out.stderrText).toBe(custom ? "hook: managed failure\n" : "");
-    expect(out.failures).toEqual(custom ? [] : report);
+    expect(out.stderrText).toBe("");
+    expect(out.failures).toEqual(report);
     expect(attempts).toEqual([7]);
   }),
 );
 
-it.live.each(["defect", "interrupt"] as const)(
-  "routes a failure-hook stderr %s through the runner",
-  (outcome) =>
+it.live.each(["json", "text"] as const)(
+  "reports a %s failure that declares the stderr report exactly once",
+  (format) =>
     Effect.gen(function* () {
-      const out = mockOutput({ format: "json" });
-      const writer = Layer.effect(
-        Output,
-        Effect.map(Output, (output) => ({
-          ...output,
-          raw: (text, stream) =>
-            stream === "stderr" && text === "hook: managed failure\n"
-              ? outcome === "defect"
-                ? Effect.die(new Error("stderr unavailable"))
-                : Effect.interrupt
-              : output.raw(text, stream),
-        })),
-      ).pipe(Layer.provide(out.layer));
-      const attempts = yield* runCommand({
-        out,
-        writer,
-        failureHook: "report",
-        handler: Effect.fail(managedError),
-        duringDrain: () => Effect.sync(() => expect(out.stderrText).toBe("")).pipe(Effect.asVoid),
+      const out = mockOutput({ format });
+      const declared = Object.assign(new Error("managed failure"), {
+        [Runtime.errorExitCode]: 7,
+        [ReportOnStderrId]: true,
       });
+      const attempts = yield* runCommand({ out, format, handler: Effect.fail(declared) });
       expect(out.stdoutText).toBe("");
-      expect(out.stderrText).toBe(outcome === "defect" ? writerDiagnostic : "");
-      expect(out.failures).toEqual([]);
-      expect(attempts).toEqual([outcome === "defect" ? 1 : 130]);
+      expect(out.stderrText).toBe(format === "json" ? "managed failure\n" : "");
+      expect(out.failures).toEqual(format === "json" ? [] : report);
+      expect(attempts).toEqual([7]);
     }),
 );
 

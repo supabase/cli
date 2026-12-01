@@ -11,6 +11,7 @@ import {
   Layer,
   Option,
   Path,
+  PlatformError,
   Redacted,
   Schema,
   Stream,
@@ -377,6 +378,10 @@ function mockDockerRun(opts: {
     runStream: (runOpts, streamOpts) =>
       Effect.gen(function* () {
         allOpts.push(runOpts);
+        const next = queue.shift();
+        const r = next ?? { exitCode: opts.exitCode, stdout: opts.stdout, stderr: opts.stderr };
+        const bytes = new TextEncoder().encode(r.stdout ?? "");
+        if (bytes.length > 0) yield* streamOpts.onStdout(bytes);
         if (opts.runFails === true) {
           return yield* new DockerRunError({
             message: "failed to run docker: not found",
@@ -384,10 +389,6 @@ function mockDockerRun(opts: {
             daemonDown: false,
           });
         }
-        const next = queue.shift();
-        const r = next ?? { exitCode: opts.exitCode, stdout: opts.stdout, stderr: opts.stderr };
-        const bytes = new TextEncoder().encode(r.stdout ?? "");
-        if (bytes.length > 0) yield* streamOpts.onStdout(bytes);
         return { exitCode: r.exitCode ?? 0, stderr: r.stderr ?? "" };
       }),
   });
@@ -417,6 +418,10 @@ function mockBundledPostgresClient(opts: {
       Effect.gen(function* () {
         allOpts.push(runOpts);
         if (opts.onRun !== undefined) yield* opts.onRun(runOpts);
+        const next = queue.shift();
+        const r = next ?? { exitCode: opts.exitCode, stdout: opts.stdout, stderr: opts.stderr };
+        const bytes = new TextEncoder().encode(r.stdout ?? "");
+        if (bytes.length > 0) yield* runOpts.onStdout(bytes);
         if (opts.runFails === true) {
           return yield* new DockerRunError({
             message: "failed to run docker: not found",
@@ -424,10 +429,6 @@ function mockBundledPostgresClient(opts: {
             daemonDown: false,
           });
         }
-        const next = queue.shift();
-        const r = next ?? { exitCode: opts.exitCode, stdout: opts.stdout, stderr: opts.stderr };
-        const bytes = new TextEncoder().encode(r.stdout ?? "");
-        if (bytes.length > 0) yield* runOpts.onStdout(bytes);
         return { exitCode: r.exitCode ?? 0, stderr: r.stderr ?? "" };
       }),
   });
@@ -1344,6 +1345,116 @@ describe("db dump integration", () => {
       const exit = yield* dbDump(flags()).pipe(Effect.exit);
       expect(Exit.isFailure(exit)).toBe(true);
       expect(failMessage(exit)).toBe("error running container: exit 1");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.each(["json", "stream-json"] as const)(
+    "%s mode: reports a pg_dump failure on stderr and keeps stdout empty",
+    (format) => {
+      const { layer, out } = setup({ format, isLocal: true, exitCode: 1 });
+      return Effect.gen(function* () {
+        const exit = yield* dbDump(flags()).pipe(Effect.exit);
+        expect(failMessage(exit)).toBe("error running container: exit 1");
+        expect(out.stdoutText).toBe("");
+        expect(out.failures).toEqual([]);
+        expect(out.stderrText).toBe(
+          "Dumping schemas from local database...\nerror running container: exit 1\n",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect.each(["json", "stream-json"] as const)(
+    "%s mode: reports a container launch failure as a structured error",
+    (format) => {
+      const { layer, out } = setup({ format, isLocal: true, runFails: true });
+      return Effect.gen(function* () {
+        const exit = yield* dbDump(flags()).pipe(Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        expect(out.stdoutText).toBe("");
+        expect(out.failures).toEqual([
+          expect.objectContaining({
+            code: "DockerRunError",
+            message: "failed to run docker: not found",
+          }),
+        ]);
+        expect(out.stderrText).toBe("Dumping schemas from local database...\n");
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect.each(["json", "stream-json"] as const)(
+    "%s mode: keeps stdout to the partial dump when the container fails mid-stream",
+    (format) => {
+      const { layer, out } = setup({ format, isLocal: true, runFails: true, stdout: "partial\n" });
+      return Effect.gen(function* () {
+        const exit = yield* dbDump(flags()).pipe(Effect.exit);
+        expect(failMessage(exit)).toBe("failed to run docker: not found");
+        expect(out.stdoutText).toBe("partial\n");
+        expect(out.failures).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("json mode: reports a --file write failure as a structured error", () => {
+    const { layer, out } = setup({
+      format: "json",
+      isLocal: true,
+      workdir: tmp.current,
+      stdout: "CREATE SCHEMA x;\n",
+    });
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const writer = FileSystem.FileSystem.of({
+        ...fs,
+        open: (file, options) =>
+          fs.open(file, options).pipe(
+            Effect.map((handle) => ({
+              ...handle,
+              writeAll: () =>
+                Effect.fail(
+                  PlatformError.systemError({
+                    _tag: "Unknown",
+                    module: "FileSystem",
+                    method: "writeAll",
+                    description: "no space left on device",
+                    pathOrDescriptor: file,
+                  }),
+                ),
+            })),
+          ),
+      });
+      const exit = yield* dbDump(flags({ file: Option.some("full.sql") })).pipe(
+        Effect.provideService(FileSystem.FileSystem, writer),
+        Effect.exit,
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(out.stdoutText).toBe("");
+      expect(out.failures).toEqual([
+        expect.objectContaining({
+          code: "DbDumpOpenFileError",
+          message: expect.stringContaining("no space left on device"),
+        }),
+      ]);
+      expect(out.stderrText).toBe("Dumping schemas from local database...\n");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("json mode: reports an unwritable --file path as a structured error", () => {
+    const { layer, out } = setup({ format: "json", isLocal: true, workdir: tmp.current });
+    return Effect.gen(function* () {
+      const exit = yield* dbDump(flags({ file: Option.some("missing-dir/out.sql") })).pipe(
+        Effect.exit,
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(out.stdoutText).toBe("");
+      expect(out.failures).toEqual([
+        expect.objectContaining({
+          code: "DbDumpOpenFileError",
+          message: expect.stringContaining("failed to open dump file: "),
+        }),
+      ]);
+      expect(out.stderrText).toBe("");
     }).pipe(Effect.provide(layer));
   });
 

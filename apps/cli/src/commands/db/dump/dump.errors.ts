@@ -5,6 +5,7 @@ import {
   type CliErrorActionabilityDeclaration,
   ErrorActionabilityId,
 } from "../../../shared/telemetry/error-actionability.ts";
+import { ReportOnStderrId } from "../../../shared/output/errors.ts";
 
 /**
  * `--use-copy` / `--exclude` were passed without `--data-only`; message text
@@ -51,6 +52,9 @@ export class DbDumpRunError extends Data.TaggedError("DbDumpRunError")<{
   readonly suggestion?: string;
   readonly cause?: unknown;
 }> {
+  // Scripts read the dump from stdout, so the failure stays off it in every output mode.
+  readonly [ReportOnStderrId] = true;
+
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return causeDeclaration(this.cause) ?? actionability.dbConnection;
   }
