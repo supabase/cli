@@ -55,6 +55,20 @@ describe("reconcileMigrations", () => {
     }
   });
 
+  it("suggests --include-all when a local-only version precedes a matched remote one", () => {
+    const result = reconcileMigrations(["100", "300"], ["100", "200", "300"], "--remote");
+    expect(result.kind === "conflict" && stripAnsi(result.suggestion)).toContain(
+      "supabase db push --include-all --dry-run --remote\n",
+    );
+  });
+
+  it("omits --include-all when only a to-be-reverted remote version is newer", () => {
+    const result = reconcileMigrations(["100", "300"], ["100", "200"], "--remote");
+    const text = result.kind === "conflict" ? stripAnsi(result.suggestion) : "";
+    expect(text).toContain("supabase db push --dry-run --remote\n");
+    expect(text).not.toContain("--include-all");
+  });
+
   it("reports a conflict with an extra local migration", () => {
     const result = reconcileMigrations([], ["20240102000000"], "--remote");
     expect(result.kind).toBe("conflict");
@@ -86,7 +100,7 @@ describe("reconcileMigrations", () => {
   it("does not pair versions that differ only in leading zeros", () => {
     expect(reconcileMigrations(["1"], ["01"], "--remote")).toEqual({
       kind: "conflict",
-      suggestion: suggestMigrationRepair(["1"], ["01"], "--remote", "1"),
+      suggestion: suggestMigrationRepair(["1"], ["01"], "--remote", undefined),
     });
   });
 
@@ -234,17 +248,23 @@ describe("suggestMigrationRepair", () => {
     expect(out).toContain("supabase db push --include-all --remote\n");
   });
 
+  it("offers no push when every difference is remote-only", () => {
+    expect(stripAnsi(suggestMigrationRepair(["111"], [], "--local", undefined))).not.toContain(
+      "db push",
+    );
+  });
+
   it("omits the reverted section when no version exists only on the remote", () => {
     expect(stripAnsi(suggestMigrationRepair([], ["300"], "", "200"))).not.toContain("reverted");
   });
 
   it("puts the target last in every repair command, so --remote cannot swallow a version", () => {
-    expect(stripAnsi(suggestMigrationRepair(["111"], [], "--local"))).toContain(
+    expect(stripAnsi(suggestMigrationRepair(["111"], [], "--local", undefined))).toContain(
       "supabase migration repair --status reverted 111 --local",
     );
-    expect(stripAnsi(suggestMigrationRepair([], ["222"], "--remote=<db-url>"))).toContain(
-      "supabase migration repair --status applied 222 --remote=<db-url>",
-    );
+    expect(
+      stripAnsi(suggestMigrationRepair([], ["222"], "--remote=<db-url>", undefined)),
+    ).toContain("supabase migration repair --status applied 222 --remote=<db-url>");
   });
 });
 

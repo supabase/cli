@@ -177,6 +177,7 @@ export function reconcileMigrations(
   const sortedRemote = sortMigrationVersions(remote);
   const extraRemote: Array<string> = [];
   const extraLocal: Array<string> = [];
+  let latestMatched: string | undefined;
   let i = 0;
   let j = 0;
   while (i < sortedRemote.length || j < sortedLocal.length) {
@@ -203,6 +204,7 @@ export function reconcileMigrations(
       extraRemote.push(remoteVersion);
       i++;
     } else {
+      latestMatched = remoteVersion;
       i++;
       j++;
     }
@@ -210,12 +212,7 @@ export function reconcileMigrations(
   if (extraRemote.length + extraLocal.length > 0) {
     return {
       kind: "conflict",
-      suggestion: suggestMigrationRepair(
-        extraRemote,
-        extraLocal,
-        targetFlags,
-        sortedRemote.findLast((version) => parseMigrationVersion(version) !== undefined),
-      ),
+      suggestion: suggestMigrationRepair(extraRemote, extraLocal, targetFlags, latestMatched),
     };
   }
   if (local.length === 0) {
@@ -229,13 +226,13 @@ export const withTargetFlags = (command: string, targetFlags: string): string =>
 
 /**
  * Builds the conflict suggestion: remote-only versions are marked reverted, local-only versions
- * are pushed first, and `repair --status applied` is offered only for SQL that already ran.
+ * are pushed first (`--include-all` when older than the latest version present on both sides), and `repair --status applied` is offered only for SQL that already ran.
  */
 export function suggestMigrationRepair(
   extraRemote: ReadonlyArray<string>,
   extraLocal: ReadonlyArray<string>,
   targetFlags: string,
-  latestRemote?: string,
+  latestMatched: string | undefined,
 ): string {
   let result = "\nMake sure your local git repo is up-to-date. If the error persists:\n";
   if (extraRemote.length > 0) {
@@ -246,8 +243,8 @@ export function suggestMigrationRepair(
   }
   if (extraLocal.length > 0) {
     const needsIncludeAll =
-      latestRemote !== undefined &&
-      extraLocal.some((version) => compareMigrationVersions(version, latestRemote) < 0);
+      latestMatched !== undefined &&
+      extraLocal.some((version) => compareMigrationVersions(version, latestMatched) < 0);
     const push = needsIncludeAll ? "supabase db push --include-all" : "supabase db push";
     result += `\nLocal-only versions are usually unpushed migrations. Preview, then push them to run their SQL:\n`;
     result += `${bold(withTargetFlags(`${push} --dry-run`, targetFlags))}\n`;
