@@ -887,6 +887,14 @@ export const runCli = Effect.fnUntraced(function* <
           : Effect.void;
       const exit = yield* program.pipe(
         Effect.provideService(TerminalResponse, {
+          reportFailure: (cause) => {
+            const remaining = failureBesideClosedStdout(cause);
+            return remaining !== undefined && shouldReportFailure(exitCodeForFailure(remaining))
+              ? Ref.set(terminalResponse, "attempted").pipe(
+                  Effect.andThen(() => reportFailure(remaining)),
+                )
+              : Effect.void;
+          },
           markAttempt: Ref.set(terminalResponse, "attempted"),
           markStreamAttempt: Ref.update(terminalResponse, (state) =>
             state === "pending" ? "streaming" : state,

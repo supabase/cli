@@ -31,6 +31,7 @@ import {
 import { OutputFormatFlag } from "../../command-internal/global-flags.ts";
 import { ReportOnStderrId, StdoutClosedError } from "../output/errors.ts";
 import { withJsonErrorHandling } from "../output/json-error-handling.ts";
+import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { Output } from "../output/output.service.ts";
 import { commandRuntimeLayer } from "../runtime/command-runtime.layer.ts";
@@ -94,8 +95,11 @@ const runCommand = (options: {
   >;
   readonly required?: Layer.Layer<string, Error>;
   readonly out: OutputHarness;
+  readonly analytics?: ReturnType<typeof mockAnalytics>;
   readonly format?: "text" | "json";
   readonly writer?: Layer.Layer<Output>;
+  readonly flush?: Effect.Effect<void>;
+  readonly signal?: "SIGINT" | "SIGTERM";
   readonly beforeDrain?: Effect.Effect<void>;
   readonly finishDrain?: Effect.Effect<void>;
   readonly duringDrain?: (signal: Effect.Effect<void>) => Effect.Effect<void>;
@@ -103,7 +107,7 @@ const runCommand = (options: {
   Effect.gen(function* () {
     const { out, format = "json", writer = out.layer } = options;
     const drain = yield* gate;
-    const sigint = yield* Deferred.make<"SIGINT">();
+    const signal = yield* Deferred.make<"SIGINT" | "SIGTERM">();
     const signalWon = yield* Deferred.make<void>();
     const attempts: number[] = [];
     let exitCode: number | undefined;
@@ -115,7 +119,13 @@ const runCommand = (options: {
         writer,
         commandExecutorLayer,
         mockLinkedProjectCacheLayer,
-        mockTelemetryStateLayer,
+        Layer.effect(
+          TelemetryState,
+          Effect.map(TelemetryState, (state) => ({
+            ...state,
+            flush: options.flush ?? state.flush,
+          })),
+        ).pipe(Layer.provide(mockTelemetryStateLayer)),
         commandRuntimeLayer(["test"]),
       ),
     };
@@ -148,7 +158,7 @@ const runCommand = (options: {
     process.argv = [argv[0] ?? "bun", "supabase", "--output-format", format];
     processState.output = writer;
     processState.control = ProcessControl.of({
-      awaitSignal: () => Deferred.await(sigint),
+      awaitSignal: () => Deferred.await(signal),
       awaitShutdown: Effect.never,
       // The runner holds SIGHUP only after its signal race chooses the signal branch.
       holdSignals: (signals) =>
@@ -169,7 +179,7 @@ const runCommand = (options: {
         runCli(root, {
           agentDefaultOutputFormat: "json",
           analyticsLayer: Layer.merge(
-            mockAnalytics().layer,
+            (options.analytics ?? mockAnalytics()).layer,
             Layer.effectDiscard(
               Effect.addFinalizer(() =>
                 drain.hold.pipe(Effect.andThen(options.finishDrain ?? Effect.void)),
@@ -187,7 +197,9 @@ const runCommand = (options: {
             expect(attempts).toEqual([]);
             yield* (
               options.duringDrain?.(
-                Deferred.succeed(sigint, "SIGINT").pipe(Effect.andThen(Deferred.await(signalWon))),
+                Deferred.succeed(signal, options.signal ?? "SIGINT").pipe(
+                  Effect.andThen(Deferred.await(signalWon)),
+                ),
               ) ?? Effect.void
             );
           }).pipe(Effect.ensuring(drain.open));
@@ -393,23 +405,31 @@ it.live("releases required services before writing a machine result", () =>
   }),
 );
 
-it.live.each(["json", "text"] as const)("routes a %s failure before a sink opens", (format) =>
-  Effect.gen(function* () {
-    const out = mockOutput({ format });
-    const attempts = yield* runCommand({
-      out,
-      format,
-      handler: Effect.fail(managedError),
-      duringDrain: () =>
-        Effect.sync(() => {
-          expect(out.failures).toEqual(format === "json" ? report : []);
-        }),
-    });
-    expect(out.stdoutText).toBe("");
-    expect(out.stderrText).toBe("");
-    expect(out.failures).toEqual(report);
-    expect(attempts).toEqual([7]);
-  }),
+it.live.each(["json", "text"] as const)(
+  "reports a typed %s failure before telemetry flush",
+  (format) =>
+    Effect.gen(function* () {
+      const out = mockOutput({ format });
+      const flush = yield* gate;
+      const attempts = yield* runCommand({
+        out,
+        format,
+        handler: Effect.fail(managedError),
+        flush: flush.hold,
+        beforeDrain: flush.awaitHeld.pipe(
+          Effect.andThen(() =>
+            Effect.sync(() => {
+              expect(out.failures).toEqual(report);
+            }),
+          ),
+          Effect.ensuring(flush.open),
+        ),
+      });
+      expect(out.stdoutText).toBe("");
+      expect(out.stderrText).toBe("");
+      expect(out.failures).toEqual(report);
+      expect(attempts).toEqual([7]);
+    }),
 );
 
 it.live.each(["json", "text"] as const)(
@@ -429,20 +449,23 @@ it.live.each(["json", "text"] as const)(
     }),
 );
 
-it.live("suppresses the pending text failure if SIGINT wins during the analytics drain", () =>
-  Effect.gen(function* () {
-    const out = mockOutput({ format: "text" });
-    const attempts = yield* runCommand({
-      out,
-      format: "text",
-      handler: Effect.fail(managedError),
-      duringDrain: (signal) => signal,
-    });
-    expect(attempts).toEqual([130]);
-    expect(out.failures).toEqual([]);
-    expect(out.stdoutText).toBe("");
-    expect(out.stderrText).toBe("");
-  }),
+it.live.each(["SIGINT", "SIGTERM"] as const)(
+  "keeps the text diagnostic if %s wins during the analytics drain",
+  (signal) =>
+    Effect.gen(function* () {
+      const out = mockOutput({ format: "text" });
+      const attempts = yield* runCommand({
+        out,
+        format: "text",
+        handler: Effect.fail(managedError),
+        signal,
+        duringDrain: (interrupt) => interrupt,
+      });
+      expect(attempts).toEqual([130]);
+      expect(out.failures).toEqual(report);
+      expect(out.stdoutText).toBe("");
+      expect(out.stderrText).toBe("");
+    }),
 );
 
 it.live.each([
@@ -453,9 +476,16 @@ it.live.each([
     stderr: writerDiagnostic,
     code: 1,
   },
+  {
+    name: "a writer defect with a requested exit code",
+    defect: Object.assign(new Error("stdout write failed"), { [Runtime.errorExitCode]: 9 }),
+    stderr: writerDiagnostic,
+    code: 9,
+  },
 ])("does not retry the machine error writer on $name", ({ defect, stderr, code }) =>
   Effect.gen(function* () {
     const out = mockOutput({ format: "json" });
+    const analytics = mockAnalytics();
     const writer = Layer.effect(
       Output,
       Effect.map(Output, (output) => ({
@@ -465,6 +495,7 @@ it.live.each([
     ).pipe(Layer.provide(out.layer));
     const attempts = yield* runCommand({
       out,
+      analytics,
       writer,
       handler: Effect.fail(managedError),
       duringDrain: () =>
@@ -477,6 +508,33 @@ it.live.each([
     expect(out.failures).toEqual(report);
     expect(out.stderrText).toBe(stderr);
     expect(attempts).toEqual([code]);
+    expect(analytics.captured).toContainEqual(
+      expect.objectContaining({
+        event: "cli_command_executed",
+        properties: expect.objectContaining({ exit_code: 1, error_fingerprint: "error:unknown" }),
+      }),
+    );
+  }),
+);
+
+it.live("reports a failed JSON write on stderr when the managed handler dies", () =>
+  Effect.gen(function* () {
+    const out = mockOutput({ format: "json" });
+    const writer = Layer.effect(
+      Output,
+      Effect.map(Output, (output) => ({
+        ...output,
+        fail: (error) => output.fail(error).pipe(Effect.andThen(Effect.die(managedError))),
+      })),
+    ).pipe(Layer.provide(out.layer));
+    const attempts = yield* runCommand({
+      out,
+      writer,
+      handler: Effect.die(new Error("unexpected")),
+    });
+    expect(out.failures).toHaveLength(1);
+    expect(attempts).toEqual([7]);
+    expect(out.stderrText).toBe(writerDiagnostic);
   }),
 );
 
@@ -561,7 +619,7 @@ it.live("preserves a cleanup warning exit code and still writes the result", () 
 );
 
 it.live.each(["handler finalizer", "required service release"] as const)(
-  "reports a %s defect as a command failure after the drain",
+  "reports a %s defect as a command failure before the drain",
   (phase) =>
     Effect.gen(function* () {
       const out = mockOutput({ format: "json" });
@@ -580,7 +638,7 @@ it.live.each(["handler finalizer", "required service release"] as const)(
         ).pipe(Effect.as(result)),
         duringDrain: () =>
           Effect.sync(() => {
-            expect(out.failures).toEqual([]);
+            expect(out.failures).toEqual(report);
           }),
       });
       expect(out.failures).toEqual(report);

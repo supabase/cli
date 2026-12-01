@@ -805,6 +805,7 @@ describe("test db integration", () => {
       expect(connection.connectCalls[0]?.isLocal).toBe(false);
       expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+        `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
         `POST /v1/projects/${VALID_REF}/cli/login-role`,
       ]);
       assertPermissionDrift({

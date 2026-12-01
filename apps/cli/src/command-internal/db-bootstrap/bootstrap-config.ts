@@ -47,6 +47,8 @@ export interface DbBootstrapConfig {
   readonly postgresImage: string;
   /** Unprefixed docker.io identity for INITDB version-compare. Never a slim ghcr ref. */
   readonly postgresConfigImage: string;
+  /** Postgres major of {@link postgresImage}; a `.temp/postgres-version` pin can differ from `majorVersion`. */
+  readonly postgresMajorVersion: number;
   readonly serviceVersionOverrides: LocalServiceVersionOverrides;
   readonly dbHealthTimeoutSeconds: number;
   readonly storageTargetMigration: string;
@@ -97,13 +99,11 @@ export const resolveDbBootstrapConfig = <E>(
 
     // Reads a `supabase/.temp/postgres-version` pin written by `supabase link`; a missing or
     // unreadable pin falls back to the embedded default, so this never fails.
-    const { image: postgresImage, configImage: postgresConfigImage } = yield* resolveDbImage(
-      fs,
-      path,
-      workdir,
-      majorVersion,
-      orioledbVersion,
-    );
+    const {
+      image: postgresImage,
+      configImage: postgresConfigImage,
+      effectiveMajorVersion: postgresMajorVersion,
+    } = yield* resolveDbImage(fs, path, workdir, majorVersion, orioledbVersion);
     // Read once and reused by the fresh-DB one-shot setup jobs regardless of whether this run's
     // volume turns out to be fresh. A missing pin is skipped; an unusable tag fails.
     const serviceVersionOverrides = yield* readServiceVersionOverrides(fs, path, workdir);
@@ -140,6 +140,7 @@ export const resolveDbBootstrapConfig = <E>(
       storageFileSizeLimit,
       postgresImage,
       postgresConfigImage,
+      postgresMajorVersion,
       serviceVersionOverrides,
       dbHealthTimeoutSeconds,
       storageTargetMigration,

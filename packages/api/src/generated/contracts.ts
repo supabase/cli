@@ -8682,6 +8682,50 @@ export const V1UpdateActionRunStatusInput = Schema.Struct({
   deploy: Schema.optionalKey(
     Schema.Literals(["CREATED", "DEAD", "EXITED", "PAUSED", "REMOVING", "RESTARTING", "RUNNING"]),
   ),
+  api_errors: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        step: Schema.Literals([
+          "clone",
+          "pull",
+          "health",
+          "configure",
+          "migrate",
+          "seed",
+          "deploy",
+        ]),
+        method: Schema.String.check(
+          Schema.isMaxCodePoints(16).annotate({ expected: "a string with at most 16 code points" }),
+        ),
+        path: Schema.String.check(
+          Schema.isMaxCodePoints(512).annotate({
+            expected: "a string with at most 512 code points",
+          }),
+        ),
+        status_code: Schema.Number.annotate({
+          description: "HTTP status code of the response, or 0 if the request timed out",
+        })
+          .check(Schema.isInt().annotate({ expected: "an integer" }))
+          .check(
+            Schema.isGreaterThanOrEqualTo(0).annotate({
+              expected: "a value greater than or equal to 0",
+            }),
+          )
+          .check(
+            Schema.isLessThanOrEqualTo(599).annotate({
+              expected: "a value less than or equal to 599",
+            }),
+          ),
+      }),
+    )
+      .annotate({
+        description:
+          "Management API errors of the run so far. For each step whose status is in the request, these replace its stored errors, or clear them if none are listed. Errors of a step without a status in the request are ignored.",
+      })
+      .check(
+        Schema.isMaxLength(200).annotate({ expected: "a value with a length of at most 200" }),
+      ),
+  ),
 });
 export const V1UpdateActionRunStatusOutput = Schema.Struct({ message: Schema.Literal("ok") });
 export const V1UpdateAuthServiceConfigInput = Schema.Struct({
@@ -14795,6 +14839,56 @@ export const V2GetProjectConfigOutput = Schema.Struct({
     }),
   }),
 });
+export const V2GetTraceInput = Schema.Struct({
+  ref: Schema.String.check(
+    Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
+  )
+    .check(
+      Schema.isMaxCodePoints(20).annotate({ expected: "a string with at most 20 code points" }),
+    )
+    .check(
+      Schema.isPattern(new RegExp("^[a-z]+$", "u")).annotate({
+        expected: "a string matching the RegExp ^[a-z]+$",
+      }),
+    ),
+  trace_id: Schema.String.check(
+    Schema.isPattern(new RegExp("^[0-9a-f]{32}$", "u")).annotate({
+      expected: "a string matching the RegExp ^[0-9a-f]{32}$",
+    }),
+  ),
+});
+export const V2GetTraceOutput = Schema.Struct({
+  data: Schema.Array(
+    Schema.Struct({
+      type: Schema.Literal("span").annotate({ description: "Resource type." }),
+      id: Schema.String,
+      attributes: Schema.Struct({
+        parent_span_id: Schema.Union([
+          Schema.String.annotate({
+            description:
+              "Parent span ID, or null for a root span or when the parent is not visible",
+          }),
+          Schema.Null,
+        ]),
+        service_name: Schema.String,
+        span_name: Schema.String,
+        span_kind: Schema.String.annotate({
+          description: "internal, client, server, producer or consumer",
+        }),
+        status_code: Schema.String.annotate({ description: "unset, ok or error" }),
+        start_time: Schema.String.annotate({ description: "Span start, ISO 8601 UTC" }),
+        duration_ns: Schema.Number.annotate({ description: "Span duration in nanoseconds" }).check(
+          Schema.isFinite().annotate({ expected: "a finite number" }),
+        ),
+      }),
+    }),
+  ),
+  meta: Schema.Struct({
+    partial: Schema.Literal(true).annotate({
+      description: "Spans that are untagged or sampled are missing",
+    }),
+  }),
+});
 export const V2GetWarehouseCapacityInput = Schema.Struct({
   ref: Schema.String.check(
     Schema.isMinCodePoints(20).annotate({ expected: "a string with at least 20 code points" }),
@@ -16989,7 +17083,8 @@ export const V2ListNotebooksInput = Schema.Struct({
       ),
       size: Schema.optionalKey(
         Schema.String.annotate({
-          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+          description:
+            "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
         }).check(
           Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
             expected: "a string matching the RegExp ^-?\\d+$",
@@ -17116,7 +17211,8 @@ export const V2ListOrganizationGithubConnectionsInput = Schema.Struct({
       ),
       size: Schema.optionalKey(
         Schema.String.annotate({
-          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+          description:
+            "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
         }).check(
           Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
             expected: "a string matching the RegExp ^-?\\d+$",
@@ -17259,7 +17355,8 @@ export const V2ListOrganizationInvitationsInput = Schema.Struct({
       ),
       size: Schema.optionalKey(
         Schema.String.annotate({
-          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+          description:
+            "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
         }).check(
           Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
             expected: "a string matching the RegExp ^-?\\d+$",
@@ -17471,7 +17568,8 @@ export const V2ListOrganizationMembersInput = Schema.Struct({
       ),
       size: Schema.optionalKey(
         Schema.String.annotate({
-          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+          description:
+            "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
         }).check(
           Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
             expected: "a string matching the RegExp ^-?\\d+$",
@@ -17607,7 +17705,8 @@ export const V2ListOrganizationProjectsInput = Schema.Struct({
       ),
       size: Schema.optionalKey(
         Schema.String.annotate({
-          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+          description:
+            "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
         }).check(
           Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
             expected: "a string matching the RegExp ^-?\\d+$",
@@ -22877,6 +22976,7 @@ export const openApiOperationIdMap = {
   "v2-get-a-compute-instance": "v2GetAComputeInstance",
   "v2-get-notebook": "v2GetNotebook",
   "v2-get-project-config": "v2GetProjectConfig",
+  "v2-get-trace": "v2GetTrace",
   "v2-get-warehouse-capacity": "v2GetWarehouseCapacity",
   "v2-get-warehouse-connection": "v2GetWarehouseConnection",
   "v2-get-warehouse-ingestion-stats": "v2GetWarehouseIngestionStats",
@@ -25199,7 +25299,7 @@ export const operationDefinitions = {
     requestBody: {
       kind: "json",
       contentType: "application/json",
-      fields: ["clone", "pull", "health", "configure", "migrate", "seed", "deploy"],
+      fields: ["clone", "pull", "health", "configure", "migrate", "seed", "deploy", "api_errors"],
     },
     response: { kind: "json" },
     inputSchema: V1UpdateActionRunStatusInput,
@@ -26172,6 +26272,20 @@ export const operationDefinitions = {
     response: { kind: "json" },
     inputSchema: V2GetProjectConfigInput,
     outputSchema: V2GetProjectConfigOutput,
+  },
+  v2GetTrace: {
+    id: "v2GetTrace",
+    description:
+      "Returns the spans of a distributed trace that belong to this project. Returns an empty list if nothing matches.\n\nThis endpoint is currently in its **Alpha** stage.",
+    method: "GET",
+    path: "/v2/projects/{ref}/analytics/traces/{trace_id}",
+    pathParams: ["ref", "trace_id"],
+    queryParams: [],
+    headerParams: [],
+    requestBody: { kind: "none" },
+    response: { kind: "json" },
+    inputSchema: V2GetTraceInput,
+    outputSchema: V2GetTraceOutput,
   },
   v2GetWarehouseCapacity: {
     id: "v2GetWarehouseCapacity",

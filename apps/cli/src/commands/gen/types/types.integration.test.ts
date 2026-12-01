@@ -4482,6 +4482,7 @@ describe("gen types permissions through the real layers", () => {
       expect(methodPaths(ctx.api.requests)).toEqual([`GET /v1/projects/${VALID_REF}`]);
       expect(ctx.stubbed.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+        `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
         `POST /v1/projects/${VALID_REF}/cli/login-role`,
       ]);
       expect(methodPaths(ctx.http.calls)).toEqual([`GET /v1/projects/${VALID_REF}`]);
@@ -4521,6 +4522,7 @@ describe("gen types permissions through the real layers", () => {
         expect(ctx.stubbed.map(({ method, path }) => `${method} ${path}`)).toEqual([
           `POST /v1/projects/${VALID_REF}/cli/login-role`,
           `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+          `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
           `POST /v1/projects/${VALID_REF}/cli/login-role`,
         ]);
         expect(ctx.generator.calls.map((call) => call.conn.host)).toEqual([

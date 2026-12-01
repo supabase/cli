@@ -270,16 +270,15 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
     const attempted = yield* Ref.make(false);
     const markAttempt = (mark: Effect.Effect<void>) =>
       Ref.set(attempted, true).pipe(Effect.andThen(mark));
+    const reportDefect = yield* Ref.make<Cause.Cause<never> | undefined>(undefined);
+    const markWriterDefect = (cause: Cause.Cause<never>) => {
+      const remaining = failureBesideClosedStdout(cause);
+      return remaining !== undefined && Cause.hasDies(remaining) && !Cause.hasInterrupts(cause)
+        ? response.markWriterDefect
+        : Effect.void;
+    };
     const writeOutput = (mark: Effect.Effect<void>, write: () => Effect.Effect<void>) =>
-      mark.pipe(
-        Effect.andThen(Effect.suspend(write)),
-        Effect.tapCause((cause) => {
-          const remaining = failureBesideClosedStdout(cause);
-          return remaining !== undefined && Cause.hasDies(remaining) && !Cause.hasInterrupts(cause)
-            ? response.markWriterDefect
-            : Effect.void;
-        }),
-      );
+      mark.pipe(Effect.andThen(Effect.suspend(write)), Effect.tapCause(markWriterDefect));
     const withByteSink: CommandUXShape["withByteSink"] = (use) =>
       Effect.gen(function* () {
         if (declaration.owner !== "executor") {
@@ -372,37 +371,56 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
     const writeTerminal = (write: () => Effect.Effect<void>) =>
       writeOutput(markAttempt(response.markAttempt), write);
 
-    const finish = <Failure>(exit: Exit.Exit<void, Failure>) =>
+    const reportFailure = (cause: Cause.Cause<unknown>) =>
       Effect.gen(function* () {
-        if (Exit.isSuccess(exit)) return;
-        // The runner reports defects after shutdown, where a signal can still suppress diagnostics.
-        if (!Cause.hasDies(exit.cause) && !Cause.hasInterrupts(exit.cause)) {
-          const typed = Cause.findErrorOption(exit.cause);
-          if (Option.isSome(typed) && isMachine(output) && !(yield* Ref.get(attempted))) {
+        if (yield* Ref.get(attempted)) return;
+        if (isMachine(output) && !Cause.hasDies(cause) && !Cause.hasInterrupts(cause)) {
+          const typed = Cause.findErrorOption(cause);
+          if (Option.isSome(typed)) {
             const error = normalizeCliError(typed.value);
-            yield* reportsOnStderr(typed.value)
+            return yield* reportsOnStderr(typed.value)
               ? writeTerminal(() => ux.writeStderrLine(error.message))
               : ignoreStdoutClosed(writeTerminal(() => output.fail(error)));
           }
         }
-        return yield* Effect.failCause(exit.cause);
-      });
+        const report = response.reportFailure(cause);
+        yield* isMachine(output) ? report.pipe(Effect.tapCause(markWriterDefect)) : report;
+      }).pipe(
+        Effect.catchCause((writeCause) =>
+          Cause.hasInterrupts(writeCause)
+            ? Effect.failCause(writeCause)
+            : Ref.set(reportDefect, writeCause),
+        ),
+      );
 
     // Instrumentation can reject flags before the effect that owns required release runs.
     const closeRequiredIfNotEntered = (exit: Exit.Exit<unknown, unknown>) =>
       entered ? Effect.void : Scope.close(requiredScope, exit);
 
-    if (!hasOutput(declaration)) {
-      const exit = yield* execute(declaration).pipe(
-        Effect.onExit((exit) => Scope.close(requiredScope, exit)),
+    const deliver = <E, R>(operation: Effect.Effect<void, E, R>) =>
+      operation.pipe(
+        Effect.tapCause(reportFailure),
         instrument,
         Effect.onExit((exit) => closeRequiredIfNotEntered(exit)),
-        Effect.exit,
+        // Telemetry classifies the original failure; the caller still gets the delivery defect.
+        Effect.catchCause((cause) =>
+          Ref.get(reportDefect).pipe(
+            Effect.flatMap((defect) =>
+              Effect.failCause(Cause.hasInterruptsOnly(cause) ? cause : (defect ?? cause)),
+            ),
+          ),
+        ),
       );
-      return yield* finish(exit);
+
+    if (!hasOutput(declaration)) {
+      return yield* execute(declaration).pipe(
+        Effect.onExit((exit) => Scope.close(requiredScope, exit)),
+        Effect.asVoid,
+        deliver,
+      );
     }
 
-    const exit = yield* Effect.gen(function* () {
+    return yield* Effect.gen(function* () {
       // Keep handler finalizers inside the services' lifetime, and own release before delivery.
       const result = yield* execute(declaration).pipe(Scope.use(requiredScope));
       const onResultReady = declaration.hooks?.onResultReady;
@@ -417,12 +435,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
         );
         yield* writeTerminal(() => output.result(encoded));
       }
-    }).pipe(
-      instrument,
-      Effect.onExit((exit) => closeRequiredIfNotEntered(exit)),
-      Effect.exit,
-    );
-    return yield* finish(exit);
+    }).pipe(deliver);
   }).pipe(Effect.scoped);
 
 export const commandExecutorLayer = Layer.succeed(CommandExecutor, { run });
