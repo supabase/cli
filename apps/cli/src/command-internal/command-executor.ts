@@ -251,6 +251,96 @@ const commandUX = (
 
 const bestEffort = (effect: Effect.Effect<void>) => effect.pipe(Effect.ignoreCause);
 
+/** Tracks whether this invocation has written its terminal response, and reports failures once. */
+const terminalWriter = Effect.fnUntraced(function* (output: Output["Service"]) {
+  const response = yield* TerminalResponse;
+  const attempted = yield* Ref.make(false);
+  const reportDefect = yield* Ref.make<Cause.Cause<never> | undefined>(undefined);
+  const markWriterDefect = (cause: Cause.Cause<never>) => {
+    const remaining = failureBesideClosedStdout(cause);
+    return remaining !== undefined && Cause.hasDies(remaining) && !Cause.hasInterrupts(cause)
+      ? response.markWriterDefect
+      : Effect.void;
+  };
+  const write = (mark: Effect.Effect<void>, deliver: () => Effect.Effect<void>) =>
+    Ref.set(attempted, true).pipe(
+      Effect.andThen(mark),
+      Effect.andThen(Effect.suspend(deliver)),
+      Effect.tapCause(markWriterDefect),
+    );
+  const writeTerminal = (deliver: () => Effect.Effect<void>) =>
+    write(response.markAttempt, deliver);
+  const reportFailure = (cause: Cause.Cause<unknown>) =>
+    Effect.gen(function* () {
+      if (yield* Ref.get(attempted)) return;
+      if (isMachine(output) && !Cause.hasDies(cause) && !Cause.hasInterrupts(cause)) {
+        const typed = Cause.findErrorOption(cause);
+        if (Option.isSome(typed)) {
+          const error = normalizeCliError(typed.value);
+          return yield* reportsOnStderr(typed.value)
+            ? writeTerminal(() => output.raw(`${error.message}\n`, "stderr"))
+            : ignoreStdoutClosed(writeTerminal(() => output.fail(error)));
+        }
+      }
+      const report = response.reportFailure(cause);
+      yield* isMachine(output) ? report.pipe(Effect.tapCause(markWriterDefect)) : report;
+    }).pipe(
+      Effect.catchCause((writeCause) =>
+        Cause.hasInterrupts(writeCause)
+          ? Effect.failCause(writeCause)
+          : Ref.set(reportDefect, writeCause),
+      ),
+    );
+  return {
+    writeTerminal,
+    writeStream: (deliver: () => Effect.Effect<void>) => write(response.markStreamAttempt, deliver),
+    reportFailure,
+    // Telemetry classifies the original failure; the caller still gets the delivery defect.
+    failWithDeliveryDefect: <E>(cause: Cause.Cause<E>) =>
+      Ref.get(reportDefect).pipe(
+        Effect.flatMap((defect) =>
+          Effect.failCause(Cause.hasInterruptsOnly(cause) ? cause : (defect ?? cause)),
+        ),
+      ),
+  };
+});
+
+type TerminalWriter = Effect.Success<ReturnType<typeof terminalWriter>>;
+
+const byteSink =
+  (
+    output: Output["Service"],
+    terminal: Pick<TerminalWriter, "writeStream">,
+    declaration: { readonly managed: boolean; readonly structured: boolean },
+  ): CommandUXShape["withByteSink"] =>
+  (use) =>
+    Effect.gen(function* () {
+      if (!declaration.managed) {
+        return yield* Effect.die(new Error("Byte sinks require executor-managed output."));
+      }
+      if (declaration.structured && isMachine(output)) {
+        return yield* Effect.die(
+          new Error("Cannot write raw bytes to stdout with a structured machine result."),
+        );
+      }
+      let closed = false;
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          closed = true;
+        }),
+      );
+      const sink = v3PassthroughByteStreamAdapter((bytes) =>
+        Effect.suspend(() => {
+          if (closed) return Effect.die(new Error("Cannot write to a closed byte stream."));
+          // Opening an empty stream does not reserve stdout from the failure reporter.
+          return bytes.byteLength === 0
+            ? Effect.void
+            : terminal.writeStream(() => output.rawBytes(bytes));
+        }),
+      );
+      return yield* use(sink);
+    }).pipe(Effect.scoped);
+
 const run: CommandExecutorShape["run"] = (declaration, flags, required, config) =>
   Effect.gen(function* () {
     const requiredScope = yield* Scope.fork(yield* Scope.Scope);
@@ -266,55 +356,12 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
     const telemetry = yield* TelemetryState;
     let linkedProject: string | undefined;
     let entered = false;
-    const response = yield* TerminalResponse;
-    const attempted = yield* Ref.make(false);
-    const markAttempt = (mark: Effect.Effect<void>) =>
-      Ref.set(attempted, true).pipe(Effect.andThen(mark));
-    const reportDefect = yield* Ref.make<Cause.Cause<never> | undefined>(undefined);
-    const markWriterDefect = (cause: Cause.Cause<never>) => {
-      const remaining = failureBesideClosedStdout(cause);
-      return remaining !== undefined && Cause.hasDies(remaining) && !Cause.hasInterrupts(cause)
-        ? response.markWriterDefect
-        : Effect.void;
-    };
-    const writeOutput = (mark: Effect.Effect<void>, write: () => Effect.Effect<void>) =>
-      mark.pipe(Effect.andThen(Effect.suspend(write)), Effect.tapCause(markWriterDefect));
-    const withByteSink: CommandUXShape["withByteSink"] = (use) =>
-      Effect.gen(function* () {
-        if (declaration.owner !== "executor") {
-          return yield* Effect.die(new Error("Byte sinks require executor-managed output."));
-        }
-        if (hasOutput(declaration) && isMachine(output)) {
-          return yield* Effect.die(
-            new Error("Cannot write raw bytes to stdout with a structured machine result."),
-          );
-        }
-        let closed = false;
-        const guarded =
-          (write: ByteSink["write"]): ByteSink["write"] =>
-          (bytes) =>
-            Effect.suspend(() =>
-              closed
-                ? Effect.die(new Error("Cannot write to a closed byte stream."))
-                : write(bytes),
-            );
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            closed = true;
-          }),
-        );
-        const sink = v3PassthroughByteStreamAdapter(
-          guarded((bytes) =>
-            // Opening an empty stream does not reserve stdout from the failure reporter.
-            bytes.byteLength === 0
-              ? Effect.void
-              : writeOutput(markAttempt(response.markStreamAttempt), () => output.rawBytes(bytes)),
-          ),
-        );
-        return yield* use(sink);
-      }).pipe(Effect.scoped);
+    const terminal = yield* terminalWriter(output);
     const ux = commandUX(output, {
-      withByteSink,
+      withByteSink: byteSink(output, terminal, {
+        managed: declaration.owner === "executor",
+        structured: hasOutput(declaration),
+      }),
       setProjectRef: (ref) =>
         Effect.sync(() => {
           linkedProject = ref;
@@ -368,48 +415,16 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
       );
     }
 
-    const writeTerminal = (write: () => Effect.Effect<void>) =>
-      writeOutput(markAttempt(response.markAttempt), write);
-
-    const reportFailure = (cause: Cause.Cause<unknown>) =>
-      Effect.gen(function* () {
-        if (yield* Ref.get(attempted)) return;
-        if (isMachine(output) && !Cause.hasDies(cause) && !Cause.hasInterrupts(cause)) {
-          const typed = Cause.findErrorOption(cause);
-          if (Option.isSome(typed)) {
-            const error = normalizeCliError(typed.value);
-            return yield* reportsOnStderr(typed.value)
-              ? writeTerminal(() => ux.writeStderrLine(error.message))
-              : ignoreStdoutClosed(writeTerminal(() => output.fail(error)));
-          }
-        }
-        const report = response.reportFailure(cause);
-        yield* isMachine(output) ? report.pipe(Effect.tapCause(markWriterDefect)) : report;
-      }).pipe(
-        Effect.catchCause((writeCause) =>
-          Cause.hasInterrupts(writeCause)
-            ? Effect.failCause(writeCause)
-            : Ref.set(reportDefect, writeCause),
-        ),
-      );
-
     // Instrumentation can reject flags before the effect that owns required release runs.
     const closeRequiredIfNotEntered = (exit: Exit.Exit<unknown, unknown>) =>
       entered ? Effect.void : Scope.close(requiredScope, exit);
 
     const deliver = <E, R>(operation: Effect.Effect<void, E, R>) =>
       operation.pipe(
-        Effect.tapCause(reportFailure),
+        Effect.tapCause(terminal.reportFailure),
         instrument,
         Effect.onExit((exit) => closeRequiredIfNotEntered(exit)),
-        // Telemetry classifies the original failure; the caller still gets the delivery defect.
-        Effect.catchCause((cause) =>
-          Ref.get(reportDefect).pipe(
-            Effect.flatMap((defect) =>
-              Effect.failCause(Cause.hasInterruptsOnly(cause) ? cause : (defect ?? cause)),
-            ),
-          ),
-        ),
+        Effect.catchCause(terminal.failWithDeliveryDefect),
       );
 
     if (!hasOutput(declaration)) {
@@ -433,7 +448,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required, config) 
         const encoded = yield* Schema.encodeEffect(declaration.output)(result.output).pipe(
           Effect.orDie,
         );
-        yield* writeTerminal(() => output.result(encoded));
+        yield* terminal.writeTerminal(() => output.result(encoded));
       }
     }).pipe(deliver);
   }).pipe(Effect.scoped);
