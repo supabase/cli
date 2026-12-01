@@ -1,4 +1,4 @@
-import { Clock, Effect, FileSystem, Path, Stream } from "effect";
+import { Clock, Effect, FileSystem, Path, Predicate, Stream } from "effect";
 
 import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { Stdin } from "../../../shared/runtime/stdin.service.ts";
@@ -9,7 +9,7 @@ import {
   getMigrationPath,
 } from "../../../command-internal/migration-file.ts";
 import type { MigrationNewFlags } from "./new.command.ts";
-import { MigrationNewWriteError } from "./new.errors.ts";
+import { MigrationNewFileExistsError, MigrationNewWriteError } from "./new.errors.ts";
 
 export const createdMessage = (relativePath: string) =>
   `Created new migration at ${bold(relativePath, process.stdout)}`;
@@ -40,18 +40,22 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
     .makeDirectory(path.dirname(migrationPath), { recursive: true })
     .pipe(Effect.mapError((cause) => new MigrationNewWriteError({ message: cause.message })));
 
+  const displayPath = path.relative(cliSettings.workdir, migrationPath);
+
   // Materializes the empty migration up front rather than relying on an otherwise-unused
-  // open handle; the same create-then-append pattern used by db dump and db pull.
-  yield* fs.writeFile(migrationPath, new Uint8Array(0), { mode: 0o644 }).pipe(
-    Effect.mapError(
-      (cause) =>
-        new MigrationNewWriteError({
-          message: `failed to open migration file: ${cause.message}`,
-        }),
+  // open handle; exclusive, so a same-second rerun fails instead of truncating the existing file.
+  yield* fs.writeFile(migrationPath, new Uint8Array(0), { flag: "wx", mode: 0o644 }).pipe(
+    Effect.mapError((cause) =>
+      Predicate.isTagged(cause.reason, "AlreadyExists")
+        ? new MigrationNewFileExistsError({
+            message: `migration file already exists: ${displayPath}`,
+            suggestion: "Wait a second, then rerun the command.",
+          })
+        : new MigrationNewWriteError({
+            message: `failed to open migration file: ${cause.message}`,
+          }),
     ),
   );
-
-  const displayPath = path.relative(cliSettings.workdir, migrationPath);
 
   // Keep the piped-stdin copy scoped and chunked so large dumps use constant memory.
   if (!stdin.isTTY) {

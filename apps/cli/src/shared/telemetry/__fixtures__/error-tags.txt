@@ -369,6 +369,7 @@ MigrationLastTooLargeError
 MigrationLastZeroError
 MigrationMissingLocalError
 MigrationMissingRemoteError
+MigrationNewFileExistsError
 MigrationNewWriteError
 MigrationRepairUpdateError
 MigrationSeedError
