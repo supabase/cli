@@ -205,69 +205,72 @@ describe("branches delete integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("caches the parent and flushes once before reporting a typed DELETE failure", () => {
-    const out = mockOutput({ format: "json" });
-    const analytics = mockAnalytics();
-    const telemetry = mockTelemetryStateTracked();
-    const cache = mockLinkedProjectCacheTracked();
-    const api = buildApi({ deleteStatus: 500 });
-    const layer = buildRuntime({
-      out,
-      analytics,
-      api,
-      telemetry: telemetry.layer,
-      linkedProjectCache: cache.layer,
-      cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
-    });
-    const beforeReports: Array<readonly [number, number, number]> = [];
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(
-        runBranchesDelete({
-          ...baseFlags,
-          name: Option.some(BRANCH_UUID),
-          projectRef: Option.some(VALID_REF),
-        }),
-      );
-      expect(Exit.isFailure(exit)).toBe(true);
-      expect(beforeReports).toEqual([[1, 1, 1]]);
-      expect(cache.cacheCount).toBe(1);
-      expect(cache.cachedRef).toBe(VALID_REF);
-      expect(telemetry.flushCount).toBe(1);
-      expect(out.failures).toEqual([
-        {
-          code: "BranchesDeleteUnexpectedStatusError",
-          message: "unexpected delete branch status 500: {}",
-        },
-      ]);
-      expect(analytics.captured).toEqual([
-        expect.objectContaining({
-          event: "cli_command_executed",
-          properties: expect.objectContaining({
-            exit_code: 1,
-            error_fingerprint: "tag:BranchesDeleteUnexpectedStatusError:api_status",
+  it.effect(
+    "reports a typed DELETE failure before caching the parent and recording telemetry",
+    () => {
+      const out = mockOutput({ format: "json" });
+      const analytics = mockAnalytics();
+      const telemetry = mockTelemetryStateTracked();
+      const cache = mockLinkedProjectCacheTracked();
+      const api = buildApi({ deleteStatus: 500 });
+      const layer = buildRuntime({
+        out,
+        analytics,
+        api,
+        telemetry: telemetry.layer,
+        linkedProjectCache: cache.layer,
+        cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+      });
+      const beforeReports: Array<readonly [number, number, number]> = [];
+      return Effect.gen(function* () {
+        const exit = yield* Effect.exit(
+          runBranchesDelete({
+            ...baseFlags,
+            name: Option.some(BRANCH_UUID),
+            projectRef: Option.some(VALID_REF),
           }),
-        }),
-      ]);
-    }).pipe(
-      Effect.provideServiceEffect(
-        Output,
-        Output.use((output) =>
-          Effect.succeed({
-            ...output,
-            fail: (error) =>
-              Effect.sync(() => {
-                beforeReports.push([
-                  cache.cacheCount,
-                  telemetry.flushCount,
-                  analytics.captured.length,
-                ]);
-              }).pipe(Effect.andThen(output.fail(error))),
+        );
+        expect(Exit.isFailure(exit)).toBe(true);
+        expect(beforeReports).toEqual([[0, 0, 0]]);
+        expect(cache.cacheCount).toBe(1);
+        expect(cache.cachedRef).toBe(VALID_REF);
+        expect(telemetry.flushCount).toBe(1);
+        expect(out.failures).toEqual([
+          {
+            code: "BranchesDeleteUnexpectedStatusError",
+            message: "unexpected delete branch status 500: {}",
+          },
+        ]);
+        expect(analytics.captured).toEqual([
+          expect.objectContaining({
+            event: "cli_command_executed",
+            properties: expect.objectContaining({
+              exit_code: 1,
+              error_fingerprint: "tag:BranchesDeleteUnexpectedStatusError:api_status",
+            }),
           }),
+        ]);
+      }).pipe(
+        Effect.provideServiceEffect(
+          Output,
+          Output.use((output) =>
+            Effect.succeed({
+              ...output,
+              fail: (error) =>
+                Effect.sync(() => {
+                  beforeReports.push([
+                    cache.cacheCount,
+                    telemetry.flushCount,
+                    analytics.captured.length,
+                  ]);
+                }).pipe(Effect.andThen(output.fail(error))),
+            }),
+          ),
         ),
-      ),
-      Effect.provide(layer),
-    );
-  });
+        Effect.provide(layer),
+      );
+    },
+  );
 
   it.effect("does not cache or flush when parent resolution fails", () => {
     const { layer, api, out, telemetry, cache } = setupTracked();
