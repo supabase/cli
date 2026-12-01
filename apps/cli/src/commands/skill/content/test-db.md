@@ -2,7 +2,7 @@ Use `supabase test db` to run pgTAP database tests. Read the overview first (`su
 
 ## What it does
 
-- `supabase test db` runs `pg_prove` over every `.sql` and `.pg` file under the test paths, recursively, against the local database. The stack must be running (`supabase status`, `supabase start`).
+- `supabase test db` runs `pg_prove` over every `.sql` and `.pg` file under the test paths, recursively, against the local database. The stack must be running, as in the overview.
 - It creates the `pgtap` extension for the run and drops it afterwards, unless it was already installed. It does not apply migrations, reset the database, or start the stack.
 - Tests run against the local database as it is now. Pending migrations are not applied, and rows that an earlier run committed are still there.
 - Without `--remote`, it never asks for approval.
@@ -12,7 +12,7 @@ Use `supabase test db` to run pgTAP database tests. Read the overview first (`su
 - The default path is `supabase/tests` in the project (the folder that contains `supabase/`, or `--workdir`). No config setting changes it.
 - Pass files or directories as arguments to run only those: `supabase test db "$TEST_PATH"`. Pass several to run several.
 - Relative paths resolve against the current directory, not the project root. Pass absolute paths.
-- Check that a path exists before running. A mistyped directory is created empty in the current directory and reports "no pgTAP tests found".
+- Check that a path exists before running. On the default Docker backend, a mistyped directory is created empty at the resolved path and reports "no pgTAP tests found". With `SUPABASE_EXPERIMENTAL_STACK=1` it may instead fail with `pg_prove run failed: ...`.
 - `supabase test new "$TEST_NAME"` writes `supabase/tests/<name>_test.sql` from a template. The template plans one test and runs none, so it fails with "Bad plan" until you add assertions and set `plan(<n>)` to the real count.
 - Wrap each test in `BEGIN; ... ROLLBACK;` so it leaves no rows behind, as the template does.
 
@@ -22,7 +22,8 @@ Use `supabase test db` to run pgTAP database tests. Read the overview first (`su
 - A file prints `<path> .. ok` when it passes. A failed assertion prints `# Failed test <n>: "<description>"`, usually with `have:` and `want:` lines, then `Failed <x>/<y> subtests`.
 - `Dubious, test returned <n>` with `Bad plan. You planned <x> tests but ran <y>` means the file stopped early. The cause is on stderr, for example `psql:<file>:<line>: ERROR: ...`, which names the failing statement. A plan count that is wrong without a stderr error means `plan(<n>)` does not match the number of assertions.
 - The end of the output has `Files=`, `Tests=`, and `Result: PASS`, `FAIL`, or `NOTESTS`.
-- Any failing run exits 1 with a one-line message on stderr, such as `error running container: exit 1` or `error running pg_prove: exit 1`. In JSON mode this line is plain text, not an envelope. It does not say whether tests failed or the setup did, so use the output to tell them apart.
+- A run failure exits 1 with TAP on stdout and a one-line plain-text message on stderr, such as `error running container: exit 1` or `error running pg_prove: exit 1`, even in JSON mode. It does not say whether tests failed or the setup did, so use the TAP to tell them apart.
+- Errors raised before `pg_prove` runs (stack not running, pgTAP could not be enabled, approval needed) are normal JSON error envelopes with `message` and `suggestion`, and print no TAP. TAP on stdout means `pg_prove` ran; no TAP means a pre-run error.
 
 ## Test failure or setup failure
 
@@ -30,11 +31,13 @@ A failure is a real test failure when `pg_prove` ran your files and reported `Fa
 
 A failure is a setup failure when the tests never ran or ran against the wrong state. Take the next step for what you see:
 
-- **`DbConnectError`, `ECONNREFUSED`, or "The local stack database is unavailable or not running".** The stack is not running. Run `supabase status`; if it is stopped, run `supabase start`, then run the tests. If Docker is not running, ask the user to start it. Never restart the stack in a loop.
+- **`DbConnectError`, `ECONNREFUSED`, or "The local stack database is unavailable or not running".** The stack is not running. Start it as in the overview, then run the tests once. If Docker is not running, ask the user to start it.
 - **"failed to enable pgTAP: ...".** The `pgtap` extension could not be created. Check with `supabase db query --read-only "select name, installed_version from pg_available_extensions where name = 'pgtap'"`. No row means the database does not offer pgTAP. A permission error means the user must install it with a privileged role. Report either to the user.
 - **"no pgTAP tests found in <path>" with `Result: NOTESTS`.** The path has no `.sql` or `.pg` files. Check the path, or create a test with `supabase test new "$TEST_NAME"`.
 - **"Cannot detect source of '<path>'" with a Perl stack trace and `exit 2`.** A file path does not exist. Fix the path.
-- **`relation ... does not exist`, `function ... does not exist`, or a schema assertion such as `has_table` or `has_column` failing for an object your migrations define.** Pending migrations may not be applied locally. Run `supabase migration list`: a row with an empty `remote` is not applied to the local database. Apply it with `supabase migration up`, then run the tests. If the object is not in any migration, the schema or the test is wrong: fix it.
+- **`pg_prove run failed: ...` (experimental stack backend).** Check that every path exists, fix it, and run once.
+- **`relation ... does not exist`, `function ... does not exist`, or a schema assertion such as `has_table` or `has_column` failing for an object your migrations define.** Pending migrations may not be applied locally. Run `supabase migration list --output-format json`: a row with an empty `remote` is not applied to the local database (the JSON key is `remote`; the text column is "Local DB"). Apply it with `supabase migration up`, then run the tests. If the object is not in any migration, the schema or the test is wrong: fix it.
+- **`migration up` or a reset fails with "Found local migration files to be inserted before the last migration".** Run `supabase skill display migrations` and follow it. Never guess `--include-all`.
 
 ## When to reset
 
@@ -60,7 +63,7 @@ supabase start
 supabase test new "$TEST_NAME"
 supabase test db
 supabase test db "$TEST_PATH"
-supabase migration list
+supabase migration list --output-format json
 supabase migration up
 supabase test db --remote="$PROJECT_REF"
 ```
