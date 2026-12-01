@@ -36,7 +36,7 @@ const config = {
     Flag.optional,
   ),
   last: Flag.Int("last").pipe(
-    Flag.withDescription("Reset up to the last n migration versions."),
+    Flag.withDescription("Roll back the last n local migrations and keep the earlier ones."),
     Flag.optional,
   ),
 } as const;

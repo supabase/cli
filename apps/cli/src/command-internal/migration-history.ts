@@ -210,7 +210,12 @@ export function reconcileMigrations(
   if (extraRemote.length + extraLocal.length > 0) {
     return {
       kind: "conflict",
-      suggestion: suggestMigrationRepair(extraRemote, extraLocal, targetFlags),
+      suggestion: suggestMigrationRepair(
+        extraRemote,
+        extraLocal,
+        targetFlags,
+        sortedRemote.findLast((version) => parseMigrationVersion(version) !== undefined),
+      ),
     };
   }
   if (local.length === 0) {
@@ -222,18 +227,36 @@ export function reconcileMigrations(
 export const withTargetFlags = (command: string, targetFlags: string): string =>
   targetFlags === "" ? command : `${command} ${targetFlags}`;
 
+/**
+ * Builds the conflict suggestion: remote-only versions are marked reverted, local-only versions
+ * are pushed first, and `repair --status applied` is offered only for SQL that already ran.
+ */
 export function suggestMigrationRepair(
   extraRemote: ReadonlyArray<string>,
   extraLocal: ReadonlyArray<string>,
   targetFlags: string,
+  latestRemote?: string,
 ): string {
-  let result =
-    "\nMake sure your local git repo is up-to-date. If the error persists, try repairing the migration history table:\n";
-  for (const version of extraRemote) {
-    result += `${bold(withTargetFlags(`supabase migration repair --status reverted ${version}`, targetFlags))}\n`;
+  let result = "\nMake sure your local git repo is up-to-date. If the error persists:\n";
+  if (extraRemote.length > 0) {
+    result += "\nMark versions that exist only on the remote as reverted:\n";
+    for (const version of extraRemote) {
+      result += `${bold(withTargetFlags(`supabase migration repair --status reverted ${version}`, targetFlags))}\n`;
+    }
   }
-  for (const version of extraLocal) {
-    result += `${bold(withTargetFlags(`supabase migration repair --status applied ${version}`, targetFlags))}\n`;
+  if (extraLocal.length > 0) {
+    const needsIncludeAll =
+      latestRemote !== undefined &&
+      extraLocal.some((version) => compareMigrationVersions(version, latestRemote) < 0);
+    const push = needsIncludeAll ? "supabase db push --include-all" : "supabase db push";
+    result += `\nLocal-only versions are usually unpushed migrations. Preview, then push them to run their SQL:\n`;
+    result += `${bold(withTargetFlags(`${push} --dry-run`, targetFlags))}\n`;
+    result += `${bold(withTargetFlags(push, targetFlags))}\n`;
+    result +=
+      "\nOnly if you confirmed their SQL was already applied to the remote database another way, record them without running it:\n";
+    for (const version of extraLocal) {
+      result += `${bold(withTargetFlags(`supabase migration repair --status applied ${version}`, targetFlags))}\n`;
+    }
   }
   return result;
 }

@@ -1915,7 +1915,7 @@ describe("db pull", () => {
   );
 
   it.effect(
-    "db pull on the default local target suggests repair commands without a target flag",
+    "db pull on the default local target suggests repair and push commands without a target flag",
     () => {
       const s = setup(tmp.current, {
         migrations: ["20240102000000"],
@@ -1931,6 +1931,9 @@ describe("db pull", () => {
           suggestion: expect.stringContaining(
             "migration repair --status reverted 20240101000000\n",
           ),
+        });
+        expect(failure).toMatchObject({
+          suggestion: expect.stringContaining("supabase db push --dry-run\nsupabase db push\n"),
         });
         expect(failure).toMatchObject({
           suggestion: expect.stringContaining("migration repair --status applied 20240102000000\n"),
