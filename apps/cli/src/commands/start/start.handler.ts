@@ -597,14 +597,6 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       // Bring-up's data-directory probe decides whether a reused volume still needs setup.
       state?.running === false && state.status.length > 0;
     const shouldRecoverStoppedStack = isRecoverableStoppedState(dbState) && !inBitbucketPipeline;
-    /* Read before recovery removes the container. Recovery prunes the project's networks, which
-       can leave an id stale, so a plain name is preferred. */
-    const stoppedDbNetworkId = shouldRecoverStoppedStack
-      ? yield* containerCliOutput(spawner, ["container", "inspect", dbContainerId]).pipe(
-          Effect.map(({ stdout }) => parseInspectStdout(stdout, true).network),
-          Effect.orElseSucceed(() => undefined),
-        )
-      : undefined;
     yield* Effect.annotateCurrentSpan({
       "start.already_running": dbState?.running === true,
       "start.recover_stopped_stack": shouldRecoverStoppedStack,
@@ -798,12 +790,22 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     // `--network-id`, then `SUPABASE_NETWORK_ID`, then a stopped stack's network, then the
     // generated `supabase_network_<project>`; see {@link resolveDockerNetworkMode}.
     const networkIdFlag = yield* NetworkIdFlag;
+    const envNetworkId = yield* supabaseEnvStringWithProjectFallback(
+      "SUPABASE_NETWORK_ID",
+      projectEnvValues,
+    );
+    /* Read before recovery removes the container, and only when it can decide. Recovery prunes
+       the project's networks, which can leave an id stale, so the network is kept by name. */
+    const stoppedDbNetworkId =
+      shouldRecoverStoppedStack && Option.isNone(networkIdFlag) && envNetworkId.length === 0
+        ? yield* containerCliOutput(spawner, ["container", "inspect", dbContainerId]).pipe(
+            Effect.map(({ stdout }) => parseInspectStdout(stdout, true).network),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : undefined;
     const networkId = resolveDockerNetworkMode({
       explicit: Option.getOrUndefined(networkIdFlag),
-      envNetworkId: yield* supabaseEnvStringWithProjectFallback(
-        "SUPABASE_NETWORK_ID",
-        projectEnvValues,
-      ),
+      envNetworkId,
       projectId,
       existingDbNetworkId: stoppedDbNetworkId,
     });

@@ -164,12 +164,13 @@ const attachedNetwork = (
     ) ?? (attached.length === 1 ? attached[0] : undefined);
   if (chosen === undefined) return undefined;
   const id = typeof chosen.id === "string" && chosen.id.length > 0 ? chosen.id : undefined;
-  /* `byName` keeps a plain name over the id the container was created with; an all-hex name
-     could resolve to another network's id. */
-  const named = byName === true && /^(?![0-9a-f]+$)[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(chosen.name);
-  return chosen.name.includes("=") || (!named && id !== undefined && id === created)
-    ? id
-    : chosen.name;
+  /* `byName` keeps a name only, never the NetworkID a network prune can leave stale: a name
+     Docker could read as an option or as a full id yields nothing. */
+  if (byName === true)
+    return /^(?![0-9a-f]{64}$)[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(chosen.name)
+      ? chosen.name
+      : undefined;
+  return chosen.name.includes("=") || (id !== undefined && id === created) ? id : chosen.name;
 };
 
 type ExistingLocalDbState = Extract<LocalDbState, { readonly exists: true }>;

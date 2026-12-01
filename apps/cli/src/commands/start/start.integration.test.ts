@@ -1140,7 +1140,12 @@ describe("start integration", () => {
     it.effect.each([
       ["its network", "local-net", "local-net", "local-net"],
       ["the network it joined by id", "local-net", "0f3a", "local-net"],
-      ["the id of a network whose name reads as an option", "-net", "0f3a", "0f3a"],
+      [
+        "the generated network when its network is named like an option",
+        "-net",
+        "0f3a",
+        "supabase_network_demo",
+      ],
     ] as const)("brings a stopped stack back up on %s", ([, name, mode, network]) =>
       Effect.gen(function* () {
         const recovering = recoveringStackRoute(STOPPED_STATE, tempRoot.current);
