@@ -15778,7 +15778,7 @@
                   "minLength": 1
                 },
                 "size": {
-                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
                   "example": "10",
                   "default": "20",
                   "type": "string",
@@ -17495,6 +17495,95 @@
         "x-oauth-scope": "database:read"
       }
     },
+    "/v2/projects/{ref}/analytics/traces/{trace_id}": {
+      "get": {
+        "description": "Returns the spans of a distributed trace that belong to this project. Returns an empty list if nothing matches.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "operationId": "v2-get-trace",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "trace_id",
+            "required": true,
+            "in": "path",
+            "description": "Trace ID (W3C Trace Context, 32 lowercase hex characters)",
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSpansResponse_Output"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get spans for a trace",
+        "tags": ["Analytics"],
+        "x-badges": [
+          {
+            "name": "Alpha",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["control-plane"],
+        "x-fga-permissions": [["analytics_logs_read"]],
+        "x-scalar-stability": "experimental"
+      }
+    },
     "/v2/projects/{ref}/environments/{environment}/variables": {
       "get": {
         "description": "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
@@ -18435,7 +18524,7 @@
                   "example": "1024"
                 },
                 "size": {
-                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
                   "example": "10",
                   "default": "20",
                   "type": "string",
@@ -18793,7 +18882,7 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 "size": {
-                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
                   "example": "10",
                   "default": "20",
                   "type": "string",
@@ -19139,7 +19228,7 @@
                   "minLength": 1
                 },
                 "size": {
-                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
                   "example": "10",
                   "default": "20",
                   "type": "string",
@@ -19271,7 +19360,7 @@
                   "example": "abcdefghijklmnopqrst"
                 },
                 "size": {
-                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
                   "example": "10",
                   "default": "20",
                   "type": "string",
@@ -37597,13 +37686,50 @@
           "deploy": {
             "type": "string",
             "enum": ["CREATED", "DEAD", "EXITED", "PAUSED", "REMOVING", "RESTARTING", "RUNNING"]
+          },
+          "api_errors": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "enum": ["clone", "pull", "health", "configure", "migrate", "seed", "deploy"]
+                },
+                "method": {
+                  "type": "string",
+                  "maxLength": 16
+                },
+                "path": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 599,
+                  "description": "HTTP status code of the response, or 0 if the request timed out"
+                }
+              },
+              "required": ["step", "method", "path", "status_code"]
+            },
+            "description": "Management API errors of the run so far. For each step whose status is in the request, these replace its stored errors, or clear them if none are listed. Errors of a step without a status in the request are ignored."
           }
         },
         "example": {
           "clone": "RUNNING",
           "configure": "RUNNING",
           "migrate": "RUNNING",
-          "deploy": "CREATED"
+          "deploy": "CREATED",
+          "api_errors": [
+            {
+              "step": "configure",
+              "method": "PUT",
+              "path": "/v1/projects/abcdefghijklmnopqrst/config/auth",
+              "status_code": 503
+            }
+          ]
         }
       },
       "UpdateRunStatusResponse_Output": {
@@ -53774,6 +53900,81 @@
           }
         },
         "required": ["data"]
+      },
+      "ListSpansResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["span"]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "parent_span_id": {
+                      "description": "Parent span ID, or null for a root span or when the parent is not visible",
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "service_name": {
+                      "type": "string"
+                    },
+                    "span_name": {
+                      "type": "string"
+                    },
+                    "span_kind": {
+                      "type": "string",
+                      "description": "internal, client, server, producer or consumer"
+                    },
+                    "status_code": {
+                      "type": "string",
+                      "description": "unset, ok or error"
+                    },
+                    "start_time": {
+                      "type": "string",
+                      "description": "Span start, ISO 8601 UTC"
+                    },
+                    "duration_ns": {
+                      "type": "number",
+                      "description": "Span duration in nanoseconds"
+                    }
+                  },
+                  "required": [
+                    "parent_span_id",
+                    "service_name",
+                    "span_name",
+                    "span_kind",
+                    "status_code",
+                    "start_time",
+                    "duration_ns"
+                  ]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "partial": {
+                "type": "boolean",
+                "description": "Spans that are untagged or sampled are missing",
+                "enum": [true]
+              }
+            },
+            "required": ["partial"]
+          }
+        },
+        "required": ["data", "meta"]
       },
       "V2ListEnvironmentVariablesResponse_Output": {
         "type": "object",
