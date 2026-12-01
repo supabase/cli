@@ -225,8 +225,9 @@ export const withTargetFlags = (command: string, targetFlags: string): string =>
   targetFlags === "" ? command : `${command} ${targetFlags}`;
 
 /**
- * Builds the conflict suggestion: remote-only versions are marked reverted, local-only versions
- * are pushed first (`--include-all` when older than the latest version present on both sides), and `repair --status applied` is offered only for SQL that already ran.
+ * Builds the conflict suggestion: target-only versions are marked reverted, local-only versions
+ * are pushed first (`--include-all` when older than the latest version present on both sides),
+ * and `repair --status applied` is offered only for SQL that already ran.
  */
 export function suggestMigrationRepair(
   extraRemote: ReadonlyArray<string>,
@@ -236,7 +237,8 @@ export function suggestMigrationRepair(
 ): string {
   let result = "\nMake sure your local git repo is up-to-date. If the error persists:\n";
   if (extraRemote.length > 0) {
-    result += "\nMark versions that exist only on the remote as reverted:\n";
+    result +=
+      "\nVersions that exist only on the target database. Restore their files from the branch that deployed them, or, to delete their history entries (their SQL effects stay), mark them reverted:\n";
     for (const version of extraRemote) {
       result += `${bold(withTargetFlags(`supabase migration repair --status reverted ${version}`, targetFlags))}\n`;
     }
@@ -246,11 +248,12 @@ export function suggestMigrationRepair(
       latestMatched !== undefined &&
       extraLocal.some((version) => compareMigrationVersions(version, latestMatched) < 0);
     const push = needsIncludeAll ? "supabase db push --include-all" : "supabase db push";
-    result += `\nLocal-only versions are usually unpushed migrations. Preview, then push them to run their SQL:\n`;
+    result +=
+      "\nLocal-only versions are usually unpushed migrations. If their SQL has not run on the target database, preview, then push them (a push also updates configured vault secrets; add --skip-vault to avoid that):\n";
     result += `${bold(withTargetFlags(`${push} --dry-run`, targetFlags))}\n`;
     result += `${bold(withTargetFlags(push, targetFlags))}\n`;
     result +=
-      "\nOnly if you confirmed their SQL was already applied to the remote database another way, record them without running it:\n";
+      "\nOnly if you confirmed their SQL was already applied to the target database another way, record them without running it:\n";
     for (const version of extraLocal) {
       result += `${bold(withTargetFlags(`supabase migration repair --status applied ${version}`, targetFlags))}\n`;
     }

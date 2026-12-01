@@ -58,7 +58,7 @@ describe("reconcileMigrations", () => {
   it("suggests --include-all when a local-only version precedes a matched remote one", () => {
     const result = reconcileMigrations(["100", "300"], ["100", "200", "300"], "--remote");
     expect(result.kind === "conflict" && stripAnsi(result.suggestion)).toContain(
-      "supabase db push --include-all --dry-run --remote\n",
+      "supabase db push --include-all --dry-run --remote\nsupabase db push --include-all --remote\n",
     );
   });
 
@@ -229,23 +229,17 @@ describe("findPendingMigrations", () => {
 
 describe("suggestMigrationRepair", () => {
   it("reverts remote-only versions, pushes local-only ones, and offers applied last", () => {
-    const out = stripAnsi(suggestMigrationRepair(["111"], ["222"], "--remote", "111"));
+    const out = stripAnsi(suggestMigrationRepair(["111"], ["222"], "--remote", "100"));
     expect(out).toBe(
       "\nMake sure your local git repo is up-to-date. If the error persists:\n" +
-        "\nMark versions that exist only on the remote as reverted:\n" +
+        "\nVersions that exist only on the target database. Restore their files from the branch that deployed them, or, to delete their history entries (their SQL effects stay), mark them reverted:\n" +
         "supabase migration repair --status reverted 111 --remote\n" +
-        "\nLocal-only versions are usually unpushed migrations. Preview, then push them to run their SQL:\n" +
+        "\nLocal-only versions are usually unpushed migrations. If their SQL has not run on the target database, preview, then push them (a push also updates configured vault secrets; add --skip-vault to avoid that):\n" +
         "supabase db push --dry-run --remote\n" +
         "supabase db push --remote\n" +
-        "\nOnly if you confirmed their SQL was already applied to the remote database another way, record them without running it:\n" +
+        "\nOnly if you confirmed their SQL was already applied to the target database another way, record them without running it:\n" +
         "supabase migration repair --status applied 222 --remote\n",
     );
-  });
-
-  it("adds --include-all when a local-only version is older than the latest remote one", () => {
-    const out = stripAnsi(suggestMigrationRepair([], ["100"], "--remote", "200"));
-    expect(out).toContain("supabase db push --include-all --dry-run --remote\n");
-    expect(out).toContain("supabase db push --include-all --remote\n");
   });
 
   it("offers no push when every difference is remote-only", () => {
