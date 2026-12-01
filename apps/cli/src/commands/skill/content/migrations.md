@@ -10,9 +10,9 @@ If the declarative schema directory holds `.sql` files, read "Declarative schema
 4. Test locally.
 5. Compare local files with the hosted history. If the user named a project ref or branch, use it. Otherwise run bare `supabase migration list --remote` once (read-only) and take `target.project_ref` from its JSON output, not the stderr `Target:` line; on a branch-linked checkout it is the branch ref. Show the user the ref and use `--remote="$PROJECT_REF"` from now on: `supabase migration list --remote="$PROJECT_REF"`. Each row has `local`, `remote`, and `time`. An empty `remote` means the version is missing from the remote history. An empty `local` means the history has a version with no local file. If a version has no local file, or pending local files are older than the latest remote version, go to "When remote history differs from local" before pushing.
 6. Push to the hosted project as described in the next section.
-7. After a successful push, run `migration list --remote="$PROJECT_REF"` again to confirm they match.
+7. After a successful push, run `migration list --remote="$PROJECT_REF"` again to confirm local and remote match.
 
-- Never edit a migration the remote history lists; add a new one.
+- Never edit a migration that the remote history already lists. Add a new migration instead.
 - On a local connection error, run `supabase status` first; run `supabase start` only if the stack is stopped.
 
 ## Pushing to a hosted project
@@ -21,11 +21,11 @@ If the declarative schema directory holds `.sql` files, read "Declarative schema
 - Run `db push --remote="$PROJECT_REF" --dry-run` first, without `--yes` and with `SUPABASE_YES` unset: with either, its connection retry may remove the project's network bans. It changes no data. Seeds are pushed only with `--include-seed`, and custom roles only with `--include-roles`; add them to the dry run too. `--include-roles` does nothing if `supabase/roles.sql` is missing. In JSON (the agent default), read `migrations`, `seeds`, and `roles`. `upToDate: true` means nothing is pending.
 - Show the user the target, the list, and each pending file's SQL, and ask. Redact secret literals (tokens, keys, passwords) in the SQL you show, keeping the rest.
 - Unless `--skip-vault` is passed, `db push` also updates vault secrets from the `[db.vault]` section of the config when it applies migrations. A `[remotes.<name>]` block matching the target can add or override them. The dry run does not list them. Before asking, read both and name the keys, never the values, to the user.
-- The CLI reads the migration files, the selected seed and role files, and the `[db.vault]` config on every run. Leave them unchanged until the push finishes; if any changes, dry-run and ask again.
+- The CLI reads the migration files, the selected seed and role files, and the `[db.vault]` config on every run. Leave them unchanged until the push finishes. If any changes, run the dry run again and ask again.
 - Only after the user approves, run `db push --remote="$PROJECT_REF"` with `--yes` added and exactly the flags of the approved dry run (`--include-seed`, `--include-roles`, `--skip-vault`, `--include-all` as used), minus `--dry-run`. The approval covers every pending migration at once. If the run succeeds, it is done; never repeat a hosted push.
 - Use `db push`, not `migration up --remote`: only `db push` has `--dry-run` and `--skip-vault`.
 - Without `--remote`, `db push` and `migration up` apply locally and never ask for approval.
-- If a push fails, read the error before anything else. Files run one at a time, so earlier ones may already be applied, and a file with its own BEGIN/COMMIT or a no-transaction directive may be partly applied. Run `migration list --remote="$PROJECT_REF"` to see which. Before editing or retrying a migration that may be partly applied, inspect the affected hosted objects with `db query --remote="$PROJECT_REF" --read-only`, tell the user which statements already took effect, and make the fix account for them. Then dry-run and ask again. For auth or connection errors, follow the Errors guidance in the overview and do not edit migrations. Never re-run a failing command unchanged.
+- If a push fails, read the error before anything else. Files run one at a time, so earlier ones may already be applied, and a file with its own BEGIN/COMMIT or a no-transaction directive may be partly applied. Run `migration list --remote="$PROJECT_REF"` to see which. Before editing or retrying a migration that may be partly applied, inspect the affected hosted objects with `db query --remote="$PROJECT_REF" --read-only`, tell the user which statements already took effect, and make the fix account for them. Then dry-run and ask the user again. For auth or connection errors, follow the Errors guidance in the overview and do not edit migrations. Never re-run a failing command unchanged.
 
 ## Passwords for hosted databases
 
@@ -39,7 +39,7 @@ If the declarative schema directory holds `.sql` files, read "Declarative schema
 - `supabase db diff` prints the diff for review and writes nothing.
 - `supabase db diff -f "$MIGRATION_NAME"` saves the complete diff as a new migration. The value is a name, not a path, and `-f` does not filter objects. It can write more than one file; JSON output lists every path in `files`. With no changes it prints `No schema changes found` and writes nothing.
 - `db diff --remote="$PROJECT_REF"` previews hosted-only schema changes; it only reads the hosted database, so it needs no approval. Do not capture them with `db diff -f --remote`: that migration is not recorded in the remote history, so the next push reruns it on the hosted database. Use `db pull` (see the history section).
-- Read every generated file. Tell the user about any drop or destructive-statement warning.
+- Read every generated file. Tell the user about any CLI warning on drop or destructive statements.
 - After `db diff -f` on the local database, the local database already has these changes, so `migration up` would likely fail. Check the migration with `supabase db reset`, only after the user confirms local data can be discarded.
 - Enable row level security on every new table in an exposed schema, and tell the user it needs policies: with RLS on and no policies, `anon` and `authenticated` get no access.
 - After a schema change, ask whether to regenerate types with `supabase gen types`.

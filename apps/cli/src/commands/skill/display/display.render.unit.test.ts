@@ -3,21 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { topics } from "../content/topics.ts";
 import { releaseNotesUrl, renderTopic } from "./display.render.ts";
 
-const [overview] = topics;
-
-const secondTopic = {
-  slug: "second",
-  title: "Second",
-  summary: "Second summary.",
-  body: "Second body\n",
-};
-
-const thirdTopic = {
-  slug: "third",
-  title: "Third",
-  summary: "Third summary.",
-  body: "Third body\n",
-};
+const [overview, dbQuery, functions, migrations] = topics;
 
 describe("releaseNotesUrl", () => {
   it.each([
@@ -56,19 +42,28 @@ describe("renderTopic", () => {
     expect(text).not.toContain("Release notes for this version");
   });
 
-  it("omits the more-topics section when the topic is the only one", () => {
-    expect(renderTopic(overview, "3.4.5", [overview])).not.toContain("## More topics");
-  });
-});
-
-describe("renderTopic with several topics", () => {
-  it("lists every other topic in registry order and not the current one", () => {
-    const text = renderTopic(overview, "3.4.5", [overview, secondTopic, thirdTopic]);
+  it("lists related topics with their summaries, in the order given", () => {
+    const text = renderTopic({ ...functions, related: ["migrations", "db-query"] }, "3.4.5");
     expect(text).toContain(
-      "## More topics\n\n" +
-        "- `supabase skill display second`: Second summary.\n" +
-        "- `supabase skill display third`: Third summary.\n",
+      "## Related topics\n\n" +
+        `- \`supabase skill display migrations\`: ${migrations.summary}\n` +
+        `- \`supabase skill display db-query\`: ${dbQuery.summary}\n\n` +
+        "Run `supabase skill display` for the overview and the full topic list.\n",
     );
-    expect(text).not.toContain(`supabase skill display ${overview.slug}\``);
+    expect(text).not.toContain("## More topics");
+  });
+
+  it("leaves out the related list when the topic has none, keeping the overview pointer", () => {
+    const text = renderTopic({ ...dbQuery, related: [] }, "3.4.5");
+    expect(text).not.toContain("## Related topics");
+    expect(text).toContain(
+      "Run `supabase skill display` for the overview and the full topic list.",
+    );
+  });
+
+  it("renders nothing between the body and the links for the overview", () => {
+    const text = renderTopic(overview, "3.4.5");
+    expect(text).not.toContain("## Related topics");
+    expect(text).not.toContain("for the overview and the full topic list");
   });
 });

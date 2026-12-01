@@ -4,6 +4,15 @@ import functionsBody from "./functions.md" with { type: "text" };
 import migrationsBody from "./migrations.md" with { type: "text" };
 import overviewBody from "./overview.md" with { type: "text" };
 
+interface TopicDefinition {
+  readonly slug: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly body: string;
+  /** Slugs of topics an agent is likely to need next, in display order. */
+  readonly related?: ReadonlyArray<string>;
+}
+
 export const topics = [
   {
     slug: "overview",
@@ -16,20 +25,23 @@ export const topics = [
     title: "Running SQL with db query",
     summary: "Run SQL safely against local and hosted databases.",
     body: dbQueryBody,
+    related: ["migrations"],
   },
   {
     slug: "functions",
     title: "Edge Functions: new, serve, deploy, download",
     summary: "Create, serve, deploy, and download Edge Functions.",
     body: functionsBody,
+    related: ["db-query", "migrations"],
   },
   {
     slug: "migrations",
     title: "Schema changes and migrations",
     summary: "Create, diff, apply, push, and repair migrations.",
     body: migrationsBody,
+    related: ["db-query"],
   },
-] as const;
+] as const satisfies ReadonlyArray<TopicDefinition>;
 
 export type SkillTopic = (typeof topics)[number];
 export type SkillTopicSlug = SkillTopic["slug"];
