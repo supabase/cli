@@ -119,6 +119,13 @@ describe("skill topic registry", () => {
     }).pipe(Effect.provide(BunFileSystem.layer)),
   );
 
+  it("lists every other topic in the overview", () => {
+    const overview = topics.find((topic) => topic.slug === "overview");
+    for (const slug of topicSlugs.filter((candidate) => candidate !== "overview")) {
+      expect(overview?.body, slug).toContain(`supabase skill display ${slug}`);
+    }
+  });
+
   it("resolves a topic ignoring whitespace and case", () => {
     expect(Option.map(resolveTopic(" Overview "), (topic) => topic.slug)).toEqual(
       Option.some("overview"),
