@@ -374,7 +374,7 @@ describe("migration down", () => {
   });
 
   it.effect("drops object by object when the transaction runs out of locks", () => {
-    const { layer, execs, queries } = setup(tmp.current, {
+    const { layer, out, execs, queries } = setup(tmp.current, {
       remote: ["20240101000000", "20240102000000"],
       failStatements: {
         [dropObjectsSql]: {
@@ -388,6 +388,9 @@ describe("migration down", () => {
       yield* seed(tmp.current, "20240101000000_a.sql");
       yield* migrationDown(flags({ last: 1 }));
       expect(execs).toContain(dropObjectsEachSql);
+      expect(stripAnsi(out.stderrText)).toContain(
+        "If this stops partway, run supabase db reset --version 20240101000000",
+      );
       expect(queries.some((q) => q.sql.includes("INSERT INTO supabase_migrations"))).toBe(true);
     }).pipe(Effect.provide(layer));
   });

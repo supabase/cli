@@ -259,15 +259,17 @@ export const dropUserSchemas = Effect.fn("DropObjects.dropUserSchemas")(function
   // `db reset --db-url` path before the destructive statement runs.
   yield* session.exec("BEGIN").pipe(Effect.mapError(fail));
   const dropFailure = yield* session.exec(dropObjectsSql).pipe(
+    Effect.andThen(session.exec("COMMIT")),
     Effect.match({
       onFailure: (error) => error,
       onSuccess: () => undefined,
     }),
   );
   if (dropFailure === undefined) {
-    yield* session.exec("COMMIT").pipe(Effect.mapError(fail));
     return;
   }
+  // A failed COMMIT has already ended the transaction, so this ROLLBACK only warns; it still
+  // confirms the session is usable before the fallback runs on it.
   yield* session
     .exec("ROLLBACK")
     .pipe(
@@ -282,7 +284,7 @@ export const dropUserSchemas = Effect.fn("DropObjects.dropUserSchemas")(function
   }
   yield* Effect.annotateCurrentSpan({ "drop.strategy": "per-object" });
   yield* output.raw(
-    "Too many objects to drop in one transaction; dropping them in separate transactions instead.\n",
+    `Too many objects to drop in one transaction; dropping them in separate transactions instead. If this stops partway, ${rerun}.\n`,
     "stderr",
   );
   yield* session

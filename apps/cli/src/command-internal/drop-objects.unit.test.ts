@@ -143,6 +143,29 @@ describe("dropUserSchemas", () => {
       expect(Exit.isSuccess(result.exit)).toBe(true);
       expect(result.execs).toEqual(["BEGIN", dropObjectsSql, "ROLLBACK", dropObjectsEachSql]);
       expect(result.stderr).toContain("dropping them in separate transactions");
+      expect(result.stderr).toContain("If this stops partway, run the command again.");
+    }),
+  );
+
+  it.effect("falls back when the commit runs out of locks", () =>
+    Effect.gen(function* () {
+      const result = yield* run({ COMMIT: LOCKS_EXHAUSTED });
+      expect(Exit.isSuccess(result.exit)).toBe(true);
+      expect(result.execs).toEqual([
+        "BEGIN",
+        dropObjectsSql,
+        "COMMIT",
+        "ROLLBACK",
+        dropObjectsEachSql,
+      ]);
+    }),
+  );
+
+  it.effect("fails without falling back when the commit fails for another reason", () =>
+    Effect.gen(function* () {
+      const result = yield* run({ COMMIT: { code: "40001", message: "could not serialize" } });
+      expect(result.execs).not.toContain(dropObjectsEachSql);
+      expect(failure(result)).toEqual(new DropFailed("could not serialize", undefined));
     }),
   );
 
