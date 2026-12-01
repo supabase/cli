@@ -3,7 +3,15 @@ import { describe, expect, it } from "@effect/vitest";
 import { topics } from "../content/topics.ts";
 import { releaseNotesUrl, renderTopic } from "./display.render.ts";
 
-const [overview, dbQuery, functions, migrations] = topics;
+const topicBySlug = (slug: string) => {
+  const topic = topics.find((candidate) => candidate.slug === slug);
+  if (topic === undefined) throw new Error(`No topic registered with slug "${slug}"`);
+  return topic;
+};
+
+const overview = topicBySlug("overview");
+const dbQuery = topicBySlug("db-query");
+const migrations = topicBySlug("migrations");
 
 describe("releaseNotesUrl", () => {
   it.each([
@@ -43,11 +51,11 @@ describe("renderTopic", () => {
   });
 
   it("lists related topics with their summaries, in the order given", () => {
-    const text = renderTopic({ ...functions, related: ["migrations", "db-query"] }, "3.4.5");
+    const text = renderTopic({ ...dbQuery, related: ["migrations", "overview"] }, "3.4.5");
     expect(text).toContain(
       "## Related topics\n\n" +
         `- \`supabase skill display migrations\`: ${migrations.summary}\n` +
-        `- \`supabase skill display db-query\`: ${dbQuery.summary}\n\n` +
+        `- \`supabase skill display overview\`: ${overview.summary}\n\n` +
         "Run `supabase skill display` for the overview and the full topic list.\n",
     );
     expect(text).not.toContain("## More topics");

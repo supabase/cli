@@ -32,7 +32,6 @@ export const topics = [
     title: "Edge Functions: new, serve, deploy, download",
     summary: "Create, serve, deploy, and download Edge Functions.",
     body: functionsBody,
-    related: ["db-query", "migrations"],
   },
   {
     slug: "migrations",
