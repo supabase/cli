@@ -4,7 +4,6 @@ import { Effect, FileSystem, Layer, Path } from "effect";
 
 import { mockOutput, mockStdin, mockTty } from "../../../tests/helpers/mocks.ts";
 import { initProject } from "./project-init.ts";
-import { INIT_README_TEMPLATE } from "./project-init.templates.ts";
 
 const makeTempProjectDir = Effect.flatMap(FileSystem.FileSystem, (fs) =>
   fs.makeTempDirectoryScoped({ prefix: "supabase-init-readme-" }),
@@ -25,20 +24,6 @@ function runInit(cwd: string, force = false) {
 }
 
 describe("initProject README", () => {
-  it.effect("writes supabase/README.md outside a git repo", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const cwd = yield* makeTempProjectDir;
-
-      yield* runInit(cwd);
-
-      expect(yield* fs.readFileString(path.join(cwd, "supabase", "README.md"))).toBe(
-        INIT_README_TEMPLATE,
-      );
-    }).pipe(Effect.provide(BunServices.layer)),
-  );
-
   it.effect("keeps an existing README when re-initializing with --force", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -54,18 +39,18 @@ describe("initProject README", () => {
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
-  it.effect("leaves the paths the README says appear later uncreated", () =>
+  it.effect("writes no README when an initialized project is left alone", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const cwd = yield* makeTempProjectDir;
+      yield* fs.makeDirectory(path.join(cwd, "supabase"), { recursive: true });
+      yield* fs.writeFileString(path.join(cwd, "supabase", "config.jsonc"), "{}\n");
 
-      yield* runInit(cwd);
+      const result = yield* runInit(cwd);
 
-      const created = yield* fs.readDirectory(path.join(cwd, "supabase"));
-      expect(created).not.toContain("migrations");
-      expect(created).not.toContain("functions");
-      expect(created).not.toContain("seed.sql");
+      expect(result.created).toBe(false);
+      expect(yield* fs.exists(path.join(cwd, "supabase", "README.md"))).toBe(false);
     }).pipe(Effect.provide(BunServices.layer)),
   );
 });
