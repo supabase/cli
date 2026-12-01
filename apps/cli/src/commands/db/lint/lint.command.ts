@@ -37,7 +37,7 @@ const config = {
   ),
   ignore: Flag.String("ignore").pipe(
     Flag.withDescription(
-      "Ignore issues with this SQLSTATE. Use `<sqlstate>:<text>` to ignore only issues whose message contains the text; repeat for several rules.",
+      "Ignore issues with this SQLSTATE. Use `<sqlstate>:<text>` to ignore only issues whose message contains the text. Repeat `--ignore` to add more rules. With any rule set, each function is checked past its first error, so more issues can be reported.",
     ),
     Flag.filterMap(
       parseLintIgnoreRule,

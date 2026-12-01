@@ -61,7 +61,7 @@ import {
 } from "./lint.lint-sql.ts";
 import { rootCommandForFeatures } from "../../../cli/root.ts";
 import { normalizeCliError } from "../../../shared/output/normalize-error.ts";
-import type { DbLintFlags } from "./lint.command.ts";
+import { dbLintCommand, type DbLintFlags } from "./lint.command.ts";
 
 const LOCAL_CONN: PgConnInput = {
   host: "127.0.0.1",
@@ -575,6 +575,35 @@ describe("db lint", () => {
           Layer.succeed(CliArgs, { args }),
           mockOutput({ format: "text" }).layer,
         ),
+      ),
+    );
+  });
+
+  it.effect("keeps each repeated --ignore value in order, commas included", () => {
+    const parsed: Array<DbLintFlags["ignore"]> = [];
+    const command = dbLintCommand.pipe(
+      Command.withHandler((flags) =>
+        Effect.sync(() => {
+          parsed.push(flags.ignore);
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      yield* Command.runWith(command, { version: "0.0.0-test" })([
+        "--ignore",
+        "42p01:before,after",
+        "--ignore",
+        "42703",
+      ]);
+      expect(parsed).toEqual([
+        [
+          { sqlState: "42P01", text: "before,after" },
+          { sqlState: "42703", text: "" },
+        ],
+      ]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(BunServices.layer, CliOutput.layerPresenter({ present: () => Effect.void })),
       ),
     );
   });
