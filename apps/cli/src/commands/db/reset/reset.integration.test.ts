@@ -751,7 +751,7 @@ function mockResetStackApi(opts: {
   let resetCalls = 0;
   let stopCalls = 0;
   let startCalls = 0;
-  let compositionStartCalls = 0;
+  const compositionCalls: Array<"stop" | "start"> = [];
   let databaseRunning = opts.ready;
   const database = serviceCreation("database");
   const storage = serviceCreation("storage");
@@ -904,6 +904,7 @@ function mockResetStackApi(opts: {
       configure: () => Effect.die("unused"),
       stop: Effect.sync(() => {
         stopCalls++;
+        compositionCalls.push("stop");
         databaseRunning = false;
         return members.map((member) =>
           makeStackObservation(member.id, serviceCreation(member.service), {
@@ -915,7 +916,7 @@ function mockResetStackApi(opts: {
         opts.compositionStartFailure === undefined
           ? Effect.sync(() => {
               startCalls++;
-              compositionStartCalls++;
+              compositionCalls.push("start");
               databaseRunning = true;
               return members.map((member) =>
                 makeStackObservation(member.id, serviceCreation(member.service), {
@@ -966,8 +967,8 @@ function mockResetStackApi(opts: {
     get startCalls() {
       return startCalls;
     },
-    get compositionStartCalls() {
-      return compositionStartCalls;
+    get compositionCalls() {
+      return compositionCalls;
     },
   };
 }
@@ -1775,8 +1776,7 @@ describe("db reset", () => {
         if (Exit.isFailure(exit)) {
           expect(Cause.pretty(exit.cause)).toContain("migration rejected");
         }
-        expect(stackApi.stopCalls).toBe(1);
-        expect(stackApi.compositionStartCalls).toBe(1);
+        expect(stackApi.compositionCalls).toEqual(["stop", "start"]);
       });
     });
 
@@ -1823,7 +1823,7 @@ describe("db reset", () => {
         if (Exit.isFailure(exit)) {
           expect(Cause.pretty(exit.cause)).toContain("migration rejected");
         }
-        expect(stackApi.compositionStartCalls).toBe(0);
+        expect(stackApi.compositionCalls).toEqual(["stop"]);
         expect(out.stderrText).not.toContain("WARNING");
       });
     });
@@ -1845,7 +1845,7 @@ describe("db reset", () => {
         if (Exit.isFailure(exit)) {
           expect(Cause.pretty(exit.cause)).toContain("migration rejected");
         }
-        expect(stackApi.compositionStartCalls).toBe(0);
+        expect(stackApi.compositionCalls).toEqual(["stop"]);
         expect(out.stderrText).toContain(
           "WARNING: local stack services were left stopped: the local database is stopped\nRun supabase stack stop, then supabase stack start to recover the stack.\n",
         );
@@ -1872,7 +1872,7 @@ describe("db reset", () => {
           const exit = yield* Fiber.await(fiber);
 
           expect(Exit.hasInterrupts(exit)).toBe(true);
-          expect(stackApi.compositionStartCalls).toBe(1);
+          expect(stackApi.compositionCalls).toEqual(["stop", "start"]);
         }),
     );
 
