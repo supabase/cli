@@ -121,7 +121,9 @@ json|stream-json`.
   saying so rather than a generic missing-flag parse error. A supplied value that isn't 32
   lowercase hex characters is rejected before resolving the project or requesting the trace.
 - A span whose parent is missing, self-referential, or part of a cycle in the response is rendered
-  as an additional root instead of being dropped.
+  as an additional root instead of being dropped. For a cycle, exactly one of its members becomes
+  that extra root (an arbitrary choice); a valid, non-cyclic descendant of any cycle member keeps
+  its real parent rather than being promoted to its own root.
 - `end_time` isn't returned by the endpoint; it's derived as `start_time + duration_ns`.
 - Calls the generated `packages/api` operation `v2-get-trace` (`api.v2.getTrace`) via
   `CommandPlatformApi`, the same way other Management-API-backed commands do.

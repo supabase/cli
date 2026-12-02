@@ -28,6 +28,8 @@ export interface TraceSpanNode {
 const byStart = (a: TraceSpanRecord, b: TraceSpanRecord): number =>
   a.startNs < b.startNs ? -1 : a.startNs > b.startNs ? 1 : 0;
 
+const byNodeStart = (a: TraceSpanNode, b: TraceSpanNode): number => byStart(a.span, b.span);
+
 interface BuildFrame {
   readonly span: TraceSpanRecord;
   readonly children: ReadonlyArray<TraceSpanRecord>;
@@ -69,6 +71,30 @@ function buildNodeIterative(
 }
 
 /**
+ * Walks parent pointers from `start` until it either detects a repeat (the first span seen twice
+ * — a cycle member, and the point to break that cycle at) or reaches an already-visited span
+ * (this candidate's whole component was already resolved by an earlier candidate in the same
+ * sweep). Every span passed in here has a known parent (only residual, non-declared-root spans
+ * ever reach this function), so `parentSpanId` always resolves via `byId`: a residual span can
+ * only reach a span with no known parent by first repeating or hitting an already-visited one,
+ * since a true root is always already visited by the time this walk runs.
+ */
+function findCycleBreakSpan(
+  start: TraceSpanRecord,
+  byId: ReadonlyMap<string, TraceSpanRecord>,
+  visited: ReadonlySet<string>,
+): TraceSpanRecord | undefined {
+  const seen = new Set<string>();
+  let current = start;
+  for (;;) {
+    if (visited.has(current.spanId)) return undefined;
+    if (seen.has(current.spanId)) return current;
+    seen.add(current.spanId);
+    current = byId.get(current.parentSpanId!)!;
+  }
+}
+
+/**
  * Builds a span tree from a flat list. A span whose parent is missing, self-referential, or part
  * of a cycle becomes an additional root instead of being dropped — the response can't be trusted
  * to describe a clean tree.
@@ -94,14 +120,23 @@ export function buildSpanTree(spans: ReadonlyArray<TraceSpanRecord>): ReadonlyAr
   const declaredRoots = spans.filter((span) => !hasKnownParent.has(span.spanId)).sort(byStart);
   const roots = declaredRoots.map((span) => buildNodeIterative(span, childrenOf, visited));
   // A span cut off by a pure cycle never gets visited above; surface it rather than dropping it.
-  // Building one stranded root can visit the rest of its cycle, so re-check `visited` per span
-  // instead of mapping the whole candidate list up front.
+  // Building one stranded root can visit the rest of its cycle (and any non-cyclic descendants
+  // hanging off it), so re-check `visited` per span instead of mapping the whole candidate list
+  // up front.
   const strandedRoots: Array<TraceSpanNode> = [];
   for (const span of spans.filter((s) => !visited.has(s.spanId)).sort(byStart)) {
-    if (!visited.has(span.spanId))
-      strandedRoots.push(buildNodeIterative(span, childrenOf, visited));
+    if (visited.has(span.spanId)) continue;
+    // Picks exactly one member of this span's cycle as the component's synthetic root, so a span
+    // that merely sorted earlier than its (non-cyclic, otherwise-valid) ancestor keeps its real
+    // parent instead of being promoted to its own disconnected root. The `?? span` fallback only
+    // matters if the walk ever hit an already-visited span unexpectedly; it reverts to promoting
+    // this span directly, which is always safe and never drops data.
+    const breakSpan = findCycleBreakSpan(span, byId, visited) ?? span;
+    if (!visited.has(breakSpan.spanId)) {
+      strandedRoots.push(buildNodeIterative(breakSpan, childrenOf, visited));
+    }
   }
-  return [...roots, ...strandedRoots];
+  return [...roots, ...strandedRoots.sort(byNodeStart)];
 }
 
 interface FlattenedSpan {
