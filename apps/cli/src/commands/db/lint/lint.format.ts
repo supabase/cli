@@ -7,7 +7,7 @@
  * `level` / `message` have no `omitempty` and are always present.
  */
 
-import { Predicate } from "effect";
+import { Option, Predicate } from "effect";
 
 import { encodeHtmlSafeJsonIndented } from "../../../command-internal/html-safe-json.ts";
 import { makeLevelEnum } from "../../../command-internal/fail-on.ts";
@@ -156,14 +156,38 @@ export function parseLintResult(jsonText: string, functionName: string): LintRes
   return { function: functionName, issues: issuesRaw.map(normalizeIssue) };
 }
 
-/** Drops issues below `minLevel` and results left without any issue. */
+/** One `--ignore` rule; `text` is a literal, case-sensitive part of the message ("" matches any). */
+export interface LintIgnoreRule {
+  readonly sqlState: string;
+  readonly text: string;
+}
+
+/** Parses one `--ignore <sqlstate>[:<text>]` value, splitting at the first colon. */
+export function parseLintIgnoreRule(raw: string): Option.Option<LintIgnoreRule> {
+  const separator = raw.indexOf(":");
+  const sqlState = separator === -1 ? raw : raw.slice(0, separator);
+  const text = separator === -1 ? "" : raw.slice(separator + 1);
+  if (!/^[0-9A-Za-z]{5}$/u.test(sqlState) || (separator !== -1 && text === "")) {
+    return Option.none();
+  }
+  return Option.some({ sqlState: sqlState.toUpperCase(), text });
+}
+
+/** Drops ignored issues, issues below `minLevel`, and results left without any issue. */
 export function filterLintResult(
   results: ReadonlyArray<LintResult>,
   minLevel: number,
+  ignore: ReadonlyArray<LintIgnoreRule>,
 ): ReadonlyArray<LintResult> {
   const filtered: Array<LintResult> = [];
   for (const result of results) {
-    const issues = result.issues.filter((issue) => LINT_LEVEL_ENUM.toEnum(issue.level) >= minLevel);
+    const issues = result.issues.filter(
+      (issue) =>
+        LINT_LEVEL_ENUM.toEnum(issue.level) >= minLevel &&
+        !ignore.some(
+          (rule) => issue.sqlState === rule.sqlState && issue.message.includes(rule.text),
+        ),
+    );
     if (issues.length > 0) filtered.push({ function: result.function, issues });
   }
   return filtered;

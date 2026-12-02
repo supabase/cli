@@ -1,6 +1,7 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
+import { CliOutput, Command } from "effect/cli";
 import { vi } from "vitest";
 
 vi.mock("node:net", (importOriginal) =>
@@ -13,7 +14,7 @@ vi.mock("node:net", (importOriginal) =>
 import { cliConfigValuesTestLayer } from "../../../../tests/helpers/config-values-layer.ts";
 import { describeDbTargetSelection } from "../../../../tests/helpers/db-target-selection.ts";
 import { branchListApi } from "../../../../tests/helpers/remote-selection.ts";
-import { mockOutput, mockProcessControl } from "../../../../tests/helpers/mocks.ts";
+import { emptyEnv, mockOutput, mockProcessControl } from "../../../../tests/helpers/mocks.ts";
 import {
   VALID_REF,
   VALID_TOKEN,
@@ -52,8 +53,15 @@ import {
 import { DbLintFailOnError } from "./lint.errors.ts";
 import { encodeLintResults, parseLintResult } from "./lint.format.ts";
 import { dbLint } from "./lint.handler.ts";
-import { CHECK_SCHEMA_SCRIPT, ENABLE_PGSQL_CHECK, LIST_SCHEMAS_SQL } from "./lint.lint-sql.ts";
-import type { DbLintFlags } from "./lint.command.ts";
+import {
+  CHECK_SCHEMA_ALL_ERRORS_SCRIPT,
+  CHECK_SCHEMA_SCRIPT,
+  ENABLE_PGSQL_CHECK,
+  LIST_SCHEMAS_SQL,
+} from "./lint.lint-sql.ts";
+import { rootCommandForFeatures } from "../../../cli/root.ts";
+import { normalizeCliError } from "../../../shared/output/normalize-error.ts";
+import { dbLintCommand, type DbLintFlags } from "./lint.command.ts";
 
 const LOCAL_CONN: PgConnInput = {
   host: "127.0.0.1",
@@ -65,12 +73,41 @@ const LOCAL_CONN: PgConnInput = {
 
 const ERROR_ISSUE = { level: "error", message: `record "r" has no field "c"` };
 const WARNING_ISSUE = { level: "warning", message: "never read variable" };
+const TEMP_TABLE_ISSUE = {
+  level: "error",
+  message: `relation "pg_temp.scratch_rows" does not exist`,
+  sqlState: "42P01",
+};
+const MISSING_TABLE_ISSUE = {
+  level: "error",
+  message: `relation "public.gone" does not exist`,
+  sqlState: "42P01",
+};
+const NO_SUCH_TABLE_ISSUE = {
+  level: "error",
+  message: `relation "public.no_such_table" does not exist`,
+  sqlState: "42P01",
+};
 
-/** Builds a plpgsql_check row keyed by the driver's column names. */
-function checkRow(proname: string, issues: ReadonlyArray<Record<string, unknown>>) {
+type CheckedFunction = {
+  readonly proname: string;
+  readonly issues: ReadonlyArray<Record<string, unknown>>;
+};
+
+function checkRow(proname: string, issues: CheckedFunction["issues"]): CheckedFunction {
+  return { proname, issues };
+}
+
+/* `fatal` models plpgsql_check's default `fatal_errors`: stop at the function's first error. */
+function plpgsqlCheckRow(
+  { proname, issues }: CheckedFunction,
+  fatal: boolean,
+): Record<string, unknown> {
+  const firstError = issues.findIndex((issue) => issue.level === "error");
+  const reported = fatal && firstError !== -1 ? issues.slice(0, firstError + 1) : issues;
   return {
     proname,
-    plpgsql_check_function: JSON.stringify({ function: proname, issues }),
+    plpgsql_check_function: JSON.stringify({ function: proname, issues: reported }),
   };
 }
 
@@ -100,7 +137,7 @@ const tempRoot = useTempWorkdir("supabase-db-lint-int-");
 
 function mockConnection(opts: {
   schemas?: ReadonlyArray<string>;
-  checkRows?: Record<string, ReadonlyArray<Record<string, unknown>>>;
+  checkRows?: Record<string, ReadonlyArray<CheckedFunction>>;
   malformed?: boolean;
   enableFails?: boolean;
   queryFails?: boolean;
@@ -108,6 +145,7 @@ function mockConnection(opts: {
 }) {
   const execs: Array<string> = [];
   const linted: Array<string> = [];
+  const checkScripts: Array<string> = [];
   let listParams: ReadonlyArray<unknown> | undefined;
   const layer = Layer.succeed(DbConnection, {
     connect: () => {
@@ -138,16 +176,20 @@ function mockConnection(opts: {
               }
               return Effect.succeed((opts.schemas ?? []).map((nspname) => ({ nspname })));
             }
-            if (sql === CHECK_SCHEMA_SCRIPT) {
+            if (sql === CHECK_SCHEMA_SCRIPT || sql === CHECK_SCHEMA_ALL_ERRORS_SCRIPT) {
               const schema = String(params?.[0]);
               linted.push(schema);
+              checkScripts.push(sql);
               if (opts.queryFails === true) {
                 return Effect.fail(new DbExecError({ message: "syntax error" }));
               }
               if (opts.malformed === true) {
                 return Effect.succeed([{ proname: "f1", plpgsql_check_function: "malformed" }]);
               }
-              return Effect.succeed(opts.checkRows?.[schema] ?? []);
+              const fatal = sql === CHECK_SCHEMA_SCRIPT;
+              return Effect.succeed(
+                (opts.checkRows?.[schema] ?? []).map((fn) => plpgsqlCheckRow(fn, fatal)),
+              );
             }
             return Effect.succeed([]);
           }),
@@ -164,6 +206,9 @@ function mockConnection(opts: {
     },
     get linted() {
       return linted;
+    },
+    get checkScripts() {
+      return checkScripts;
     },
     get listParams() {
       return listParams;
@@ -201,7 +246,7 @@ interface SetupOpts {
   format?: "text" | "json" | "stream-json";
   isLocal?: boolean;
   schemas?: ReadonlyArray<string>;
-  checkRows?: Record<string, ReadonlyArray<Record<string, unknown>>>;
+  checkRows?: Record<string, ReadonlyArray<CheckedFunction>>;
   malformed?: boolean;
   enableFails?: boolean;
   queryFails?: boolean;
@@ -264,6 +309,7 @@ const flags = (over: Partial<DbLintFlags> = {}): DbLintFlags => ({
   projectRef: over.projectRef ?? Option.none<string>(),
   schema: over.schema ?? [],
   level: over.level ?? Option.none<"warning" | "error">(),
+  ignore: over.ignore ?? [],
   failOn: over.failOn ?? Option.none<"none" | "warning" | "error">(),
 });
 
@@ -286,6 +332,7 @@ describe("db lint", () => {
       expect(out.stdoutText).toBe(expected);
       expect(out.stderrText).toContain("Linting schema: public");
       expect(connection.execs).toEqual(["begin", ENABLE_PGSQL_CHECK, "rollback"]);
+      expect(connection.checkScripts).toEqual([CHECK_SCHEMA_SCRIPT]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -424,6 +471,141 @@ describe("db lint", () => {
       expect(Exit.isSuccess(exit)).toBe(true);
       expect(out.stdoutText).toBe("");
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("does not exit non-zero on --fail-on error when the only error is ignored", () => {
+    const { layer, out } = setup({
+      checkRows: { public: [checkRow("uses_temp", [TEMP_TABLE_ISSUE])] },
+    });
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(
+        dbLint(
+          flags({
+            schema: ["public"],
+            ignore: [{ sqlState: "42P01", text: "pg_temp." }],
+            failOn: Option.some("error"),
+          }),
+        ),
+      );
+      expect(Exit.isSuccess(exit)).toBe(true);
+      expect(out.stdoutText).toBe("");
+      expect(out.stderrText).not.toContain("No schema errors found");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("still fails --fail-on error on a real missing relation next to an ignored one", () => {
+    const { layer, out } = setup({
+      checkRows: {
+        public: [
+          checkRow("uses_temp", [TEMP_TABLE_ISSUE]),
+          checkRow("reads_missing", [MISSING_TABLE_ISSUE]),
+        ],
+      },
+    });
+    return Effect.gen(function* () {
+      const error = yield* dbLint(
+        flags({
+          schema: ["public"],
+          ignore: [{ sqlState: "42P01", text: "pg_temp." }],
+          failOn: Option.some("error"),
+        }),
+      ).pipe(Effect.flip);
+      expect(error).toBeInstanceOf(DbLintFailOnError);
+      expect(out.stdoutText).toContain("public.reads_missing");
+      expect(out.stdoutText).not.toContain("public.uses_temp");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "still fails --fail-on error on a real error after an ignored one in the same function",
+    () => {
+      const { layer, out, connection } = setup({
+        checkRows: { public: [checkRow("uses_temp", [TEMP_TABLE_ISSUE, NO_SUCH_TABLE_ISSUE])] },
+      });
+      return Effect.gen(function* () {
+        const error = yield* dbLint(
+          flags({
+            schema: ["public"],
+            ignore: [{ sqlState: "42P01", text: "pg_temp." }],
+            failOn: Option.some("error"),
+          }),
+        ).pipe(Effect.flip);
+        expect(error).toBeInstanceOf(DbLintFailOnError);
+        expect(out.stdoutText).toContain("public.no_such_table");
+        expect(out.stdoutText).not.toContain("pg_temp.scratch_rows");
+        expect(connection.checkScripts).toEqual([CHECK_SCHEMA_ALL_ERRORS_SCRIPT]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("omits ignored issues from the json envelope and does not set an exit code", () => {
+    const { layer, out, processControl } = setup({
+      format: "json",
+      checkRows: { public: [checkRow("uses_temp", [TEMP_TABLE_ISSUE])] },
+    });
+    return Effect.gen(function* () {
+      yield* dbLint(
+        flags({
+          schema: ["public"],
+          ignore: [{ sqlState: "42P01", text: "" }],
+          failOn: Option.some("error"),
+        }),
+      );
+      expect(out.messages).toContainEqual(
+        expect.objectContaining({ type: "success", message: "db lint", data: { results: [] } }),
+      );
+      expect(processControl.exitCode).toBeUndefined();
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("rejects a malformed --ignore value at parse time", () => {
+    const args = ["db", "lint", "--ignore", "42P01:"];
+    return Effect.gen(function* () {
+      const error = yield* Command.runWith(rootCommandForFeatures(), { version: "0.0.0-test" })(
+        args,
+      ).pipe(Effect.flip);
+      expect(normalizeCliError(error).message).toBe(
+        'Invalid value for flag --ignore: "42P01:". Expected: a five-character SQLSTATE such as 42P01, optionally followed by :<text>',
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          emptyEnv(),
+          CliOutput.layerPresenter({ present: () => Effect.void }),
+          Layer.succeed(CliArgs, { args }),
+          mockOutput({ format: "text" }).layer,
+        ),
+      ),
+    );
+  });
+
+  it.effect("keeps each repeated --ignore value in order, commas included", () => {
+    const parsed: Array<DbLintFlags["ignore"]> = [];
+    const command = dbLintCommand.pipe(
+      Command.withHandler((flags) =>
+        Effect.sync(() => {
+          parsed.push(flags.ignore);
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      yield* Command.runWith(command, { version: "0.0.0-test" })([
+        "--ignore",
+        "42p01:before,after",
+        "--ignore",
+        "42703",
+      ]);
+      expect(parsed).toEqual([
+        [
+          { sqlState: "42P01", text: "before,after" },
+          { sqlState: "42703", text: "" },
+        ],
+      ]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(BunServices.layer, CliOutput.layerPresenter({ present: () => Effect.void })),
+      ),
+    );
   });
 
   it.effect("emits a standard success envelope in json mode", () => {

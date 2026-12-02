@@ -900,6 +900,18 @@ describe("respondToComplete", () => {
         expect.arrayContaining(["--debug", "--dns-resolver"]),
       );
     });
+
+    it("does not apply CSV validation to db lint --ignore (each occurrence is one rule)", () => {
+      const result = respondToComplete(rootCommand, [
+        "__complete",
+        "db",
+        "lint",
+        "--ignore",
+        '42P01:"x"',
+        "--fail",
+      ]);
+      expect(result?.candidates.map((c) => c.name)).toContain("--fail-on");
+    });
   });
 
   describe("an attached-value shorthand cluster is validated even when the owning flag is boolean (CLI-1965 review)", () => {
