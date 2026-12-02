@@ -13,7 +13,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { branchesUnpause } from "./unpause.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
-import { branchesParentTarget } from "../branches.target.ts";
+import { parentScopedProjectRef } from "../../../command-internal/target/parent-scoped-project-ref.ts";
 
 const config = {
   name: Argument.String("name").pipe(
@@ -31,7 +31,7 @@ export const branchesUnpauseCommand = Command.make("unpause", config).pipe(
   withPermissions(
     compose(
       { operations: [{ operationId: "v1-restore-a-project", kind: "required" }] },
-      branchesParentTarget,
+      parentScopedProjectRef,
       projectRefPicker,
       branchPrompt,
       branchRef,

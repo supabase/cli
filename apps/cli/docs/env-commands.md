@@ -1,0 +1,48 @@
+# Env commands
+
+The experimental `env` command family manages the secrets and variables of a project's
+environments. Branches receive the values of their environment when they deploy: the default
+branch uses `production`, and every other branch uses `development`. The commands and the
+Management API endpoints they call are in beta, may change incompatibly, and may not be enabled
+for every account yet.
+
+The family is opt in. Enable it with `SUPABASE_EXPERIMENTAL_ENVIRONMENTS=1`, or set
+`environments = true` under `[experimental]` in `supabase/config.toml`:
+
+```toml
+[experimental]
+environments = true
+```
+
+The environment variable accepts the same booleans as other experimental switches. When it is
+unset or empty, the config file is used. Unrelated commands do not resolve it.
+
+## `supabase env set`
+
+```sh
+supabase env set <NAME> [VALUE] --environment <production|development> [--visible]
+```
+
+A value is stored as a secret unless `--visible` is passed. Secrets are write-only: no command
+returns their value after it is saved. Variables set with `--visible` stay readable.
+
+A secret value is never taken as an argument, so it does not land in shell history. On a terminal,
+`env set` prompts for it with hidden input. In scripts and CI, pipe it on stdin; one trailing line
+break is dropped:
+
+```sh
+printf %s "$STRIPE_SECRET_KEY" | supabase env set STRIPE_SECRET_KEY --environment production --yes
+```
+
+A variable's value can be given as an argument, entered at a prompt, or piped on stdin.
+
+Names may contain letters, digits and underscores, cannot start with a digit, and cannot start
+with `SUPABASE_`. Secrets and variables share one set of names per environment. Values must be a
+single line; escape line breaks yourself, for example as `\n`.
+
+`env set` acts on the parent project, never on a branch: `--remote` takes a project ref, and the
+linked project resolves to its parent. It writes to the remote project, so it asks for
+confirmation first and defaults to no. Pass `--yes`, or set `SUPABASE_YES` in your shell, to
+confirm in scripts and CI.
+
+A new value reaches a branch on that branch's next deploy.

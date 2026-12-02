@@ -1,0 +1,50 @@
+import { Data } from "effect";
+
+import type { PlanGateEntitlement } from "../../../shared/output/normalize-error.ts";
+import {
+  actionability,
+  type CliErrorActionabilityDeclaration,
+  ErrorActionabilityId,
+  statusCodeActionability,
+} from "../../../shared/telemetry/error-actionability.ts";
+
+export class EnvSetNetworkError extends Data.TaggedError("EnvSetNetworkError")<{
+  readonly message: string;
+  readonly decode?: boolean;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return this.decode === true
+      ? { ...actionability.apiStatus, fingerprint_suffix: "api_response" }
+      : actionability.externalNetwork;
+  }
+}
+
+export class EnvSetUnexpectedStatusError extends Data.TaggedError("EnvSetUnexpectedStatusError")<{
+  readonly status: number;
+  readonly body: string;
+  readonly message: string;
+  readonly entitlement?: PlanGateEntitlement;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return statusCodeActionability(this.status, { notFoundIsInvalidInput: true });
+  }
+}
+
+/** A secret value was passed as an argument, where it would land in shell history. */
+export class EnvSetSecretArgumentError extends Data.TaggedError("EnvSetSecretArgumentError")<{
+  readonly message: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
+
+/** The name or value fails the API's rules; the message never includes the value. */
+export class EnvSetInputError extends Data.TaggedError("EnvSetInputError")<{
+  readonly message: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}

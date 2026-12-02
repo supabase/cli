@@ -16,7 +16,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { branchesGet } from "./get.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
-import { branchesParentTarget } from "../branches.target.ts";
+import { parentScopedProjectRef } from "../../../command-internal/target/parent-scoped-project-ref.ts";
 
 // `get.handler.ts` skips the api-keys and pooler calls for `-o pretty`, and with no `-o` when the output format is text.
 const MACHINE_OUTPUT: ReadonlyArray<{
@@ -84,7 +84,7 @@ export const branchesGetCommand = Command.make("get", config).pipe(
           ),
         ],
       },
-      branchesParentTarget,
+      parentScopedProjectRef,
       projectRefPicker,
       branchPrompt,
       linkedProjectCache,

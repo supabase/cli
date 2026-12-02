@@ -38,6 +38,12 @@ export const experimental = Schema.Struct({
       tags,
     }),
   ),
+  environments: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: "Enable the experimental env command family.",
+      tags,
+    }),
+  ),
   warehouse: Schema.optionalKey(
     Schema.Struct({
       enabled: Schema.optionalKey(

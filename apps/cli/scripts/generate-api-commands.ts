@@ -28,9 +28,9 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { s
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 const ROOT_OPTIONS: ReadonlyArray<Parameters<typeof rootCommandForFeatures>[0]> = [
   { stackBackend: "legacy", computeEnabled: false },
-  { stackBackend: "legacy", computeEnabled: true },
+  { stackBackend: "legacy", computeEnabled: true, environmentsEnabled: true },
   { stackBackend: "stack", computeEnabled: false },
-  { stackBackend: "stack", computeEnabled: true },
+  { stackBackend: "stack", computeEnabled: true, environmentsEnabled: true },
 ];
 
 /** The root command names: the union of the trees every backend and feature option builds. */

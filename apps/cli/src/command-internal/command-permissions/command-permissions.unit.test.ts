@@ -33,6 +33,7 @@ const OPERATIONS_WITHOUT_FGA: ReadonlyMap<string, string> = new Map<string, stri
 ]);
 
 const BRANCH_RESOLUTION_SOURCE = "branch-resolution";
+const PARENT_SCOPED_SOURCE = "parent-scoped-project-ref";
 
 const VARIANTS: ReadonlyArray<{ readonly name: string; readonly variant: PermissionVariant }> = [
   { name: "default backend", variant: undefined },
@@ -43,6 +44,7 @@ const VARIANTS: ReadonlyArray<{ readonly name: string; readonly variant: Permiss
       projectState: Exit.succeed("stack"),
       stackBackend: "stack",
       computeEnabled: true,
+      environmentsEnabled: true,
       apiFeatures: ["warehouse"],
     } satisfies Required<NonNullable<PermissionVariant>>,
   },
@@ -232,11 +234,14 @@ describe("command permission mapping completeness", () => {
         }
       });
 
-      it("composes branch resolution on every leaf that accepts --remote, except the branches that act on a parent project", () => {
+      it("composes branch resolution on every leaf that accepts --remote, except those that act on a parent project", () => {
         for (const [path, node] of executableCommands) {
           const permissions = declarationOf(node);
           if (permissions?.status !== "mapped") continue;
           if (!node.flags.has("remote") || path.startsWith("branches ")) continue;
+          if (permissions.operations.some((entry) => entry.source === PARENT_SCOPED_SOURCE)) {
+            continue;
+          }
           if (permissions.noApiEffectFlags.includes("remote")) continue;
           expect(
             permissions.operations.some((entry) => entry.source === BRANCH_RESOLUTION_SOURCE),

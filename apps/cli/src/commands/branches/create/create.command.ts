@@ -11,7 +11,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { branchesCreate } from "./create.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
-import { branchesParentTarget } from "../branches.target.ts";
+import { parentScopedProjectRef } from "../../../command-internal/target/parent-scoped-project-ref.ts";
 
 const BRANCH_REGIONS = [
   "ap-east-1",
@@ -108,7 +108,7 @@ export const branchesCreateCommand = Command.make("create", config).pipe(
         ],
         noApiEffectFlags: ["region", "size", "persistent", "notify-url", "git-branch"],
       },
-      branchesParentTarget,
+      parentScopedProjectRef,
       projectRefPicker,
       linkedProjectCache,
     ),
