@@ -593,6 +593,7 @@ TestDbRunError
 TestNewFileExistsError
 TestNewInvalidNameError
 TestNewWriteError
+TracesInvalidTraceIdError
 TracesMissingTraceIdError
 TracesNetworkError
 TracesNotFoundError

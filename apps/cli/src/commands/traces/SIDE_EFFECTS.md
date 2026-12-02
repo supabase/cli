@@ -31,11 +31,11 @@ route means the project ref itself wasn't found.
 
 ## Environment Variables
 
-| Variable                   | Purpose                                                                                        | Required?                                               |
-| -------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `SUPABASE_ACCESS_TOKEN`    | auth token (bypasses credential file/keyring lookup)                                           | no (falls back to keyring → `~/.supabase/access-token`) |
-| `SUPABASE_EXPERIMENTAL`    | enables the command without passing `--experimental`                                           | no                                                      |
-| `SUPABASE_API_MAX_RETRIES` | Management API client retries after the first attempt (not used by this command's raw request) | no                                                      |
+| Variable                   | Purpose                                               | Required?                                               |
+| -------------------------- | ----------------------------------------------------- | ------------------------------------------------------- |
+| `SUPABASE_ACCESS_TOKEN`    | auth token (bypasses credential file/keyring lookup)  | no (falls back to keyring → `~/.supabase/access-token`) |
+| `SUPABASE_EXPERIMENTAL`    | enables the command without passing `--experimental`  | no                                                      |
+| `SUPABASE_API_MAX_RETRIES` | Management API client retries after the first attempt | no                                                      |
 
 ## Exit Codes
 
@@ -43,6 +43,7 @@ route means the project ref itself wasn't found.
 | ---- | ---------------------------------------------------------------------------------- |
 | `0`  | trace found and printed, including when it contains error spans                    |
 | `1`  | `TracesMissingTraceIdError` — `--trace-id` not supplied                            |
+| `1`  | `TracesInvalidTraceIdError` — `--trace-id` isn't 32 lowercase hex characters       |
 | `1`  | `TracesNotFoundError` — the response had no spans for that trace id                |
 | `1`  | `TracesUnexpectedStatusError` — non-2xx response (e.g. 404 project not found, 5xx) |
 | `1`  | `TracesNetworkError` — transport-level failure or response-decode failure          |
@@ -111,7 +112,8 @@ json|stream-json`.
 ## Notes
 
 - `--trace-id` is required; trace search does not exist yet. Omitting it fails with a message
-  saying so rather than a generic missing-flag parse error.
+  saying so rather than a generic missing-flag parse error. A supplied value that isn't 32
+  lowercase hex characters is rejected before resolving the project or requesting the trace.
 - A span whose parent is missing, self-referential, or part of a cycle in the response is rendered
   as an additional root instead of being dropped.
 - `end_time` isn't returned by the endpoint; it's derived as `start_time + duration_ns`.

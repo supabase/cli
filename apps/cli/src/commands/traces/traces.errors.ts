@@ -23,6 +23,26 @@ export class TracesMissingTraceIdError extends Data.TaggedError("TracesMissingTr
   }
 }
 
+/**
+ * `--trace-id` must be a W3C Trace Context id (32 lowercase hex characters) before any request is
+ * made, so a malformed value fails with a clear, actionable message instead of the generated
+ * client's schema-decode error.
+ */
+export class TracesInvalidTraceIdError extends Data.TaggedError("TracesInvalidTraceIdError")<{
+  readonly message: string;
+}> {
+  constructor() {
+    super({
+      message:
+        "Invalid --trace-id: must be 32 lowercase hexadecimal characters (W3C Trace Context format).",
+    });
+  }
+
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.provideFlags;
+  }
+}
+
 export class TracesNetworkError extends Data.TaggedError("TracesNetworkError")<{
   readonly message: string;
   readonly decode?: boolean;

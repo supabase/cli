@@ -178,6 +178,22 @@ describe("traces integration", () => {
     });
   });
 
+  it.effect("fails with a clear message and makes no request when --trace-id is malformed", () => {
+    const { layer, api } = setup();
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(
+        tracesGet(flags({ traceId: Option.some("not-a-trace-id") })).pipe(Effect.provide(layer)),
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        const causeText = Cause.pretty(exit.cause);
+        expect(causeText).toContain("TracesInvalidTraceIdError");
+        expect(causeText).toContain("32 lowercase hexadecimal characters");
+      }
+      expect(api.requests).toHaveLength(0);
+    });
+  });
+
   it.effect(
     "reports an uncertain not-found reason when the response has no spans, without claiming which cause applies",
     () => {

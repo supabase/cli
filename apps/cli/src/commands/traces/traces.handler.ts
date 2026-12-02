@@ -12,6 +12,7 @@ import { Tty } from "../../shared/runtime/tty.service.ts";
 import { supportsColor } from "../../command-internal/colors.ts";
 import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
 import {
+  TracesInvalidTraceIdError,
   TracesMissingTraceIdError,
   TracesNetworkError,
   TracesNotFoundError,
@@ -24,6 +25,9 @@ import type { TracesFlags } from "./traces.command.ts";
 
 type TraceSpansResponse = typeof V2GetTraceOutput.Type;
 type TraceSpanResource = TraceSpansResponse["data"][number];
+
+/** Matches the generated client's `v2-get-trace` input schema: a W3C Trace Context id. */
+const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/;
 
 const mapTracesError = mapHttpError({
   networkError: TracesNetworkError,
@@ -76,6 +80,9 @@ export const tracesGet = Effect.fn("Traces.get")(function* (flags: TracesFlags) 
     return yield* new TracesMissingTraceIdError();
   }
   const traceId = flags.traceId.value;
+  if (!TRACE_ID_PATTERN.test(traceId)) {
+    return yield* new TracesInvalidTraceIdError();
+  }
 
   yield* Effect.gen(function* () {
     const ref = yield* resolveProjectTarget(flags);
