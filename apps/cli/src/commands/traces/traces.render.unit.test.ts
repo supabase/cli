@@ -34,10 +34,12 @@ function msToNs(ms: number): bigint {
 }
 
 /** Test spans are specified in millisecond-friendly units; convert to the nanosecond-precise
- * shape `renderTrace` consumes. */
-function trace(spans: ReadonlyArray<MsSpanInput>): TraceRenderInput {
+ * shape `renderTrace` consumes. Defaults `partial` to `false` so existing exact-match assertions
+ * aren't affected; tests for the partial-trace note pass it explicitly. */
+function trace(spans: ReadonlyArray<MsSpanInput>, partial = false): TraceRenderInput {
   return {
     traceId: "7f3a9c2b1e4d5678abcdef0123456789",
+    partial,
     spans: spans.map((s) => ({
       spanId: s.spanId,
       parentSpanId: s.parentSpanId,
@@ -84,6 +86,51 @@ describe("renderTrace", () => {
     expect(output).toContain(
       "Trace 7f3a9c2b — 100ms, 1 span, 0 errors, started 1970-01-01T00:00:00.000Z",
     );
+  });
+
+  it("notes a partial trace in the summary line so totals aren't mistaken for the whole trace", () => {
+    const output = renderTrace(
+      trace(
+        [
+          {
+            ...baseSpan,
+            spanId: "root",
+            parentSpanId: undefined,
+            name: "app.request",
+            startMs: 0,
+            endMs: 100,
+            isError: false,
+          },
+        ],
+        true,
+      ),
+      { fancy: false },
+    );
+    expect(output).toContain(
+      "Trace 7f3a9c2b — 100ms, 1 span, 0 errors, started 1970-01-01T00:00:00.000Z " +
+        "(partial — untagged/sampled spans omitted)",
+    );
+  });
+
+  it("omits the partial note from the summary line when the response isn't partial", () => {
+    const output = renderTrace(
+      trace(
+        [
+          {
+            ...baseSpan,
+            spanId: "root",
+            parentSpanId: undefined,
+            name: "app.request",
+            startMs: 0,
+            endMs: 100,
+            isError: false,
+          },
+        ],
+        false,
+      ),
+      { fancy: false },
+    );
+    expect(output).not.toContain("partial");
   });
 
   it("marks the slowest non-root span and lists the first error span in the closing line", () => {

@@ -123,7 +123,7 @@ export const tracesGet = Effect.fn("Traces.get")(function* (flags: TracesFlags) 
 
       yield* output.raw(
         renderTrace(
-          { traceId, spans: renderSpans },
+          { traceId, partial: response.meta.partial, spans: renderSpans },
           {
             fancy: supportsColor({ hasColors: () => tty.stdoutIsTty }),
             terminalWidth: tty.stdoutColumns,

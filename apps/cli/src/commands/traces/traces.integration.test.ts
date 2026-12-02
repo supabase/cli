@@ -126,6 +126,7 @@ describe("traces integration", () => {
     return Effect.gen(function* () {
       yield* tracesGet(flags());
       expect(out.stdoutText).toContain("Trace 4bf92f35 — 350ms, 3 spans, 1 error, started");
+      expect(out.stdoutText).toContain("(partial — untagged/sampled spans omitted)");
       expect(out.stdoutText).toContain("db.query (postgrest)");
       expect(out.stdoutText).toContain("[error]");
       expect(out.stdoutText).toContain("Trace has errors. First error span: c3c3c3c3");

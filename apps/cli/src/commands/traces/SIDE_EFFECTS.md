@@ -60,10 +60,13 @@ route means the project ref itself wasn't found.
 
 ### `--output-format text` (default)
 
-A summary line (shortened trace id, total duration, span count, error span count, UTC start time),
-a blank line, an indented span tree with `SPAN`, `START`, `DURATION`, `ID` columns (offsets from the
-earliest span; span ids shortened to 8 characters), and — only when the trace has error spans — a
-closing line naming the first error span's id. Each span's label is `<span_name> (<service_name>)`.
+A summary line (shortened trace id, total duration, span count, error span count, UTC start time,
+and — when the endpoint's `meta.partial` is true, which it currently always is — a trailing
+`(partial — untagged/sampled spans omitted)` note, since the totals describe only the returned
+spans), a blank line, an indented span tree with `SPAN`, `START`, `DURATION`, `ID` columns (offsets
+from the earliest span; span ids shortened to 8 characters), and — only when the trace has error
+spans — a closing line naming the first error span's id. Each span's label is
+`<span_name> (<service_name>)`.
 The slowest non-root span is marked `[slowest]` (`⏱` in a color-capable TTY) and every error span
 is marked `[error]` (`✗` in a color-capable TTY). In a color-capable TTY, the span tree uses Unicode
 box-drawing glyphs (`├─`, `└─`) and colors error rows red and the slowest row yellow; otherwise it
