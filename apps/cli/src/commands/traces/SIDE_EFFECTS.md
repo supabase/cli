@@ -2,9 +2,8 @@
 
 Target: hosted, no consent — see [Command target](../../../../docs/command-target.md)
 
-Experimental (requires `--experimental` or `SUPABASE_EXPERIMENTAL=1`): the Management API route is
-live but excluded from the generated OpenAPI spec for now, so `packages/api` has no typed operation
-for it and the rendered output may change.
+Experimental (requires `--experimental` or `SUPABASE_EXPERIMENTAL=1`): closed alpha, and the
+rendered output may change.
 
 ## Files Read
 
@@ -116,6 +115,5 @@ json|stream-json`.
 - A span whose parent is missing, self-referential, or part of a cycle in the response is rendered
   as an additional root instead of being dropped.
 - `end_time` isn't returned by the endpoint; it's derived as `start_time + duration_ns`.
-- This route is excluded from the generated OpenAPI spec; once it's published, delete
-  `traces.api.ts`'s hand-written request and schema and call the generated `packages/api`
-  operation instead, updating this file's API Routes section to match.
+- Calls the generated `packages/api` operation `v2-get-trace` (`api.v2.getTrace`) via
+  `CommandPlatformApi`, the same way other Management-API-backed commands do.

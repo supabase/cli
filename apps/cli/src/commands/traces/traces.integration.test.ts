@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "@effect/vitest";
-import { Cause, Effect, Exit, Layer, Option } from "effect";
+import { Cause, Effect, Exit, Option } from "effect";
 
 import { mockOutput, mockTty } from "../../../tests/helpers/mocks.ts";
 import {
   buildTestRuntime,
-  mockCommandCredentialsTracked,
   mockCommandPlatformApi,
   mockCommandSettings,
   mockLinkedProjectCacheTracked,
@@ -112,16 +111,12 @@ function setup(opts: SetupOpts = {}) {
     network: opts.network,
   });
   const cliSettings = mockCommandSettings({ workdir: tempRoot.current });
-  const credentials = mockCommandCredentialsTracked();
-  const layer = Layer.mergeAll(
-    buildTestRuntime({
-      out,
-      api,
-      cliSettings,
-      tty: mockTty({ stdinIsTty: false, stdoutIsTty: opts.stdoutIsTty ?? false }),
-    }),
-    credentials.layer,
-  );
+  const layer = buildTestRuntime({
+    out,
+    api,
+    cliSettings,
+    tty: mockTty({ stdinIsTty: false, stdoutIsTty: opts.stdoutIsTty ?? false }),
+  });
   return { layer, out, api };
 }
 
@@ -240,17 +235,13 @@ describe("traces integration", () => {
     const cliSettings = mockCommandSettings({ workdir: tempRoot.current });
     const telemetry = mockTelemetryStateTracked();
     const cache = mockLinkedProjectCacheTracked();
-    const credentials = mockCommandCredentialsTracked();
-    const layer = Layer.mergeAll(
-      buildTestRuntime({
-        out,
-        api,
-        cliSettings,
-        telemetry: telemetry.layer,
-        linkedProjectCache: cache.layer,
-      }),
-      credentials.layer,
-    );
+    const layer = buildTestRuntime({
+      out,
+      api,
+      cliSettings,
+      telemetry: telemetry.layer,
+      linkedProjectCache: cache.layer,
+    });
     return Effect.gen(function* () {
       yield* tracesGet(flags());
       expect(telemetry.flushed).toBe(true);

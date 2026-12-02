@@ -4,7 +4,8 @@ import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose } from "../../command-internal/command-permissions/model.ts";
-import { requireExperimental } from "../../command-internal/experimental-gate.ts";
+import { requiredExperimentalAccess } from "../../command-internal/experimental-gate.ts";
+import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { branchResolution } from "../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
@@ -27,15 +28,18 @@ export type TracesFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const tracesCommand = Command.make("traces", config).pipe(
   Command.withDescription(
-    "Experimental: look up a trace by id and print its spans. Closed alpha; the Management API " +
-      "endpoint is not in the published OpenAPI spec yet and the output may change.",
+    "Experimental: look up a trace by id and print its spans. Closed alpha; the output may " +
+      "change.",
   ),
   Command.withShortDescription("Look up a trace and print its spans (experimental)"),
   withPermissions(
-    // The trace-spans endpoint has no generated operationId yet (not in the OpenAPI spec), so it
-    // has no entry here — see traces.api.ts.
+    // `--trace-id` only selects which trace the one operation looks up; it never changes which
+    // operation runs, so it's a noApiEffectFlags entry rather than a `when` condition.
     compose(
-      { operations: [], noApiEffectFlags: ["trace-id"] },
+      {
+        operations: [{ operationId: "v2-get-trace", kind: "required" }],
+        noApiEffectFlags: ["trace-id"],
+      },
       projectRefPicker,
       linkedProjectCache,
       branchResolution,
@@ -43,12 +47,14 @@ export const tracesCommand = Command.make("traces", config).pipe(
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
-      yield* requireExperimental;
+      yield* requiredExperimentalAccess.check;
       return yield* tracesGet(flags).pipe(
         withCommandTelemetry({ flags }),
         Effect.provide(managementApiRuntimeLayer(["traces"])),
       );
     }).pipe(withJsonErrorHandling),
   ),
+  requiredExperimentalAccess.annotate,
+  withSidebar({ category: "logs", title: "Look up a trace and print its spans" }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
 );

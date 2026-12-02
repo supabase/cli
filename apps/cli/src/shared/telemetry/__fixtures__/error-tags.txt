@@ -593,6 +593,11 @@ TestDbRunError
 TestNewFileExistsError
 TestNewInvalidNameError
 TestNewWriteError
+TracesMissingTraceIdError
+TracesNetworkError
+TracesNotFoundError
+TracesOutputFlagUnsupportedError
+TracesUnexpectedStatusError
 UnknownComputeExposureError
 UnknownComputeRuntimeError
 UnknownComputeSecretsScopeError

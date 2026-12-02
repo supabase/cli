@@ -1,5 +1,8 @@
+import type { V2GetTraceOutput } from "@supabase/api/effect";
 import { Effect, Option } from "effect";
 
+import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
+import { mapHttpError } from "../../command-internal/http-errors.ts";
 import { resolveProjectTarget } from "../../command-internal/target/resolve-project-target.ts";
 import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
@@ -8,11 +11,12 @@ import { Output } from "../../shared/output/output.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
 import { supportsColor } from "../../command-internal/colors.ts";
 import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
-import { fetchTraceSpans, type TraceSpanResource } from "./traces.api.ts";
 import {
   TracesMissingTraceIdError,
+  TracesNetworkError,
   TracesNotFoundError,
   TracesOutputFlagUnsupportedError,
+  TracesUnexpectedStatusError,
 } from "./traces.errors.ts";
 import { renderTrace, type TraceRenderInput } from "./traces.render.ts";
 import {
@@ -22,6 +26,17 @@ import {
   type TraceSpanRecord,
 } from "./traces.tree.ts";
 import type { TracesFlags } from "./traces.command.ts";
+
+type TraceSpansResponse = typeof V2GetTraceOutput.Type;
+type TraceSpanResource = TraceSpansResponse["data"][number];
+
+const mapTracesError = mapHttpError({
+  networkError: TracesNetworkError,
+  statusError: TracesUnexpectedStatusError,
+  networkMessage: (cause) => `failed to retrieve trace: ${cause}`,
+  statusMessage: (status, body) =>
+    status === 404 ? "project not found" : `failed to retrieve trace; received: ${body}`,
+});
 
 function toRenderSpan(resource: TraceSpanResource): TraceRenderInput["spans"][number] {
   const { attributes } = resource;
@@ -52,6 +67,7 @@ export const tracesGet = Effect.fn("Traces.get")(function* (flags: TracesFlags) 
   const output = yield* Output;
   const outputFlag = yield* OutputFlag;
   const tty = yield* Tty;
+  const api = yield* CommandPlatformApi;
   const linkedProjectCache = yield* LinkedProjectCache;
   const telemetryState = yield* TelemetryState;
 
@@ -72,8 +88,9 @@ export const tracesGet = Effect.fn("Traces.get")(function* (flags: TracesFlags) 
     yield* Effect.gen(function* () {
       const fetching =
         output.format === "text" ? yield* output.task("Fetching trace...") : undefined;
-      const response = yield* fetchTraceSpans(ref, traceId).pipe(
+      const response = yield* api.v2.getTrace({ ref, trace_id: traceId }).pipe(
         Effect.tapError(() => fetching?.fail() ?? Effect.void),
+        Effect.catch(mapTracesError),
       );
       yield* fetching?.clear ?? Effect.void;
 
