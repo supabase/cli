@@ -24,8 +24,9 @@ type ExperimentalFeatureName = "stack" | "compute";
 
 /** How to turn an experimental feature on, by shell variable or project config. */
 function optInAdvice(feature: ExperimentalFeatureName): string {
-  const env = `SUPABASE_EXPERIMENTAL_${feature.toUpperCase()}`;
-  return `Set ${env}=1, or set ${feature} = true under [experimental] in your project config and leave ${env} unset.`;
+  const legacyEnv = `SUPABASE_EXPERIMENTAL_${feature.toUpperCase()}`;
+  const env = `${legacyEnv}_ENABLED`;
+  return `Set ${env}=1, or set enabled = true under [experimental.${feature}] in your project config and leave ${env} and ${legacyEnv} unset.`;
 }
 
 export interface FormattedCliError {

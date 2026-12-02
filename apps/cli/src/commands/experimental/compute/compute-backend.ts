@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path } from "effect";
+import { Effect, type FileSystem, type Path, type Stdio } from "effect";
 import {
   ExperimentalFeatureFlagError,
   readExperimentalFeatureConfig,
@@ -9,7 +9,11 @@ import { routingArgsFor } from "../../../command-internal/routing-args.ts";
 export const resolveComputeEnabled = (input: {
   readonly args: ReadonlyArray<string>;
   readonly cwd: string;
-}): Effect.Effect<boolean, ExperimentalFeatureFlagError, FileSystem.FileSystem | Path.Path> =>
+}): Effect.Effect<
+  boolean,
+  ExperimentalFeatureFlagError,
+  FileSystem.FileSystem | Path.Path | Stdio.Stdio
+> =>
   Effect.gen(function* () {
     const routing = routingArgsFor(input.args);
     if (routing === undefined) return false;
