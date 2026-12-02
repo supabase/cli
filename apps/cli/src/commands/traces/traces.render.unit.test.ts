@@ -144,6 +144,27 @@ describe("renderTrace", () => {
     expect(output.includes("\u0007")).toBe(false);
   });
 
+  it("strips control characters and ANSI escape sequences from a customer-controlled span id", () => {
+    const hostileId = "evil\u001b[31m;rm -rf\u0007span";
+    const output = renderTrace(
+      trace([
+        {
+          ...baseSpan,
+          spanId: hostileId,
+          parentSpanId: undefined,
+          name: "app.request",
+          startMs: 0,
+          endMs: 10,
+          isError: true,
+        },
+      ]),
+      { fancy: false },
+    );
+    expect(output.includes("\u001b")).toBe(false);
+    expect(output.includes("\u0007")).toBe(false);
+    expect(output).toContain(`First error span: ${shortenTraceId("evil[31m;rm -rf")}`);
+  });
+
   it("indents nested spans with ASCII spacing and no color when fancy is false", () => {
     const output = renderTrace(
       trace([

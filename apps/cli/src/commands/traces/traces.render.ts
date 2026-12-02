@@ -125,7 +125,7 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
     const spanText = options.fancy ? truncate(rawSpanText, spanWidth) : rawSpanText;
     const start = formatOffset(entry.span.startMs - summary.startMs);
     const duration = formatDuration(entry.span.endMs - entry.span.startMs);
-    const id = shortenTraceId(entry.span.spanId);
+    const id = shortenTraceId(sanitizeInlineName(entry.span.spanId));
     const line = `${padEnd(spanText, spanWidth)}  ${padEnd(start, startWidth)}  ${padEnd(duration, durationWidth)}  ${id}`;
     if (!options.fancy) return line;
     const colorStream = options.colorStream ?? process.stdout;
@@ -136,7 +136,7 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
 
   const closingLine =
     summary.errorSpanIds.length > 0
-      ? `\nTrace has errors. First error span: ${shortenTraceId(summary.errorSpanIds[0]!)}\n`
+      ? `\nTrace has errors. First error span: ${shortenTraceId(sanitizeInlineName(summary.errorSpanIds[0]!))}\n`
       : "";
 
   return `${summaryLine}\n\n${header}\n${rows.join("\n")}\n${closingLine}`;
