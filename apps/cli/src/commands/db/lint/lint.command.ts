@@ -82,19 +82,7 @@ export const dbLintCommand = Command.make("lint", config).pipe(
     },
   ]),
   Command.withHandler((flags) =>
-    dbLint(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          schema: flags.schema,
-          level: flags.level,
-          "fail-on": flags.failOn,
-          ignore: flags.ignore,
-        },
-        // --schema and --ignore stay redacted: schema names and ignore text are user data.
-        config,
-      }),
-      withJsonErrorHandling,
-    ),
+    dbLint(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(dbLintRuntimeLayer),
   Command.provide(cliConfigValuesLayer),

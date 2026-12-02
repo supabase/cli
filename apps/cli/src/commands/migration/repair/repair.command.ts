@@ -48,18 +48,7 @@ export const migrationRepairCommand = Command.make("repair", config).pipe(
       local: flags.local,
       projectRef: flags.projectRef,
       password: flags.password,
-    }).pipe(
-      withCommandTelemetry({
-        flags: {
-          status: flags.status,
-          // `password` is a credential — always reaches telemetry as `<redacted>`.
-          password: flags.password,
-        },
-        // --status is auto-detected as safe via config below; password stays redacted.
-        config,
-      }),
-      withJsonErrorHandling,
-    ),
+    }).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(migrationDbRuntimeLayer(["migration", "repair"])),
   Command.provide(cliConfigValuesLayer),

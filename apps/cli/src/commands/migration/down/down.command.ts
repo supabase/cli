@@ -43,14 +43,7 @@ export const migrationDownCommand = Command.make("down", config).pipe(
   Command.withDescription("Resets applied migrations up to the last n versions."),
   Command.withShortDescription("Resets applied migrations up to the last n versions"),
   Command.withHandler((flags) =>
-    migrationDown(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          last: flags.last,
-        },
-      }),
-      withJsonErrorHandling,
-    ),
+    migrationDown(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(migrationDbRuntimeLayer(["migration", "down"])),
   Command.provide(cliConfigValuesLayer),

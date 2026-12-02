@@ -44,15 +44,7 @@ export const migrationSquashCommand = Command.make("squash", config).pipe(
   ]),
   Command.withHandler((flags) =>
     migrationSquash(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          version: flags.version,
-          // `password` is a credential — always reaches telemetry as `<redacted>`.
-          password: flags.password,
-        },
-        safeFlags: ["version"],
-        aliasConfig: config,
-      }),
+      withCommandTelemetry({ flags, config, safeFlags: ["version"] }),
       withJsonErrorHandling,
     ),
   ),

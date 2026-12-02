@@ -51,15 +51,7 @@ export const dbQueryCommand = Command.make("query", config).pipe(
   Command.withShortDescription("Execute a SQL query against the database"),
   Command.withHandler((flags) =>
     dbQuery(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          file: flags.file,
-          "read-only": flags.readOnly,
-        },
-        outputFormats: QUERY_OUTPUT_FORMATS,
-
-        aliasConfig: config,
-      }),
+      withCommandTelemetry({ flags, config, outputFormats: QUERY_OUTPUT_FORMATS }),
       withJsonErrorHandling,
     ),
   ),

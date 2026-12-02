@@ -37,17 +37,7 @@ export const migrationListCommand = Command.make("list", config).pipe(
   ),
   Command.withShortDescription("List local files and the target database's migration history"),
   Command.withHandler((flags) =>
-    migrationList(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          // `password` is a credential — always reaches telemetry as `<redacted>`.
-          password: flags.password,
-        },
-
-        aliasConfig: config,
-      }),
-      withJsonErrorHandling,
-    ),
+    migrationList(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(migrationDbRuntimeLayer(["migration", "list"])),
   Command.provide(cliConfigValuesLayer),

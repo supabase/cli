@@ -45,9 +45,6 @@ export const storageRmCommand = Command.make("rm", config).pipe(
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       yield* requiredExperimentalAccess.check;
-      const telemetryFlags = {
-        recursive: flags.recursive,
-      };
       return yield* storageRm({
         files: flags.files.map(String),
         recursive: flags.recursive,
@@ -55,7 +52,14 @@ export const storageRmCommand = Command.make("rm", config).pipe(
         linked: flags.linked,
         local: flags.local,
         projectRef: flags.projectRef,
-      }).pipe(withCommandTelemetry({ flags: telemetryFlags }));
+      }).pipe(
+        withCommandTelemetry({
+          flags,
+          config,
+          // Keep short forms out of the event, matching the existing Storage payload.
+          omitAliasesFor: ["recursive"],
+        }),
+      );
     }).pipe(withJsonErrorHandling),
   ),
   Command.provide(Layer.mergeAll(storageGatewayRuntimeLayer(["storage", "rm"]), stdinLayer)),

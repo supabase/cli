@@ -16,7 +16,10 @@ import { Output } from "../../../../../shared/output/output.service.ts";
 import { aqua } from "../../../../../command-internal/colors.ts";
 import { parseSchemaFlags } from "../../../../../command-internal/schema-flags.ts";
 import { withCommandTelemetry } from "../../../../../telemetry/command-telemetry.ts";
-import { dbSchemaDeclarativeSharedBase } from "../declarative.shared.ts";
+import {
+  dbSchemaDeclarativeSharedBase,
+  dbSchemaDeclarativeSharedFlags,
+} from "../declarative.shared.ts";
 import { dbSchemaDeclarativeGenerate } from "./generate.handler.ts";
 import { dbSchemaDeclarativeGenerateRuntimeLayer } from "./generate.layers.ts";
 import { cliConfigValuesLayer } from "../../../../../config/cli-config-values.layer.ts";
@@ -116,19 +119,8 @@ export const dbSchemaDeclarativeGenerateCommand = Command.make("generate", confi
           }),
         ),
         withCommandTelemetry({
-          flags: {
-            "no-cache": merged.noCache,
-            "strict-coverage": merged.strictCoverage,
-            overwrite: merged.overwrite,
-            "output-dir": merged.outputDir,
-            reset: merged.reset,
-            schema: merged.schema,
-            // `password` must never be added to `safeFlags`: it's a credential and must always
-            // reach telemetry as `<redacted>`.
-            password: merged.password,
-          },
-
-          aliasConfig: config,
+          flags: merged,
+          config: { ...config, ...dbSchemaDeclarativeSharedFlags },
         }),
         withJsonErrorHandling,
       );

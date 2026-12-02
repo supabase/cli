@@ -111,21 +111,7 @@ export const dbDumpCommand = Command.make("dump", config).pipe(
   ]),
   Command.withHandler((flags) =>
     dbDump(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "dry-run": flags.dryRun,
-          "data-only": flags.dataOnly,
-          "use-copy": flags.useCopy,
-          exclude: flags.exclude,
-          "role-only": flags.roleOnly,
-          "keep-comments": flags.keepComments,
-          file: flags.file,
-          // Never add `password` to `safeFlags`; it must stay `<redacted>` in telemetry.
-          password: flags.password,
-          schema: flags.schema,
-        },
-        aliasConfig: config,
-      }),
+      withCommandTelemetry({ flags, config }),
       Effect.catchTag("DbDumpRunError", onRunFailure),
       withJsonErrorHandling,
     ),

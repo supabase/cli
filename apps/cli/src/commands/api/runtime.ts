@@ -352,6 +352,8 @@ const leafOf = (entry: ApiCommandEntry) => {
   const verb = entry.command[entry.command.length - 1] ?? entry.operationId;
   const resolved = resolveWait(entry);
   const config = flagConfig(entry, resolved !== undefined);
+  // Generated request fields and the positional operand do not supply telemetry values.
+  const { api: _generated, argument: _argument, ...telemetryConfig } = config;
   return Command.make(verb, config).pipe(
     Command.withDescription(entry.description ?? entry.summary),
     Command.withShortDescription(`${entry.summary} (experimental)`),
@@ -360,13 +362,16 @@ const leafOf = (entry: ApiCommandEntry) => {
       ...(entry.examples ?? []),
     ]),
     withPermissions(permissionsOf(entry, resolved)),
-    Command.withHandler((flags) => {
-      const { api: _generated, argument: _argument, ...recorded } = flags;
-      return handle(entry, resolved, flags).pipe(
-        withCommandTelemetry({ flags: recorded, outputFormats: GLOBAL_OUTPUT_FORMATS }),
+    Command.withHandler((flags) =>
+      handle(entry, resolved, flags).pipe(
+        withCommandTelemetry({
+          flags,
+          config: telemetryConfig,
+          outputFormats: GLOBAL_OUTPUT_FORMATS,
+        }),
         withJsonErrorHandling,
-      );
-    }),
+      ),
+    ),
     // `stdinLayer`: `--file -` reads the request body from piped stdin. `identityStitchLayer` is
     // shared by the lazy runtime and the post-run telemetry.
     Command.provide(
