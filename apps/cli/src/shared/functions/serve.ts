@@ -1863,7 +1863,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
       edgeRuntimeVersionOverride,
     );
 
-    const runningNetworkId = yield* inspectLocalDb(projectId);
+    const existingDbNetworkId = yield* inspectLocalDb(projectId);
     const networkMode = resolveDockerNetworkMode({
       explicit: Option.getOrUndefined(input.networkId),
       envNetworkId: yield* supabaseEnvStringWithProjectFallback(
@@ -1871,7 +1871,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
         resolved.projectEnvValues,
       ),
       projectId,
-      runningNetworkId,
+      existingDbNetworkId,
     });
     yield* bestEffortRemoveContainer(containerId);
 
