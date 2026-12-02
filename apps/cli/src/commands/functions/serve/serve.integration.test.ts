@@ -3249,7 +3249,7 @@ describe("functions serve integration", () => {
     });
   });
 
-  it.live("fetches remote jwks for enabled third-party auth providers", () => {
+  it.live.each(["workos", "custom_oidc"])("fetches remote jwks for an enabled %s", (provider) => {
     deployMockState.runHandler = (command, args) => {
       if (command !== "docker") {
         throw new Error(`unexpected process: ${command}`);
@@ -3307,7 +3307,7 @@ describe("functions serve integration", () => {
         [
           'project_id = "test-project"',
           "",
-          "[auth.third_party.workos]",
+          `[auth.third_party.${provider}]`,
           "enabled = true",
           'issuer_url = "https://issuer.example"',
           "",

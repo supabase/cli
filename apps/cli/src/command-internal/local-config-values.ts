@@ -58,7 +58,7 @@ interface SmtpInput {
 }
 
 interface ThirdPartyInput {
-  readonly provider: "firebase" | "auth0" | "cognito" | "clerk" | "workos";
+  readonly provider: "firebase" | "auth0" | "cognito" | "clerk" | "workos" | "custom_oidc";
   readonly requiredField: string;
   readonly cognitoUserPoolRegion?: string;
 }
@@ -400,6 +400,12 @@ export function resolveThirdPartyProviders(
   }
   if (thirdParty.workos.enabled) {
     resolved.push({ provider: "workos", requiredField: thirdParty.workos.issuer_url ?? "" });
+  }
+  if (thirdParty.custom_oidc.enabled) {
+    resolved.push({
+      provider: "custom_oidc",
+      requiredField: thirdParty.custom_oidc.issuer_url ?? "",
+    });
   }
   return resolved;
 }

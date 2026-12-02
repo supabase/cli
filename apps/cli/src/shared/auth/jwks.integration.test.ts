@@ -26,6 +26,23 @@ describe("remote signing keys", () => {
     }),
   );
 
+  it.effect("accepts an issuer that ends with a slash", () =>
+    Effect.gen(function* () {
+      const requested: string[] = [];
+      const client = HttpClient.make((request) => {
+        requested.push(request.url);
+        const body = request.url.endsWith("openid-configuration")
+          ? { jwks_uri: `${issuer}/keys` }
+          : { keys: [{ kty: "RSA", kid: "key-1" }] };
+        return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(body)));
+      });
+      yield* resolveRemoteJwks(`${issuer}/`).pipe(
+        Effect.provideService(HttpClient.HttpClient, client),
+      );
+      expect(requested[0]).toBe(`${issuer}/.well-known/openid-configuration`);
+    }),
+  );
+
   for (const response of [
     { name: "unsuccessful discovery", status: 503, body: {} },
     { name: "missing discovery key URL", status: 200, body: {} },

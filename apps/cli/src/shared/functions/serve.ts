@@ -421,6 +421,10 @@ function toPlainAuthConfig(
         enabled: auth.third_party.workos.enabled,
         issuer_url: reveal(auth.third_party.workos.issuer_url),
       },
+      custom_oidc: {
+        enabled: auth.third_party.custom_oidc.enabled,
+        issuer_url: reveal(auth.third_party.custom_oidc.issuer_url),
+      },
     },
   };
 }

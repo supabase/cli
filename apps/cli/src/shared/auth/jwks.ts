@@ -95,6 +95,7 @@ export interface ThirdPartyProvidersLike {
   };
   readonly clerk: { readonly enabled: boolean; readonly domain?: string };
   readonly workos: { readonly enabled: boolean; readonly issuer_url?: string };
+  readonly custom_oidc: { readonly enabled: boolean; readonly issuer_url?: string };
 }
 
 const clerkDomainPattern = /^(clerk([.][a-z0-9-]+){2,}|([a-z0-9-]+[.])+clerk[.]accounts[.]dev)$/;
@@ -114,6 +115,7 @@ export function resolveThirdPartyIssuerUrl(
     thirdParty.aws_cognito.enabled ? "aws_cognito" : undefined,
     thirdParty.clerk.enabled ? "clerk" : undefined,
     thirdParty.workos.enabled ? "workos" : undefined,
+    thirdParty.custom_oidc.enabled ? "custom_oidc" : undefined,
   ].filter((value): value is NonNullable<typeof value> => value !== undefined);
 
   if (enabledProviders.length > 1) {
@@ -179,15 +181,24 @@ export function resolveThirdPartyIssuerUrl(
     return thirdParty.workos.issuer_url;
   }
 
+  if (thirdParty.custom_oidc.enabled) {
+    if ((thirdParty.custom_oidc.issuer_url ?? "").length === 0) {
+      throw new Error(
+        "Invalid config: auth.third_party.custom_oidc is enabled but without a issuer_url.",
+      );
+    }
+    return thirdParty.custom_oidc.issuer_url;
+  }
+
   return undefined;
 }
 
 /**
  * Builds the OIDC issuer URL for whichever third-party provider is enabled, with no
- * validation: the first enabled provider (firebase, auth0, aws_cognito, clerk, workos, in that
- * order) wins, and a missing required field produces a URL with an empty segment rather than
- * throwing. Used where {@link resolveThirdPartyIssuerUrl}'s "at most one enabled" and
- * required-field checks don't apply.
+ * validation: the first enabled provider (firebase, auth0, aws_cognito, clerk, workos,
+ * custom_oidc, in that order) wins, and a missing required field produces a URL with an empty
+ * segment (or `undefined` for workos and custom_oidc) rather than throwing. Used where
+ * {@link resolveThirdPartyIssuerUrl}'s "at most one enabled" and required-field checks don't apply.
  */
 export function thirdPartyIssuerUrlUnchecked(
   thirdParty: ThirdPartyProvidersLike,
@@ -208,6 +219,9 @@ export function thirdPartyIssuerUrlUnchecked(
   }
   if (thirdParty.workos.enabled) {
     return thirdParty.workos.issuer_url;
+  }
+  if (thirdParty.custom_oidc.enabled) {
+    return thirdParty.custom_oidc.issuer_url;
   }
   return undefined;
 }
@@ -273,7 +287,8 @@ const readRemoteDocument = Effect.fnUntraced(function* <A>(
 
 /** Resolves remote signing keys through OIDC discovery, bounding each complete response read. */
 export const resolveRemoteJwks = Effect.fnUntraced(function* (issuerUrl: string) {
-  const discoveryUrl = `${issuerUrl}/.well-known/openid-configuration`;
+  /* OIDC Discovery 1.0 §4: drop the issuer's trailing slash before appending the well-known path. */
+  const discoveryUrl = `${issuerUrl.replace(/\/$/, "")}/.well-known/openid-configuration`;
   const discovery = yield* readRemoteDocument(
     discoveryUrl,
     discoverySchema,

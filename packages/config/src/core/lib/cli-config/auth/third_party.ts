@@ -69,4 +69,13 @@ export const third_party = Schema.Struct({
       }),
     ),
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+  custom_oidc: Schema.Struct({
+    enabled: enabledField,
+    issuer_url: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "OIDC issuer URL, without the `/.well-known/openid-configuration` suffix.",
+        tags,
+      }),
+    ),
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({ ...defaultThirdParty })));

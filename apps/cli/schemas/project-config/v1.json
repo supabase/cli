@@ -1485,6 +1485,21 @@
                 }
               },
               "additionalProperties": true
+            },
+            "custom_oidc": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Enable this third-party auth provider.",
+                  "default": false
+                },
+                "issuer_url": {
+                  "type": "string",
+                  "description": "OIDC issuer URL, without the `/.well-known/openid-configuration` suffix."
+                }
+              },
+              "additionalProperties": true
             }
           },
           "additionalProperties": true

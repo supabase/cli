@@ -287,6 +287,40 @@ const scenarios: ReadonlyArray<ParityScenario> = [
     message: "Invalid config: Only one third_party provider allowed to be enabled at a time.",
   },
   {
+    name: "auth.third_party.custom_oidc enabled without issuer_url",
+    toml: ["[auth.third_party.custom_oidc]", "enabled = true"],
+    overrides: {
+      auth: {
+        enabled: true,
+        site_url: "http://localhost:3000",
+        third_party: { custom_oidc: { enabled: true } },
+      },
+    },
+    message: "Invalid config: auth.third_party.custom_oidc is enabled but without a issuer_url.",
+  },
+  {
+    name: "auth.third_party.custom_oidc enabled next to another provider",
+    toml: [
+      "[auth.third_party.workos]",
+      "enabled = true",
+      'issuer_url = "https://workos.example"',
+      "[auth.third_party.custom_oidc]",
+      "enabled = true",
+      'issuer_url = "https://oidc.example"',
+    ],
+    overrides: {
+      auth: {
+        enabled: true,
+        site_url: "http://localhost:3000",
+        third_party: {
+          workos: { enabled: true, issuer_url: "https://workos.example" },
+          custom_oidc: { enabled: true, issuer_url: "https://oidc.example" },
+        },
+      },
+    },
+    message: "Invalid config: Only one third_party provider allowed to be enabled at a time.",
+  },
+  {
     name: "auth.email.smtp present table missing a required field",
     // Both pipelines read every smtp field straight off the raw TOML/document, not a
     // schema-decoded, always-defaulted value — L needs the raw `document` (5th param) for this.

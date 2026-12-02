@@ -530,6 +530,7 @@ describe("counting units", () => {
       expect(reads).not.toContainEqual(thirdParty("aws_cognito"));
       expect(reads).not.toContainEqual(thirdParty("clerk"));
       expect(reads).not.toContainEqual(thirdParty("workos"));
+      expect(reads).not.toContainEqual(thirdParty("custom_oidc"));
     }),
   );
 
@@ -542,6 +543,7 @@ describe("counting units", () => {
         thirdParty("auth0"),
         thirdParty("aws_cognito"),
         thirdParty("clerk"),
+        thirdParty("workos"),
       ];
       const noneEnabled = untrackedCliConfigView({
         config: decodeConfig({ project_id: "test", ...auth({}) }),
@@ -549,7 +551,7 @@ describe("counting units", () => {
       });
       const findings = yield* run("auth.third_party", unknownAt(known, noneEnabled, reads));
       expect(findings).toEqual([]);
-      expect(reads).not.toContainEqual(thirdParty("workos"));
+      expect(reads).not.toContainEqual(thirdParty("custom_oidc"));
     }),
   );
 

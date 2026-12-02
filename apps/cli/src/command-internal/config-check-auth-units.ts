@@ -483,7 +483,7 @@ const thirdPartyMessage = (label: string, field: string) =>
   `Invalid config: auth.third_party.${label} is enabled but without a ${field}.`;
 
 const thirdPartyUnit = (
-  provider: "firebase" | "auth0" | "aws_cognito" | "clerk" | "workos",
+  provider: "firebase" | "auth0" | "aws_cognito" | "clerk" | "workos" | "custom_oidc",
   check: (
     view: CliConfigView,
     base: ReturnType<typeof thirdPartyBase>,
@@ -545,9 +545,19 @@ export const thirdPartyUnits = [
   thirdPartyUnit("workos", (view, base, gate) =>
     requiredField(view, base, gate, "workos", "issuer_url"),
   ),
+  thirdPartyUnit("custom_oidc", (view, base, gate) =>
+    requiredField(view, base, gate, "custom_oidc", "issuer_url"),
+  ),
 ];
 
-const THIRD_PARTY_PROVIDER_KEYS = ["firebase", "auth0", "aws_cognito", "clerk", "workos"] as const;
+const THIRD_PARTY_PROVIDER_KEYS = [
+  "firebase",
+  "auth0",
+  "aws_cognito",
+  "clerk",
+  "workos",
+  "custom_oidc",
+] as const;
 
 export const authThirdPartyOnlyOne = countingUnit({
   id: "auth.third_party",
