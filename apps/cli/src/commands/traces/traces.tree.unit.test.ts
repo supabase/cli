@@ -209,15 +209,18 @@ describe("summarizeTrace", () => {
     expect(summary.durationMs).toBe(500);
   });
 
-  it("lists error span ids in the order they appear in the tree", () => {
+  it("lists error span ids in tree-traversal order, not input array order", () => {
     const tree = buildSpanTree([
       span({ spanId: "root", startMs: 0, endMs: 10 }),
-      span({ spanId: "ok-child", parentSpanId: "root", startMs: 1, endMs: 2 }),
-      span({ spanId: "failing-child", parentSpanId: "root", startMs: 3, endMs: 4, isError: true }),
+      span({ spanId: "ok-child", parentSpanId: "root", startMs: 2, endMs: 3 }),
+      // Declared first but starts later: traversal (children sorted by start) visits
+      // "second-error" before "first-error", so input order and traversal order disagree.
+      span({ spanId: "first-error", parentSpanId: "root", startMs: 5, endMs: 6, isError: true }),
+      span({ spanId: "second-error", parentSpanId: "root", startMs: 1, endMs: 2, isError: true }),
     ]);
 
     const summary = summarizeTrace(flattenSpanTree(tree));
-    expect(summary.errorSpanIds).toEqual(["failing-child"]);
+    expect(summary.errorSpanIds).toEqual(["second-error", "first-error"]);
   });
 
   it("picks the slowest non-root span, ignoring the root's own duration", () => {
