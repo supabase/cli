@@ -1,10 +1,15 @@
-/** A span flattened to the fields the tree builder and renderer need. */
+/**
+ * A span flattened to the fields the tree builder and renderer need. Start and duration are exact
+ * nanoseconds (not derived `number` milliseconds): comparisons, sorting, and duration ranking stay
+ * exact regardless of trace depth or span count; callers convert to milliseconds only when
+ * formatting text or JSON fields.
+ */
 export interface TraceSpanRecord {
   readonly spanId: string;
   readonly parentSpanId: string | undefined;
   readonly label: string;
-  readonly startMs: number;
-  readonly endMs: number;
+  readonly startNs: bigint;
+  readonly durationNs: bigint;
   readonly isError: boolean;
 }
 
@@ -13,7 +18,8 @@ export interface TraceSpanNode {
   readonly children: ReadonlyArray<TraceSpanNode>;
 }
 
-const byStart = (a: TraceSpanRecord, b: TraceSpanRecord): number => a.startMs - b.startMs;
+const byStart = (a: TraceSpanRecord, b: TraceSpanRecord): number =>
+  a.startNs < b.startNs ? -1 : a.startNs > b.startNs ? 1 : 0;
 
 interface BuildFrame {
   readonly span: TraceSpanRecord;
@@ -138,44 +144,48 @@ export function flattenSpanTree(nodes: ReadonlyArray<TraceSpanNode>): ReadonlyAr
 
 export interface TraceSummary {
   readonly spanCount: number;
+  /** Trace origin, truncated to whole milliseconds; display-only (e.g. the "started …" line). */
   readonly startMs: number;
+  /** Trace origin, exact nanoseconds since epoch; use this (not `startMs`) to compute per-span
+   * offsets so they stay exact relative to the trace, not doubly-rounded. */
+  readonly startNs: bigint;
   readonly durationMs: number;
   readonly errorSpanIds: ReadonlyArray<string>;
   readonly slowestNonRootSpanId: string | undefined;
 }
 
+const EMPTY_SUMMARY: TraceSummary = {
+  spanCount: 0,
+  startMs: 0,
+  startNs: 0n,
+  durationMs: 0,
+  errorSpanIds: [],
+  slowestNonRootSpanId: undefined,
+};
+
 /** Summarizes a flattened trace: overall span, trace duration, error spans, and the slowest non-root span. */
 export function summarizeTrace(flattened: ReadonlyArray<FlattenedSpan>): TraceSummary {
-  if (flattened.length === 0) {
-    return {
-      spanCount: 0,
-      startMs: 0,
-      durationMs: 0,
-      errorSpanIds: [],
-      slowestNonRootSpanId: undefined,
-    };
-  }
-  let startMs = Infinity;
-  let endMs = -Infinity;
+  let startNs: bigint | undefined;
+  let endNs: bigint | undefined;
   const errorSpanIds: Array<string> = [];
   let slowestNonRootSpanId: string | undefined;
-  let slowestDuration = -Infinity;
+  let slowestDurationNs: bigint | undefined;
   for (const { span, depth } of flattened) {
-    if (span.startMs < startMs) startMs = span.startMs;
-    if (span.endMs > endMs) endMs = span.endMs;
+    if (startNs === undefined || span.startNs < startNs) startNs = span.startNs;
+    const spanEndNs = span.startNs + span.durationNs;
+    if (endNs === undefined || spanEndNs > endNs) endNs = spanEndNs;
     if (span.isError) errorSpanIds.push(span.spanId);
-    if (depth > 0) {
-      const duration = span.endMs - span.startMs;
-      if (duration > slowestDuration) {
-        slowestDuration = duration;
-        slowestNonRootSpanId = span.spanId;
-      }
+    if (depth > 0 && (slowestDurationNs === undefined || span.durationNs > slowestDurationNs)) {
+      slowestDurationNs = span.durationNs;
+      slowestNonRootSpanId = span.spanId;
     }
   }
+  if (startNs === undefined || endNs === undefined) return EMPTY_SUMMARY;
   return {
     spanCount: flattened.length,
-    startMs,
-    durationMs: endMs - startMs,
+    startMs: Number(startNs / 1_000_000n),
+    startNs,
+    durationMs: Number(endNs - startNs) / 1_000_000,
     errorSpanIds,
     slowestNonRootSpanId,
   };
@@ -186,14 +196,6 @@ interface PendingSummarySpan {
   readonly depth: number;
 }
 
-const EMPTY_SUMMARY: TraceSummary = {
-  spanCount: 0,
-  startMs: 0,
-  durationMs: 0,
-  errorSpanIds: [],
-  slowestNonRootSpanId: undefined,
-};
-
 /**
  * Summarizes a span tree directly, in the same pre-order `flattenSpanTree` uses, without building
  * flattened-span display ancestry (`isLastChild`/`ancestorHasMoreSiblings`) that only the text
@@ -201,11 +203,11 @@ const EMPTY_SUMMARY: TraceSummary = {
  */
 export function summarizeSpanTree(nodes: ReadonlyArray<TraceSpanNode>): TraceSummary {
   let spanCount = 0;
-  let startMs = Infinity;
-  let endMs = -Infinity;
+  let startNs: bigint | undefined;
+  let endNs: bigint | undefined;
   const errorSpanIds: Array<string> = [];
   let slowestNonRootSpanId: string | undefined;
-  let slowestDuration = -Infinity;
+  let slowestDurationNs: bigint | undefined;
 
   const stack: Array<PendingSummarySpan> = [];
   const pushSiblings = (siblings: ReadonlyArray<TraceSpanNode>, depth: number) => {
@@ -219,19 +221,24 @@ export function summarizeSpanTree(nodes: ReadonlyArray<TraceSpanNode>): TraceSum
     const { node, depth } = stack.pop()!;
     const { span } = node;
     spanCount++;
-    if (span.startMs < startMs) startMs = span.startMs;
-    if (span.endMs > endMs) endMs = span.endMs;
+    if (startNs === undefined || span.startNs < startNs) startNs = span.startNs;
+    const spanEndNs = span.startNs + span.durationNs;
+    if (endNs === undefined || spanEndNs > endNs) endNs = spanEndNs;
     if (span.isError) errorSpanIds.push(span.spanId);
-    if (depth > 0) {
-      const duration = span.endMs - span.startMs;
-      if (duration > slowestDuration) {
-        slowestDuration = duration;
-        slowestNonRootSpanId = span.spanId;
-      }
+    if (depth > 0 && (slowestDurationNs === undefined || span.durationNs > slowestDurationNs)) {
+      slowestDurationNs = span.durationNs;
+      slowestNonRootSpanId = span.spanId;
     }
     pushSiblings(node.children, depth + 1);
   }
 
-  if (spanCount === 0) return EMPTY_SUMMARY;
-  return { spanCount, startMs, durationMs: endMs - startMs, errorSpanIds, slowestNonRootSpanId };
+  if (spanCount === 0 || startNs === undefined || endNs === undefined) return EMPTY_SUMMARY;
+  return {
+    spanCount,
+    startMs: Number(startNs / 1_000_000n),
+    startNs,
+    durationMs: Number(endNs - startNs) / 1_000_000,
+    errorSpanIds,
+    slowestNonRootSpanId,
+  };
 }

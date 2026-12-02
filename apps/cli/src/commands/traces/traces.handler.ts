@@ -21,6 +21,7 @@ import {
 } from "./traces.errors.ts";
 import { renderTrace, type TraceRenderInput } from "./traces.render.ts";
 import { buildSpanTree, summarizeSpanTree, type TraceSpanRecord } from "./traces.tree.ts";
+import { parseIsoTimestampNs } from "./traces.time.ts";
 import type { TracesFlags } from "./traces.command.ts";
 
 type TraceSpansResponse = typeof V2GetTraceOutput.Type;
@@ -39,14 +40,13 @@ const mapTracesError = mapHttpError({
 
 function toRenderSpan(resource: TraceSpanResource): TraceRenderInput["spans"][number] {
   const { attributes } = resource;
-  const startMs = Date.parse(attributes.start_time);
   return {
     spanId: resource.id,
     parentSpanId: attributes.parent_span_id ?? undefined,
     name: attributes.span_name,
     serviceName: attributes.service_name,
-    startMs: Number.isNaN(startMs) ? 0 : startMs,
-    endMs: (Number.isNaN(startMs) ? 0 : startMs) + attributes.duration_ns / 1_000_000,
+    startNs: parseIsoTimestampNs(attributes.start_time) ?? 0n,
+    durationNs: BigInt(Math.round(attributes.duration_ns)),
     isError: attributes.status_code.toLowerCase() === "error",
   };
 }
@@ -56,8 +56,8 @@ function toTreeRecord(span: TraceRenderInput["spans"][number]): TraceSpanRecord 
     spanId: span.spanId,
     parentSpanId: span.parentSpanId,
     label: span.name,
-    startMs: span.startMs,
-    endMs: span.endMs,
+    startNs: span.startNs,
+    durationNs: span.durationNs,
     isError: span.isError,
   };
 }

@@ -8,14 +8,28 @@ import {
   type TraceSpanRecord,
 } from "./traces.tree.ts";
 
-function span(overrides: Partial<TraceSpanRecord> & { readonly spanId: string }): TraceSpanRecord {
+interface SpanOverrides {
+  readonly spanId: string;
+  readonly parentSpanId?: string;
+  readonly label?: string;
+  readonly isError?: boolean;
+  readonly startMs?: number;
+  readonly endMs?: number;
+}
+
+function msToNs(ms: number): bigint {
+  return BigInt(Math.round(ms * 1_000_000));
+}
+
+function span(overrides: SpanOverrides): TraceSpanRecord {
+  const { startMs = 0, endMs = 1, ...rest } = overrides;
   return {
     parentSpanId: undefined,
     label: overrides.spanId,
-    startMs: 0,
-    endMs: 1,
     isError: false,
-    ...overrides,
+    ...rest,
+    startNs: msToNs(startMs),
+    durationNs: msToNs(endMs - startMs),
   };
 }
 
@@ -33,6 +47,18 @@ describe("buildSpanTree", () => {
 
     expect(ids(tree)).toEqual(["root"]);
     expect(ids(tree[0]!.children)).toEqual(["first-child", "second-child"]);
+  });
+
+  it("orders sub-millisecond-apart children correctly instead of treating them as simultaneous", () => {
+    const tree = buildSpanTree([
+      span({ spanId: "root", startMs: 0, endMs: 10 }),
+      // Both spans start within the same millisecond (1ms), ~800ns apart — a `Date.parse`-based
+      // millisecond timestamp would make these compare equal and leave their order undefined.
+      span({ spanId: "second", parentSpanId: "root", startMs: 1.0009, endMs: 2 }),
+      span({ spanId: "first", parentSpanId: "root", startMs: 1.0001, endMs: 2 }),
+    ]);
+
+    expect(ids(tree[0]!.children)).toEqual(["first", "second"]);
   });
 
   it("keeps multiple top-level spans as separate roots, ordered by start", () => {
@@ -80,7 +106,7 @@ describe("buildSpanTree", () => {
     const tree = buildSpanTree([span({ spanId: "instant", startMs: 5, endMs: 5 })]);
 
     expect(tree).toHaveLength(1);
-    expect(tree[0]!.span.endMs - tree[0]!.span.startMs).toBe(0);
+    expect(tree[0]!.span.durationNs).toBe(0n);
   });
 
   it("breaks a parent cycle instead of dropping the spans or recursing forever", () => {
@@ -182,6 +208,18 @@ describe("summarizeTrace", () => {
 
     const summary = summarizeTrace(flattenSpanTree(tree));
     expect(summary.slowestNonRootSpanId).toBe("slow-child");
+  });
+
+  it("ranks slowest span by exact sub-millisecond duration, not a millisecond-rounded one", () => {
+    const tree = buildSpanTree([
+      span({ spanId: "root", startMs: 0, endMs: 10 }),
+      // Both durations round to 1ms, but "actually-slower" is ~400ns longer.
+      span({ spanId: "slightly-faster", parentSpanId: "root", startMs: 0, endMs: 1.0001 }),
+      span({ spanId: "actually-slower", parentSpanId: "root", startMs: 0, endMs: 1.0005 }),
+    ]);
+
+    const summary = summarizeTrace(flattenSpanTree(tree));
+    expect(summary.slowestNonRootSpanId).toBe("actually-slower");
   });
 
   it("has no slowest non-root span when the trace is a single root with no children", () => {

@@ -18,8 +18,35 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function trace(spans: TraceRenderInput["spans"]): TraceRenderInput {
-  return { traceId: "7f3a9c2b1e4d5678abcdef0123456789", spans };
+interface MsSpanInput {
+  readonly spanId: string;
+  readonly parentSpanId: string | undefined;
+  readonly name: string;
+  readonly serviceName: string;
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly isError: boolean;
+}
+
+function msToNs(ms: number): bigint {
+  return BigInt(Math.round(ms * 1_000_000));
+}
+
+/** Test spans are specified in millisecond-friendly units; convert to the nanosecond-precise
+ * shape `renderTrace` consumes. */
+function trace(spans: ReadonlyArray<MsSpanInput>): TraceRenderInput {
+  return {
+    traceId: "7f3a9c2b1e4d5678abcdef0123456789",
+    spans: spans.map((s) => ({
+      spanId: s.spanId,
+      parentSpanId: s.parentSpanId,
+      name: s.name,
+      serviceName: s.serviceName,
+      startNs: msToNs(s.startMs),
+      durationNs: msToNs(s.endMs - s.startMs),
+      isError: s.isError,
+    })),
+  };
 }
 
 const baseSpan = {

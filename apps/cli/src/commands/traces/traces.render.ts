@@ -58,10 +58,15 @@ export interface TraceRenderInput {
     readonly parentSpanId: string | undefined;
     readonly name: string;
     readonly serviceName: string;
-    readonly startMs: number;
-    readonly endMs: number;
+    readonly startNs: bigint;
+    readonly durationNs: bigint;
     readonly isError: boolean;
   }>;
+}
+
+/** Exact fractional milliseconds between two nanosecond instants; rounds only for display. */
+function msBetween(laterNs: bigint, earlierNs: bigint): number {
+  return Number(laterNs - earlierNs) / 1_000_000;
 }
 
 export interface RenderTraceOptions {
@@ -77,8 +82,8 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
     spanId: s.spanId,
     parentSpanId: s.parentSpanId,
     label: `${sanitizeInlineName(s.name)} (${sanitizeInlineName(s.serviceName)})`,
-    startMs: s.startMs,
-    endMs: s.endMs,
+    startNs: s.startNs,
+    durationNs: s.durationNs,
     isError: s.isError,
   }));
   const flattened = flattenSpanTree(buildSpanTree(records));
@@ -105,11 +110,11 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
   const terminalWidth = options.terminalWidth ?? DEFAULT_TERMINAL_WIDTH;
   const startWidth = Math.max(
     5,
-    ...flattened.map((f) => stringWidth(formatOffset(f.span.startMs - summary.startMs))),
+    ...flattened.map((f) => stringWidth(formatOffset(msBetween(f.span.startNs, summary.startNs)))),
   );
   const durationWidth = Math.max(
     8,
-    ...flattened.map((f) => stringWidth(formatDuration(f.span.endMs - f.span.startMs))),
+    ...flattened.map((f) => stringWidth(formatDuration(Number(f.span.durationNs) / 1_000_000))),
   );
   const idWidth = SHORT_ID_LENGTH;
   const fixedWidth = startWidth + 2 + durationWidth + 2 + idWidth;
@@ -123,8 +128,8 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
     const cell = spanCells[index]!;
     const rawSpanText = `${cell.prefix}${cell.label}${cell.marker}`;
     const spanText = options.fancy ? truncate(rawSpanText, spanWidth) : rawSpanText;
-    const start = formatOffset(entry.span.startMs - summary.startMs);
-    const duration = formatDuration(entry.span.endMs - entry.span.startMs);
+    const start = formatOffset(msBetween(entry.span.startNs, summary.startNs));
+    const duration = formatDuration(Number(entry.span.durationNs) / 1_000_000);
     const id = shortenTraceId(sanitizeInlineName(entry.span.spanId));
     const line = `${padEnd(spanText, spanWidth)}  ${padEnd(start, startWidth)}  ${padEnd(duration, durationWidth)}  ${id}`;
     if (!options.fancy) return line;
