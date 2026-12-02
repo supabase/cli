@@ -1,8 +1,13 @@
-import { Context, Effect } from "effect";
+import { type Cause, Context, Effect } from "effect";
 
 export const TerminalResponse = Context.Reference<{
+  readonly reportFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<void>;
   readonly markAttempt: Effect.Effect<void>;
   readonly markWriterDefect: Effect.Effect<void>;
 }>("supabase/TerminalResponse", {
-  defaultValue: () => ({ markAttempt: Effect.void, markWriterDefect: Effect.void }),
+  defaultValue: () => ({
+    reportFailure: () => Effect.void,
+    markAttempt: Effect.void,
+    markWriterDefect: Effect.void,
+  }),
 });

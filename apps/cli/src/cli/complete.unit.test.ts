@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Cause, Effect } from "effect";
 
-import { rootCommand } from "./root.ts";
+import { rootCommand, rootCommandForFeatures } from "./root.ts";
 import { StackRoutingError } from "../command-internal/stack-backend.ts";
 import {
   CompletionDirective,
@@ -537,8 +537,11 @@ describe("respondToComplete", () => {
       { path: ["logs", "sources"], format: "table" },
       { path: ["logs", "sources"], format: "csv" },
       { path: ["logs"], format: "env" },
+      { path: ["warehouse", "status"], format: "json" },
+      { path: ["warehouse", "tables", "layout", "update"], format: "yaml" },
     ])("rejects $path -o $format with a valid output-format control", ({ path, format }) => {
-      const control = respondToComplete(rootCommand, [
+      const root = rootCommandForFeatures({ apiFeatures: ["warehouse"] });
+      const control = respondToComplete(root, [
         "__complete",
         ...path,
         "--output-format",
@@ -546,7 +549,7 @@ describe("respondToComplete", () => {
         "--rem",
       ]);
       expect(control?.candidates.map((candidate) => candidate.name)).toContain("--remote=");
-      const result = respondToComplete(rootCommand, ["__complete", ...path, "-o", format, "--rem"]);
+      const result = respondToComplete(root, ["__complete", ...path, "-o", format, "--rem"]);
       expect(result).toEqual({ candidates: [], directive: CompletionDirective.Default });
     });
 
@@ -896,6 +899,18 @@ describe("respondToComplete", () => {
       expect(result?.candidates.map((c) => c.name)).toEqual(
         expect.arrayContaining(["--debug", "--dns-resolver"]),
       );
+    });
+
+    it("does not apply CSV validation to db lint --ignore (each occurrence is one rule)", () => {
+      const result = respondToComplete(rootCommand, [
+        "__complete",
+        "db",
+        "lint",
+        "--ignore",
+        '42P01:"x"',
+        "--fail",
+      ]);
+      expect(result?.candidates.map((c) => c.name)).toContain("--fail-on");
     });
   });
 

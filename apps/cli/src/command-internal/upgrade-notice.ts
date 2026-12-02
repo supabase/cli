@@ -9,7 +9,7 @@
 
 import { stripVTControlCharacters } from "node:util";
 
-import { findCliProjectRoot } from "@supabase/config/effect";
+import { findCliProjectRoot } from "@supabase/config/effect/io";
 import {
   Clock,
   Config,

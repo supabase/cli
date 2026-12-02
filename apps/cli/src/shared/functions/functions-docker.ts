@@ -53,6 +53,8 @@ export function resolveDockerNetworkMode(input: {
   readonly explicit: string | undefined;
   readonly envNetworkId: string | undefined;
   readonly projectId: string;
+  /** A running stack's network, used when the flag is absent and the env names none. */
+  readonly runningNetworkId?: string;
 }): string {
   if (input.explicit !== undefined) {
     return input.explicit.length > 0 ? input.explicit : localDockerId("network", input.projectId);
@@ -60,7 +62,7 @@ export function resolveDockerNetworkMode(input: {
   if (input.envNetworkId !== undefined && input.envNetworkId.length > 0) {
     return input.envNetworkId;
   }
-  return localDockerId("network", input.projectId);
+  return input.runningNetworkId ?? localDockerId("network", input.projectId);
 }
 
 const dockerCliProjectLabel = "com.supabase.cli.project";

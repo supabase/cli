@@ -311,7 +311,7 @@ const transformDumpLine = (
   const excludedSchemaPattern = excludedSchemas.join("|");
   if (
     excludedSchemaPattern.length > 0 &&
-    new RegExp(`^(GRANT|REVOKE) (.+) ON (.+) "(${excludedSchemaPattern})"`, "u").test(line)
+    new RegExp(`^(GRANT|REVOKE) (.+) ON [A-Z ]+ "(${excludedSchemaPattern})"[. ]`, "u").test(line)
   )
     return applyExtraSed(`-- ${line}`);
   for (const [pattern, replacement] of replacements)

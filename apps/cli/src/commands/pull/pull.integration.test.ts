@@ -1562,7 +1562,7 @@ describe("pull integration", () => {
         diffOutcome: () => ({ changes: false }),
       });
       return Effect.gen(function* () {
-        yield* writeConfig("[db]\nmajor_version = 14\n");
+        yield* writeConfig("[db]\nmajor_version = 17\n");
         yield* seedLocalMigration("20260101000000");
         yield* runPull(pullFlags());
 
@@ -1571,7 +1571,7 @@ describe("pull integration", () => {
         expect(createCalls.length).toBeGreaterThan(0);
         const createArgs = createCalls.flatMap((call) => call.args);
         expect(createArgs.some((arg) => /supabase\/postgres:15\./.test(arg))).toBe(true);
-        expect(createArgs.some((arg) => /supabase\/postgres:14\./.test(arg))).toBe(false);
+        expect(createArgs.some((arg) => /supabase\/postgres:17\./.test(arg))).toBe(false);
       }).pipe(Effect.provide(layer));
     },
   );
@@ -2293,6 +2293,7 @@ describe("pull permissions through the real layers", () => {
     requests.map(({ method, path }) => `${method} ${path}`);
   const poolerRequest = `GET /v1/projects/${VALID_REF}/config/database/pooler`;
   const loginRoleRequest = `POST /v1/projects/${VALID_REF}/cli/login-role`;
+  const banListRequest = `POST /v1/projects/${VALID_REF}/network-bans/retrieve`;
   const cacheRequest = `GET https://api.supabase.com/v1/projects/${VALID_REF}`;
   const configRequest = `GET https://api.supabase.com/v2/projects/${VALID_REF}/config`;
   const asApiLines = (requests: ReadonlyArray<{ readonly method: string; readonly url: string }>) =>
@@ -2315,8 +2316,10 @@ describe("pull permissions through the real layers", () => {
   // No `.temp/pooler-url` is saved between steps, so each database step resolves it again.
   const FULL_RUN_SEQUENCE: ReadonlyArray<string> = [
     poolerRequest,
+    banListRequest,
     loginRoleRequest,
     poolerRequest,
+    banListRequest,
     loginRoleRequest,
   ];
 
@@ -2505,7 +2508,12 @@ describe("pull permissions through the real layers", () => {
       yield* runPull(pullFlags());
 
       expect(diffs).toBe(2);
-      expect(asLines(stubbed)).toEqual([loginRoleRequest, poolerRequest, loginRoleRequest]);
+      expect(asLines(stubbed)).toEqual([
+        loginRoleRequest,
+        poolerRequest,
+        banListRequest,
+        loginRoleRequest,
+      ]);
       assertPermissionDrift({
         command: "pull",
         activeFlags: STEP_SWITCHES,
