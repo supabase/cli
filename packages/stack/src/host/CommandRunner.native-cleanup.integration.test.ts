@@ -92,7 +92,7 @@ it.live.skipIf(target === undefined || process.platform === "win32")(
             return ChildProcessSpawner.makeHandle({
               pid: child.pid,
               exitCode: child.exitCode,
-              exitStatus: Effect.map(child.exitCode, (code) => ({ _tag: "Exited" as const, code })),
+              exitStatus: child.exitStatus,
               isRunning: Effect.suspend(() => {
                 isRunningCalls += 1;
                 if (isRunningCalls <= 3)

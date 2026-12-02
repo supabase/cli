@@ -450,7 +450,7 @@ describe("runLaunch", () => {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const dir = yield* fs.makeTempDirectoryScoped({ prefix: "bench-hung-cli-" });
         // Reading the FIFO blocks until the launch has written its PID, so the timeout is only
-        // advanced once the hung process exists.
+        // advanced once the hung process exists; a launch that ends first fails the test instead.
         const pidFifo = `${dir}/pid`;
         expect(yield* spawner.exitCode(ChildProcess.make("mkfifo", [pidFifo]))).toBe(0);
         const binary = `${dir}/supabase`;
@@ -467,7 +467,14 @@ describe("runLaunch", () => {
           env: {},
           timeout: Duration.millis(500),
         }).pipe(Effect.forkScoped);
-        const pid = Number((yield* fs.readFileString(pidFifo)).trim());
+        const launchEndedFirst = Fiber.join(launch).pipe(
+          Effect.flatMap((result) =>
+            Effect.die(new Error(`launch exited with ${result.exitCode} before writing its PID`)),
+          ),
+        );
+        const pid = Number(
+          (yield* fs.readFileString(pidFifo).pipe(Effect.raceFirst(launchEndedFirst))).trim(),
+        );
         yield* TestClock.adjust(Duration.millis(500));
         const result = yield* Fiber.join(launch);
 
