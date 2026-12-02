@@ -543,6 +543,7 @@ StackRuntimeUnavailableError
 StackStorageCapabilityError
 StackStorageUnavailableError
 StartBackupVolumeExistsError
+StartBucketFileSizeLimitError
 StartConfigLoadError
 StartInvalidConfigError
 StartPostgresMajorMismatchError
