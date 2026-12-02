@@ -357,4 +357,37 @@ describe("renderTrace", () => {
     );
     expect(output).not.toContain("\u001b[");
   });
+
+  it("reserves room for the slowest/error markers so truncating a long label can't hide them", () => {
+    const output = renderTrace(
+      trace([
+        {
+          ...baseSpan,
+          spanId: "root",
+          parentSpanId: undefined,
+          name: "root.op",
+          startMs: 0,
+          endMs: 100,
+          isError: false,
+        },
+        {
+          ...baseSpan,
+          spanId: "child",
+          parentSpanId: "root",
+          // Long enough that a narrow terminal must truncate it; also the only non-root span, so
+          // it's trivially the slowest, and it's also marked as an error — both markers apply.
+          name: "a".repeat(80),
+          startMs: 1,
+          endMs: 50,
+          isError: true,
+        },
+      ]),
+      { fancy: true, terminalWidth: 40, colorStream: COLOURED },
+    );
+
+    const childLine = output.split("\n").find((line) => line.includes("…"));
+    expect(childLine).toBeDefined();
+    expect(childLine).toContain("⏱");
+    expect(childLine).toContain("✗");
+  });
 });

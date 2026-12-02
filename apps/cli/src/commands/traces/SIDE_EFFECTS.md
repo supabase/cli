@@ -71,8 +71,10 @@ The slowest non-root span is marked `[slowest]` (`⏱` in a color-capable TTY) a
 is marked `[error]` (`✗` in a color-capable TTY). In a color-capable TTY, the span tree uses Unicode
 box-drawing glyphs (`├─`, `└─`) and colors error rows red and the slowest row yellow; otherwise it
 uses plain two-space indentation with no color and no truncation. In a TTY, long span labels are
-truncated to the terminal width with an ellipsis. Span and service names are stripped of control
-characters and ANSI escape sequences before printing (customer-controlled data).
+truncated to the terminal width with an ellipsis; the slowest/error marker is reserved space ahead
+of truncation, so it's never cut off regardless of label length or indentation depth. Span and
+service names are stripped of control characters and ANSI escape sequences before printing
+(customer-controlled data).
 
 A span whose `start_time` doesn't parse is still shown (never dropped), with `unknown` in its
 `START` column instead of an offset, and its timestamp is excluded from the trace-wide origin/

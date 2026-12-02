@@ -143,8 +143,14 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
 
   const rows = flattened.map((entry, index) => {
     const cell = spanCells[index]!;
-    const rawSpanText = `${cell.prefix}${cell.label}${cell.marker}`;
-    const spanText = options.fancy ? truncate(rawSpanText, spanWidth) : rawSpanText;
+    // Reserve room for the marker and truncate only the indentation/label ahead of it, so a long
+    // label or deep indentation can't push the error/slowest marker past the column and silently
+    // drop it — it's otherwise a span's only row-level sign of "slowest" when it's also colored
+    // red for being an error.
+    const markerWidth = stringWidth(cell.marker);
+    const spanText = options.fancy
+      ? `${truncate(`${cell.prefix}${cell.label}`, Math.max(1, spanWidth - markerWidth))}${cell.marker}`
+      : `${cell.prefix}${cell.label}${cell.marker}`;
     const start = formatStart(entry.span, summary);
     const duration = formatDuration(Number(entry.span.durationNs) / 1_000_000);
     const id = shortenTraceId(sanitizeInlineName(entry.span.spanId));
