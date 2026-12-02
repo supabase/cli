@@ -33,10 +33,14 @@ describe("CLI feature routing", () => {
           const options = {
             cwd: project.dir,
             home: home.dir,
-            env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: undefined, SUPABASE_WORKDIR: undefined },
+            env: {
+              SUPABASE_EXPERIMENTAL_STACK_ENABLED: undefined,
+              SUPABASE_EXPERIMENTAL_STACK: undefined,
+              SUPABASE_WORKDIR: undefined,
+            },
           };
           const hint =
-            "Hint: --runtime needs the stack backend. Set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1, or set enabled = true under [experimental.stack] in your project config and leave SUPABASE_EXPERIMENTAL_STACK_ENABLED unset.";
+            "Hint: --runtime needs the stack backend. Set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1, or set enabled = true under [experimental.stack] in your project config and leave SUPABASE_EXPERIMENTAL_STACK_ENABLED and SUPABASE_EXPERIMENTAL_STACK unset.";
 
           const text = yield* runSupabaseEffect(["start", "--runtime", "native"], options);
           expect(text.exitCode).toBe(1);

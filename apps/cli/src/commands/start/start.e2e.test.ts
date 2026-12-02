@@ -96,7 +96,10 @@ describe("supabase start", () => {
             runSupabaseEffect(args, {
               cwd: project.dir,
               home: home.dir,
-              env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: undefined },
+              env: {
+                SUPABASE_EXPERIMENTAL_STACK_ENABLED: undefined,
+                SUPABASE_EXPERIMENTAL_STACK: undefined,
+              },
               exitTimeoutMs,
             });
           yield* Effect.addFinalizer(() =>

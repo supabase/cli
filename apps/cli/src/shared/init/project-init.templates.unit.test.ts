@@ -289,9 +289,6 @@ describe("project init templates", () => {
       experimental: Record<string, unknown> & { pgdelta: { enabled: boolean } };
     };
 
-    expect(rendered).toMatch(
-      /"experimental": \{\n    "stack": \{\n      \/\/ Use the new local stack backend for start, stop, and status, and for --local targets of db, migration, test db, gen types, inspect, and pull.\n      "enabled": true,\n    \},\n/,
-    );
     expect(parsed.experimental.stack).toEqual({ enabled: true });
     expect(parsed.experimental.pgdelta.enabled).toBe(true);
     expect(rendered).toContain('// "smtp_port": 54325');

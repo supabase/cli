@@ -1,4 +1,13 @@
-import { Context, Effect, Exit, type FileSystem, Layer, Option, type Path } from "effect";
+import {
+  Context,
+  Effect,
+  Exit,
+  type FileSystem,
+  Layer,
+  Option,
+  type Path,
+  type Stdio,
+} from "effect";
 
 import {
   type ExperimentalFeatureFlagError,
@@ -21,7 +30,7 @@ export const projectStateMode = Effect.fn("ProjectStateMode.resolve")(function* 
 }): Effect.fn.Return<
   ProjectStateMode,
   ExperimentalFeatureFlagError,
-  FileSystem.FileSystem | Path.Path
+  FileSystem.FileSystem | Path.Path | Stdio.Stdio
 > {
   const enabled = yield* resolveExperimentalFeature({
     feature: "stack",

@@ -1,6 +1,6 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Console, Effect, FileSystem, Path } from "effect";
+import { Effect, FileSystem, Layer, Path } from "effect";
 import { respondToComplete } from "../../../cli/complete.ts";
 import { rootCommandForFeatures } from "../../../cli/root.ts";
 import { resolveComputeEnabled } from "./compute-backend.ts";
@@ -9,14 +9,14 @@ import {
   ExperimentalFeatureFlagError,
   WarnedExperimentalDeprecations,
 } from "../../../shared/config/experimental-feature.ts";
-import { fakeConsole } from "../../../../tests/helpers/mocks.ts";
+import { capturedStderr } from "../../../../tests/helpers/mocks.ts";
 
-const resolve = ({
-  env,
-  ...input
-}: Parameters<typeof resolveComputeEnabled>[0] & {
+type ResolveInput = Parameters<typeof resolveComputeEnabled>[0] & {
   readonly env: Readonly<Record<string, string>>;
-}) => withConfigEnv(env, resolveComputeEnabled(input)).pipe(Effect.provide(BunServices.layer));
+};
+
+const resolve = ({ env, ...input }: ResolveInput) =>
+  withConfigEnv(env, resolveComputeEnabled(input)).pipe(Effect.provide(BunServices.layer));
 
 const project = Effect.fnUntraced(function* (files: Record<string, string>) {
   const fs = yield* FileSystem.FileSystem;
@@ -30,27 +30,27 @@ const project = Effect.fnUntraced(function* (files: Record<string, string>) {
   return root;
 });
 
-const resolveWithWarnings = (input: Parameters<typeof resolve>[0]) => {
-  const { console, calls } = fakeConsole();
-  return resolve(input).pipe(
-    Effect.provideService(Console.Console, console),
+const resolveWithWarnings = ({ env, ...input }: ResolveInput) => {
+  const stderr = capturedStderr();
+  return withConfigEnv(env, resolveComputeEnabled(input)).pipe(
+    Effect.provide(Layer.merge(BunServices.layer, stderr.layer)),
     Effect.provideService(WarnedExperimentalDeprecations, new Set()),
-    Effect.map((enabled) => ({ enabled, calls })),
+    Effect.map((enabled) => ({ enabled, warnings: stderr.writes })),
   );
 };
 
 describe("deprecated compute switches", () => {
   it.effect("enables compute from the old env name and warns on stderr", () =>
     Effect.gen(function* () {
-      const { enabled, calls } = yield* resolveWithWarnings({
+      const { enabled, warnings } = yield* resolveWithWarnings({
         args: ["compute"],
         cwd: "/missing",
         env: { SUPABASE_EXPERIMENTAL_COMPUTE: "1" },
       });
       expect(enabled).toBe(true);
-      expect(calls).toHaveLength(1);
-      expect(calls[0]).toMatch(
-        /^error:.*SUPABASE_EXPERIMENTAL_COMPUTE.*SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED/,
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(
+        /`SUPABASE_EXPERIMENTAL_COMPUTE` is deprecated; use `SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED`/,
       );
     }),
   );
@@ -58,26 +58,28 @@ describe("deprecated compute switches", () => {
   it.effect("enables compute from the old config form and warns on stderr", () =>
     Effect.gen(function* () {
       const root = yield* project({ "supabase/config.toml": "[experimental]\ncompute = true\n" });
-      const { enabled, calls } = yield* resolveWithWarnings({
+      const { enabled, warnings } = yield* resolveWithWarnings({
         args: ["compute"],
         cwd: root,
         env: {},
       });
       expect(enabled).toBe(true);
-      expect(calls).toHaveLength(1);
-      expect(calls[0]).toMatch(/^error:.*experimental\.compute = true.*\[experimental\.compute\]/);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(
+        /`experimental\.compute` to a boolean is deprecated; set \[experimental\.compute\] enabled = true/,
+      );
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
   it.effect("prefers the new env name over the old one without warning", () =>
     Effect.gen(function* () {
-      const { enabled, calls } = yield* resolveWithWarnings({
+      const { enabled, warnings } = yield* resolveWithWarnings({
         args: ["compute"],
         cwd: "/missing",
         env: { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "0", SUPABASE_EXPERIMENTAL_COMPUTE: "1" },
       });
       expect(enabled).toBe(false);
-      expect(calls).toEqual([]);
+      expect(warnings).toEqual([]);
     }),
   );
 });

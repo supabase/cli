@@ -1,8 +1,11 @@
-import { type ConfigFormat, CliConfigSchema, findCliProjectPaths } from "@supabase/config/effect/io";
+import {
+  type ConfigFormat,
+  CliConfigSchema,
+  findCliProjectPaths,
+} from "@supabase/config/effect/io";
 import { cliConfigFormatForPath, parseCliConfigDocument } from "@supabase/config/internal";
 import {
   Config,
-  Console,
   Context,
   Data,
   Effect,
@@ -11,6 +14,8 @@ import {
   Path,
   Result,
   Schema,
+  Stdio,
+  Stream,
 } from "effect";
 import { pickCliConfigKey } from "../../config/cli-config-key.ts";
 import { CliConfigKeys } from "../../config/cli-config-keys.ts";
@@ -62,12 +67,19 @@ export const WarnedExperimentalDeprecations = Context.Reference<Set<string>>(
   { defaultValue: () => new Set() },
 );
 
-/** Prints a deprecation warning on stderr; stdout may carry the command's payload. */
+/**
+ * Prints a deprecation warning on stderr; stdout may carry the command's payload. It bypasses
+ * `Console`, which `run.ts` buffers until the command exits.
+ */
 const warnDeprecated = Effect.fnUntraced(function* (message: string) {
   const warned = yield* WarnedExperimentalDeprecations;
   if (warned.has(message)) return;
   warned.add(message);
-  yield* Console.error(yellow(`Warning: ${message}`));
+  const stdio = yield* Stdio.Stdio;
+  yield* Stream.make(`${yellow(`Warning: ${message}`)}\n`).pipe(
+    Stream.run(stdio.stderr()),
+    Effect.ignore,
+  );
 });
 
 // Legacy forms: `SUPABASE_EXPERIMENTAL_<FEATURE>` is a second env name of the feature's key (see
@@ -105,7 +117,7 @@ export const readExperimentalFeatureConfig = (input: {
   readonly feature: ExperimentalFeature;
   readonly args: ReadonlyArray<string>;
   readonly cwd: string;
-}): Effect.Effect<boolean | undefined, never, FileSystem.FileSystem | Path.Path> =>
+}): Effect.Effect<boolean | undefined, never, FileSystem.FileSystem | Path.Path | Stdio.Stdio> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -148,7 +160,7 @@ export const readExperimentalFeatureConfig = (input: {
 export const resolveExperimentalFeature = <E, R>(input: {
   readonly feature: ExperimentalFeature;
   readonly configValue: Effect.Effect<boolean | undefined, E, R>;
-}): Effect.Effect<boolean, E | ExperimentalFeatureFlagError, R | Path.Path> =>
+}): Effect.Effect<boolean, E | ExperimentalFeatureFlagError, R | Path.Path | Stdio.Stdio> =>
   Effect.gen(function* () {
     const key = featureKeys[input.feature];
     const [canonicalEnvName = key.path] = key.env;

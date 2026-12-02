@@ -152,7 +152,7 @@ describe("init", () => {
         db: { major_version: 17 },
         api: { port: 54321 },
       });
-      expect(content).not.toContain('"stack": {');
+      expect(parseJsonc(content)).not.toHaveProperty("experimental.stack");
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       expect(yield* fs.exists(path.join(tempDir, "supabase", "config.toml"))).toBe(false);
@@ -772,7 +772,7 @@ describe("init", () => {
       yield* init({ ...BASE_INIT_FLAGS, interactive: false }).pipe(Effect.provide(layer));
 
       const content = yield* readTextFile(tempDir, "supabase", "config.jsonc");
-      expect(content).not.toContain('"stack": {');
+      expect(parseJsonc(content)).not.toHaveProperty("experimental.stack");
       expect(content).toContain('"port": 54321');
     });
   });

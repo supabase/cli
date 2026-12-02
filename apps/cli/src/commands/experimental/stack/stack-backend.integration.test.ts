@@ -1,6 +1,6 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Console, Effect, Exit, FileSystem, Option, Path } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
 import {
   ExperimentalFeatureFlagError,
   WarnedExperimentalDeprecations,
@@ -15,14 +15,13 @@ import {
   resolveProjectStateSelection,
 } from "../../../command-internal/stack-backend.ts";
 import { withConfigEnv } from "../../../../tests/helpers/command-mocks.ts";
-import { fakeConsole } from "../../../../tests/helpers/mocks.ts";
+import { capturedStderr } from "../../../../tests/helpers/mocks.ts";
 
-const select = ({
-  env,
-  ...input
-}: Parameters<typeof resolveProjectStateSelection>[0] & {
+type SelectInput = Parameters<typeof resolveProjectStateSelection>[0] & {
   readonly env: Readonly<Record<string, string>>;
-}) =>
+};
+
+const select = ({ env, ...input }: SelectInput) =>
   withConfigEnv(env, resolveProjectStateSelection(input)).pipe(Effect.provide(BunServices.layer));
 
 const resolve = (input: Parameters<typeof select>[0]) =>
@@ -48,27 +47,27 @@ const completionFlags = (backend: StackBackend | undefined, command: string) =>
     "--",
   ])?.candidates.map(({ name }) => name);
 
-const resolveWithWarnings = (input: Parameters<typeof select>[0]) => {
-  const { console, calls } = fakeConsole();
-  return resolve(input).pipe(
-    Effect.provideService(Console.Console, console),
+const resolveWithWarnings = ({ env, ...input }: SelectInput) => {
+  const stderr = capturedStderr();
+  return withConfigEnv(env, resolveProjectStateSelection(input)).pipe(
+    Effect.provide(Layer.merge(BunServices.layer, stderr.layer)),
     Effect.provideService(WarnedExperimentalDeprecations, new Set()),
-    Effect.map((backend) => ({ backend, calls })),
+    Effect.map(({ stackBackend }) => ({ backend: stackBackend, warnings: stderr.writes })),
   );
 };
 
 describe("deprecated stack switches", () => {
   it.effect("enables the stack from the old env name and warns on stderr", () =>
     Effect.gen(function* () {
-      const { backend, calls } = yield* resolveWithWarnings({
+      const { backend, warnings } = yield* resolveWithWarnings({
         args: ["start"],
         cwd: "/missing",
         env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
       });
       expect(backend).toBe("stack");
-      expect(calls).toHaveLength(1);
-      expect(calls[0]).toMatch(
-        /^error:.*SUPABASE_EXPERIMENTAL_STACK.*SUPABASE_EXPERIMENTAL_STACK_ENABLED/,
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(
+        /`SUPABASE_EXPERIMENTAL_STACK` is deprecated; use `SUPABASE_EXPERIMENTAL_STACK_ENABLED`/,
       );
     }),
   );
@@ -77,41 +76,59 @@ describe("deprecated stack switches", () => {
     withServices(
       Effect.gen(function* () {
         const root = yield* project("[experimental]\nstack = true\n");
-        const { backend, calls } = yield* resolveWithWarnings({
+        const { backend, warnings } = yield* resolveWithWarnings({
           args: ["start"],
           cwd: root,
           env: {},
         });
         expect(backend).toBe("stack");
-        expect(calls).toHaveLength(1);
-        expect(calls[0]).toMatch(/^error:.*experimental\.stack = true.*\[experimental\.stack\]/);
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toMatch(
+          /`experimental\.stack` to a boolean is deprecated; set \[experimental\.stack\] enabled = true/,
+        );
+      }),
+    ),
+  );
+
+  it.effect("names the JSON setting when a JSON config uses the old form", () =>
+    withServices(
+      Effect.gen(function* () {
+        const root = yield* project(`{ "experimental": { "stack": true } }`, "json");
+        const { backend, warnings } = yield* resolveWithWarnings({
+          args: ["start"],
+          cwd: root,
+          env: {},
+        });
+        expect(backend).toBe("stack");
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain("set `experimental.stack.enabled` to `true`");
       }),
     ),
   );
 
   it.effect("prefers the new env name over the old one without warning", () =>
     Effect.gen(function* () {
-      const { backend, calls } = yield* resolveWithWarnings({
+      const { backend, warnings } = yield* resolveWithWarnings({
         args: ["start"],
         cwd: "/missing",
         env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "0", SUPABASE_EXPERIMENTAL_STACK: "1" },
       });
       expect(backend).toBe("legacy");
-      expect(calls).toEqual([]);
+      expect(warnings).toEqual([]);
     }),
   );
 
   it.effect("reads the new config form without a warning", () =>
     withServices(
       Effect.gen(function* () {
-        const root = yield* project("[experimental.stack]\nenabled = false\n");
-        const { backend, calls } = yield* resolveWithWarnings({
+        const root = yield* project("[experimental.stack]\nenabled = true\n");
+        const { backend, warnings } = yield* resolveWithWarnings({
           args: ["start"],
           cwd: root,
           env: {},
         });
-        expect(backend).toBe("legacy");
-        expect(calls).toEqual([]);
+        expect(backend).toBe("stack");
+        expect(warnings).toEqual([]);
       }),
     ),
   );

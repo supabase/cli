@@ -7,6 +7,7 @@ import {
   Layer,
   Option,
   type Path,
+  type Stdio,
 } from "effect";
 import { routingArgsFor } from "./routing-args.ts";
 import type { ExperimentalFeatureFlagError } from "../shared/config/experimental-feature.ts";
@@ -96,7 +97,7 @@ export const resolveProjectStateSelection = Effect.fn("ProjectState.resolveSelec
       readonly stackBackend: StackBackend | undefined;
     },
     StackRoutingError,
-    FileSystem.FileSystem | Path.Path
+    FileSystem.FileSystem | Path.Path | Stdio.Stdio
   > {
     const routing = routingArgsFor(input.args);
     if (routing === undefined) return { projectState: undefined, stackBackend: undefined };

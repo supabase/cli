@@ -68,6 +68,7 @@ describe("supabase __complete", () => {
               home: home.dir,
               env: {
                 SUPABASE_EXPERIMENTAL_STACK_ENABLED: undefined,
+                SUPABASE_EXPERIMENTAL_STACK: undefined,
                 SUPABASE_WORKDIR: undefined,
               },
             });
@@ -82,6 +83,7 @@ describe("supabase __complete", () => {
                 home: home.dir,
                 env: {
                   SUPABASE_EXPERIMENTAL_STACK_ENABLED: undefined,
+                  SUPABASE_EXPERIMENTAL_STACK: undefined,
                   SUPABASE_WORKDIR: undefined,
                 },
               },
@@ -95,6 +97,7 @@ describe("supabase __complete", () => {
               home: home.dir,
               env: {
                 SUPABASE_EXPERIMENTAL_STACK_ENABLED: undefined,
+                SUPABASE_EXPERIMENTAL_STACK: undefined,
                 SUPABASE_WORKDIR: undefined,
               },
             });
