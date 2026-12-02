@@ -1,3 +1,4 @@
+import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Layer } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
@@ -5,8 +6,7 @@ import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose, withContext } from "../../command-internal/command-permissions/model.ts";
 import { branchTarget } from "../../command-internal/branch-target.ts";
-import { commandCredentialsLayer } from "../../auth/command-credentials.layer.ts";
-import { commandPlatformApiFactoryLayer } from "../../auth/command-platform-api-factory.layer.ts";
+import { lazyPlatformApiFactoryLayer } from "../../auth/lazy-platform-api-factory.layer.ts";
 import { commandSettingsLayer } from "../../config/command-settings.layer.ts";
 import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
 import { RESOURCE_OUTPUT_FORMATS } from "../../command-internal/output-formats.ts";
@@ -51,23 +51,9 @@ export type StatusFlags = CliCommand.Command.Config.Infer<typeof config>;
 // Management API call is the lazy best-effort branch lookup below.
 const cliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
 
-// Lazy Management API handle for `resolveLinkedState`'s best-effort branch-name lookup:
-// `commandPlatformApiFactoryLayer` defers token resolution to the first `factory.make` call, so
-// its layer build never fails without a token, and provides `IdentityStitch` for response stitching.
-const credentials = commandCredentialsLayer.pipe(
-  Layer.provide(cliSettings),
-  Layer.provide(debugLoggerLayer),
-);
-const platformApiFactory = commandPlatformApiFactoryLayer.pipe(
-  Layer.provide(credentials),
-  Layer.provide(cliSettings),
-  Layer.provide(debugLoggerLayer),
-  Layer.provide(identityStitchLayer),
-);
-
 const statusRuntimeLayer = Layer.mergeAll(
   cliSettings,
-  platformApiFactory,
+  lazyPlatformApiFactoryLayer,
   identityStitchLayer,
   telemetryStateLayer,
   machineErrorContextLayer,
@@ -75,15 +61,16 @@ const statusRuntimeLayer = Layer.mergeAll(
 );
 
 export const statusCommand = Command.make("status", config).pipe(
+  withSidebar({ category: "general", title: "Retrieve container status" }),
   Command.withDescription("Show status of local Supabase containers."),
   Command.withShortDescription("Show status of local Supabase containers"),
   Command.withExamples([
     {
-      command: "supabase status -o env --override-name api.url=NEXT_PUBLIC_SUPABASE_URL",
-      description: "Output env vars with custom variable names",
+      command: "supabase status",
+      description: "Show local Supabase status",
     },
     {
-      command: "supabase status -o json",
+      command: "supabase status --output-format json",
       description: "Output status as JSON",
     },
   ]),

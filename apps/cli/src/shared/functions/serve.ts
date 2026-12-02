@@ -5,7 +5,7 @@ import {
   type CliConfig,
   type ResolvedCliConfigValue,
   type ResolvedFunctionConfig as ManifestFunctionConfig,
-} from "@supabase/config/effect";
+} from "@supabase/config/effect/io";
 import {
   defaultJwtSecret,
   defaultPublishableKey,
@@ -41,6 +41,7 @@ import {
   isContainerNotFoundMessage,
   spawnContainerCli,
 } from "../../command-internal/container-cli.ts";
+import { parseInspectStdout } from "../../command-internal/db-bootstrap/local-db-running.ts";
 import { inspectContainerState } from "../../command-internal/docker-lifecycle.ts";
 import { isDockerDaemonUnreachable } from "../../command-internal/docker-suggest.ts";
 import { supabaseEnvStringWithProjectFallback } from "../../command-internal/supabase-env.ts";
@@ -852,65 +853,29 @@ const writeDockerEnvFile = Effect.fn("functions.serve.writeDockerEnvFile")(funct
   return { path: pathname };
 });
 
-const writeDockerMultilineEnvScript = Effect.fn("functions.serve.writeDockerMultilineEnvScript")(
-  function* (
-    { fs, path }: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
-    env: ReadonlyArray<readonly [string, string]>,
-    containerDir: string,
-    dir: string,
-  ) {
-    // Self-healing — see the matching comment in `writeDockerEnvFile`. Runs
-    // unconditionally, before the length check, so a stale directory from an
-    // earlier invocation that needed multiline secrets is still reclaimed.
-    yield* fs
-      .remove(dir, { recursive: true, force: true })
-      .pipe(Effect.mapError((error) => nativePlatformFailure(error, dir)));
-
-    if (env.length === 0) {
-      return undefined;
-    }
-
-    yield* fs
-      .makeDirectory(dir, { recursive: true, mode: 0o700 })
-      .pipe(Effect.mapError((error) => nativePlatformFailure(error, dir)));
-    const scriptName = "multiline-env.sh";
-    const pathname = path.join(dir, scriptName);
-    const envDir = path.join(containerDir, "values");
-    const hostEnvDir = path.join(dir, "values");
-    // Names are validated by `validateDockerMultilineEnvNames` before this runs.
-    const script = env
-      .map(([name], index) => {
-        const valueFile = `env-${index}`;
-        const valuePath = path.join(envDir, valueFile).replaceAll("\\", "/");
-        return `${name}="$(cat ${valuePath}; printf x)"
+/* In the `docker cp` archive, not a bind: Docker Desktop fails `docker cp` on a bind source
+   that was deleted and recreated (supabase/cli#7603). */
+function dockerMultilineEnvFiles(
+  env: ReadonlyArray<readonly [string, string]>,
+  containerDir: string,
+) {
+  if (env.length === 0) {
+    return undefined;
+  }
+  const files: Record<string, string> = {};
+  // Names are validated by `validateDockerMultilineEnvNames` before this runs.
+  const script = env
+    .map(([name, value], index) => {
+      const valuePath = `${containerDir}/values/env-${index}`;
+      files[valuePath] = value;
+      return `${name}="$(cat ${valuePath}; printf x)"
 export ${name}="\${${name}%x}"`;
-      })
-      .join("\n");
-    yield* fs
-      .makeDirectory(hostEnvDir, { recursive: true, mode: 0o700 })
-      .pipe(Effect.mapError((error) => nativePlatformFailure(error, hostEnvDir)));
-    // The value files hold secret env values, so keep them owner-only.
-    yield* Effect.all(
-      env.map(([, value], index) => {
-        const valuePath = path.join(hostEnvDir, `env-${index}`);
-        return fs
-          .writeFileString(valuePath, value, { mode: 0o600 })
-          .pipe(Effect.mapError((error) => nativePlatformFailure(error, valuePath)));
-      }),
-      { concurrency: "unbounded" },
-    );
-    yield* fs
-      .writeFileString(pathname, script, { mode: 0o600 })
-      .pipe(Effect.mapError((error) => nativePlatformFailure(error, pathname)));
-
-    return {
-      // `Z`: private SELinux relabel of this CLI-staged dir (supabase/cli#5989);
-      // single-consumer bind, no-op without SELinux.
-      bind: `${dir}:${containerDir}:ro,Z`,
-      scriptPath: path.join(containerDir, scriptName).replaceAll("\\", "/"),
-    };
-  },
-);
+    })
+    .join("\n");
+  const scriptPath = `${containerDir}/multiline-env.sh`;
+  files[scriptPath] = script;
+  return { files, scriptPath };
+}
 
 function partitionDockerEnvEntries(env: Readonly<Record<string, string>>) {
   const singleLine: Record<string, string> = {};
@@ -1316,15 +1281,15 @@ const streamContainerLogs = Effect.fn("functions.serve.streamContainerLogs")(fun
   }
 });
 
-const assertLocalDbRunning = Effect.fn("functions.serve.assertLocalDbRunning")(function* (
-  projectId: string,
-) {
+/* Fails when the db container is missing or can't be inspected; returns its user-defined network, if
+   any, so serve keeps the edge runtime on the stack's network. */
+const inspectLocalDb = Effect.fn("functions.serve.inspectLocalDb")(function* (projectId: string) {
   const dbId = localDockerId("db", projectId);
   // A spawn failure (neither `docker` nor `podman` on PATH) must keep its
   // cause: blanking stderr here would demote it to a bare "failed to inspect
   // service" with no install guidance.
   const result = yield* runChildProcess("docker", ["container", "inspect", dbId], {
-    stdout: "ignore",
+    stdout: "pipe",
     stderr: "pipe",
   }).pipe(
     Effect.catch((cause) =>
@@ -1333,7 +1298,7 @@ const assertLocalDbRunning = Effect.fn("functions.serve.assertLocalDbRunning")(f
   );
 
   if (result.exitCode === 0) {
-    return;
+    return parseInspectStdout(result.stdout).network;
   }
 
   if (result.stderr.includes("No such container") || result.stderr.includes("No such object")) {
@@ -1574,8 +1539,7 @@ export const startEdgeRuntimeContainer = Effect.fn("functions.startEdgeRuntimeCo
       containerId,
     );
     // A single directory-wide `rm` (not per-file cleanup closures) covers the
-    // whole staging-write window below, including a mid-write failure
-    // between two `writeDocker*` calls, not just the final docker steps.
+    // whole staging-write window below, not just the final docker steps.
     const fs = yield* FileSystem.FileSystem;
     const removeRuntimeArtifacts = fs
       .remove(stagingDir, { recursive: true, force: true })
@@ -1713,13 +1677,13 @@ export const startEdgeRuntimeContainer = Effect.fn("functions.startEdgeRuntimeCo
         singleLineDockerEnv,
         path.join(stagingDir, "env"),
       );
+      /* Drops the `multiline-env` dir older CLIs bind-mounted. */
+      const legacyMultilineEnvDir = path.join(stagingDir, "multiline-env");
+      yield* fs
+        .remove(legacyMultilineEnvDir, { recursive: true, force: true })
+        .pipe(Effect.mapError((error) => nativePlatformFailure(error, legacyMultilineEnvDir)));
       const multilineEnvDir = "/root/.supabase/multiline-env";
-      const dockerMultilineEnvScript = yield* writeDockerMultilineEnvScript(
-        { fs, path },
-        multilineDockerEnv,
-        multilineEnvDir,
-        path.join(stagingDir, "multiline-env"),
-      );
+      const dockerMultilineEnv = dockerMultilineEnvFiles(multilineDockerEnv, multilineEnvDir);
 
       const labels = dockerProjectLabels(projectId);
       const serveMainFile = `${serveMainDir}/index.ts`;
@@ -1739,7 +1703,11 @@ export const startEdgeRuntimeContainer = Effect.fn("functions.startEdgeRuntimeCo
       // `sh -c` argv hits Windows ENAMETOOLONG (#5711), and a single-file host bind mounts as
       // an empty directory on daemons that cannot see this host's filesystem (#6254, #4190).
       const serveMainArchive = yield* Effect.tryPromise({
-        try: () => containerArchiveBytes({ [serveMainFile]: serveMainTemplate }),
+        try: () =>
+          containerArchiveBytes({
+            ...dockerMultilineEnv?.files,
+            [serveMainFile]: serveMainTemplate,
+          }),
         catch: nativeFailure,
       });
       const containerProjectRoot = toDockerPath(input.projectRoot, path);
@@ -1767,7 +1735,6 @@ export const startEdgeRuntimeContainer = Effect.fn("functions.startEdgeRuntimeCo
         "--label",
         `${dockerWorkdirLabel}=${input.projectRoot}`,
         ...binds.flatMap((bind) => ["-v", formatDockerBind(bind)]),
-        ...(dockerMultilineEnvScript === undefined ? [] : ["-v", dockerMultilineEnvScript.bind]),
         ...(dockerEnvFile === undefined ? [] : ["--env-file", dockerEnvFile.path]),
         ...(input.platform === "linux" ? ["--add-host", "host.docker.internal:host-gateway"] : []),
         ...(input.inspectMode === undefined
@@ -1777,7 +1744,7 @@ export const startEdgeRuntimeContainer = Effect.fn("functions.startEdgeRuntimeCo
         "sh",
         input.image,
         "-c",
-        buildServeEntrypointCommand(runtimeCommand, dockerMultilineEnvScript?.scriptPath),
+        buildServeEntrypointCommand(runtimeCommand, dockerMultilineEnv?.scriptPath),
       ];
 
       // The container must exist for `docker cp` to have a target, and must not be running
@@ -1826,7 +1793,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
 }) {
   const output = yield* Output;
   // No docker precheck here: config resolution runs first, then
-  // `assertLocalDbRunning` below surfaces a down daemon as "failed to
+  // `inspectLocalDb` below surfaces a down daemon as "failed to
   // inspect service: ..." with the install hint as a suggestion. The
   // remote-JWKS fetch is likewise held until after that assertion
   // (`finalizeAuthArtifacts` below), so a down daemon never waits on
@@ -1841,14 +1808,6 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
   let ownsRuntime = false;
   let startedRuntime: StartedRuntime | undefined;
   return yield* Effect.gen(function* () {
-    const networkMode = resolveDockerNetworkMode({
-      explicit: Option.getOrUndefined(input.networkId),
-      envNetworkId: yield* supabaseEnvStringWithProjectFallback(
-        "SUPABASE_NETWORK_ID",
-        resolved.projectEnvValues,
-      ),
-      projectId,
-    });
     const localAuthArtifacts = yield* resolveLocalAuthArtifacts(resolved.auth, resolved.configPath);
     const edgeRuntimeVersionOverride = yield* resolveEdgeRuntimeVersionPin(
       input.dependencies.projectRoot,
@@ -1858,7 +1817,16 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
       edgeRuntimeVersionOverride,
     );
 
-    yield* assertLocalDbRunning(projectId);
+    const existingDbNetworkId = yield* inspectLocalDb(projectId);
+    const networkMode = resolveDockerNetworkMode({
+      explicit: Option.getOrUndefined(input.networkId),
+      envNetworkId: yield* supabaseEnvStringWithProjectFallback(
+        "SUPABASE_NETWORK_ID",
+        resolved.projectEnvValues,
+      ),
+      projectId,
+      existingDbNetworkId,
+    });
     yield* bestEffortRemoveContainer(containerId);
 
     // Printed here, not in the shared `startEdgeRuntimeContainer` core,
@@ -1872,7 +1840,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
     const authArtifacts = yield* finalizeAuthArtifacts(localAuthArtifacts);
 
     // Resolved here, not earlier: an unreachable-daemon check on the image
-    // resolver would hijack the down-daemon message `assertLocalDbRunning`
+    // resolver would hijack the down-daemon message `inspectLocalDb`
     // is responsible for. Known gap: parsing env-file/function config after
     // this resolve means a broken `--env-file` now surfaces after a slow
     // `docker pull` on cold cache instead of immediately — left open since

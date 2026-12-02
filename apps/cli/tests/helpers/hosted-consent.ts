@@ -10,6 +10,7 @@ import {
 import { AgentFlag, YesFlag } from "../../src/command-internal/global-flags.ts";
 import { TargetPolicy, readTargetPolicy } from "../../src/command-internal/target/target-policy.ts";
 import type { TargetPolicyShape } from "../../src/command-internal/target/target-policy.ts";
+import { noStackSelectorFlags } from "../../src/command-internal/stack-target.ts";
 import { commandTreeFor } from "./command-flags.ts";
 import {
   buildTestRuntime,
@@ -30,6 +31,7 @@ const consentLayer = (runtime: RuntimeLayer, yes: boolean, policy: TargetPolicyS
     Layer.succeed(YesFlag, yes),
     Layer.succeed(AgentFlag, "auto"),
     Layer.succeed(TargetPolicy, policy),
+    noStackSelectorFlags,
   );
 
 /** Everything a leaf's handler can require while `describeHostedConsent` runs it. */
@@ -37,6 +39,8 @@ type HostedConsentServices = Layer.Success<ReturnType<typeof consentLayer>>;
 
 interface HostedConsentEnv {
   readonly workdir: string;
+  /** Whether this case grants consent with `--yes`, for scenarios that run through argv. */
+  readonly yes: boolean;
   readonly out: ReturnType<typeof mockOutput>;
   readonly api: ReturnType<typeof mockCommandPlatformApi>;
 }
@@ -52,6 +56,8 @@ export interface HostedConsentScenario {
   readonly command?: Command.Command.Any;
   /** The leaf asks for a typed confirmation instead of a yes/no prompt. */
   readonly typed?: boolean;
+  /** The leaf reports a JSON-mode failure as an error envelope, so the run itself succeeds. */
+  readonly envelopesErrors?: boolean;
   readonly api?: MockCommandPlatformApiOpts;
   readonly setup?: (workdir: string) => Effect.Effect<void, Error, FileSystem.FileSystem>;
   /** Builds the handler call; runs once per case, so per-case state can live in its closure. */
@@ -134,7 +140,7 @@ export function describeHostedConsent(path: string, scenario: HostedConsentScena
           yield* scenario.setup(workdir).pipe(Effect.provide(BunServices.layer));
         }
 
-        const invocation = scenario.invoke({ workdir, out, api });
+        const invocation = scenario.invoke({ workdir, yes: options.yes ?? false, out, api });
         const shellEnv = <A, E, R>(body: Effect.Effect<A, E, R>) =>
           options.shellYes === true
             ? withConfigEnv({ SUPABASE_YES: "1" }, body)
@@ -150,7 +156,12 @@ export function describeHostedConsent(path: string, scenario: HostedConsentScena
     it.effect("refuses JSON output without --yes, changes nothing and prints no payload", () =>
       Effect.gen(function* () {
         const { exit, out, mutations } = yield* runCase({ json: true });
-        expect(failureOf(exit)).toBeInstanceOf(HostedMutationConsentRequiredError);
+        if (scenario.envelopesErrors === true) {
+          expectSuccess(exit);
+          expect(out.failures).toMatchObject([{ code: HostedMutationConsentRequiredError.name }]);
+        } else {
+          expect(failureOf(exit)).toBeInstanceOf(HostedMutationConsentRequiredError);
+        }
         expect(mutations).toBe(0);
         // Only Output.success reaches stdout and records a data key; task.succeed goes to stderr.
         expect(

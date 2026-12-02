@@ -5,6 +5,7 @@ import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { startLocalDatabase } from "../../../command-internal/db-bootstrap/start-local-database.ts";
 import { stackEnsurePostgresOnlyStarted } from "../../../command-internal/stack-local-database.ts";
 import { currentStackBackend } from "../../../command-internal/stack-backend.ts";
+import { rejectStackSelectorOnLegacy } from "../../../command-internal/stack-target.ts";
 import { DbStartFromBackupUnsupportedError } from "./start.errors.ts";
 import type { DbStartFlags } from "./start.command.ts";
 
@@ -15,7 +16,7 @@ import type { DbStartFlags } from "./start.command.ts";
  * message and telemetry flush. Unlike `supabase start`, it has no status table, no
  * `cli_stack_started` event, and no `--exclude`/`--ignore-health-check` flags.
  *
- * When `[experimental].stack` is on, this command starts a postgres-only project stack
+ * When `[experimental.stack] enabled` is on, this command starts a postgres-only project stack
  * instead of Compose. `--from-backup` is refused on the stack path.
  */
 export const dbStart = Effect.fn("db.start")(function* (flags: DbStartFlags) {
@@ -23,6 +24,7 @@ export const dbStart = Effect.fn("db.start")(function* (flags: DbStartFlags) {
   const telemetryState = yield* TelemetryState;
 
   const body = Effect.gen(function* () {
+    yield* rejectStackSelectorOnLegacy;
     const backend = yield* currentStackBackend;
     const fromBackup = Option.getOrUndefined(flags.fromBackup);
     yield* Effect.annotateCurrentSpan({
@@ -34,10 +36,10 @@ export const dbStart = Effect.fn("db.start")(function* (flags: DbStartFlags) {
         return yield* new DbStartFromBackupUnsupportedError({
           message: "db start --from-backup is not supported when the stack backend is enabled.",
           suggestion:
-            "Omit --from-backup, or disable [experimental].stack to restore a Compose backup.",
+            "Omit --from-backup, or disable [experimental.stack] enabled to restore a Compose backup.",
         });
       }
-      const result = yield* stackEnsurePostgresOnlyStarted();
+      const result = yield* stackEnsurePostgresOnlyStarted({ createSelected: true });
       if (result === "already-running") {
         if (output.format === "text") {
           yield* output.raw("Postgres database is already running.\n", "stderr");

@@ -36,21 +36,23 @@ This package requires Effect 4.x, currently only published under the `rc` dist-t
 still resolves to 3.x, which will not satisfy this package's peer range.
 
 `effect` is a required peer dependency. `@effect/platform-bun` and `@effect/platform-node` are
-optional peers — install exactly one, matching your runtime, if you use `./io` or `./effect`'s
-file-IO programs:
+optional peers — install exactly one, matching your runtime, only if you use `./io`. The Effect
+entries (`./effect`, `./effect/io`, `./effect/convert`) never bind a platform: their programs
+declare `FileSystem`/`Path` as requirements and you provide the layers.
 
-| Consumer                                       | Required peers                    |
-| ---------------------------------------------- | --------------------------------- |
-| Pure / browser / edge (`.` only, no file IO)   | `effect`                          |
-| Node (`./io` or `./effect`'s file-IO programs) | `effect`, `@effect/platform-node` |
-| Bun (`./io` or `./effect`'s file-IO programs)  | `effect`, `@effect/platform-bun`  |
+| Consumer                                                    | Required peers                                                                  |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Pure / browser / edge (`.`, `./convert`)                    | `effect` for `.`; none for `./convert`                                          |
+| Effect code (`./effect`, `./effect/io`, `./effect/convert`) | `effect`; a platform layer only for operations that declare `FileSystem`/`Path` |
+| Node `./io`                                                 | `effect`, `@effect/platform-node`                                               |
+| Bun `./io`                                                  | `effect`, `@effect/platform-bun`                                                |
 
 Under the `node`/`bun` export conditions, the matching platform peer is imported eagerly at module
 load. A missing peer surfaces as a raw module-resolution error (e.g. `Cannot find package
-'@effect/platform-node'`) the first time something imports `./io` or `./effect` — not a curated
-message — so install the peer for your runtime before importing either subpath. The `browser`
-condition is the one exception: it needs no platform peer, since it resolves to a stub that throws
-its own curated error only when invoked (see "Entrypoints" below).
+'@effect/platform-node'`) the first time something imports `./io` — not a curated message — so
+install the peer for your runtime before importing it. The `browser` condition is the one
+exception: it needs no platform peer, since it resolves to a stub that throws its own curated error
+only when invoked (see "Entrypoints" below).
 
 ## Naming
 
@@ -73,28 +75,36 @@ for the full vocabulary.
 
 ## Entrypoints
 
-| Entrypoint              | Contents                                                                                                                                                                                                                                                                                                                                                                                                                    | Constraints                                                                                                                                                                                                                                                                                                |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.`                     | `CliConfigSchema`/`ProjectConfigSchema` and their types, config encoding, sparse-config defaults, the `ProjectConfig` converters, the config-diff classification engine (`diffProjectConfig`), error classes                                                                                                                                                                                                                | Pure — browser/edge/Node/Bun-safe. No file IO, no Effect-returning function, no `@effect/platform-*`/`node:`/`bun:` module anywhere in its transitive import graph                                                                                                                                         |
-| `./io`                  | A Promise-based facade over the same file-IO/Effect programs as `./effect`                                                                                                                                                                                                                                                                                                                                                  | Resolved automatically via package.json export conditions (`bun`/`node`/`browser`/`default`). Requires one of the optional platform peers — `@effect/platform-bun` under Bun, `@effect/platform-node` under Node — installed at runtime; see "Installing" below for the failure mode when it's missing     |
-| `./effect`              | Effect-native superset of `.`: `CliConfigStore`/`cliConfigStoreLayer`, config loading/saving, project-environment resolution, functions-manifest inference                                                                                                                                                                                                                                                                  | Requires `effect`; requires a platform peer only for the file-IO programs, exactly like `./io`                                                                                                                                                                                                             |
-| `./internal`            | `ENV_CAPTURE_REGEX`, `AUTH_HOOK_NAMES`, `unmappedSecretApiPaths`, `projectConfigMappingRows`, the `ProjectConfigMappingRow`/`ProjectConfigApiAttributes`/`InternalLoadCliConfigOptions` types, plus `loadCliConfig`/`resolveCliConfigValue`/`resolveCliConfigSubtree` re-typed to additionally accept the internal-only `cliCompat` option — the SAME runtime functions `./effect` exports, not independent implementations | **Not covered by semver, and only `apps/cli` may import it** (enforced by `src/monorepo-import-contract.unit.test.ts`). Exists solely for the Supabase CLI's own use and its contract-guard tests — any export here (its existence, shape, or behavior) can change or vanish in any release without notice |
-| `./schema.json`         | Generated JSON Schema for `CliConfig`                                                                                                                                                                                                                                                                                                                                                                                       | Draft-07 — a language-agnostic contract for non-TypeScript consumers                                                                                                                                                                                                                                       |
-| `./project-schema.json` | Generated JSON Schema for `ProjectConfig`                                                                                                                                                                                                                                                                                                                                                                                   | Draft-07 — a language-agnostic contract for non-TypeScript consumers                                                                                                                                                                                                                                       |
+| Entrypoint              | Contents                                                                                                                                                                                                                                                                                                                                                                                                                    | Constraints                                                                                                                                                                                                                                                                                                                 |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.`                     | `CliConfigSchema`/`ProjectConfigSchema` and their types, config encoding, sparse-config defaults, the `ProjectConfig` converters, the config-diff classification engine (`diffProjectConfig`), error classes                                                                                                                                                                                                                | Pure — browser/edge/Node/Bun-safe. No file IO, no Effect-returning function, no `@effect/platform-*`/`node:`/`bun:` module anywhere in its transitive import graph                                                                                                                                                          |
+| `./convert`             | `convertCliConfigTomlToJsonc(source)` and `convertCliConfigJsoncToToml(source)`, `CliConfigConvertError`, and the `CliConfigConverted`/`CliConfigConvertedToml`/`MovedTomlComment`/`MovedJsoncComment` types: plain, synchronous, effect-free `config.toml` ↔ `config.jsonc` converters that throw `CliConfigConvertError` on refusal                                                                                       | Loads only `smol-toml` and `jsonc-parser`, so a consumer needs no `effect` to call it. Does not re-export `.`. Twin: `./effect/convert`                                                                                                                                                                                     |
+| `./io`                  | A Promise-based facade over the file-IO programs of `./effect/io`: `loadCliConfig`, `loadCliConfigFile`, `saveCliConfig`, `configJsonPath`, `configTomlPath`, `findCliProjectRoot`, `findCliProjectPaths`, `loadCliProjectEnvironment`, `loadDotEnvFile`, `inferFunctionsManifest`; re-exports `.`                                                                                                                          | Resolved automatically via package.json export conditions (`bun`/`node`/`browser`/`default`). Requires one of the optional platform peers — `@effect/platform-bun` under Bun, `@effect/platform-node` under Node — installed at runtime; see "Installing" above for the failure mode when it's missing. Twin: `./effect/io` |
+| `./effect`              | The Effect twin of `.`: re-exports `.` and adds the Effect form of `validateCliConfig`. Its file-IO exports (`CliConfigStore`/`cliConfigStoreLayer`, `loadCliConfig`, `saveCliConfig`, project-environment resolution, `inferFunctionsManifest`, …) are **deprecated** in favour of `./effect/io`                                                                                                                           | Requires `effect` only; binds no platform. The deprecated IO exports go away in the next major                                                                                                                                                                                                                              |
+| `./effect/io`           | `./effect` plus the Effect file-IO programs (`loadCliConfig`, `loadCliConfigFile`, `saveCliConfig`, `configJsonPath`, `configTomlPath`, `findCliProjectRoot`, `findCliProjectPaths`, `loadCliProjectEnvironment`, `loadDotEnvFile`, `inferFunctionsManifest`) and `CliConfigStore`/`cliConfigStoreLayer`                                                                                                                    | Requires `effect`; programs declare `FileSystem`/`Path` and you provide the layers. Twin: `./io`                                                                                                                                                                                                                            |
+| `./effect/convert`      | The shared Effect core (`validateCliConfig` and the rest of `.`, without `./effect`'s deprecated IO aliases) plus Effect-returning `convertCliConfigTomlToJsonc`/`convertCliConfigJsoncToToml` that fail with `CliConfigConvertError`, and the convert types                                                                                                                                                                | Requires `effect`. Twin: `./convert`                                                                                                                                                                                                                                                                                        |
+| `./internal`            | `ENV_CAPTURE_REGEX`, `AUTH_HOOK_NAMES`, `unmappedSecretApiPaths`, `projectConfigMappingRows`, the `ProjectConfigMappingRow`/`ProjectConfigApiAttributes`/`InternalLoadCliConfigOptions` types, plus `loadCliConfig`/`resolveCliConfigValue`/`resolveCliConfigSubtree` re-typed to additionally accept the internal-only `cliCompat` option — the SAME runtime functions `./effect` exports, not independent implementations | **Not covered by semver, and only `apps/cli` may import it** (enforced by `tests/monorepo-import-contract.unit.test.ts`). Exists solely for the Supabase CLI's own use and its contract-guard tests — any export here (its existence, shape, or behavior) can change or vanish in any release without notice                |
+| `./schema.json`         | Generated JSON Schema for `CliConfig`                                                                                                                                                                                                                                                                                                                                                                                       | Draft-07 — a language-agnostic contract for non-TypeScript consumers                                                                                                                                                                                                                                                        |
+| `./project-schema.json` | Generated JSON Schema for `ProjectConfig`                                                                                                                                                                                                                                                                                                                                                                                   | Draft-07 — a language-agnostic contract for non-TypeScript consumers                                                                                                                                                                                                                                                        |
 
 A few things worth calling out beyond the table:
 
-- **`./io`'s member names mirror `./effect`'s one-to-one** (`loadCliConfig`, `saveCliConfig`,
-  `loadCliConfigFile`, `findCliProjectRoot`, `findCliProjectPaths`, `loadCliProjectEnvironment`,
-  `inferFunctionsManifest`) — the subpath itself conveys Promise-vs-Effect, not the member name.
-  In a browser bundle, `./io` resolves to a stub whose exports throw a curated error only when
+- **Entries come in pairs.** Each area has a plain entry and an Effect twin: `.` ↔ `./effect`,
+  `./io` ↔ `./effect/io`, `./convert` ↔ `./effect/convert`. Paired operations have the same name
+  and the same parameters, so switching flavour is a one-line import change. Plain entries return
+  Promises (or are synchronous); Effect entries return Effects. Shared symbols (schemas, types,
+  constants, error classes) are identical on both sides. See
+  [ADR 0035](https://github.com/supabase/cli/blob/develop/docs/adr/0035-config-entry-point-pairing.md).
+- **Known mismatch until the next major:** `./io`'s `inferFunctionsManifest` takes `cwd`, while
+  `./effect/io`'s takes `{ cwd }`.
+- In a browser bundle, `./io` resolves to a stub whose exports throw a curated error only when
   actually invoked (never at import time), directing you back to `.`.
-- **`./effect` deliberately shadows two names from `.`.** `resolveCliConfigValue` and
-  `resolveCliConfigSubtree` exist on both `.` (plain, synchronous) and `./effect` (Effect-typed).
-  Neither has a failure mode — an unresolved `env(NAME)` reference is preserved verbatim rather
-  than rejected or thrown. Because explicit named exports win over a star re-export of the same
-  name, importing from `./effect` always gets you the Effect-typed variant, even though `./effect`
-  also re-exports everything else from `.` verbatim.
+- **`./effect` deliberately shadows three names from `.`.** `resolveCliConfigValue` and
+  `resolveCliConfigSubtree` (Effect-typed, no failure mode — an unresolved `env(NAME)` reference is
+  preserved verbatim) and `validateCliConfig` (fails with `SchemaError` in the error channel; `.`
+  throws it). Because explicit named exports win over a star re-export of the same name, importing
+  from `./effect` gets the Effect-typed variant even though it also re-exports everything else from
+  `.` verbatim.
 - **`./internal` is genuinely unstable.** It is not merely undocumented — it is explicitly outside
   this package's compatibility promise (see "Semver and the published contract" below).
 
@@ -120,9 +130,10 @@ Every runtime and type export of the pure `.` entrypoint, grouped by category:
 | `LoadCliConfigOptions`                                       | Public options accepted by `loadCliConfig`/`loadCliConfigFile`.                          |
 | `CliConfigValueOrigin` / `CliConfigValueSource`              | Per-leaf provenance (`"local"`/`"remote"`/`"environment"`).                              |
 | `SaveCliConfigOptions`                                       | Options accepted by `saveCliConfig`.                                                     |
-| `FunctionsManifest` / `ResolvedFunctionConfig`               | The shape `inferFunctionsManifest` (`./effect`/`./io`) returns.                          |
+| `FunctionsManifest` / `ResolvedFunctionConfig`               | The shape `inferFunctionsManifest` (`./effect/io`/`./io`) returns.                       |
 | `LoadCliProjectEnvironmentOptions` / `CliProjectEnvironment` | Options for, and the merged env-map shape returned by, `loadCliProjectEnvironment`.      |
 | `CliProjectPaths`                                            | The discovered project paths shape.                                                      |
+| `FindCliProjectPathsOptions`                                 | Options for `findCliProjectRoot`/`findCliProjectPaths` (`search`).                       |
 | `ProjectConfig`                                              | The hosted-project subset shape.                                                         |
 | `ProjectConfigSchema`                                        | Runtime-validating companion to `ProjectConfig` (see below).                             |
 | `CliConfigWithRawPresence`                                   | A `CliConfig` + raw-presence pair `fromConfigDocument` also accepts (ADR 0021).          |
@@ -134,6 +145,7 @@ Every runtime and type export of the pure `.` entrypoint, grouped by category:
 | Export                                              | What it is                                                                      |
 | --------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `resolveCliConfigValue` / `resolveCliConfigSubtree` | Resolve/redact `env(NAME)` leaves; plain sync here, Effect-typed on `./effect`. |
+| `validateCliConfig`                                 | Decodes a complete document; throws `SchemaError`. Effect form on `./effect`.   |
 | `ResolvedCliConfigValue<T>`                         | The resolved/redacted shape those two return.                                   |
 | `cliConfigValueSourceAt`                            | Looks up a `LoadedCliConfig.valueOrigins` entry for one path.                   |
 
@@ -289,12 +301,12 @@ specific, narrower validation contract — what it does and does not promise:
 ## `./io`'s error contract
 
 `./io` re-exports this package's entire pure surface (`export * from "."`, the same way `./effect`
-does) alongside its seven Promise-returning functions, so one import from `@supabase/config/io` is
+does) alongside its ten Promise-returning functions, so one import from `@supabase/config/io` is
 enough — no separate import from `.` needed to also name an error class, `CliConfigSchema`, or any
 other pure export (those are all synchronous, exactly as on `.`). What `./io` adds on top — the
-seven facade functions — is Promise-returning; among same-named `./effect` counterparts, only
-`resolveCliConfigValue`/`resolveCliConfigSubtree` stay synchronous here, since they come from the
-pure surface rather than the facade.
+ten facade functions — is Promise-returning; among same-named `./effect/io` counterparts, only
+`resolveCliConfigValue`/`resolveCliConfigSubtree` and `validateCliConfig` stay synchronous here,
+since they come from the pure surface rather than the facade.
 
 `loadCliConfig`, `findCliProjectRoot`, `findCliProjectPaths`, and `loadCliProjectEnvironment`
 resolve to `null` — they never reject — when there is simply no project or config file to find.
@@ -302,6 +314,13 @@ Rejection always means something was found but couldn't be read or understood (m
 malformed env file, an OS-level failure); it never means "missing". `loadCliConfigFile` and
 `saveCliConfig` have no such "missing" case (they name an exact path), so they only ever resolve or
 reject.
+
+`loadDotEnvFile` resolves to `{}` when the named file does not exist, and rejects with
+`CliProjectEnvParseError` for a malformed file or `PlatformError` when it can't be read.
+Under Node and Bun, `configJsonPath` and `configTomlPath` never reject: they resolve to the path
+under the discovered project root, or under `cwd` when there is none. Under the `browser` condition
+the stubs for these two helpers and `loadDotEnvFile` reject with the curated unsupported-runtime
+error when called.
 
 A rejected `loadCliConfig`, `loadCliConfigFile`, or `saveCliConfig` call from `./io` can reject
 with any of:
@@ -357,7 +376,7 @@ try {
 
 ## Semver and the published contract
 
-The runtime export surface of `.`, `./io`, and `./effect`, plus the two generated JSON Schema
+The runtime export surface of `.`, `./io`, `./convert`, `./effect`, `./effect/io`, and `./effect/convert`, plus the two generated JSON Schema
 artifacts (`./schema.json`, `./project-schema.json`), is this package's published contract.
 `./internal` carries no such guarantee. See [AGENTS.md](https://github.com/supabase/cli/blob/develop/packages/config/AGENTS.md) for how that contract is
 enforced (export-surface snapshots, purity walkers, and a base-vs-head type-surface diff advisory
@@ -374,7 +393,7 @@ import {
   CliConfigStore,
   cliConfigStoreLayer,
   type CliConfig,
-} from "@supabase/config/effect";
+} from "@supabase/config/effect/io";
 import { BunServices } from "@effect/platform-bun";
 import { Effect, Layer } from "effect";
 
@@ -398,7 +417,7 @@ For lazy `env(NAME)` resolution, load project env separately and resolve only th
 you need:
 
 ```ts
-import { loadCliProjectEnvironment, resolveCliConfigSubtree } from "@supabase/config/effect";
+import { loadCliProjectEnvironment, resolveCliConfigSubtree } from "@supabase/config/effect/io";
 ```
 
 When both `supabase/config.json` and `supabase/config.toml` exist in one project, JSON wins. Saves

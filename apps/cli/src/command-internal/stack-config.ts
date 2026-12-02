@@ -32,9 +32,10 @@ import {
   resolvePasskeyWebauthn,
 } from "./resolved-config-context.ts";
 import { resolveAuthConfig } from "./stack-auth-config.ts";
-import { resolveSmtpEnabled } from "./smtp-enabled.ts";
+import { smtpOn } from "./local-config-helpers.ts";
 import { parseDuration } from "./duration.ts";
 import { parseFileSizeLimit } from "./storage-bucket-config.ts";
+import { ramInBytes } from "./size-units.ts";
 import { stackArtifactSelection } from "./stack-artifact-selection.ts";
 import {
   type LockRequest,
@@ -43,7 +44,6 @@ import {
 } from "./stack-lock.ts";
 
 import {
-  resolveJwtSecret,
   resolveConfiguredSigningKeys,
   resolveAuthExternalProviders,
 } from "./local-config-values.ts";
@@ -54,6 +54,7 @@ import {
   apiTlsPairErrorMessage,
   resolveApiTlsPath,
   resolveEmailTemplatePaths,
+  resolveJwtSecret,
   validateApiTlsPresence,
 } from "./config-validate.ts";
 import {
@@ -94,6 +95,8 @@ interface StackStartConfig {
     stackId: string,
   ) => Effect.Effect<ReadonlyArray<ServiceCreationType>, StackConfigError>;
   readonly source: CliConfig;
+  /** The raw (post-`env()`) config document, for keys the decoded config cannot show as set. */
+  readonly document: Record<string, unknown> | undefined;
   /** Reads the PEM pair the API listener serves HTTPS with, when `[api.tls]` is enabled. */
   readonly apiTls: Effect.Effect<
     { readonly cert: string; readonly key: string } | undefined,
@@ -330,7 +333,10 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
         validatedConfig.auth,
         validatedConfig.local_smtp,
         {
-          smtpEnabled: resolveSmtpEnabled(resolvedConfig),
+          smtpEnabled: smtpOn(
+            resolvedConfig.materialized.config,
+            resolvedConfig.loaded.document ?? {},
+          ),
           authExternalUrl,
           apiExternalUrl: validatedConfig.api.external_url,
           externalProviders,
@@ -644,11 +650,26 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
         Effect.provideService(Path.Path, path),
         Effect.mapError(toStackConfigError),
       );
+      // The memory string is schema-validated, so `ramInBytes` cannot throw here.
+      const withContainerLimits = (creation: ServiceCreationType): ServiceCreationType => {
+        const container = validatedConfig.local?.services?.[creation.service]?.container;
+        return container?.memory === undefined && container?.cpus === undefined
+          ? creation
+          : {
+              ...creation,
+              container: {
+                ...(container.memory === undefined
+                  ? {}
+                  : { memoryBytes: ramInBytes(container.memory) }),
+                ...(container.cpus === undefined ? {} : { cpus: container.cpus }),
+              },
+            };
+      };
       const createCreations = (
         stackId: string,
       ): Effect.Effect<ReadonlyArray<ServiceCreationType>, StackConfigError> =>
         Effect.map(emailTemplates, (templates) => {
-          return [
+          const creations: ReadonlyArray<ServiceCreationType> = [
             {
               service: "database",
               pin: selection.database,
@@ -841,11 +862,13 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                 ]
               : []),
           ];
+          return creations.map(withContainerLimits);
         });
       return {
         selection,
         creations: createCreations,
         source: validatedConfig,
+        document,
         apiTls,
         projectEnvValues,
         originAt,

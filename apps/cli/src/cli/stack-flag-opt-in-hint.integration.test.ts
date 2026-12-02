@@ -14,7 +14,7 @@ const stackRoot = rootCommandForFeatures({ stackBackend: "stack" });
 type Root = typeof legacyRoot;
 
 const optInAdvice =
-  "Set SUPABASE_EXPERIMENTAL_STACK=1, or set stack = true under [experimental] in your project config and leave SUPABASE_EXPERIMENTAL_STACK unset.";
+  "Set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1, or set enabled = true under [experimental.stack] in your project config and leave SUPABASE_EXPERIMENTAL_STACK_ENABLED and SUPABASE_EXPERIMENTAL_STACK unset.";
 
 /** Parses `args` against `root` and returns the normalized failure message `runCli` reports. */
 const parse = (
@@ -26,7 +26,9 @@ const parse = (
     const context = {
       rootCommand: root,
       args,
-      ...(options.stackRoot ? { stackRootCommand: options.stackRoot } : {}),
+      ...(options.stackRoot
+        ? { optInRoots: [{ feature: "stack" as const, root: options.stackRoot }] }
+        : {}),
     };
     const exit = yield* withoutParseErrorHelpDump(
       Command.runWith(root, { version: "0.0.0-test" })(args),
@@ -51,7 +53,6 @@ describe("stack-only flags rejected by the legacy backend", () => {
   const stackOnlyInvocations: ReadonlyArray<ReadonlyArray<string>> = [
     ["start", "--runtime", "native"],
     ["start", "--stack", "feature-a"],
-    ["start", "--stack-id", "feature-a"],
     ["start", "--preparation", "frozen"],
     ["start", "--frozen"],
     ["start", "--eager"],

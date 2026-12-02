@@ -22,8 +22,8 @@ const SETUP_MARGIN_MS = 60_000;
 
 const minimalConfig = `project_id = "functions-new-stack-e2e"
 
-[experimental]
-stack = true
+[experimental.stack]
+enabled = true
 
 [api]
 enabled = true
@@ -95,10 +95,10 @@ describe("functions new (stack e2e)", () => {
           yield* Effect.addFinalizer(() =>
             stackId === undefined
               ? Effect.void
-              : runSupabaseEffect(["stack", "destroy", "--stack-id", stackId, "--yes"], {
+              : runSupabaseEffect(["stack", "destroy", "--stack", stackId, "--yes"], {
                   cwd: projectDir,
                   home: home.dir,
-                  env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+                  env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
                   exitTimeoutMs: CLEANUP_TIMEOUT_MS,
                 }).pipe(
                   Effect.orDie,
@@ -117,7 +117,7 @@ describe("functions new (stack e2e)", () => {
             {
               cwd: projectDir,
               home: home.dir,
-              env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+              env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
               exitTimeoutMs: START_TIMEOUT_MS,
             },
           );
@@ -130,11 +130,11 @@ describe("functions new (stack e2e)", () => {
           stackId = startResult.id;
 
           const status = yield* runSupabaseEffect(
-            ["stack", "status", "--env", "--stack-id", stackId, "--output-format", "json"],
+            ["stack", "status", "--env", "--stack", stackId, "--output-format", "json"],
             {
               cwd: projectDir,
               home: home.dir,
-              env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+              env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
               exitTimeoutMs: CLEANUP_TIMEOUT_MS,
             },
           );

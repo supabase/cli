@@ -8,7 +8,7 @@ import { CommandSettings } from "../config/command-settings.service.ts";
 import { CliConfigKeys } from "../config/cli-config-keys.ts";
 import { CliConfigValues } from "../config/cli-config-values.service.ts";
 import { bold } from "./colors.ts";
-import { ipv6Suggestion, isIPv6ConnectivityError } from "./connect-errors.ts";
+import { isIPv6ConnectivityError, pgDumpFailureSuggestion } from "./connect-errors.ts";
 import { DbConfigResolver } from "./db-config.service.ts";
 import {
   hostedMutationPreapproval,
@@ -57,6 +57,7 @@ import {
 import { type PgDeltaContext, isPgDeltaDebugEnabled } from "./pgdelta.ts";
 import { prepareShadowSource } from "../commands/db/shared/shadow-source.ts";
 import { currentStackBackend, usesStackState } from "./stack-backend.ts";
+import { selectedStackFlags } from "./stack-target.ts";
 import { selectionForRequest } from "./stack-project-selection.ts";
 import { stackRejectNativeDockerDiffEngine } from "./stack-local-database.ts";
 import { stackPrepareShadowSource, stackWithShadowDatabase } from "./stack-shadow.ts";
@@ -328,7 +329,15 @@ export const runDbPull = Effect.fn("db.pull.run")(function* (
           path,
           path.join(cliSettings.workdir, "supabase", "migrations"),
         );
-        const sync = reconcileMigrations(remote, local, flagsForTarget(target));
+        const stackFlags =
+          target.kind === "local" && (yield* currentStackBackend).kind === "stack"
+            ? (yield* selectedStackFlags).trim()
+            : "";
+        const sync = reconcileMigrations(
+          remote,
+          local,
+          [flagsForTarget(target), stackFlags].filter((part) => part !== "").join(" "),
+        );
         if (sync.kind === "conflict") {
           return yield* new DbPullMigrationConflictError({
             message:
@@ -458,11 +467,10 @@ export const runDbPull = Effect.fn("db.pull.run")(function* (
             reprintOnRetry: Effect.void,
           });
           if (dumpResult.exitCode !== 0) {
+            const suggestion = pgDumpFailureSuggestion(dumpResult.stderr);
             return yield* new DbPullDumpError({
               message: `error running container: exit ${dumpResult.exitCode}`,
-              ...(isIPv6ConnectivityError(dumpResult.stderr)
-                ? { suggestion: ipv6Suggestion() }
-                : {}),
+              ...(suggestion === undefined ? {} : { suggestion }),
             });
           }
         }

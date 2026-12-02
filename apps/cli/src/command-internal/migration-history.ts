@@ -6,7 +6,6 @@ import { compareUtf8Bytes } from "./glob.ts";
 import type { DbExecError } from "./db-connection.errors.ts";
 import type { DbSession } from "./db-connection.service.ts";
 import {
-  MIGRATION_VERSION_MAX,
   compareMigrationVersions,
   parseMigrationVersion,
   sortMigrationVersions,
@@ -173,42 +172,39 @@ export function reconcileMigrations(
   local: ReadonlyArray<string>,
   targetFlags: string,
 ): MigrationSync {
-  // `MIGRATION_VERSION_MAX` pins the exhausted side of the walk; `parseMigrationVersion` is
-  // shared with `migration list` so both surfaces skip the same edge-case versions.
-  // `loadLocalVersions` yields versions in file-name order, which reverses `ORDER BY version`
-  // whenever one version is a prefix of another — the same desynchronisation
-  // `findPendingMigrations` sorts away below.
+  /* Compare as text, the order both sides are sorted in, so mixed widths stay paired. */
   const sortedLocal = sortMigrationVersions(local);
+  const sortedRemote = sortMigrationVersions(remote);
   const extraRemote: Array<string> = [];
   const extraLocal: Array<string> = [];
+  let latestMatched: string | undefined;
   let i = 0;
   let j = 0;
-  while (i < remote.length || j < sortedLocal.length) {
-    let remoteTs = MIGRATION_VERSION_MAX;
-    if (i < remote.length) {
-      const parsed = parseMigrationVersion(remote[i]!);
-      if (parsed === undefined) {
-        i++;
-        continue;
-      }
-      remoteTs = parsed;
+  while (i < sortedRemote.length || j < sortedLocal.length) {
+    const remoteVersion = sortedRemote[i];
+    const localVersion = sortedLocal[j];
+    if (remoteVersion !== undefined && parseMigrationVersion(remoteVersion) === undefined) {
+      i++;
+      continue;
     }
-    let localTs = MIGRATION_VERSION_MAX;
-    if (j < sortedLocal.length) {
-      const parsed = parseMigrationVersion(sortedLocal[j]!);
-      if (parsed === undefined) {
-        j++;
-        continue;
-      }
-      localTs = parsed;
-    }
-    if (localTs < remoteTs) {
-      extraLocal.push(sortedLocal[j]!);
+    if (localVersion !== undefined && parseMigrationVersion(localVersion) === undefined) {
       j++;
-    } else if (remoteTs < localTs) {
-      extraRemote.push(remote[i]!);
+      continue;
+    }
+    if (
+      localVersion !== undefined &&
+      (remoteVersion === undefined || compareMigrationVersions(localVersion, remoteVersion) < 0)
+    ) {
+      extraLocal.push(localVersion);
+      j++;
+    } else if (
+      remoteVersion !== undefined &&
+      (localVersion === undefined || compareMigrationVersions(remoteVersion, localVersion) < 0)
+    ) {
+      extraRemote.push(remoteVersion);
       i++;
     } else {
+      latestMatched = remoteVersion;
       i++;
       j++;
     }
@@ -216,7 +212,7 @@ export function reconcileMigrations(
   if (extraRemote.length + extraLocal.length > 0) {
     return {
       kind: "conflict",
-      suggestion: suggestMigrationRepair(extraRemote, extraLocal, targetFlags),
+      suggestion: suggestMigrationRepair(extraRemote, extraLocal, targetFlags, latestMatched),
     };
   }
   if (local.length === 0) {
@@ -228,18 +224,39 @@ export function reconcileMigrations(
 export const withTargetFlags = (command: string, targetFlags: string): string =>
   targetFlags === "" ? command : `${command} ${targetFlags}`;
 
+/**
+ * Builds the conflict suggestion: target-only versions are marked reverted, local-only versions
+ * are pushed first (`--include-all` when older than the latest version present on both sides),
+ * and `repair --status applied` is offered only for SQL that already ran.
+ */
 export function suggestMigrationRepair(
   extraRemote: ReadonlyArray<string>,
   extraLocal: ReadonlyArray<string>,
   targetFlags: string,
+  latestMatched: string | undefined,
 ): string {
-  let result =
-    "\nMake sure your local git repo is up-to-date. If the error persists, try repairing the migration history table:\n";
-  for (const version of extraRemote) {
-    result += `${bold(withTargetFlags(`supabase migration repair --status reverted ${version}`, targetFlags))}\n`;
+  let result = "\nMake sure your local git repo is up-to-date. If the error persists:\n";
+  if (extraRemote.length > 0) {
+    result +=
+      "\nVersions that exist only on the target database. Restore their files from the branch that deployed them, or, to delete their history entries (their SQL effects stay), mark them reverted:\n";
+    for (const version of extraRemote) {
+      result += `${bold(withTargetFlags(`supabase migration repair --status reverted ${version}`, targetFlags))}\n`;
+    }
   }
-  for (const version of extraLocal) {
-    result += `${bold(withTargetFlags(`supabase migration repair --status applied ${version}`, targetFlags))}\n`;
+  if (extraLocal.length > 0) {
+    const needsIncludeAll =
+      latestMatched !== undefined &&
+      extraLocal.some((version) => compareMigrationVersions(version, latestMatched) < 0);
+    const push = needsIncludeAll ? "supabase db push --include-all" : "supabase db push";
+    result +=
+      "\nLocal-only versions are usually unpushed migrations. If their SQL has not run on the target database, preview, then push them (a push also updates configured vault secrets; add --skip-vault to avoid that):\n";
+    result += `${bold(withTargetFlags(`${push} --dry-run`, targetFlags))}\n`;
+    result += `${bold(withTargetFlags(push, targetFlags))}\n`;
+    result +=
+      "\nOnly if you confirmed their SQL was already applied to the target database another way, record them without running it:\n";
+    for (const version of extraLocal) {
+      result += `${bold(withTargetFlags(`supabase migration repair --status applied ${version}`, targetFlags))}\n`;
+    }
   }
   return result;
 }

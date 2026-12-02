@@ -7,12 +7,11 @@ import { pickCliEnvName } from "../config/cli-config-key.ts";
 import { CliEnvNames } from "../config/cli-config-keys.ts";
 import { readShellEnvironment } from "../shared/config/cli-config-env.ts";
 import { resolveApiExternalUrl } from "./api-url.ts";
-import { validateApiPort, validateApiTlsPresence } from "./config-validate.ts";
+import { resolveJwtSecret, validateApiPort, validateApiTlsPresence } from "./config-validate.ts";
 import { describeConfigLoadFailure, loadResolvedConfigContext } from "./resolved-config-context.ts";
 import { mapTenantApiKeysError } from "./get-tenant-api-keys.ts";
 import { generateLocalJwt } from "./local-jwt.ts";
 import { getHostname } from "./hostname.ts";
-import { resolveJwtSecret } from "./local-config-values.ts";
 import { KONG_LOCAL_CA_CERT } from "./kong-local-ca-cert.ts";
 import { extractServiceKeys } from "./tenant-keys.ts";
 import {
@@ -41,7 +40,7 @@ export const storageCredentials = block("storage-credentials", [
  *
  * Linked (`projectRef !== ""`): URL is `https://<ref>.<projectHost>`; key from
  * `SUPABASE_AUTH_SERVICE_ROLE_KEY` or the project's api-keys endpoint.
- * Stack backend (`experimental.stack`): endpoint and service-role JWT come from the managed
+ * Stack backend (`experimental.stack.enabled`): endpoint and service-role JWT come from the managed
  * stack (see {@link stackStorageEndpoint}); never a legacy fallback.
  * Legacy local: URL from `api.external_url` or `<scheme>://<host>:<api.port>`, and key from
  * `auth.service_role_key`/`auth.jwt_secret`, both after `SUPABASE_API_*`/`SUPABASE_AUTH_*`

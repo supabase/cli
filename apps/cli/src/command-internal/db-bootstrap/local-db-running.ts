@@ -17,6 +17,7 @@ import { localDbContainerId } from "../docker-ids.ts";
 import { sanitizeProjectId } from "../../shared/config/project-id.ts";
 import { SUGGEST_DOCKER_INSTALL, isDockerDaemonUnreachable } from "../docker-suggest.ts";
 import { redactHttpUrl } from "../../auth/http-debug.layer.ts";
+import { isUserDefinedDockerNetwork } from "../../shared/functions/functions-docker.ts";
 import { DebugLogger } from "../../shared/output/debug-logger.service.ts";
 import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { resolveDockerDaemonEndpoint } from "../hostname.ts";
@@ -28,7 +29,7 @@ export class LocalDbRunningError extends Data.TaggedError("LocalDbRunningError")
   readonly message: string;
   /** Classified at the container-runtime boundary; never inferred from `message` by telemetry. */
   readonly daemonDown?: boolean;
-  /** Set when the failure is a daemon-connection error. */
+  /** Recovery advice printed with the error. */
   readonly suggestion?: string;
   readonly cause?: unknown;
 }> {
@@ -43,7 +44,13 @@ export class LocalDbRunningError extends Data.TaggedError("LocalDbRunningError")
 /** Whether the local db container exists and, when it does, its Docker `State`. */
 export type LocalDbState =
   | { readonly exists: false }
-  | { readonly exists: true; readonly running: boolean; readonly status: string };
+  | {
+      readonly exists: true;
+      readonly running: boolean;
+      readonly status: string;
+      /** The user-defined network it was created on, if still attached, else its only one. */
+      readonly network?: string;
+    };
 
 /**
  * Direct Engine-API access to the locally addressable Docker daemon, so {@link localDbState} does
@@ -138,17 +145,47 @@ const isEngineResponse = (response: http.IncomingMessage): boolean =>
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/* Built-in networks are skipped: Docker rejects aliases on them. Podman's mode is always `bridge`. */
+const attachment = (inspect: Readonly<Record<string, unknown>>) => {
+  const hostConfig = isRecord(inspect["HostConfig"]) ? inspect["HostConfig"] : {};
+  const created = hostConfig["NetworkMode"];
+  const settings = isRecord(inspect["NetworkSettings"]) ? inspect["NetworkSettings"] : {};
+  const networks = isRecord(settings["Networks"]) ? settings["Networks"] : {};
+  const attached = Object.entries(networks)
+    .filter(([name]) => isUserDefinedDockerNetwork(name))
+    .map(([name, entry]) => ({ name, id: isRecord(entry) ? entry["NetworkID"] : undefined }));
+  const chosen =
+    attached.find(
+      ({ name, id }) => typeof created === "string" && (name === created || id === created),
+    ) ?? (attached.length === 1 ? attached[0] : undefined);
+  return chosen === undefined ? undefined : { ...chosen, created };
+};
+
+/* A network created by id, or named with `=` (which `--network` rejects), goes back by id. */
+const attachedNetwork = (inspect: Readonly<Record<string, unknown>>): string | undefined => {
+  const chosen = attachment(inspect);
+  if (chosen === undefined) return undefined;
+  const id = typeof chosen.id === "string" && chosen.id.length > 0 ? chosen.id : undefined;
+  return chosen.name.includes("=") || (id !== undefined && id === chosen.created)
+    ? id
+    : chosen.name;
+};
+
+type ExistingLocalDbState = Extract<LocalDbState, { readonly exists: true }>;
+
 /** A missing or garbled `State` counts as running, so only an explicit `Running: false` differs. */
-const existingDbState = (inspect: Readonly<Record<string, unknown>>): LocalDbState => {
+const existingDbState = (inspect: Readonly<Record<string, unknown>>): ExistingLocalDbState => {
   const state = isRecord(inspect["State"]) ? inspect["State"] : {};
+  const network = attachedNetwork(inspect);
   return {
     exists: true,
     running: state["Running"] !== false,
     status: typeof state["Status"] === "string" ? state["Status"] : "",
+    ...(network === undefined ? {} : { network }),
   };
 };
 
-const parseInspectStdout = (stdout: string): LocalDbState => {
+const firstInspected = (stdout: string): Readonly<Record<string, unknown>> => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -156,7 +193,19 @@ const parseInspectStdout = (stdout: string): LocalDbState => {
     parsed = undefined;
   }
   const first: unknown = Array.isArray(parsed) ? parsed[0] : undefined;
-  return existingDbState(isRecord(first) ? first : {});
+  return isRecord(first) ? first : {};
+};
+
+export const parseInspectStdout = (stdout: string): ExistingLocalDbState =>
+  existingDbState(firstInspected(stdout));
+
+/* By name only, never the NetworkID a network prune can leave stale; a name Docker could read
+   as an option or as a full id yields nothing. */
+export const stoppedDbNetworkName = (stdout: string): string | undefined => {
+  const name = attachment(firstInspected(stdout))?.name;
+  return name !== undefined && /^(?![0-9a-f]{64}$)[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)
+    ? name
+    : undefined;
 };
 
 /**

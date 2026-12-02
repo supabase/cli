@@ -23,7 +23,7 @@ import { stackCatalogSetupLayer } from "../../../command-internal/stack-catalog-
  * project-ref resolution, and the linked-project cache, all over the lazy management-API factory
  * so the local/`--db-url` paths never resolve an access token at layer-build time.
  *
- * `dockerRunLayer` backs the native local recreate's PG15+ one-shot migrate jobs.
+ * `dockerRunLayer` backs the native local recreate's one-shot migrate jobs.
  * `CommandSettings`/`ChildProcessSpawner`/`FileSystem`/`Path`/`RuntimeInfo` are ambient from the
  * root runtime (`shared/cli/run.ts`).
  */
@@ -78,7 +78,7 @@ export const dbResetRuntimeLayer = Layer.mergeAll(
   // remote `db reset` that reaches the confirmation prompt fails with a missing-service defect.
   stdinLayer,
   dockerRunLayer,
-  // Backs `isLocalDbRunning`'s direct Engine-API probe (+ its `--debug` trace).
+  // Backs `localDbState`'s direct Engine-API probe (+ its `--debug` trace).
   localDockerEngineLayer.pipe(Layer.provide(debugLoggerLayer)),
   // Exposed so `db reset --local` can open the project stack and reset its database instance.
   stackApiLayer,

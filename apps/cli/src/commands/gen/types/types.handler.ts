@@ -57,6 +57,7 @@ import {
   GEN_TYPES_LANGUAGE_FLAG_NAMES,
   GEN_TYPES_LANGUAGE_VALUE_FLAG_NAMES,
   GEN_TYPES_LANGUAGES,
+  isExperimentalLanguage,
   languageOptionValues,
 } from "./types.languages.ts";
 import {
@@ -73,8 +74,14 @@ import {
 } from "./types.errors.ts";
 import { type GenTypesGenerateError, GenTypesGenerator } from "./types.generator.service.ts";
 import { currentStackBackend } from "../../../command-internal/stack-backend.ts";
+import { STACK_SELECTOR_FLAG_NAMES } from "../../../command-internal/stack-target.ts";
 import { CommandPlatformApiFactory } from "../../../auth/command-platform-api-factory.service.ts";
-import { defaultSchemas, localDbContainerId, parseQueryTimeoutMillis } from "./types.shared.ts";
+import {
+  defaultSchemas,
+  localDbContainerId,
+  parseQueryTimeoutMillis,
+  quoteJsonString,
+} from "./types.shared.ts";
 
 const mapProjectTypesError = mapHttpError({
   networkError: GenTypesNetworkError,
@@ -130,6 +137,7 @@ const GEN_TYPES_SCAN_SPEC = {
     "schema",
     ...GEN_TYPES_LANGUAGE_VALUE_FLAG_NAMES,
     "query-timeout",
+    ...STACK_SELECTOR_FLAG_NAMES,
     ...PERSISTENT_VALUE_FLAG_NAMES,
   ]),
   valueFlagShorthands: new Map([["s", "schema"], ...PERSISTENT_VALUE_FLAG_SHORTHANDS]),
@@ -157,6 +165,7 @@ const LONG_FLAGS_WITH_VALUES = new Set([
   "schema",
   ...GEN_TYPES_LANGUAGE_VALUE_FLAG_NAMES,
   "query-timeout",
+  ...STACK_SELECTOR_FLAG_NAMES,
   "profile",
   "workdir",
   "network-id",
@@ -373,6 +382,7 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
             dnsResolver,
             lang,
             includedSchemas: input.includedSchemas,
+            requestedSchemas: schemas,
             extraSearchPath: input.extraSearchPath,
             options: {
               ...languageOptions,
@@ -397,13 +407,25 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
             classifyError: classifyGenerateError,
           });
 
+    for (const name of types.missingSchemas) {
+      yield* output.raw(
+        `${yellow(`Warning: schema ${yield* quoteJsonString(name)} is missing from the generated types: it does not exist, the connecting role cannot use it, or its name starts with pg_.`)}\n`,
+        "stderr",
+      );
+    }
+    if (isExperimentalLanguage(lang)) {
+      yield* output.raw(
+        `${yellow(`Warning: --lang ${lang} is experimental. Its output format may change in any release.`)}\n`,
+        "stderr",
+      );
+    }
     if (lang === "typescript") {
       yield* output.raw(
         "Generated TypeScript is unformatted. Format it with:\n  npx oxfmt <generated-file.ts>\n",
         "stderr",
       );
     }
-    yield* output.raw(types);
+    yield* output.raw(types.source);
   });
 
   const connectionInputFor = Effect.fnUntraced(function* (target: ResolvedTarget) {
@@ -719,11 +741,9 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
       const config = yield* readDbConfig(fs, path, cliSettings.workdir);
       const projectId = config.projectId;
 
-      // Only forces v9 compat from the rest-version file's image tag when the database's
-      // major version is > 14, so older databases aren't forced into v9 mode. A stack runs
-      // the PostgREST release it locked, so it has no pin file to consult.
+      // A stack runs the PostgREST release it locked, so it has no pin file to consult.
       const restVersion =
-        backend.kind === "legacy" && config.majorVersion > 14
+        backend.kind === "legacy"
           ? (yield* legacyState
               .read(cliSettings.workdir, "restVersion")
               .pipe(Effect.orElseSucceed(() => ""))).trim()
@@ -780,12 +800,8 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
       const extraSearchPath = yield* resolveExtraSearchPath();
       const resolved = yield* connectTo(target);
 
-      const conn = resolved.isLocal
-        ? resolved.conn
-        : pinSupabaseTls(resolved.conn, cliSettings.profile);
-
       yield* runGenerate({
-        conn,
+        conn: resolved.conn,
         isLocal: resolved.isLocal,
         includedSchemas,
         extraSearchPath,

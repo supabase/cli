@@ -47,9 +47,26 @@ describe("reconcileMigrations", () => {
         "supabase migration repair --status reverted 20240101000000 --remote",
       );
       expect(stripAnsi(result.suggestion)).toContain(
+        "supabase db push --dry-run --remote\nsupabase db push --remote\n",
+      );
+      expect(stripAnsi(result.suggestion)).toContain(
         "supabase migration repair --status applied 20240102000000 --remote",
       );
     }
+  });
+
+  it("suggests --include-all when a local-only version precedes a matched remote one", () => {
+    const result = reconcileMigrations(["100", "300"], ["100", "200", "300"], "--remote");
+    expect(result.kind === "conflict" && stripAnsi(result.suggestion)).toContain(
+      "supabase db push --include-all --dry-run --remote\nsupabase db push --include-all --remote\n",
+    );
+  });
+
+  it("omits --include-all when only a to-be-reverted remote version is newer", () => {
+    const result = reconcileMigrations(["100", "300"], ["100", "200"], "--remote");
+    const text = result.kind === "conflict" ? stripAnsi(result.suggestion) : "";
+    expect(text).toContain("supabase db push --dry-run --remote\n");
+    expect(text).not.toContain("--include-all");
   });
 
   it("reports a conflict with an extra local migration", () => {
@@ -65,6 +82,30 @@ describe("reconcileMigrations", () => {
         "--remote",
       ),
     ).toEqual({ kind: "in-sync" });
+  });
+
+  it("suggests repairing only the local-only version among mixed widths (#7775)", () => {
+    expect(
+      reconcileMigrations(
+        ["20260420", "20260420010000"],
+        ["20260101000000", "20260420", "20260420010000"],
+        "--remote",
+      ),
+    ).toEqual({
+      kind: "conflict",
+      suggestion: suggestMigrationRepair([], ["20260101000000"], "--remote", "20260420010000"),
+    });
+  });
+
+  it("does not pair versions that differ only in leading zeros", () => {
+    expect(reconcileMigrations(["1"], ["01"], "--remote")).toEqual({
+      kind: "conflict",
+      suggestion: suggestMigrationRepair(["1"], ["01"], "--remote", undefined),
+    });
+  });
+
+  it("pairs remote versions returned in numeric order", () => {
+    expect(reconcileMigrations(["2", "10"], ["2", "10"], "--remote")).toEqual({ kind: "in-sync" });
   });
 
   it("skips versions that do not parse as integers", () => {
@@ -85,6 +126,7 @@ describe("reconcileMigrations", () => {
 
   it("treats a version within the int64 range as a real conflict", () => {
     expect(reconcileMigrations(["9999999999999999"], [], "--remote").kind).toBe("conflict");
+    expect(reconcileMigrations(["9223372036854775807"], [], "--remote").kind).toBe("conflict");
   });
 
   it("skips a version beyond the int64 range instead of hanging the scan", () => {
@@ -186,20 +228,37 @@ describe("findPendingMigrations", () => {
 });
 
 describe("suggestMigrationRepair", () => {
-  it("lists reverted (remote) then applied (local) repair commands for the target", () => {
-    const out = stripAnsi(suggestMigrationRepair(["111"], ["222"], "--remote"));
-    expect(out).toContain("try repairing the migration history table:");
-    expect(out).toContain("supabase migration repair --status reverted 111 --remote");
-    expect(out).toContain("supabase migration repair --status applied 222 --remote");
+  it("reverts remote-only versions, pushes local-only ones, and offers applied last", () => {
+    const out = stripAnsi(suggestMigrationRepair(["111"], ["222"], "--remote", "100"));
+    expect(out).toBe(
+      "\nMake sure your local git repo is up-to-date. If the error persists:\n" +
+        "\nVersions that exist only on the target database. Restore their files from the branch that deployed them, or, to delete their history entries (their SQL effects stay), mark them reverted:\n" +
+        "supabase migration repair --status reverted 111 --remote\n" +
+        "\nLocal-only versions are usually unpushed migrations. If their SQL has not run on the target database, preview, then push them (a push also updates configured vault secrets; add --skip-vault to avoid that):\n" +
+        "supabase db push --dry-run --remote\n" +
+        "supabase db push --remote\n" +
+        "\nOnly if you confirmed their SQL was already applied to the target database another way, record them without running it:\n" +
+        "supabase migration repair --status applied 222 --remote\n",
+    );
+  });
+
+  it("offers no push when every difference is remote-only", () => {
+    expect(stripAnsi(suggestMigrationRepair(["111"], [], "--local", undefined))).not.toContain(
+      "db push",
+    );
+  });
+
+  it("omits the reverted section when no version exists only on the remote", () => {
+    expect(stripAnsi(suggestMigrationRepair([], ["300"], "", "200"))).not.toContain("reverted");
   });
 
   it("puts the target last in every repair command, so --remote cannot swallow a version", () => {
-    expect(stripAnsi(suggestMigrationRepair(["111"], [], "--local"))).toContain(
+    expect(stripAnsi(suggestMigrationRepair(["111"], [], "--local", undefined))).toContain(
       "supabase migration repair --status reverted 111 --local",
     );
-    expect(stripAnsi(suggestMigrationRepair([], ["222"], "--remote=<db-url>"))).toContain(
-      "supabase migration repair --status applied 222 --remote=<db-url>",
-    );
+    expect(
+      stripAnsi(suggestMigrationRepair([], ["222"], "--remote=<db-url>", undefined)),
+    ).toContain("supabase migration repair --status applied 222 --remote=<db-url>");
   });
 });
 

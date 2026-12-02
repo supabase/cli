@@ -76,7 +76,6 @@ import { database15, selection } from "../../../../tests/helpers/pins.ts";
 const DEFAULT_FLAGS: DbStartFlags = { fromBackup: Option.none() };
 const PG_NET_CREATE_FINGERPRINT = "create extension if not exists pg_net schema extensions";
 const PG_NET_DROP_FINGERPRINT = "drop extension if exists pg_net";
-const GLOBALS_FINGERPRINT = "CREATE ROLE anon";
 
 function flags(fromBackup?: string): DbStartFlags {
   return { fromBackup: fromBackup === undefined ? Option.none() : Option.some(fromBackup) };
@@ -89,6 +88,8 @@ interface SpawnRecord {
 type RouteResult = {
   readonly exitCode?: number;
   readonly stdout?: ReadonlyArray<string>;
+  /** Raw stdout bytes, for binary payloads such as the tar `docker cp -` streams. */
+  readonly stdoutBytes?: Uint8Array;
   readonly stderr?: ReadonlyArray<string>;
 };
 
@@ -114,7 +115,10 @@ function mockContainerCliSpawner(route: (args: ReadonlyArray<string>) => RouteRe
         }
 
         const result = route(args);
-        const stdoutBytes = (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
+        const stdoutBytes =
+          result.stdoutBytes !== undefined
+            ? [result.stdoutBytes]
+            : (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
         const stderrBytes = (result.stderr ?? []).map((line) => encoder.encode(`${line}\n`));
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(6000 + spawned.length),
@@ -171,7 +175,7 @@ function bindsFromCreateArgs(args: ReadonlyArray<string>): ReadonlyArray<string>
   return binds;
 }
 
-/** The three PG15+ one-shot migrate jobs (`startSetupLocalDatabase`'s `DockerRun` calls). */
+/** The three one-shot migrate jobs (`startSetupLocalDatabase`'s `DockerRun` calls). */
 function dbSetupJobCalls(spawned: ReadonlyArray<SpawnRecord>): ReadonlyArray<SpawnRecord> {
   return spawned.filter((s) => s.args[0] === "run" && s.args[1] === "--rm");
 }
@@ -317,15 +321,19 @@ interface DbContainerState {
 function leftBehindDbRoute(
   state: DbContainerState,
   base: (args: ReadonlyArray<string>) => RouteResult,
+  network?: string,
 ): (args: ReadonlyArray<string>) => RouteResult {
   let removed = false;
+  const networks = network === undefined ? {} : { [network]: {} };
   return (args) => {
     if (args[0] === "container" && args[1] === "rm" && args.includes(DB_CONTAINER)) {
       removed = true;
       return { exitCode: 0 };
     }
     if (!removed && args[0] === "container" && args[1] === "inspect" && args[2] === DB_CONTAINER) {
-      return { stdout: [JSON.stringify([{ State: state }])] };
+      return {
+        stdout: [JSON.stringify([{ State: state, NetworkSettings: { Networks: networks } }])],
+      };
     }
     if (!removed && args[0] === "create" && containerNameFromCreateArgs(args) === DB_CONTAINER) {
       return {
@@ -403,7 +411,7 @@ function alwaysReadyHttpClient() {
   return { layer, calls };
 }
 
-/** PG15+ (this suite's default) never calls `exec`/`query` directly — its schema init is three one-shot `DockerRun` jobs instead. */
+/** Setup never calls `exec`/`query` directly — its schema init is three one-shot `DockerRun` jobs instead. */
 function fakeDbSession() {
   const calls: Array<{ kind: "exec" | "query"; sql: string }> = [];
   const session: DbSession = {
@@ -465,6 +473,8 @@ interface SetupOpts {
   readonly recordCatalog?: boolean;
   /** Fail catalog setup after the database has been created. */
   readonly catalogFails?: boolean;
+  /** `--stack`. */
+  readonly stack?: string;
 }
 
 function setup(opts: SetupOpts = {}) {
@@ -486,7 +496,11 @@ function setup(opts: SetupOpts = {}) {
   const out = mockOutput({ format: opts.format ?? "text" });
   const http = alwaysReadyHttpClient();
   const telemetry = mockTelemetryStateTracked();
-  const cliSettings = mockCommandSettings({ workdir, projectId: opts.projectId });
+  const cliSettings = mockCommandSettings({
+    workdir,
+    projectId: opts.projectId,
+    ...(opts.stack === undefined ? {} : { stack: opts.stack }),
+  });
   const baseRoute = opts.route ?? defaultRoute();
   const route =
     opts.running === true
@@ -680,6 +694,19 @@ describe("db start", () => {
       },
     );
 
+    it.effect("brings a stopped db container back up on its network", () => {
+      const { layer, child } = setup({
+        route: leftBehindDbRoute({ Running: false, Status: "exited" }, defaultRoute(), "local-net"),
+        projectId: DB_PROJECT_ID,
+      });
+      return Effect.gen(function* () {
+        yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+        const args = createArgs(child.spawned);
+        const networkIndex = args?.indexOf("--network") ?? -1;
+        expect(args?.[networkIndex + 1]).toBe("local-net");
+      }).pipe(withEmptyConfigEnv);
+    });
+
     it.effect.each(["Engine API", "container CLI"] as const)(
       "inside Bitbucket Pipelines the %s-reported stopped container fails with a supabase stop suggestion and is left in place",
       (probe) => {
@@ -813,7 +840,7 @@ describe("db start", () => {
         expect(out.stderrText).not.toContain("Starting database from backup...");
         expect(createArgs(child.spawned)).not.toBeUndefined();
         expect(out.stderrText).toContain("Initialising schema...");
-        // Default config: realtime, storage, and auth are all enabled (PG >= 15 default).
+        // Default config: realtime, storage, and auth are all enabled.
         expect(dbSetupJobCalls(child.spawned)).toHaveLength(3);
         expect(yield* readCurrentBranch(tempRoot.current)).toBe("main");
         expect(out.stderrText).not.toContain("Finished");
@@ -852,24 +879,6 @@ describe("db start", () => {
       expect(s.connectAttempts).toBe(2);
     });
   });
-
-  it.effect(
-    "PG <= 14 on a fresh volume: execs schema/globals SQL directly instead of the PG15+ one-shot migrate jobs",
-    () => {
-      const { layer, out, child, dbSession } = setup({
-        configContents: 'project_id = "test"\n[db]\nmajor_version = 14\n',
-        route: freshVolumeRoute(defaultRoute()),
-      });
-      return Effect.gen(function* () {
-        yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-        expect(out.stderrText).toContain("Postgres 14 reached end of life");
-        expect(out.stderrText).toContain("Initialising schema...");
-        expect(dbSetupJobCalls(child.spawned)).toHaveLength(0);
-        expect(dbSession.calls.length).toBeGreaterThan(0);
-        expect(yield* readCurrentBranch(tempRoot.current)).toBe("main");
-      });
-    },
-  );
 
   it.effect(
     "a fresh volume with realtime disabled skips the realtime migrate job AND never attempts JWKS resolution",
@@ -945,7 +954,6 @@ describe("db start", () => {
         expect(dbSession.calls.some((call) => call.sql.includes(PG_NET_CREATE_FINGERPRINT))).toBe(
           false,
         );
-        expect(dbSession.calls.some((call) => call.sql.includes(GLOBALS_FINGERPRINT))).toBe(false);
         expect(dbSession.calls.some((call) => call.sql.includes(PG_NET_DROP_FINGERPRINT))).toBe(
           true,
         );
@@ -1006,6 +1014,37 @@ describe("db start", () => {
         });
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
         // The rollback must never remove the volume this guard detected.
+        expect(rollbackWasAttempted(child.spawned)).toBe(true);
+        expect(volumeRemovals(child.spawned)).toEqual([]);
+      });
+    },
+  );
+
+  it.effect(
+    "an existing volume initialised by a different Postgres major fails without starting Postgres or removing the volume",
+    () => {
+      const base = defaultRoute();
+      return Effect.gen(function* () {
+        const pgVersionTar = yield* Effect.promise(() =>
+          new Bun.Archive({ PG_VERSION: "15\n" }).bytes(),
+        );
+        const { layer, child } = setup({
+          configContents: 'project_id = "test"\n[db]\nmajor_version = 17\n',
+          route: (args) =>
+            args[0] === "cp" && args[1]?.endsWith(":/var/lib/postgresql/data/PG_VERSION")
+              ? { stdoutBytes: pgVersionTar }
+              : base(args),
+        });
+
+        const error = yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.flip);
+
+        expect(error).toMatchObject({
+          _tag: "StartPostgresMajorMismatchError",
+          message:
+            "The local database was initialized by Postgres 15, but this project now runs Postgres 17.",
+          suggestion: expect.stringContaining("supabase stop --no-backup"),
+        });
+        expect(child.spawned.some((s) => s.args[0] === "start")).toBe(false);
         expect(rollbackWasAttempted(child.spawned)).toBe(true);
         expect(volumeRemovals(child.spawned)).toEqual([]);
       });
@@ -2247,9 +2286,18 @@ describe("db start stack backend", () => {
     };
   };
 
-  const stackLayer = (root: string, fixture: ReturnType<typeof stackFixture>, existing: boolean) =>
+  const stackLayer = (
+    root: string,
+    fixture: ReturnType<typeof stackFixture>,
+    existing: boolean,
+    createdNames: Array<string | undefined> = [],
+  ) =>
     Layer.succeed(StackApi, {
-      create: () => Effect.succeed(fixture.stack),
+      create: (options) =>
+        Effect.sync(() => {
+          createdNames.push(options.name);
+          return fixture.stack;
+        }),
       open: () => Effect.succeed(fixture.stack),
       discover: () => Effect.die("unused"),
       find: () =>
@@ -2286,6 +2334,34 @@ describe("db start stack backend", () => {
       );
       expect(fixture.state.running).toBe(true);
       expect(catalogApplied).toEqual([{ serviceCount: 3 }]);
+    });
+  });
+
+  it.effect("creates the stack --stack names when it does not exist yet", () => {
+    const { layer } = setup({ stack: "feature" });
+    const fixture = stackFixture(false);
+    const createdNames: Array<string | undefined> = [];
+    return Effect.gen(function* () {
+      yield* dbStart(DEFAULT_FLAGS).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layer,
+            stackBackendLayer("stack"),
+            stackLayer(tempRoot.current, fixture, false, createdNames),
+          ),
+        ),
+      );
+      expect(createdNames).toEqual(["feature"]);
+      expect(fixture.state.running).toBe(true);
+    });
+  });
+
+  it.effect("rejects --stack on the legacy backend before starting a container", () => {
+    const { layer, child } = setup({ stack: "feature" });
+    return Effect.gen(function* () {
+      const error = yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.flip);
+      expect(error.message).toBe("--stack requires the experimental stack backend.");
+      expect(child.spawned).toEqual([]);
     });
   });
 
@@ -2468,6 +2544,42 @@ describe("db start stack backend", () => {
       yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(provided));
       expect(out.stderrText).toContain("already running");
       expect(fixture.state.destroyed).toBe(false);
+    });
+  });
+
+  it.effect("points at running stacks when PostgreSQL runs out of shared memory segments", () => {
+    const { layer } = setup();
+    const fixture = stackFixture(false);
+    const database: DatabaseInstance = {
+      ...databaseInstance(fixture.state),
+      start: Effect.fail(
+        new StackError({
+          operation: "start",
+          message:
+            "database-primary failed: PostgreSQL exited with code 1: FATAL:  could not create shared memory segment: No space left on device",
+        }),
+      ),
+    };
+    const stack: Stack = {
+      ...fixture.stack,
+      composition: { ...fixture.stack.composition, supabase: () => Effect.succeed([database]) },
+    };
+    return Effect.gen(function* () {
+      const error = yield* dbStart(DEFAULT_FLAGS).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layer,
+            stackBackendLayer("stack"),
+            stackLayer(tempRoot.current, { ...fixture, stack }, false),
+          ),
+        ),
+        Effect.flip,
+      );
+      expect(error).toMatchObject({
+        suggestion: expect.stringMatching(
+          /`supabase stack list`.*`supabase stack stop --stack <id>`.*`supabase stack prune --dry-run`/,
+        ),
+      });
     });
   });
 

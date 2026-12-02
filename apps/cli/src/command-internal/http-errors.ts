@@ -1,5 +1,5 @@
 import { SupabaseApiInputError, type SupabaseApiError } from "@supabase/api/effect";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClientError from "effect/http/HttpClientError";
 
@@ -125,7 +125,7 @@ function normalizeUpgradeUrl(raw: string): string | undefined {
  * `{ error: { code: "entitlement_required", feature, upgrade_url } }`.
  * Hand-validated: the packages/api codegen emits no non-2xx schemas.
  */
-export function parsePlanGateEnvelope(body: unknown): PlanGateEntitlement | undefined {
+function parsePlanGateEnvelope(body: unknown): PlanGateEntitlement | undefined {
   if (typeof body !== "object" || body === null) return undefined;
   const error = (body as { readonly error?: unknown }).error;
   if (readString(error, "code") !== "entitlement_required") return undefined;
@@ -133,6 +133,18 @@ export function parsePlanGateEnvelope(body: unknown): PlanGateEntitlement | unde
   const upgradeUrl = normalizeUpgradeUrl(readString(error, "upgrade_url"));
   if (!FEATURE_KEY_PATTERN.test(feature) || upgradeUrl === undefined) return undefined;
   return { feature, upgrade_url: upgradeUrl };
+}
+
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+/** The `entitlement` field a Management API response adds to a status error built by `mapHttpError` or an `executeRaw` caller. */
+export function planGateFromResponse(
+  status: number,
+  rawBody: string,
+): { readonly entitlement?: PlanGateEntitlement } {
+  if (status < 400 || status >= 500) return {};
+  const entitlement = parsePlanGateEnvelope(Option.getOrUndefined(decodeJson(rawBody)));
+  return entitlement === undefined ? {} : { entitlement };
 }
 
 /**
@@ -166,18 +178,12 @@ export function mapHttpError<N, S>(opts: {
             Effect.orElseSucceed(() => cause.reason.description ?? ""),
           );
           const body = sanitizeErrorBody(rawBody);
-          const entitlement =
-            status >= 400 && status < 500
-              ? parsePlanGateEnvelope(
-                  yield* cause.response.json.pipe(Effect.orElseSucceed(() => undefined)),
-                )
-              : undefined;
           return yield* Effect.fail(
             new opts.statusError({
               status,
               body,
               message: opts.statusMessage(status, body),
-              ...(entitlement === undefined ? {} : { entitlement }),
+              ...planGateFromResponse(status, rawBody),
             }),
           );
         }

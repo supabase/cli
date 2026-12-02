@@ -129,6 +129,7 @@ function buildResolver(
     readonly debugLogger?: Layer.Layer<DebugLogger>;
     readonly configEnv?: Record<string, string | undefined>;
     readonly stackApi?: Layer.Layer<StackApi>;
+    readonly stackSelector?: { readonly stack?: string };
     readonly flagPassword?: string;
     readonly projectId?: string;
     readonly output?: ReturnType<typeof mockOutput>;
@@ -149,6 +150,7 @@ function buildResolver(
       projectHost: opts.projectHost ?? "supabase.co",
       poolerHost: opts.poolerHost,
       projectId: Option.fromNullishOr(opts.projectId),
+      ...opts.stackSelector,
     }),
     opts.dbConnection ?? mockDbConnection,
     opts.debugLogger ?? mockDebugLogger,
@@ -584,6 +586,51 @@ describe("dbConfigResolver (local + db-url)", () => {
     );
   });
 
+  it.effect.each([
+    {
+      name: "direct database host",
+      url: "postgres://postgres:pw@db.abcdefghijklmnopqrst.supabase.co:5432/postgres",
+    },
+    {
+      name: "pooler host",
+      url: "postgres://postgres.ref:pw@aws-0-us-east-1.pooler.supabase.com:6543/postgres",
+    },
+  ])("db-url mode: pins the Supabase CA for a $name", ({ url }) =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const r = yield* resolveConnection(dir, inputFor(dbUrlTarget(url)));
+      expect(r.isLocal).toBe(false);
+      expect(r.conn.sslmode).toBe("require");
+      expect(r.conn.sslrootcertInline).toBe(rootCaBundle());
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect.each([
+    {
+      name: "an explicit sslmode on a Supabase host",
+      url: "postgres://postgres:pw@db.abcdefghijklmnopqrst.supabase.co:5432/postgres?sslmode=disable",
+      sslmode: "disable",
+    },
+    {
+      name: "a non-Supabase host",
+      url: "postgres://postgres:pw@db.example.net:5432/postgres",
+      sslmode: undefined,
+    },
+    {
+      name: "a local target on a Supabase host name",
+      url: "postgres://postgres:pw@db.abcdefghijklmnopqrst.supabase.co:54322/postgres",
+      sslmode: undefined,
+      configEnv: { SUPABASE_SERVICES_HOSTNAME: "db.abcdefghijklmnopqrst.supabase.co" },
+    },
+  ])("db-url mode: leaves TLS untouched for $name", ({ url, sslmode, configEnv }) =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const r = yield* resolveConnection(dir, inputFor(dbUrlTarget(url)), { configEnv });
+      expect(r.conn.sslmode).toBe(sslmode);
+      expect(r.conn.sslrootcertInline).toBeUndefined();
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
   it.effect("db-url mode: accepts a libpq keyword/value DSN", () =>
     Effect.gen(function* () {
       const dir = yield* withWorkdir();
@@ -645,7 +692,7 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
 
   type StackState = "running" | "stopped" | "unregistered";
 
-  const projectStackApi = (root: string, state: StackState) => {
+  const projectStackApi = (root: string, state: StackState, stackName = "default") => {
     const unused = Effect.die("unused by the resolver");
     const database: DatabaseInstance = {
       id: "database-primary",
@@ -712,14 +759,15 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
     return Layer.succeed(StackApi, {
       create: () => unused,
       open: () => Effect.succeed(stack),
-      discover: () => unused,
-      find: () =>
+      discover: () => Effect.succeed([]),
+      find: (options) =>
         Effect.succeed(
-          state !== "unregistered"
+          state !== "unregistered" &&
+            ("id" in options ? options.id === stack.id : (options.name ?? "default") === stackName)
             ? Option.some({
                 definition: {
                   id: stack.id,
-                  identity: { projectRoot: root, branchContext: "main", stackName: "default" },
+                  identity: { projectRoot: root, branchContext: "main", stackName },
                   runtime: "native" as const,
                   instances: [],
                   lifetime: "detached" as const,
@@ -814,6 +862,152 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
       );
       expect(resolved.conn.fallbacks).toEqual([{ host: "db.example.com", port: 5432 }]);
       expect(resolved.isLocal).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("connects to the stack --stack names instead of the default stack", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const resolved = yield* resolveConnection(dir, inputFor(localTarget), {
+        stackApi: projectStackApi(dir, "running", "feature"),
+        stackSelector: { stack: "feature" },
+      }).pipe(Effect.provide(stackBackendLayer("stack")));
+      expect(resolved.isLocal).toBe(true);
+      expect(resolved.conn.port).toBe(STACK_SQL_PORT);
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("connects to the stack SUPABASE_STACK names when no selector flag is passed", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const resolved = yield* resolveConnection(dir, inputFor(localTarget), {
+        stackApi: projectStackApi(dir, "running", "feature"),
+        configEnv: { SUPABASE_STACK: "feature" },
+      }).pipe(Effect.provide(stackBackendLayer("stack")));
+      expect(resolved.conn.port).toBe(STACK_SQL_PORT);
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("keeps a [db].port url remote when --stack selects another stack", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const resolved = yield* resolveConnection(
+        dir,
+        inputFor(dbUrlTarget("postgresql://postgres:pw@127.0.0.1:54322/postgres")),
+        {
+          stackApi: projectStackApi(dir, "running", "feature"),
+          stackSelector: { stack: "feature" },
+        },
+      ).pipe(Effect.provide(stackBackendLayer("stack")));
+      expect(resolved.isLocal).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("ignores SUPABASE_STACK for an explicit [db].port url", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const resolved = yield* resolveConnection(
+        dir,
+        inputFor(dbUrlTarget("postgresql://postgres@127.0.0.1:54322/postgres")),
+        {
+          stackApi: projectStackApi(dir, "running", "feature"),
+          configEnv: { SUPABASE_STACK: "feature" },
+        },
+      ).pipe(Effect.provide(stackBackendLayer("stack")));
+      expect(resolved.isLocal).toBe(true);
+      expect(resolved.conn.password).toBe("postgres");
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("ignores SUPABASE_STACK for a url on the default stack's runtime port", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const resolved = yield* resolveConnection(
+        dir,
+        inputFor(dbUrlTarget(`postgresql://postgres@127.0.0.1:${STACK_SQL_PORT}/postgres`)),
+        { stackApi: projectStackApi(dir, "running"), configEnv: { SUPABASE_STACK: "feature" } },
+      ).pipe(Effect.provide(stackBackendLayer("stack")));
+      expect(resolved.isLocal).toBe(true);
+      expect(resolved.conn.password).toBe("stack-password");
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("keeps a localhost url local when the selected stack listens on [db].port", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir(["[db]", `port = ${STACK_SQL_PORT}`, ""].join("\n"));
+      const resolved = yield* resolveConnection(
+        dir,
+        inputFor(dbUrlTarget(`postgresql://postgres:pw@localhost:${STACK_SQL_PORT}/postgres`)),
+        {
+          stackApi: projectStackApi(dir, "running", "feature"),
+          stackSelector: { stack: "feature" },
+        },
+      ).pipe(Effect.provide(stackBackendLayer("stack")));
+      expect(resolved.isLocal).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("points an unmatched ID-shaped --stack at stack list instead of creating it", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const error = yield* resolveConnection(dir, inputFor(localTarget), {
+        stackApi: projectStackApi(dir, "running"),
+        stackSelector: { stack: "abcd1234" },
+      }).pipe(Effect.provide(stackBackendLayer("stack")), Effect.flip);
+      expect(error).toMatchObject({
+        message: 'No managed stack is named "abcd1234" in this project or has that ID.',
+        suggestion: "Run `supabase stack list` to see managed stacks and their IDs.",
+      });
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("joins a missing stack name that starts with - to --stack in the advice", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const error = yield* resolveConnection(dir, inputFor(localTarget), {
+        stackApi: projectStackApi(dir, "running"),
+        configEnv: { SUPABASE_STACK: "-feature" },
+      }).pipe(Effect.provide(stackBackendLayer("stack")), Effect.flip);
+      expect(error).toMatchObject({ suggestion: "Run supabase start --stack=-feature." });
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("never falls back to the default stack when --stack names a missing one", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const error = yield* resolveConnection(dir, inputFor(localTarget), {
+        stackApi: projectStackApi(dir, "running"),
+        stackSelector: { stack: "feature" },
+      }).pipe(Effect.provide(stackBackendLayer("stack")), Effect.flip);
+      expect(error).toMatchObject({
+        message: 'The local stack "feature" does not exist for this project.',
+        suggestion: "Run supabase start --stack feature.",
+      });
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("names a stopped selected stack in the not-running error", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const error = yield* resolveConnection(dir, inputFor(localTarget), {
+        stackApi: projectStackApi(dir, "stopped", "feature"),
+        stackSelector: { stack: "feature" },
+      }).pipe(Effect.provide(stackBackendLayer("stack")), Effect.flip);
+      expect(error).toMatchObject({
+        message: 'The local stack "feature" is not running.',
+        suggestion: "Run supabase start --stack feature.",
+      });
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("ignores SUPABASE_STACK on the legacy backend", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir(["[db]", "port = 55555", ""].join("\n"));
+      const resolved = yield* resolveConnection(dir, inputFor(localTarget), {
+        configEnv: { SUPABASE_STACK: "feature" },
+      });
+      expect(resolved.isLocal).toBe(true);
+      expect(resolved.conn.port).toBe(55555);
     }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
@@ -1007,6 +1201,10 @@ describe("dbConfigResolver (linked config ordering)", () => {
             },
             {
               method: "POST",
+              path: `/v1/projects/${adHocRef}/network-bans/retrieve`,
+            },
+            {
+              method: "POST",
               path: `/v1/projects/${adHocRef}/cli/login-role`,
             },
           ]);
@@ -1173,6 +1371,10 @@ describe("dbConfigResolver (linked config ordering)", () => {
               {
                 method: "GET",
                 path: `/v1/projects/${adHocRef}/config/database/pooler`,
+              },
+              {
+                method: "POST",
+                path: `/v1/projects/${adHocRef}/network-bans/retrieve`,
               },
               {
                 method: "POST",
@@ -1831,6 +2033,7 @@ describe("dbConfigResolver (Management API calls)", () => {
             }),
         });
         const forbiddenResponse = () => Response.json({ message: "Forbidden" }, { status: 403 });
+        let retrieveCalls = 0;
         return Effect.gen(function* () {
           yield* stubManagementApi(requests, (method, path) => {
             if (method === "GET" && path === `/v1/projects/${ref}/config/database/pooler`) {
@@ -1843,9 +2046,12 @@ describe("dbConfigResolver (Management API calls)", () => {
               );
             }
             if (method === "POST" && path === `/v1/projects/${ref}/network-bans/retrieve`) {
+              retrieveCalls += 1;
               return forbidden === "retrieve"
                 ? forbiddenResponse()
-                : Response.json({ banned_ipv4_addresses: ["203.0.113.7"] });
+                : Response.json({
+                    banned_ipv4_addresses: retrieveCalls === 1 ? [] : ["203.0.113.7"],
+                  });
             }
             if (method === "DELETE" && path === `/v1/projects/${ref}/network-bans`) {
               return forbiddenResponse();
@@ -1947,6 +2153,7 @@ describe("dbConfigResolver (container pooler fallback)", () => {
       }
       expect(requests).toEqual([
         { method: "GET", path: poolerPath },
+        { method: "POST", path: `/v1/projects/${ref}/network-bans/retrieve` },
         { method: "POST", path: loginRolePath },
       ]);
       assertFallbackDrift(requests, { linked: true });
@@ -2064,6 +2271,7 @@ describe("resolveLinkedConn libpq TLS", () => {
   const api = mockCommandPlatformApiService({
     v1: {
       getPoolerConfig: () => Effect.succeed(primaryPoolerConfigs(ref)),
+      listAllNetworkBans: () => Effect.succeed({ banned_ipv4_addresses: [] }),
       createLoginRole: () =>
         Effect.succeed({ role: "cli_login_x", password: "temp", ttl_seconds: 3600 }),
     },
@@ -2114,7 +2322,7 @@ describe("resolveLinkedConn libpq TLS", () => {
           "native",
           opts.password ?? Option.some("secret"),
           {
-            removeNetworkBans: false,
+            networkBans: "require-yes",
             poolerUrl: Option.fromNullishOr(opts.poolerUrl),
             dashboardUrl: "https://supabase.com/dashboard",
           },
@@ -2662,8 +2870,13 @@ describe("dbConfigResolver.resolveConnection", () => {
       requests: Array<{ readonly method: string; readonly path: string }>,
       bans: ReadonlyArray<string>,
       failing?: "retrieve" | "delete",
-    ) =>
-      stubManagementApi(requests, (method, path) => {
+      options: {
+        readonly baseline?: ReadonlyArray<string> | "fail";
+        readonly deleteBodies?: Array<unknown>;
+      } = {},
+    ) => {
+      let retrieveCalls = 0;
+      return stubManagementApi(requests, (method, path, body) => {
         if (method === "GET" && path === `/v1/projects/${ref}/config/database/pooler`) {
           return Response.json(primaryPoolerConfigs(ref));
         }
@@ -2674,17 +2887,23 @@ describe("dbConfigResolver.resolveConnection", () => {
           );
         }
         if (method === "POST" && path === `/v1/projects/${ref}/network-bans/retrieve`) {
-          return failing === "retrieve"
+          retrieveCalls += 1;
+          const baseline = options.baseline ?? [];
+          return failing === "retrieve" || (retrieveCalls === 1 && baseline === "fail")
             ? Response.json({ message: "listing broke" }, { status: 500 })
-            : Response.json({ banned_ipv4_addresses: bans });
+            : Response.json({
+                banned_ipv4_addresses: retrieveCalls === 1 ? baseline : bans,
+              });
         }
         if (method === "DELETE" && path === `/v1/projects/${ref}/network-bans`) {
+          options.deleteBodies?.push(JSON.parse(String(body)));
           return failing === "delete"
             ? Response.json({ message: "removal broke" }, { status: 500 })
             : Response.json({});
         }
         return undefined;
       });
+    };
     const failingConnect = (
       failures: number,
       failure: (cfg: PgConnInput) => DbConnectError = () =>
@@ -2808,7 +3027,7 @@ describe("dbConfigResolver.resolveConnection", () => {
         );
         expect(SUGGEST_CA_VERIFICATION).not.toBe(SUGGEST_ENV_VAR);
         expect(connection.attempts.count).toBe(1);
-        expect(requests.some((request) => request.path.includes("network-bans"))).toBe(false);
+        expect(requests.filter((request) => request.path.includes("network-bans"))).toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
     });
 
@@ -2860,7 +3079,7 @@ describe("dbConfigResolver.resolveConnection", () => {
           ),
         );
         expect(connection.attempts.count).toBe(1);
-        expect(requests.some((request) => request.path.includes("network-bans"))).toBe(false);
+        expect(requests.filter((request) => request.path.includes("network-bans"))).toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
     });
 
@@ -2938,6 +3157,60 @@ describe("dbConfigResolver.resolveConnection", () => {
         });
         expect(output.stderrText).toContain("Removing network bans (203.0.113.7)...\n");
         assertDbConfigDrift(requests, { linked: true, "project-ref": ref });
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+    });
+
+    it.effect("never removes bans on a dry run, even under a --yes approval", () => {
+      const requests: Array<{ readonly method: string; readonly path: string }> = [];
+      const connection = failingConnect(Number.POSITIVE_INFINITY);
+      return Effect.gen(function* () {
+        yield* bannedRequests(requests, ["203.0.113.7", "198.51.100.2"]);
+        const { fiber, advance } = yield* forkResolve(
+          inputFor(linkedTarget(ref, { source: "flag", matchesLinkedRef: false }), {
+            networkBanRemoval: yield* approval,
+            dryRun: true,
+          }),
+          connection.layer,
+        );
+        yield* advance(8);
+        const exit = yield* Fiber.await(fiber);
+        const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none();
+        expect(error).toEqual(
+          Option.some(
+            expect.objectContaining({
+              _tag: "LinkedDbNetworkBannedError",
+              message:
+                "Network bans (203.0.113.7, 198.51.100.2) may be blocking the connection. A dry run never removes them.",
+              suggestion: `Run supabase network-bans remove --db-unban-ip 203.0.113.7,198.51.100.2 --experimental --yes --remote=${ref}, then re-run the dry run.`,
+            }),
+          ),
+        );
+        expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+    });
+
+    it.effect("connects on a dry run under --yes without removing the listed bans", () => {
+      const requests: Array<{ readonly method: string; readonly path: string }> = [];
+      const connection = failingConnect(4);
+      const output = mockOutput();
+      return Effect.gen(function* () {
+        yield* bannedRequests(requests, ["203.0.113.7"]);
+        const { fiber, advance } = yield* forkResolve(
+          inputFor(linkedTarget(ref, { source: "flag", matchesLinkedRef: false }), {
+            networkBanRemoval: yield* approval,
+            dryRun: true,
+          }),
+          connection.layer,
+          output,
+        );
+        yield* advance(4);
+        const r = yield* Fiber.join(fiber);
+        expect(r.conn).toMatchObject({ user: `cli_login_role.${ref}` });
+        expect(
+          requests.filter((request) => request.path.endsWith("/network-bans/retrieve")).length,
+        ).toBeGreaterThan(1);
+        expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+        expect(output.stderrText).not.toContain("Removing network bans");
       }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
     });
 
@@ -3031,8 +3304,8 @@ describe("dbConfigResolver.resolveConnection", () => {
           }
           if (method === "POST" && path === `/v1/projects/${ref}/network-bans/retrieve`) {
             listCalls += 1;
-            return listCalls === 1
-              ? Response.json({ banned_ipv4_addresses: ["203.0.113.7"] })
+            return listCalls <= 2
+              ? Response.json({ banned_ipv4_addresses: listCalls === 1 ? [] : ["203.0.113.7"] })
               : Response.json({ message: "listing broke" }, { status: 500 });
           }
           if (method === "DELETE" && path === `/v1/projects/${ref}/network-bans`) {
@@ -3050,6 +3323,116 @@ describe("dbConfigResolver.resolveConnection", () => {
         const exit = yield* Fiber.await(fiber);
         expect(failureText(exit)).toContain("DbConfigUnbanStatusError");
         expect(listCalls).toBeGreaterThan(1);
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+    });
+
+    it.effect("removes only the bans that appeared while connecting under a --yes approval", () => {
+      const requests: Array<{ readonly method: string; readonly path: string }> = [];
+      const deleteBodies: Array<unknown> = [];
+      const connection = failingConnect(3);
+      return Effect.gen(function* () {
+        yield* bannedRequests(requests, ["198.51.100.2", "203.0.113.7"], undefined, {
+          baseline: ["198.51.100.2"],
+          deleteBodies,
+        });
+        const { fiber, advance } = yield* forkResolve(
+          inputFor(linkedTarget(ref, { source: "flag", matchesLinkedRef: false }), {
+            networkBanRemoval: yield* approval,
+          }),
+          connection.layer,
+        );
+        yield* advance(3);
+        const r = yield* Fiber.join(fiber);
+        expect(r.conn).toMatchObject({ user: `cli_login_role.${ref}` });
+        expect(deleteBodies).toEqual([
+          expect.objectContaining({ ipv4_addresses: ["203.0.113.7"] }),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+    });
+
+    it.effect("never removes bans that were already there under --yes and names them", () => {
+      const requests: Array<{ readonly method: string; readonly path: string }> = [];
+      const connection = failingConnect(Number.POSITIVE_INFINITY);
+      return Effect.gen(function* () {
+        yield* bannedRequests(requests, ["203.0.113.7", "198.51.100.2"], undefined, {
+          baseline: ["203.0.113.7", "198.51.100.2"],
+        });
+        const { fiber, advance } = yield* forkResolve(
+          inputFor(linkedTarget(ref, { source: "flag", matchesLinkedRef: false }), {
+            networkBanRemoval: yield* approval,
+          }),
+          connection.layer,
+        );
+        yield* advance(8);
+        const exit = yield* Fiber.await(fiber);
+        const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none();
+        expect(error).toEqual(
+          Option.some(
+            expect.objectContaining({
+              _tag: "LinkedDbNetworkBannedError",
+              message:
+                "Network bans (203.0.113.7, 198.51.100.2) may be blocking the connection. They were already on the project before this command connected, so it does not remove them.",
+              suggestion: `If they should be lifted, run supabase network-bans remove --db-unban-ip 203.0.113.7,198.51.100.2 --experimental --yes --remote=${ref}`,
+            }),
+          ),
+        );
+        expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+    });
+
+    it.effect("removes nothing under --yes when the bans could not be listed up front", () => {
+      const requests: Array<{ readonly method: string; readonly path: string }> = [];
+      const connection = failingConnect(Number.POSITIVE_INFINITY);
+      return Effect.gen(function* () {
+        yield* bannedRequests(requests, ["203.0.113.7"], undefined, { baseline: "fail" });
+        const { fiber, advance } = yield* forkResolve(
+          inputFor(linkedTarget(ref, { source: "flag", matchesLinkedRef: false }), {
+            networkBanRemoval: yield* approval,
+          }),
+          connection.layer,
+        );
+        yield* advance(8);
+        const exit = yield* Fiber.await(fiber);
+        const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none();
+        expect(error).toEqual(
+          Option.some(
+            expect.objectContaining({
+              _tag: "LinkedDbNetworkBannedError",
+              message:
+                "Network bans (203.0.113.7) may be blocking the connection. This command could not list the bans before it connected, so it does not remove any.",
+              suggestion: `If they should be lifted, run supabase network-bans remove --db-unban-ip 203.0.113.7 --experimental --yes --remote=${ref}`,
+            }),
+          ),
+        );
+        expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+    });
+
+    it.effect("asks for --yes naming only the bans that appeared while connecting", () => {
+      const requests: Array<{ readonly method: string; readonly path: string }> = [];
+      const connection = failingConnect(Number.POSITIVE_INFINITY);
+      return Effect.gen(function* () {
+        yield* bannedRequests(requests, ["198.51.100.2", "203.0.113.7"], undefined, {
+          baseline: ["198.51.100.2"],
+        });
+        const { fiber, advance } = yield* forkResolve(
+          inputFor(linkedTarget(ref, { source: "flag", matchesLinkedRef: false })),
+          connection.layer,
+        );
+        yield* advance(8);
+        const exit = yield* Fiber.await(fiber);
+        const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none();
+        expect(error).toEqual(
+          Option.some(
+            expect.objectContaining({
+              _tag: "LinkedDbNetworkBannedError",
+              message:
+                "Network bans (203.0.113.7) may be blocking the connection. Removing them clears every listed address, so it needs --yes.",
+              suggestion: `Re-run with --yes to remove them, or run supabase network-bans remove --db-unban-ip 203.0.113.7 --experimental --yes --remote=${ref}`,
+            }),
+          ),
+        );
+        expect(requests.some((request) => request.method === "DELETE")).toBe(false);
       }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
     });
   });

@@ -112,13 +112,14 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
     const workdirRaw = Option.isSome(workdirFlag)
       ? workdirFlag.value
       : Option.getOrUndefined(cliSettings.workdirEnvValue);
+    const prefill = path.join(runtimeInfo.cwd, path.sep);
     const workdirInput =
       workdirRaw ??
-      (yield* output.promptText(
-        `Enter a directory to bootstrap your project (or leave blank to use ${bold(
-          runtimeInfo.cwd,
-        )}): `,
-      ));
+      (yield* output
+        .promptText("Enter a directory to bootstrap your project: ", { initialValue: prefill })
+        .pipe(
+          Effect.map((answer) => (tty.stdinIsTty && answer === prefill ? runtimeInfo.cwd : answer)),
+        ));
     const workdir = path.isAbsolute(workdirInput)
       ? workdirInput
       : path.join(runtimeInfo.cwd, workdirInput);
@@ -292,7 +293,6 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
       if (linkMode === "stack") {
         yield* identifyProjectGroups(analytics, {
           ref: projectRef,
-          name: created.name,
           organization_id: created.organizationId,
           organization_slug: created.organizationSlug,
         });
@@ -379,7 +379,7 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
         dnsResolver,
         Option.some(created.dbPassword),
         {
-          removeNetworkBans: Option.isSome(yield* hostedMutationPreapproval),
+          networkBans: Option.isSome(yield* hostedMutationPreapproval) ? "remove" : "require-yes",
           poolerUrl: linkSnapshot.poolerUrl,
           dashboardUrl: cliSettings.dashboardUrl,
         },
