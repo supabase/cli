@@ -98,3 +98,19 @@ const readComputeStacksEffect = Effect.gen(function* () {
 export function readComputeStacks(): Promise<Record<ComputeRuntime, ComputeStack>> {
   return Effect.runPromise(readComputeStacksEffect.pipe(Effect.provide(BunServices.layer)));
 }
+
+const readFunctionsGatewayEffect = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* path.fromFileUrl(new URL("functions-gateway", import.meta.url));
+  const files: Record<string, string> = {};
+  for (const name of yield* fs.readDirectory(root)) {
+    files[name] = yield* fs.readFileString(path.join(root, name));
+  }
+  return files;
+});
+
+/** The files of `./functions-gateway/`, inlined the same way as {@link readComputeStacks}. */
+export function readFunctionsGateway(): Promise<ComputeStack> {
+  return Effect.runPromise(readFunctionsGatewayEffect.pipe(Effect.provide(BunServices.layer)));
+}

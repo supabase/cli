@@ -3,7 +3,11 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option, FileSystem, Path, PlatformError, Predicate, Schema } from "effect";
 import { parseJsonc } from "@supabase/config/internal";
 import * as SmolToml from "smol-toml";
-import { makeComputeProject, setupCompute } from "../../../../../tests/helpers/compute.ts";
+import {
+  COMPUTE_PROJECT_REF,
+  makeComputeProject,
+  setupCompute,
+} from "../../../../../tests/helpers/compute.ts";
 import {
   ComputeAlreadyConfiguredError,
   ComputeConfigWriteUnsafeError,
@@ -13,6 +17,8 @@ import {
   InvalidComputeSourceError,
   MissingComputeNameError,
   ComputeDirectoryExistsError,
+  ComputeMigrateNoFunctionsError,
+  ComputeMigrateRuntimeConflictError,
 } from "../../../../shared/compute/compute.errors.ts";
 import {
   COMPUTE_RUNTIME_EXCLUSIONS,
@@ -53,6 +59,9 @@ function flags(overrides: Partial<ComputeNewFlags> = {}): ComputeNewFlags {
     source: Option.none(),
     secretsScope: Option.none(),
     secretsScopeCustom: Option.none(),
+    remote: Option.none(),
+    projectRef: Option.none(),
+    experimentalMigrateFromFunctions: false,
     ...overrides,
   };
 }
@@ -1157,16 +1166,7 @@ describe("compute new", () => {
       });
 
       return yield* Effect.gen(function* () {
-        yield* computeNew({
-          name: Option.some("api"),
-          runtime: Option.none(),
-          size: Option.none(),
-          exposure: Option.none(),
-          instances: Option.none(),
-          source: Option.none(),
-          secretsScope: Option.none(),
-          secretsScopeCustom: Option.none(),
-        });
+        yield* computeNew(flags());
 
         expect(yield* repo.config).toContain(`runtime = "deno"`);
         expect(yield* repo.config).toContain(`size = "2gb"`);
@@ -1229,4 +1229,160 @@ describe("compute new", () => {
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
+
+  describe("--experimental-migrate-from-functions", () => {
+    const functionsRoute = `/v1/projects/${COMPUTE_PROJECT_REF}/functions`;
+
+    const remoteFunction = (slug: string, overrides: Record<string, unknown> = {}) => ({
+      id: `id-${slug}`,
+      slug,
+      name: slug,
+      status: "ACTIVE",
+      version: 3,
+      created_at: 1,
+      updated_at: 2,
+      verify_jwt: true,
+      entrypoint_path: "file:///src/index.ts",
+      ...overrides,
+    });
+
+    /** A function body download: metadata naming the entrypoint, then its single source file. */
+    const bodyResponse = (source: string) => {
+      const boundary = "migrate-test";
+      return {
+        status: 200,
+        headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+        raw: [
+          `--${boundary}`,
+          'Content-Disposition: form-data; name="metadata"',
+          "Content-Type: application/json",
+          "",
+          JSON.stringify({ entrypoint_path: "source/index.ts" }),
+          `--${boundary}`,
+          'Content-Disposition: form-data; name="file"; filename="source/index.ts"',
+          "",
+          source,
+          `--${boundary}--`,
+          "",
+        ].join("\r\n"),
+      };
+    };
+
+    it.effect("downloads every function into the compute and records what it serves", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const repo = yield* project();
+        const { layer, out } = setupCompute({
+          workdir: repo.dir,
+          routes: {
+            [`GET ${functionsRoute}`]: {
+              status: 200,
+              body: [
+                remoteFunction("hello"),
+                remoteFunction("webhook", { verify_jwt: false, version: 7 }),
+              ],
+            },
+            [`GET ${functionsRoute}/hello/body`]: bodyResponse("export const hello = 1;"),
+            [`GET ${functionsRoute}/webhook/body`]: bodyResponse("export const webhook = 1;"),
+          },
+        });
+
+        return yield* Effect.gen(function* () {
+          yield* computeNew(
+            flags({ experimentalMigrateFromFunctions: true, runtime: Option.some("deno") }),
+          );
+
+          const computeDir = path.join(repo.dir, "supabase", "compute", "api");
+          expect(
+            yield* fs.readFileString(path.join(computeDir, "functions", "hello", "index.ts")),
+          ).toBe("export const hello = 1;");
+          expect(yield* fs.exists(path.join(computeDir, "index.ts"))).toBe(true);
+          expect(yield* fs.exists(path.join(computeDir, "main.ts"))).toBe(true);
+
+          const manifest: unknown = yield* Schema.decodeEffect(
+            Schema.fromJsonString(Schema.Unknown),
+          )(yield* fs.readFileString(path.join(computeDir, "functions.json")));
+          expect(manifest).toEqual({
+            functions: {
+              hello: {
+                name: "hello",
+                entrypoint: "functions/hello/index.ts",
+                verify_jwt: true,
+                version: 3,
+              },
+              webhook: {
+                name: "webhook",
+                entrypoint: "functions/webhook/index.ts",
+                verify_jwt: false,
+                version: 7,
+              },
+            },
+          });
+          expect(yield* repo.config).toContain(`[compute.api]\nruntime = "deno"`);
+          expect(out.stdoutText).toContain("hello, webhook");
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("refuses a project with no functions before writing anything", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const repo = yield* project();
+        const { layer } = setupCompute({
+          workdir: repo.dir,
+          routes: { [`GET ${functionsRoute}`]: { status: 200, body: [] } },
+        });
+
+        return yield* Effect.gen(function* () {
+          const error = yield* computeNew(flags({ experimentalMigrateFromFunctions: true })).pipe(
+            Effect.flip,
+          );
+
+          expect(error).toBeInstanceOf(ComputeMigrateNoFunctionsError);
+          expect(yield* fs.exists(path.join(repo.dir, "supabase", "compute"))).toBe(false);
+          expect(yield* repo.config).toBe(CONFIG_WITH_COMMENTS);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("refuses a runtime other than deno", () =>
+      Effect.gen(function* () {
+        const repo = yield* project();
+        const { layer } = setupCompute({ workdir: repo.dir });
+
+        return yield* Effect.gen(function* () {
+          const error = yield* computeNew(
+            flags({ experimentalMigrateFromFunctions: true, runtime: Option.some("node") }),
+          ).pipe(Effect.flip);
+
+          expect(error).toBeInstanceOf(ComputeMigrateRuntimeConflictError);
+          expect(yield* repo.config).toBe(CONFIG_WITH_COMMENTS);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("removes the scaffold when a function fails to download", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const repo = yield* project();
+        const { layer } = setupCompute({
+          workdir: repo.dir,
+          routes: {
+            [`GET ${functionsRoute}`]: { status: 200, body: [remoteFunction("hello")] },
+            [`GET ${functionsRoute}/hello/body`]: { status: 500, body: { message: "boom" } },
+          },
+        });
+
+        return yield* Effect.gen(function* () {
+          yield* computeNew(flags({ experimentalMigrateFromFunctions: true })).pipe(Effect.flip);
+
+          expect(yield* fs.exists(path.join(repo.dir, "supabase", "compute", "api"))).toBe(false);
+          expect(yield* repo.config).toBe(CONFIG_WITH_COMMENTS);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+  });
 });

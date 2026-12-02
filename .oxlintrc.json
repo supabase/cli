@@ -18,6 +18,7 @@
     "apps/cli/src/shared/cli/bin.ts",
     // Templates that run inside the user's deployed container, not in the CLI process.
     "apps/cli/src/shared/compute/stacks",
+    "apps/cli/src/shared/compute/functions-gateway",
     /* Standalone CI automation, not Effect code. `github-scripts-ci.yml` type-checks and tests it. */
     ".github/scripts",
     /* Static JSON fixtures served by the e2e replay server. */

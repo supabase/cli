@@ -73,6 +73,11 @@ export interface DownloadFunctionsResult {
 interface DownloadRuntimeDependencies {
   readonly api: ApiClient;
   readonly projectRoot: string;
+  /**
+   * Absolute directory the function sources are extracted into, one subdirectory per slug.
+   * Must lie inside {@link projectRoot}; defaults to `<projectRoot>/supabase/functions`.
+   */
+  readonly functionsDir?: string;
 }
 
 /** Adds what the Docker-unbundle path needs beyond the server-side path. */
@@ -135,6 +140,10 @@ interface DecodedMultipartForm {
 interface MultipartPart {
   readonly headers: Readonly<Record<string, string>>;
   readonly body: Uint8Array;
+}
+
+function functionsRootOf(path: Path.Path, dependencies: DownloadRuntimeDependencies): string {
+  return dependencies.functionsDir ?? path.join(dependencies.projectRoot, "supabase", "functions");
 }
 
 function getObjectProperty(value: unknown, key: string): unknown {
@@ -995,7 +1004,7 @@ const downloadWithDockerUnbundle = Effect.fn("functions.download.dockerUnbundle"
   );
 
   const { projectId, denoVersion, image, projectEnvValues } = edgeRuntimeImage;
-  const functionsDir = path.resolve(dependencies.projectRoot, "supabase", "functions");
+  const functionsDir = path.resolve(functionsRootOf(path, dependencies));
   const hostEszipPath = path.resolve(eszipPath);
   const cacheVolume = edgeRuntimeCacheVolume(projectId);
   const dockerEszipPath = posixPath.join(DOCKER_ESZIP_DIR, eszipFileName);
@@ -1105,7 +1114,7 @@ const downloadSingle = Effect.fn("functions.download.single")(function* (
     : yield* getRemoteFunction(dependencies.api, projectRef, slug);
   const entrypointPath = resolveEntrypointPath(metadata, remoteFunction);
   const projectRoot = dependencies.projectRoot;
-  const functionsRoot = path.join(projectRoot, "supabase", "functions");
+  const functionsRoot = functionsRootOf(path, dependencies);
   const functionDir = path.join(functionsRoot, slug);
   const realProjectRoot = yield* fs.realPath(projectRoot);
   const makeContainedDirectory = Effect.fnUntraced(function* (
@@ -1280,7 +1289,7 @@ export const downloadFunctions = Effect.fn("functions.download")(function* <
       } else {
         downloaded.push(yield* downloadSingle(dependencies, projectRef, slug));
       }
-      downloadedPaths.push(path.resolve(dependencies.projectRoot, "supabase", "functions", slug));
+      downloadedPaths.push(path.resolve(functionsRootOf(path, dependencies), slug));
     }).pipe(
       Effect.mapError((error) => attachDownloadWrittenSoFar(error, downloadedPaths)),
       Effect.withSpan("functions.download.function"),

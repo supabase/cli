@@ -306,3 +306,30 @@ export class ComputeLogsRateLimitedError extends Data.TaggedError("ComputeLogsRa
     return { ...actionability.apiStatus, fingerprint_suffix: "api_status" };
   }
 }
+
+/**
+ * `--experimental-migrate-from-functions` always scaffolds the Deno runtime, since the gateway it
+ * writes is a Deno module; a different `--runtime` contradicts it.
+ */
+export class ComputeMigrateRuntimeConflictError extends Data.TaggedError(
+  "ComputeMigrateRuntimeConflictError",
+)<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.provideFlags;
+  }
+}
+
+/** The linked project has no Edge Functions, so there is nothing to migrate into a compute. */
+export class ComputeMigrateNoFunctionsError extends Data.TaggedError(
+  "ComputeMigrateNoFunctionsError",
+)<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
