@@ -127,9 +127,8 @@ export const dbSchemaDeclarativeGenerateCommand = Command.make("generate", confi
             // reach telemetry as `<redacted>`.
             password: merged.password,
           },
-          // Telemetry reports changed flags by canonical name, so map the shorthands: `generate
-          // -s public -p secret` must log `schema`/`password`.
-          aliases: { s: "schema", p: "password" },
+
+          aliasConfig: config,
         }),
         withJsonErrorHandling,
       );

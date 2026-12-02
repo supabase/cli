@@ -57,8 +57,8 @@ export const dbQueryCommand = Command.make("query", config).pipe(
           "read-only": flags.readOnly,
         },
         outputFormats: QUERY_OUTPUT_FORMATS,
-        // Telemetry reports changed flags by canonical name, so `-f query.sql` must log as `file`.
-        aliases: { f: "file" },
+
+        aliasConfig: config,
       }),
       withJsonErrorHandling,
     ),

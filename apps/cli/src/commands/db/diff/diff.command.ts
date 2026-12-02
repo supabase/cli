@@ -145,7 +145,7 @@ export const dbDiffCommand = Command.make("diff", config).pipe(
           file: flags.file,
           schema: flags.schema,
         },
-        aliases: { o: "output", f: "file", s: "schema" },
+        aliasConfig: config,
       }),
       withJsonErrorHandling,
     ),

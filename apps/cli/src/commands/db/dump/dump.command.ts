@@ -124,7 +124,7 @@ export const dbDumpCommand = Command.make("dump", config).pipe(
           password: flags.password,
           schema: flags.schema,
         },
-        aliases: { s: "schema", x: "exclude", f: "file", p: "password" },
+        aliasConfig: config,
       }),
       Effect.catchTag("DbDumpRunError", onRunFailure),
       withJsonErrorHandling,

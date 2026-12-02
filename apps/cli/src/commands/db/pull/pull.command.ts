@@ -94,7 +94,6 @@ const telemetryOptions = (flags: DbPullFlags) => ({
     // `password` is a credential — always reaches telemetry as `<redacted>`.
     password: flags.password,
   },
-  aliases: { s: "schema", p: "password" },
   config,
 });
 

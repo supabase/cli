@@ -57,7 +57,6 @@ export const migrationRepairCommand = Command.make("repair", config).pipe(
         },
         // --status is auto-detected as safe via config below; password stays redacted.
         config,
-        aliases: { p: "password" },
       }),
       withJsonErrorHandling,
     ),

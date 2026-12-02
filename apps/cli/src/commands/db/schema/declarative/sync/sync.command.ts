@@ -108,9 +108,8 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
             "no-apply": merged.noApply,
             "fail-on-destructive": merged.failOnDestructive,
           },
-          // Telemetry reports changed flags by canonical name, so map the shorthands: `sync
-          // -s public -f out.sql` must log `schema`/`file`.
-          aliases: { s: "schema", f: "file" },
+
+          aliasConfig: config,
         }),
         withJsonErrorHandling,
       );

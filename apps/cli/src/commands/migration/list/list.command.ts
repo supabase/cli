@@ -43,8 +43,8 @@ export const migrationListCommand = Command.make("list", config).pipe(
           // `password` is a credential — always reaches telemetry as `<redacted>`.
           password: flags.password,
         },
-        // `p` maps to the already-redacted `password` flag.
-        aliases: { p: "password" },
+
+        aliasConfig: config,
       }),
       withJsonErrorHandling,
     ),

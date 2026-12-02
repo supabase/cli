@@ -95,6 +95,8 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
   // enum flags don't need hand-listing in `safeFlags`. The three global choice flags (`--output`,
   // `--dns-resolver`, `--agent`) are covered separately via `GLOBAL_CHOICE_FLAG_NAMES` below.
   readonly config?: Record<string, Param.Any>;
+  // Use declarations for alias lookup without opting choice flags into value collection.
+  readonly aliasConfig?: Record<string, Param.Any>;
   // The `-o`/`--output` values this command accepts. Defaults to the resource-command set; `db
   // query` overrides with `json|table|csv`. The shared global `OutputFlag` accepts the union of
   // every command's values, so this re-validates against the command's own narrower set. See
@@ -353,21 +355,19 @@ function getChoiceFlagNames(config: Record<string, Param.Any> | undefined): Read
   return names;
 }
 
-// Short-flag → canonical-name entries for every global/persistent flag with a shorthand alias,
-// derived from `GLOBAL_FLAGS` so it never drifts from that source of truth (today just `{ o:
-// "output" }`). Merged ahead of each command's own `aliases` in `extractChangedFlagNames`, so a
-// command's own alias still wins on conflict.
-const GLOBAL_SHORT_ALIASES: Readonly<Record<string, string>> = (() => {
+function shortAliases(params: ReadonlyArray<Param.Any>): Record<string, string> {
   const aliases: Record<string, string> = {};
-  for (const globalFlag of GLOBAL_FLAGS) {
-    const single = unwrapToSingleParam(globalFlag.flag);
-    if (single === undefined) continue;
+  for (const param of params) {
+    const single = unwrapToSingleParam(param);
+    if (single?.kind !== Param.flagKind) continue;
     for (const alias of single.aliases) {
       aliases[alias] = single.name;
     }
   }
   return aliases;
-})();
+}
+
+const GLOBAL_SHORT_ALIASES = shortAliases(GLOBAL_FLAGS.map((flag) => flag.flag));
 
 /**
  * CLI-name set for every global/persistent flag that is itself a `Flag.Literals`/
@@ -475,6 +475,11 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
 ) {
   const safeFlagSet = new Set(options?.safeFlags ?? []);
   const choiceFlagNames = getChoiceFlagNames(options?.config);
+  const aliases = {
+    ...GLOBAL_SHORT_ALIASES,
+    ...shortAliases(Object.values(options?.aliasConfig ?? options?.config ?? {})),
+    ...options?.aliases,
+  };
   return <A, E, R>(self: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const commandRuntime = yield* CommandRuntime;
@@ -489,10 +494,7 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
         const stdio = yield* Stdio.Stdio;
         const args = yield* stdio.args;
         const startedAt = yield* Clock.currentTimeMillis;
-        const changedFlagNames = extractChangedFlagNames(args, {
-          ...GLOBAL_SHORT_ALIASES,
-          ...options?.aliases,
-        });
+        const changedFlagNames = extractChangedFlagNames(args, aliases);
         const globalFlags = yield* globalFlagValues;
         const targetPolicy = yield* Effect.serviceOption(TargetPolicy);
         const actsOnTarget = Option.exists(

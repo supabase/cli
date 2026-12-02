@@ -51,7 +51,7 @@ export const migrationSquashCommand = Command.make("squash", config).pipe(
           password: flags.password,
         },
         safeFlags: ["version"],
-        aliases: { p: "password" },
+        aliasConfig: config,
       }),
       withJsonErrorHandling,
     ),

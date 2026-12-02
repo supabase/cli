@@ -92,7 +92,6 @@ export const dbLintCommand = Command.make("lint", config).pipe(
         },
         // --schema and --ignore stay redacted: schema names and ignore text are user data.
         config,
-        aliases: { s: "schema" },
       }),
       withJsonErrorHandling,
     ),

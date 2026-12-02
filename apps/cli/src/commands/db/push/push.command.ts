@@ -76,7 +76,7 @@ export const dbPushCommand = Command.make("push", config).pipe(
           // `password` is a credential — always reaches telemetry as `<redacted>`.
           password: flags.password,
         },
-        aliases: { p: "password" },
+        aliasConfig: config,
       }),
       withJsonErrorHandling,
     ),
