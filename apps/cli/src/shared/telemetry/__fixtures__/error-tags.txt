@@ -568,6 +568,7 @@ StopVolumePruneError
 StopWorkdirError
 StorageApiKeysNetworkError
 StorageAuthTokenError
+StorageBucketFileSizeLimitError
 StorageConfigError
 StorageCopyBetweenBucketsError
 StorageFileError
