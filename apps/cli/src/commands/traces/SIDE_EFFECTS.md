@@ -15,10 +15,16 @@ rendered output may change.
 
 ## Files Written
 
-| Path                                           | Format | When                                                           |
-| ---------------------------------------------- | ------ | -------------------------------------------------------------- |
-| `<workdir>/supabase/.temp/linked-project.json` | JSON   | always (in `Effect.ensuring`), caches the resolved project ref |
-| `~/.supabase/telemetry.json`                   | JSON   | always (in `Effect.ensuring`) at end of command                |
+Both of these are best-effort finalizers (`Effect.ensuring`), installed only once the handler
+reaches the point described below — the `--output`/missing-or-invalid-`--trace-id` failures (see
+Exit Codes) return before either finalizer is installed, so neither file is touched for those. Once
+installed, a finalizer still runs on any later failure (e.g. a network or not-found error); the
+conditions below are what can additionally suppress the write even when the finalizer does run.
+
+| Path                                           | Format | When                                                                                                                                                                         |
+| ---------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<workdir>/supabase/.temp/linked-project.json` | JSON   | installed only after `resolveProjectTarget` resolves a project ref; skipped if the cache file already exists, or (non-stack mode) if it already names a different linked ref |
+| `~/.supabase/telemetry.json`                   | JSON   | installed around the whole command, once flag validation passes; skipped when telemetry consent isn't granted and no `telemetry.json` content already exists                 |
 
 ## API Routes
 
