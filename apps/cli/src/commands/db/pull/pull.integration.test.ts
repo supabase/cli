@@ -107,6 +107,8 @@ import { dbPull } from "./pull.handler.ts";
 import { database15, selection } from "../../../../tests/helpers/pins.ts";
 import { seedLock, unbundled } from "../../../../tests/helpers/stack-lock.ts";
 import { projectStateModeLayer } from "../../../shared/config/project-state-mode.ts";
+import { stackBackendLayer } from "../../../command-internal/stack-backend.ts";
+import { stackSelectorFlagsLayer } from "../../../command-internal/stack-target.ts";
 
 const alwaysReadyHttpClientLayer = Layer.succeed(
   HttpClient.HttpClient,
@@ -1915,7 +1917,7 @@ describe("db pull", () => {
   );
 
   it.effect(
-    "db pull on the default local target suggests repair commands without a target flag",
+    "db pull on the default local target suggests repair and push commands without a target flag",
     () => {
       const s = setup(tmp.current, {
         migrations: ["20240102000000"],
@@ -1933,11 +1935,45 @@ describe("db pull", () => {
           ),
         });
         expect(failure).toMatchObject({
+          suggestion: expect.stringContaining("supabase db push --dry-run\nsupabase db push\n"),
+        });
+        expect(failure).toMatchObject({
           suggestion: expect.stringContaining("migration repair --status applied 20240102000000\n"),
         });
       }).pipe(Effect.provide(s.layer));
     },
   );
+
+  it.effect("db pull on a named local stack keeps --stack in the suggested commands", () => {
+    const s = setup(tmp.current, {
+      migrations: ["20240102000000"],
+      remoteVersions: ["20240101000000"],
+    });
+    return Effect.gen(function* () {
+      const exit = yield* dbPull(flags()).pipe(Effect.exit);
+      const failure = Exit.isFailure(exit)
+        ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+        : undefined;
+      expect(failure).toMatchObject({
+        suggestion: expect.stringContaining(
+          "migration repair --status reverted 20240101000000 --stack feature\n",
+        ),
+      });
+      expect(failure).toMatchObject({
+        suggestion: expect.stringContaining(
+          "supabase db push --dry-run --stack feature\nsupabase db push --stack feature\n",
+        ),
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          s.layer,
+          stackBackendLayer("stack"),
+          stackSelectorFlagsLayer({ stack: Option.some("feature") }),
+        ),
+      ),
+    );
+  });
 
   it.effect(
     "a migration name with a path separator fails instead of an empty-version repair",

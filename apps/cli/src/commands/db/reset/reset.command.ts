@@ -36,7 +36,7 @@ const config = {
     Flag.optional,
   ),
   last: Flag.Int("last").pipe(
-    Flag.withDescription("Reset up to the last n migration versions."),
+    Flag.withDescription("Reset the database and skip the last n local migrations."),
     Flag.optional,
   ),
 } as const;
