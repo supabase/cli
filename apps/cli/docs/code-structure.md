@@ -27,7 +27,17 @@ This split keeps the service contract readable on its own and prevents large imp
 
 ## Command execution
 
-Choose the handler by who writes the final result ([ADR 0036](../../../docs/adr/0036-a-shared-execution-layer-for-cli-commands.md)):
+Use this table to decide where a change belongs. [ADR 0036](../../../docs/adr/0036-a-shared-execution-layer-for-cli-commands.md) explains why commands share an executor.
+
+| Interface                                                       | Responsibility                                                                                                                                             |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Declaration (`withManagedHandler` or `withLegacyOutputHandler`) | Connect parsed inputs to the handler and choose who writes the final result. For managed output, declare the result schema in `output`.                    |
+| `handler`                                                       | Run the command's operation. A managed handler returns the declared data; a legacy-output handler writes its own result.                                   |
+| `CommandUX`                                                     | Show tasks, request hosted mutation consent, and write human-facing messages. Its stdout helpers emit text only in text mode.                              |
+| `hooks.onResultReady`                                           | Present a managed result after required cleanup succeeds and before machine output is written. Use this for final text, not for encoding the result.       |
+| `CommandExecutor.run`                                           | Coordinate project resolution, handler execution, cleanup, and telemetry. For managed commands, encode and deliver the machine result and report failures. |
+
+Choose the handler by who writes the final result:
 
 - Use `withManagedHandler` for a finite result. Declare its schema in `output`, return the data from the handler, and leave machine output to the executor. See [`branches delete`](../src/commands/branches/delete/delete.command.ts).
 - Use `withLegacyOutputHandler` when adopting the shared lifecycle while preserving a command's existing output writer. See [`projects list`](../src/commands/projects/list/list.command.ts).
