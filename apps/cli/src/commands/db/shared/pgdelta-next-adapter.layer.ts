@@ -326,12 +326,7 @@ function filteredDeltaSubject(delta: PgDeltaDelta): PgDeltaStableId | undefined 
   }
 }
 
-/**
- * A `--schema` run keeps only objects in the selected schemas, so an object that belongs to
- * no schema (a role, an event trigger whose function is elsewhere) is filtered out. pg-delta
- * reports those in `filteredDeltas`; this turns the ones the declared state adds or changes
- * into warnings so the run is never silently incomplete.
- */
+/** `schema_scope_excluded` warnings for the adds and changes a `--schema` plan filtered out. */
 export function schemaScopeExcludedDiagnostics(
   generatedPlan: Pick<PgDeltaPlan, "filteredDeltas">,
   schema: readonly string[] | undefined,
@@ -343,10 +338,9 @@ export function schemaScopeExcludedDiagnostics(
     if (subject === undefined || belongsToSchema(subject)) continue;
     subjects.set(encodeId(subject), subject);
   }
-  // A comment whose target is already listed is part of that object's change, so it is
-  // folded into the target instead of counted as a second object.
+  // A comment, ACL or security label on a listed object is folded into that object.
   for (const [encoded, subject] of subjects) {
-    if (subject.kind === "comment" && subjects.has(encodeId(subject.target))) {
+    if ("target" in subject && subjects.has(encodeId(subject.target))) {
       subjects.delete(encoded);
     }
   }

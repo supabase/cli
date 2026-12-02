@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { buildFactBase, type Fact, type StableId } from "@supabase/pg-delta/core";
+import { buildFactBase, type Delta, type Fact, type StableId } from "@supabase/pg-delta/core";
 import { renderPlanFiles, ShadowLoadError } from "@supabase/pg-delta/frontends";
 import { plan, type Action } from "@supabase/pg-delta/plan";
 import { Effect } from "effect";
@@ -29,6 +29,7 @@ interface FakePlanOptions {
 interface FakePlan {
   readonly source: string;
   readonly desired: string;
+  readonly filteredDeltas?: Delta[];
 }
 
 interface FakeSubject {
@@ -403,6 +404,7 @@ describe("PgDeltaNextAdapter", () => {
     } satisfies StableId;
     const selectedTrigger = { kind: "eventTrigger", name: "log_ddl" } satisfies StableId;
     const unselectedTrigger = { kind: "eventTrigger", name: "audit_ddl" } satisfies StableId;
+    const platformTrigger = { kind: "eventTrigger", name: "pgrst_ddl_watch" } satisfies StableId;
     const routine = (id: typeof selectedFunction | typeof unselectedFunction, parent: StableId) =>
       ({
         id,
@@ -414,7 +416,7 @@ describe("PgDeltaNextAdapter", () => {
         },
       }) satisfies Fact;
     const eventTrigger = (
-      id: typeof selectedTrigger | typeof unselectedTrigger,
+      id: typeof selectedTrigger | typeof unselectedTrigger | typeof platformTrigger,
       fn: typeof selectedFunction | typeof unselectedFunction,
     ) =>
       ({
@@ -428,14 +430,17 @@ describe("PgDeltaNextAdapter", () => {
         },
       }) satisfies Fact;
 
-    const sourceFacts: Fact[] = [
+    const sharedFacts: Fact[] = [
       { id: schemaPublic, payload: {} },
       { id: schemaPrivate, payload: {} },
       routine(selectedFunction, schemaPublic),
       routine(unselectedFunction, schemaPrivate),
     ];
+    // A platform trigger on a selected-schema function exists only in the database; the
+    // Supabase profile's exclusion must keep a scoped run from dropping it.
+    const sourceFacts: Fact[] = [...sharedFacts, eventTrigger(platformTrigger, selectedFunction)];
     const desiredFacts: Fact[] = [
-      ...sourceFacts,
+      ...sharedFacts,
       eventTrigger(selectedTrigger, selectedFunction),
       eventTrigger(unselectedTrigger, unselectedFunction),
       {
@@ -450,7 +455,9 @@ describe("PgDeltaNextAdapter", () => {
     ] as const;
 
     const generated = plan(
-      buildFactBase(sourceFacts, []),
+      buildFactBase(sourceFacts, [
+        { from: platformTrigger, to: selectedFunction, kind: "depends" },
+      ]),
       buildFactBase(desiredFacts, [...desiredEdges]),
       { policy: pgDeltaNextProfile(["public"]).policy },
     );
@@ -461,6 +468,7 @@ describe("PgDeltaNextAdapter", () => {
     expect(sql).toContain('CREATE EVENT TRIGGER "log_ddl"');
     expect(sql).toContain('EXECUTE FUNCTION "public"."on_ddl"()');
     expect(sql).not.toContain("audit_ddl");
+    expect(sql).not.toContain("pgrst_ddl_watch");
     // A comment hangs off the trigger, not its function, so the scope still filters it;
     // both it and the unselected trigger are reported instead of dropped silently.
     expect(sql).not.toContain("logs ddl");
@@ -521,7 +529,7 @@ describe("PgDeltaNextAdapter", () => {
     ).toEqual(["eventTrigger:audit_ddl", "role:app_admin"]);
   });
 
-  it("folds a comment into its object when both were left out", () => {
+  it("folds a comment, ACL or security label into its object when both were left out", () => {
     const extension = { kind: "extension", name: "pg_trgm" } satisfies StableId;
     const trigger = { kind: "eventTrigger", name: "log_ddl" } satisfies StableId;
     expect(
@@ -532,6 +540,22 @@ describe("PgDeltaNextAdapter", () => {
             {
               verb: "add",
               fact: { id: { kind: "comment", target: extension }, parent: extension, payload: {} },
+            },
+            {
+              verb: "add",
+              fact: {
+                id: { kind: "acl", target: extension, grantee: "authenticated" },
+                parent: extension,
+                payload: {},
+              },
+            },
+            {
+              verb: "add",
+              fact: {
+                id: { kind: "securityLabel", target: extension, provider: "anon" },
+                parent: extension,
+                payload: {},
+              },
             },
             {
               verb: "set",
@@ -551,25 +575,18 @@ describe("PgDeltaNextAdapter", () => {
     const sourcePool = new Pool();
     const desiredPool = new Pool();
     const role = { kind: "role", name: "app_admin" } satisfies StableId;
-    const scopedPlan = { source: "s", desired: "d" };
-    const calls: Array<{ plan: unknown; schema: readonly string[] | undefined }> = [];
+    const scopedPlan: FakePlan = {
+      source: "s",
+      desired: "d",
+      filteredDeltas: [{ verb: "add", fact: { id: role, payload: {} } }],
+    };
     const layer = pgDeltaNextAdapterLayerFromLibraries({
       ...unusedLibraries,
-      summarizeScopeExclusions: (generatedPlan, schema) => {
-        calls.push({ plan: generatedPlan, schema });
-        return schema === undefined
-          ? []
-          : [
-              {
-                origin: "plan",
-                code: "schema_scope_excluded",
-                severity: "warning",
-                subject: `role:${role.name}`,
-                message: `role:${role.name} belongs to no schema, so the --schema filter left its changes out`,
-                context: { kind: "role", schemas: [...schema] },
-              },
-            ];
-      },
+      summarizeScopeExclusions: (generatedPlan, schema) =>
+        schemaScopeExcludedDiagnostics(
+          { filteredDeltas: generatedPlan.filteredDeltas ?? [] },
+          schema,
+        ),
       resolveProfile: () =>
         Promise.resolve({
           id: "supabase",
@@ -620,12 +637,6 @@ describe("PgDeltaNextAdapter", () => {
         schema: ["public"],
       });
       expect(scopedPlanResult.diagnostics).toEqual([excluded]);
-      // The adapter hands each generated plan and the selected schemas to the library.
-      expect(calls).toEqual([
-        { plan: scopedPlan, schema: ["public"] },
-        { plan: scopedPlan, schema: undefined },
-        { plan: scopedPlan, schema: ["public"] },
-      ]);
       yield* Effect.promise(() => Promise.all([sourcePool.end(), desiredPool.end()]));
     }).pipe(Effect.provide(layer));
   });

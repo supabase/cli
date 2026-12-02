@@ -33,8 +33,9 @@ export const PG_DELTA_NEXT_SKIPPED_STATEMENT_CODE = "skipped_statement";
 /**
  * Code for changes a `--schema` run filtered out because the object belongs to no schema
  * (an event trigger whose function is outside the selection, a role, a comment on an event
- * trigger). Synthesized by the CLI from pg-delta's `filteredDeltas`, so a scoped run never
- * drops these silently. A warning only: scoping them out is what the user asked for.
+ * trigger). Synthesized by the CLI from pg-delta's `filteredDeltas`, so `db diff` and
+ * `db schema declarative sync` name them instead of dropping them silently. A warning only:
+ * scoping them out is what the user asked for.
  */
 export const PG_DELTA_NEXT_SCHEMA_SCOPE_EXCLUDED_CODE = "schema_scope_excluded";
 
@@ -194,9 +195,7 @@ export const reportPgDeltaNextDiagnostics = Effect.fnUntraced(function* (
   const output = yield* Output;
   const debug = yield* DebugLogger;
   const report = pgDeltaNextDiagnosticReport(diagnostics, strictCoverage);
-  // `db diff` prints the migration on stdout in text mode, so a status line written there
-  // would land in `db diff -s public > migration.sql`. Text mode sends it to stderr like
-  // the other diff status lines; the structured formats already keep stdout clean.
+  // Text mode keeps status lines on stderr, so `db diff -s public > migration.sql` stays SQL.
   const warnStatus = (message: string) =>
     output.format === "text" ? output.raw(`${message}\n`, "stderr") : output.warn(message);
 
