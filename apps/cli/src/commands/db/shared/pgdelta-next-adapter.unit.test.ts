@@ -164,6 +164,7 @@ function setupLibraries(sourcePool: Pool, desiredPool: Pool) {
         { extension: "pg_cron", intentKind: "job", key: "refresh download metrics" },
       ],
     }),
+    summarizeScopeExclusions: () => [],
     summarizeHazards: (_generatedPlan, diagnostics) => ({
       actions: [{ actionIndex: 0, kinds: ["data_loss"] }],
       dataLoss: [{ actionIndex: 0, sql: "TRUNCATE TABLE public.audit_log" }],
@@ -204,6 +205,7 @@ const unusedLibraries: PgDeltaNextLibraries<string, Record<string, never>, FakeP
   serializeSnapshot: () => "unused",
   serializePlan: () => "unused",
   summarizeRemovals: () => ({ extensions: [], extensionIntents: [] }),
+  summarizeScopeExclusions: () => [],
   summarizeHazards: () => ({ actions: [], dataLoss: [], coverage: [], kinds: [] }),
   encodeSubject: (subject) => subject,
 };
@@ -489,6 +491,7 @@ describe("PgDeltaNextAdapter", () => {
     const removedRole = { kind: "role", name: "retired_role" } satisfies StableId;
     const changedRole = { kind: "role", name: "app_admin" } satisfies StableId;
     const ownerRole = { kind: "role", name: "app_owner" } satisfies StableId;
+    const ownedTrigger = { kind: "eventTrigger", name: "audit_ddl" } satisfies StableId;
     const publication = { kind: "publication", name: "app_pub" } satisfies StableId;
     const table = { kind: "table", schema: "private_data", name: "hidden" } satisfies StableId;
     const publicTable = { kind: "table", schema: "public", name: "items" } satisfies StableId;
@@ -508,12 +511,14 @@ describe("PgDeltaNextAdapter", () => {
             // A dependency link renders no SQL, so adding a public table to a publication
             // under `-s public` does not report the publication as left out.
             { verb: "link", edge: { from: publication, to: publicTable, kind: "depends" } },
-            { verb: "link", edge: { from: ownerRole, to: publicTable, kind: "owner" } },
+            // pg-delta points owner edges from the object to its role, so an owner change
+            // on an event trigger is reported under the trigger.
+            { verb: "link", edge: { from: ownedTrigger, to: ownerRole, kind: "owner" } },
           ],
         },
         ["public"],
       ).map((diagnostic) => diagnostic.subject),
-    ).toEqual(["role:app_admin", "role:app_owner"]);
+    ).toEqual(["eventTrigger:audit_ddl", "role:app_admin"]);
   });
 
   it("folds a comment into its object when both were left out", () => {
@@ -546,13 +551,25 @@ describe("PgDeltaNextAdapter", () => {
     const sourcePool = new Pool();
     const desiredPool = new Pool();
     const role = { kind: "role", name: "app_admin" } satisfies StableId;
-    const scopedPlan = {
-      source: "s",
-      desired: "d",
-      filteredDeltas: [{ verb: "set", id: role, attr: "login", from: false, to: true }],
-    };
+    const scopedPlan = { source: "s", desired: "d" };
+    const calls: Array<{ plan: unknown; schema: readonly string[] | undefined }> = [];
     const layer = pgDeltaNextAdapterLayerFromLibraries({
       ...unusedLibraries,
+      summarizeScopeExclusions: (generatedPlan, schema) => {
+        calls.push({ plan: generatedPlan, schema });
+        return schema === undefined
+          ? []
+          : [
+              {
+                origin: "plan",
+                code: "schema_scope_excluded",
+                severity: "warning",
+                subject: `role:${role.name}`,
+                message: `role:${role.name} belongs to no schema, so the --schema filter left its changes out`,
+                context: { kind: "role", schemas: [...schema] },
+              },
+            ];
+      },
       resolveProfile: () =>
         Promise.resolve({
           id: "supabase",
@@ -603,6 +620,12 @@ describe("PgDeltaNextAdapter", () => {
         schema: ["public"],
       });
       expect(scopedPlanResult.diagnostics).toEqual([excluded]);
+      // The adapter hands each generated plan and the selected schemas to the library.
+      expect(calls).toEqual([
+        { plan: scopedPlan, schema: ["public"] },
+        { plan: scopedPlan, schema: undefined },
+        { plan: scopedPlan, schema: ["public"] },
+      ]);
       yield* Effect.promise(() => Promise.all([sourcePool.end(), desiredPool.end()]));
     }).pipe(Effect.provide(layer));
   });

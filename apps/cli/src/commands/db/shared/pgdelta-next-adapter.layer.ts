@@ -138,6 +138,10 @@ export interface PgDeltaNextLibraries<FactBase, PlanOptions extends object, Plan
   ) => string;
   readonly serializePlan: (plan: Plan) => string;
   readonly summarizeRemovals: (plan: Plan) => PgDeltaRemovalSummary;
+  readonly summarizeScopeExclusions: (
+    plan: Plan,
+    schema: readonly string[] | undefined,
+  ) => PgDeltaNextDiagnostic[];
   readonly summarizeHazards: (
     plan: Plan,
     diagnostics: readonly PgDeltaNextLibraryDiagnostic<Subject>[],
@@ -322,12 +326,6 @@ function filteredDeltaSubject(delta: PgDeltaDelta): PgDeltaStableId | undefined 
   }
 }
 
-function readFilteredDeltas(plan: unknown): readonly PgDeltaDelta[] {
-  if (typeof plan !== "object" || plan === null) return [];
-  const filtered: unknown = Reflect.get(plan, "filteredDeltas");
-  return Array.isArray(filtered) ? filtered : [];
-}
-
 /**
  * A `--schema` run keeps only objects in the selected schemas, so an object that belongs to
  * no schema (a role, an event trigger whose function is elsewhere) is filtered out. pg-delta
@@ -335,12 +333,12 @@ function readFilteredDeltas(plan: unknown): readonly PgDeltaDelta[] {
  * into warnings so the run is never silently incomplete.
  */
 export function schemaScopeExcludedDiagnostics(
-  generatedPlan: unknown,
+  generatedPlan: Pick<PgDeltaPlan, "filteredDeltas">,
   schema: readonly string[] | undefined,
 ): PgDeltaNextDiagnostic[] {
   if (schema === undefined || schema.length === 0) return [];
   const subjects = new Map<string, PgDeltaStableId>();
-  for (const delta of readFilteredDeltas(generatedPlan)) {
+  for (const delta of generatedPlan.filteredDeltas) {
     const subject = filteredDeltaSubject(delta);
     if (subject === undefined || belongsToSchema(subject)) continue;
     subjects.set(encodeId(subject), subject);
@@ -546,7 +544,7 @@ function makePgDeltaNextAdapter<FactBase, PlanOptions extends object, Plan, Subj
             libraries.encodeSubject,
           ),
           ...normalizePgDeltaNextDiagnostics(planDiagnostics, "plan", libraries.encodeSubject),
-          ...schemaScopeExcludedDiagnostics(generatedPlan, input.schema),
+          ...libraries.summarizeScopeExclusions(generatedPlan, input.schema),
         ];
         return {
           changes: rendered.changes,
@@ -645,7 +643,7 @@ function makePgDeltaNextAdapter<FactBase, PlanOptions extends object, Plan, Subj
             ),
             ...normalizePgDeltaNextDiagnostics(planDiagnostics, "plan", libraries.encodeSubject),
             ...skippedStatementDiagnostics(result.skipped),
-            ...schemaScopeExcludedDiagnostics(result.plan, input.schema),
+            ...libraries.summarizeScopeExclusions(result.plan, input.schema),
           ],
           hazards: libraries.summarizeHazards(result.plan, libraryDiagnostics),
           skipped: result.skipped.map((skipped) => ({
@@ -711,6 +709,7 @@ const pgDeltaNextRealLibraries = {
   serializeSnapshot,
   serializePlan,
   summarizeRemovals: summarizePgDeltaNextRemovals,
+  summarizeScopeExclusions: schemaScopeExcludedDiagnostics,
   summarizeHazards: summarizePgDeltaNextHazards,
   encodeSubject: encodeId,
 };
