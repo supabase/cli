@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 
 import { mockOutput } from "../../../../tests/helpers/mocks.ts";
 import {
@@ -56,7 +56,7 @@ function setup() {
     Layer.succeed(DbConfigResolver, {
       resolveConnection: (input: DbConnectionInput) =>
         Effect.succeed({ conn: LOCAL_CONN, isLocal: true, target: input.target }),
-      resolvePoolerFallback: () => Effect.succeed(Option.none()),
+      resolvePoolerFallback: () => Effect.succeedNone,
     }),
     Layer.succeed(DbConnection, {
       connect: () =>

@@ -24,7 +24,7 @@ import {
  */
 const allocateFreeHostPort = Effect.callback<Option.Option<number>>((resume) => {
   const server = Net.createServer();
-  server.once("error", () => resume(Effect.succeed(Option.none())));
+  server.once("error", () => resume(Effect.succeedNone));
   server.listen(0, "127.0.0.1", () => {
     const address = server.address();
     const port = typeof address === "object" && address !== null ? address.port : 0;

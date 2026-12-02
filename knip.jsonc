@@ -7,6 +7,9 @@
   // Spawned through a node_modules/.bin path in tools/release/local-registry.ts and
   // bunx in apps/cli/tests/helpers/npm-registry.ts, which knip cannot trace.
   "ignoreDependencies": ["verdaccio"],
+  // Knip enables this plugin only next to a `typescript` dependency; tsrs reads the same
+  // tsconfig files, whose `extends` reference @tsconfig/bun.
+  "typescript": true,
   "workspaces": {
     ".": {
       // flaky-check.yml runs it from a second checkout of the workflow revision, through a

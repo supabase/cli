@@ -1,5 +1,5 @@
 diff --git a/dist/internal/internal.js b/dist/internal/internal.js
-index 6c1b1c1..5194e0f 100644
+index 84bf8452b84415ee71655bd942e1c9be55ff349c..615f54b9e9401bba0fe537328d0cd3457d351362 100644
 --- a/dist/internal/internal.js
 +++ b/dist/internal/internal.js
 @@ -31,11 +31,19 @@ Effect.uninterruptibleMask(restore => Effect.gen(function* () {

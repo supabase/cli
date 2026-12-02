@@ -109,11 +109,7 @@ export const destroyStacks = Effect.fnUntraced(function* (
         ? deleted
         : yield* api
             .open({ ...locations, id })
-            .pipe(
-              Effect.map(Option.some),
-              unlessGone(Option.none()),
-              Effect.mapError(destroyError(id)),
-            );
+            .pipe(Effect.asSome, unlessGone(Option.none()), Effect.mapError(destroyError(id)));
       if (Option.isSome(stack)) {
         const destroying = yield* output.task(`Destroying stack ${id}...`);
         yield* stack.value.destroy.pipe(

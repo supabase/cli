@@ -81,7 +81,7 @@
   },
   "scripts": {
     "build": "bun run ./scripts/build.ts",
-    "types:check": "tsc --noEmit",
+    "types:check": "tsrs --noEmit",
     "test": "pnpm run test:unit",
     "test:unit": "pnpm exec turbo run @supabase/config#test:unit:run --",
     "test:unit:run": "bun --bun vitest run --project unit --coverage.reportsDirectory=coverage/unit"
@@ -103,7 +103,7 @@
     "ajv": "^8.20.0",
     "effect": "catalog:",
     "semantic-release": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vite": "^8.2.2",
     "vitest": "catalog:"
   },

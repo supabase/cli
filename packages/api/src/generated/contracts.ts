@@ -4,7 +4,27 @@ import * as Schema from "effect/Schema";
 export const OpenString = Schema.declare(
   (value: unknown): value is string & {} => typeof value === "string",
 );
-// non-recursive definitions
+// definitions
+export type JsonValue_Output =
+  | string
+  | number
+  | boolean
+  | null
+  | globalThis.ReadonlyArray<JsonValue_Output>
+  | { readonly [x: string]: JsonValue_Output };
+export const JsonValue_Output = Schema.Union([
+  Schema.Union([
+    Schema.String,
+    Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+    Schema.Boolean,
+    Schema.Null,
+  ]),
+  Schema.Array(Schema.suspend((): Schema.Codec<JsonValue_Output> => JsonValue_Output)),
+  Schema.Record(
+    Schema.String,
+    Schema.suspend((): Schema.Codec<JsonValue_Output> => JsonValue_Output),
+  ),
+]).annotate({ description: "Any JSON-serializable value", identifier: "JsonValue_Output" });
 export const SupavisorConfigResponse_Output = Schema.Struct({
   identifier: Schema.String,
   database_type: Schema.Union([Schema.Literals(["PRIMARY", "READ_REPLICA"]), OpenString]),
@@ -357,27 +377,6 @@ export const ThirdPartyAuth_Output = Schema.Struct({
   updated_at: Schema.String,
   resolved_at: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
 }).annotate({ identifier: "ThirdPartyAuth_Output" });
-// recursive definitions
-export type JsonValue_Output =
-  | string
-  | number
-  | boolean
-  | null
-  | ReadonlyArray<JsonValue_Output>
-  | { readonly [x: string]: JsonValue_Output };
-export const JsonValue_Output = Schema.Union([
-  Schema.Union([
-    Schema.String,
-    Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
-    Schema.Boolean,
-    Schema.Null,
-  ]),
-  Schema.Array(Schema.suspend((): Schema.Codec<JsonValue_Output> => JsonValue_Output)),
-  Schema.Record(
-    Schema.String,
-    Schema.suspend((): Schema.Codec<JsonValue_Output> => JsonValue_Output),
-  ),
-]).annotate({ description: "Any JSON-serializable value", identifier: "JsonValue_Output" });
 // binary input helpers
 export const BinaryInput = Schema.Union([
   Schema.Uint8Array,

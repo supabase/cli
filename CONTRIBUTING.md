@@ -147,7 +147,7 @@ Standard TypeScript workspaces (`apps/cli-e2e`, `apps/cli`, `packages/api`, `pac
 | `test:unit`        | Run unit tests                         |
 | `test:integration` | Run integration tests where applicable |
 | `test:e2e`         | Run end-to-end tests where applicable  |
-| `types:check`      | Type-check with `tsc --noEmit`         |
+| `types:check`      | Type-check with `tsrs --noEmit`        |
 
 The test and type-check scripts are declared in each package's `package.json`, so package-local commands are directly discoverable and can be sharded independently.
 

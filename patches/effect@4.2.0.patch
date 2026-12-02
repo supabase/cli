@@ -1,8 +1,8 @@
 diff --git a/dist/Channel.js b/dist/Channel.js
-index f42ac740a5927835f288afb938bec0dcf2dbeab8..35051ba558fb365321cd6b9ab4235fc7d6e5da3f 100644
+index 7237382e74b6bd47e51d9f0b58c3f80a161f61bd..b002b5e6373d2cf03e12f51f71b1d023aee34fdd 100644
 --- a/dist/Channel.js
 +++ b/dist/Channel.js
-@@ -3463,7 +3463,9 @@ export const unwrapUpstreamFailure = cause => hasUpstreamFailure(cause) ? Cause.
+@@ -3501,7 +3501,9 @@ export const unwrapUpstreamFailure = cause => hasUpstreamFailure(cause) ? Cause.
   *
   * @internal
   */
@@ -14,10 +14,10 @@ index f42ac740a5927835f288afb938bec0dcf2dbeab8..35051ba558fb365321cd6b9ab4235fc7
   * Constructs a `Channel` from a scoped effect that will result in a
   * `Channel` if successful.
 diff --git a/dist/cli/Command.js b/dist/cli/Command.js
-index 9c67ae30db1156ee40b5b321bbac3600a84f0822..8e682fc43692920ba3db3ad1989f6c74ace55e76 100644
+index ffc2c7527cd18ffd13d3b4df11ad2a8095573a43..a516e5e07f1b91c9922825302655d5c5fdf19196 100644
 --- a/dist/cli/Command.js
 +++ b/dist/cli/Command.js
-@@ -1266,7 +1266,8 @@ export const runWith = (command, config) => {
+@@ -1270,7 +1270,8 @@ export const runWith = (command, config) => {
          return entries !== undefined && entries.length > 0;
        });
        if (!hasEntry) continue;
@@ -27,7 +27,7 @@ index 9c67ae30db1156ee40b5b321bbac3600a84f0822..8e682fc43692920ba3db3ad1989f6c74
        if (flag === GlobalFlag.Wizard) {
          const {
            colors
-@@ -1311,11 +1312,12 @@ export const runWith = (command, config) => {
+@@ -1315,11 +1316,12 @@ export const runWith = (command, config) => {
      const input = yield* commandImpl.parse(parsedArgs).pipe(Effect.mapError(error => CliError.isCliError(error) ? toShowHelpError(error) : error));
      // 7. Provide setting values
      let program = commandImpl.handle(input, [command.name]);
@@ -134,3 +134,4 @@ index 7bc8443b159de35d44f3d6a03b791dcd72ba0e2d..8efe8a1e700a9cf0e8b4394e837e4b77
    };
  });
  //# sourceMappingURL=help.js.map
+\ No newline at end of file
