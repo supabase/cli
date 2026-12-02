@@ -651,7 +651,7 @@ const stackService = (
   observation: Effect.Effect<Observation, StackError>,
   overrides: {
     readonly start?: Effect.Effect<void>;
-    readonly ready?: Effect.Effect<void>;
+    readonly ready?: Effect.Effect<void, StackError>;
     readonly stop?: Effect.Effect<void>;
     readonly resetData?: Effect.Effect<void>;
     readonly credentials?: Effect.Effect<Readonly<Record<string, string>>, StackError>;
@@ -747,6 +747,8 @@ function mockResetStackApi(opts: {
   readonly statusAfterReset?: "owner-unavailable" | "stopped";
   /** Fails every composition start. */
   readonly compositionStartFailure?: StackError;
+  /** Fails every database readiness wait. */
+  readonly readyFailure?: StackError;
 }) {
   let resetCalls = 0;
   let stopCalls = 0;
@@ -850,7 +852,7 @@ function mockResetStackApi(opts: {
       databaseRunning = true;
       startCalls++;
     }),
-    ready: Effect.void,
+    ready: opts.readyFailure === undefined ? Effect.void : Effect.fail(opts.readyFailure),
     ...(opts.unavailableAfterReset === true
       ? {
           credentials: Effect.fail(
@@ -1040,6 +1042,7 @@ function setup(
     stackStatusFailure?: StackError;
     stackStatusAfterReset?: "owner-unavailable" | "stopped";
     stackCompositionStartFailure?: StackError;
+    stackReadyFailure?: StackError;
     /** Runs after each stack catalog apply is recorded. */
     stackCatalogApply?: Effect.Effect<void>;
     httpClient?: Layer.Layer<HttpClient.HttpClient>;
@@ -1094,6 +1097,7 @@ function setup(
     statusFailure: opts.stackStatusFailure,
     statusAfterReset: opts.stackStatusAfterReset,
     compositionStartFailure: opts.stackCompositionStartFailure,
+    readyFailure: opts.stackReadyFailure,
   });
   const catalog =
     opts.stackBackend === true
@@ -1801,7 +1805,7 @@ describe("db reset", () => {
           expect(Cause.pretty(exit.cause)).toContain("migration rejected");
         }
         expect(out.stderrText).toContain(
-          "WARNING: local stack services were left stopped: start rejected\nRun supabase stack stop, then supabase stack start to recover the stack.\n",
+          "WARNING: local stack services were left stopped: start rejected\nRun supabase stack restart, then supabase db reset to recover the stack.\n",
         );
       });
     });
@@ -1847,7 +1851,30 @@ describe("db reset", () => {
         }
         expect(stackApi.compositionCalls).toEqual(["stop"]);
         expect(out.stderrText).toContain(
-          "WARNING: local stack services were left stopped: the local database is stopped\nRun supabase stack stop, then supabase stack start to recover the stack.\n",
+          "WARNING: local stack services were left stopped: the local database is stopped\nRun supabase stack restart, then supabase db reset to recover the stack.\n",
+        );
+      });
+    });
+
+    it.effect("warns and keeps the failure when the database never becomes ready", () => {
+      const { layer, out, stackApi } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        args: ["db", "reset"],
+        isLocal: true,
+        stackBackend: true,
+        stackReadyFailure: new StackError({ operation: "ready", message: "ready timed out" }),
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain(
+            "failed to ready local database: ready timed out",
+          );
+        }
+        expect(stackApi.compositionCalls).toEqual(["stop"]);
+        expect(out.stderrText).toContain(
+          "WARNING: local stack services were left stopped: the database reset did not finish\nRun supabase stack restart, then supabase db reset to recover the stack.\n",
         );
       });
     });

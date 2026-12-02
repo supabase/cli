@@ -179,7 +179,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
     const stackFlags = yield* selectedStackFlags;
     const leftStopped = (reason: string) =>
       output.raw(
-        `${yellow("WARNING:")} local stack services were left stopped: ${reason}\nRun supabase stack stop${stackFlags}, then supabase stack start${stackFlags} to recover the stack.\n`,
+        `${yellow("WARNING:")} local stack services were left stopped: ${reason}\nRun supabase stack restart${stackFlags}, then supabase db reset${stackFlags} to recover the stack.\n`,
         "stderr",
       );
     yield* output.raw(`Resetting local database${toLogMessage(input.version)}\n`, "stderr");
@@ -189,21 +189,24 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
           resetFailed(`failed to stop local stack: ${cause.message}`, cause),
         ),
       );
-      yield* opened.value.database.resetData.pipe(
-        Effect.mapError((cause) =>
-          resetFailed(`failed to reset local database: ${cause.message}`, cause),
-        ),
-      );
-      yield* opened.value.database.start.pipe(
-        Effect.mapError((cause) =>
-          resetFailed(`failed to start local database: ${cause.message}`, cause),
-        ),
-      );
-      yield* opened.value.database.ready.pipe(
-        Effect.mapError((cause) =>
-          resetFailed(`failed to ready local database: ${cause.message}`, cause),
-        ),
-      );
+      // The services are stopped from here on, so an unfinished reset says how to recover them.
+      yield* Effect.gen(function* () {
+        yield* opened.value.database.resetData.pipe(
+          Effect.mapError((cause) =>
+            resetFailed(`failed to reset local database: ${cause.message}`, cause),
+          ),
+        );
+        yield* opened.value.database.start.pipe(
+          Effect.mapError((cause) =>
+            resetFailed(`failed to start local database: ${cause.message}`, cause),
+          ),
+        );
+        yield* opened.value.database.ready.pipe(
+          Effect.mapError((cause) =>
+            resetFailed(`failed to ready local database: ${cause.message}`, cause),
+          ),
+        );
+      }).pipe(Effect.onError(() => leftStopped("the database reset did not finish")));
     }).pipe(Effect.withSpan("DbBootstrap.resetStackDatabase"));
     yield* initializeStackDatabase({
       target: {
@@ -230,7 +233,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
               ? resetFailed(`failed to connect after reset: ${cause.message}`)
               : resetFailed(cause.message),
       ),
-      /* Restart the services stopped above unless the stack was stopped meanwhile. */
+      // Restart the services stopped above unless the stack was stopped meanwhile.
       Effect.onError(() =>
         opened.value.database.status.pipe(
           Effect.flatMap(({ lifecycle }) =>
