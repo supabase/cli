@@ -1,4 +1,4 @@
-import { findCliProjectPaths } from "@supabase/config/effect";
+import { findCliProjectPaths } from "@supabase/config/effect/io";
 import { Effect, Option, Path } from "effect";
 import { CliConfigValues } from "../config/cli-config-values.service.ts";
 import { configFileRefFromPath, configFileRefOf, DEFAULT_CONFIG_FILE } from "./config-advice.ts";

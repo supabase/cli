@@ -3450,30 +3450,6 @@ describe("gen types", () => {
       }).pipe(Effect.provide(BunServices.layer)),
     );
 
-    it.effect("ignores rest-version v9 marker on databases older than 15", () =>
-      Effect.gen(function* () {
-        const workdir = yield* makeWorkdir("supabase-gen-types-local-pg14-");
-        yield* writeConfig(
-          workdir,
-          [
-            'project_id = "demo"',
-            "",
-            "[api]",
-            'schemas = ["public"]',
-            "",
-            "[db]",
-            "major_version = 14",
-            "port = 54321",
-          ].join("\n"),
-        );
-        yield* writeTempFile(workdir, "rest-version", "v9.0.1\n");
-        const { layer, generator } = yield* setup({ workdir });
-        yield* genTypes(defaultFlags({ local: true })).pipe(Effect.provide(layer));
-
-        expect(generator.calls[0]?.options["detect-one-to-one-relationships"]).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
-    );
-
     it.effect("prefers explicit --schema over config schemas for local generation", () =>
       Effect.gen(function* () {
         const workdir = yield* makeWorkdir("supabase-gen-types-local-schema-");
@@ -4506,6 +4482,7 @@ describe("gen types permissions through the real layers", () => {
       expect(methodPaths(ctx.api.requests)).toEqual([`GET /v1/projects/${VALID_REF}`]);
       expect(ctx.stubbed.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+        `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
         `POST /v1/projects/${VALID_REF}/cli/login-role`,
       ]);
       expect(methodPaths(ctx.http.calls)).toEqual([`GET /v1/projects/${VALID_REF}`]);
@@ -4545,6 +4522,7 @@ describe("gen types permissions through the real layers", () => {
         expect(ctx.stubbed.map(({ method, path }) => `${method} ${path}`)).toEqual([
           `POST /v1/projects/${VALID_REF}/cli/login-role`,
           `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+          `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
           `POST /v1/projects/${VALID_REF}/cli/login-role`,
         ]);
         expect(ctx.generator.calls.map((call) => call.conn.host)).toEqual([

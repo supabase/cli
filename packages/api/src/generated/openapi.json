@@ -14151,7 +14151,7 @@
     },
     "/v2/projects/{ref}/warehouse/connection": {
       "get": {
-        "description": "Returns the public Arrow Flight SQL endpoint resolved from the project's Warehouse routing, with TLS required on port 443. Status is configured availability and query connectivity is not checked, so DNS readiness does not prove a query will succeed. Login uses a role in the source project database with that role's existing password (postgres uses the project database password), including when the catalog and storage are in another project. The role needs supabase_warehouse_reader membership, which is separate from Management API authorization. No passwords, tokens, catalog credentials or private endpoints are returned, and endpoint, host and port are null unless status is available or pending. Example client: `usql -W 'flightsql://postgres@<host>:443?tls=enabled'`.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "description": "Returns the public Arrow Flight SQL endpoint resolved from the project's Warehouse routing, with TLS required on port 443. Status is configured availability and query connectivity is not checked, so DNS readiness does not prove a query will succeed. Login uses a role in the source project database with that role's existing password (postgres uses the project database password), including when the catalog and storage are in another project. The role needs supabase_warehouse_reader membership, which is separate from Management API authorization. No passwords, tokens, catalog credentials or private endpoints are returned, and endpoint, host and port are null unless status is available or pending. Example client: Databow. See the [Databow installation guide](https://docs.columnar.tech/databow/installation/) for setup instructions, then connect with `databow --driver flightsql --uri 'grpc+tls://<host>:443' --username postgres --password '<password>'`.\n\nThis endpoint is currently in its **Alpha** stage.",
         "operationId": "v2-get-warehouse-connection",
         "parameters": [
           {
@@ -15778,7 +15778,7 @@
                   "minLength": 1
                 },
                 "size": {
-                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
                   "example": "10",
                   "default": "20",
                   "type": "string",
@@ -17495,6 +17495,95 @@
         "x-oauth-scope": "database:read"
       }
     },
+    "/v2/projects/{ref}/analytics/traces/{trace_id}": {
+      "get": {
+        "description": "Returns the spans of a distributed trace that belong to this project. Returns an empty list if nothing matches.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "operationId": "v2-get-trace",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "trace_id",
+            "required": true,
+            "in": "path",
+            "description": "Trace ID (W3C Trace Context, 32 lowercase hex characters)",
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSpansResponse_Output"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get spans for a trace",
+        "tags": ["Analytics"],
+        "x-badges": [
+          {
+            "name": "Alpha",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["control-plane"],
+        "x-fga-permissions": [["analytics_logs_read"]],
+        "x-scalar-stability": "experimental"
+      }
+    },
     "/v2/projects/{ref}/environments/{environment}/variables": {
       "get": {
         "description": "This is an **experimental** endpoint. It is subject to change or removal in future versions. Use it with caution, as it may not remain supported or stable.\n\nThis endpoint is currently in its **Beta** stage.",
@@ -18209,6 +18298,120 @@
         "x-scalar-stability": "experimental"
       }
     },
+    "/v2/projects/{ref}/environments/{environment}/deploy": {
+      "post": {
+        "description": "Starts a run on every branch that uses the environment: the default branch for `production`, every other branch for `development`. Runs are asynchronous. Poll each one with `GET /v1/projects/{project_ref}/actions/{workflow_run_id}`. A branch is skipped and listed with a `skipped_reason` when it is scheduled for deletion, not healthy (for example paused) or has no GitHub connection.\n\nThis endpoint is currently in its **Beta** stage.",
+        "operationId": "v2-deploy-environment",
+        "parameters": [
+          {
+            "name": "ref",
+            "required": true,
+            "in": "path",
+            "description": "Project ref",
+            "schema": {
+              "minLength": 20,
+              "maxLength": 20,
+              "pattern": "^[a-z]+$",
+              "example": "abcdefghijklmnopqrst",
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "required": true,
+            "in": "path",
+            "description": "Environment of the project. The default branch uses `production`, every other branch `development`.",
+            "schema": {
+              "type": "string",
+              "enum": ["production", "development"]
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2DeployEnvironmentResponse_Output"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not the root project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Failed to start a run on any branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Deploy an environment to its branches",
+        "tags": ["Environments"],
+        "x-badges": [
+          {
+            "name": "Beta",
+            "position": "before"
+          },
+          {
+            "name": "OAuth scope: environment:write",
+            "position": "after"
+          }
+        ],
+        "x-endpoint-owners": ["dev-workflows"],
+        "x-fga-permissions": [["branching_development_write"], ["branching_production_write"]],
+        "x-oauth-scope": "environment:write",
+        "x-scalar-stability": "experimental"
+      }
+    },
     "/v2/organizations/{slug}/roles": {
       "get": {
         "description": "Returns a list of org-level roles for the organization.",
@@ -18287,6 +18490,142 @@
       }
     },
     "/v2/organizations/{slug}/members/invitations": {
+      "get": {
+        "description": "Returns a cursor-paginated list of invitations that have been sent but not yet accepted. Invitation links stop working 24 hours after `invited_at` (see `expires_at`), but an expired invitation stays listed and still blocks re-inviting the same email with the same SSO requirement until it is deleted. To resend, delete it first and create it again with the same `require_sso` value as the original request; revoking an invitation to the owner role requires an owner.",
+        "operationId": "v2-list-organization-invitations",
+        "parameters": [
+          {
+            "name": "slug",
+            "required": true,
+            "in": "path",
+            "description": "Organization slug",
+            "schema": {
+              "pattern": "^[\\w-]+$",
+              "example": "tsrqponmlkjihgfedcba",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "properties": {
+                "before": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records before (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "pattern": "^\\d{1,15}$",
+                  "example": "1024"
+                },
+                "after": {
+                  "description": "Cursor in cursor-based pagination to return up to `page[size]` records after (exclusive) the entry specified by this query param.",
+                  "type": "string",
+                  "pattern": "^\\d{1,15}$",
+                  "example": "1024"
+                },
+                "size": {
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
+                  "example": "10",
+                  "default": "20",
+                  "type": "string",
+                  "pattern": "^-?\\d+$"
+                }
+              },
+              "type": "object"
+            },
+            "style": "deepObject"
+          },
+          {
+            "name": "filter",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "properties": {
+                "email": {
+                  "type": "string",
+                  "format": "email",
+                  "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                }
+              },
+              "type": "object"
+            },
+            "style": "deepObject"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2ListInvitationsResponse_Output"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "This feature requires the Team, or Enterprise organization plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lists pending organization invitations",
+        "tags": ["Organizations Members Invitations"],
+        "x-allowed-plans": ["Team", "Enterprise"],
+        "x-badges": [
+          {
+            "name": "OAuth scope: organizations:read",
+            "position": "after"
+          },
+          {
+            "name": "Only available on Team, Enterprise",
+            "position": "before"
+          }
+        ],
+        "x-endpoint-owners": ["control-plane"],
+        "x-fga-permissions": [["members_read"]],
+        "x-oauth-scope": "organizations:read"
+      },
       "post": {
         "description": "Creates member invitations for an organization. Each invitation can have different role and project scope settings.",
         "operationId": "v2-create-organization-invitations",
@@ -18346,6 +18685,16 @@
           },
           "403": {
             "description": "Forbidden action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An invitation with the same SSO requirement is already pending for one of the emails, or the user is already a member. Delete the pending invitation to resend it; revoking an invitation to the owner role requires an owner.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18454,6 +18803,16 @@
               }
             }
           },
+          "404": {
+            "description": "No pending invitation exists for one of the emails.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponseBody"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded",
             "content": {
@@ -18523,7 +18882,7 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 "size": {
-                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
                   "example": "10",
                   "default": "20",
                   "type": "string",
@@ -18869,7 +19228,7 @@
                   "minLength": 1
                 },
                 "size": {
-                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
                   "example": "10",
                   "default": "20",
                   "type": "string",
@@ -19001,7 +19360,7 @@
                   "example": "abcdefghijklmnopqrst"
                 },
                 "size": {
-                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
                   "example": "10",
                   "default": "20",
                   "type": "string",
@@ -37327,13 +37686,50 @@
           "deploy": {
             "type": "string",
             "enum": ["CREATED", "DEAD", "EXITED", "PAUSED", "REMOVING", "RESTARTING", "RUNNING"]
+          },
+          "api_errors": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "enum": ["clone", "pull", "health", "configure", "migrate", "seed", "deploy"]
+                },
+                "method": {
+                  "type": "string",
+                  "maxLength": 16
+                },
+                "path": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "status_code": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 599,
+                  "description": "HTTP status code of the response, or 0 if the request timed out"
+                }
+              },
+              "required": ["step", "method", "path", "status_code"]
+            },
+            "description": "Management API errors of the run so far. For each step whose status is in the request, these replace its stored errors, or clear them if none are listed. Errors of a step without a status in the request are ignored."
           }
         },
         "example": {
           "clone": "RUNNING",
           "configure": "RUNNING",
           "migrate": "RUNNING",
-          "deploy": "CREATED"
+          "deploy": "CREATED",
+          "api_errors": [
+            {
+              "step": "configure",
+              "method": "PUT",
+              "path": "/v1/projects/abcdefghijklmnopqrst/config/auth",
+              "status_code": 503
+            }
+          ]
         }
       },
       "UpdateRunStatusResponse_Output": {
@@ -46004,6 +46400,7 @@
             "type": "string",
             "enum": [
               "bad_request",
+              "conflict",
               "forbidden",
               "internal_server_error",
               "not_found",
@@ -46032,6 +46429,8 @@
               "compute_not_enabled",
               "compute_request_rejected",
               "compute_unavailable",
+              "environment_deploy_launch_failed",
+              "environment_deploy_partially_failed",
               "environment_root_project_required",
               "environment_secret_not_found",
               "environment_variable_already_exists",
@@ -49883,6 +50282,7 @@
                               "type": "string"
                             }
                           },
+                          "required": ["tls"],
                           "title": "syslog"
                         },
                         {
@@ -49945,6 +50345,7 @@
                               }
                             }
                           },
+                          "required": ["protocol", "gzip", "headers"],
                           "title": "otlp"
                         }
                       ]
@@ -50349,6 +50750,7 @@
                             "type": "string"
                           }
                         },
+                        "required": ["tls"],
                         "title": "syslog"
                       },
                       {
@@ -50411,6 +50813,7 @@
                             }
                           }
                         },
+                        "required": ["protocol", "gzip", "headers"],
                         "title": "otlp"
                       }
                     ]
@@ -53498,6 +53901,81 @@
         },
         "required": ["data"]
       },
+      "ListSpansResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["span"]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "parent_span_id": {
+                      "description": "Parent span ID, or null for a root span or when the parent is not visible",
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "service_name": {
+                      "type": "string"
+                    },
+                    "span_name": {
+                      "type": "string"
+                    },
+                    "span_kind": {
+                      "type": "string",
+                      "description": "internal, client, server, producer or consumer"
+                    },
+                    "status_code": {
+                      "type": "string",
+                      "description": "unset, ok or error"
+                    },
+                    "start_time": {
+                      "type": "string",
+                      "description": "Span start, ISO 8601 UTC"
+                    },
+                    "duration_ns": {
+                      "type": "number",
+                      "description": "Span duration in nanoseconds"
+                    }
+                  },
+                  "required": [
+                    "parent_span_id",
+                    "service_name",
+                    "span_name",
+                    "span_kind",
+                    "status_code",
+                    "start_time",
+                    "duration_ns"
+                  ]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "partial": {
+                "type": "boolean",
+                "description": "Spans that are untagged or sampled are missing",
+                "enum": [true]
+              }
+            },
+            "required": ["partial"]
+          }
+        },
+        "required": ["data", "meta"]
+      },
       "V2ListEnvironmentVariablesResponse_Output": {
         "type": "object",
         "properties": {
@@ -53724,6 +54202,230 @@
         },
         "required": ["data"]
       },
+      "V2DeployEnvironmentResponse_Output": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "bad_request",
+                  "conflict",
+                  "forbidden",
+                  "internal_server_error",
+                  "not_found",
+                  "payment_required",
+                  "rate_limit_exceeded",
+                  "request_timeout",
+                  "request_too_large",
+                  "unauthorized",
+                  "validation_failed",
+                  "warehouse_selection_empty",
+                  "warehouse_selection_conflict",
+                  "warehouse_selection_changed",
+                  "warehouse_lifecycle_conflict",
+                  "warehouse_setup_invalid",
+                  "warehouse_not_found",
+                  "warehouse_metrics_unavailable",
+                  "warehouse_setup_unavailable",
+                  "agentic_credential_not_found",
+                  "backup_unsupported",
+                  "branch_admin_required",
+                  "compute_build_context_too_large",
+                  "compute_build_in_progress",
+                  "compute_deploy_rate_limit_exceeded",
+                  "compute_instance_limit_exceeded",
+                  "compute_instance_not_found",
+                  "compute_not_enabled",
+                  "compute_request_rejected",
+                  "compute_unavailable",
+                  "environment_deploy_launch_failed",
+                  "environment_deploy_partially_failed",
+                  "environment_root_project_required",
+                  "environment_secret_not_found",
+                  "environment_variable_already_exists",
+                  "environment_variable_limit_reached",
+                  "environment_variable_not_found",
+                  "notebook_cell_duplicate",
+                  "notebook_cell_unknown",
+                  "notebook_disabled",
+                  "notebook_not_found",
+                  "notebook_sort_invalid",
+                  "organization_invitation_email_delivery_failed",
+                  "organization_invitations_partially_failed",
+                  "organization_inviter_email_missing",
+                  "organization_role_name_invalid",
+                  "organization_role_not_entitled",
+                  "pagination_cursor_invalid",
+                  "project_branch_resync_unsupported",
+                  "project_not_found",
+                  "project_privatelink_disabled",
+                  "project_transfer_disabled",
+                  "delivery_not_found",
+                  "endpoint_disabled",
+                  "endpoint_event_type_not_subscribed",
+                  "endpoint_not_found",
+                  "endpoint_url_unresolvable",
+                  "webhooks_access_disabled"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "links": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "href": {
+                      "type": "string"
+                    },
+                    "rel": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "describedby": {
+                      "type": "string"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["href"]
+                }
+              },
+              "meta": {
+                "type": "object",
+                "additionalProperties": {}
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "links": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "href": {
+                            "type": "string"
+                          },
+                          "rel": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "describedby": {
+                            "type": "string"
+                          },
+                          "meta": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": ["href"]
+                      }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "branch_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "description": "ID of the branch."
+                        },
+                        "project_ref": {
+                          "type": "string",
+                          "description": "Ref of the project backing the branch."
+                        }
+                      },
+                      "required": ["branch_id", "project_ref"]
+                    }
+                  },
+                  "required": ["code", "message", "meta"]
+                }
+              }
+            },
+            "required": ["code", "message"]
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["environment_deployment"]
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "branch_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "description": "ID of the branch."
+                    },
+                    "project_ref": {
+                      "type": "string",
+                      "description": "Ref of the project backing the branch."
+                    },
+                    "branch_name": {
+                      "type": "string",
+                      "description": "Name of the branch."
+                    },
+                    "workflow_run_id": {
+                      "description": "ID of the run started on the branch. Poll it with `GET /v1/projects/{project_ref}/actions/{workflow_run_id}`.",
+                      "type": "string"
+                    },
+                    "skipped_reason": {
+                      "description": "Why no run was started: the branch is scheduled for deletion, its project is not `ACTIVE_HEALTHY` (for example paused) or it has no GitHub connection (the project is not connected to a repository or the branch tracks no git branch).",
+                      "type": "string",
+                      "enum": ["deletion_scheduled", "project_not_healthy", "no_git_connection"]
+                    }
+                  },
+                  "required": ["branch_id", "project_ref", "branch_name"]
+                }
+              },
+              "required": ["type", "attributes"]
+            }
+          }
+        },
+        "required": ["data"]
+      },
       "V2ListRolesResponse_Output": {
         "type": "object",
         "properties": {
@@ -53754,6 +54456,129 @@
           }
         },
         "required": ["data"]
+      },
+      "V2ListInvitationsResponse_Output": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "Resource type.",
+                  "enum": ["organization_invitation"]
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^\\d{1,15}$",
+                  "description": "Invitation id",
+                  "example": "1024"
+                },
+                "attributes": {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "string",
+                      "format": "email",
+                      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+                      "description": "Email address of the invitation recipient.",
+                      "example": "hello@example.com"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "administrator",
+                        "developer",
+                        "read-only",
+                        "no-access",
+                        null
+                      ],
+                      "description": "Role the invitee will receive. For project-scoped invitations this is the base role name. Null if the role no longer exists.",
+                      "example": "developer",
+                      "nullable": true
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ref": {
+                            "type": "string",
+                            "description": "Project ref",
+                            "example": "abcjuqabhgwjjutfvtpa"
+                          },
+                          "name": {
+                            "type": "string",
+                            "description": "Project name"
+                          }
+                        },
+                        "required": ["ref", "name"]
+                      },
+                      "description": "Projects the role is scoped to. Empty array for org-wide invitations."
+                    },
+                    "require_sso": {
+                      "type": "boolean",
+                      "description": "Whether the invitation is bound to an SSO provider, so it can only be accepted by an SSO account from that provider. Pending invitations are unique per email and SSO binding; to re-create one, send the same `require_sso` value as the original request."
+                    },
+                    "invited_at": {
+                      "type": "string",
+                      "description": "When the invitation was created (ISO 8601).",
+                      "example": "2026-09-04T18:23:40.324Z"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "description": "When the invitation link stops working (ISO 8601), 24 hours after `invited_at`. The invitation remains listed after this until it is deleted.",
+                      "example": "2026-09-05T18:23:40.324Z"
+                    }
+                  },
+                  "required": [
+                    "email",
+                    "role",
+                    "projects",
+                    "require_sso",
+                    "invited_at",
+                    "expires_at"
+                  ]
+                }
+              },
+              "required": ["type", "id", "attributes"]
+            }
+          },
+          "links": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "description": "URL path to the first page if available.",
+                "example": "/v2/organizations/my-org/members/invitations?page[size]=10",
+                "type": "string",
+                "nullable": true
+              },
+              "prev": {
+                "description": "URL path to the previous page.",
+                "example": "/v2/organizations/my-org/members/invitations?page[size]=10&page[before]=019adf7d-4513-74c5-bb9a-f1bc0f7a95d7",
+                "type": "string",
+                "nullable": true
+              },
+              "next": {
+                "description": "URL path to the next page.",
+                "example": "/v2/organizations/my-org/members/invitations?page[size]=10&page[after]=019adf7d-4513-7062-b292-78b86cc470a4",
+                "type": "string",
+                "nullable": true
+              },
+              "last": {
+                "description": "URL path to the last page if available.",
+                "example": "/v2/organizations/my-org/members/invitations?page[size]=10&page[after]=019adf7d-4513-71ba-b264-21900edb4295",
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": ["prev", "next"]
+          }
+        },
+        "required": ["data", "links"]
       },
       "V2CreateInvitationsRequest": {
         "type": "object",
@@ -53833,6 +54658,7 @@
                 "type": "string",
                 "enum": [
                   "bad_request",
+                  "conflict",
                   "forbidden",
                   "internal_server_error",
                   "not_found",
@@ -53861,6 +54687,8 @@
                   "compute_not_enabled",
                   "compute_request_rejected",
                   "compute_unavailable",
+                  "environment_deploy_launch_failed",
+                  "environment_deploy_partially_failed",
                   "environment_root_project_required",
                   "environment_secret_not_found",
                   "environment_variable_already_exists",

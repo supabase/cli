@@ -1,5 +1,5 @@
 import { BunPath } from "@effect/platform-bun";
-import { inferFunctionsManifest } from "@supabase/config/effect";
+import { inferFunctionsManifest } from "@supabase/config/effect/io";
 import { Effect, FileSystem, Option, Path, Predicate, Result } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -135,7 +135,6 @@ import {
   rollbackStart,
 } from "../../command-internal/db-bootstrap/rollback.ts";
 import { resolveDbBootstrapConfig } from "../../command-internal/db-bootstrap/bootstrap-config.ts";
-import { warnIfPostgres14Deprecated } from "../../command-internal/db-image.ts";
 import { startDatabase } from "../../command-internal/db-bootstrap/start-database.ts";
 import { START_SERVICES } from "./start.services.ts";
 import {
@@ -537,7 +536,6 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     const dbTomlValues = yield* checkDbConfig(fs, path, cliSettings.workdir).pipe(
       Effect.withSpan("start.validateDbConfig"),
     );
-    yield* warnIfPostgres14Deprecated(config.db.major_version);
 
     const dbContainerId = localDbContainerId(projectId);
     const filterValue = cliProjectFilterValue(projectId);
@@ -695,6 +693,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       storageFileSizeLimit,
       postgresImage,
       postgresConfigImage,
+      postgresMajorVersion,
       serviceVersionOverrides,
       dbHealthTimeoutSeconds,
       storageTargetMigration,
@@ -1226,6 +1225,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         // Already resolved as part of this run's batched pre-pull above — `start` has no
         // per-container lazy resolve of its own, unlike `db start`.
         resolvePostgresImage: Effect.succeed(resolveImage(postgresImage)),
+        postgresMajorVersion,
         dbHealthTimeoutSeconds,
         webhooksEnabled: dbTomlValues.webhooksEnabled,
         setup: {

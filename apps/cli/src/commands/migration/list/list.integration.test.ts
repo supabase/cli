@@ -302,6 +302,7 @@ describe("migration list", () => {
       yield* migrationList(flags({ remote: Option.some({ _tag: "Ref", ref: VALID_REF }) }));
       expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+        `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
         `POST /v1/projects/${VALID_REF}/cli/login-role`,
       ]);
       expect(ctx.http.calls.map(({ method, url }) => `${method} ${url}`)).toEqual([

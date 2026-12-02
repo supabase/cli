@@ -1,4 +1,4 @@
-import { CliConfigSchema, findCliProjectPaths } from "@supabase/config/effect";
+import { type ConfigFormat, CliConfigSchema, findCliProjectPaths } from "@supabase/config/effect/io";
 import { cliConfigFormatForPath, parseCliConfigDocument } from "@supabase/config/internal";
 import {
   Config,
@@ -16,6 +16,7 @@ import { pickCliConfigKey } from "../../config/cli-config-key.ts";
 import { CliConfigKeys } from "../../config/cli-config-keys.ts";
 import { resolveWorkdir } from "../../config/command-settings.layer.ts";
 import { yellow } from "../../command-internal/colors.ts";
+import { configSetting } from "../../command-internal/config-advice.ts";
 import { rootFlagTokens } from "../cli/run.ts";
 import {
   actionability,
@@ -35,14 +36,25 @@ export class ExperimentalFeatureFlagError extends Data.TaggedError("Experimental
 const featureSchemas = {
   stack: CliConfigSchema.fields.experimental.to.fields.stack,
   compute: CliConfigSchema.fields.experimental.to.fields.compute,
+  warehouse: CliConfigSchema.fields.experimental.to.fields.warehouse,
 } as const;
 
 const featureKeys = {
   stack: CliConfigKeys.experimental.stack.enabled,
   compute: CliConfigKeys.experimental.compute.enabled,
+  warehouse: CliConfigKeys.experimental.warehouse.enabled,
 } as const;
 
-type ExperimentalFeature = keyof typeof featureKeys;
+/** Name of an experimental command family; its gate key lives under `experimental.<feature>`. */
+export type ExperimentalFeature = keyof typeof featureKeys;
+
+/** Config path and env name that switch one experimental feature. */
+export const experimentalFeatureSources = (
+  feature: ExperimentalFeature,
+): { readonly configPath: string; readonly envName: string } => {
+  const { path, env } = featureKeys[feature];
+  return { configPath: path, envName: env[0] ?? "" };
+};
 
 /** Deprecation warnings already printed in this process, so each prints once. */
 export const WarnedExperimentalDeprecations = Context.Reference<Set<string>>(
@@ -64,8 +76,12 @@ const warnDeprecated = Effect.fnUntraced(function* (message: string) {
 const legacyEnvWarning = (envName: string, canonical: string): string =>
   `\`${envName}\` is deprecated; use \`${canonical}\`.`;
 
-const legacyConfigWarning = (feature: ExperimentalFeature, value: boolean): string =>
-  `\`experimental.${feature} = ${value}\` is deprecated; use \`enabled = ${value}\` under \`[experimental.${feature}]\`.`;
+const legacyConfigWarning = (
+  format: ConfigFormat,
+  feature: ExperimentalFeature,
+  value: boolean,
+): string =>
+  `Setting \`experimental.${feature}\` to a boolean is deprecated; set ${configSetting(format, `experimental.${feature}`, "enabled", String(value))}.`;
 
 const firstExplicitLongFlagValue = (
   args: ReadonlyArray<string>,
@@ -86,7 +102,7 @@ const readEnv = (name: string) =>
 
 /** Reads one experimental feature, treating unavailable or invalid configuration as unset. */
 export const readExperimentalFeatureConfig = (input: {
-  readonly feature: keyof typeof featureSchemas;
+  readonly feature: ExperimentalFeature;
   readonly args: ReadonlyArray<string>;
   readonly cwd: string;
 }): Effect.Effect<boolean | undefined, never, FileSystem.FileSystem | Path.Path> =>
@@ -103,9 +119,8 @@ export const readExperimentalFeatureConfig = (input: {
     const project = yield* findCliProjectPaths(resolvedWorkdir.workdir, { search: false });
     if (project === null) return undefined;
     const content = yield* fs.readFileString(project.configPath);
-    const document = yield* Effect.try(() =>
-      parseCliConfigDocument(content, cliConfigFormatForPath(project.configPath)),
-    );
+    const format = cliConfigFormatForPath(project.configPath);
+    const document = yield* Effect.try(() => parseCliConfigDocument(content, format));
     const schema = Schema.Struct({
       experimental: Schema.optionalKey(
         Schema.Struct({ [input.feature]: featureSchemas[input.feature] }),
@@ -121,7 +136,7 @@ export const readExperimentalFeatureConfig = (input: {
     )(document).pipe(Effect.orElseSucceed(() => undefined));
     const legacyValue = legacy?.experimental?.[input.feature];
     if (legacyValue !== undefined) {
-      yield* warnDeprecated(legacyConfigWarning(input.feature, legacyValue));
+      yield* warnDeprecated(legacyConfigWarning(format, input.feature, legacyValue));
     }
     return decoded.experimental?.[input.feature]?.enabled;
   }).pipe(Effect.orElseSucceed(() => undefined));

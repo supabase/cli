@@ -7,6 +7,7 @@
     "orioledbVersion": null,
     "postgresConfigImage": "<DEFAULT_POSTGRES_IMAGE>",
     "postgresImage": "<DEFAULT_POSTGRES_IMAGE>",
+    "postgresMajorVersion": 17,
     "realtimeEnabledForSetup": false,
     "realtimeIpVersion": "IPv4",
     "realtimeMaxHeaderLength": 4096,

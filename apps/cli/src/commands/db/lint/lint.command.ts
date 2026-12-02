@@ -9,6 +9,7 @@ import { linkedProjectCache } from "../../../telemetry/linked-project-cache.laye
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { parseSchemaFlags } from "../../../command-internal/schema-flags.ts";
+import { parseLintIgnoreRule } from "./lint.format.ts";
 import { dbLint } from "./lint.handler.ts";
 import { dbLintRuntimeLayer } from "./lint.layers.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
@@ -33,6 +34,16 @@ const config = {
     Flag.withDescription("Error level to emit."),
     Flag.annotate(FlagDocumentation, { defaultValue: "warning" }),
     Flag.optional,
+  ),
+  ignore: Flag.String("ignore").pipe(
+    Flag.withDescription(
+      "Ignore issues with this SQLSTATE. Use `<sqlstate>:<text>` to ignore only issues whose message contains the text. Repeat `--ignore` to add more rules. With any rule set, each function is checked past its first error, so more issues can be reported.",
+    ),
+    Flag.filterMap(
+      parseLintIgnoreRule,
+      () => "a five-character SQLSTATE such as 42P01, optionally followed by :<text>",
+    ),
+    Flag.atLeast(0),
   ),
   failOn: Flag.Literals("fail-on", ["none", "warning", "error"] as const).pipe(
     Flag.withDescription("Error level to exit with non-zero status."),
@@ -60,6 +71,15 @@ export const dbLintCommand = Command.make("lint", config).pipe(
       command: "supabase db lint --fail-on error",
       description: "Exit with a non-zero status only if errors are found",
     },
+    {
+      command: "supabase db lint --ignore '42P01:pg_temp.' --fail-on error",
+      description: "Ignore missing-relation errors whose message contains `pg_temp.`",
+    },
+    {
+      command: `supabase db lint --ignore '42P01:"scratch_rows"' --fail-on error`,
+      description:
+        "Ignore a missing-relation error for an unqualified temp table by its quoted name",
+    },
   ]),
   Command.withHandler((flags) =>
     dbLint(flags).pipe(
@@ -68,9 +88,9 @@ export const dbLintCommand = Command.make("lint", config).pipe(
           schema: flags.schema,
           level: flags.level,
           "fail-on": flags.failOn,
+          ignore: flags.ignore,
         },
-        // level/fail-on are auto-detected as safe (Flag.Literals); --schema stays redacted (no
-        // established safelist).
+        // --schema and --ignore stay redacted: schema names and ignore text are user data.
         config,
         aliases: { s: "schema" },
       }),
@@ -88,7 +108,7 @@ export const dbLintCommand = Command.make("lint", config).pipe(
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(
-      { operations: [], noApiEffectFlags: ["schema", "level", "fail-on"] },
+      { operations: [], noApiEffectFlags: ["schema", "level", "ignore", "fail-on"] },
       dbConfig,
       withCondition(linkedProjectCache, { dbTarget: ["linked"] }),
       branchResolution,

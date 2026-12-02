@@ -12,7 +12,7 @@ import {
   Stream,
   type Scope,
 } from "effect";
-import { inferFunctionsManifest, type CliConfig } from "@supabase/config/effect";
+import { inferFunctionsManifest, type CliConfig } from "@supabase/config/effect/io";
 import { Output } from "../../../shared/output/output.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
