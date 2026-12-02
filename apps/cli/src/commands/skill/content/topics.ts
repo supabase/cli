@@ -1,6 +1,7 @@
 import { Option } from "effect";
 import dbQueryBody from "./db-query.md" with { type: "text" };
 import functionsBody from "./functions.md" with { type: "text" };
+import localDevBody from "./local-dev.md" with { type: "text" };
 import migrationsBody from "./migrations.md" with { type: "text" };
 import overviewBody from "./overview.md" with { type: "text" };
 
@@ -32,6 +33,12 @@ export const topics = [
     title: "Edge Functions: new, serve, deploy, download",
     summary: "Create, serve, deploy, and download Edge Functions.",
     body: functionsBody,
+  },
+  {
+    slug: "local-dev",
+    title: "Local stack: start, status, stop",
+    summary: "Start, check, and stop the local stack.",
+    body: localDevBody,
   },
   {
     slug: "migrations",
