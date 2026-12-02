@@ -93,7 +93,7 @@ import {
 } from "../declarative.errors.ts";
 import { commandRuntimeLayer } from "../../../../../shared/runtime/command-runtime.layer.ts";
 import {
-  dbSchemaDeclarativeSyncHandler,
+  withDbSchemaDeclarativeSyncTelemetry,
   type DbSchemaDeclarativeSyncFlags,
 } from "./sync.command.ts";
 import { dbSchemaDeclarativeSync } from "./sync.handler.ts";
@@ -1526,7 +1526,8 @@ describe("db schema declarative sync integration", () => {
     const analytics = mockContextualAnalytics();
     return Effect.gen(function* () {
       yield* seedDeclarative(tmp.current);
-      yield* dbSchemaDeclarativeSyncHandler(flags({ exitCode: true }));
+      const merged = flags({ exitCode: true });
+      yield* dbSchemaDeclarativeSync(merged).pipe(withDbSchemaDeclarativeSyncTelemetry(merged));
       expect(analytics.captured[0]?.properties.exit_code).toBe(2);
     }).pipe(
       Effect.provide(

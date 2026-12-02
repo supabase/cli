@@ -72,27 +72,24 @@ export type DbSchemaDeclarativeSyncFlags = CliCommand.Command.Config.Infer<typeo
   readonly strictCoverage: boolean;
 };
 
-export const dbSchemaDeclarativeSyncHandler = (merged: DbSchemaDeclarativeSyncFlags) =>
-  dbSchemaDeclarativeSync(merged).pipe(
-    withCommandTelemetry({
-      flags: {
-        "no-cache": merged.noCache,
-        "strict-coverage": merged.strictCoverage,
-        schema: merged.schema,
-        file: merged.file,
-        name: merged.name,
-        apply: merged.apply,
-        "no-apply": merged.noApply,
-        "fail-on-destructive": merged.failOnDestructive,
-        "exit-code": merged.exitCode,
-      },
-      // Telemetry reports changed flags by canonical name, so map the shorthands: `sync
-      // -s public -f out.sql` must log `schema`/`file`.
-      aliases: { s: "schema", f: "file" },
-      exitCodeTwoIsResult: true,
-    }),
-    withJsonErrorHandling,
-  );
+export const withDbSchemaDeclarativeSyncTelemetry = (merged: DbSchemaDeclarativeSyncFlags) =>
+  withCommandTelemetry({
+    flags: {
+      "no-cache": merged.noCache,
+      "strict-coverage": merged.strictCoverage,
+      schema: merged.schema,
+      file: merged.file,
+      name: merged.name,
+      apply: merged.apply,
+      "no-apply": merged.noApply,
+      "fail-on-destructive": merged.failOnDestructive,
+      "exit-code": merged.exitCode,
+    },
+    // Telemetry reports changed flags by canonical name, so map the shorthands: `sync
+    // -s public -f out.sql` must log `schema`/`file`.
+    aliases: { s: "schema", f: "file" },
+    exitCodeTwoIsResult: true,
+  });
 
 export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
   Command.withDescription(
@@ -125,7 +122,10 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
         noCache: shared.noCache,
         strictCoverage: shared.strictCoverage,
       };
-      return yield* dbSchemaDeclarativeSyncHandler(merged);
+      return yield* dbSchemaDeclarativeSync(merged).pipe(
+        withDbSchemaDeclarativeSyncTelemetry(merged),
+        withJsonErrorHandling,
+      );
     }),
   ),
   Command.provide(dbSchemaDeclarativeSyncRuntimeLayer),
