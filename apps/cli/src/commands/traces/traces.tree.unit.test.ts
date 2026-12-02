@@ -15,6 +15,7 @@ interface SpanOverrides {
   readonly isError?: boolean;
   readonly startMs?: number;
   readonly endMs?: number;
+  readonly hasReliableStart?: boolean;
 }
 
 function msToNs(ms: number): bigint {
@@ -27,6 +28,7 @@ function span(overrides: SpanOverrides): TraceSpanRecord {
     parentSpanId: undefined,
     label: overrides.spanId,
     isError: false,
+    hasReliableStart: true,
     ...rest,
     startNs: msToNs(startMs),
     durationNs: msToNs(endMs - startMs),
@@ -227,5 +229,33 @@ describe("summarizeTrace", () => {
 
     const summary = summarizeTrace(flattenSpanTree(tree));
     expect(summary.slowestNonRootSpanId).toBeUndefined();
+  });
+
+  it("excludes an unreliable start time from the trace-wide origin, but still counts that span", () => {
+    const tree = buildSpanTree([
+      span({ spanId: "root", startMs: 1_000, endMs: 1_500 }),
+      span({ spanId: "normal-child", parentSpanId: "root", startMs: 1_000, endMs: 1_200 }),
+      // Simulates a span whose start_time failed to parse: startNs is an arbitrary placeholder
+      // (epoch via the default startMs: 0), which must not become the trace's reported origin.
+      span({
+        spanId: "bad-timestamp-child",
+        parentSpanId: "root",
+        endMs: 50,
+        hasReliableStart: false,
+      }),
+    ]);
+
+    const summary = summarizeTrace(flattenSpanTree(tree));
+    expect(summary.spanCount).toBe(3);
+    expect(summary.hasReliableStart).toBe(true);
+    expect(summary.startMs).toBe(1_000);
+  });
+
+  it("reports no reliable origin when every span's start time is unreliable", () => {
+    const tree = buildSpanTree([span({ spanId: "root", endMs: 10, hasReliableStart: false })]);
+
+    const summary = summarizeTrace(flattenSpanTree(tree));
+    expect(summary.spanCount).toBe(1);
+    expect(summary.hasReliableStart).toBe(false);
   });
 });

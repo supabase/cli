@@ -40,12 +40,16 @@ const mapTracesError = mapHttpError({
 
 function toRenderSpan(resource: TraceSpanResource): TraceRenderInput["spans"][number] {
   const { attributes } = resource;
+  const startNs = parseIsoTimestampNs(attributes.start_time);
   return {
     spanId: resource.id,
     parentSpanId: attributes.parent_span_id ?? undefined,
     name: attributes.span_name,
     serviceName: attributes.service_name,
-    startNs: parseIsoTimestampNs(attributes.start_time) ?? 0n,
+    // An unparseable start_time falls back to a placeholder for tree position only; it must not
+    // reach the trace-wide origin/end (see TraceSpanRecord.hasReliableStart).
+    startNs: startNs ?? 0n,
+    hasReliableStart: startNs !== undefined,
     durationNs: BigInt(Math.round(attributes.duration_ns)),
     isError: attributes.status_code.toLowerCase() === "error",
   };
@@ -57,6 +61,7 @@ function toTreeRecord(span: TraceRenderInput["spans"][number]): TraceSpanRecord 
     parentSpanId: span.parentSpanId,
     label: span.name,
     startNs: span.startNs,
+    hasReliableStart: span.hasReliableStart,
     durationNs: span.durationNs,
     isError: span.isError,
   };

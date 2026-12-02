@@ -26,6 +26,7 @@ interface MsSpanInput {
   readonly startMs: number;
   readonly endMs: number;
   readonly isError: boolean;
+  readonly hasReliableStart?: boolean;
 }
 
 function msToNs(ms: number): bigint {
@@ -45,6 +46,7 @@ function trace(spans: ReadonlyArray<MsSpanInput>): TraceRenderInput {
       startNs: msToNs(s.startMs),
       durationNs: msToNs(s.endMs - s.startMs),
       isError: s.isError,
+      hasReliableStart: s.hasReliableStart ?? true,
     })),
   };
 }
@@ -190,6 +192,49 @@ describe("renderTrace", () => {
     expect(output.includes("\u001b")).toBe(false);
     expect(output.includes("\u0007")).toBe(false);
     expect(output).toContain(`First error span: ${shortenTraceId("evil[31m;rm -rf")}`);
+  });
+
+  it("keeps a span with an unparseable start time visible, without corrupting the trace summary or sibling offsets", () => {
+    const output = renderTrace(
+      trace([
+        {
+          ...baseSpan,
+          spanId: "root",
+          parentSpanId: undefined,
+          name: "app.request",
+          startMs: 1_000,
+          endMs: 1_500,
+          isError: false,
+        },
+        {
+          ...baseSpan,
+          spanId: "normal-child",
+          parentSpanId: "root",
+          name: "normal.step",
+          startMs: 1_100,
+          endMs: 1_200,
+          isError: false,
+        },
+        {
+          ...baseSpan,
+          spanId: "bad-timestamp-child",
+          parentSpanId: "root",
+          name: "broken.step",
+          startMs: 0,
+          endMs: 50,
+          isError: false,
+          hasReliableStart: false,
+        },
+      ]),
+      { fancy: false },
+    );
+    // The trace's reported start/offsets still reflect the two reliable spans (epoch 1000ms in),
+    // not the placeholder epoch-0 value the unreliable span carries internally.
+    expect(output).toContain("started 1970-01-01T00:00:01.000Z");
+    expect(output).toContain("normal.step (api)");
+    expect(output).toMatch(/normal\.step \(api\).*\+100ms/);
+    expect(output).toContain("broken.step (api)");
+    expect(output).toMatch(/broken\.step \(api\)\s+unknown/);
   });
 
   it("indents nested spans with ASCII spacing and no color when fancy is false", () => {

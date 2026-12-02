@@ -71,6 +71,12 @@ uses plain two-space indentation with no color and no truncation. In a TTY, long
 truncated to the terminal width with an ellipsis. Span and service names are stripped of control
 characters and ANSI escape sequences before printing (customer-controlled data).
 
+A span whose `start_time` doesn't parse is still shown (never dropped), with `unknown` in its
+`START` column instead of an offset, and its timestamp is excluded from the trace-wide origin/
+duration so it can't drag the summary line or every other span's offset off to an unrelated
+instant. If no span in the trace has a parseable `start_time`, the summary line reads
+`started unknown` instead of a fabricated date.
+
 ### `--output-format json` / `--output-format stream-json`
 
 A single structured payload via `Output.success`:

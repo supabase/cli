@@ -11,6 +11,13 @@ export interface TraceSpanRecord {
   readonly startNs: bigint;
   readonly durationNs: bigint;
   readonly isError: boolean;
+  /**
+   * `false` when the source `start_time` didn't parse (`startNs` is then an arbitrary
+   * placeholder, used only to give the span a deterministic tree position). Such a span is never
+   * dropped, but its `startNs` must not affect the trace-wide origin/end: one bad timestamp would
+   * otherwise drag every other span's displayed offset along with it.
+   */
+  readonly hasReliableStart: boolean;
 }
 
 export interface TraceSpanNode {
@@ -149,19 +156,13 @@ export interface TraceSummary {
   /** Trace origin, exact nanoseconds since epoch; use this (not `startMs`) to compute per-span
    * offsets so they stay exact relative to the trace, not doubly-rounded. */
   readonly startNs: bigint;
+  /** `false` when no span in the trace had a parseable start_time — `startMs`/`startNs` are then
+   * an arbitrary placeholder (epoch), not a real instant. */
+  readonly hasReliableStart: boolean;
   readonly durationMs: number;
   readonly errorSpanIds: ReadonlyArray<string>;
   readonly slowestNonRootSpanId: string | undefined;
 }
-
-const EMPTY_SUMMARY: TraceSummary = {
-  spanCount: 0,
-  startMs: 0,
-  startNs: 0n,
-  durationMs: 0,
-  errorSpanIds: [],
-  slowestNonRootSpanId: undefined,
-};
 
 /** Summarizes a flattened trace: overall span, trace duration, error spans, and the slowest non-root span. */
 export function summarizeTrace(flattened: ReadonlyArray<FlattenedSpan>): TraceSummary {
@@ -171,21 +172,28 @@ export function summarizeTrace(flattened: ReadonlyArray<FlattenedSpan>): TraceSu
   let slowestNonRootSpanId: string | undefined;
   let slowestDurationNs: bigint | undefined;
   for (const { span, depth } of flattened) {
-    if (startNs === undefined || span.startNs < startNs) startNs = span.startNs;
-    const spanEndNs = span.startNs + span.durationNs;
-    if (endNs === undefined || spanEndNs > endNs) endNs = spanEndNs;
+    if (span.hasReliableStart) {
+      if (startNs === undefined || span.startNs < startNs) startNs = span.startNs;
+      const spanEndNs = span.startNs + span.durationNs;
+      if (endNs === undefined || spanEndNs > endNs) endNs = spanEndNs;
+    }
     if (span.isError) errorSpanIds.push(span.spanId);
     if (depth > 0 && (slowestDurationNs === undefined || span.durationNs > slowestDurationNs)) {
       slowestDurationNs = span.durationNs;
       slowestNonRootSpanId = span.spanId;
     }
   }
-  if (startNs === undefined || endNs === undefined) return EMPTY_SUMMARY;
+  // Every span (including one with an unparseable start_time) counts toward spanCount/errors/the
+  // slowest span; only the trace-wide origin/end fall back to a placeholder when no span in the
+  // trace had a reliable start.
+  const resolvedStartNs = startNs ?? 0n;
+  const resolvedEndNs = endNs ?? resolvedStartNs;
   return {
     spanCount: flattened.length,
-    startMs: Number(startNs / 1_000_000n),
-    startNs,
-    durationMs: Number(endNs - startNs) / 1_000_000,
+    startMs: Number(resolvedStartNs / 1_000_000n),
+    startNs: resolvedStartNs,
+    hasReliableStart: startNs !== undefined,
+    durationMs: Number(resolvedEndNs - resolvedStartNs) / 1_000_000,
     errorSpanIds,
     slowestNonRootSpanId,
   };
@@ -221,9 +229,11 @@ export function summarizeSpanTree(nodes: ReadonlyArray<TraceSpanNode>): TraceSum
     const { node, depth } = stack.pop()!;
     const { span } = node;
     spanCount++;
-    if (startNs === undefined || span.startNs < startNs) startNs = span.startNs;
-    const spanEndNs = span.startNs + span.durationNs;
-    if (endNs === undefined || spanEndNs > endNs) endNs = spanEndNs;
+    if (span.hasReliableStart) {
+      if (startNs === undefined || span.startNs < startNs) startNs = span.startNs;
+      const spanEndNs = span.startNs + span.durationNs;
+      if (endNs === undefined || spanEndNs > endNs) endNs = spanEndNs;
+    }
     if (span.isError) errorSpanIds.push(span.spanId);
     if (depth > 0 && (slowestDurationNs === undefined || span.durationNs > slowestDurationNs)) {
       slowestDurationNs = span.durationNs;
@@ -232,12 +242,14 @@ export function summarizeSpanTree(nodes: ReadonlyArray<TraceSpanNode>): TraceSum
     pushSiblings(node.children, depth + 1);
   }
 
-  if (spanCount === 0 || startNs === undefined || endNs === undefined) return EMPTY_SUMMARY;
+  const resolvedStartNs = startNs ?? 0n;
+  const resolvedEndNs = endNs ?? resolvedStartNs;
   return {
     spanCount,
-    startMs: Number(startNs / 1_000_000n),
-    startNs,
-    durationMs: Number(endNs - startNs) / 1_000_000,
+    startMs: Number(resolvedStartNs / 1_000_000n),
+    startNs: resolvedStartNs,
+    hasReliableStart: startNs !== undefined,
+    durationMs: Number(resolvedEndNs - resolvedStartNs) / 1_000_000,
     errorSpanIds,
     slowestNonRootSpanId,
   };

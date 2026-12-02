@@ -61,12 +61,23 @@ export interface TraceRenderInput {
     readonly startNs: bigint;
     readonly durationNs: bigint;
     readonly isError: boolean;
+    readonly hasReliableStart: boolean;
   }>;
 }
 
 /** Exact fractional milliseconds between two nanosecond instants; rounds only for display. */
 function msBetween(laterNs: bigint, earlierNs: bigint): number {
   return Number(laterNs - earlierNs) / 1_000_000;
+}
+
+const UNKNOWN_START = "unknown";
+
+/** The offset column's text: an exact "+Xms"/"Xs" relative to the trace origin, or `UNKNOWN_START`
+ * when the span's own start_time didn't parse — never a number computed from the placeholder. */
+function formatStart(span: TraceSpanRecord, summary: { readonly startNs: bigint }): string {
+  return span.hasReliableStart
+    ? formatOffset(msBetween(span.startNs, summary.startNs))
+    : UNKNOWN_START;
 }
 
 export interface RenderTraceOptions {
@@ -85,6 +96,7 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
     startNs: s.startNs,
     durationNs: s.durationNs,
     isError: s.isError,
+    hasReliableStart: s.hasReliableStart,
   }));
   const flattened = flattenSpanTree(buildSpanTree(records));
   const summary = summarizeTrace(flattened);
@@ -93,7 +105,7 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
     `Trace ${shortenTraceId(input.traceId)} — ${formatDuration(summary.durationMs)}, ` +
     `${summary.spanCount} span${summary.spanCount === 1 ? "" : "s"}, ` +
     `${summary.errorSpanIds.length} error${summary.errorSpanIds.length === 1 ? "" : "s"}, ` +
-    `started ${DateTime.formatIso(DateTime.makeUnsafe(summary.startMs))}`;
+    `started ${summary.hasReliableStart ? DateTime.formatIso(DateTime.makeUnsafe(summary.startMs)) : UNKNOWN_START}`;
 
   if (flattened.length === 0) {
     return `${summaryLine}\n`;
@@ -110,7 +122,7 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
   const terminalWidth = options.terminalWidth ?? DEFAULT_TERMINAL_WIDTH;
   const startWidth = Math.max(
     5,
-    ...flattened.map((f) => stringWidth(formatOffset(msBetween(f.span.startNs, summary.startNs)))),
+    ...flattened.map((f) => stringWidth(formatStart(f.span, summary))),
   );
   const durationWidth = Math.max(
     8,
@@ -128,7 +140,7 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
     const cell = spanCells[index]!;
     const rawSpanText = `${cell.prefix}${cell.label}${cell.marker}`;
     const spanText = options.fancy ? truncate(rawSpanText, spanWidth) : rawSpanText;
-    const start = formatOffset(msBetween(entry.span.startNs, summary.startNs));
+    const start = formatStart(entry.span, summary);
     const duration = formatDuration(Number(entry.span.durationNs) / 1_000_000);
     const id = shortenTraceId(sanitizeInlineName(entry.span.spanId));
     const line = `${padEnd(spanText, spanWidth)}  ${padEnd(start, startWidth)}  ${padEnd(duration, durationWidth)}  ${id}`;
