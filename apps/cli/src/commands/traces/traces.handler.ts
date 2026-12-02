@@ -125,7 +125,8 @@ export const tracesGet = Effect.fn("Traces.get")(function* (flags: TracesFlags) 
         renderTrace(
           { traceId, partial: response.meta.partial, spans: renderSpans },
           {
-            fancy: supportsColor({ hasColors: () => tty.stdoutIsTty }),
+            interactive: tty.stdoutIsTty,
+            color: supportsColor({ hasColors: () => tty.stdoutIsTty }),
             terminalWidth: tty.stdoutColumns,
           },
         ),

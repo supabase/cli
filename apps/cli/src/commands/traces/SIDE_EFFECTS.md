@@ -67,13 +67,21 @@ spans), a blank line, an indented span tree with `SPAN`, `START`, `DURATION`, `I
 from the earliest span; span ids shortened to 8 characters), and — only when the trace has error
 spans — a closing line naming the first error span's id. Each span's label is
 `<span_name> (<service_name>)`.
-The slowest non-root span is marked `[slowest]` (`⏱` in a color-capable TTY) and every error span
-is marked `[error]` (`✗` in a color-capable TTY). In a color-capable TTY, the span tree uses Unicode
-box-drawing glyphs (`├─`, `└─`) and colors error rows red and the slowest row yellow; otherwise it
-uses plain two-space indentation with no color and no truncation. In a TTY, long span labels are
-truncated to the terminal width with an ellipsis; the slowest/error marker is reserved space ahead
-of truncation, so it's never cut off regardless of label length or indentation depth. Span and
-service names are stripped of control characters and ANSI escape sequences before printing
+Layout (Unicode glyphs vs. plain indentation, and width-bounded truncation) and color are
+independent, driven by separate signals: layout follows stdout's TTY status, color follows
+[the established NO_COLOR/CLICOLOR convention](../../../command-internal/colors.ts). A span tree
+on an interactive stdout uses Unicode box-drawing glyphs (`├─`, `└─`) and bounds the `SPAN` column
+to the terminal width, truncating a long label with an ellipsis; non-interactive output (piped or
+redirected) uses plain two-space indentation and never truncates, regardless of color — forcing
+color (`CLICOLOR_FORCE`) on piped output doesn't make it interactive, and suppressing color
+(`NO_COLOR`, `CI`) on a real terminal doesn't turn off width bounding. The slowest non-root span is
+marked `[slowest]` (`⏱` when interactive) and every error span is marked `[error]` (`✗` when
+interactive); the marker is reserved space ahead of truncation, so it's never cut off regardless of
+label length or indentation depth. Color (red for error rows, yellow for the slowest row) applies
+only when both color is supported and the given stream itself reports color capability. A terminal
+too narrow to give the `SPAN` column a usable minimum (12 columns, after the other columns) falls
+back to unbounded, untruncated sizing while keeping Unicode glyphs if otherwise interactive. Span
+and service names are stripped of control characters and ANSI escape sequences before printing
 (customer-controlled data).
 
 A span whose `start_time` doesn't parse is still shown (never dropped), with `unknown` in its

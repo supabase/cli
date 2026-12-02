@@ -83,9 +83,22 @@ function formatStart(span: TraceSpanRecord, summary: { readonly startNs: bigint 
     : UNKNOWN_START;
 }
 
+/** Comfortable minimum span-column width for the bounded, truncating interactive layout. Below
+ * this, bounding the column would floor the row wider than the real terminal, so the layout falls
+ * back to content-driven (unbounded) sizing instead — same as non-interactive output. */
+const MIN_SPAN_WIDTH = 12;
+
 export interface RenderTraceOptions {
-  /** Color and Unicode tree glyphs; plain ASCII with no truncation otherwise. */
-  readonly fancy: boolean;
+  /**
+   * Whether output is going to an interactive terminal: drives Unicode tree glyphs (vs plain
+   * two-space indentation) and width-bounded truncation. Driven by TTY status, not color support
+   * — `color: true` on a piped stream (e.g. `CLICOLOR_FORCE`) must not truncate output meant for a
+   * file or another program, and `color: false` on a real terminal (e.g. `NO_COLOR`) must still
+   * produce rows bounded to its width.
+   */
+  readonly interactive: boolean;
+  /** Whether to wrap error/slowest rows in ANSI color, independent of `interactive`. */
+  readonly color: boolean;
   readonly terminalWidth?: number;
   readonly colorStream?: ColorStream;
 }
@@ -117,10 +130,14 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
   }
 
   const spanCells = flattened.map(({ span, depth, isLastChild, ancestorHasMoreSiblings }) => {
-    const prefix = treePrefix(isLastChild, ancestorHasMoreSiblings, options.fancy);
+    const prefix = treePrefix(isLastChild, ancestorHasMoreSiblings, options.interactive);
     const marker =
-      span.spanId === summary.slowestNonRootSpanId ? (options.fancy ? " ⏱" : " [slowest]") : "";
-    const errorMarker = span.isError ? (options.fancy ? " ✗" : " [error]") : "";
+      span.spanId === summary.slowestNonRootSpanId
+        ? options.interactive
+          ? " ⏱"
+          : " [slowest]"
+        : "";
+    const errorMarker = span.isError ? (options.interactive ? " ✗" : " [error]") : "";
     return { prefix, label: span.label, marker: `${marker}${errorMarker}`, depth };
   });
 
@@ -135,8 +152,9 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
   );
   const idWidth = SHORT_ID_LENGTH;
   const fixedWidth = startWidth + 2 + durationWidth + 2 + idWidth;
-  const spanWidth = options.fancy
-    ? Math.max(12, terminalWidth - fixedWidth - 2)
+  const boundedLayout = options.interactive && terminalWidth - fixedWidth - 2 >= MIN_SPAN_WIDTH;
+  const spanWidth = boundedLayout
+    ? terminalWidth - fixedWidth - 2
     : Math.max(...spanCells.map((c) => stringWidth(c.prefix + c.label + c.marker)), "SPAN".length);
 
   const header = `${padEnd("SPAN", spanWidth)}  ${padEnd("START", startWidth)}  ${padEnd("DURATION", durationWidth)}  ID`;
@@ -148,14 +166,14 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
     // drop it — it's otherwise a span's only row-level sign of "slowest" when it's also colored
     // red for being an error.
     const markerWidth = stringWidth(cell.marker);
-    const spanText = options.fancy
+    const spanText = boundedLayout
       ? `${truncate(`${cell.prefix}${cell.label}`, Math.max(1, spanWidth - markerWidth))}${cell.marker}`
       : `${cell.prefix}${cell.label}${cell.marker}`;
     const start = formatStart(entry.span, summary);
     const duration = formatDuration(Number(entry.span.durationNs) / 1_000_000);
     const id = shortenTraceId(sanitizeInlineName(entry.span.spanId));
     const line = `${padEnd(spanText, spanWidth)}  ${padEnd(start, startWidth)}  ${padEnd(duration, durationWidth)}  ${id}`;
-    if (!options.fancy) return line;
+    if (!options.color) return line;
     const colorStream = options.colorStream ?? process.stdout;
     if (entry.span.isError) return red(line, colorStream);
     if (entry.span.spanId === summary.slowestNonRootSpanId) return yellow(line, colorStream);

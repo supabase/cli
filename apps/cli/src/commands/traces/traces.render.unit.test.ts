@@ -81,7 +81,7 @@ describe("renderTrace", () => {
           isError: false,
         },
       ]),
-      { fancy: false },
+      { interactive: false, color: false },
     );
     expect(output).toContain(
       "Trace 7f3a9c2b — 100ms, 1 span, 0 errors, started 1970-01-01T00:00:00.000Z",
@@ -104,7 +104,7 @@ describe("renderTrace", () => {
         ],
         true,
       ),
-      { fancy: false },
+      { interactive: false, color: false },
     );
     expect(output).toContain(
       "Trace 7f3a9c2b — 100ms, 1 span, 0 errors, started 1970-01-01T00:00:00.000Z " +
@@ -128,7 +128,7 @@ describe("renderTrace", () => {
         ],
         false,
       ),
-      { fancy: false },
+      { interactive: false, color: false },
     );
     expect(output).not.toContain("partial");
   });
@@ -173,7 +173,7 @@ describe("renderTrace", () => {
           isError: true,
         },
       ]),
-      { fancy: false },
+      { interactive: false, color: false },
     );
     expect(output).toContain("slow.step (api) [slowest]");
     expect(output).toContain("broken.step (api) [error]");
@@ -194,7 +194,7 @@ describe("renderTrace", () => {
           isError: false,
         },
       ]),
-      { fancy: false },
+      { interactive: false, color: false },
     );
     expect(output).toContain("db.query (postgrest)");
   });
@@ -213,7 +213,7 @@ describe("renderTrace", () => {
           isError: false,
         },
       ]),
-      { fancy: false },
+      { interactive: false, color: false },
     );
     expect(output).toContain("evil[31m;rm -rf span (api)");
     expect(output.includes("\u001b")).toBe(false);
@@ -234,7 +234,7 @@ describe("renderTrace", () => {
           isError: true,
         },
       ]),
-      { fancy: false },
+      { interactive: false, color: false },
     );
     expect(output.includes("\u001b")).toBe(false);
     expect(output.includes("\u0007")).toBe(false);
@@ -273,7 +273,7 @@ describe("renderTrace", () => {
           hasReliableStart: false,
         },
       ]),
-      { fancy: false },
+      { interactive: false, color: false },
     );
     // The trace's reported start/offsets still reflect the two reliable spans (epoch 1000ms in),
     // not the placeholder epoch-0 value the unreliable span carries internally.
@@ -284,7 +284,7 @@ describe("renderTrace", () => {
     expect(output).toMatch(/broken\.step \(api\)\s+unknown/);
   });
 
-  it("indents nested spans with ASCII spacing and no color when fancy is false", () => {
+  it("indents nested spans with ASCII spacing and no color when not interactive", () => {
     const output = renderTrace(
       trace([
         {
@@ -306,13 +306,13 @@ describe("renderTrace", () => {
           isError: true,
         },
       ]),
-      { fancy: false, colorStream: COLOURED },
+      { interactive: false, color: false, colorStream: COLOURED },
     );
     expect(output).toContain("  child.op");
     expect(output).not.toContain("\u001b[");
   });
 
-  it("indents nested spans with Unicode tree glyphs and colors an error row when fancy is true", () => {
+  it("indents nested spans with Unicode tree glyphs and colors an error row when interactive", () => {
     const output = renderTrace(
       trace([
         {
@@ -334,13 +334,13 @@ describe("renderTrace", () => {
           isError: true,
         },
       ]),
-      { fancy: true, colorStream: COLOURED },
+      { interactive: true, color: true, colorStream: COLOURED },
     );
     expect(output).toContain("└─ child.op");
     expect(output).toContain("\u001b[");
   });
 
-  it("renders plain text with no color when the stream doesn't support it, even if fancy is true", () => {
+  it("renders plain text with no color when the stream doesn't support it, even with color requested", () => {
     const output = renderTrace(
       trace([
         {
@@ -353,9 +353,99 @@ describe("renderTrace", () => {
           isError: true,
         },
       ]),
-      { fancy: true, colorStream: PLAIN },
+      { interactive: true, color: true, colorStream: PLAIN },
     );
     expect(output).not.toContain("\u001b[");
+  });
+
+  it("doesn't truncate a long label when output isn't interactive, even with color forced", () => {
+    const output = renderTrace(
+      trace([
+        {
+          ...baseSpan,
+          spanId: "root",
+          parentSpanId: undefined,
+          name: "root.op",
+          startMs: 0,
+          endMs: 100,
+          isError: false,
+        },
+        {
+          ...baseSpan,
+          spanId: "child",
+          parentSpanId: "root",
+          name: "a".repeat(80),
+          startMs: 1,
+          endMs: 50,
+          isError: false,
+        },
+      ]),
+      // CLICOLOR_FORCE-style: color requested on a piped (non-interactive) stream must not
+      // truncate output meant for a file or another program.
+      { interactive: false, color: true, terminalWidth: 40, colorStream: COLOURED },
+    );
+    expect(output).toContain("a".repeat(80));
+    expect(output).not.toContain("…");
+  });
+
+  it("still bounds and truncates a long label on a real narrow terminal with color suppressed", () => {
+    const output = renderTrace(
+      trace([
+        {
+          ...baseSpan,
+          spanId: "root",
+          parentSpanId: undefined,
+          name: "root.op",
+          startMs: 0,
+          endMs: 100,
+          isError: false,
+        },
+        {
+          ...baseSpan,
+          spanId: "child",
+          parentSpanId: "root",
+          name: "a".repeat(80),
+          startMs: 1,
+          endMs: 50,
+          isError: false,
+        },
+      ]),
+      // NO_COLOR-style: suppressing color on a real, narrow terminal must not produce
+      // unbounded-width rows.
+      { interactive: true, color: false, terminalWidth: 40, colorStream: PLAIN },
+    );
+    expect(output).toContain("…");
+    expect(output).not.toContain("\u001b[");
+  });
+
+  it("falls back to unbounded (but still interactive) layout when the terminal is too narrow to bound usefully", () => {
+    const output = renderTrace(
+      trace([
+        {
+          ...baseSpan,
+          spanId: "root",
+          parentSpanId: undefined,
+          name: "root.op",
+          startMs: 0,
+          endMs: 100,
+          isError: false,
+        },
+        {
+          ...baseSpan,
+          spanId: "child",
+          parentSpanId: "root",
+          name: "a normal label",
+          startMs: 1,
+          endMs: 50,
+          isError: false,
+        },
+      ]),
+      // Too narrow for even the minimum bounded span column (fixedWidth + MIN_SPAN_WIDTH + 2).
+      { interactive: true, color: false, terminalWidth: 20 },
+    );
+    // Unicode glyphs still render (interactive), but the label isn't truncated.
+    expect(output).toContain("└─ a normal label");
+    expect(output).not.toContain("…");
   });
 
   it("reserves room for the slowest/error markers so truncating a long label can't hide them", () => {
@@ -382,7 +472,7 @@ describe("renderTrace", () => {
           isError: true,
         },
       ]),
-      { fancy: true, terminalWidth: 40, colorStream: COLOURED },
+      { interactive: true, color: true, terminalWidth: 40, colorStream: COLOURED },
     );
 
     const childLine = output.split("\n").find((line) => line.includes("…"));
