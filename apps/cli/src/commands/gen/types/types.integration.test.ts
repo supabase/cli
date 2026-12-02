@@ -2025,6 +2025,7 @@ describe("gen types", () => {
           );
           expect(out.stderrText).toContain("Connecting to 127.0.0.1 5432");
           expect(out.stderrText).not.toContain("unformatted");
+          expect(out.stderrText).not.toContain("experimental");
           expect(out.stdoutText).toContain(scenario.stdout);
           expect(dbConfig.resolves).toHaveLength(1);
           expect(dbConfig.resolves[0]?.target).toEqual({
@@ -2042,6 +2043,28 @@ describe("gen types", () => {
         }).pipe(Effect.provide(BunServices.layer)),
       );
     }
+
+    it.effect("warns on stderr that the json language is experimental", () =>
+      Effect.gen(function* () {
+        const metadata = '{"version":1,"tables":[]}';
+        const { layer, out, generator } = yield* setup({
+          args: ["gen", "types", "--lang", "json", `--remote=${VALID_REF}`],
+          generatorOutput: metadata,
+        });
+        yield* genTypes(
+          defaultFlags({
+            remote: Option.some({ _tag: "Ref", ref: VALID_REF } as const),
+            lang: "json",
+          }),
+        ).pipe(Effect.provide(layer));
+
+        expect(generator.calls[0]?.lang).toBe("json");
+        expect(out.stdoutText).toBe(metadata);
+        expect(out.stderrText).toContain(
+          "Warning: --lang json is experimental. Its output format may change in any release.",
+        );
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
     it.effect("resolves the linked workdir DB without ad-hoc project-ref semantics", () =>
       Effect.gen(function* () {
