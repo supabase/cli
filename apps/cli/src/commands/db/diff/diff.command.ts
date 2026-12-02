@@ -131,10 +131,7 @@ export const dbDiffCommand = Command.make("diff", config).pipe(
     },
   ]),
   Command.withHandler((flags) =>
-    dbDiff(flags).pipe(
-      withCommandTelemetry({ flags, config, redactFlags: ["output"] }),
-      withJsonErrorHandling,
-    ),
+    dbDiff(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(dbDiffRuntimeLayer),
   Command.provide(cliConfigValuesLayer),

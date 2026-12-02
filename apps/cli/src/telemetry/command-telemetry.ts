@@ -93,8 +93,6 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
   // Declarations supply canonical names, aliases, and choice disclosure. Arguments and values
   // outside this config do not supply flag values.
   readonly config?: Readonly<Record<string, Param.Any>>;
-  // Canonical names whose values must stay redacted, even if their declaration is a choice.
-  readonly redactFlags?: ReadonlyArray<string>;
   // Canonical names whose local shorthand was not previously collected.
   readonly omitAliasesFor?: ReadonlyArray<string>;
   // The `-o`/`--output` values this command accepts. Defaults to the resource-command set; `db
@@ -390,7 +388,6 @@ function buildFlagsMap(options: {
   readonly safeFlagSet: ReadonlySet<string>;
   readonly changedFlagNames: ReadonlyArray<string>;
   readonly declarations: ReturnType<typeof flagDeclarations> | undefined;
-  readonly redactFlags: ReadonlySet<string>;
   // The target flags' recorded values, read from argv for a command that acts on a project.
   readonly targetFlagValues: ReadonlyMap<string, string | boolean>;
 }): Record<string, unknown> | undefined {
@@ -400,7 +397,6 @@ function buildFlagsMap(options: {
     safeFlagSet,
     changedFlagNames,
     declarations,
-    redactFlags,
     targetFlagValues,
   } = options;
   if (changedFlagNames.length === 0) return undefined;
@@ -423,8 +419,7 @@ function buildFlagsMap(options: {
     const isSafe =
       local === undefined
         ? typeof value === "boolean" || GLOBAL_CHOICE_FLAG_NAMES.has(cliName)
-        : !redactFlags.has(cliName) &&
-          (typeof value === "boolean" || local.choice || safeFlagSet.has(cliName));
+        : typeof value === "boolean" || local.choice || safeFlagSet.has(cliName);
 
     result[cliName] = isSafe ? (value ?? REDACTED_VALUE) : REDACTED_VALUE;
   }
@@ -465,7 +460,6 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
 ) {
   const safeFlagSet = new Set(options?.safeFlags ?? []);
   const declarations = options?.config === undefined ? undefined : flagDeclarations(options.config);
-  const redactFlags = new Set(options?.redactFlags);
   const aliases = {
     ...GLOBAL_SHORT_ALIASES,
     ...shortAliases(declarations?.values() ?? [], options?.omitAliasesFor),
@@ -497,7 +491,6 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
           safeFlagSet,
           changedFlagNames,
           declarations,
-          redactFlags,
           targetFlagValues: actsOnTarget ? extractTargetFlagValues(args) : new Map(),
         });
         const analyticsContext = {

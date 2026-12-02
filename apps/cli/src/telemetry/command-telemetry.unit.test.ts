@@ -498,45 +498,41 @@ describe("withCommandTelemetry", () => {
     },
   );
 
-  it.live(
-    "records shorthand names while redacting strings and an explicitly excluded choice",
-    () => {
-      const analytics = mockContextualAnalytics();
+  it.live("records shorthand names while redacting strings and preserving declared choices", () => {
+    const analytics = mockContextualAnalytics();
 
-      return Effect.void.pipe(
-        withCommandTelemetry({
-          flags: { dbPassword: Option.some("secret"), file: Option.some("out.sql"), mode: "local" },
-          redactFlags: ["mode"],
-          config: {
-            mode: Flag.Literals("mode", ["local", "remote"] as const).pipe(Flag.withAlias("m")),
-            dbPassword: Flag.String("password").pipe(Flag.withAlias("p"), Flag.optional),
-            file: Flag.String("file").pipe(Flag.withAlias("f"), Flag.optional),
-          },
-        }),
-        Effect.provide(
-          Layer.mergeAll(
-            analytics.layer,
-            mockProcessControl().layer,
-            mockOutput({ format: "text" }).layer,
-            Stdio.layerTest({
-              args: Effect.succeed(["db", "dump", "-p", "secret", "-f", "out.sql", "-m", "local"]),
-            }),
-            commandRuntimeLayer(["db", "dump"]).pipe(Layer.provide(BunCrypto.layer)),
-          ),
-        ),
-        Effect.tap(() =>
-          Effect.sync(() => {
-            const event = analytics.captured[0];
-            expect(event?.properties.flags).toEqual({
-              password: "<redacted>",
-              file: "<redacted>",
-              mode: "<redacted>",
-            });
+    return Effect.void.pipe(
+      withCommandTelemetry({
+        flags: { dbPassword: Option.some("secret"), file: Option.some("out.sql"), mode: "local" },
+        config: {
+          mode: Flag.Literals("mode", ["local", "remote"] as const).pipe(Flag.withAlias("m")),
+          dbPassword: Flag.String("password").pipe(Flag.withAlias("p"), Flag.optional),
+          file: Flag.String("file").pipe(Flag.withAlias("f"), Flag.optional),
+        },
+      }),
+      Effect.provide(
+        Layer.mergeAll(
+          analytics.layer,
+          mockProcessControl().layer,
+          mockOutput({ format: "text" }).layer,
+          Stdio.layerTest({
+            args: Effect.succeed(["db", "dump", "-p", "secret", "-f", "out.sql", "-m", "local"]),
           }),
+          commandRuntimeLayer(["db", "dump"]).pipe(Layer.provide(BunCrypto.layer)),
         ),
-      );
-    },
-  );
+      ),
+      Effect.tap(() =>
+        Effect.sync(() => {
+          const event = analytics.captured[0];
+          expect(event?.properties.flags).toEqual({
+            password: "<redacted>",
+            file: "<redacted>",
+            mode: "local",
+          });
+        }),
+      ),
+    );
+  });
 
   it.live("records db query shorthand -f under its canonical name file", () => {
     const analytics = mockContextualAnalytics();
@@ -1804,7 +1800,7 @@ describe("withCommandTelemetry", () => {
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { schema: Option.some(["public"]), linked: true },
+        flags: { schema: Option.some(["public"]) },
         config: { schema: Flag.String("schema").pipe(Flag.withAlias("s")) },
       }),
       Effect.provide(
@@ -1832,7 +1828,7 @@ describe("withCommandTelemetry", () => {
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { schema: Option.some(["public"]), linked: true },
+        flags: { schema: Option.some(["public"]) },
         config: { schema: Flag.String("schema").pipe(Flag.withAlias("s")) },
       }),
       Effect.provide(

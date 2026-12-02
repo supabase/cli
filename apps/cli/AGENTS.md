@@ -204,8 +204,9 @@ contracts remain unchanged. Update tests, generated schemas, and user docs.
 > [`src/shared/telemetry/error-tag-stability.unit.test.ts`](src/shared/telemetry/error-tag-stability.unit.test.ts)
 > compares every CLI and `@supabase/config` tag with the committed snapshot.
 
-Native commands use `withCommandTelemetry` from `telemetry/command-telemetry.ts`; pass the
-handler's `flags`, and pass its own `config` when it has choice flags. Preserve the established
+Native commands use `withCommandTelemetry` from `telemetry/command-telemetry.ts`; pass `{ flags, config }`
+for new commands so telemetry can resolve handler keys and local shorthands to canonical flag names
+and recognize declared choices. Preserve the established
 property shape (`flags`, `is_agent`, and `env_signals`), use canonical names and keys from the
 [event catalog](src/shared/telemetry/event-catalog.ts), and redact sensitive values.
 
