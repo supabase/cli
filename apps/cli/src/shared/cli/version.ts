@@ -1,10 +1,18 @@
-// The build scripts replace this symbol with the immutable package version in
-// released binaries. It intentionally is not read from the runtime
+import cliPackageJson from "../../../package.json" with { type: "json" };
+
+// The build scripts replace these symbols with the immutable package versions in
+// released binaries. CLI_VERSION intentionally is not read from the runtime
 // environment: source execution must remain an unambiguous development build.
 declare const SUPABASE_CLI_VERSION: string | undefined;
+declare const SUPABASE_PG_DELTA_VERSION: string | undefined;
 
 export const CLI_VERSION =
   typeof SUPABASE_CLI_VERSION === "string" ? SUPABASE_CLI_VERSION : "0.0.0-dev";
+
+export const PG_DELTA_VERSION =
+  typeof SUPABASE_PG_DELTA_VERSION === "string"
+    ? SUPABASE_PG_DELTA_VERSION
+    : cliPackageJson.devDependencies["@supabase/pg-delta"].replace(/^[~^]/, "");
 
 /**
  * Where a user goes to get a newer CLI. There is no self-update command, so

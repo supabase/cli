@@ -62,6 +62,7 @@ import { testCommand } from "../commands/test/test.command.ts";
 import { telemetryCommand } from "../commands/telemetry/telemetry.command.ts";
 import { unlinkCommand } from "../commands/unlink/unlink.command.ts";
 import { vanitySubdomainsCommand } from "../commands/vanity-subdomains/vanity-subdomains.command.ts";
+import { versionCommand } from "../commands/version/version.command.ts";
 import { whoamiCommand } from "../commands/whoami/whoami.command.ts";
 import { CLI_VERSION, cliBuildChannel } from "../shared/cli/version.ts";
 import { commandExecutorLayer } from "../command-internal/command-executor.ts";
@@ -201,6 +202,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           testCommand,
           unlinkCommand,
           vanitySubdomainsCommand,
+          versionCommand,
           whoamiCommand,
         ],
         options.apiFeatures ?? [],

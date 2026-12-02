@@ -17,12 +17,23 @@ const packageJson = JSON.parse(
 if (packageJson.version === undefined || packageJson.version.length === 0) {
   throw new Error("CLI package version is required for a compiled build");
 }
+const pgDeltaPackageJson = JSON.parse(
+  await Bun.file(
+    new URL("../node_modules/@supabase/pg-delta/package.json", import.meta.url),
+  ).text(),
+) as {
+  version?: string;
+};
+if (pgDeltaPackageJson.version === undefined || pgDeltaPackageJson.version.length === 0) {
+  throw new Error("Bundled @supabase/pg-delta package version is required for a compiled build");
+}
 const result = await Bun.build({
   entrypoints: [entrypoint],
   compile: { outfile },
   ...compileOptions,
   define: {
     SUPABASE_CLI_VERSION: JSON.stringify(packageJson.version),
+    SUPABASE_PG_DELTA_VERSION: JSON.stringify(pgDeltaPackageJson.version),
     ...(await stackReleaseDefine()),
     SUPABASE_FUNCTIONS_SERVE_MAIN_TEMPLATE: JSON.stringify(
       await Effect.runPromise(bundleServeMainTemplate()),
