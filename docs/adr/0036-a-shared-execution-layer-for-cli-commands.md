@@ -1,23 +1,25 @@
 # 0036. A Shared Execution Layer for CLI Commands
 
 **Status**: proposed
-**Date**: 2026-12-02
+**Date**: 2026-12-01
 
 ## Problem Statement
 
-If a handler prints a final result before releasing its resources, a script can receive a success result even though cleanup fails. Moving output into a shared executor fixes the ordering for commands that return a finite result. Applying that change to every handler at once would also change commands whose callers rely on their existing output.
+When commands assemble their own wrappers, every author has to remember which policies apply and in what order. The order matters to callers: a command can announce success before required cleanup fails, or delay a successful result while telemetry is pending.
 
 ## Decision
 
-Keep Effect CLI for parsing and command composition. Separate adoption of the shared invocation lifecycle from ownership of the final output. Choose one output owner for each command:
+Keep Effect CLI for parsing, help, and command composition. Commands define their inputs, operation, result contract, and human-facing presentation. A shared executor applies output, error handling, telemetry, and lifecycle policy by default.
 
-- A managed handler returns a finite result. After the handler and required cleanup succeed, the executor runs optional final presentation and encodes the declared result for machine output. If required cleanup fails, the executor takes the failure path instead.
-- A legacy-output handler can adopt shared project resolution, caching and telemetry while continuing to write its own output. It does not also emit a managed result.
+The executor owns the point at which a managed command can report completion. Scoped services still release the resources they acquire. Terminal success waits for the operation and required cleanup. Optional telemetry and cache work follow delivery and do not determine success.
 
 ## Consequences
 
-Contributors can migrate a command's lifecycle without changing its stdout, stderr or exit behavior. Moving its output later requires checking those behaviors separately. The finite-result executor does not consume a byte stream: commands such as `db dump` and `test db` keep their existing handlers. This decision does not specify how a future executor should represent bytes in machine output.
+Managed commands declare a result schema and return their data. The executor uses that schema to encode the machine result, so handlers need not inspect the output format or implement encoding. Commands that stream their result to stdout keep their existing writers.
+
+Adopting the executor preserves existing payloads, errors, and exit codes. A command can migrate its lifecycle before its output; moving to shared execution does not authorize a new result contract.
 
 ## See Also
 
-- [Command execution guide: choosing a handler](../../apps/cli/docs/code-structure.md#command-execution)
+- [RFC: A Shared Execution Layer for CLI Commands](https://linear.app/supabase/document/rfc-a-shared-execution-layer-for-cli-commands-00d8d32a385b)
+- [Command execution guide: choosing an interface](../../apps/cli/docs/code-structure.md#command-execution)
