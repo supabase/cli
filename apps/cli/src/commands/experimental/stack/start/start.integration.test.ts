@@ -490,7 +490,6 @@ const fakeStack = (
     get hostDestroyed() {
       return hostDestroyed;
     },
-    /** Records a new stack the fake StackApi hands out. */
     create() {
       created += 1;
       return this.stack;
@@ -832,6 +831,24 @@ describe("experimental stack start", () => {
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
+  const bucketLimitConfig = [
+    'project_id = "bucket-limit"',
+    "",
+    "[storage]",
+    'file_size_limit = "25MiB"',
+    "",
+    "[storage.buckets.videos]",
+    'file_size_limit = "40MiB"',
+    "",
+    "[storage.buckets.avatars]",
+    'file_size_limit = "1MiB"',
+    "",
+  ].join("\n");
+  const bucketLimitMessage = [
+    "storage.buckets.videos.file_size_limit (40MiB) exceeds storage.file_size_limit (25MiB).",
+    "Raise storage.file_size_limit or lower the bucket limit.",
+  ].join("\n");
+
   it.effect(
     "rejects a bucket file_size_limit above storage.file_size_limit before creating a stack",
     () =>
@@ -839,36 +856,56 @@ describe("experimental stack start", () => {
         const fs = yield* FileSystem.FileSystem;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-bucket-limit-" });
         yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
-        yield* fs.writeFileString(
-          `${root}/supabase/config.toml`,
-          [
-            'project_id = "bucket-limit"',
-            "",
-            "[storage.buckets.videos]",
-            'file_size_limit = "100MiB"',
-            "",
-            "[storage.buckets.avatars]",
-            'file_size_limit = "1MiB"',
-            "",
-          ].join("\n"),
-        );
+        yield* fs.writeFileString(`${root}/supabase/config.toml`, bucketLimitConfig);
         const fixture = fakeStack();
         const error = yield* stackStart(flags()).pipe(
-          Effect.provide(layers(root, fixture)),
+          Effect.provide(layers(root, fixture, mockOutput(), false)),
           Effect.flip,
         );
         expect(error).toMatchObject({
           _tag: "ExperimentalStackStartError",
           reason: "invalid-config",
         });
-        expect(error.message).toBe(
-          [
-            "storage.buckets.videos.file_size_limit (100MiB) exceeds storage.file_size_limit (50MiB).",
-            "Raise storage.file_size_limit or lower the bucket limit.",
-          ].join("\n"),
-        );
-        expect(error.message).not.toContain("avatars");
+        expect(error.message).toBe(bucketLimitMessage);
         expect(fixture.created).toBe(0);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("rejects a bucket file_size_limit when an existing stack has no saved services", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-bucket-limit-" });
+      yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+      yield* fs.writeFileString(`${root}/supabase/config.toml`, bucketLimitConfig);
+      const fixture = fakeStack();
+      const error = yield* stackStart(flags()).pipe(
+        Effect.provide(layers(root, fixture)),
+        Effect.flip,
+      );
+      expect(error).toMatchObject({
+        _tag: "ExperimentalStackStartError",
+        reason: "invalid-config",
+        message: bucketLimitMessage,
+      });
+      expect(fixture.composed).toBe(0);
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect(
+    "restarts a stopped stack whose bucket file_size_limit now exceeds the global limit",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-bucket-limit-" });
+        yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+        yield* fs.writeFileString(`${root}/supabase/config.toml`, 'project_id = "bucket-limit"\n');
+        const fixture = fakeStack();
+        yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
+        yield* fixture.stack.composition.stop;
+        yield* fs.writeFileString(`${root}/supabase/config.toml`, bucketLimitConfig);
+        yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
+        expect(fixture.composed).toBe(2);
+        expect(fixture.compositionStarts).toBe(2);
       }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 

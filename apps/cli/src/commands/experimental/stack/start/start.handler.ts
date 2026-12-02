@@ -233,7 +233,6 @@ const loadStartConfig = Effect.fn("experimental.stack.start.loadConfig")(
     path: Path.Path,
     selection: ReturnType<typeof lockedSelection>,
     frozen: boolean,
-    exclusions: ReadonlyArray<string>,
   ) {
     const config = yield* loadStackConfig(projectRoot, {
       selection,
@@ -244,8 +243,6 @@ const loadStartConfig = Effect.fn("experimental.stack.start.loadConfig")(
     const toml = yield* readDbConfig(fs, path, projectRoot);
     /* The pair is read and checked here, before a stack or owner exists. */
     const apiTls = yield* config.apiTls;
-    if (config.source.storage.enabled && !exclusions.includes("storage"))
-      yield* checkBucketFileSizeLimits({ config: config.source, document: config.document });
     return { config, keys, toml, apiTls };
   },
   Effect.mapError(
@@ -634,11 +631,28 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
         path,
         lockedSelection({ frozen: flags.frozen, output }),
         flags.frozen,
-        exclusions,
       ),
     );
     if (target.id === undefined || !target.hostRunning) yield* startConfig;
+    // Buckets are seeded only into an empty composition, so only such a start checks their limits.
+    const checkSeededBucketLimits = (
+      config: Effect.Success<ReturnType<typeof loadStartConfig>>["config"],
+    ) =>
+      config.source.storage.enabled && !exclusions.includes("storage")
+        ? checkBucketFileSizeLimits({ config: config.source, document: config.document }).pipe(
+            Effect.mapError(
+              (error) =>
+                new StackCommandStartError({
+                  reason: "invalid-config",
+                  configIssue: "project-config",
+                  message: error.message,
+                  cause: error,
+                }),
+            ),
+          )
+        : Effect.void;
     if (target.id === undefined) {
+      yield* checkSeededBucketLimits((yield* startConfig).config);
       yield* ensurePostgresUser;
       const others = yield* otherBranchStacks(target.projectRoot, target.name);
       if (others !== undefined)
@@ -900,6 +914,8 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
         suggestion: "Destroy the standalone database before starting this stack.",
       });
     const { config, keys, toml, apiTls } = yield* startConfig;
+    if (target.id !== undefined && composition.members.length === 0)
+      yield* checkSeededBucketLimits(config);
     // Reuses the creations resolved for a fresh owner's re-plan above instead of reading the
     // Functions dotenv a second time. A new stack has none yet, and a live owner's were resolved
     // silently, so both resolve here with warnings.
