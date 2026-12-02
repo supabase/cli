@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildSpanTree,
   flattenSpanTree,
+  summarizeSpanTree,
   summarizeTrace,
   type TraceSpanRecord,
 } from "./traces.tree.ts";
@@ -117,6 +118,34 @@ describe("buildSpanTree", () => {
     const flattened = flattenSpanTree(buildSpanTree(spans));
     expect(performance.now() - start).toBeLessThan(1000);
     expect(flattened).toHaveLength(5000);
+  });
+
+  it("builds, flattens, and summarizes a 10,000-span linear chain without overflowing the stack", () => {
+    const spans: Array<TraceSpanRecord> = [span({ spanId: "span-0", startMs: 0, endMs: 1 })];
+    for (let i = 1; i < 10_000; i++) {
+      spans.push(
+        span({
+          spanId: `span-${i}`,
+          parentSpanId: `span-${i - 1}`,
+          startMs: i,
+          // Strictly increasing duration makes the deepest span the unambiguous slowest.
+          endMs: i + i,
+        }),
+      );
+    }
+
+    const tree = buildSpanTree(spans);
+    expect(ids(tree)).toEqual(["span-0"]);
+
+    const flattened = flattenSpanTree(tree);
+    expect(flattened).toHaveLength(10_000);
+    expect(flattened.map(({ span: s }) => s.spanId)).toEqual(spans.map((s) => s.spanId));
+    expect(flattened.map(({ depth }) => depth)).toEqual(spans.map((_, i) => i));
+
+    const summary = summarizeSpanTree(tree);
+    expect(summary.spanCount).toBe(10_000);
+    expect(summary.slowestNonRootSpanId).toBe("span-9999");
+    expect(summarizeTrace(flattened)).toEqual(summary);
   });
 });
 

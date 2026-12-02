@@ -19,12 +19,7 @@ import {
   TracesUnexpectedStatusError,
 } from "./traces.errors.ts";
 import { renderTrace, type TraceRenderInput } from "./traces.render.ts";
-import {
-  buildSpanTree,
-  flattenSpanTree,
-  summarizeTrace,
-  type TraceSpanRecord,
-} from "./traces.tree.ts";
+import { buildSpanTree, summarizeSpanTree, type TraceSpanRecord } from "./traces.tree.ts";
 import type { TracesFlags } from "./traces.command.ts";
 
 type TraceSpansResponse = typeof V2GetTraceOutput.Type;
@@ -101,9 +96,7 @@ export const tracesGet = Effect.fn("Traces.get")(function* (flags: TracesFlags) 
       const renderSpans = response.data.map(toRenderSpan);
 
       if (output.format === "json" || output.format === "stream-json") {
-        const summary = summarizeTrace(
-          flattenSpanTree(buildSpanTree(renderSpans.map(toTreeRecord))),
-        );
+        const summary = summarizeSpanTree(buildSpanTree(renderSpans.map(toTreeRecord)));
         yield* output.success("", {
           trace_id: traceId,
           spans: response.data,
