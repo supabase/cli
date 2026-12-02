@@ -89,7 +89,7 @@ export const buildLocalDbContainerInputs = (
   // this call would otherwise use.
   preloadedContext?: LocalProjectContext,
   /** The existing db container's network, used when the flag is absent and the env names none. */
-  runningNetworkId?: string,
+  existingDbNetworkId?: string,
 ): Effect.Effect<
   LocalDbContainerInputs,
   DbConfigLoadError | InvalidServiceVersionTagError,
@@ -137,7 +137,7 @@ export const buildLocalDbContainerInputs = (
         projectEnvValues,
       ),
       projectId,
-      runningNetworkId,
+      existingDbNetworkId,
     });
     // Only needed on Linux; Docker Desktop already resolves `host.docker.internal` elsewhere.
     const extraHosts = platform === "linux" ? ["host.docker.internal:host-gateway"] : [];
