@@ -9,6 +9,7 @@ import {
   Option,
   Path,
   Schema,
+  Stdio,
   Stream,
   Redacted,
 } from "effect";
@@ -36,6 +37,7 @@ import {
   mockContainerCliSpawner,
 } from "../../../../../../tests/helpers/local-reset.ts";
 import {
+  mockContextualAnalytics,
   mockOutput,
   mockProcessControl,
   mockRuntimeInfo,
@@ -56,6 +58,7 @@ import {
   withEmptyConfigEnv,
 } from "../../../../../../tests/helpers/command-mocks.ts";
 import { CliArgs } from "../../../../../shared/cli/cli-args.service.ts";
+import type { OutputFormat } from "../../../../../shared/output/types.ts";
 import {
   DebugFlag,
   DnsResolverFlag,
@@ -88,7 +91,11 @@ import {
   DeclarativeDestructiveChangesError,
   DeclarativeNotEnabledError,
 } from "../declarative.errors.ts";
-import type { DbSchemaDeclarativeSyncFlags } from "./sync.command.ts";
+import { commandRuntimeLayer } from "../../../../../shared/runtime/command-runtime.layer.ts";
+import {
+  dbSchemaDeclarativeSyncHandler,
+  type DbSchemaDeclarativeSyncFlags,
+} from "./sync.command.ts";
 import { dbSchemaDeclarativeSync } from "./sync.handler.ts";
 import { selection } from "../../../../../../tests/helpers/pins.ts";
 
@@ -97,6 +104,7 @@ interface SetupOpts {
   args?: ReadonlyArray<string>;
   yes?: boolean;
   stdinIsTty?: boolean;
+  format?: OutputFormat;
   diffSql?: string;
   replannedDiffSql?: string;
   /**
@@ -223,6 +231,7 @@ function syncStackApi(workdir: string, port: number) {
 
 function setup(workdir: string, opts: SetupOpts = {}) {
   const out = mockOutput({
+    format: opts.format,
     promptConfirmResponses: opts.promptConfirmResponses,
     promptSelectResponses: opts.promptSelectResponses,
     promptTextResponses: opts.promptTextResponses,
@@ -1483,6 +1492,54 @@ describe("db schema declarative sync integration", () => {
       });
       expect(s.processControl.exitCode).toBeUndefined();
     }).pipe(Effect.provide(s.layer));
+  });
+
+  it.effect.each([
+    { diffSql: "", exitCode: undefined, changed: false, destructive: [] },
+    {
+      diffSql: "ALTER TABLE a ADD COLUMN b int;\nDROP TABLE c;\n",
+      exitCode: 2,
+      changed: true,
+      destructive: [expect.stringContaining("DROP TABLE c")],
+    },
+  ])(
+    "--exit-code with json output reports changed=$changed as a result",
+    ({ diffSql, exitCode, changed, destructive }) => {
+      const s = setup(tmp.current, { format: "json", diffSql });
+      return Effect.gen(function* () {
+        yield* seedDeclarative(tmp.current);
+        yield* dbSchemaDeclarativeSync(flags({ exitCode: true }));
+        expect(s.processControl.exitCode).toBe(exitCode);
+        expect(s.out.messages).toContainEqual(
+          expect.objectContaining({
+            type: "success",
+            data: { changed, sql: diffSql, destructive },
+          }),
+        );
+        expect(s.out.stderrText).not.toContain("Exiting 2");
+      }).pipe(Effect.provide(s.layer));
+    },
+  );
+
+  it.effect("--exit-code drift is recorded as exit 2 by the real command wrapper", () => {
+    const s = setup(tmp.current, { diffSql: "ALTER TABLE a ADD COLUMN b int;\n" });
+    const analytics = mockContextualAnalytics();
+    return Effect.gen(function* () {
+      yield* seedDeclarative(tmp.current);
+      yield* dbSchemaDeclarativeSyncHandler(flags({ exitCode: true }));
+      expect(analytics.captured[0]?.properties.exit_code).toBe(2);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          s.layer,
+          analytics.layer,
+          commandRuntimeLayer(["db", "schema", "declarative", "sync"]).pipe(
+            Layer.provide([BunServices.layer, BunCrypto.layer]),
+          ),
+          Stdio.layerTest({ args: Effect.succeed(["db", "schema", "declarative", "sync"]) }),
+        ),
+      ),
+    );
   });
 
   it.effect("--exit-code leaves the exit code unset when there is no diff", () => {

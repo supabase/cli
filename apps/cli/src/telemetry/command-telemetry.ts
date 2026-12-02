@@ -104,6 +104,8 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
   // so a `-s public` invocation records the `schema` flag rather than `s`. Global shorthands
   // (`-o` for `--output`) are merged in automatically via `GLOBAL_SHORT_ALIASES` below.
   readonly aliases?: Readonly<Record<string, string>>;
+  /* Set by `--exit-code` commands: a process exit 2 on success means differences were found. */
+  readonly exitCodeTwoIsResult?: boolean;
 }
 
 function orgSlugFromUpgradeUrl(upgradeUrl: string): string {
@@ -543,15 +545,13 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
         // trigger so the machine payload on stdout stays intact. Treat a non-zero process exit
         // code as 1 even when the Effect succeeded; otherwise fall back to the Effect's own exit.
         //
-        // `--exit-code` on `config diff` and `db schema declarative sync` is the exception: it
-        // sets exit code 2 to signal drift without failing the Effect (0/1/2 convention — 2 means
+        // Commands that opt in with `exitCodeTwoIsResult` are the exception: `--exit-code` sets
+        // exit code 2 to signal drift without failing the Effect (0/1/2 convention — 2 means
         // "drift found", not "command failed"), so its real exit code is recorded truthfully
         // instead of collapsing into the process-controlled failure bucket below.
         const processExitCode = yield* processControl.getExitCode;
         const isDriftSignal =
-          Exit.isSuccess(exit) &&
-          (command === "config diff" || command === "db schema declarative sync") &&
-          processExitCode === 2;
+          Exit.isSuccess(exit) && options?.exitCodeTwoIsResult === true && processExitCode === 2;
         // A closed stdout alone ends the command with exit 0, as `runCli` reports it.
         const failureCause = Exit.isFailure(exit)
           ? failureBesideClosedStdout(exit.cause)

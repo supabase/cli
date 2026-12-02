@@ -459,6 +459,13 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
     // Step 3: empty diff.
     if (result.diffSQL.trim().length < 2) {
       yield* output.raw("No schema changes found\n", "stderr");
+      if (flags.exitCode && output.format !== "text") {
+        yield* output.success("No schema changes found.", {
+          changed: false,
+          sql: "",
+          destructive: [],
+        });
+      }
       return;
     }
     yield* output.raw("Generated migration SQL:\n", "stderr");
@@ -473,7 +480,15 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
       });
     }
     if (flags.exitCode) {
-      yield* output.raw("Exiting 2: schema changes found (--exit-code).\n", "stderr");
+      if (output.format === "text") {
+        yield* output.raw("Exiting 2: schema changes found (--exit-code).\n", "stderr");
+      } else {
+        yield* output.success("Schema changes found.", {
+          changed: true,
+          sql: result.diffSQL,
+          destructive: result.dropWarnings,
+        });
+      }
       return yield* processControl.setExitCode(2);
     }
 

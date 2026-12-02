@@ -1383,10 +1383,9 @@ describe("withCommandTelemetry", () => {
     );
   });
 
-  it.live.each(["config diff", "db schema declarative sync"])(
-    "records %s --exit-code drift (exit 2) truthfully, without failure metadata",
-    (command) => {
-      const commandPath = command.split(" ");
+  it.live(
+    "records an opted-in --exit-code drift (exit 2) truthfully, without failure metadata",
+    () => {
       const analytics = mockContextualAnalytics();
       const processControl = mockProcessControl();
 
@@ -1394,14 +1393,14 @@ describe("withCommandTelemetry", () => {
         const pc = yield* ProcessControl;
         yield* pc.setExitCode(2);
       }).pipe(
-        withCommandTelemetry(),
+        withCommandTelemetry({ exitCodeTwoIsResult: true }),
         Effect.provide(
           Layer.mergeAll(
             analytics.layer,
             processControl.layer,
             mockOutput({ format: "json" }).layer,
-            Stdio.layerTest({ args: Effect.succeed([...commandPath, "--exit-code"]) }),
-            commandRuntimeLayer(commandPath).pipe(Layer.provide(BunCrypto.layer)),
+            Stdio.layerTest({ args: Effect.succeed(["backups", "list", "--exit-code"]) }),
+            commandRuntimeLayer(["backups", "list"]).pipe(Layer.provide(BunCrypto.layer)),
           ),
         ),
         Effect.tap(() =>
@@ -1421,8 +1420,8 @@ describe("withCommandTelemetry", () => {
   it.live(
     "still collapses another command's process-controlled exit 2 to 1 (unknown classification)",
     () => {
-      // Only the `--exit-code` commands get the drift-signal exception above — any other
-      // command setting exit code 2 without failing the Effect keeps today's
+      // Only commands that opt in with `exitCodeTwoIsResult` get the drift-signal exception —
+      // any other command setting exit code 2 without failing the Effect keeps today's
       // behavior: collapse to 1 and fall back to the unknown classification.
       const analytics = mockContextualAnalytics();
       const processControl = mockProcessControl();
