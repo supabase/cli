@@ -10,6 +10,7 @@ import {
   Layer,
   Option,
   Redacted,
+  Schema,
   Scope,
   Stream,
 } from "effect";
@@ -974,30 +975,46 @@ it.live("sends no call to a process that took the port of a replaced owner", () 
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-const lostOwnerTriggers: ReadonlyArray<{
+const runVersion = (stack: Stack, stdout: (bytes: Uint8Array) => Effect.Effect<void>) =>
+  stack.commands
+    .run(postgres.psql({ pin: selection.database }), {
+      args: ["--version"],
+      stdout,
+      stderr: () => Effect.void,
+    })
+    .pipe(Effect.asVoid);
+
+const RpcRequestLine = Schema.fromJsonString(Schema.TaggedStruct("Request", { id: Schema.Int }));
+
+const lostOwnerCases: ReadonlyArray<{
   readonly name: string;
-  readonly trigger: (stack: Stack) => Effect.Effect<void, StackError>;
+  readonly streamsOutput: boolean;
+  readonly trigger: (
+    stack: Stack,
+    ready: Deferred.Deferred<void>,
+  ) => Effect.Effect<void, StackError>;
 }> = [
   {
-    name: "an accepted call",
-    trigger: (stack: Stack) => Effect.asVoid(stack.composition.start),
+    name: "a pending call",
+    streamsOutput: false,
+    trigger: (stack) => Effect.asVoid(stack.composition.start),
   },
   {
-    name: "a running command",
-    trigger: (stack: Stack) =>
-      stack.commands
-        .run(postgres.psql({ pin: selection.database }), {
-          args: ["--version"],
-          stdout: () => Effect.void,
-          stderr: () => Effect.void,
-        })
-        .pipe(Effect.asVoid),
+    name: "a pending command",
+    streamsOutput: false,
+    trigger: (stack) => runVersion(stack, () => Effect.void),
+  },
+  {
+    name: "a command streaming output",
+    streamsOutput: true,
+    trigger: (stack, ready) =>
+      runVersion(stack, () => Effect.asVoid(Deferred.succeed(ready, undefined))),
   },
 ];
 
-it.live.each(lostOwnerTriggers)(
+it.live.each(lostOwnerCases)(
   "reports the released lease and log tail of an owner lost during $name",
-  ({ trigger }) =>
+  ({ streamsOutput, trigger }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-lost-owner-" });
@@ -1024,7 +1041,7 @@ it.live.each(lostOwnerTriggers)(
         port: control.port,
         release: yield* currentRelease,
       };
-      const callAccepted = yield* Deferred.make<void>();
+      const ready = yield* Deferred.make<void>();
       yield* control.server.serve(
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
@@ -1032,8 +1049,19 @@ it.live.each(lostOwnerTriggers)(
             return HttpServerResponse.jsonUnsafe(endpoint);
           if (request.method !== "POST" || !request.url.startsWith("/rpc"))
             return HttpServerResponse.empty({ status: 404 });
-          yield* Deferred.succeed(callAccepted, undefined);
-          return yield* Effect.interruptible(Effect.never);
+          if (!streamsOutput) {
+            yield* Deferred.succeed(ready, undefined);
+            return yield* Effect.interruptible(Effect.never);
+          }
+          // Response headers go out with the first frame, so the drop happens during the body read.
+          const body = yield* Effect.orDie(request.text);
+          const { id } = yield* Effect.orDie(
+            Schema.decodeUnknownEffect(RpcRequestLine)(body.trim().split("\n")[0]),
+          );
+          const frame = `{"_tag":"Chunk","requestId":${id},"values":[{"_tag":"Stdout","bytes":"b3V0cHV0"}]}\n`;
+          return HttpServerResponse.stream(
+            Stream.concat(Stream.make(new TextEncoder().encode(frame)), Stream.never),
+          );
         }),
       );
       yield* lease.publishHolder({
@@ -1047,19 +1075,19 @@ it.live.each(lostOwnerTriggers)(
       });
       const log = state.ownerLog(stack.id);
       yield* fs.writeFileString(log, "owner started\npanic: owner lost mid-call\n");
-      const start = yield* Effect.forkScoped(trigger(stack));
+      const pending = yield* Effect.forkScoped(trigger(stack, ready));
       yield* Effect.raceFirst(
-        Deferred.await(callAccepted),
-        Fiber.await(start).pipe(
+        Deferred.await(ready),
+        Fiber.await(pending).pipe(
           Effect.flatMap((exit) =>
-            Effect.die(`The call settled before the owner accepted it: ${exit}`),
+            Effect.die(`The request settled before the owner was ready to drop it: ${exit}`),
           ),
         ),
       );
       yield* Scope.close(ownership, Exit.void);
       yield* control.closeConnections;
 
-      const lost = yield* Effect.flip(Fiber.join(start));
+      const lost = yield* Effect.flip(Fiber.join(pending));
 
       expect(lost.message).toContain(
         "Owner response unavailable; the request outcome is uncertain",

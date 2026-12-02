@@ -383,13 +383,16 @@ const ownerGone = (cause: unknown) =>
       Predicate.hasProperty(cause.reason.cause.response, "status") &&
       cause.reason.cause.response.status === 401));
 
-/** An HTTP transport failure, such as a reset, that `ownerGone` does not count as a missing owner. */
+/**
+ * A connection lost before the response headers (`TransportError`) or during the body read
+ * (`DecodeError`); the HTTP RPC protocol reports frame-parse failures as `RpcClientDefect`.
+ */
 const lostMidCall = (cause: unknown) =>
   Schema.is(RpcClientError)(cause) &&
   !ownerGone(cause) &&
   cause.reason._tag === "HttpError" &&
   Predicate.hasProperty(cause.reason, "kind") &&
-  cause.reason.kind === "TransportError";
+  (cause.reason.kind === "TransportError" || cause.reason.kind === "DecodeError");
 
 interface Connection {
   readonly access: HostAccess;
