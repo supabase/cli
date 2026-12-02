@@ -77,6 +77,7 @@ When an ADR becomes outdated, mark it as `deprecated` or reference the supersedi
 | 0033 | [Target Selection and Hosted-Mutation Consent](0033-target-selection-and-hosted-mutation-consent.md)           | proposed   |
 | 0034 | [Config Diagnostics Print No Source Text](0034-config-diagnostics-print-no-source-text.md)                     | accepted   |
 | 0035 | [Config Entry-Point Pairing](0035-config-entry-point-pairing.md)                                               | accepted   |
+| 0036 | [A Shared Execution Layer for CLI Commands](0036-a-shared-execution-layer-for-cli-commands.md)                 | proposed   |
 
 ## Template
 

@@ -27,6 +27,12 @@ This split keeps the service contract readable on its own and prevents large imp
 
 ## Command execution
 
+Choose the handler by who writes the final result ([ADR 0036](../../../docs/adr/0036-a-shared-execution-layer-for-cli-commands.md)):
+
+- Use `withManagedHandler` for a finite result. Declare its schema in `output`, return the data from the handler, and leave machine output to the executor. See [`branches delete`](../src/commands/branches/delete/delete.command.ts).
+- Use `withLegacyOutputHandler` when adopting the shared lifecycle while preserving a command's existing output writer. See [`projects list`](../src/commands/projects/list/list.command.ts).
+- If the primary result is a byte stream, keep the existing handler. Neither declaration provides executor-owned streaming. Reading a stream internally does not prevent a command from returning a finite result.
+
 Both `withManagedHandler` and `withLegacyOutputHandler` accept an optional `resolveProject`.
 It receives the parsed flags and runs before the handler, with access to the required runtime
 services. Return a `string` for a required ref or `Option<string>` for an optional ref. The handler
@@ -37,8 +43,9 @@ If resolution fails, the executor does not start the handler, cache a ref, or fl
 state. Once the handler starts, the executor finalizes even on failure or interruption: it caches
 a present ref before flushing telemetry state once. A missing ref skips only the cache write.
 
-Managed handlers return structured output. Their `onResultReady` hook runs after successful handler
-and required-layer cleanup, before the machine result is written. Legacy handlers own their writes
+For final text that should appear only after required cleanup succeeds, use `hooks.onResultReady`
+with `ux.writeStdoutLine`, as in [`migration new`](../src/commands/migration/new/new.command.ts).
+The executor runs the hook before writing the machine result. Legacy handlers own their writes
 and do not use this hook.
 
 ## Dependency Direction
