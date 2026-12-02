@@ -145,12 +145,8 @@ const isEngineResponse = (response: http.IncomingMessage): boolean =>
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/* Built-in networks are skipped: Docker rejects aliases on them. A network created by id, or named
-   with `=` (which `--network` rejects), goes back by id. Podman's mode is always `bridge`. */
-const attachedNetwork = (
-  inspect: Readonly<Record<string, unknown>>,
-  byName?: boolean,
-): string | undefined => {
+/* Built-in networks are skipped: Docker rejects aliases on them. Podman's mode is always `bridge`. */
+const attachment = (inspect: Readonly<Record<string, unknown>>) => {
   const hostConfig = isRecord(inspect["HostConfig"]) ? inspect["HostConfig"] : {};
   const created = hostConfig["NetworkMode"];
   const settings = isRecord(inspect["NetworkSettings"]) ? inspect["NetworkSettings"] : {};
@@ -162,26 +158,25 @@ const attachedNetwork = (
     attached.find(
       ({ name, id }) => typeof created === "string" && (name === created || id === created),
     ) ?? (attached.length === 1 ? attached[0] : undefined);
+  return chosen === undefined ? undefined : { ...chosen, created };
+};
+
+/* A network created by id, or named with `=` (which `--network` rejects), goes back by id. */
+const attachedNetwork = (inspect: Readonly<Record<string, unknown>>): string | undefined => {
+  const chosen = attachment(inspect);
   if (chosen === undefined) return undefined;
   const id = typeof chosen.id === "string" && chosen.id.length > 0 ? chosen.id : undefined;
-  /* `byName` keeps a name only, never the NetworkID a network prune can leave stale: a name
-     Docker could read as an option or as a full id yields nothing. */
-  if (byName === true)
-    return /^(?![0-9a-f]{64}$)[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(chosen.name)
-      ? chosen.name
-      : undefined;
-  return chosen.name.includes("=") || (id !== undefined && id === created) ? id : chosen.name;
+  return chosen.name.includes("=") || (id !== undefined && id === chosen.created)
+    ? id
+    : chosen.name;
 };
 
 type ExistingLocalDbState = Extract<LocalDbState, { readonly exists: true }>;
 
 /** A missing or garbled `State` counts as running, so only an explicit `Running: false` differs. */
-const existingDbState = (
-  inspect: Readonly<Record<string, unknown>>,
-  byName?: boolean,
-): ExistingLocalDbState => {
+const existingDbState = (inspect: Readonly<Record<string, unknown>>): ExistingLocalDbState => {
   const state = isRecord(inspect["State"]) ? inspect["State"] : {};
-  const network = attachedNetwork(inspect, byName);
+  const network = attachedNetwork(inspect);
   return {
     exists: true,
     running: state["Running"] !== false,
@@ -190,7 +185,7 @@ const existingDbState = (
   };
 };
 
-export const parseInspectStdout = (stdout: string, byName?: boolean): ExistingLocalDbState => {
+const firstInspected = (stdout: string): Readonly<Record<string, unknown>> => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -198,7 +193,19 @@ export const parseInspectStdout = (stdout: string, byName?: boolean): ExistingLo
     parsed = undefined;
   }
   const first: unknown = Array.isArray(parsed) ? parsed[0] : undefined;
-  return existingDbState(isRecord(first) ? first : {}, byName);
+  return isRecord(first) ? first : {};
+};
+
+export const parseInspectStdout = (stdout: string): ExistingLocalDbState =>
+  existingDbState(firstInspected(stdout));
+
+/* By name only, never the NetworkID a network prune can leave stale; a name Docker could read
+   as an option or as a full id yields nothing. */
+export const stoppedDbNetworkName = (stdout: string): string | undefined => {
+  const name = attachment(firstInspected(stdout))?.name;
+  return name !== undefined && /^(?![0-9a-f]{64}$)[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)
+    ? name
+    : undefined;
 };
 
 /**

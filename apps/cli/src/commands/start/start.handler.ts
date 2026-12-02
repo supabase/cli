@@ -136,7 +136,7 @@ import {
   rollbackStart,
 } from "../../command-internal/db-bootstrap/rollback.ts";
 import { resolveDbBootstrapConfig } from "../../command-internal/db-bootstrap/bootstrap-config.ts";
-import { parseInspectStdout } from "../../command-internal/db-bootstrap/local-db-running.ts";
+import { stoppedDbNetworkName } from "../../command-internal/db-bootstrap/local-db-running.ts";
 import { startDatabase } from "../../command-internal/db-bootstrap/start-database.ts";
 import { START_SERVICES } from "./start.services.ts";
 import {
@@ -597,6 +597,20 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       // Bring-up's data-directory probe decides whether a reused volume still needs setup.
       state?.running === false && state.status.length > 0;
     const shouldRecoverStoppedStack = isRecoverableStoppedState(dbState) && !inBitbucketPipeline;
+    const networkIdFlag = yield* NetworkIdFlag;
+    const envNetworkId = yield* supabaseEnvStringWithProjectFallback(
+      "SUPABASE_NETWORK_ID",
+      projectEnvValues,
+    );
+    /* Read right after the state inspect, and only when it can decide. Recovery prunes the
+       project's networks, which can leave an id stale, so the network is kept by name. */
+    const stoppedDbNetwork =
+      shouldRecoverStoppedStack && Option.isNone(networkIdFlag) && envNetworkId.length === 0
+        ? yield* containerCliOutput(spawner, ["container", "inspect", dbContainerId]).pipe(
+            Effect.map(({ stdout }) => stoppedDbNetworkName(stdout)),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : undefined;
     yield* Effect.annotateCurrentSpan({
       "start.already_running": dbState?.running === true,
       "start.recover_stopped_stack": shouldRecoverStoppedStack,
@@ -789,26 +803,22 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
 
     // `--network-id`, then `SUPABASE_NETWORK_ID`, then a stopped stack's network, then the
     // generated `supabase_network_<project>`; see {@link resolveDockerNetworkMode}.
-    const networkIdFlag = yield* NetworkIdFlag;
-    const envNetworkId = yield* supabaseEnvStringWithProjectFallback(
-      "SUPABASE_NETWORK_ID",
-      projectEnvValues,
-    );
-    /* Read before recovery removes the container, and only when it can decide. Recovery prunes
-       the project's networks, which can leave an id stale, so the network is kept by name. */
-    const stoppedDbNetworkId =
-      shouldRecoverStoppedStack && Option.isNone(networkIdFlag) && envNetworkId.length === 0
-        ? yield* containerCliOutput(spawner, ["container", "inspect", dbContainerId]).pipe(
-            Effect.map(({ stdout }) => parseInspectStdout(stdout, true).network),
-            Effect.orElseSucceed(() => undefined),
-          )
-        : undefined;
     const networkId = resolveDockerNetworkMode({
       explicit: Option.getOrUndefined(networkIdFlag),
       envNetworkId,
       projectId,
-      existingDbNetworkId: stoppedDbNetworkId,
+      existingDbNetworkId: stoppedDbNetwork,
     });
+    yield* Effect.annotateCurrentSpan(
+      "start.network.source",
+      Option.isSome(networkIdFlag)
+        ? "flag"
+        : envNetworkId.length > 0
+          ? "env"
+          : stoppedDbNetwork === undefined
+            ? "generated"
+            : "stopped_db",
+    );
     // Linux-only `host.docker.internal:host-gateway` extra host; empty on darwin/windows, where
     // Docker Desktop already resolves that hostname.
     const extraHosts =

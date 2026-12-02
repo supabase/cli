@@ -1149,13 +1149,13 @@ describe("start integration", () => {
     ] as const)("brings a stopped stack back up on %s", ([, name, mode, network]) =>
       Effect.gen(function* () {
         const recovering = recoveringStackRoute(STOPPED_STATE, tempRoot.current);
+        let pulling = false;
         const { layer, child } = yield* setup({
-          /* Only the network read inspects without `--format`; answer it until recovery removes
-             the container. */
+          /* Only the network read inspects without `--format`; it has to come before the image
+             pulls, when the container can go away. */
           route: (args) => {
-            const answer = recovering(args);
-            return args.join(" ") === "container inspect supabase_db_demo" &&
-              answer.stdout?.[0] === STOPPED_STATE
+            pulling ||= args[0] === "image";
+            return !pulling && args.join(" ") === "container inspect supabase_db_demo"
               ? {
                   stdout: [
                     JSON.stringify([
@@ -1166,7 +1166,7 @@ describe("start integration", () => {
                     ]),
                   ],
                 }
-              : answer;
+              : recovering(args);
           },
         });
 
