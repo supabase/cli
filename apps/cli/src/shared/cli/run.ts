@@ -705,7 +705,7 @@ export interface RunCliOptions<BeforeParseError = never> {
       /** Value-taking-token predicate for this argv (global + resolved leaf flags) — see `valueTakingFlagTokenPredicateForArgv`. */
       readonly isValueTakingFlagToken: (token: string) => boolean;
     },
-  ) => Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | RuntimeInfo>;
+  ) => Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | RuntimeInfo | Stdio.Stdio>;
 }
 
 export function cliProgramFor<
@@ -887,6 +887,14 @@ export const runCli = Effect.fnUntraced(function* <
           : Effect.void;
       const exit = yield* program.pipe(
         Effect.provideService(TerminalResponse, {
+          reportFailure: (cause) => {
+            const remaining = failureBesideClosedStdout(cause);
+            return remaining !== undefined && shouldReportFailure(exitCodeForFailure(remaining))
+              ? Ref.set(terminalResponse, "attempted").pipe(
+                  Effect.andThen(() => reportFailure(remaining)),
+                )
+              : Effect.void;
+          },
           markAttempt: Ref.set(terminalResponse, "attempted"),
           markWriterDefect: Ref.set(terminalResponse, "writer-defect"),
         }),

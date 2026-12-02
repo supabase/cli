@@ -442,6 +442,7 @@ export const operationPermissions: Readonly<Record<string, OperationPermissions>
     oauthScope: "database:read",
   },
   "v2-projects-database-clone-status": { fga: [["backups_read"]], oauthScope: "database:read" },
+  "v2-get-trace": { fga: [["analytics_logs_read"]] },
   "v2-list-environment-variables": {
     fga: [["environment_variables_read"]],
     oauthScope: "environment:read",

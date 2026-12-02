@@ -12,6 +12,7 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "sql-paths",
   "schema",
   "level",
+  "ignore",
   "fail-on",
   "type",
   "output-dir",

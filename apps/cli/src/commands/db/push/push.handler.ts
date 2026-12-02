@@ -73,6 +73,7 @@ export const dbPush = Effect.fn("db.push")(function* (flags: DbPushFlags) {
       resolveVaultSecrets: !flags.skipVault,
       hasPasswordFlag: true,
       networkBanRemoval: yield* hostedMutationPreapproval,
+      dryRun: flags.dryRun,
     });
 
     yield* Effect.annotateCurrentSpan({
