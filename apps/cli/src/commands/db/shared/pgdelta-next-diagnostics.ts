@@ -154,8 +154,9 @@ function pgDeltaNextSchemaScopeExcludedMessage(
         .filter((subject): subject is string => subject !== undefined && subject !== "unknown"),
     ),
   ].sort((left, right) => left.localeCompare(right));
-  const count = subjects.length === 1 ? "1 object" : `${subjects.length} objects`;
-  return `The --schema filter left out changes to ${count} that belong to no schema: ${subjects.join(", ")}. ${operationConsequence[operation]} Run without --schema to include them.`;
+  const count =
+    subjects.length === 1 ? "1 object that belongs" : `${subjects.length} objects that belong`;
+  return `The --schema filter left out changes to ${count} to no schema: ${subjects.join(", ")}. ${operationConsequence[operation]} Run without --schema to include them.`;
 }
 
 function shellQuote(value: string): string {
@@ -193,6 +194,11 @@ export const reportPgDeltaNextDiagnostics = Effect.fnUntraced(function* (
   const output = yield* Output;
   const debug = yield* DebugLogger;
   const report = pgDeltaNextDiagnosticReport(diagnostics, strictCoverage);
+  // `db diff` prints the migration on stdout in text mode, so a status line written there
+  // would land in `db diff -s public > migration.sql`. Text mode sends it to stderr like
+  // the other diff status lines; the structured formats already keep stdout clean.
+  const warnStatus = (message: string) =>
+    output.format === "text" ? output.raw(`${message}\n`, "stderr") : output.warn(message);
 
   for (const diagnostic of report.diagnostics) {
     const message = pgDeltaNextDiagnosticMessage(diagnostic);
@@ -206,6 +212,8 @@ export const reportPgDeltaNextDiagnostics = Effect.fnUntraced(function* (
     }
     if (diagnostic.severity === "error") {
       yield* output.error(message);
+    } else if (diagnostic.code === PG_DELTA_NEXT_SCHEMA_SCOPE_EXCLUDED_CODE) {
+      yield* warnStatus(message);
     } else if (diagnostic.severity === "warning") {
       yield* output.warn(message);
     } else {
@@ -233,7 +241,7 @@ export const reportPgDeltaNextDiagnostics = Effect.fnUntraced(function* (
     (diagnostic) => diagnostic.code === PG_DELTA_NEXT_SCHEMA_SCOPE_EXCLUDED_CODE,
   );
   if (scopeExcluded.length > 0) {
-    yield* output.warn(pgDeltaNextSchemaScopeExcludedMessage(operation, scopeExcluded));
+    yield* warnStatus(pgDeltaNextSchemaScopeExcludedMessage(operation, scopeExcluded));
   }
 
   const feedback = showFeedback ? pgDeltaNextFeedbackInvitation(report.unmodeledKinds) : undefined;

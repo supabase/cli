@@ -485,27 +485,126 @@ describe("PgDeltaNextAdapter", () => {
     expect(schemaScopeExcludedDiagnostics(generated, undefined)).toEqual([]);
   });
 
-  it("reports no schema-scope exclusions for schema objects or removals", () => {
-    const role = { kind: "role", name: "retired_role" } satisfies StableId;
+  it("reports no schema-scope exclusions for schema objects, removals or dependency links", () => {
+    const removedRole = { kind: "role", name: "retired_role" } satisfies StableId;
+    const changedRole = { kind: "role", name: "app_admin" } satisfies StableId;
+    const ownerRole = { kind: "role", name: "app_owner" } satisfies StableId;
+    const publication = { kind: "publication", name: "app_pub" } satisfies StableId;
     const table = { kind: "table", schema: "private_data", name: "hidden" } satisfies StableId;
+    const publicTable = { kind: "table", schema: "public", name: "items" } satisfies StableId;
     expect(
       schemaScopeExcludedDiagnostics(
         {
           filteredDeltas: [
-            { verb: "remove", fact: { id: role, payload: {} } },
+            { verb: "remove", fact: { id: removedRole, payload: {} } },
+            { verb: "unlink", edge: { from: removedRole, to: table, kind: "owner" } },
             { verb: "add", fact: { id: table, payload: {} } },
             { verb: "add", fact: { id: { kind: "schema", name: "private_data" }, payload: {} } },
             {
               verb: "add",
               fact: { id: { kind: "comment", target: table }, parent: table, payload: {} },
             },
-            { verb: "set", id: role, attr: "login", from: false, to: true },
-            { verb: "link", edge: { from: role, to: table, kind: "depends" } },
+            { verb: "set", id: changedRole, attr: "login", from: false, to: true },
+            // A dependency link renders no SQL, so adding a public table to a publication
+            // under `-s public` does not report the publication as left out.
+            { verb: "link", edge: { from: publication, to: publicTable, kind: "depends" } },
+            { verb: "link", edge: { from: ownerRole, to: publicTable, kind: "owner" } },
           ],
         },
         ["public"],
       ).map((diagnostic) => diagnostic.subject),
-    ).toEqual(["role:retired_role"]);
+    ).toEqual(["role:app_admin", "role:app_owner"]);
+  });
+
+  it("folds a comment into its object when both were left out", () => {
+    const extension = { kind: "extension", name: "pg_trgm" } satisfies StableId;
+    const trigger = { kind: "eventTrigger", name: "log_ddl" } satisfies StableId;
+    expect(
+      schemaScopeExcludedDiagnostics(
+        {
+          filteredDeltas: [
+            { verb: "add", fact: { id: extension, payload: {} } },
+            {
+              verb: "add",
+              fact: { id: { kind: "comment", target: extension }, parent: extension, payload: {} },
+            },
+            {
+              verb: "set",
+              id: { kind: "comment", target: trigger },
+              attr: "text",
+              from: "old",
+              to: "new",
+            },
+          ],
+        },
+        ["public"],
+      ).map((diagnostic) => diagnostic.subject),
+    ).toEqual(["comment:(eventTrigger:log_ddl)", "extension:pg_trgm"]);
+  });
+
+  it.effect("adds schema-scope warnings to scoped diff and declarative plans only", () => {
+    const sourcePool = new Pool();
+    const desiredPool = new Pool();
+    const role = { kind: "role", name: "app_admin" } satisfies StableId;
+    const scopedPlan = {
+      source: "s",
+      desired: "d",
+      filteredDeltas: [{ verb: "set", id: role, attr: "login", from: false, to: true }],
+    };
+    const layer = pgDeltaNextAdapterLayerFromLibraries({
+      ...unusedLibraries,
+      resolveProfile: () =>
+        Promise.resolve({
+          id: "supabase",
+          planOptions: {},
+          extract: () => Promise.resolve({ factBase: "facts", pgVersion: "17.6", diagnostics: [] }),
+        }),
+      plan: () => scopedPlan,
+      planSchemaFiles: () =>
+        Promise.resolve({
+          plan: scopedPlan,
+          loadDiagnostics: [],
+          targetDiagnostics: [],
+          driftDiagnostics: [],
+          skipped: [],
+        }),
+    });
+    const excluded = expect.objectContaining({
+      origin: "plan",
+      code: "schema_scope_excluded",
+      severity: "warning",
+      subject: "role:app_admin",
+    });
+
+    return Effect.gen(function* () {
+      const adapter = yield* PgDeltaNextAdapter;
+      const scopedDiff = yield* adapter.diff({
+        sourcePool,
+        desiredPool,
+        allowDrops: false,
+        debug: false,
+        schema: ["public"],
+      });
+      expect(scopedDiff.diagnostics).toEqual([excluded]);
+      const fullDiff = yield* adapter.diff({
+        sourcePool,
+        desiredPool,
+        allowDrops: false,
+        debug: false,
+      });
+      expect(fullDiff.diagnostics).toEqual([]);
+
+      const scopedPlanResult = yield* adapter.planDeclarativeSchema({
+        targetPool: sourcePool,
+        shadowPool: desiredPool,
+        files: [],
+        allowDrops: false,
+        debug: false,
+        schema: ["public"],
+      });
+      expect(scopedPlanResult.diagnostics).toEqual([excluded]);
+      yield* Effect.promise(() => Promise.all([sourcePool.end(), desiredPool.end()]));
+    }).pipe(Effect.provide(layer));
   });
 
   it.effect(

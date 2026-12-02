@@ -308,7 +308,9 @@ function filteredDeltaSubject(delta: PgDeltaDelta): PgDeltaStableId | undefined 
     case "set":
       return delta.id;
     case "link":
-      return delta.edge.from;
+      // Only owner links become SQL (ALTER ... OWNER TO); dependency links carry no
+      // statement, so a filtered one leaves nothing out.
+      return delta.edge.kind === "owner" ? delta.edge.from : undefined;
     case "remove":
     case "unlink":
       // Leaving removals of unselected objects alone is the point of a scoped run.
@@ -342,6 +344,13 @@ export function schemaScopeExcludedDiagnostics(
     const subject = filteredDeltaSubject(delta);
     if (subject === undefined || belongsToSchema(subject)) continue;
     subjects.set(encodeId(subject), subject);
+  }
+  // A comment whose target is already listed is part of that object's change, so it is
+  // folded into the target instead of counted as a second object.
+  for (const [encoded, subject] of subjects) {
+    if (subject.kind === "comment" && subjects.has(encodeId(subject.target))) {
+      subjects.delete(encoded);
+    }
   }
   return [...subjects]
     .sort(([left], [right]) => left.localeCompare(right))
