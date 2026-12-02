@@ -4,18 +4,13 @@ import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.serv
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import { Tty } from "../../../shared/runtime/tty.service.ts";
-import { agentDetected } from "../../../command-internal/agent-mode.ts";
 import { requireExperimental } from "../../../command-internal/experimental-gate.ts";
 import { projectCreateCore } from "../../../command-internal/project-create-core.ts";
-import { emitNudge } from "../../../command-internal/stack-nudge.ts";
-import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { ProjectsCreateMissingArgError } from "../projects.errors.ts";
-import { renderProjectCreateNextSteps } from "../projects.format.ts";
 import type { ProjectsCreateFlags } from "./create.command.ts";
 
 export const projectsCreate = Effect.fn("projects.create")(function* (flags: ProjectsCreateFlags) {
   const output = yield* Output;
-  const cliSettings = yield* CommandSettings;
   const linkedProjectCache = yield* LinkedProjectCache;
   const telemetryState = yield* TelemetryState;
   const tty = yield* Tty;
@@ -65,11 +60,9 @@ export const projectsCreate = Effect.fn("projects.create")(function* (flags: Pro
       postgresEngine,
       templateUrl: undefined,
       emitStructuredResult: true,
+      showAgentNextSteps: true,
     });
     yield* Ref.set(createdRef, ref.length > 0 ? Option.some(ref) : Option.none());
-    if (ref.length > 0 && (yield* agentDetected)) {
-      yield* emitNudge(renderProjectCreateNextSteps(ref, cliSettings.projectHost));
-    }
   }).pipe(
     Effect.ensuring(
       Ref.get(createdRef).pipe(

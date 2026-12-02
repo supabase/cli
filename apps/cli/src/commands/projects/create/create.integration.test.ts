@@ -183,7 +183,9 @@ describe("projects create integration", () => {
       expect(out.stderrText).toContain("Next steps:");
       expect(out.stderrText).toContain("https://abcdefghijklmnopqrst.supabase.co");
       expect(out.stderrText).toContain("supabase projects api-keys --remote=abcdefghijklmnopqrst");
-      expect(out.stderrText).toContain("supabase functions deploy");
+      expect(out.stderrText).toContain(
+        "supabase functions deploy <function-name> --remote=abcdefghijklmnopqrst",
+      );
       expect(out.stdoutText).not.toContain("Next steps:");
     }).pipe(Effect.provide(Layer.merge(layer, agentMode("yes"))));
   });
@@ -197,10 +199,25 @@ describe("projects create integration", () => {
     }).pipe(Effect.provide(Layer.merge(layer, agentMode("yes"))));
   });
 
+  it.effect("keeps the result as the last stream-json event in agent mode", () => {
+    const { layer, out } = setup({ format: "stream-json" });
+    return Effect.gen(function* () {
+      yield* projectsCreate(CREATE_FLAGS);
+      const types = out.messages.map((message) => message.type);
+      const nextSteps = out.messages.findIndex((message) =>
+        message.message.includes("Next steps:"),
+      );
+      expect(nextSteps).toBeGreaterThanOrEqual(0);
+      expect(types.lastIndexOf("success")).toBe(types.length - 1);
+      expect(nextSteps).toBeLessThan(types.length - 1);
+    }).pipe(Effect.provide(Layer.merge(layer, agentMode("yes"))));
+  });
+
   it.effect("prints no next steps outside agent mode", () => {
     const { layer, out } = setup();
     return Effect.gen(function* () {
       yield* projectsCreate(CREATE_FLAGS);
+      expect(out.stdoutText).toContain("abcdefghijklmnopqrst");
       expect(out.stderrText).not.toContain("Next steps:");
       expect(out.stdoutText).not.toContain("Next steps:");
     }).pipe(Effect.provide(Layer.merge(layer, agentMode("no"))));
