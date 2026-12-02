@@ -27,7 +27,7 @@ This split keeps the service contract readable on its own and prevents large imp
 
 ## Command execution
 
-Use this table to decide where a change belongs. [ADR 0036](../../../docs/adr/0036-a-shared-execution-layer-for-cli-commands.md) explains why commands share an executor.
+Managed commands leave final output to the executor so callers see success only after required cleanup finishes. A command can adopt the shared lifecycle without changing what it writes to stdout or stderr.
 
 | Interface                                                       | Responsibility                                                                                                                                             |
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
