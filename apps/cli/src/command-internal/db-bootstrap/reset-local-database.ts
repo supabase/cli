@@ -10,6 +10,7 @@
  * invocation only, emitted by its own handler after calling this function.
  */
 
+import type { StackError } from "@supabase/stack/effect";
 import { Data, Effect, FileSystem, Option, Path } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -63,7 +64,7 @@ import {
   projectCatalogOverlay,
   StackBootstrapError,
 } from "../stack-bootstrap.ts";
-import { selectedStackFlags } from "../stack-target.ts";
+import { failedOutcomesDetail, selectedStackFlags } from "../stack-target.ts";
 
 /** The local database container is not running. */
 class ResetLocalDbNotRunningError extends Data.TaggedError("ResetLocalDbNotRunningError")<{
@@ -177,10 +178,19 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
       ),
     );
     const stackFlags = yield* selectedStackFlags;
-    const leftStopped = (reason: string) =>
+    const leftStopped = (reason: string, detail?: string) =>
       output.raw(
-        `${yellow("WARNING:")} local stack services were left stopped: ${reason}\nRun supabase stack restart${stackFlags}, then supabase db reset${stackFlags} to recover the stack.\n`,
+        `${yellow("WARNING:")} local stack services were left stopped: ${reason}${detail === undefined ? "" : `\n${detail}`}\nRun supabase stack restart${stackFlags}, then run supabase db reset${stackFlags} again to recover the stack.\n`,
         "stderr",
+      );
+    // A stack stopped from another terminal meanwhile has no owner, so it stays stopped silently.
+    const unlessOwnerGone = <A, R>(recover: Effect.Effect<A, StackError, R>) =>
+      recover.pipe(
+        Effect.catch((cause) =>
+          cause.reason === "owner-unavailable"
+            ? Effect.void
+            : leftStopped(cause.message, failedOutcomesDetail(cause)),
+        ),
       );
     yield* output.raw(`Resetting local database${toLogMessage(input.version)}\n`, "stderr");
     yield* Effect.gen(function* () {
@@ -206,7 +216,15 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
             resetFailed(`failed to ready local database: ${cause.message}`, cause),
           ),
         );
-      }).pipe(Effect.onError(() => leftStopped("the database reset did not finish")));
+      }).pipe(
+        Effect.onError(() =>
+          unlessOwnerGone(
+            opened.value.database.status.pipe(
+              Effect.andThen(leftStopped("the database reset did not finish")),
+            ),
+          ),
+        ),
+      );
     }).pipe(Effect.withSpan("DbBootstrap.resetStackDatabase"));
     yield* initializeStackDatabase({
       target: {
@@ -235,17 +253,17 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
       ),
       // Restart the services stopped above unless the stack was stopped meanwhile.
       Effect.onError(() =>
-        opened.value.database.status.pipe(
-          Effect.flatMap(({ lifecycle }) =>
-            lifecycle === "running"
-              ? opened.value.stack.composition.start
-              : leftStopped(`the local database is ${lifecycle}`),
+        unlessOwnerGone(
+          opened.value.database.status.pipe(
+            Effect.flatMap(({ lifecycle }) =>
+              lifecycle === "running"
+                ? output
+                    .raw("Resuming local stack services...\n", "stderr")
+                    .pipe(Effect.andThen(opened.value.stack.composition.start))
+                : leftStopped(`the local database is ${lifecycle}`),
+            ),
           ),
-          Effect.catch((cause) =>
-            cause.reason === "owner-unavailable" ? Effect.void : leftStopped(cause.message),
-          ),
-          Effect.withSpan("DbBootstrap.restoreStackServices"),
-        ),
+        ).pipe(Effect.withSpan("DbBootstrap.restoreStackServices")),
       ),
     );
     yield* opened.value.stack.composition.start.pipe(

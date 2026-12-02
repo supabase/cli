@@ -819,26 +819,25 @@ function mockResetStackApi(opts: {
         );
   const dbStatus =
     opts.statusFailure === undefined
-      ? Effect.suspend(() =>
-          opts.statusAfterReset === "owner-unavailable" && resetCalls > 0
-            ? Effect.fail(
-                new StackError({
-                  operation: "status",
-                  message: "owner unavailable",
-                  reason: "owner-unavailable",
-                }),
-              )
-            : Effect.succeed(
-                makeStackObservation(DB_ID, database, {
-                  lifecycle:
-                    databaseRunning && !(opts.statusAfterReset === "stopped" && resetCalls > 0)
-                      ? "running"
-                      : "stopped",
-                  health: databaseRunning ? "healthy" : undefined,
-                  endpoints: [{ name: "sql", protocol: "tcp", host: "127.0.0.1", port: 54329 }],
-                }),
-              ),
-        )
+      ? Effect.suspend(() => {
+          if (opts.statusAfterReset === "owner-unavailable" && resetCalls > 0)
+            return Effect.fail(
+              new StackError({
+                operation: "status",
+                message: "owner unavailable",
+                reason: "owner-unavailable",
+              }),
+            );
+          const running =
+            databaseRunning && !(opts.statusAfterReset === "stopped" && resetCalls > 0);
+          return Effect.succeed(
+            makeStackObservation(DB_ID, database, {
+              lifecycle: running ? "running" : "stopped",
+              health: running ? "healthy" : undefined,
+              endpoints: [{ name: "sql", protocol: "tcp", host: "127.0.0.1", port: 54329 }],
+            }),
+          );
+        })
       : Effect.fail(opts.statusFailure);
   const db = stackService(DB_ID, database, dbStatus, {
     resetData: Effect.suspend(() =>
@@ -1765,7 +1764,7 @@ describe("db reset", () => {
     });
 
     it.effect("resumes the stopped services after a migration failure", () => {
-      const { layer, stackApi } = setup(tmp.current, {
+      const { layer, out, stackApi } = setup(tmp.current, {
         toml: 'project_id = "test"\n',
         files: { ...migrationFile("20240101000000", "create table stack_reset_failure ();") },
         execFailsOn: "create table stack_reset_failure",
@@ -1781,6 +1780,8 @@ describe("db reset", () => {
           expect(Cause.pretty(exit.cause)).toContain("migration rejected");
         }
         expect(stackApi.compositionCalls).toEqual(["stop", "start"]);
+        expect(out.stderrText).toContain("Resuming local stack services...\n");
+        expect(out.stderrText).not.toContain("left stopped");
       });
     });
 
@@ -1790,12 +1791,14 @@ describe("db reset", () => {
         files: { ...migrationFile("20240101000000", "create table stack_reset_failure ();") },
         execFailsOn: "create table stack_reset_failure",
         execFailsMessage: "migration rejected",
-        args: ["db", "reset"],
+        args: ["db", "reset", "--stack", "feature"],
         isLocal: true,
         stackBackend: true,
+        stack: "feature",
         stackCompositionStartFailure: new StackError({
           operation: "start",
           message: "start rejected",
+          outcomes: [{ id: "supabase_auth_test", succeeded: false, error: "auth exited" }],
         }),
       });
       return Effect.gen(function* () {
@@ -1805,7 +1808,7 @@ describe("db reset", () => {
           expect(Cause.pretty(exit.cause)).toContain("migration rejected");
         }
         expect(out.stderrText).toContain(
-          "WARNING: local stack services were left stopped: start rejected\nRun supabase stack restart, then supabase db reset to recover the stack.\n",
+          "WARNING: local stack services were left stopped: start rejected\nsupabase_auth_test: auth exited\nRun supabase stack restart --stack feature, then run supabase db reset --stack feature again to recover the stack.\n",
         );
       });
     });
@@ -1851,7 +1854,7 @@ describe("db reset", () => {
         }
         expect(stackApi.compositionCalls).toEqual(["stop"]);
         expect(out.stderrText).toContain(
-          "WARNING: local stack services were left stopped: the local database is stopped\nRun supabase stack restart, then supabase db reset to recover the stack.\n",
+          "WARNING: local stack services were left stopped: the local database is stopped\nRun supabase stack restart, then run supabase db reset again to recover the stack.\n",
         );
       });
     });
@@ -1874,8 +1877,30 @@ describe("db reset", () => {
         }
         expect(stackApi.compositionCalls).toEqual(["stop"]);
         expect(out.stderrText).toContain(
-          "WARNING: local stack services were left stopped: the database reset did not finish\nRun supabase stack restart, then supabase db reset to recover the stack.\n",
+          "WARNING: local stack services were left stopped: the database reset did not finish\nRun supabase stack restart, then run supabase db reset again to recover the stack.\n",
         );
+      });
+    });
+
+    it.effect("stays silent when the stack is stopped before the database becomes ready", () => {
+      const { layer, out, stackApi } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        args: ["db", "reset"],
+        isLocal: true,
+        stackBackend: true,
+        stackReadyFailure: new StackError({ operation: "ready", message: "ready timed out" }),
+        stackStatusAfterReset: "owner-unavailable",
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain(
+            "failed to ready local database: ready timed out",
+          );
+        }
+        expect(stackApi.compositionCalls).toEqual(["stop"]);
+        expect(out.stderrText).not.toContain("WARNING");
       });
     });
 

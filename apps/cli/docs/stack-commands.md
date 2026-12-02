@@ -576,3 +576,8 @@ a missing capability/endpoint, a gateway activation failure, or an invalid bucke
 
 **A local `db reset` and declarative reset** reapply the catalog, migrations, and seeds before
 resuming the saved composition. Bucket-seeding failures warn after the database reset succeeds.
+When the catalog, migration, or seed step fails or is interrupted while the database is running, the
+reset resumes the saved composition and still fails with the original error. When the services
+cannot be resumed, or wiping and restarting the database fails or is interrupted, it warns to run
+`supabase stack restart` and then `supabase db reset` again. If the stack was stopped from another
+terminal meanwhile, the reset does not warn.
