@@ -104,7 +104,7 @@
     "effect": "catalog:",
     "semantic-release": "catalog:",
     "tsrs": "catalog:",
-    "vite": "^8.2.2",
+    "vite": "^8.2.4",
     "vitest": "catalog:"
   },
   "peerDependencies": {
