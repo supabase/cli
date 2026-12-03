@@ -18,7 +18,7 @@ import { tracesGet } from "./traces.handler.ts";
 
 const config = {
   traceId: Flag.String("trace-id").pipe(
-    Flag.withDescription("The trace id to look up. Trace search is not available yet."),
+    Flag.withDescription("The ID of the trace to look up. Trace search is unavailable."),
     Flag.optional,
   ),
   ...projectTargetFlags(),
