@@ -118,6 +118,16 @@ const errorFor = (operation: string, cause: unknown) =>
         })
       : new DockerDatabaseStorageError({ operation, message: failureMessage(cause), cause });
 
+/** Reads Docker's RFC 3339 or Podman's Go-default creation time as whole Unix seconds. */
+const createdEpochSeconds = (created: string): Option.Option<string> => {
+  const iso = created
+    .trim()
+    .replace(/\.\d+/u, "")
+    .replace(/^(\S+) (\S+) ([+-]\d{2})(\d{2})\b.*$/u, "$1T$2$3:$4");
+  const millis = Date.parse(iso);
+  return Number.isNaN(millis) ? Option.none() : Option.some(String(Math.floor(millis / 1000)));
+};
+
 const parseMajor = (version: string): number | undefined => {
   const major = Number(version.trim().split(".")[0]);
   return Number.isInteger(major) ? major : undefined;
@@ -705,18 +715,15 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
               : Effect.void,
           ),
         );
-        /* The attach stream can drop the ready line while the helper keeps running, so the
-           helper's log is a second readiness source; a failed or silent follower never wins.
-           `logs --follow` only follows a running container, so it waits for the start event,
-           which `--since` replays even when the start already happened. */
+        /* The attach stream can drop the ready line, so the helper log is a second readiness
+           source. `logs --follow` only follows a running container, so it first waits for the
+           start event, which `events --since` replays even after the start. */
         const loggedReady = Effect.scoped(
           Effect.gen(function* () {
-            const created = (yield* engineCommand([
-              "inspect",
-              "--format",
-              "{{.Created}}",
-              name,
-            ])).trim();
+            const created = createdEpochSeconds(
+              yield* engineCommand(["inspect", "--format", "{{.Created}}", name]),
+            );
+            if (Option.isNone(created)) return Option.none<string>();
             const startEvents = yield* options.spawner.spawn(
               ChildProcess.make(
                 options.target.engine,
@@ -724,7 +731,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                   ...options.target.argv,
                   "events",
                   "--since",
-                  created,
+                  created.value,
                   "--filter",
                   `container=${name}`,
                   "--filter",
@@ -733,8 +740,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                 { stdin: "ignore", stdout: "pipe", stderr: "ignore", forceKillAfter: "5 seconds" },
               ),
             );
-            if (created === "" || Option.isNone(yield* firstLine(startEvents.stdout)))
-              return Option.none<string>();
+            if (Option.isNone(yield* firstLine(startEvents.stdout))) return Option.none<string>();
             const follower = yield* options.spawner.spawn(
               ChildProcess.make(
                 options.target.engine,

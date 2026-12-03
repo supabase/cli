@@ -508,11 +508,9 @@ describe.runIf(testEngine === "docker")(
                     )
                   : command.args[0] === "inspect" && !removed
                     ? encode("running\t0\t\n")
-                    : command.args[0] === "logs" && command.args[1] === "--follow"
-                      ? Stream.never
-                      : command.args[0] === "logs"
-                        ? encode("supabase-helper-ready\n")
-                        : Stream.empty,
+                    : command.args[0] === "logs"
+                      ? encode("supabase-helper-ready\n")
+                      : Stream.empty,
                 // Docker prints the platform warning while creating the container, before start.
                 stderr: creating
                   ? encode(`${warning}\n`)
@@ -583,91 +581,92 @@ describe.runIf(testEngine === "docker")(
       ),
     );
 
-    it.effect("becomes ready from the helper log when the attach stream drops the ready line", () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-          const crypto = yield* SecureRandom.SecureRandom;
-          const digest = yield* Digest.Digest;
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: "docker-helper-lost-attach-" });
-          const commands: string[][] = [];
-          const spawner = ChildProcessSpawner.make((command) =>
+    for (const [engine, created] of [
+      ["Docker", "2026-12-03T07:40:20.123456789Z"],
+      ["Podman", "2026-12-03 07:40:20.123456789 +0000 UTC"],
+    ] as const)
+      it.effect(
+        `becomes ready from the ${engine} helper log when the attach drops the ready line`,
+        () =>
+          Effect.scoped(
             Effect.gen(function* () {
-              if (!ChildProcess.isStandardCommand(command))
-                return yield* Effect.die("Unexpected command");
-              const args = command.args.map(String);
-              commands.push(args);
-              const following = args[0] === "logs" && args[1] === "--follow";
-              const encode = (text: string) => Stream.succeed(new TextEncoder().encode(text));
-              return ChildProcessSpawner.makeHandle({
-                pid: ChildProcessSpawner.ProcessId(0),
-                exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-                isRunning: Effect.succeed(false),
-                kill: () => Effect.void,
-                stdin: Sink.drain,
-                stdout:
-                  args[0] === "start"
-                    ? Stream.never
-                    : args[0] === "inspect" && args.includes("{{.Created}}")
-                      ? encode("2026-12-03T07:40:20.123456789Z\n")
-                      : args[0] === "events"
-                        ? encode("abcdef0123456789\n")
-                        : following
-                          ? encode("supabase-helper-ready\n")
-                          : Stream.empty,
-                stderr: Stream.empty,
-                all: Stream.empty,
-                getInputFd: () => Sink.drain,
-                getOutputFd: () => Stream.empty,
-                unref: Effect.succeed(Effect.void),
+              const fs = yield* FileSystem.FileSystem;
+              const path = yield* Path.Path;
+              const crypto = yield* SecureRandom.SecureRandom;
+              const digest = yield* Digest.Digest;
+              const root = yield* fs.makeTempDirectoryScoped({
+                prefix: "docker-helper-lost-attach-",
               });
+              const commands: string[][] = [];
+              const spawner = ChildProcessSpawner.make((command) =>
+                Effect.gen(function* () {
+                  if (!ChildProcess.isStandardCommand(command))
+                    return yield* Effect.die("Unexpected command");
+                  const args = command.args.map(String);
+                  commands.push(args);
+                  const following = args[0] === "logs" && args[1] === "--follow";
+                  // Both engines take Unix seconds for `--since`; the start replays only from before it.
+                  const since =
+                    args[0] === "events" ? args[args.indexOf("--since") + 1] : undefined;
+                  const replaysStart = /^\d+$/u.test(since ?? "") && Number(since) <= 1796283620;
+                  const encode = (text: string) => Stream.succeed(new TextEncoder().encode(text));
+                  return ChildProcessSpawner.makeHandle({
+                    pid: ChildProcessSpawner.ProcessId(0),
+                    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+                    isRunning: Effect.succeed(false),
+                    kill: () => Effect.void,
+                    stdin: Sink.drain,
+                    stdout:
+                      args[0] === "start"
+                        ? Stream.never
+                        : args[0] === "inspect" && args.includes("{{.Created}}")
+                          ? encode(`${created}\n`)
+                          : args[0] === "events" && replaysStart
+                            ? encode("abcdef0123456789\n")
+                            : following
+                              ? encode("supabase-helper-ready\n")
+                              : Stream.empty,
+                    stderr: Stream.empty,
+                    all: Stream.empty,
+                    getInputFd: () => Sink.drain,
+                    getOutputFd: () => Stream.empty,
+                    unref: Effect.succeed(Effect.void),
+                  });
+                }),
+              );
+              const storage = yield* makeDockerDatabaseStorage({
+                runtime: "docker",
+                target: dockerTarget,
+                stackId: "helper-lost-attach",
+                instanceId: "database",
+                instanceRoot: root,
+                root,
+                cacheRoot: path.join(root, "cache"),
+                fs,
+                path,
+                crypto,
+                digest,
+                spawner,
+                container: {
+                  prepare: () => Effect.void,
+                  prepareImage: (image) => Effect.succeed(image),
+                  ensureImage: (image) => Effect.succeed({ image, pulled: false }),
+                  launch: () => Effect.die("unused"),
+                  launchCommand: () => Effect.die("unused"),
+                },
+              });
+              yield* storage.prepare(selection.database);
+
+              yield* storage.removeData(selection.database);
+
+              const startEvents = commands.findIndex((args) => args[0] === "events");
+              expect(
+                commands.findIndex((args) => args[0] === "logs" && args[1] === "--follow"),
+              ).toBeGreaterThan(startEvents);
+              expect(commands.some((args) => args[0] === "exec")).toBe(true);
             }),
-          );
-          const storage = yield* makeDockerDatabaseStorage({
-            runtime: "docker",
-            target: dockerTarget,
-            stackId: "helper-lost-attach",
-            instanceId: "database",
-            instanceRoot: root,
-            root,
-            cacheRoot: path.join(root, "cache"),
-            fs,
-            path,
-            crypto,
-            digest,
-            spawner,
-            container: {
-              prepare: () => Effect.void,
-              prepareImage: (image) => Effect.succeed(image),
-              ensureImage: (image) => Effect.succeed({ image, pulled: false }),
-              launch: () => Effect.die("unused"),
-              launchCommand: () => Effect.die("unused"),
-            },
-          });
-          yield* storage.prepare(selection.database);
-
-          yield* storage.removeData(selection.database);
-
-          const create = commands.find((args) => args[0] === "create");
-          const name = create?.[create.indexOf("--name") + 1];
-          const startEvents = commands.findIndex((args) => args[0] === "events");
-          expect(commands[startEvents]).toEqual([
-            "events",
-            "--since",
-            "2026-12-03T07:40:20.123456789Z",
-            "--filter",
-            `container=${name}`,
-            "--filter",
-            "event=start",
-          ]);
-          expect(
-            commands.findIndex((args) => args[0] === "logs" && args[1] === "--follow"),
-          ).toBeGreaterThan(startEvents);
-          expect(commands.some((args) => args[0] === "exec")).toBe(true);
-        }),
-      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
-    );
+          ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      );
 
     it.effect("bounds helper creation and still removes the helper by name afterwards", () =>
       Effect.scoped(
