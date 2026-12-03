@@ -108,6 +108,7 @@ Guidance:
 - Use `Layer.mergeAll(...)` for independent exposed layers.
 - Prefer flat, topologically sorted runtime layer values with named subgraphs.
 - Avoid using `provideMerge` as a blind make-it-compile tool.
+- `Layer.provide`, `provideMerge`, and `mergeAll` memoize layers by identity, so a layer value referenced from several parents is built once; define shared layers once and reuse the value.
 - Avoid hiding important authority or lifecycle dependencies behind broad invisible provisioning.
 
 ## Effect.fn
@@ -141,6 +142,13 @@ Guidance:
 - Use transforms when the wrapper needs original arguments.
 - Do not build long clever pipelines; one or two transforms is usually enough.
 - Do not use this for local branch-level handling inside the workflow.
+- Pass `captureStackTrace: false` (`Effect.fn("Domain.hot", { captureStackTrace: false })`) on hot paths that still want a span.
+
+## Tagged Error Recovery
+
+- `Effect.catchTag` accepts one tag or an array of tags: `Effect.catchTag(["NotFound", "Gone"], handler)`.
+- For a tagged error with a tagged `reason` field, use `Effect.catchReason("AiError", "RateLimitError", handler)` or `Effect.catchReasons("AiError", { ... })`; `Effect.unwrapReason("AiError")` moves the reasons into the error channel.
+- A missing service is a defect; recognize it with `Context.isServiceNotFoundError(error)` instead of parsing messages.
 
 ## Operation Error Helpers
 

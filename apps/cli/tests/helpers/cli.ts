@@ -856,10 +856,9 @@ const spawnSupabaseProgram = Effect.fnUntraced(function* (
         ),
       ),
       Effect.tap(() => disposeOwnHome),
-      Effect.flatMap((result) =>
-        stdinError === undefined
-          ? Effect.succeed(result)
-          : Effect.fail(new CliStdinWriteError({ cause: stdinFailure(result) })),
+      Effect.filterOrFail(
+        () => stdinError === undefined,
+        (result) => new CliStdinWriteError({ cause: stdinFailure(result) }),
       ),
     );
 

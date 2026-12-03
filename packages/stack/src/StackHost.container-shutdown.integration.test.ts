@@ -181,13 +181,12 @@ it.live.skipIf(process.platform === "win32")(
                 endpoints: { sql: { port: "auto" } },
               }),
             ),
-            Effect.flatMap((database) =>
+            Effect.tap((database) =>
               client.pipe(
                 Effect.flatMap((rpc) => rpc.startService({ id: database.id })),
                 Effect.andThen(
                   client.pipe(Effect.flatMap((rpc) => rpc.readyService({ id: database.id }))),
                 ),
-                Effect.as(database),
               ),
             ),
           );

@@ -618,12 +618,12 @@ const planHostedWrites = Effect.fnUntraced(function* (
   const declaredVector = Object.keys(config.storage.vector.buckets);
   if (config.storage.vector.enabled && declaredVector.length > 0) {
     const listed = yield* gateway.listVectorBuckets.pipe(
-      Effect.map(Option.some),
-      Effect.catch((error) =>
-        isVectorBucketsFeatureNotEnabled(error.message) ||
-        isLocalVectorBucketsUnavailable(error.message)
-          ? Effect.succeed(Option.none<ReadonlyArray<string>>())
-          : Effect.fail(error),
+      Effect.asSome,
+      Effect.catchIf(
+        (error) =>
+          isVectorBucketsFeatureNotEnabled(error.message) ||
+          isLocalVectorBucketsUnavailable(error.message),
+        () => Effect.succeed(Option.none<ReadonlyArray<string>>()),
       ),
     );
     if (Option.isSome(listed)) {

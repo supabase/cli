@@ -570,7 +570,7 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
           Effect.catch(mapProjectDatabaseHostError),
           Effect.as(Option.none<Effect.Success<ReturnType<typeof lookupPreviewBranch>>>()),
           Effect.catchIf(isProjectNotFound, () =>
-            lookupPreviewBranch(projectRef).pipe(Effect.map(Option.some)),
+            lookupPreviewBranch(projectRef).pipe(Effect.asSome),
           ),
         );
         if (Option.isSome(branch)) {

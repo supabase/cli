@@ -199,7 +199,7 @@ function mockResolver(opts: {
     },
     resolvePoolerFallback: () => {
       calls++;
-      return Effect.succeed(Option.none());
+      return Effect.succeedNone;
     },
   });
   return {
@@ -367,14 +367,16 @@ function mockContainerCliSpawner(route: (args: ReadonlyArray<string>) => RouteRe
         const result = route(args);
         const stdoutBytes = (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
         const stderrBytes = (result.stderr ?? []).map((line) => encoder.encode(`${line}\n`));
+        const exitCode = (result.exitAfter ?? Effect.void).pipe(
+          Effect.as(ChildProcessSpawner.ExitCode(result.exitCode ?? 0)),
+        );
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(6000 + spawned.length),
           stdout: Stream.fromIterable(stdoutBytes),
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
-          exitCode: (result.exitAfter ?? Effect.void).pipe(
-            Effect.as(ChildProcessSpawner.ExitCode(result.exitCode ?? 0)),
-          ),
+          exitCode,
+          exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -958,22 +960,20 @@ function mockResetStackApi(opts: {
       create: () => Effect.die("unused"),
       discover: () => Effect.die("unused"),
       find: () =>
-        Effect.succeed(
-          Option.some({
-            definition: {
-              id: RESET_STACK_ID,
-              identity: { projectRoot: opts.workdir, branchContext: "main", stackName: "default" },
-              runtime: "native" as const,
-              instances: members.map((member) => ({
-                id: member.id,
-                creation: { service: "mail" as const, pin: selection.mail, config: {} },
-              })),
-              lifetime: "detached" as const,
-              composition: { members: [], dependencies: [] },
-            },
-            host: undefined,
-          }),
-        ),
+        Effect.succeedSome({
+          definition: {
+            id: RESET_STACK_ID,
+            identity: { projectRoot: opts.workdir, branchContext: "main", stackName: "default" },
+            runtime: "native" as const,
+            instances: members.map((member) => ({
+              id: member.id,
+              creation: { service: "mail" as const, pin: selection.mail, config: {} },
+            })),
+            lifetime: "detached" as const,
+            composition: { members: [], dependencies: [] },
+          },
+          host: undefined,
+        }),
       findDeleted: () => Effect.die("unused"),
       open: () => Effect.succeed(stack),
     }),
@@ -1220,7 +1220,7 @@ function setup(
                 source: "file",
                 matchesLinkedRef: true,
               }),
-      resolveOptional: () => Effect.succeed(Option.some(opts.ref ?? VALID_REF)),
+      resolveOptional: () => Effect.succeedSome(opts.ref ?? VALID_REF),
       promptProjectRef: () => Effect.succeed(opts.ref ?? VALID_REF),
     }),
     Layer.succeed(CommandPlatformApiFactory, {
@@ -1607,7 +1607,7 @@ describe("db reset", () => {
               Layer.merge(
                 layer,
                 Layer.succeed(LocalDockerEngine, {
-                  inspectContainer: () => Effect.succeed(Option.some({ exists: false })),
+                  inspectContainer: () => Effect.succeedSome({ exists: false }),
                 }),
               ),
             ),

@@ -71,10 +71,10 @@ const stdin = (text?: string) =>
   Layer.succeed(Stdin, {
     isTTY: text === undefined,
     readPipedText: Effect.succeed(Option.fromUndefinedOr(text)),
-    readPipedBytes: Effect.succeed(Option.none()),
+    readPipedBytes: Effect.succeedNone,
     pipedBytesStream:
       text === undefined ? Stream.empty : Stream.make(new TextEncoder().encode(text)),
-    readLine: () => Effect.succeed(Option.none()),
+    readLine: () => Effect.succeedNone,
   });
 const row = (id: string, ts = now - 1000) => ({
   id,
@@ -600,9 +600,9 @@ describe("unified logs", () => {
       const failOnRead = Layer.succeed(Stdin, {
         isTTY: false,
         readPipedText: Effect.die("explicit SQL must not consume stdin"),
-        readPipedBytes: Effect.succeed(Option.none()),
+        readPipedBytes: Effect.succeedNone,
         pipedBytesStream: Stream.empty,
-        readLine: () => Effect.succeed(Option.none()),
+        readLine: () => Effect.succeedNone,
       });
       yield* runQuery(queryFlags()).pipe(Effect.provide(Layer.merge(setup.layer, failOnRead)));
       expect(setup.http.requests[1]?.urlParams.sql).toContain("select event_message");

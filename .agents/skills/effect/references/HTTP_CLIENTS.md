@@ -43,20 +43,22 @@ Useful APIs:
 - `HttpClient.filterStatusOk` / `HttpClientResponse.filterStatusOk` before decoding when non-2xx responses are failures.
 - `HttpClientResponse.schemaBodyJson(...)` for body-only decoding, `schemaJson(...)` for status/headers/body decoding, and `schemaNoBody(...)` for status/headers decoding.
 - `HttpClient.retryTransient(...)` for common transient HTTP failures.
-- `HttpClient.withRateLimiter(...)` for proactive pacing and learning from rate-limit headers. It requires a `RateLimiter` plus initial window, limit, and key options; it adds `RateLimiterError` to the error channel and retries `429` responses by default. Set `times` to bound those retries (`0` disables them); the default is unlimited.
+- `HttpClient.withRateLimiter(...)` for proactive pacing and learning from rate-limit headers. It requires a `RateLimiter` plus initial window, limit, and key options, and retries `429` responses by default. Set `times` to bound those retries (`0` disables them); the default is unlimited. Set `failsWith` explicitly: `"RateLimiterError"` adds only `RateLimiterError` to the error channel, while `"HttpClientError"` maps limiter failures to `HttpClientError` so an outer `retryTransient` retries them. Without it, the inferred error type includes both.
 
 ## Retry And Rate Limits
 
 Use `HttpClient.retryTransient(...)` for common transient HTTP failures:
 
 - transport errors
-- timeouts
+- timeouts (`HttpClient.timeout(duration)` fails with a transport `HttpClientError`)
 - `408`
 - `429`
 - `500`
 - `502`
 - `503`
 - `504`
+
+`retryTransient` honors `Retry-After` as a minimum delay that `times` does not bound. Cap it with `Schedule.while(HttpClient.retryAfterAtMost("30 seconds"))` in its `schedule`. `HttpClient.isTransientResponse` / `isTransientError` define "transient".
 
 Use `HttpClient.withRateLimiter(...)` when the client should proactively pace requests and learn from rate-limit / `Retry-After` headers.
 

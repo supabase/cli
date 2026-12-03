@@ -666,7 +666,7 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
       Effect.gen(function* () {
         const idle = { endpoint: undefined, refusal: Exit.void };
         const live = yield* connectHost(state, saved.id, { anyRelease: true }).pipe(
-          Effect.map(Option.some),
+          Effect.asSome,
           Effect.catchIf(ownerAbsent, () =>
             Effect.gen(function* () {
               if (destroy) return Option.some(yield* launchHost(state, launchOptions));

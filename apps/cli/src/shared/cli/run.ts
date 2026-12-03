@@ -967,8 +967,9 @@ export const runCli = Effect.fnUntraced(function* <
           withTraceExport(settings, { "process.boot_ms": bootMs })(
             runToExitCode(program).pipe(
               Effect.tap((code) => Effect.annotateCurrentSpan("process.exit_code", code)),
-              Effect.flatMap((code) =>
-                code === 0 ? Effect.succeed(code) : Effect.fail(new CliNonZeroExit(code)),
+              Effect.filterOrFail(
+                (code) => code === 0,
+                (code) => new CliNonZeroExit(code),
               ),
             ),
           ),
