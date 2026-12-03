@@ -553,8 +553,8 @@ function codeSegments(code: string): Array<CodeSegment> {
 }
 
 // oxfmt is superlinear on long single-line objects but keeps an object expanded when its source
-// breaks after `{`. Objects this far past the print width always break, so the hint leaves the
-// formatted output unchanged.
+// breaks after `{`. Effect codegen prints objects compactly, so one this wide cannot fit the print
+// width and the hint leaves the formatted output unchanged.
 const WIDE_OBJECT_LITERAL_LENGTH = 200;
 
 function breakWideObjectLiterals(code: string): string {
