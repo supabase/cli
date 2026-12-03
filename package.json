@@ -24,8 +24,8 @@
     "knip:check": "knip-bun",
     "knip:fix": "knip-bun --fix",
     "check:config-api": "bun tools/config-api-compare.ts",
-    "vendor:effect": "tools/vendor-effect.sh sync",
-    "vendor:effect:check": "tools/vendor-effect.sh check",
+    "vendor:effect": "bun tools/vendor-effect.ts sync",
+    "vendor:effect:check": "bun tools/vendor-effect.ts check",
     "local-registry": "bun tools/release/local-registry.ts",
     "cli-release": "bun tools/release/local-release.ts"
   },
