@@ -454,10 +454,7 @@ describe("runLaunch", () => {
         const pidFifo = `${dir}/pid`;
         expect(yield* spawner.exitCode(ChildProcess.make("mkfifo", [pidFifo]))).toBe(0);
         const binary = `${dir}/supabase`;
-        yield* fs.writeFileString(
-          binary,
-          `#!/bin/sh\necho $$ > "${pidFifo}"\nexec /bin/sleep 60\n`,
-        );
+        yield* fs.writeFileString(binary, "#!/bin/sh\necho $$ > ./pid\nexec /bin/sleep 60\n");
         yield* fs.chmod(binary, 0o755);
 
         const launch = yield* runLaunch({
