@@ -18780,12 +18780,41 @@ export const V2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetInput = Schema.S
       ),
       size: Schema.optionalKey(
         Schema.String.annotate({
-          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+          description:
+            "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
         }).check(
           Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
             expected: "a string matching the RegExp ^-?\\d+$",
           }),
         ),
+      ),
+    }),
+  ),
+  filter: Schema.optionalKey(
+    Schema.Struct({
+      status: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by status:\n\n  - `pending`\n- `success`\n- `failure`\n- `skipped`\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+        }),
+      ),
+      response_code: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by response's HTTP status code.\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.\n- `lt` - Less than: `lt(value)`.\n- `lte` - Less than or equal: `lte(value)`.\n- `gt` - Greater than: `gt(value)`.\n- `gte` - Greater than or equal: `gte(value)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+        }),
+      ),
+      attempt_timestamp: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by attempt timestamp.\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `lt` - Less than: `lt(value)`.\n- `lte` - Less than or equal: `lte(value)`.\n- `gt` - Greater than: `gt(value)`.\n- `gte` - Greater than or equal: `gte(value)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+        }),
+      ),
+      "event.type": Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by their event's type:\n\n  \n  - `v1.project.paused`\n- `v1.project.created`\n- `v1.project.restored`\n- `v1.project.transferred`\n- `v1.project.removed`\n- `v1.project.restarted`\n- `v1.project.status.changed`\n- `v1.project.backup.started`\n- `v1.project.branch.created`\n- `v1.project.branch.updated`\n- `v1.project.branch.removed`\n- `v1.project.secrets.leaked`\n- `v1.organization.member.invitation.created`\n- `v1.organization.member.invitation.canceled`\n- `v1.organization.member.added`\n- `v1.organization.member.removed`\n- `v1.organization.member.role.assigned`\n- `v1.organization.member.role.removed`\n- `v1.organization.member.role.updated`\n- `v1.organization.billing.plan.upgraded`\n- `v1.organization.billing.plan.downgraded`\n- `v1.organization.secrets.leaked`\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.",
+        }),
       ),
     }),
   ),
@@ -20383,12 +20412,41 @@ export const V2ProjectsRefWebhooksEndpointsIdDeliveriesGetInput = Schema.Struct(
       ),
       size: Schema.optionalKey(
         Schema.String.annotate({
-          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+          description:
+            "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
         }).check(
           Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
             expected: "a string matching the RegExp ^-?\\d+$",
           }),
         ),
+      ),
+    }),
+  ),
+  filter: Schema.optionalKey(
+    Schema.Struct({
+      status: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by status:\n\n  - `pending`\n- `success`\n- `failure`\n- `skipped`\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+        }),
+      ),
+      response_code: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by response's HTTP status code.\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.\n- `lt` - Less than: `lt(value)`.\n- `lte` - Less than or equal: `lte(value)`.\n- `gt` - Greater than: `gt(value)`.\n- `gte` - Greater than or equal: `gte(value)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+        }),
+      ),
+      attempt_timestamp: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by attempt timestamp.\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `lt` - Less than: `lt(value)`.\n- `lte` - Less than or equal: `lte(value)`.\n- `gt` - Greater than: `gt(value)`.\n- `gte` - Greater than or equal: `gte(value)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+        }),
+      ),
+      "event.type": Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by their event's type:\n\n  \n  - `v1.project.paused`\n- `v1.project.created`\n- `v1.project.restored`\n- `v1.project.transferred`\n- `v1.project.removed`\n- `v1.project.restarted`\n- `v1.project.status.changed`\n- `v1.project.backup.started`\n- `v1.project.branch.created`\n- `v1.project.branch.updated`\n- `v1.project.branch.removed`\n- `v1.project.secrets.leaked`\n- `v1.organization.member.invitation.created`\n- `v1.organization.member.invitation.canceled`\n- `v1.organization.member.added`\n- `v1.organization.member.removed`\n- `v1.organization.member.role.assigned`\n- `v1.organization.member.role.removed`\n- `v1.organization.member.role.updated`\n- `v1.organization.billing.plan.upgraded`\n- `v1.organization.billing.plan.downgraded`\n- `v1.organization.secrets.leaked`\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.",
+        }),
       ),
     }),
   ),
@@ -26680,7 +26738,7 @@ export const operationDefinitions = {
     method: "GET",
     path: "/v2/organizations/{slug}/webhooks/endpoints/{id}/deliveries",
     pathParams: ["slug", "id"],
-    queryParams: ["page"],
+    queryParams: ["page", "filter"],
     headerParams: [],
     requestBody: { kind: "none" },
     response: { kind: "json" },
@@ -26868,7 +26926,7 @@ export const operationDefinitions = {
     method: "GET",
     path: "/v2/projects/{ref}/webhooks/endpoints/{id}/deliveries",
     pathParams: ["ref", "id"],
-    queryParams: ["page"],
+    queryParams: ["page", "filter"],
     headerParams: [],
     requestBody: { kind: "none" },
     response: { kind: "json" },
