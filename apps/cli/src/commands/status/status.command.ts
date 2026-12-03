@@ -27,7 +27,7 @@ import { withTargetPolicy } from "../../command-internal/target/target-policy.ts
 // so `--override-name a=1,b=2` is two overrides, not one. Malformed CSV fails at parse time.
 export const statusOverrideNameFlag = stringSliceFlag(
   "override-name",
-  `Override specific variable names in machine-readable output, e.g. api.url=NEXT_PUBLIC_SUPABASE_URL. [${STATUS_FIELDS.map((field) => field.fieldKey).join(",")}]`,
+  `Override specific variable names in machine-readable output, for example api.url=NEXT_PUBLIC_SUPABASE_URL. [${STATUS_FIELDS.map((field) => field.fieldKey).join(",")}]`,
 );
 
 export const statusExcludeFlag = stringSliceFlag(
