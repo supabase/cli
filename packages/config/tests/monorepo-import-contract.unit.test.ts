@@ -223,11 +223,15 @@ const listTsFiles = Effect.fnUntraced(function* () {
       { cwd: repoRoot },
     ),
   );
-  const [stdout, exitCode] = yield* Effect.all(
-    [Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode],
+  const [stdout, stderr, exitCode] = yield* Effect.all(
+    [
+      Stream.mkString(Stream.decodeText(handle.stdout)),
+      Stream.mkString(Stream.decodeText(handle.stderr)),
+      handle.exitCode,
+    ],
     { concurrency: "unbounded" },
   );
-  expect(exitCode).toBe(ChildProcessSpawner.ExitCode(0));
+  expect(exitCode, `git ls-files failed: ${stderr}`).toBe(ChildProcessSpawner.ExitCode(0));
   return stdout
     .split("\0")
     .filter(
