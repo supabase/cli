@@ -13,6 +13,7 @@ import { schemaPathsTransitionWarning } from "./diff-engine.ts";
 import { enableLocalWebhooksSuggestion } from "./pg-net-guidance.ts";
 
 const json = { format: "json", path: "supabase/config.json" } as const;
+const toml = { format: "toml", path: "supabase/config.toml" } as const;
 
 describe("config advice", () => {
   it("renders a setting as TOML section syntax or a JSON dotted key", () => {
@@ -42,14 +43,17 @@ describe("config advice", () => {
       });
     }).pipe(Effect.provide(BunPath.layerWin32), Effect.runSync));
 
-  it("keeps TOML guidance text and gives JSON projects a JSON snippet", () => {
-    expect(enableLocalWebhooksSuggestion()).toBe(
+  it("keeps TOML guidance text for TOML projects and gives JSON projects, and projects without a config, a JSON snippet", () => {
+    expect(enableLocalWebhooksSuggestion(toml)).toBe(
       "Add the following to supabase/config.toml and retry:\n\n[experimental.webhooks]\nenabled = true",
     );
     expect(enableLocalWebhooksSuggestion(json)).toContain(
       '{\n  "experimental": {\n    "webhooks": {\n      "enabled": true',
     );
-    expect(schemaPathsTransitionWarning()).toContain("[db.migrations].schema_paths");
+    expect(enableLocalWebhooksSuggestion()).toContain(
+      "Add the following to supabase/config.jsonc and retry:",
+    );
+    expect(schemaPathsTransitionWarning(toml)).toContain("[db.migrations].schema_paths");
     expect(schemaPathsTransitionWarning(json)).toContain(
       "`experimental.pgdelta.enabled` to `false`",
     );

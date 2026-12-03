@@ -5,7 +5,11 @@ import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from "effect"
 import { gatewayLog } from "@supabase/stack/effect";
 import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
 import { OutputFlag } from "../../command-internal/global-flags.ts";
-import { missingStackAdvice, StackTargetResolver } from "../../command-internal/stack-target.ts";
+import {
+  missingStackAdvice,
+  StackTargetResolver,
+  stackOptInAdvice,
+} from "../../command-internal/stack-target.ts";
 import { parseTargetSelector } from "../../command-internal/target/target-selector.ts";
 import { stripControlSequences } from "../../shared/output/strip-control-sequences.ts";
 import { resolveTarget } from "../../command-internal/target/resolve-target.ts";
@@ -193,8 +197,7 @@ export const logs = Effect.fn("logs")(function* (input: LogsFlags & StackIdAlias
     const sql = yield* sqlInput(flags);
     if (target.kind === "local" && (yield* currentProjectStateMode) !== "stack")
       return yield* new LogsInputError({
-        message:
-          "Local logs require the experimental stack backend. Set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 or set experimental.stack.enabled to true in the project config, or use --remote for hosted logs.",
+        message: `Local logs require the experimental stack backend. ${yield* stackOptInAdvice()} Or use --remote for hosted logs.`,
       });
     const output = yield* Output;
     const interactive = yield* useLogsBrowser();
@@ -324,8 +327,7 @@ export const logsSources = Effect.fn("logs.sources")(function* (
     }
     if ((yield* currentProjectStateMode) !== "stack")
       return yield* new LogsInputError({
-        message:
-          "Local log discovery requires the experimental stack backend. Set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 or set experimental.stack.enabled to true in the project config, or use --remote for hosted sources.",
+        message: `Local log discovery requires the experimental stack backend. ${yield* stackOptInAdvice()} Or use --remote for hosted sources.`,
       });
     return yield* Effect.gen(function* () {
       const resolver = yield* StackTargetResolver;

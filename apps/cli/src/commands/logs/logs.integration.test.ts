@@ -543,6 +543,27 @@ describe("unified logs", () => {
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
+  it.effect("names the project's config file when local logs need the stack backend", () =>
+    Effect.gen(function* () {
+      const repo = yield* makeComputeProject({ "supabase/config.toml": "" });
+      const setup = yield* prepare({ workdir: repo.dir, format: "json", routes: {} });
+      const local = baseFlags({ remote: Option.none() });
+      const enable =
+        "Set [experimental.stack] enabled = true in supabase/config.toml, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.";
+      const tail = yield* logs(local).pipe(Effect.provide(setup.layer), Effect.flip);
+      const sources = yield* logsSources({ ...local, service: Option.none() }).pipe(
+        Effect.provide(setup.layer),
+        Effect.flip,
+      );
+      expect(tail.message).toBe(
+        `Local logs require the experimental stack backend. ${enable} Or use --remote for hosted logs.`,
+      );
+      expect(sources.message).toBe(
+        `Local log discovery requires the experimental stack backend. ${enable} Or use --remote for hosted sources.`,
+      );
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
   it.effect("discovers truthful hosted capabilities without querying logs", () =>
     Effect.gen(function* () {
       const repo = yield* makeComputeProject();

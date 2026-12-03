@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { BunServices } from "@effect/platform-bun";
+import { Effect, FileSystem, Path, Schema } from "effect";
 import { runSupabaseEffect, withTempCliProject, withTempHome } from "../../tests/helpers/cli.ts";
 
 describe("CLI feature routing", () => {
@@ -40,7 +41,7 @@ describe("CLI feature routing", () => {
             },
           };
           const hint =
-            "Hint: --runtime needs the stack backend. Set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1, or set enabled = true under [experimental.stack] in your project config and leave SUPABASE_EXPERIMENTAL_STACK_ENABLED and SUPABASE_EXPERIMENTAL_STACK unset.";
+            "Hint: --runtime needs the stack backend. Run `supabase init` and set `experimental.stack.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.";
 
           const text = yield* runSupabaseEffect(["start", "--runtime", "native"], options);
           expect(text.exitCode).toBe(1);
@@ -63,4 +64,58 @@ describe("CLI feature routing", () => {
       ),
     ),
   );
+
+  const computeHintCases = [
+    {
+      name: "TOML project",
+      configFile: "config.toml",
+      env: undefined,
+      advice:
+        "Set [experimental.compute] enabled = true in supabase/config.toml, or set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1.",
+    },
+    {
+      name: "JSON project",
+      configFile: "config.jsonc",
+      env: undefined,
+      advice:
+        "Set `experimental.compute.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1.",
+    },
+    {
+      name: "shell variable that turns it off",
+      configFile: "config.jsonc",
+      env: "0",
+      advice:
+        "SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=0 in your shell turns it off; unset it or set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1.",
+    },
+  ];
+
+  for (const { name, configFile, env, advice } of computeHintCases) {
+    it.live(`names the compute opt-in for a ${name}`, () =>
+      withTempHome((home) =>
+        withTempCliProject("supabase-main-routing-e2e-", (project) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            yield* fs.makeDirectory(path.join(project.dir, "supabase"), { recursive: true });
+            yield* fs.writeFileString(path.join(project.dir, "supabase", configFile), "{}\n");
+
+            const result = yield* runSupabaseEffect(["compute", "deploy", "foo"], {
+              cwd: project.dir,
+              home: home.dir,
+              env: {
+                SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: env,
+                SUPABASE_EXPERIMENTAL_COMPUTE: undefined,
+                SUPABASE_WORKDIR: undefined,
+              },
+            });
+
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain(
+              `\`compute\` is experimental and not enabled. ${advice}`,
+            );
+          }),
+        ),
+      ).pipe(Effect.provide(BunServices.layer)),
+    );
+  }
 });

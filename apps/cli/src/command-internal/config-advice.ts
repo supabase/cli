@@ -1,6 +1,8 @@
 import type { ConfigFormat } from "@supabase/config/effect";
 import { cliConfigFormatForPath } from "@supabase/config/internal";
 import type { Path } from "effect";
+import { CliConfigKeys } from "../config/cli-config-keys.ts";
+import type { ExperimentalFeature } from "../shared/config/experimental-feature.ts";
 
 /** The project config file a message points at: its format and workdir-relative path. */
 export interface ConfigFileRef {
@@ -10,8 +12,8 @@ export interface ConfigFileRef {
 
 /** Where `supabase init` writes the config, so the file a project without one will get. */
 export const DEFAULT_CONFIG_FILE: ConfigFileRef = {
-  format: "toml",
-  path: "supabase/config.toml",
+  format: "json",
+  path: "supabase/config.jsonc",
 };
 
 /** A config file's workdir-relative path as messages show it, with `/` separators on every platform. */
@@ -61,3 +63,24 @@ export const configKey = (format: ConfigFormat, section: string, key: string): s
 /** The config file name without its directory, as "not declared" notes name it. */
 export const configFileName = (configPath: string): string =>
   configPath.split(/[\\/]/).pop() ?? configPath;
+
+/**
+ * How to turn an experimental feature on: the setting to edit in the project's config file, or the
+ * shell variable. No `configFile` means no project yet, so it also says to run `supabase init`;
+ * `shellOverrides` (`NAME=value`) are the variables that hold the feature off.
+ */
+export const experimentalOptInAdvice = (
+  feature: ExperimentalFeature,
+  configFile: ConfigFileRef | undefined,
+  shellOverrides: ReadonlyArray<string> = [],
+): string => {
+  const [env] = CliConfigKeys.experimental[feature].enabled.env;
+  if (shellOverrides.length > 0) {
+    const many = shellOverrides.length > 1;
+    return `${shellOverrides.join(" and ")} in your shell turn${many ? "" : "s"} it off; unset ${many ? "them" : "it"} or set ${env}=1.`;
+  }
+  const file = configFile ?? DEFAULT_CONFIG_FILE;
+  const setting = configSetting(file.format, `experimental.${feature}`, "enabled", "true");
+  const edit = configFile === undefined ? "Run `supabase init` and set" : "Set";
+  return `${edit} ${setting} in ${file.path}, or set ${env}=1.`;
+};

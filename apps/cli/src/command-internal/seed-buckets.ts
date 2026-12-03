@@ -171,7 +171,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
   readonly credentials?: StorageCredentials;
   /** Explicit project root for config/env loading and `objects_path` resolution. */
   readonly workdir?: string;
-  /** The project config file named in prune messages; defaults to the loaded config, else `supabase/config.toml`. */
+  /** The project config file named in prune messages; defaults to the loaded config, else the default config file. */
   readonly configFile?: ConfigFileRef;
   /**
    * When true, overwrite/prune decisions resolve from consent alone and no prompt runs, so the

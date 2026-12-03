@@ -2,7 +2,9 @@ import { describe, expect, it } from "@effect/vitest";
 import { Console, Effect, Exit, Layer } from "effect";
 import { CliOutput, Command } from "effect/cli";
 import { emptyEnv, fakeConsole, mockOutput } from "../../tests/helpers/mocks.ts";
+import type { ConfigFileRef } from "../command-internal/config-advice.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
+import type { ExperimentalFeature } from "../shared/config/experimental-feature.ts";
 import {
   argsWithoutHelpForUnknownSubcommand,
   withoutParseErrorHelpDump,
@@ -12,18 +14,35 @@ import { textCliOutputFormatter } from "../shared/output/text-formatter.ts";
 import { rootCommandForFeatures } from "./root.ts";
 
 const root = rootCommandForFeatures({ stackBackend: "legacy" });
-const optInRoots = [
-  { feature: "stack" as const, root: rootCommandForFeatures({ stackBackend: "stack" }) },
-  {
-    feature: "compute" as const,
-    root: rootCommandForFeatures({ stackBackend: "legacy", computeEnabled: true }),
-  },
-];
+const stackRoot = rootCommandForFeatures({ stackBackend: "stack" });
+const computeRoot = rootCommandForFeatures({ stackBackend: "legacy", computeEnabled: true });
+const warehouseRoot = rootCommandForFeatures({
+  stackBackend: "legacy",
+  apiFeatures: ["warehouse"],
+});
+
+interface OptInOptions {
+  readonly configFile?: ConfigFileRef;
+  readonly shellOverrides?: Partial<Record<ExperimentalFeature, ReadonlyArray<string>>>;
+}
 
 /** Runs `args` the way `runCli` does and returns the outcome plus the normalized failure message. */
-const run = (args: ReadonlyArray<string>) =>
+const run = (args: ReadonlyArray<string>, options: OptInOptions = {}) =>
   Effect.gen(function* () {
-    const context = { rootCommand: root, args, optInRoots };
+    const optInRoots = [
+      { feature: "stack" as const, root: stackRoot },
+      { feature: "compute" as const, root: computeRoot },
+      { feature: "warehouse" as const, root: warehouseRoot },
+    ].map((optIn) => {
+      const shellOverrides = options.shellOverrides?.[optIn.feature];
+      return shellOverrides ? { ...optIn, shellOverrides } : optIn;
+    });
+    const context = {
+      rootCommand: root,
+      args,
+      optInRoots,
+      ...(options.configFile ? { configFile: options.configFile } : {}),
+    };
     const output = fakeConsole();
     const exit = yield* withoutParseErrorHelpDump(
       Command.runWith(root, { version: "0.0.0-test" })(
@@ -64,22 +83,55 @@ describe("unknown subcommand with --help", () => {
     );
   }
 
-  it.effect("tells how to enable a stack command that is off", () =>
-    Effect.gen(function* () {
-      const result = yield* run(["stack", "--help"]);
-      expect(result.failed).toBe(true);
-      expect(result.message).toContain("SUPABASE_EXPERIMENTAL_STACK_ENABLED=1");
-      expect(result.message).not.toContain("Did you mean");
-    }),
-  );
+  const jsonConfig: ConfigFileRef = { format: "json", path: "supabase/config.jsonc" };
+  const optInCases = [
+    {
+      name: "TOML project",
+      options: { configFile: { format: "toml", path: "supabase/config.toml" } },
+      advice: (feature: string, env: string) =>
+        `Set [experimental.${feature}] enabled = true in supabase/config.toml, or set ${env}_ENABLED=1.`,
+    },
+    {
+      name: "JSON project",
+      options: { configFile: jsonConfig },
+      advice: (feature: string, env: string) =>
+        `Set \`experimental.${feature}.enabled\` to \`true\` in supabase/config.jsonc, or set ${env}_ENABLED=1.`,
+    },
+    {
+      name: "no project",
+      options: {},
+      advice: (feature: string, env: string) =>
+        `Run \`supabase init\` and set \`experimental.${feature}.enabled\` to \`true\` in supabase/config.jsonc, or set ${env}_ENABLED=1.`,
+    },
+  ] as const;
 
-  it.effect("tells how to enable a compute command that is off", () =>
-    Effect.gen(function* () {
-      const result = yield* run(["compute", "--help"]);
-      expect(result.failed).toBe(true);
-      expect(result.message).toContain("SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1");
-    }),
-  );
+  for (const feature of ["stack", "compute", "warehouse"] as const) {
+    const env = `SUPABASE_EXPERIMENTAL_${feature.toUpperCase()}`;
+    for (const { name, options, advice } of optInCases) {
+      it.effect(`tells how to enable the ${feature} command that is off (${name})`, () =>
+        Effect.gen(function* () {
+          const result = yield* run([feature, "--help"], options);
+          expect(result.failed).toBe(true);
+          expect(result.message).toContain(
+            `\`${feature}\` is experimental and not enabled. ${advice(feature, env)}`,
+          );
+          expect(result.message).not.toContain("Did you mean");
+        }),
+      );
+    }
+
+    it.effect(`names the shell variable that turns the ${feature} command off`, () =>
+      Effect.gen(function* () {
+        const result = yield* run([feature, "--help"], {
+          configFile: jsonConfig,
+          shellOverrides: { [feature]: [`${env}=0`] },
+        });
+        expect(result.message).toContain(
+          `\`${feature}\` is experimental and not enabled. ${env}=0 in your shell turns it off; unset it or set ${env}_ENABLED=1.`,
+        );
+      }),
+    );
+  }
 
   for (const [args, usage] of [
     [["--help"], "supabase <subcommand>"],

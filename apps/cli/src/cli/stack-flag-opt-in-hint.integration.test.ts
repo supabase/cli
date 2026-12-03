@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Console, Effect, Exit, Layer } from "effect";
 import { CliOutput, Command } from "effect/cli";
 import { emptyEnv, fakeConsole, mockOutput } from "../../tests/helpers/mocks.ts";
+import type { ConfigFileRef } from "../command-internal/config-advice.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import { withoutParseErrorHelpDump } from "../shared/cli/run.ts";
 import { normalizeCause } from "../shared/output/normalize-error.ts";
@@ -13,22 +14,34 @@ const stackRoot = rootCommandForFeatures({ stackBackend: "stack" });
 
 type Root = typeof legacyRoot;
 
-const optInAdvice =
-  "Set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1, or set enabled = true under [experimental.stack] in your project config and leave SUPABASE_EXPERIMENTAL_STACK_ENABLED and SUPABASE_EXPERIMENTAL_STACK unset.";
+const tomlConfig: ConfigFileRef = { format: "toml", path: "supabase/config.toml" };
 
 /** Parses `args` against `root` and returns the normalized failure message `runCli` reports. */
 const parse = (
   root: Root,
   args: ReadonlyArray<string>,
-  options: { readonly stackRoot?: Root } = {},
+  options: {
+    readonly stackRoot?: Root;
+    readonly configFile?: ConfigFileRef;
+    readonly shellOverrides?: ReadonlyArray<string>;
+  } = {},
 ) =>
   Effect.gen(function* () {
     const context = {
       rootCommand: root,
       args,
       ...(options.stackRoot
-        ? { optInRoots: [{ feature: "stack" as const, root: options.stackRoot }] }
+        ? {
+            optInRoots: [
+              {
+                feature: "stack" as const,
+                root: options.stackRoot,
+                ...(options.shellOverrides ? { shellOverrides: options.shellOverrides } : {}),
+              },
+            ],
+          }
         : {}),
+      ...(options.configFile ? { configFile: options.configFile } : {}),
     };
     const exit = yield* withoutParseErrorHelpDump(
       Command.runWith(root, { version: "0.0.0-test" })(args),
@@ -64,10 +77,57 @@ describe("stack-only flags rejected by the legacy backend", () => {
     const [command, flag] = args;
     it.effect(`\`${command} ${flag}\` names the stack opt-in`, () =>
       Effect.gen(function* () {
-        const result = yield* parse(legacyRoot, args, { stackRoot });
+        const result = yield* parse(legacyRoot, args, { stackRoot, configFile: tomlConfig });
         expect(result.failed).toBe(true);
         expect(result.message).toContain(`Unrecognized flag: ${flag}`);
-        expect(result.message).toContain(`Hint: ${flag} needs the stack backend. ${optInAdvice}`);
+        expect(result.message).toContain(
+          `Hint: ${flag} needs the stack backend. Set [experimental.stack] enabled = true in supabase/config.toml, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.`,
+        );
+      }),
+    );
+  }
+
+  const adviceCases: ReadonlyArray<{
+    readonly name: string;
+    readonly options: { configFile?: ConfigFileRef; shellOverrides?: ReadonlyArray<string> };
+    readonly advice: string;
+  }> = [
+    {
+      name: "a JSON config file",
+      options: { configFile: { format: "json", path: "supabase/config.jsonc" } },
+      advice:
+        "Set `experimental.stack.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.",
+    },
+    {
+      name: "no project",
+      options: {},
+      advice:
+        "Run `supabase init` and set `experimental.stack.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.",
+    },
+    {
+      name: "a shell variable that turns it off",
+      options: { configFile: tomlConfig, shellOverrides: ["SUPABASE_EXPERIMENTAL_STACK=0"] },
+      advice:
+        "SUPABASE_EXPERIMENTAL_STACK=0 in your shell turns it off; unset it or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.",
+    },
+    {
+      name: "both shell variables turning it off",
+      options: {
+        shellOverrides: ["SUPABASE_EXPERIMENTAL_STACK_ENABLED=0", "SUPABASE_EXPERIMENTAL_STACK=0"],
+      },
+      advice:
+        "SUPABASE_EXPERIMENTAL_STACK_ENABLED=0 and SUPABASE_EXPERIMENTAL_STACK=0 in your shell turn it off; unset them or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.",
+    },
+  ];
+
+  for (const { name, options, advice } of adviceCases) {
+    it.effect(`words the opt-in for ${name}`, () =>
+      Effect.gen(function* () {
+        const { message } = yield* parse(legacyRoot, ["start", "--runtime", "native"], {
+          stackRoot,
+          ...options,
+        });
+        expect(message).toContain(`Hint: --runtime needs the stack backend. ${advice}`);
       }),
     );
   }

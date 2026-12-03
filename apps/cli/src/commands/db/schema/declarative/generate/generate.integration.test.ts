@@ -575,7 +575,9 @@ describe("db schema declarative generate integration", () => {
       expect(stripAnsi(s.out.stderrText)).toContain(
         "WARNING: found declarative schema files in supabase/database, but the default declarative directory is now supabase/schemas.",
       );
-      expect(stripAnsi(s.out.stderrText)).toContain('declarative_schema_path = "./database"');
+      expect(stripAnsi(s.out.stderrText)).toContain(
+        'Set `experimental.pgdelta.declarative_schema_path` to `"./database"` in supabase/config.jsonc',
+      );
     }).pipe(Effect.provide(s.layer));
   });
 

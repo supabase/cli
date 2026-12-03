@@ -21,7 +21,11 @@ import { pickCliConfigKey } from "../../config/cli-config-key.ts";
 import { CliConfigKeys } from "../../config/cli-config-keys.ts";
 import { resolveWorkdir } from "../../config/command-settings.layer.ts";
 import { yellow } from "../../command-internal/colors.ts";
-import { configSetting } from "../../command-internal/config-advice.ts";
+import {
+  type ConfigFileRef,
+  configFileRefFromPath,
+  configSetting,
+} from "../../command-internal/config-advice.ts";
 import { rootFlagTokens } from "../cli/run.ts";
 import {
   actionability,
@@ -112,6 +116,60 @@ const readEnv = (name: string) =>
     Effect.map(Option.getOrUndefined),
   );
 
+const findProject = Effect.fn("ExperimentalFeature.findProject")(function* (input: {
+  readonly args: ReadonlyArray<string>;
+  readonly cwd: string;
+}) {
+  const path = yield* Path.Path;
+  const explicitWorkdir = firstExplicitLongFlagValue(input.args, "workdir");
+  const { workdir } = yield* resolveWorkdir(
+    explicitWorkdir === undefined ? Option.none() : Option.some(explicitWorkdir),
+    Option.fromNullishOr(yield* readEnv("SUPABASE_WORKDIR")),
+    input.cwd,
+    path,
+  );
+  const project = yield* findCliProjectPaths(workdir, { search: false });
+  return project === null ? undefined : { workdir, configPath: project.configPath };
+});
+
+/** The config file of the project the command targets, or `undefined` when there is none or it cannot be read. */
+export const readProjectConfigFileRef = (input: {
+  readonly args: ReadonlyArray<string>;
+  readonly cwd: string;
+}): Effect.Effect<
+  ConfigFileRef | undefined,
+  never,
+  FileSystem.FileSystem | Path.Path | Stdio.Stdio
+> =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const project = yield* findProject(input);
+    return project === undefined
+      ? undefined
+      : configFileRefFromPath(path, project.workdir, project.configPath);
+  }).pipe(Effect.orElseSucceed(() => undefined));
+
+/**
+ * The shell variables, as `NAME=value`, that hold an experimental feature off. Empty when none
+ * is set or the winning variable does not parse as false.
+ */
+export const readExperimentalShellOverrides = (
+  feature: ExperimentalFeature,
+): Effect.Effect<ReadonlyArray<string>> =>
+  Effect.gen(function* () {
+    const { codec, env } = featureKeys[feature];
+    const set: Array<{ readonly name: string; readonly value: string; readonly off: boolean }> = [];
+    for (const name of env) {
+      const value = yield* readEnv(name);
+      if (value !== undefined && value !== "") {
+        set.push({ name, value, off: codec.parse(value) === false });
+      }
+    }
+    return set[0]?.off === true
+      ? set.filter(({ off }) => off).map(({ name, value }) => `${name}=${value}`)
+      : [];
+  });
+
 /** Reads one experimental feature, treating unavailable or invalid configuration as unset. */
 export const readExperimentalFeatureConfig = (input: {
   readonly feature: ExperimentalFeature;
@@ -120,16 +178,8 @@ export const readExperimentalFeatureConfig = (input: {
 }): Effect.Effect<boolean | undefined, never, FileSystem.FileSystem | Path.Path | Stdio.Stdio> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const explicitWorkdir = firstExplicitLongFlagValue(input.args, "workdir");
-    const resolvedWorkdir = yield* resolveWorkdir(
-      explicitWorkdir === undefined ? Option.none() : Option.some(explicitWorkdir),
-      Option.fromNullishOr(yield* readEnv("SUPABASE_WORKDIR")),
-      input.cwd,
-      path,
-    );
-    const project = yield* findCliProjectPaths(resolvedWorkdir.workdir, { search: false });
-    if (project === null) return undefined;
+    const project = yield* findProject(input);
+    if (project === undefined) return undefined;
     const content = yield* fs.readFileString(project.configPath);
     const format = cliConfigFormatForPath(project.configPath);
     const document = yield* Effect.try(() => parseCliConfigDocument(content, format));
