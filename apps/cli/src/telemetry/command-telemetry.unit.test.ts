@@ -1800,8 +1800,11 @@ describe("withCommandTelemetry", () => {
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { schema: Option.some(["public"]) },
-        config: { schema: Flag.String("schema").pipe(Flag.withAlias("s")) },
+        flags: { schema: ["public"], linked: true },
+        config: {
+          schema: Flag.String("schema").pipe(Flag.withAlias("s"), Flag.atLeast(0)),
+          linked: Flag.Boolean("linked"),
+        },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -1816,8 +1819,10 @@ describe("withCommandTelemetry", () => {
       ),
       Effect.tap(() =>
         Effect.sync(() => {
-          const flags = analytics.captured[0]?.properties.flags as Record<string, unknown>;
-          expect(Object.keys(flags).sort()).toEqual(["linked", "schema"]);
+          expect(analytics.captured[0]?.properties.flags).toEqual({
+            linked: true,
+            schema: "<redacted>",
+          });
         }),
       ),
     );
@@ -1828,8 +1833,11 @@ describe("withCommandTelemetry", () => {
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { schema: Option.some(["public"]) },
-        config: { schema: Flag.String("schema").pipe(Flag.withAlias("s")) },
+        flags: { schema: ["public"], linked: true },
+        config: {
+          schema: Flag.String("schema").pipe(Flag.withAlias("s"), Flag.atLeast(0)),
+          linked: Flag.Boolean("linked"),
+        },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -1844,9 +1852,10 @@ describe("withCommandTelemetry", () => {
       ),
       Effect.tap(() =>
         Effect.sync(() => {
-          const flags = analytics.captured[0]?.properties.flags as Record<string, unknown>;
-          expect(Object.keys(flags).sort()).toEqual(["linked", "schema"]);
-          expect(Object.keys(flags)).not.toContain("public");
+          expect(analytics.captured[0]?.properties.flags).toEqual({
+            linked: true,
+            schema: "<redacted>",
+          });
         }),
       ),
     );

@@ -352,8 +352,8 @@ const leafOf = (entry: ApiCommandEntry) => {
   const verb = entry.command[entry.command.length - 1] ?? entry.operationId;
   const resolved = resolveWait(entry);
   const config = flagConfig(entry, resolved !== undefined);
-  // Generated request fields and the positional operand do not supply telemetry values.
-  const { api: _generated, argument: _argument, ...telemetryConfig } = config;
+  // Generated API request fields must not supply telemetry values.
+  const { api: _generated, ...telemetryConfig } = config;
   return Command.make(verb, config).pipe(
     Command.withDescription(entry.description ?? entry.summary),
     Command.withShortDescription(`${entry.summary} (experimental)`),

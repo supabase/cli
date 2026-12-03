@@ -92,8 +92,9 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
   readonly safeFlags?: ReadonlyArray<string>;
   // Declarations supply canonical names, aliases, and choice disclosure. Arguments and values
   // outside this config do not supply flag values.
+  // Telemetry records parsed choice values verbatim. Only use choices whose mapped values are safe to disclose.
   readonly config?: Readonly<Record<string, Param.Any>>;
-  // Canonical names whose local shorthand was not previously collected.
+  // Canonical names whose shorthands are excluded to keep per-flag counts comparable.
   readonly omitAliasesFor?: ReadonlyArray<string>;
   // The `-o`/`--output` values this command accepts. Defaults to the resource-command set; `db
   // query` overrides with `json|table|csv`. The shared global `OutputFlag` accepts the union of
