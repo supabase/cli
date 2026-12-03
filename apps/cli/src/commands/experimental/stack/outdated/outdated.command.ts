@@ -20,9 +20,7 @@ export const stackOutdatedCommand = Command.make("outdated").pipe(
     },
   ]),
   withPermissions({ operations: [] }),
-  Command.withHandler(() =>
-    stackOutdated().pipe(withCommandTelemetry({ flags: {} }), withJsonErrorHandling),
-  ),
+  Command.withHandler(() => stackOutdated().pipe(withCommandTelemetry(), withJsonErrorHandling)),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags({}),
   withTargetPolicy({ group: "local-only", consent: "none" }),

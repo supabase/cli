@@ -32,14 +32,7 @@ export const migrationUpCommand = Command.make("up", config).pipe(
   Command.withDescription("Apply pending migrations to a database."),
   Command.withShortDescription("Apply pending migrations to a database"),
   Command.withHandler((flags) =>
-    migrationUp(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "include-all": flags.includeAll,
-        },
-      }),
-      withJsonErrorHandling,
-    ),
+    migrationUp(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(migrationDbRuntimeLayer(["migration", "up"])),
   Command.provide(cliConfigValuesLayer),
