@@ -28,8 +28,8 @@ export type TracesFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const tracesCommand = Command.make("traces", config).pipe(
   Command.withDescription(
-    "Experimental: look up a trace by id and print its spans. Closed alpha; the output may " +
-      "change.",
+    "Look up a trace by ID and print its spans. This command is experimental and in closed " +
+      "alpha. Its output might change.",
   ),
   Command.withShortDescription("Look up a trace and print its spans (experimental)"),
   withPermissions(
