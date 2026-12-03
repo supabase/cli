@@ -508,9 +508,11 @@ describe.runIf(testEngine === "docker")(
                     )
                   : command.args[0] === "inspect" && !removed
                     ? encode("running\t0\t\n")
-                    : command.args[0] === "logs"
-                      ? encode("supabase-helper-ready\n")
-                      : Stream.empty,
+                    : command.args[0] === "logs" && command.args[1] === "--follow"
+                      ? Stream.never
+                      : command.args[0] === "logs"
+                        ? encode("supabase-helper-ready\n")
+                        : Stream.empty,
                 // Docker prints the platform warning while creating the container, before start.
                 stderr: creating
                   ? encode(`${warning}\n`)
@@ -579,6 +581,75 @@ describe.runIf(testEngine === "docker")(
       ).pipe(
         Effect.provide([Layer.merge(NodeServices.layer, NodeCrypto.layer), TestClock.layer()]),
       ),
+    );
+
+    it.effect("becomes ready from the helper log when the attach stream drops the ready line", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const crypto = yield* SecureRandom.SecureRandom;
+          const digest = yield* Digest.Digest;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "docker-helper-lost-attach-" });
+          const commands: string[][] = [];
+          const spawner = ChildProcessSpawner.make((command) =>
+            Effect.gen(function* () {
+              if (!ChildProcess.isStandardCommand(command))
+                return yield* Effect.die("Unexpected command");
+              const args = command.args.map(String);
+              commands.push(args);
+              const following = args[0] === "logs" && args[1] === "--follow";
+              return ChildProcessSpawner.makeHandle({
+                pid: ChildProcessSpawner.ProcessId(0),
+                exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+                isRunning: Effect.succeed(false),
+                kill: () => Effect.void,
+                stdin: Sink.drain,
+                stdout:
+                  args[0] === "start"
+                    ? Stream.never
+                    : following
+                      ? Stream.succeed(new TextEncoder().encode("supabase-helper-ready\n"))
+                      : Stream.empty,
+                stderr: Stream.empty,
+                all: Stream.empty,
+                getInputFd: () => Sink.drain,
+                getOutputFd: () => Stream.empty,
+                unref: Effect.succeed(Effect.void),
+              });
+            }),
+          );
+          const storage = yield* makeDockerDatabaseStorage({
+            runtime: "docker",
+            target: dockerTarget,
+            stackId: "helper-lost-attach",
+            instanceId: "database",
+            instanceRoot: root,
+            root,
+            cacheRoot: path.join(root, "cache"),
+            fs,
+            path,
+            crypto,
+            digest,
+            spawner,
+            container: {
+              prepare: () => Effect.void,
+              prepareImage: (image) => Effect.succeed(image),
+              ensureImage: (image) => Effect.succeed({ image, pulled: false }),
+              launch: () => Effect.die("unused"),
+              launchCommand: () => Effect.die("unused"),
+            },
+          });
+          yield* storage.prepare(selection.database);
+
+          yield* storage.removeData(selection.database);
+
+          const create = commands.find((args) => args[0] === "create");
+          const name = create?.[create.indexOf("--name") + 1];
+          expect(commands).toContainEqual(["logs", "--follow", name]);
+          expect(commands.some((args) => args[0] === "exec")).toBe(true);
+        }),
+      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     );
 
     it.effect("bounds helper creation and still removes the helper by name afterwards", () =>

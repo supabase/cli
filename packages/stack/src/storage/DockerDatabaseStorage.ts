@@ -696,10 +696,37 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
             return `helper state: ${state}\nhelper logs: ${logs.output || "(empty)"}`;
           },
         );
-        return yield* child.stdout.pipe(
-          Stream.decodeText,
-          Stream.splitLines,
-          Stream.runHead,
+        const firstLine = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+          stream.pipe(Stream.decodeText, Stream.splitLines, Stream.runHead);
+        const attachedLine = firstLine(child.stdout).pipe(
+          Effect.tap((line) =>
+            Option.contains(line, "supabase-helper-ready")
+              ? Effect.annotateCurrentSpan("helper.ready_source", "attach")
+              : Effect.void,
+          ),
+        );
+        /* The attach stream can drop the ready line while the helper keeps running, so the
+           helper's log is a second readiness source; a failed or silent follower never wins. */
+        const loggedReady = Effect.scoped(
+          Effect.gen(function* () {
+            const follower = yield* options.spawner.spawn(
+              ChildProcess.make(
+                options.target.engine,
+                [...options.target.argv, "logs", "--follow", name],
+                { stdin: "ignore", stdout: "pipe", stderr: "ignore", forceKillAfter: "5 seconds" },
+              ),
+            );
+            return yield* firstLine(follower.stdout);
+          }),
+        ).pipe(
+          Effect.flatMap((line) =>
+            Option.contains(line, "supabase-helper-ready")
+              ? Effect.annotateCurrentSpan("helper.ready_source", "logs").pipe(Effect.as(line))
+              : Effect.never,
+          ),
+          Effect.catch(() => Effect.never),
+        );
+        return yield* Effect.raceFirst(attachedLine, loggedReady).pipe(
           Effect.timeout("30 seconds"),
           Effect.exit,
           Effect.flatMap((exit) =>
