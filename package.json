@@ -24,8 +24,7 @@
     "knip:check": "knip-bun",
     "knip:fix": "knip-bun --fix",
     "check:config-api": "bun tools/config-api-compare.ts",
-    "repos:install": "git submodule sync && git submodule update --init",
-    "repos:pull": "git submodule sync && git submodule update --init --remote",
+    "vendor:effect": "v=$(sed -nE 's/^  \"effect\": \"([^\"]+)\"$/\\1/p' pnpm-workspace.yaml) && git rm -rq --ignore-unmatch vendor/effect && git fetch --depth 1 --no-tags https://github.com/Effect-TS/effect.git \"refs/tags/effect@$v\" && git read-tree --prefix=vendor/effect/ -u FETCH_HEAD",
     "local-registry": "bun tools/release/local-registry.ts",
     "cli-release": "bun tools/release/local-release.ts"
   },

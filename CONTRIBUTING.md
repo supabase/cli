@@ -76,14 +76,6 @@ pnpm install
 
 This also installs a local `commit-msg` git hook (via husky) that validates your commit messages against `commitlint.config.js` — see [Pull Requests](AGENTS.md#pull-requests) for the allowed types and scopes.
 
-Clone the reference submodules used during development:
-
-```sh
-bun run repos:install
-```
-
-That pulls `.repos/effect/`, which is the local source of truth for Effect v4 APIs and patterns in this repo.
-
 ## Workspace Layout
 
 ```text
@@ -98,7 +90,7 @@ That pulls `.repos/effect/`, which is the local source of truth for Effect v4 AP
 |   `-- cli-*/                # Platform-specific CLI binary packages
 |-- tools/                    # Repository tooling (release scripts, etc.)
 |-- docs/                     # ADRs, design notes, and implementation docs
-`-- .repos/effect/            # Effect v4 reference source
+`-- vendor/effect/            # Effect v4 reference source
 ```
 
 ## Apps
@@ -129,12 +121,11 @@ That pulls `.repos/effect/`, which is the local source of truth for Effect v4 AP
 Root-level scripts:
 
 ```sh
-pnpm run repos:install
-pnpm run repos:pull
-pnpm run build       # build CLI, config, and docs artifacts with Turbo
-pnpm run generate    # generate API, then documentation artifacts with Turbo
-pnpm run check:all   # run all checks across every project
-pnpm run fix:all     # run all fixers across every project
+pnpm run build          # build CLI, config, and docs artifacts with Turbo
+pnpm run generate       # generate API, then documentation artifacts with Turbo
+pnpm run check:all      # run all checks across every project
+pnpm run fix:all        # run all fixers across every project
+pnpm run vendor:effect  # refresh vendor/effect to the catalog's effect version
 ```
 
 ### Standard package scripts
@@ -382,8 +373,6 @@ package's test scripts.
 - [`docs/`](docs/) contains design notes for CLI output, telemetry, environment management, distribution, migration, and monorepo tooling.
 - [`apps/cli/docs/`](apps/cli/docs/) contains source material used to generate command documentation.
 
-## Reference Repos
+## Vendored Effect Source
 
-The repo keeps source checkouts in `.repos/` for local inspection while developing:
-
-- `.repos/effect/` contains the complete Effect v4 source used as the reference implementation for types, APIs, and patterns.
+`vendor/effect/` contains the complete Effect v4 source at the version the `pnpm-workspace.yaml` catalog pins, used as the reference implementation for types, APIs, and patterns. It is committed, so no setup is needed. After changing the catalog's `effect` version, refresh it with `pnpm vendor:effect` and commit the result.
