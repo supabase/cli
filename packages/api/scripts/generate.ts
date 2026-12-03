@@ -528,15 +528,67 @@ export function expandSchemaShorthands(code: string): string {
         'Schema.Number.check(Schema.isFinite().annotate({ "expected": "a finite number" }))',
       )
       .replace(/new globalThis\.RegExp\(/g, "new RegExp(");
+  return codeSegments(code)
+    .map((segment) => (segment.opaque ? segment.text : expandCode(segment.text)))
+    .join("");
+}
+
+type CodeSegment = { readonly text: string; readonly opaque: boolean };
+
+// Splits generated code into code segments and the string, template, and comment literals between them.
+function codeSegments(code: string): Array<CodeSegment> {
   const opaque =
     /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
-  let result = "";
+  const segments: Array<CodeSegment> = [];
   let last = 0;
   for (const match of code.matchAll(opaque)) {
-    result += expandCode(code.slice(last, match.index)) + match[0];
+    segments.push(
+      { text: code.slice(last, match.index), opaque: false },
+      { text: match[0], opaque: true },
+    );
     last = match.index + match[0].length;
   }
-  return result + expandCode(code.slice(last));
+  segments.push({ text: code.slice(last), opaque: false });
+  return segments;
+}
+
+// oxfmt is superlinear on long single-line objects but keeps an object expanded when its source
+// breaks after `{`. Objects this far past the print width always break, so the hint leaves the
+// formatted output unchanged.
+const WIDE_OBJECT_LITERAL_LENGTH = 200;
+
+function breakWideObjectLiterals(code: string): string {
+  const opens: Array<number> = [];
+  const breaks: Array<number> = [];
+  let offset = 0;
+  for (const segment of codeSegments(code)) {
+    if (!segment.opaque) {
+      for (let index = 0; index < segment.text.length; index += 1) {
+        const char = segment.text[index];
+        if (char === "{") {
+          opens.push(offset + index);
+        } else if (char === "}") {
+          const open = opens.pop();
+          if (
+            open !== undefined &&
+            offset + index - open >= WIDE_OBJECT_LITERAL_LENGTH &&
+            code[open + 1] === " "
+          ) {
+            breaks.push(open + 1);
+          }
+        }
+      }
+    }
+    offset += segment.text.length;
+  }
+  breaks.sort((left, right) => left - right);
+  let result = "";
+  let last = 0;
+  for (const position of breaks) {
+    result += code.slice(last, position) + "\n";
+    last = position + 1;
+  }
+  return result + code.slice(last);
 }
 
 function replaceOpenStringCode(code: string): string {
@@ -1047,7 +1099,9 @@ function renderSchemaSource(
 
   const finalizeCode = (code: string): string => {
     const withOpenStrings = replaceOpenStringCode(expandSchemaShorthands(code));
-    return hasBinaryInputs ? replaceBinarySchemaCode(withOpenStrings) : withOpenStrings;
+    return breakWideObjectLiterals(
+      hasBinaryInputs ? replaceBinarySchemaCode(withOpenStrings) : withOpenStrings,
+    );
   };
 
   // The type alias is only needed where the runtime schema suspends on itself.
