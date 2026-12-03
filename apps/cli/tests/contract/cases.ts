@@ -58,6 +58,9 @@ const sdk = <R extends { readonly data: unknown; readonly error: unknown }>(
 /* Bun's WebSocket trusting the setup's certificate, for Realtime over `wss:`. */
 const trustingWebSocket = (ca: string) =>
   class extends WebSocket {
+    /* realtime-js assigns error handlers typed for a plain `Event`. */
+    declare onerror: ((this: WebSocket, ev: Event) => unknown) | null;
+
     constructor(url: string | URL, protocols?: string | Array<string>) {
       super(url, { tls: { ca }, ...(protocols === undefined ? {} : { protocols }) });
     }

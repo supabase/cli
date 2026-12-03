@@ -1,13 +1,18 @@
 import { describe, expect, test } from "vitest";
 import { BunServices } from "@effect/platform-bun";
-import { Effect, Exit, FileSystem, Option, Path, Predicate, type PlatformError } from "effect";
+import { Effect, FileSystem, Option, Path, Predicate, Stream, type PlatformError } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { fileURLToPath } from "node:url";
 import { parseAst } from "vite";
 import packageJson from "../package.json" with { type: "json" };
 import { deprecatedEffectIoNames } from "./deprecated-effect-io-names.ts";
 
 function runPlatform<A, E>(
-  effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
+  effect: Effect.Effect<
+    A,
+    E,
+    FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+  >,
 ): Promise<A> {
   return Effect.runPromise(effect.pipe(Effect.provide(BunServices.layer)));
 }
@@ -199,53 +204,42 @@ function violationsInSource(file: string, source: string): string[] {
   }
 }
 
-const EXCLUDED_DIR_NAMES = new Set(["node_modules", "dist"]);
-const thisPackageDir = join(srcDir, "..");
+const thisPackagePrefix = "packages/config/";
 
-/* Entries deleted mid-walk by concurrently running tests are skipped, not failures. */
+/* Entries deleted by concurrently running tests are skipped, not failures. */
 const orNoneIfNotFound = <A, R>(effect: Effect.Effect<A, PlatformError.PlatformError, R>) =>
   effect.pipe(
     Effect.asSome,
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
   );
 
-const collectTsFiles: (
-  dir: string,
-  into: string[],
-) => Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem> = Effect.fnUntraced(
-  function* (dir, into) {
-    const fs = yield* FileSystem.FileSystem;
-    const names = yield* fs.readDirectory(dir);
-    for (const name of names) {
-      const fullPath = join(dir, name);
-      /* Matches `Dirent` semantics: a symlink is neither a directory nor a file. */
-      if (Exit.isSuccess(yield* Effect.exit(fs.readLink(fullPath)))) {
-        continue;
-      }
-      const stat = yield* orNoneIfNotFound(fs.stat(fullPath));
-      if (Option.isNone(stat)) {
-        continue;
-      }
-      const info = stat.value;
-
-      if (info.type === "Directory") {
-        if (EXCLUDED_DIR_NAMES.has(name) || fullPath === thisPackageDir) {
-          continue;
-        }
-        yield* orNoneIfNotFound(collectTsFiles(fullPath, into));
-      } else if (info.type === "File" && (name.endsWith(".ts") || name.endsWith(".tsx"))) {
-        into.push(fullPath);
-      }
-    }
-  },
-);
+/* Tracked and untracked, non-ignored TypeScript files under apps/ and packages/. */
+const listTsFiles = Effect.fnUntraced(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const handle = yield* spawner.spawn(
+    ChildProcess.make(
+      "git",
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "apps", "packages"],
+      { cwd: repoRoot },
+    ),
+  );
+  const [stdout, exitCode] = yield* Effect.all(
+    [Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode],
+    { concurrency: "unbounded" },
+  );
+  expect(exitCode).toBe(ChildProcessSpawner.ExitCode(0));
+  return stdout
+    .split("\0")
+    .filter(
+      (file) =>
+        (file.endsWith(".ts") || file.endsWith(".tsx")) && !file.startsWith(thisPackagePrefix),
+    )
+    .map((file) => join(repoRoot, file));
+}, Effect.scoped);
 
 const scanMonorepo = Effect.fnUntraced(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const files: string[] = [];
-  for (const workspaceRoot of ["apps", "packages"]) {
-    yield* collectTsFiles(join(repoRoot, workspaceRoot), files);
-  }
+  const files = yield* listTsFiles();
 
   const violations: string[] = [];
   for (const file of files.sort()) {
