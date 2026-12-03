@@ -199,7 +199,7 @@ function violationsInSource(file: string, source: string): string[] {
   }
 }
 
-const EXCLUDED_DIR_NAMES = new Set(["node_modules", "dist", ".repos"]);
+const EXCLUDED_DIR_NAMES = new Set(["node_modules", "dist"]);
 const thisPackageDir = join(srcDir, "..");
 
 /* Entries deleted mid-walk by concurrently running tests are skipped, not failures. */
