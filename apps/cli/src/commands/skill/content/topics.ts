@@ -26,7 +26,7 @@ export const topics = [
     title: "Running SQL with db query",
     summary: "Run SQL safely against local and hosted databases.",
     body: dbQueryBody,
-    related: ["migrations"],
+    related: ["migrations", "local-dev"],
   },
   {
     slug: "functions",
