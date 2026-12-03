@@ -27,6 +27,7 @@ import {
 } from "../shared/config/project-state-mode.ts";
 import { withApiCommands } from "../commands/api/runtime.ts";
 import { computeCommand } from "../commands/experimental/compute/compute.command.ts";
+import { experimentsCommand } from "../commands/experiments/experiments.command.ts";
 import { feedbackCommand } from "../commands/feedback/feedback.command.ts";
 import { functionsCommand } from "../commands/functions/functions.command.ts";
 import { genCommand } from "../commands/gen/gen.command.ts";
@@ -166,6 +167,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           dbCommand,
           domainsCommand,
           encryptionCommand,
+          experimentsCommand,
           feedbackCommand,
           functionsCommand,
           genCommand,

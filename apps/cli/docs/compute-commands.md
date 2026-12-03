@@ -2,9 +2,10 @@
 
 The experimental Compute command family runs application containers alongside a
 project; it is separate from the database instance size. Its commands and local
-configuration may change incompatibly while experimental. The family is opt in. Enable it with
-`SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1` or by setting `enabled = true` under
-`[experimental.compute]` in `supabase/config.toml`.
+configuration may change incompatibly while experimental. The family is opt in. Enable it for the
+project with `supabase experiments enable compute`, which sets `enabled = true` under
+`[experimental.compute]` in `supabase/config.toml`, or for one shell with
+`SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1`.
 
 The environment variable accepts a boolean (`1`, `t`, `T`, `TRUE`, `true`, `True` / `0`, `f`, `F`, `FALSE`, `false`, `False`;
 other casings such as `tRue` fail) to enable or disable the family. When it is unset or empty, the config file is used; any

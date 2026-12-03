@@ -499,8 +499,22 @@ function planTomlSplices(scan: TomlScanResult, leaves: ReadonlyArray<LeafEdit>):
   const replaceSplices: Array<Splice> = [];
   const insertPieces = new Map<number, Array<InsertPiece>>();
   const missingByPath = new Map<string, MissingTableEntry>();
+  const scalarReplacements = new Map<TomlKeyToken, Array<LeafEdit>>();
 
   for (const leaf of leaves) {
+    const scalarAncestor = keyTokens.find(
+      (key) => key.path.length < leaf.path.length && startsWithPath(leaf.path, key.path),
+    );
+    if (scalarAncestor) {
+      const bucket = scalarReplacements.get(scalarAncestor);
+      if (bucket) {
+        bucket.push(leaf);
+      } else {
+        scalarReplacements.set(scalarAncestor, [leaf]);
+      }
+      continue;
+    }
+
     const exactKey = keyTokens.find((key) => pathsEqual(key.path, leaf.path));
     if (exactKey) {
       replaceSplices.push({
@@ -624,6 +638,21 @@ function planTomlSplices(scan: TomlScanResult, leaves: ReadonlyArray<LeafEdit>):
     }
   }
 
+  // A scalar on the path becomes a table: its line is rewritten as dotted keys in its own table.
+  for (const [scalar, scalarLeaves] of scalarReplacements) {
+    const enclosingLength =
+      scalar.tableIndex === -1 ? 0 : (scan.headers[scalar.tableIndex]?.path.length ?? 0);
+    const keyStart = skipInlineWhitespace(scan.source, scalar.start);
+    const indent = scan.source.slice(scalar.start, keyStart);
+    const text = scalarLeaves
+      .map(
+        (leaf) =>
+          `${renderKeyPath(leaf.path.slice(enclosingLength))} = ${renderLeafValue(leaf.value)}`,
+      )
+      .join(`${scan.newline}${indent}`);
+    replaceSplices.push({ start: keyStart, end: scalar.valueEnd, text });
+  }
+
   const splices: Array<Splice> = [...replaceSplices];
   for (const [offset, pieces] of insertPieces) {
     let text = "";
@@ -689,11 +718,12 @@ function applyTomlEdits(source: string, edits: ReadonlyArray<ConfigEdit>): Confi
       );
     }
     const exactKey = keyTokens.find((key) => pathsEqual(key.path, leaf.path));
-    if (exactKey !== undefined && isEnvReferenceValue(valueAtPath(sourceValue, leaf.path))) {
+    const valueKey = exactKey ?? keyTokens.find((key) => startsWithPath(leaf.path, key.path));
+    if (valueKey !== undefined && isEnvReferenceValue(valueAtPath(sourceValue, valueKey.path))) {
       return refused(
         "env_reference_target",
-        leaf.path,
-        `${renderKeyPath(leaf.path)} already holds an env() reference`,
+        valueKey.path,
+        `${renderKeyPath(valueKey.path)} already holds an env() reference`,
       );
     }
     // A root-level single-segment path with no existing exact key has no table to insert a
@@ -920,6 +950,25 @@ function removeProperty(text: string, path: ReadonlyArray<string>): string | und
     : undefined;
 }
 
+/** The shortest proper prefix of `path` that holds a non-object value, if any. */
+function scalarAncestorPath(
+  root: unknown,
+  path: ReadonlyArray<string>,
+): ReadonlyArray<string> | undefined {
+  let current = root;
+  for (let length = 0; length < path.length; length++) {
+    if (length > 0 && current !== undefined && !isPlainRecord(current)) {
+      return path.slice(0, length);
+    }
+    const segment = path[length];
+    current =
+      segment !== undefined && isPlainRecord(current) && Object.hasOwn(current, segment)
+        ? current[segment]
+        : undefined;
+  }
+  return undefined;
+}
+
 function applyJsonEdits(source: string, edits: ReadonlyArray<ConfigEdit>): ConfigEditOutcome {
   let parsed: unknown;
   try {
@@ -938,11 +987,12 @@ function applyJsonEdits(source: string, edits: ReadonlyArray<ConfigEdit>): Confi
   const leaves = flattenEdits(edits);
 
   for (const leaf of leaves) {
-    if (isEnvReferenceValue(valueAtPath(parsed, leaf.path))) {
+    const valuePath = scalarAncestorPath(parsed, leaf.path) ?? leaf.path;
+    if (isEnvReferenceValue(valueAtPath(parsed, valuePath))) {
       return refused(
         "env_reference_target",
-        leaf.path,
-        `${leaf.path.join(".")} already holds an env() reference`,
+        valuePath,
+        `${valuePath.join(".")} already holds an env() reference`,
       );
     }
   }
@@ -951,12 +1001,26 @@ function applyJsonEdits(source: string, edits: ReadonlyArray<ConfigEdit>): Confi
   let nextText = source;
   for (const leaf of leaves) {
     try {
+      // A scalar on the path is replaced by an object holding the leaf.
+      const scalarPath = scalarAncestorPath(parseJsonc(nextText), leaf.path);
       nextText =
-        insertAfterLastProperty(nextText, leaf, formattingOptions) ??
-        applyJsonEditsToText(
-          nextText,
-          modify(nextText, [...leaf.path], leaf.value, { formattingOptions }),
-        );
+        scalarPath === undefined
+          ? (insertAfterLastProperty(nextText, leaf, formattingOptions) ??
+            applyJsonEditsToText(
+              nextText,
+              modify(nextText, [...leaf.path], leaf.value, { formattingOptions }),
+            ))
+          : applyJsonEditsToText(
+              nextText,
+              modify(
+                nextText,
+                [...scalarPath],
+                leaf.path
+                  .slice(scalarPath.length)
+                  .reduceRight<unknown>((value, segment) => ({ [segment]: value }), leaf.value),
+                { formattingOptions },
+              ),
+            );
     } catch (cause) {
       return refused("verification_mismatch", leaf.path, describeError(cause));
     }

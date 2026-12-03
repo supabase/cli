@@ -53,6 +53,13 @@ const featureKeys = {
 /** Name of an experimental command family; its gate key lives under `experimental.<feature>`. */
 export type ExperimentalFeature = keyof typeof featureKeys;
 
+/** Every experimental feature, in the order `supabase experiments list` shows them. */
+export const EXPERIMENTAL_FEATURES = [
+  "compute",
+  "stack",
+  "warehouse",
+] as const satisfies ReadonlyArray<ExperimentalFeature>;
+
 /** Config path and env name that switch one experimental feature. */
 export const experimentalFeatureSources = (
   feature: ExperimentalFeature,
@@ -119,7 +126,6 @@ export const readExperimentalFeatureConfig = (input: {
   readonly cwd: string;
 }): Effect.Effect<boolean | undefined, never, FileSystem.FileSystem | Path.Path | Stdio.Stdio> =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const explicitWorkdir = firstExplicitLongFlagValue(input.args, "workdir");
     const resolvedWorkdir = yield* resolveWorkdir(
@@ -128,30 +134,44 @@ export const readExperimentalFeatureConfig = (input: {
       input.cwd,
       path,
     );
-    const project = yield* findCliProjectPaths(resolvedWorkdir.workdir, { search: false });
+    return yield* readExperimentalFeatureConfigAt(input.feature, resolvedWorkdir.workdir);
+  }).pipe(Effect.orElseSucceed(() => undefined));
+
+/** As {@link readExperimentalFeatureConfig}, for a workdir that is already resolved. */
+export const readExperimentalFeatureConfigAt = (
+  feature: ExperimentalFeature,
+  workdir: string,
+): Effect.Effect<boolean | undefined, never, FileSystem.FileSystem | Path.Path | Stdio.Stdio> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const project = yield* findCliProjectPaths(workdir, { search: false });
     if (project === null) return undefined;
     const content = yield* fs.readFileString(project.configPath);
     const format = cliConfigFormatForPath(project.configPath);
     const document = yield* Effect.try(() => parseCliConfigDocument(content, format));
     const schema = Schema.Struct({
-      experimental: Schema.optionalKey(
-        Schema.Struct({ [input.feature]: featureSchemas[input.feature] }),
-      ),
+      experimental: Schema.optionalKey(Schema.Struct({ [feature]: featureSchemas[feature] })),
     });
     const decoded = yield* Schema.decodeUnknownEffect(schema)(document);
     const legacy = yield* Schema.decodeUnknownEffect(
       Schema.Struct({
         experimental: Schema.optionalKey(
-          Schema.Struct({ [input.feature]: Schema.optionalKey(Schema.Boolean) }),
+          Schema.Struct({ [feature]: Schema.optionalKey(Schema.Boolean) }),
         ),
       }),
     )(document).pipe(Effect.orElseSucceed(() => undefined));
-    const legacyValue = legacy?.experimental?.[input.feature];
+    const legacyValue = legacy?.experimental?.[feature];
     if (legacyValue !== undefined) {
-      yield* warnDeprecated(legacyConfigWarning(format, input.feature, legacyValue));
+      yield* warnDeprecated(legacyConfigWarning(format, feature, legacyValue));
     }
-    return decoded.experimental?.[input.feature]?.enabled;
+    return decoded.experimental?.[feature]?.enabled;
   }).pipe(Effect.orElseSucceed(() => undefined));
+
+/** Where a resolved experimental boolean came from. */
+export type ExperimentalFeatureSource =
+  | { readonly tier: "shell"; readonly envName: string }
+  | { readonly tier: "config" }
+  | { readonly tier: "default" };
 
 /**
  * Resolves one experimental boolean: a shell boolean override, else the project
@@ -161,6 +181,17 @@ export const resolveExperimentalFeature = <E, R>(input: {
   readonly feature: ExperimentalFeature;
   readonly configValue: Effect.Effect<boolean | undefined, E, R>;
 }): Effect.Effect<boolean, E | ExperimentalFeatureFlagError, R | Path.Path | Stdio.Stdio> =>
+  resolveExperimentalFeatureWithSource(input).pipe(Effect.map(({ enabled }) => enabled));
+
+/** As {@link resolveExperimentalFeature}, also naming the tier the value came from. */
+export const resolveExperimentalFeatureWithSource = <E, R>(input: {
+  readonly feature: ExperimentalFeature;
+  readonly configValue: Effect.Effect<boolean | undefined, E, R>;
+}): Effect.Effect<
+  { readonly enabled: boolean; readonly source: ExperimentalFeatureSource },
+  E | ExperimentalFeatureFlagError,
+  R | Path.Path | Stdio.Stdio
+> =>
   Effect.gen(function* () {
     const key = featureKeys[input.feature];
     const [canonicalEnvName = key.path] = key.env;
@@ -193,5 +224,11 @@ export const resolveExperimentalFeature = <E, R>(input: {
     if (origin.tier === "shell" && origin.envName !== canonicalEnvName) {
       yield* warnDeprecated(legacyEnvWarning(origin.envName, canonicalEnvName));
     }
-    return Option.getOrElse(picked.success.value, () => false);
+    const source: ExperimentalFeatureSource =
+      origin.tier === "shell"
+        ? { tier: "shell", envName: origin.envName }
+        : Option.isSome(picked.success.value)
+          ? { tier: "config" }
+          : { tier: "default" };
+    return { enabled: Option.getOrElse(picked.success.value, () => false), source };
   });

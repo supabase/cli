@@ -6,6 +6,7 @@ import {
   type ConfigEdit,
   type ConfigEditOutcome,
 } from "./config-edit.ts";
+import { parseJsonc } from "./jsonc.ts";
 
 function applied(outcome: ConfigEditOutcome): {
   text: string;
@@ -130,6 +131,31 @@ allowed_cidrs = ["1.2.3.4/32"]
   });
 
   // Pin test: only an insert at this shape is refused, not a replace of an existing key.
+  test("rewrites a scalar on the edit path as dotted keys, keeping its trailing comment", () => {
+    const source = `[experimental]
+  compute = false # opt in
+s3_host = "x"
+`;
+    const outcome = applyConfigEdits(source, "toml", [
+      { path: ["experimental", "compute"], value: { enabled: true, tier: "beta" } },
+    ]);
+    expect(applied(outcome).text).toBe(`[experimental]
+  compute.enabled = true
+  compute.tier = "beta" # opt in
+s3_host = "x"
+`);
+  });
+
+  test("refuses rewriting a scalar on the edit path that holds an env() reference", () => {
+    const source = `[experimental]
+compute = "env(COMPUTE)"
+`;
+    const outcome = applyConfigEdits(source, "toml", [
+      { path: ["experimental", "compute", "enabled"], value: true },
+    ]);
+    expect(refusalReason(outcome)).toBe("env_reference_target");
+  });
+
   test("replaces an existing root-level single-segment key in place", () => {
     const source = 'project_id = "demo"\n\n[api]\nenabled = true\n';
     const outcome = applyConfigEdits(source, "toml", [{ path: ["project_id"], value: "updated" }]);
@@ -666,6 +692,22 @@ describe("applyConfigEdits (json)", () => {
       { path: ["studio", "openai_api_key"], value: "literal" },
     ]);
     expect(refusalReason(outcome)).toBe("env_reference_target");
+  });
+
+  test("replaces a scalar on the edit path with an object holding every leaf", () => {
+    const source = `{
+  // keep
+  "experimental": { "compute": true, "s3_host": "x" }
+}
+`;
+    const outcome = applyConfigEdits(source, "json", [
+      { path: ["experimental", "compute"], value: { enabled: false, tier: "beta" } },
+    ]);
+    const { text } = applied(outcome);
+    expect(text).toContain("// keep");
+    expect(parseJsonc(text)).toEqual({
+      experimental: { compute: { enabled: false, tier: "beta" }, s3_host: "x" },
+    });
   });
 
   test("refuses a document it cannot parse", () => {

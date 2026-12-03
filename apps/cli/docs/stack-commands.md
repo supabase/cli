@@ -201,8 +201,9 @@ claimed by every stack of the project.
 ## Selecting the top-level commands
 
 The top-level `supabase start`, `supabase stop`, and `supabase status` commands use the legacy
-backend by default. To route them to the corresponding `supabase stack` commands (`status` wraps `stack status`), set
-`experimental.stack.enabled` to `true` in `supabase/config.jsonc`:
+backend by default. To route them to the corresponding `supabase stack` commands (`status` wraps `stack status`), run
+`supabase experiments enable stack`, or set `experimental.stack.enabled` to `true` in
+`supabase/config.jsonc` yourself:
 
 ```jsonc
 {
@@ -218,7 +219,8 @@ instead. The older forms, `SUPABASE_EXPERIMENTAL_STACK=1|0` and `stack = true` d
 when both are set.
 
 The selected backend determines accepted flags, help, and completion before the command is parsed.
-Set the flag to `false`, or remove it, to restore the legacy top-level commands. The explicit
+Run `supabase experiments disable stack`, or set the flag to `false` or remove it, to restore the
+legacy top-level commands. The explicit
 `supabase stack` namespace is available only when this flag is enabled. `supabase status` is routed
 the same way as `supabase start` and `supabase stop`.
 
