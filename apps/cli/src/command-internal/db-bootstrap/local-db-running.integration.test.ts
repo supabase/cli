@@ -526,7 +526,7 @@ describe("isLocalDbRunning", () => {
     return probe(mock.layer).pipe(
       Effect.provideService(LocalDockerEngine, {
         inspectContainer: () =>
-          Effect.succeed(Option.some({ exists: true, running: false, status: "exited" })),
+          Effect.succeedSome({ exists: true, running: false, status: "exited" }),
       }),
       Effect.map((exists) => {
         expect(exists).toBe(true);
@@ -541,7 +541,7 @@ describe("isLocalDbRunning", () => {
     }));
     return probe(mock.layer).pipe(
       Effect.provideService(LocalDockerEngine, {
-        inspectContainer: () => Effect.succeed(Option.none()),
+        inspectContainer: () => Effect.succeedNone,
       }),
       Effect.map((exists) => {
         expect(exists).toBe(true);
@@ -553,7 +553,7 @@ describe("isLocalDbRunning", () => {
     const mock = mockContainerCliSpawner(() => ({ exitCode: 0 }));
     return probe(mock.layer).pipe(
       Effect.provideService(LocalDockerEngine, {
-        inspectContainer: () => Effect.succeed(Option.some({ exists: false })),
+        inspectContainer: () => Effect.succeedSome({ exists: false }),
       }),
       Effect.map((running) => {
         expect(running).toBe(false);
@@ -569,7 +569,7 @@ describe("isLocalDbRunning", () => {
     }));
     return probe(mock.layer).pipe(
       Effect.provideService(LocalDockerEngine, {
-        inspectContainer: () => Effect.succeed(Option.none()),
+        inspectContainer: () => Effect.succeedNone,
       }),
       Effect.map((running) => {
         expect(running).toBe(false);
@@ -620,7 +620,7 @@ describe("localDbState", () => {
         ),
       ),
       Effect.provideService(LocalDockerEngine, {
-        inspectContainer: () => Effect.succeed(Option.none()),
+        inspectContainer: () => Effect.succeedNone,
       }),
     );
 

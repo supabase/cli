@@ -396,8 +396,9 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
   yield* Effect.gen(function* () {
     const restRunning = yield* inspectContainerState(spawner, restId).pipe(
       Effect.map((state) => state.running),
-      Effect.catch((error) =>
-        isContainerNotFoundMessage(error.message) ? Effect.succeed(false) : Effect.fail(error),
+      Effect.catchIf(
+        (error) => isContainerNotFoundMessage(error.message),
+        () => Effect.succeed(false),
       ),
     );
     if (!restRunning) return;

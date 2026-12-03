@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "prepare": "effect-tsgo patch --no-typescript --oxlint && husky",
+    "prepare": "effect-tsgo patch --no-typescript --oxlint --tsrs && husky",
     "build": "pnpm exec turbo run build",
     "generate": "pnpm exec turbo run @supabase/api#generate @supabase/stack#generate && pnpm exec turbo run supabase#api-commands:generate supabase#schemas:generate",
     "test:live": "pnpm exec turbo run supabase#test:live --concurrency=1 --",
@@ -41,10 +41,9 @@
     "knip": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "pkg-pr-new": "0.0.88",
+    "tsrs": "catalog:",
     "turbo": "catalog:",
-    "typescript": "catalog:",
     "verdaccio": "^6.10.0",
     "vite": "^8.2.2",
     "vitest": "catalog:"
@@ -52,7 +51,7 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "12.19.0",
+      "version": "12.23.0",
       "onFail": "warn"
     }
   }

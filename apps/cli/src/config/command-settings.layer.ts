@@ -71,7 +71,7 @@ function resolveProfile(
       const filePath = profilePath;
       const content = yield* fs.readFileString(filePath).pipe(
         Effect.tap(() => debugLogger.debug(`Loading profile from file: ${filePath}`)),
-        Effect.map(Option.some),
+        Effect.asSome,
         Effect.catch((error) =>
           debugLogger
             .debug(
@@ -197,7 +197,7 @@ export const commandSettingsLayer = Layer.unwrap(
             onNone: () => Effect.succeed(Option.none<number>()),
             onSome: (value) =>
               /^\d+$/.test(value) && Number.isSafeInteger(Number(value))
-                ? Effect.succeed(Option.some(Number(value)))
+                ? Effect.succeedSome(Number(value))
                 : Effect.fail(
                     new ApiMaxRetriesError({
                       message: `invalid SUPABASE_API_MAX_RETRIES "${value}": expected a non-negative integer`,

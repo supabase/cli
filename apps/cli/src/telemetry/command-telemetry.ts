@@ -598,8 +598,9 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
             })
             .pipe(
               withAnalyticsContext(captureContext),
-              Effect.catchCause((cause) =>
-                Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.void,
+              Effect.catchCauseIf(
+                (cause) => !Cause.hasInterruptsOnly(cause),
+                () => Effect.void,
               ),
             );
         }
@@ -624,8 +625,9 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
             // Best-effort: a capture failure or defect must never replace the command's own
             // result, but a fiber interruption (e.g. Ctrl+C during this trailing capture) must
             // still propagate.
-            Effect.catchCause((cause) =>
-              Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.void,
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              () => Effect.void,
             ),
           );
 

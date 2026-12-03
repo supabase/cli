@@ -81,7 +81,7 @@ export const readSigningKeys = Effect.fnUntraced(function* (
   const path = yield* Path.Path;
   const absolutePath = resolveSigningKeysPath(path, workdir, signingKeysPath);
   const contents = yield* io.readText(absolutePath).pipe(
-    Effect.flatMap((exit) => exit),
+    Effect.flatten,
     Effect.mapError(
       (cause) => new ConfigValidateError(signingKeysReadErrorMessage(io.readFailureCause(cause))),
     ),

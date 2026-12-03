@@ -465,7 +465,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
               source: "file",
               matchesLinkedRef: true,
             }),
-    resolveOptional: () => Effect.succeed(Option.some(opts.resolvedRef ?? VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(opts.resolvedRef ?? VALID_REF),
     promptProjectRef: () => Effect.succeed(opts.resolvedRef ?? VALID_REF),
   });
 

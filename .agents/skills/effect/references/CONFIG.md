@@ -28,6 +28,7 @@ export const layerFromEnvironment = Layer.effect(
 - Use `Config.schema(...)` for refined values, or `Config.mapEffect(...)` for a transformation returning `Effect<B, Config.ConfigError>`; `Config.mapOrFail` is not a v4 API.
 - Use `Config.option(...)` for semantic absence.
 - Use `Config.withDefault(...)` for missing-data defaults only; malformed values still fail.
+- Built-in providers treat empty strings as missing, so `Config.withDefault(...)` applies to `FOO=`. Pass `{ preserveEmptyStrings: true }` to `ConfigProvider.fromEnv` / `fromEnvRecord` to keep them as values.
 - Use `Config.orElse(...)` only when intentionally catching any config parse failure.
 - Use `Config.unwrap(...)` / `Config.Wrap<T>` for `layerConfig(...)` helpers.
 

@@ -1,7 +1,7 @@
 import { wrapTerminalText } from "../../shared/output/wrap-terminal-text.ts";
 import { hasGatewayLogs } from "../../command-internal/logs/local-sources.ts";
 import { logEvent, markerText } from "../../command-internal/stack-log-events.ts";
-import { Clock, Effect, FileSystem, Option, Path, Result, Schema, Stream } from "effect";
+import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from "effect";
 import { gatewayLog } from "@supabase/stack/effect";
 import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
 import { OutputFlag } from "../../command-internal/global-flags.ts";
@@ -173,11 +173,10 @@ export const logs = Effect.fn("logs")(function* (input: LogsFlags & StackIdAlias
           "Custom SQL cannot be combined with service, resource, kind, level, search, or stack filters.",
       });
     const args = yield* Effect.serviceOption(CliArgs);
-    const { selection } = yield* Result.match(
+    const { selection } = yield* Effect.fromResult(
       parseTargetSelector(flags, {
         remoteConflict: Option.getOrUndefined(args)?.remoteConflict === true,
       }),
-      { onFailure: Effect.fail, onSuccess: Effect.succeed },
     );
     if (selection._tag === "DbUrl")
       return yield* new LogsInputError({ message: "Logs do not support database URLs." });
