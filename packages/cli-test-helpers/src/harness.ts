@@ -38,12 +38,15 @@ export interface TempDir {
   [Symbol.asyncDispose](): Promise<void>;
 }
 
-class MissingCliBuildError extends Schema.TaggedError<MissingCliBuildError>()(
-  "MissingCliBuildError",
-  { message: Schema.String },
-) {}
+class MissingCliBuildError extends Schema.TaggedError<
+  MissingCliBuildError,
+  { readonly brand: unique symbol }
+>()("MissingCliBuildError", { message: Schema.String }) {}
 
-class SubprocessError extends Schema.TaggedError<SubprocessError>()("SubprocessError", {
+class SubprocessError extends Schema.TaggedError<
+  SubprocessError,
+  { readonly brand: unique symbol }
+>()("SubprocessError", {
   cause: Schema.Defect(),
 }) {}
 

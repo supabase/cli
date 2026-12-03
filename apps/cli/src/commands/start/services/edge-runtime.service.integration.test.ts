@@ -48,6 +48,10 @@ function mockDockerSpawner(
           result.stderr === undefined ? Stream.empty : Stream.make(encoder.encode(result.stderr)),
         all: Stream.empty,
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode)),
+        exitStatus: Effect.succeed({
+          _tag: "Exited" as const,
+          code: ChildProcessSpawner.ExitCode(result.exitCode),
+        }),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,

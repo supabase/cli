@@ -298,8 +298,9 @@ describe("container process adapter", { timeout: 120_000 }, () => {
         const first = yield* makeRuntime;
         const second = yield* makeRuntime;
         yield* first.prepare(image);
-        const processes = yield* Effect.all(
-          [first, second].map((runtime, index) =>
+        const processes = yield* Effect.forEach(
+          [first, second],
+          (runtime, index) =>
             runtime.launchCommand({
               image,
               stackId: "e".repeat(64),
@@ -307,7 +308,6 @@ describe("container process adapter", { timeout: 120_000 }, () => {
               env: {},
               args: ["-e", "process.exit(0)"],
             }),
-          ),
           { concurrency: "unbounded" },
         );
         expect(yield* Ref.get(probes)).toBe(1);
@@ -1669,6 +1669,10 @@ describe("container process adapter", { timeout: 120_000 }, () => {
           ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(0),
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+            exitStatus: Effect.succeed({
+              _tag: "Exited" as const,
+              code: ChildProcessSpawner.ExitCode(exitCode),
+            }),
             isRunning: Effect.succeed(false),
             kill: () => Effect.void,
             stdin: Sink.drain,
@@ -1725,6 +1729,10 @@ describe("container process adapter", { timeout: 120_000 }, () => {
           ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(0),
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+            exitStatus: Effect.succeed({
+              _tag: "Exited" as const,
+              code: ChildProcessSpawner.ExitCode(exitCode),
+            }),
             isRunning: Effect.succeed(false),
             kill: () => Effect.void,
             stdin: Sink.drain,
@@ -2063,6 +2071,9 @@ const makeLostRemoveResultSpawner = (
         return ChildProcessSpawner.makeHandle({
           pid: child.pid,
           exitCode: child.exitCode.pipe(Effect.as(ChildProcessSpawner.ExitCode(73))),
+          exitStatus: child.exitCode.pipe(
+            Effect.as({ _tag: "Exited" as const, code: ChildProcessSpawner.ExitCode(73) }),
+          ),
           isRunning: child.isRunning,
           kill: child.kill,
           stdin: child.stdin,
@@ -2162,6 +2173,9 @@ const makePendingRemoveSpawner = (
         return ChildProcessSpawner.makeHandle({
           pid: child.pid,
           exitCode: child.exitCode.pipe(Effect.as(ChildProcessSpawner.ExitCode(73))),
+          exitStatus: child.exitCode.pipe(
+            Effect.as({ _tag: "Exited" as const, code: ChildProcessSpawner.ExitCode(73) }),
+          ),
           isRunning: child.isRunning,
           kill: child.kill,
           stdin: child.stdin,
@@ -2192,12 +2206,14 @@ const makeInterruptedRemoveSpawner = (
         if (yield* Ref.get(consumed)) return yield* delegate.spawn(command);
         yield* Ref.set(consumed, true);
         const child = yield* delegate.spawn(command);
+        const exitCode = child.exitCode.pipe(
+          Effect.tap(() => Deferred.succeed(completed, undefined)),
+          Effect.andThen(Effect.never),
+        );
         return ChildProcessSpawner.makeHandle({
           pid: child.pid,
-          exitCode: child.exitCode.pipe(
-            Effect.tap(() => Deferred.succeed(completed, undefined)),
-            Effect.andThen(Effect.never),
-          ),
+          exitCode,
+          exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
           isRunning: child.isRunning,
           kill: child.kill,
           stdin: child.stdin,
@@ -2234,6 +2250,10 @@ const makeCreateFailureSpawner = (
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(0),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(1),
+          }),
           isRunning: Effect.succeed(false),
           kill: () => Effect.void,
           stdin: Sink.drain,
@@ -2271,6 +2291,9 @@ const makePendingCreateSpawner = (
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(0),
         exitCode: create.pipe(Effect.as(ChildProcessSpawner.ExitCode(0))),
+        exitStatus: create.pipe(
+          Effect.as({ _tag: "Exited" as const, code: ChildProcessSpawner.ExitCode(0) }),
+        ),
         isRunning: create.pipe(Effect.as(false)),
         kill: () => Effect.void,
         stdin: Sink.drain,
@@ -2288,6 +2311,7 @@ const successfulHandle = (stdout = "") =>
   ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(0),
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+    exitStatus: Effect.succeed({ _tag: "Exited" as const, code: ChildProcessSpawner.ExitCode(0) }),
     isRunning: Effect.succeed(false),
     kill: () => Effect.void,
     stdin: Sink.drain,
@@ -2332,6 +2356,7 @@ const makeStalledStartSpawner = Effect.fn("ContainerTest.stalledStartSpawner")(f
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(0),
         exitCode: Effect.never,
+        exitStatus: Effect.never,
         isRunning: Effect.succeed(true),
         kill: () => Effect.void,
         stdin: Sink.drain,
@@ -2355,6 +2380,7 @@ const hangingHandle = () =>
   ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(0),
     exitCode: Effect.never,
+    exitStatus: Effect.never,
     isRunning: Effect.succeed(true),
     kill: () => Effect.void,
     stdin: Sink.drain,
@@ -2380,6 +2406,7 @@ const makeHangingCreateSpawner = Effect.fn("ContainerTest.hangingCreateSpawner")
         ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(0),
           exitCode: Effect.never,
+          exitStatus: Effect.never,
           isRunning: Effect.succeed(true),
           kill: () => Effect.void,
           stdin: Sink.drain,

@@ -269,10 +269,8 @@ class BootstrapOperationError extends Data.TaggedError("BootstrapOperationError"
 const localJwks = Effect.runSync(
   Option.match(bootstrapConfig.jwks, {
     onNone: () =>
-      Effect.succeed(
-        Option.some<ReturnType<typeof jose.createLocalJWKSet>>(
-          jose.createLocalJWKSet({ keys: [] }),
-        ),
+      Effect.succeedSome<ReturnType<typeof jose.createLocalJWKSet>>(
+        jose.createLocalJWKSet({ keys: [] }),
       ),
     onSome: (value) =>
       Effect.gen(function* () {

@@ -1,17 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- SQLite is the cross-process lock primitive.
 import { DatabaseSync } from "node:sqlite";
-import {
-  Clock,
-  Data,
-  Effect,
-  Exit,
-  FileSystem,
-  Option,
-  Path,
-  Predicate,
-  Schedule,
-  Schema,
-} from "effect";
+import { Clock, Data, Effect, FileSystem, Option, Path, Predicate, Schedule, Schema } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import type { PlatformError } from "effect/PlatformError";
 import { ChildProcessSpawner } from "effect/process";
@@ -37,10 +26,14 @@ import { lstatPath } from "../namespace/drivers/FileSystem.ts";
 import { copyDirectory, type DirectoryCopyError } from "../storage/DirectoryCopy.ts";
 import type { DatabaseRuntime } from "./Database.ts";
 
-export class DatabaseSnapshotError extends Schema.TaggedError<DatabaseSnapshotError>()(
-  "DatabaseSnapshotError",
-  { operation: Schema.String, message: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
-) {}
+export class DatabaseSnapshotError extends Schema.TaggedError<
+  DatabaseSnapshotError,
+  { readonly brand: unique symbol }
+>()("DatabaseSnapshotError", {
+  operation: Schema.String,
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {}
 
 const errorFor = (operation: string, cause: unknown) =>
   Schema.is(DatabaseSnapshotError)(cause)
@@ -224,12 +217,10 @@ export const makeSnapshotStore = Effect.fn("DatabaseSnapshot.makeStore")(functio
     (backend: SnapshotBackend, steps: ReadonlyArray<SnapshotStep>) =>
     <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
-        Effect.onExit((exit) =>
-          Exit.isSuccess(exit)
-            ? Effect.void
-            : Effect.uninterruptible(
-                backend.run(steps).pipe(Effect.catch(Effect.logWarning), Effect.asVoid),
-              ),
+        Effect.onError(() =>
+          Effect.uninterruptible(
+            backend.run(steps).pipe(Effect.catch(Effect.logWarning), Effect.asVoid),
+          ),
         ),
       );
   const reclaimStages = (backend: SnapshotBackend) => [

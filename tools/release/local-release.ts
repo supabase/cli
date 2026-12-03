@@ -20,7 +20,10 @@ import { compileOptions, stackReleaseDefine } from "../../apps/cli/scripts/compi
 const PORT = 4873;
 const REGISTRY = `http://localhost:${PORT}`;
 
-class LocalReleaseError extends Schema.TaggedError<LocalReleaseError>()("LocalReleaseError", {
+class LocalReleaseError extends Schema.TaggedError<
+  LocalReleaseError,
+  { readonly brand: unique symbol }
+>()("LocalReleaseError", {
   message: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {}

@@ -276,7 +276,7 @@ const resolveShadowCacheKeyInputs = <E>(
     // {@link ShadowCacheServiceInput.image}.
     const resolveJobImage = Effect.fnUntraced(function* (image: string) {
       return yield* getRegistryImageUrl(image, input.setup.projectEnvValues).pipe(
-        Effect.map(Option.some),
+        Effect.asSome,
         Effect.catchTag("ConfigError", () => Effect.succeed(Option.none<string>())),
       );
     });
@@ -876,7 +876,7 @@ export const acquireShadowDatabase = <E>(
     // Interruptible: nothing acquired yet; JWKS discovery must not pin Ctrl-C.
     const keyInputs = yield* Effect.interruptible(
       opts.precomputedKeyInputs !== undefined
-        ? Effect.succeed(Option.some(opts.precomputedKeyInputs))
+        ? Effect.succeedSome(opts.precomputedKeyInputs)
         : resolveShadowCacheKeyInputs(input, opts),
     );
     if (Option.isNone(keyInputs)) {

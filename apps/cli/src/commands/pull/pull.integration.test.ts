@@ -303,6 +303,10 @@ function composeSpawner(
               stderr: Stream.empty,
               all: Stream.empty,
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              exitStatus: Effect.succeed({
+                _tag: "Exited" as const,
+                code: ChildProcessSpawner.ExitCode(0),
+              }),
               isRunning: Effect.succeed(false),
               stdin: Sink.drain,
               kill: () => Effect.void,
@@ -322,6 +326,10 @@ function composeSpawner(
               stderr: Stream.empty,
               all: Stream.empty,
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+              exitStatus: Effect.succeed({
+                _tag: "Exited" as const,
+                code: ChildProcessSpawner.ExitCode(1),
+              }),
               isRunning: Effect.succeed(false),
               stdin: Sink.drain,
               kill: () => Effect.void,
@@ -439,7 +447,7 @@ function makeDbConfigLayers(
         ref: Option.some(VALID_REF),
         target,
       } satisfies ResolvedDbConnection),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 
   return {

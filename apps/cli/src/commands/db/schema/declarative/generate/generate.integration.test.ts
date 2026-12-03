@@ -200,19 +200,17 @@ function generateStackApi(workdir: string) {
     open: () => Effect.succeed(stack),
     discover: () => Effect.die("unused"),
     find: () =>
-      Effect.succeed(
-        Option.some({
-          definition: {
-            id: stack.id,
-            identity,
-            runtime: "native",
-            instances: [],
-            composition,
-            lifetime: "detached" as const,
-          },
-          host: undefined,
-        }),
-      ),
+      Effect.succeedSome({
+        definition: {
+          id: stack.id,
+          identity,
+          runtime: "native",
+          instances: [],
+          composition,
+          lifetime: "detached" as const,
+        },
+        host: undefined,
+      }),
     findDeleted: () => Effect.die("unused"),
   });
 }
@@ -333,7 +331,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
           target,
         } satisfies ResolvedDbConnection;
       }),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
   const runtimeInfo = mockRuntimeInfo({ platform: "linux" });
   const processControl = mockProcessControl();
