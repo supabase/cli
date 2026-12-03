@@ -828,7 +828,6 @@ export const runCli = Effect.fnUntraced(function* <
   const signalAwareProgram = Effect.scoped(
     Effect.gen(function* () {
       const processControl = yield* ProcessControl;
-      yield* processControl.holdSignals(["SIGINT", "SIGTERM"]);
       const cliFiber = yield* cliProgram.pipe(Effect.forkScoped);
       const outcome = yield* Effect.raceFirst(
         Fiber.await(cliFiber).pipe(Effect.map((exit) => ({ _tag: "cli" as const, exit }))),
@@ -848,14 +847,6 @@ export const runCli = Effect.fnUntraced(function* <
       return yield* outcome.exit;
     }),
   ).pipe(Effect.provide(signalAwareLayer));
-
-  const selfManagedSignalProgram = Effect.scoped(
-    Effect.gen(function* () {
-      const processControl = yield* ProcessControl;
-      yield* processControl.holdSignals(["SIGINT", "SIGTERM"]);
-      return yield* cliProgram;
-    }),
-  ).pipe(Effect.provide(processControlLayer));
 
   const handledRuntimeLayer = Layer.mergeAll(processControlLayer, runtimeInfoLayer, ttyLayer);
   const runToExitCodeLayer = outputLayerFor(outputFormat).pipe(
@@ -907,7 +898,7 @@ export const runCli = Effect.fnUntraced(function* <
               const trailers = yield* successTrailer.takeAll;
               if (afterSuccessHook !== undefined || trailers.length > 0) {
                 yield* Effect.scoped(
-                  processControl.holdSignals(["SIGINT", "SIGTERM", "SIGHUP"]).pipe(
+                  processControl.holdSignals(["SIGHUP"]).pipe(
                     Effect.andThen(
                       Effect.gen(function* () {
                         if (afterSuccessHook !== undefined) {
@@ -958,10 +949,12 @@ export const runCli = Effect.fnUntraced(function* <
     }).pipe(Effect.provide(runToExitCodeLayer));
 
   // The exit code is resolved inside the traced scope so its flush completes before
-  // `processControl.exit`, which skips finalizers.
+  // `processControl.exit`, which skips finalizers. SIGINT and SIGTERM stay held until that exit:
+  // a terminal Ctrl-C reaches the shim's group and is forwarded again, so repeats can land late.
   const handledProgram = <A, E, R>(program: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const processControl = yield* ProcessControl;
+      yield* processControl.holdSignals(["SIGINT", "SIGTERM"]);
       const exitCode = yield* resolveTraceSettings.pipe(
         Effect.flatMap((settings) =>
           withTraceExport(settings, { "process.boot_ms": bootMs })(
@@ -977,6 +970,7 @@ export const runCli = Effect.fnUntraced(function* <
       );
       return yield* processControl.exit(exitCode);
     }).pipe(
+      Effect.scoped,
       Effect.withTracerEnabled(false),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provide(handledProgramLayer),
@@ -985,5 +979,5 @@ export const runCli = Effect.fnUntraced(function* <
   if (useGlobalSignalInterrupt) {
     return yield* handledProgram(signalAwareProgram);
   }
-  return yield* handledProgram(selfManagedSignalProgram);
+  return yield* handledProgram(Effect.scoped(cliProgram));
 });
