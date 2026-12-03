@@ -81,11 +81,7 @@ interface SeedObject extends CollectedFile {
 }
 
 /* Relative config paths resolve under `supabase/`; absolute paths are used as-is. */
-const resolveSupabasePath = (
-  path: Path.Path,
-  workdir: string,
-  configured: string,
-): CollectedFile =>
+const resolveSupabasePath = (path: Path.Path, workdir: string, configured: string): CollectedFile =>
   path.isAbsolute(configured)
     ? { absPath: configured, displayPath: configured }
     : {

@@ -44,7 +44,7 @@
     "pkg-pr-new": "0.0.94",
     "tsrs": "catalog:",
     "turbo": "catalog:",
-    "verdaccio": "^6.11.3",
+    "verdaccio": "^7.1.2",
     "vite": "^8.3.8",
     "vitest": "catalog:"
   },
