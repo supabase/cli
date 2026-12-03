@@ -75,6 +75,7 @@ import {
 import { commandInternals } from "../../docs/docs-introspection.ts";
 import { SuccessTrailer, successTrailerLayer } from "./success-trailer.ts";
 import { TerminalResponse } from "./terminal-response.service.ts";
+import type { ConfigFileRef } from "../../command-internal/config-advice.ts";
 import type { CliErrorSuggestionContext, OptInRoot } from "./subcommand-flag-suggestions.ts";
 import {
   findCommand,
@@ -457,12 +458,13 @@ export function shouldUseGlobalSignalInterrupt(args: ReadonlyArray<string>): boo
 function suggestionContextFor(
   rootCommand: Command.Command.Any,
   args: ReadonlyArray<string>,
-  options: Pick<RunCliOptions, "optInRoots">,
+  options: Pick<RunCliOptions, "optInRoots" | "configFile">,
 ): CliErrorSuggestionContext {
   return {
     rootCommand,
     args,
     ...(options.optInRoots ? { optInRoots: options.optInRoots } : {}),
+    ...(options.configFile ? { configFile: options.configFile } : {}),
   };
 }
 
@@ -687,6 +689,8 @@ export interface RunCliOptions<BeforeParseError = never> {
   readonly agentDefaultOutputFormat: OutputFormat;
   /** Roots for each experimental feature that is off, so a rejected command or flag can name its setting. */
   readonly optInRoots?: ReadonlyArray<OptInRoot>;
+  /** The project's config file, so opt-in advice can name it. */
+  readonly configFile?: ConfigFileRef;
   readonly analyticsLayer: Layer.Layer<
     Analytics,
     Config.ConfigError | PlatformError.PlatformError,
