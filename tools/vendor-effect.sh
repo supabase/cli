@@ -11,9 +11,23 @@ fi
 
 case "${1:-sync}" in
   sync)
+    # A shallow fetch into this repository would mark it shallow, so fetch into a scratch one.
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+    git -C "$scratch" init -q
+    git -C "$scratch" fetch --depth 1 --no-tags https://github.com/Effect-TS/effect.git "refs/tags/effect@$catalog_version"
+    git -C "$scratch" archive --prefix=vendor/effect/ -o "$scratch/effect.tar" FETCH_HEAD
+    upstream_tree=$(git -C "$scratch" rev-parse "FETCH_HEAD^{tree}")
+
     git rm -rq --ignore-unmatch vendor/effect
-    git fetch --depth 1 --no-tags https://github.com/Effect-TS/effect.git "refs/tags/effect@$catalog_version"
-    git read-tree --prefix=vendor/effect/ -u FETCH_HEAD
+    rm -rf vendor/effect
+    tar -xf "$scratch/effect.tar"
+    git add -A -f vendor/effect
+
+    if [ "$(git write-tree --prefix=vendor/effect/)" != "$upstream_tree" ]; then
+      echo "vendor/effect does not match the upstream effect@$catalog_version tree." >&2
+      exit 1
+    fi
     ;;
   check)
     vendored_version=$(sed -nE 's/^  "version": "([^"]+)",?$/\1/p' vendor/effect/packages/effect/package.json 2>/dev/null || true)
