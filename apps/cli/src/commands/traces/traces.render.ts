@@ -129,7 +129,7 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
     return `${summaryLine}\n`;
   }
 
-  const spanCells = flattened.map(({ span, depth, isLastChild, ancestorHasMoreSiblings }) => {
+  const spanCells = flattened.map(({ span, isLastChild, ancestorHasMoreSiblings }) => {
     const prefix = treePrefix(isLastChild, ancestorHasMoreSiblings, options.interactive);
     const marker =
       span.spanId === summary.slowestNonRootSpanId
@@ -138,7 +138,7 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
           : " [slowest]"
         : "";
     const errorMarker = span.isError ? (options.interactive ? " ✗" : " [error]") : "";
-    return { prefix, label: span.label, marker: `${marker}${errorMarker}`, depth };
+    return { prefix, label: span.label, marker: `${marker}${errorMarker}` };
   });
 
   const terminalWidth = options.terminalWidth ?? DEFAULT_TERMINAL_WIDTH;
