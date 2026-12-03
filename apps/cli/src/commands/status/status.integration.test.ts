@@ -570,6 +570,22 @@ describe("status integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("does not report services the config disables as stopped", () => {
+    const notRunning = ["kong", "imgproxy", "pg_meta", "studio", "pooler"].map(
+      (service) => `supabase_${service}_demo`,
+    );
+    const { layer, out } = setup({
+      route: defaultRoute({
+        runningNames: ALL_RUNNING_NAMES.filter((name) => !notRunning.includes(name)),
+      }),
+    });
+    return Effect.gen(function* () {
+      yield* writeConfig('project_id = "demo"\n[studio]\nenabled = false\n');
+      yield* status(flags());
+      expect(out.stderrText).toContain("Stopped services: [supabase_kong_demo]\n");
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("reports status despite a bucket's invalid file_size_limit", () => {
     const { layer, out } = setup();
     return Effect.gen(function* () {

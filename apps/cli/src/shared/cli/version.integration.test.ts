@@ -38,6 +38,19 @@ describe("CLI --help (text)", () => {
       }),
   );
 
+  it.effect("status help lists the keys --override-name renames", () =>
+    Effect.gen(function* () {
+      const args = ["status", "--help"];
+      const { console, calls } = fakeConsole();
+      yield* Command.runWith(rootCommand, { version: CLI_VERSION })(args).pipe(
+        Effect.provide(builtinLayer(args, console)),
+      );
+      const help = calls.join("\n");
+      expect(help).toContain("api.url=NEXT_PUBLIC_SUPABASE_URL");
+      expect(help).toContain("auth.publishable_key");
+    }),
+  );
+
   it.effect("source runs describe themselves as a development build", () =>
     Effect.gen(function* () {
       const { console, calls } = fakeConsole();

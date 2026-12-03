@@ -11,6 +11,7 @@ import { commandSettingsLayer } from "../../config/command-settings.layer.ts";
 import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
 import { RESOURCE_OUTPUT_FORMATS } from "../../command-internal/output-formats.ts";
 import { identityStitchLayer } from "../../command-internal/identity-stitch.ts";
+import { STATUS_FIELDS } from "../../command-internal/status-values.ts";
 import { stringSliceFlag } from "../../command-internal/string-slice-flag.ts";
 import { telemetryStateLayer } from "../../telemetry/telemetry-state.layer.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
@@ -26,7 +27,7 @@ import { withTargetPolicy } from "../../command-internal/target/target-policy.ts
 // so `--override-name a=1,b=2` is two overrides, not one. Malformed CSV fails at parse time.
 export const statusOverrideNameFlag = stringSliceFlag(
   "override-name",
-  "Override specific variable names.",
+  `Override specific variable names in machine-readable output, e.g. api.url=NEXT_PUBLIC_SUPABASE_URL. [${STATUS_FIELDS.map((field) => field.fieldKey).join(",")}]`,
 );
 
 export const statusExcludeFlag = stringSliceFlag(
