@@ -232,8 +232,8 @@ describe("traces integration", () => {
       yield* tracesGet(flags());
       expect(api.requests).toHaveLength(1);
       expect(api.requests[0]?.method).toBe("GET");
-      expect(api.requests[0]?.url).toContain(
-        `/v2/projects/${VALID_REF}/analytics/traces/${TRACE_ID}`,
+      expect(api.requests[0]?.url).toBe(
+        `https://api.supabase.com/v2/projects/${VALID_REF}/analytics/traces/${TRACE_ID}`,
       );
     }).pipe(Effect.provide(layer));
   });
