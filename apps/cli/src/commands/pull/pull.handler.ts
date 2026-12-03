@@ -361,7 +361,7 @@ export const pull = Effect.fn("pull")(function* (flags: PullFlags) {
         "Write a migration file for the remote schema to supabase/migrations.",
         "Record it as applied in the remote migration history.",
       ],
-    }).pipe(Effect.map(Option.some));
+    }).pipe(Effect.asSome);
 
     // Each step is failure-isolated: one failing doesn't stop the rest from running and being
     // reported.

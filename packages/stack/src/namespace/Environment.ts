@@ -26,19 +26,19 @@ export interface NativeEnvironment {
 }
 
 /** A caller tried to set an environment variable the namespace confines; it names every one. */
-export class EnvironmentOverrideError extends Schema.TaggedError<EnvironmentOverrideError>()(
-  "Namespace.EnvironmentOverrideError",
-  { keys: Schema.Array(Schema.String) },
-) {}
+export class EnvironmentOverrideError extends Schema.TaggedError<
+  EnvironmentOverrideError,
+  { readonly brand: unique symbol }
+>()("Namespace.EnvironmentOverrideError", { keys: Schema.Array(Schema.String) }) {}
 
 /**
  * A reused environment component (the owned root or one nested under it) is a symlink or junction,
  * which its current owner (a step-down user, for example) could have planted between launches.
  */
-export class EnvironmentSymlinkError extends Schema.TaggedError<EnvironmentSymlinkError>()(
-  "Namespace.EnvironmentSymlinkError",
-  { path: Schema.String },
-) {}
+export class EnvironmentSymlinkError extends Schema.TaggedError<
+  EnvironmentSymlinkError,
+  { readonly brand: unique symbol }
+>()("Namespace.EnvironmentSymlinkError", { path: Schema.String }) {}
 
 /** Every path component from `root` down to (and including) `target`, root first. */
 const componentsFrom = (path: Path.Path, root: string, target: string): ReadonlyArray<string> => {

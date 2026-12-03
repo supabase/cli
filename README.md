@@ -143,12 +143,6 @@ Useful source entry points:
 | `packages/config` | Config schema and generated types    |
 | `packages/api`    | Typed Supabase Management API client |
 
-After a fresh clone, install the reference repositories used for agent and developer inspection:
-
-```sh
-pnpm repos:install
-```
-
 ## Contributing
 
 We love focused pull requests with a clear problem, a small surface area, and tests that match the user-facing behavior.

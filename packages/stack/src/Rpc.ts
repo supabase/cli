@@ -30,23 +30,26 @@ export const Conflict = Schema.Struct({
 });
 
 /** A typed failure returned by the stack owner. */
-export class StackError extends Schema.TaggedError<StackError>()("StackError", {
-  operation: Schema.String,
-  message: Schema.String,
-  outcomes: Schema.optionalKey(Schema.Array(Outcome)),
-  /**
-   * Why the client could not use an owner: none serves the stack (`owner-unavailable`), one of
-   * another release does (`release-mismatch`), or its container engine is unreachable
-   * (`runtime-unavailable`).
-   */
-  reason: Schema.optionalKey(
-    Schema.Literals(["owner-unavailable", "release-mismatch", "runtime-unavailable"]),
-  ),
-  /** A `StackFailureKind`, kept an open string so an older release ignores newer kinds. */
-  kind: Schema.optionalKey(Schema.String),
-  /** The contested public port, when the failure is a port reservation conflict. */
-  conflict: Schema.optionalKey(Conflict),
-}) {}
+export class StackError extends Schema.TaggedError<StackError, { readonly brand: unique symbol }>()(
+  "StackError",
+  {
+    operation: Schema.String,
+    message: Schema.String,
+    outcomes: Schema.optionalKey(Schema.Array(Outcome)),
+    /**
+     * Why the client could not use an owner: none serves the stack (`owner-unavailable`), one of
+     * another release does (`release-mismatch`), or its container engine is unreachable
+     * (`runtime-unavailable`).
+     */
+    reason: Schema.optionalKey(
+      Schema.Literals(["owner-unavailable", "release-mismatch", "runtime-unavailable"]),
+    ),
+    /** A `StackFailureKind`, kept an open string so an older release ignores newer kinds. */
+    kind: Schema.optionalKey(Schema.String),
+    /** The contested public port, when the failure is a port reservation conflict. */
+    conflict: Schema.optionalKey(Conflict),
+  },
+) {}
 
 const kindOf = (cause: unknown) => {
   const kind = failureKind(cause);

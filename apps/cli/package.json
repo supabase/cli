@@ -43,7 +43,7 @@
     "test:e2e:run": "bun --bun vitest run --project e2e --project e2e-exclusive",
     "test:live": "bun --bun vitest run --project live",
     "test:smoke": "bun run tests/smoke-test.ts",
-    "types:check": "tsc --noEmit -p tsconfig.types.json"
+    "types:check": "tsrs --noEmit -p tsconfig.types.json"
   },
   "dependencies": {
     "eciesjs": "^0.5.0",
@@ -64,7 +64,7 @@
     "@supabase/pg-topo": "1.0.0-alpha.8",
     "@supabase/stack": "workspace:*",
     "@supabase/supabase-js": "catalog:",
-    "@supabase/typegen": "0.4.0",
+    "@supabase/typegen": "0.5.0",
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/pg": "^8.23.1",
@@ -81,8 +81,8 @@
     "semantic-release": "catalog:",
     "smol-toml": "^1.8.0",
     "tldts": "catalog:",
-    "typescript": "catalog:",
-    "vite": "^8.2.2",
+    "tsrs": "catalog:",
+    "vite": "^8.2.4",
     "vitest": "catalog:",
     "yaml": "^2.9.0"
   },

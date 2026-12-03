@@ -1,3 +1,4 @@
+import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -5,6 +6,7 @@ import {
   filterLintResult,
   LINT_LEVEL_ENUM,
   type LintResult,
+  parseLintIgnoreRule,
   parseLintResult,
 } from "./lint.format.ts";
 
@@ -128,13 +130,67 @@ describe("filterLintResult", () => {
   ];
 
   it("keeps every result at the warning threshold", () => {
-    expect(filterLintResult(result, LINT_LEVEL_ENUM.toEnum("warning"))).toEqual(result);
+    expect(filterLintResult(result, LINT_LEVEL_ENUM.toEnum("warning"), [])).toEqual(result);
   });
 
   it("drops warning-only results at the error threshold", () => {
-    expect(filterLintResult(result, LINT_LEVEL_ENUM.toEnum("error"))).toEqual([
+    expect(filterLintResult(result, LINT_LEVEL_ENUM.toEnum("error"), [])).toEqual([
       { function: "public.f1", issues: [{ level: "error", message: "test 1b" }] },
     ]);
+  });
+
+  it("drops only issues matching an ignore rule's SQLSTATE and literal message text", () => {
+    const temp = {
+      level: "error",
+      message: `relation "pg_temp.scratch_rows" does not exist`,
+      sqlState: "42P01",
+    };
+    const lookalike = {
+      level: "error",
+      message: `relation "pg_tempx" does not exist`,
+      sqlState: "42P01",
+    };
+    const other = { level: "error", message: "pg_temp. column", sqlState: "42703" };
+    const untagged = { level: "error", message: "pg_temp. without a code" };
+    const results: ReadonlyArray<LintResult> = [
+      { function: "public.f1", issues: [temp, lookalike, other, untagged] },
+      { function: "public.f2", issues: [temp] },
+    ];
+    const minLevel = LINT_LEVEL_ENUM.toEnum("warning");
+
+    expect(filterLintResult(results, minLevel, [{ sqlState: "42P01", text: "pg_temp." }])).toEqual([
+      { function: "public.f1", issues: [lookalike, other, untagged] },
+    ]);
+    expect(filterLintResult(results, minLevel, [{ sqlState: "42P01", text: "" }])).toEqual([
+      { function: "public.f1", issues: [other, untagged] },
+    ]);
+    expect(
+      filterLintResult(results, minLevel, [
+        { sqlState: "42P01", text: "nomatch" },
+        { sqlState: "42P01", text: "pg_temp." },
+      ]),
+    ).toEqual([{ function: "public.f1", issues: [lookalike, other, untagged] }]);
+    expect(filterLintResult(results, minLevel, [{ sqlState: "42P01", text: "PG_TEMP." }])).toEqual(
+      results,
+    );
+  });
+});
+
+describe("parseLintIgnoreRule", () => {
+  it("accepts a SQLSTATE, upper-cased, with optional text after the first colon", () => {
+    expect(parseLintIgnoreRule("42P01")).toEqual(Option.some({ sqlState: "42P01", text: "" }));
+    expect(parseLintIgnoreRule("42p01:pg_temp.")).toEqual(
+      Option.some({ sqlState: "42P01", text: "pg_temp." }),
+    );
+    expect(parseLintIgnoreRule("42P01:a:b")).toEqual(
+      Option.some({ sqlState: "42P01", text: "a:b" }),
+    );
+  });
+
+  it("rejects values that are not a five-character SQLSTATE or have empty text", () => {
+    for (const raw of ["", "42P0", "42P011", "42-01", " 42P01", "42P01:", "pg_temp"]) {
+      expect(Option.isNone(parseLintIgnoreRule(raw))).toBe(true);
+    }
   });
 });
 

@@ -230,6 +230,7 @@ const startLocalDatabaseInScope = Effect.fn("DbBootstrap.startLocalDatabase")(fu
     debug,
     undefined,
     context,
+    dbState.exists ? dbState.network : undefined,
   );
   const {
     context: { projectId, hostname },

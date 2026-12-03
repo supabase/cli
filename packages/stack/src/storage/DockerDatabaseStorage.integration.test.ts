@@ -96,6 +96,10 @@ const fakeHelperEngine = (
     ChildProcessSpawner.makeHandle({
       pid: ChildProcessSpawner.ProcessId(4242),
       exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+      exitStatus: Effect.succeed({
+        _tag: "Exited" as const,
+        code: ChildProcessSpawner.ExitCode(exitCode),
+      }),
       isRunning: Effect.succeed(false),
       kill: () => Effect.void,
       stdin: Sink.drain,
@@ -322,10 +326,9 @@ const ownerDeathScenario = (mode: "instance" | "shared" | "stall-before-start") 
         "--format",
         "{{.ID}}",
       ]).pipe(
-        Effect.flatMap((value) =>
-          value.length > 0
-            ? Effect.succeed(value)
-            : new DockerTestError({ message: "Owner helper was not found" }),
+        Effect.filterOrElse(
+          (value) => value.length > 0,
+          () => new DockerTestError({ message: "Owner helper was not found" }),
         ),
       );
       if (shared)
@@ -414,14 +417,16 @@ describe.runIf(testEngine === "docker")(
                 const existed = yield* Ref.getAndSet(present, false);
                 yield* Ref.update(removals, (all) => [...all, existed]);
               }
+              const exitCode = creating
+                ? Deferred.await(release).pipe(
+                    Effect.andThen(Ref.set(present, true)),
+                    Effect.as(ChildProcessSpawner.ExitCode(0)),
+                  )
+                : Effect.succeed(ChildProcessSpawner.ExitCode(0));
               return ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(0),
-                exitCode: creating
-                  ? Deferred.await(release).pipe(
-                      Effect.andThen(Ref.set(present, true)),
-                      Effect.as(ChildProcessSpawner.ExitCode(0)),
-                    )
-                  : Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+                exitCode,
+                exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
                 isRunning: Effect.succeed(false),
                 kill: () => Effect.void,
                 stdin: Sink.drain,
@@ -495,6 +500,10 @@ describe.runIf(testEngine === "docker")(
               return ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(0),
                 exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(removed ? 1 : 0)),
+                exitStatus: Effect.succeed({
+                  _tag: "Exited" as const,
+                  code: ChildProcessSpawner.ExitCode(removed ? 1 : 0),
+                }),
                 isRunning: Effect.succeed(false),
                 kill: () =>
                   Effect.sync(() => {
@@ -605,12 +614,14 @@ describe.runIf(testEngine === "docker")(
               const create = command.args[0] === "create";
               if (create) yield* Deferred.succeed(creating, undefined);
               const missing = command.args[0] === "rm" && !(yield* Ref.getAndSet(present, false));
+              const exitCode = create
+                ? Effect.never
+                : Effect.succeed(ChildProcessSpawner.ExitCode(missing ? 1 : 0));
               return ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(0),
                 // The daemon never answers the create.
-                exitCode: create
-                  ? Effect.never
-                  : Effect.succeed(ChildProcessSpawner.ExitCode(missing ? 1 : 0)),
+                exitCode,
+                exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
                 isRunning: Effect.succeed(create),
                 kill: () => (create ? Deferred.succeed(killed, undefined) : Effect.void),
                 stdin: Sink.drain,
@@ -1101,11 +1112,8 @@ describe.runIf(testEngine === "docker")(
             "-c",
             'descriptor=$(/usr/bin/busybox find /store -name descriptor.json -print -quit); printf corrupt > "$descriptor"',
           ]);
-          const corrupt = yield* target.restoreSnapshot(selection.database, "roundtrip").pipe(
-            Effect.matchEffect({
-              onFailure: () => Effect.succeed(true),
-              onSuccess: () => Effect.succeed(false),
-            }),
+          const corrupt = yield* Effect.isFailure(
+            target.restoreSnapshot(selection.database, "roundtrip"),
           );
           expect(corrupt).toBe(true);
           yield* source.saveSnapshot(selection.database, "roundtrip");

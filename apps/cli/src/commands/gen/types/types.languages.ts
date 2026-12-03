@@ -133,3 +133,6 @@ export const genTypesLanguageFlags = (reservedFlagNames: Iterable<string>) =>
 
 export const languageOptionValues = (flags: Readonly<Record<string, unknown>>): OptionValues =>
   optionValuesFor(GEN_TYPES_LANGUAGE_OPTIONS, flags);
+
+export const isExperimentalLanguage = (name: string): boolean =>
+  languages.some((language) => language.name === name && language.experimental === true);

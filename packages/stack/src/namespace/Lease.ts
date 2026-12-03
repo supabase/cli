@@ -23,13 +23,13 @@ export const LeaseHolder = Schema.Union([
 export type LeaseHolder = Schema.Schema.Type<typeof LeaseHolder>;
 
 /** A live owner already holds this stack's lease. */
-export class LeaseHeldError extends Schema.TaggedError<LeaseHeldError>()(
-  "Namespace.LeaseHeldError",
-  {
-    stackId: Schema.String,
-    message: Schema.String,
-  },
-) {}
+export class LeaseHeldError extends Schema.TaggedError<
+  LeaseHeldError,
+  { readonly brand: unique symbol }
+>()("Namespace.LeaseHeldError", {
+  stackId: Schema.String,
+  message: Schema.String,
+}) {}
 
 /**
  * Obtained only by acquiring a stack's owner lease, for the life of that acquisition's scope.
@@ -157,7 +157,7 @@ export const make = (
             const attemptScope = yield* Scope.fork(scope, "sequential");
             const connection = yield* acquireLock(target, "create").pipe(
               Scope.provide(attemptScope),
-              Effect.map(Option.some),
+              Effect.asSome,
               Effect.catchIf(isMissing, () => Effect.succeed(Option.none<DatabaseSync>())),
               Effect.catch((error) => abandon(attemptScope, error)),
             );
@@ -260,7 +260,7 @@ export const make = (
       // The holder may retract its record at any moment, so a missing record is not an error.
       const text = yield* fs.readFileString(target).pipe(
         retryRead,
-        Effect.map(Option.some),
+        Effect.asSome,
         Effect.catchIf(
           (error) => error.reason._tag === "NotFound",
           () => Effect.succeed(Option.none<string>()),

@@ -521,7 +521,7 @@ const build = Effect.gen(function* () {
   yield* fs.remove(path.join(root, "dist"), { recursive: true, force: true });
 
   yield* Console.log("[build] compiling TypeScript project (tsconfig.build.json)...");
-  yield* runCommand(["pnpm", "exec", "tsc", "-p", "tsconfig.build.json"]);
+  yield* runCommand(["pnpm", "exec", "tsrs", "-p", "tsconfig.build.json"]);
 
   yield* Console.log("[build] rendering JSON Schema artifacts...");
   yield* renderJsonSchema(

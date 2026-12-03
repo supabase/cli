@@ -96,7 +96,7 @@ function setup(opts: {
         isLocal: true,
         target: input.target,
       } satisfies ResolvedDbConnection),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
   const runtime = buildTestRuntime({
     out,

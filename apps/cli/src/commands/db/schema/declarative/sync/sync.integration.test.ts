@@ -320,7 +320,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
         ref: Option.none(),
         target,
       }),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
   const runtimeInfo = mockRuntimeInfo({ platform: "linux" });
   const processControl = mockProcessControl();

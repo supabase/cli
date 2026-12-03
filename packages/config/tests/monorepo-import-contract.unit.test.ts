@@ -199,13 +199,13 @@ function violationsInSource(file: string, source: string): string[] {
   }
 }
 
-const EXCLUDED_DIR_NAMES = new Set(["node_modules", "dist", ".repos"]);
+const EXCLUDED_DIR_NAMES = new Set(["node_modules", "dist"]);
 const thisPackageDir = join(srcDir, "..");
 
 /* Entries deleted mid-walk by concurrently running tests are skipped, not failures. */
 const orNoneIfNotFound = <A, R>(effect: Effect.Effect<A, PlatformError.PlatformError, R>) =>
   effect.pipe(
-    Effect.map(Option.some),
+    Effect.asSome,
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
   );
 

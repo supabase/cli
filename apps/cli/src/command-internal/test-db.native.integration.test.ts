@@ -113,7 +113,7 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
                   ref: Option.none(),
                   target: input.target,
                 }),
-              resolvePoolerFallback: () => Effect.succeed(Option.none()),
+              resolvePoolerFallback: () => Effect.succeedNone,
             }),
             Layer.succeed(RuntimeInfo, {
               cwd: root,

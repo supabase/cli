@@ -117,6 +117,7 @@ import {
   type Observation,
 } from "@supabase/stack/effect";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
+import { dropObjectsEachSql, dropObjectsSql } from "../../../command-internal/drop-objects.ts";
 import type {
   DbConnectionInput,
   ResolvedDbConnection,
@@ -198,7 +199,7 @@ function mockResolver(opts: {
     },
     resolvePoolerFallback: () => {
       calls++;
-      return Effect.succeed(Option.none());
+      return Effect.succeedNone;
     },
   });
   return {
@@ -225,7 +226,19 @@ function mockConnection(
     /** Makes the `pg_replication_slots` COUNT query itself fail (permanent, non-retryable). */
     replicationSlotQueryFails?: boolean;
     /** Fails one exact statement with the given SQLSTATE `code` (or no code, for a non-PgError failure). */
-    failStatement?: { readonly sql: string; readonly code?: string; readonly message: string };
+    failStatement?: {
+      readonly sql: string;
+      readonly code?: string;
+      readonly message: string;
+      readonly hint?: string;
+    };
+    /** Like `failStatement`, for several statements. */
+    failStatements?: ReadonlyArray<{
+      readonly sql: string;
+      readonly code?: string;
+      readonly message: string;
+      readonly hint?: string;
+    }>;
     /** When set, an `exec` whose SQL contains this substring fails instead of succeeding. */
     execFailsOn?: string;
     execFailsMessage?: string;
@@ -253,11 +266,16 @@ function mockConnection(
               );
             }
             execs.push(sql);
-            if (opts.failStatement !== undefined && sql === opts.failStatement.sql) {
+            const failure = [
+              ...(opts.failStatement === undefined ? [] : [opts.failStatement]),
+              ...(opts.failStatements ?? []),
+            ].find((statement) => statement.sql === sql);
+            if (failure !== undefined) {
               return Effect.fail(
                 new DbExecError({
-                  message: opts.failStatement.message,
-                  code: opts.failStatement.code,
+                  message: failure.message,
+                  code: failure.code,
+                  ...(failure.hint === undefined ? {} : { hint: failure.hint }),
                 }),
               );
             }
@@ -349,14 +367,16 @@ function mockContainerCliSpawner(route: (args: ReadonlyArray<string>) => RouteRe
         const result = route(args);
         const stdoutBytes = (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
         const stderrBytes = (result.stderr ?? []).map((line) => encoder.encode(`${line}\n`));
+        const exitCode = (result.exitAfter ?? Effect.void).pipe(
+          Effect.as(ChildProcessSpawner.ExitCode(result.exitCode ?? 0)),
+        );
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(6000 + spawned.length),
           stdout: Stream.fromIterable(stdoutBytes),
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
-          exitCode: (result.exitAfter ?? Effect.void).pipe(
-            Effect.as(ChildProcessSpawner.ExitCode(result.exitCode ?? 0)),
-          ),
+          exitCode,
+          exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -651,7 +671,7 @@ const stackService = (
   observation: Effect.Effect<Observation, StackError>,
   overrides: {
     readonly start?: Effect.Effect<void>;
-    readonly ready?: Effect.Effect<void>;
+    readonly ready?: Effect.Effect<void, StackError>;
     readonly stop?: Effect.Effect<void>;
     readonly resetData?: Effect.Effect<void>;
     readonly credentials?: Effect.Effect<Readonly<Record<string, string>>, StackError>;
@@ -743,10 +763,17 @@ function mockResetStackApi(opts: {
   readonly unavailableAfterReset?: boolean;
   /** Fails every database status read, as an unreachable or mismatched owner does. */
   readonly statusFailure?: StackError;
+  /** Changes database status reads once the reset has started the database again, as a concurrent stop or a crash does. */
+  readonly statusAfterReset?: "owner-unavailable" | "stopped";
+  /** Fails every composition start. */
+  readonly compositionStartFailure?: StackError;
+  /** Fails every database readiness wait. */
+  readonly readyFailure?: StackError;
 }) {
   let resetCalls = 0;
   let stopCalls = 0;
   let startCalls = 0;
+  const compositionCalls: Array<"stop" | "start"> = [];
   let databaseRunning = opts.ready;
   const database = serviceCreation("database");
   const storage = serviceCreation("storage");
@@ -812,13 +839,25 @@ function mockResetStackApi(opts: {
         );
   const dbStatus =
     opts.statusFailure === undefined
-      ? Effect.sync(() =>
-          makeStackObservation(DB_ID, database, {
-            lifecycle: databaseRunning ? "running" : "stopped",
-            health: databaseRunning ? "healthy" : undefined,
-            endpoints: [{ name: "sql", protocol: "tcp", host: "127.0.0.1", port: 54329 }],
-          }),
-        )
+      ? Effect.suspend(() => {
+          if (opts.statusAfterReset === "owner-unavailable" && resetCalls > 0)
+            return Effect.fail(
+              new StackError({
+                operation: "status",
+                message: "owner unavailable",
+                reason: "owner-unavailable",
+              }),
+            );
+          const running =
+            databaseRunning && !(opts.statusAfterReset === "stopped" && resetCalls > 0);
+          return Effect.succeed(
+            makeStackObservation(DB_ID, database, {
+              lifecycle: running ? "running" : "stopped",
+              health: running ? "healthy" : undefined,
+              endpoints: [{ name: "sql", protocol: "tcp", host: "127.0.0.1", port: 54329 }],
+            }),
+          );
+        })
       : Effect.fail(opts.statusFailure);
   const db = stackService(DB_ID, database, dbStatus, {
     resetData: Effect.suspend(() =>
@@ -832,7 +871,7 @@ function mockResetStackApi(opts: {
       databaseRunning = true;
       startCalls++;
     }),
-    ready: Effect.void,
+    ready: opts.readyFailure === undefined ? Effect.void : Effect.fail(opts.readyFailure),
     ...(opts.unavailableAfterReset === true
       ? {
           credentials: Effect.fail(
@@ -886,6 +925,7 @@ function mockResetStackApi(opts: {
       configure: () => Effect.die("unused"),
       stop: Effect.sync(() => {
         stopCalls++;
+        compositionCalls.push("stop");
         databaseRunning = false;
         return members.map((member) =>
           makeStackObservation(member.id, serviceCreation(member.service), {
@@ -893,16 +933,20 @@ function mockResetStackApi(opts: {
           }),
         );
       }),
-      start: Effect.sync(() => {
-        startCalls++;
-        databaseRunning = true;
-        return members.map((member) =>
-          makeStackObservation(member.id, serviceCreation(member.service), {
-            lifecycle: "running",
-            health: "healthy",
-          }),
-        );
-      }),
+      start:
+        opts.compositionStartFailure === undefined
+          ? Effect.sync(() => {
+              startCalls++;
+              compositionCalls.push("start");
+              databaseRunning = true;
+              return members.map((member) =>
+                makeStackObservation(member.id, serviceCreation(member.service), {
+                  lifecycle: "running",
+                  health: "healthy",
+                }),
+              );
+            })
+          : Effect.fail(opts.compositionStartFailure),
       restart: Effect.die("unused"),
     },
     startupEndpointChanges: Effect.die("unused"),
@@ -916,22 +960,20 @@ function mockResetStackApi(opts: {
       create: () => Effect.die("unused"),
       discover: () => Effect.die("unused"),
       find: () =>
-        Effect.succeed(
-          Option.some({
-            definition: {
-              id: RESET_STACK_ID,
-              identity: { projectRoot: opts.workdir, branchContext: "main", stackName: "default" },
-              runtime: "native" as const,
-              instances: members.map((member) => ({
-                id: member.id,
-                creation: { service: "mail" as const, pin: selection.mail, config: {} },
-              })),
-              lifetime: "detached" as const,
-              composition: { members: [], dependencies: [] },
-            },
-            host: undefined,
-          }),
-        ),
+        Effect.succeedSome({
+          definition: {
+            id: RESET_STACK_ID,
+            identity: { projectRoot: opts.workdir, branchContext: "main", stackName: "default" },
+            runtime: "native" as const,
+            instances: members.map((member) => ({
+              id: member.id,
+              creation: { service: "mail" as const, pin: selection.mail, config: {} },
+            })),
+            lifetime: "detached" as const,
+            composition: { members: [], dependencies: [] },
+          },
+          host: undefined,
+        }),
       findDeleted: () => Effect.die("unused"),
       open: () => Effect.succeed(stack),
     }),
@@ -943,6 +985,9 @@ function mockResetStackApi(opts: {
     },
     get startCalls() {
       return startCalls;
+    },
+    get compositionCalls() {
+      return compositionCalls;
     },
   };
 }
@@ -990,7 +1035,18 @@ function setup(
     stdinIsTty?: boolean;
     replicationSlotCounts?: ReadonlyArray<number>;
     replicationSlotQueryFails?: boolean;
-    failStatement?: { readonly sql: string; readonly code?: string; readonly message: string };
+    failStatement?: {
+      readonly sql: string;
+      readonly code?: string;
+      readonly message: string;
+      readonly hint?: string;
+    };
+    failStatements?: ReadonlyArray<{
+      readonly sql: string;
+      readonly code?: string;
+      readonly message: string;
+      readonly hint?: string;
+    }>;
     // Simulates an unlinked workdir: the project-ref resolver fails with `ProjectRefNotLinkedError`
     // absent an explicit `--remote=<ref>`, instead of falling back to `opts.ref`.
     linkedFails?: boolean;
@@ -1012,6 +1068,11 @@ function setup(
     stackPostgresOnly?: boolean;
     stackUnavailableAfterReset?: boolean;
     stackStatusFailure?: StackError;
+    stackStatusAfterReset?: "owner-unavailable" | "stopped";
+    stackCompositionStartFailure?: StackError;
+    stackReadyFailure?: StackError;
+    /** Runs after each stack catalog apply is recorded. */
+    stackCatalogApply?: Effect.Effect<void>;
     httpClient?: Layer.Layer<HttpClient.HttpClient>;
     /** Runs the real `DbConfigResolver` and linked-project cache against `workdir`. */
     realLayers?: boolean;
@@ -1062,6 +1123,9 @@ function setup(
     postgresOnly: opts.stackPostgresOnly,
     unavailableAfterReset: opts.stackUnavailableAfterReset,
     statusFailure: opts.stackStatusFailure,
+    statusAfterReset: opts.stackStatusAfterReset,
+    compositionStartFailure: opts.stackCompositionStartFailure,
+    readyFailure: opts.stackReadyFailure,
   });
   const catalog =
     opts.stackBackend === true
@@ -1069,7 +1133,10 @@ function setup(
           const applied: Array<StackCatalogSetupInput> = [];
           return {
             layer: Layer.succeed(StackCatalogSetup, {
-              apply: (input) => Effect.sync(() => void applied.push(input)),
+              apply: (input) =>
+                Effect.sync(() => void applied.push(input)).pipe(
+                  Effect.andThen(opts.stackCatalogApply ?? Effect.void),
+                ),
             }),
             applied,
           };
@@ -1153,7 +1220,7 @@ function setup(
                 source: "file",
                 matchesLinkedRef: true,
               }),
-      resolveOptional: () => Effect.succeed(Option.some(opts.ref ?? VALID_REF)),
+      resolveOptional: () => Effect.succeedSome(opts.ref ?? VALID_REF),
       promptProjectRef: () => Effect.succeed(opts.ref ?? VALID_REF),
     }),
     Layer.succeed(CommandPlatformApiFactory, {
@@ -1540,7 +1607,7 @@ describe("db reset", () => {
               Layer.merge(
                 layer,
                 Layer.succeed(LocalDockerEngine, {
-                  inspectContainer: () => Effect.succeed(Option.some({ exists: false })),
+                  inspectContainer: () => Effect.succeedSome({ exists: false }),
                 }),
               ),
             ),
@@ -1725,11 +1792,12 @@ describe("db reset", () => {
       });
     });
 
-    it.effect("leaves the stopped composition after a migration failure", () => {
-      const { layer, stackApi } = setup(tmp.current, {
+    it.effect("resumes the stopped services after a migration failure", () => {
+      const { layer, out, stackApi } = setup(tmp.current, {
         toml: 'project_id = "test"\n',
         files: { ...migrationFile("20240101000000", "create table stack_reset_failure ();") },
         execFailsOn: "create table stack_reset_failure",
+        execFailsMessage: "migration rejected",
         args: ["db", "reset"],
         isLocal: true,
         stackBackend: true,
@@ -1737,10 +1805,157 @@ describe("db reset", () => {
       return Effect.gen(function* () {
         const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
         expect(Exit.isFailure(exit)).toBe(true);
-        expect(stackApi.stopCalls).toBe(1);
-        expect(stackApi.startCalls).toBe(1);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain("migration rejected");
+        }
+        expect(stackApi.compositionCalls).toEqual(["stop", "start"]);
+        expect(out.stderrText).toContain("Resuming local stack services...\n");
+        expect(out.stderrText).not.toContain("left stopped");
       });
     });
+
+    it.effect("warns and keeps the migration failure when resuming the services fails", () => {
+      const { layer, out } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        files: { ...migrationFile("20240101000000", "create table stack_reset_failure ();") },
+        execFailsOn: "create table stack_reset_failure",
+        execFailsMessage: "migration rejected",
+        args: ["db", "reset", "--stack", "feature"],
+        isLocal: true,
+        stackBackend: true,
+        stack: "feature",
+        stackCompositionStartFailure: new StackError({
+          operation: "start",
+          message: "start rejected",
+          outcomes: [{ id: "supabase_auth_test", succeeded: false, error: "auth exited" }],
+        }),
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain("migration rejected");
+        }
+        expect(out.stderrText).toContain(
+          "WARNING: local stack services were left stopped: start rejected\nsupabase_auth_test: auth exited\nRun supabase stack restart --stack feature, then run supabase db reset --stack feature again to recover the stack.\n",
+        );
+      });
+    });
+
+    it.effect("leaves the services stopped when the stack is stopped during a failed reset", () => {
+      const { layer, out, stackApi } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        files: { ...migrationFile("20240101000000", "create table stack_reset_failure ();") },
+        execFailsOn: "create table stack_reset_failure",
+        execFailsMessage: "migration rejected",
+        args: ["db", "reset"],
+        isLocal: true,
+        stackBackend: true,
+        stackStatusAfterReset: "owner-unavailable",
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain("migration rejected");
+        }
+        expect(stackApi.compositionCalls).toEqual(["stop"]);
+        expect(out.stderrText).not.toContain("WARNING");
+      });
+    });
+
+    it.effect("warns when the database is stopped during a failed reset", () => {
+      const { layer, out, stackApi } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        files: { ...migrationFile("20240101000000", "create table stack_reset_failure ();") },
+        execFailsOn: "create table stack_reset_failure",
+        execFailsMessage: "migration rejected",
+        args: ["db", "reset"],
+        isLocal: true,
+        stackBackend: true,
+        stackStatusAfterReset: "stopped",
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain("migration rejected");
+        }
+        expect(stackApi.compositionCalls).toEqual(["stop"]);
+        expect(out.stderrText).toContain(
+          "WARNING: local stack services were left stopped: the local database is stopped\nRun supabase stack restart, then run supabase db reset again to recover the stack.\n",
+        );
+      });
+    });
+
+    it.effect("warns and keeps the failure when the database never becomes ready", () => {
+      const { layer, out, stackApi } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        args: ["db", "reset"],
+        isLocal: true,
+        stackBackend: true,
+        stackReadyFailure: new StackError({ operation: "ready", message: "ready timed out" }),
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain(
+            "failed to ready local database: ready timed out",
+          );
+        }
+        expect(stackApi.compositionCalls).toEqual(["stop"]);
+        expect(out.stderrText).toContain(
+          "WARNING: local stack services were left stopped: the database reset did not finish\nRun supabase stack restart, then run supabase db reset again to recover the stack.\n",
+        );
+      });
+    });
+
+    it.effect("stays silent when the stack is stopped before the database becomes ready", () => {
+      const { layer, out, stackApi } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        args: ["db", "reset"],
+        isLocal: true,
+        stackBackend: true,
+        stackReadyFailure: new StackError({ operation: "ready", message: "ready timed out" }),
+        stackStatusAfterReset: "owner-unavailable",
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain(
+            "failed to ready local database: ready timed out",
+          );
+        }
+        expect(stackApi.compositionCalls).toEqual(["stop"]);
+        expect(out.stderrText).not.toContain("WARNING");
+      });
+    });
+
+    it.effect(
+      "resumes the stopped services when the reset is interrupted while setting up the database",
+      () =>
+        Effect.gen(function* () {
+          const applying = yield* Deferred.make<void>();
+          const { layer, stackApi } = setup(tmp.current, {
+            toml: 'project_id = "test"\n',
+            args: ["db", "reset"],
+            isLocal: true,
+            stackBackend: true,
+            stackCatalogApply: Deferred.succeed(applying, undefined).pipe(
+              Effect.andThen(Effect.never),
+            ),
+          });
+          const fiber = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.forkChild);
+          yield* Deferred.await(applying);
+          yield* Fiber.interrupt(fiber);
+          const exit = yield* Fiber.await(fiber);
+
+          expect(Exit.hasInterrupts(exit)).toBe(true);
+          expect(stackApi.compositionCalls).toEqual(["stop", "start"]);
+        }),
+    );
 
     it.effect("seeds stack buckets through the stack API listener with stack JWTs", () => {
       const requests: Array<{ readonly url: string; readonly authorization: string }> = [];
@@ -3037,6 +3252,118 @@ describe("db reset", () => {
         expect(out.stderrText).toContain("Applying migration 20240101000000_test.sql...");
         expect(out.stderrText).toContain("Seeding data from supabase/seed.sql...");
         expect(linkedCache.cached).toBe(true);
+      });
+    });
+
+    it.effect("drops every object in one transaction on a remote reset", () => {
+      const { layer, conn } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        confirm: [true],
+      });
+      return Effect.gen(function* () {
+        yield* dbReset({ ...DEFAULT_FLAGS, remote: REMOTE_LINKED }).pipe(Effect.provide(layer));
+        const start = conn.execs.indexOf("BEGIN");
+        expect(conn.execs.slice(start, start + 3)).toEqual(["BEGIN", dropObjectsSql, "COMMIT"]);
+        expect(conn.execs).not.toContain(dropObjectsEachSql);
+      });
+    });
+
+    it.effect(
+      "drops object by object and finishes the reset when the transaction runs out of locks",
+      () => {
+        const { layer, out, conn } = setup(tmp.current, {
+          toml: 'project_id = "test"\n',
+          files: migrationFile("20240101000000"),
+          confirm: [true],
+          failStatement: {
+            sql: dropObjectsSql,
+            code: "53200",
+            message: "out of shared memory",
+            hint: "You might need to increase max_locks_per_transaction.",
+          },
+        });
+        return Effect.gen(function* () {
+          yield* dbReset({ ...DEFAULT_FLAGS, remote: REMOTE_LINKED }).pipe(Effect.provide(layer));
+          expect(conn.execs).toContain("ROLLBACK");
+          expect(conn.execs).toContain(dropObjectsEachSql);
+          expect(out.stderrText).toContain("dropping them in separate transactions");
+          expect(out.stderrText).toContain("Applying migration 20240101000000_test.sql...");
+        });
+      },
+    );
+
+    it.effect(
+      "names the ref from a pooler --remote=<db-url> when one object still exhausts the lock table",
+      () => {
+        const url = `postgresql://postgres.${VALID_REF}:secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres`;
+        const { layer, out } = setup(tmp.current, {
+          toml: 'project_id = "test"\n',
+          files: migrationFile("20240101000000"),
+          args: ["db", "reset", `--remote=${url}`],
+          confirm: [true],
+          failStatements: [
+            {
+              sql: dropObjectsSql,
+              code: "53200",
+              message: "out of shared memory",
+              hint: "You might need to increase max_locks_per_transaction.",
+            },
+            {
+              sql: dropObjectsEachSql,
+              code: "53200",
+              message: "out of shared memory",
+              hint: "You might need to increase max_locks_per_transaction.",
+            },
+          ],
+        });
+        return Effect.gen(function* () {
+          const exit = yield* dbReset({
+            ...DEFAULT_FLAGS,
+            remote: Option.some({ _tag: "DbUrl", url } as const),
+          }).pipe(Effect.provide(layer), Effect.exit);
+          expect(Exit.isFailure(exit)).toBe(true);
+          if (Exit.isFailure(exit)) {
+            expect(Option.getOrUndefined(Cause.findErrorOption(exit.cause))).toMatchObject({
+              _tag: "DbResetApplyError",
+              message: "out of shared memory",
+              suggestion: expect.stringContaining(
+                `supabase postgres-config update --experimental --remote=${VALID_REF} --config max_locks_per_transaction=1024`,
+              ),
+            });
+            expect(Option.getOrUndefined(Cause.findErrorOption(exit.cause))).toMatchObject({
+              suggestion: expect.stringContaining("The database may be partly reset"),
+            });
+          }
+          expect(out.stderrText).not.toContain("Applying migration");
+        });
+      },
+    );
+
+    it.effect("leaves the suggestion unset when the transaction fails for another reason", () => {
+      const { layer, conn } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        confirm: [true],
+        failStatement: {
+          sql: dropObjectsSql,
+          code: "42501",
+          message: "must be owner of table t",
+        },
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbReset({ ...DEFAULT_FLAGS, remote: REMOTE_LINKED }).pipe(
+          Effect.provide(layer),
+          Effect.exit,
+        );
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+          expect(error).toMatchObject({
+            _tag: "DbResetApplyError",
+            message: "must be owner of table t",
+          });
+          expect(error).not.toHaveProperty("suggestion");
+        }
+        expect(conn.execs).not.toContain(dropObjectsEachSql);
       });
     });
 

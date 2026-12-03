@@ -1,7 +1,7 @@
 import { wrapTerminalText } from "../../shared/output/wrap-terminal-text.ts";
 import { hasGatewayLogs } from "../../command-internal/logs/local-sources.ts";
 import { logEvent, markerText } from "../../command-internal/stack-log-events.ts";
-import { Clock, Effect, FileSystem, Option, Path, Result, Schema, Stream } from "effect";
+import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from "effect";
 import { gatewayLog } from "@supabase/stack/effect";
 import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
 import { OutputFlag } from "../../command-internal/global-flags.ts";
@@ -173,11 +173,10 @@ export const logs = Effect.fn("logs")(function* (input: LogsFlags & StackIdAlias
           "Custom SQL cannot be combined with service, resource, kind, level, search, or stack filters.",
       });
     const args = yield* Effect.serviceOption(CliArgs);
-    const { selection } = yield* Result.match(
+    const { selection } = yield* Effect.fromResult(
       parseTargetSelector(flags, {
         remoteConflict: Option.getOrUndefined(args)?.remoteConflict === true,
       }),
-      { onFailure: Effect.fail, onSuccess: Effect.succeed },
     );
     if (selection._tag === "DbUrl")
       return yield* new LogsInputError({ message: "Logs do not support database URLs." });
@@ -195,7 +194,7 @@ export const logs = Effect.fn("logs")(function* (input: LogsFlags & StackIdAlias
     if (target.kind === "local" && (yield* currentProjectStateMode) !== "stack")
       return yield* new LogsInputError({
         message:
-          "Local logs require the experimental stack backend. Set SUPABASE_EXPERIMENTAL_STACK=1 or set experimental.stack to true in the project config, or use --remote for hosted logs.",
+          "Local logs require the experimental stack backend. Set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 or set experimental.stack.enabled to true in the project config, or use --remote for hosted logs.",
       });
     const output = yield* Output;
     const interactive = yield* useLogsBrowser();
@@ -326,7 +325,7 @@ export const logsSources = Effect.fn("logs.sources")(function* (
     if ((yield* currentProjectStateMode) !== "stack")
       return yield* new LogsInputError({
         message:
-          "Local log discovery requires the experimental stack backend. Set SUPABASE_EXPERIMENTAL_STACK=1 or set experimental.stack to true in the project config, or use --remote for hosted sources.",
+          "Local log discovery requires the experimental stack backend. Set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 or set experimental.stack.enabled to true in the project config, or use --remote for hosted sources.",
       });
     return yield* Effect.gen(function* () {
       const resolver = yield* StackTargetResolver;

@@ -10,7 +10,7 @@
     "test": "pnpm run test:unit",
     "test:unit": "pnpm exec turbo run @supabase/cli-test-helpers#test:unit:run --",
     "test:unit:run": "bun --bun vitest run --project unit --coverage.reportsDirectory=coverage/unit",
-    "types:check": "tsc --noEmit"
+    "types:check": "tsrs --noEmit"
   },
   "dependencies": {
     "@effect/platform-bun": "catalog:",
@@ -20,7 +20,7 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@vitest/coverage-v8": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   }
 }

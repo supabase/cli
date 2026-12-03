@@ -255,19 +255,21 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
 
     const response = yield* TerminalResponse;
     const attempted = yield* Ref.make(false);
+    const reportDefect = yield* Ref.make<Cause.Cause<never> | undefined>(undefined);
+    const markWriterDefect = (cause: Cause.Cause<never>) => {
+      const remaining = failureBesideClosedStdout(cause);
+      return remaining !== undefined && Cause.hasDies(remaining) && !Cause.hasInterrupts(cause)
+        ? response.markWriterDefect
+        : Effect.void;
+    };
     const writeTerminal = (write: () => Effect.Effect<void>) =>
       Ref.set(attempted, true).pipe(
         Effect.andThen(response.markAttempt),
         Effect.andThen(Effect.suspend(write)),
-        Effect.tapCause((cause) => {
-          const remaining = failureBesideClosedStdout(cause);
-          return remaining !== undefined && Cause.hasDies(remaining) && !Cause.hasInterrupts(cause)
-            ? response.markWriterDefect
-            : Effect.void;
-        }),
+        Effect.tapCause(markWriterDefect),
       );
 
-    const exit = yield* Effect.gen(function* () {
+    return yield* Effect.gen(function* () {
       // Keep handler finalizers inside the services' lifetime, and own release before delivery.
       const result = yield* execute(declaration).pipe(Scope.use(requiredScope));
       const onResultReady = declaration.hooks?.onResultReady;
@@ -282,23 +284,37 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         );
         yield* writeTerminal(() => output.result(encoded));
       }
-    }).pipe(instrument, Effect.exit);
-    if (Exit.isSuccess(exit)) return;
-    // Only typed machine errors need the command's output context. The runner reports other
-    // failures after shutdown, so a signal during shutdown can still suppress their diagnostics.
-    if (
-      isMachine(output) &&
-      !(yield* Ref.get(attempted)) &&
-      !Cause.hasDies(exit.cause) &&
-      !Cause.hasInterrupts(exit.cause)
-    ) {
-      const typed = Cause.findErrorOption(exit.cause);
-      if (Option.isSome(typed)) {
-        const report = normalizeCliError(typed.value);
-        yield* ignoreStdoutClosed(writeTerminal(() => output.fail(report)));
-      }
-    }
-    return yield* Effect.failCause(exit.cause);
+    }).pipe(
+      Effect.tapCause((cause) =>
+        Effect.gen(function* () {
+          if (yield* Ref.get(attempted)) return;
+          if (isMachine(output) && !Cause.hasDies(cause) && !Cause.hasInterrupts(cause)) {
+            const typed = Cause.findErrorOption(cause);
+            if (Option.isSome(typed)) {
+              return yield* ignoreStdoutClosed(
+                writeTerminal(() => output.fail(normalizeCliError(typed.value))),
+              );
+            }
+          }
+          const report = response.reportFailure(cause);
+          yield* isMachine(output) ? report.pipe(Effect.tapCause(markWriterDefect)) : report;
+        }).pipe(
+          Effect.catchCauseIf(
+            (writeCause) => !Cause.hasInterrupts(writeCause),
+            (writeCause) => Ref.set(reportDefect, writeCause),
+          ),
+        ),
+      ),
+      instrument,
+      // Telemetry classifies the original failure; the caller still gets the delivery defect.
+      Effect.catchCause((cause) =>
+        Ref.get(reportDefect).pipe(
+          Effect.flatMap((defect) =>
+            Effect.failCause(Cause.hasInterruptsOnly(cause) ? cause : (defect ?? cause)),
+          ),
+        ),
+      ),
+    );
   }).pipe(Effect.scoped);
 
 export const commandExecutorLayer = Layer.succeed(CommandExecutor, { run });

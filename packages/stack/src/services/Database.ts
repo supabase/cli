@@ -1194,10 +1194,9 @@ export const makeDatabase = (
               .restoreSnapshot(context.config.pin, key, scope)
               .pipe(Effect.mapError((cause) => errorFor("snapshot", cause))),
       endpoint: Ref.get(endpoint).pipe(
-        Effect.flatMap((value) =>
-          value === undefined
-            ? Effect.fail(databaseError("endpoint", "Database is not running"))
-            : Effect.succeed(value),
+        Effect.filterOrFail(
+          (value) => value !== undefined,
+          () => databaseError("endpoint", "Database is not running"),
         ),
       ),
       logs: PubSub.subscribe(logs),
