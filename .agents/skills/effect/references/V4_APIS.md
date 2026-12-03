@@ -1,7 +1,7 @@
 # Current v4 API Checkpoints
 
-Reviewed against Effect 4.0.0 at upstream commit
-[`6389d9ac6`](https://github.com/Effect-TS/effect/tree/6389d9ac64c0f62ccc8b575fb9afc65fc104e814).
+Reviewed against Effect 4.2.0 at upstream commit
+[`b16fde22d`](https://github.com/Effect-TS/effect/tree/b16fde22dd9ade441a56c0b05006b171cf3a31a8).
 Always inspect the consuming project's pinned version before applying these changes.
 
 ## Imports
@@ -53,9 +53,9 @@ See `SCHEMA.md` for constructor defaults, wire decoding, and error handling;
 
 ## Upstream Sources
 
-- [Package exports](https://github.com/Effect-TS/effect/blob/6389d9ac64c0f62ccc8b575fb9afc65fc104e814/packages/effect/package.json)
-- [Generated v3-to-v4 migration reference](https://github.com/Effect-TS/effect/blob/6389d9ac64c0f62ccc8b575fb9afc65fc104e814/migration/v3-to-v4.md)
-- [Schema migration guide](https://github.com/Effect-TS/effect/blob/6389d9ac64c0f62ccc8b575fb9afc65fc104e814/migration/schema.md)
+- [Package exports](https://github.com/Effect-TS/effect/blob/b16fde22dd9ade441a56c0b05006b171cf3a31a8/packages/effect/package.json)
+- [Generated v3-to-v4 migration reference](https://github.com/Effect-TS/effect/blob/b16fde22dd9ade441a56c0b05006b171cf3a31a8/migration/v3-to-v4.md)
+- [Schema migration guide](https://github.com/Effect-TS/effect/blob/b16fde22dd9ade441a56c0b05006b171cf3a31a8/migration/schema.md)
 
 Use source signatures and type-check representative call sites when updating this
 skill. A name appearing in a source comment is not evidence that it is exported.

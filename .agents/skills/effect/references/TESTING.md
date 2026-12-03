@@ -14,6 +14,8 @@ Use a v4-compatible `@effect/vitest` version. `TestClock` is under
 `effect/testing`, not the root `effect` barrel or the old `effect/TestClock` path.
 
 - Use `it.effect` by default.
+- Use `layer(L)("name", (it) => { ... })` from `@effect/vitest` to share one built layer across a block of tests; `it.effect` inside the block receives the layer's services.
+- `TestConsole` is also exported from `effect/testing`.
 - Use `it.live` only when real time or live runtime services are the behavior under test.
 - Use test layers and `ConfigProvider` rather than global mutation.
 - Use `TestClock.setTime` / `TestClock.adjust` for sleeps, schedules, retries, leases, and timeouts.
