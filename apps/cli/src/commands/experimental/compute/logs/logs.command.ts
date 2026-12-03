@@ -112,10 +112,7 @@ export const computeLogsCommand = Command.make("logs", config).pipe(
         "stderr",
       );
       yield* computeLogs(flags);
-    }).pipe(
-      withCommandTelemetry({ flags, config, aliases: { f: "follow" } }),
-      withJsonErrorHandling,
-    ),
+    }).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(managementApiRuntimeLayer(["compute", "logs"])),
   withTargetPolicy({ group: "hosted", consent: "none" }),
