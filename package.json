@@ -45,7 +45,7 @@
     "tsrs": "catalog:",
     "turbo": "catalog:",
     "verdaccio": "^6.10.0",
-    "vite": "^8.2.2",
+    "vite": "^8.2.4",
     "vitest": "catalog:"
   },
   "devEngines": {

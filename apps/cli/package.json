@@ -82,7 +82,7 @@
     "smol-toml": "^1.8.0",
     "tldts": "catalog:",
     "tsrs": "catalog:",
-    "vite": "^8.2.2",
+    "vite": "^8.2.4",
     "vitest": "catalog:",
     "yaml": "^2.9.0"
   },
