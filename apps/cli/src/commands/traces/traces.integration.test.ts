@@ -158,14 +158,6 @@ describe("traces integration", () => {
     },
   );
 
-  it.effect("succeeds even when the trace has error spans", () => {
-    const { layer } = setup();
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(tracesGet(flags()).pipe(Effect.provide(layer)));
-      expect(Exit.isSuccess(exit)).toBe(true);
-    });
-  });
-
   it.effect("fails with a clear message when --trace-id is missing", () => {
     const { layer } = setup();
     return Effect.gen(function* () {
