@@ -300,10 +300,10 @@ export interface StartEdgeRuntimeContainerInput {
   readonly config: ServeEdgeRuntimeContainerConfig;
   readonly authArtifacts: ServeAuthArtifacts;
   /**
-   * `SUPABASE_DB_URL`. Not hardcoded in the shared core: standalone
-   * `functions serve` always uses the `db` network alias (matching
-   * {@link defaultServeDbUrl} below), while `start`'s direct call uses the
-   * `db` container's own sanitized name and `config.db.password` instead.
+   * `SUPABASE_DB_URL`. Not hardcoded in the shared core: both callers use the
+   * `db` network alias, but standalone `functions serve` passes
+   * {@link defaultServeDbUrl} below while `start` builds its own from its
+   * resolved `dbUrl`.
    * Every caller must supply its own value; this module does not choose one.
    */
   readonly dbUrl: string;
@@ -1770,9 +1770,9 @@ export const startEdgeRuntimeContainer = Effect.fn("functions.startEdgeRuntimeCo
 
 /**
  * `SUPABASE_DB_URL` for standalone `functions serve`: always the `db`
- * network alias with the fixed default password, since Deno can't resolve
- * `_` in a container name. Not the same value `start`'s own bring-up uses —
- * see {@link StartEdgeRuntimeContainerInput.dbUrl}'s doc comment.
+ * network alias with the fixed default password, since Edge Runtime's
+ * `node:dns` rejects `_` in a container name. `start` builds its URL
+ * separately — see {@link StartEdgeRuntimeContainerInput.dbUrl}'s doc comment.
  */
 const defaultServeDbUrl = "postgresql://postgres:postgres@db:5432/postgres";
 

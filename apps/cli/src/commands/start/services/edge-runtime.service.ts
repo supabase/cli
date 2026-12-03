@@ -10,9 +10,9 @@
  * `start.handler.ts` must call {@link startStackEdgeRuntimeContainer} directly, the
  * same way it already special-cases Postgres.
  *
- * `SUPABASE_DB_URL` is the one input that genuinely differs from `functions
- * serve`'s own default: this module derives it from `start`'s real `dbConfig`
- * instead of the network-alias default `functions serve` uses standalone.
+ * `SUPABASE_DB_URL` takes its password from `start`'s resolved `dbUrl` and uses
+ * the `db` network alias, since Edge Runtime's `node:dns` (used by Postgres.js)
+ * rejects the `_` in the db container name.
  */
 
 import { Effect, Option } from "effect";
@@ -22,7 +22,6 @@ import {
   type ServeAuthArtifacts,
   type ServeEdgeRuntimeContainerConfig,
 } from "../../../shared/functions/serve.ts";
-import { serviceContainerName } from "../../../command-internal/docker-ids.ts";
 import {
   startInternalDbPassword,
   startInternalDbUrl,
@@ -42,7 +41,7 @@ export interface EdgeRuntimeBringUpInput {
    * derive `supabaseDir` (`<workdir>/supabase`).
    */
   readonly workdir: string;
-  /** Reused, not recomputed, to derive the internal DB host/password. */
+  /** Reused, not recomputed, to derive the internal DB password. */
   readonly dbUrl: string;
   /** `config.api.port`, exposed to the container as `SUPABASE_INTERNAL_HOST_PORT`. */
   readonly apiPort: number;
@@ -110,11 +109,7 @@ export const startStackEdgeRuntimeContainer = Effect.fn("start.edgeRuntime")(fun
       configPath: input.configPath,
     },
     authArtifacts: input.authArtifacts,
-    dbUrl: startInternalDbUrl(
-      "postgres",
-      serviceContainerName("db", input.projectId),
-      startInternalDbPassword(input.dbUrl),
-    ),
+    dbUrl: startInternalDbUrl("postgres", "db", startInternalDbPassword(input.dbUrl)),
     image: input.image,
     projectRoot: input.workdir,
     supabaseDir: `${input.workdir}/supabase`,
