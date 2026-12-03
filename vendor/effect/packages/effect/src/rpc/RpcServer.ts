@@ -294,6 +294,9 @@ export const makeNoSerialization: <Rpcs extends Rpc.Any>(
       rpc,
       client: client.serverClient,
       requestId: request.id,
+      remoteParentSpan: enableSpanPropagation && request.traceId && request.spanId
+        ? Tracer.externalSpan({ traceId: request.traceId, spanId: request.spanId, sampled: request.sampled })
+        : undefined,
       headers: request.headers,
       payload: request.payload
     }
@@ -382,7 +385,8 @@ export const makeNoSerialization: <Rpcs extends Rpc.Any>(
     if (opts?.onRequest) {
       effect = opts.onRequest(effect, request)
     }
-    if (enableTracing) {
+    const tracing = Context.get(rpc.annotations, Rpc.TracingEnabled)
+    if (enableTracing && (tracing === "both" || tracing === "server")) {
       const parentSpan = Context.getOrUndefined(
         requestFiber.context,
         Tracer.ParentSpan
@@ -391,13 +395,7 @@ export const makeNoSerialization: <Rpcs extends Rpc.Any>(
         captureStackTrace: false,
         kind: "server",
         attributes: RpcTracing.spanAttributes(request.tag, options.spanAttributes),
-        parent: enableSpanPropagation && request.spanId
-          ? Tracer.externalSpan({
-            traceId: request.traceId!,
-            spanId: request.spanId,
-            sampled: request.sampled!
-          })
-          : undefined,
+        parent: metadata.remoteParentSpan,
         links: enableSpanPropagation && parentSpan
           ? [
             {
@@ -614,16 +612,42 @@ const applyMiddleware = <A, E, R>(
     readonly rpc: Rpc.AnyWithProps
     readonly client: Rpc.ServerClient
     readonly requestId: RequestId
+    readonly remoteParentSpan: Tracer.ExternalSpan | undefined
     readonly headers: Headers.Headers
     readonly payload: unknown
   }
 ) => {
   for (const service of options.rpc.middlewares) {
-    const middleware = Context.getUnsafe(context, service)
-    handler = middleware(handler as any, options) as any
+    try {
+      const middleware = Context.getUnsafe(context, service)
+      handler = middleware(handler as any, options) as any
+    } catch (defect) {
+      handler = Effect.die(defect)
+    }
   }
 
   return handler
+}
+
+/**
+ * Describes a request rejected before dispatch, passed to `onInvalidRequest`.
+ *
+ * **Details**
+ *
+ * `message` is the defect text sent to the client or logged for a notification.
+ * `request` is the unvalidated envelope delivered by `Protocol`, passed by
+ * reference. Its fields can hold values outside their declared types. A
+ * notification keeps its wire `id`.
+ *
+ * @stability unstable
+ * @category models
+ * @since 4.1.8
+ */
+export interface InvalidRequest {
+  readonly reason: "UnknownTag" | "InvalidPayload" | "InvalidHeaders" | "InvalidId"
+  readonly message: string
+  readonly clientId: number
+  readonly request: RequestEncoded
 }
 
 /**
@@ -654,6 +678,13 @@ const applyMiddleware = <A, E, R>(
  * callbacks are interrupted when the server stops. Failures are ignored and
  * logged at `References.UnhandledLogLevel`.
  *
+ * `onInvalidRequest` observes unknown tags and invalid payloads, headers or ids
+ * that never reach `onRequest` or middleware. It runs on the delivering
+ * fiber before the rejection is sent or the notification is logged and dropped.
+ * A slow callback delays subsequent messages on that fiber. Callback failures
+ * and defects are ignored and logged at `References.UnhandledLogLevel`;
+ * rejection responses and notification handling are unchanged.
+ *
  * **Gotchas**
  *
  * When a handler succeeds with a `Deferred`, the effect wrapped by
@@ -677,6 +708,7 @@ export const make: <Rpcs extends Rpc.Any>(
         | (<X, E, R>(effect: Effect.Effect<X, E, R>, request: Request<Rpcs>) => Effect.Effect<X, E, R>)
         | undefined
       readonly onDisconnect?: ((clientId: number) => Effect.Effect<void>) | undefined
+      readonly onInvalidRequest?: ((invalid: InvalidRequest) => Effect.Effect<void>) | undefined
     }
     | undefined
 ) => Effect.Effect<
@@ -698,6 +730,7 @@ export const make: <Rpcs extends Rpc.Any>(
       | (<X, E, R>(effect: Effect.Effect<X, E, R>, request: Request<Rpcs>) => Effect.Effect<X, E, R>)
       | undefined
     readonly onDisconnect?: ((clientId: number) => Effect.Effect<void>) | undefined
+    readonly onInvalidRequest?: ((invalid: InvalidRequest) => Effect.Effect<void>) | undefined
   }
 ) {
   const {
@@ -917,6 +950,36 @@ export const make: <Rpcs extends Rpc.Any>(
       method: "dropNotification"
     })
 
+  const onInvalidRequest = options?.onInvalidRequest
+  // An invalid id requires a connection-level defect.
+  const rejectRequest = (
+    client: Client,
+    request: RequestEncoded,
+    reason: InvalidRequest["reason"],
+    message: string,
+    requestId?: RequestId,
+    encodeExit: Schemas["encodeExit"] = encodeUnknownRequestExit
+  ): Effect.Effect<void> => {
+    // Preserve the reply decision if the hook mutates the envelope.
+    const isNotification = request.isNotification === true
+    // Defer sending until after the hook: `Protocol.send` may write eagerly.
+    const reply = () =>
+      isNotification
+        ? dropNotification(message)
+        : requestId === undefined
+        ? sendDefect(client, message)
+        : sendRequestDefect(client, requestId, encodeExit, message)
+    return onInvalidRequest
+      ? Effect.andThen(
+        Effect.ignoreCause(
+          Effect.suspend(() => onInvalidRequest({ reason, message, clientId: client.id, request })),
+          { log: "Unhandled", message: "RpcServer onInvalidRequest hook failed" }
+        ),
+        reply
+      )
+      : reply()
+  }
+
   const writeDecodedRequest = (
     client: Client,
     requestId: RequestId,
@@ -930,10 +993,7 @@ export const make: <Rpcs extends Rpc.Any>(
     try {
       headers = Headers.fromInput(request.headers)
     } catch {
-      const reason = "Invalid request headers"
-      return request.isNotification === true
-        ? dropNotification(reason)
-        : sendRequestDefect(client, requestId, schemas.encodeExit, reason)
+      return rejectRequest(client, request, "InvalidHeaders", "Invalid request headers", requestId, schemas.encodeExit)
     }
     // nothing is encoded for a notification, and only a reply would remove its schemas
     if (request.isNotification !== true) {
@@ -985,16 +1045,13 @@ export const make: <Rpcs extends Rpc.Any>(
               break
             }
             default: {
-              return sendDefect(client, `Invalid request id: ${request.id}`)
+              return rejectRequest(client, request, "InvalidId", `Invalid request id: ${request.id}`)
             }
           }
         }
         const rpc = group.requests.get(tag)
         if (!rpc) {
-          const reason = `Unknown request tag: ${tag}`
-          return isNotification
-            ? dropNotification(reason)
-            : sendRequestDefect(client, requestId, encodeUnknownRequestExit, reason)
+          return rejectRequest(client, request, "UnknownTag", `Unknown request tag: ${tag}`, requestId)
         }
         const schemas = getSchemas(rpc as any)
         const replySchemas = !isNotification && request.discard === true
@@ -1010,12 +1067,15 @@ export const make: <Rpcs extends Rpc.Any>(
         return Effect.matchEffect(
           Effect.provideContext(decoded, schemas.context),
           {
-            onFailure: (error) => {
-              const reason = SchemaIssue.defaultFormatter(error.issue)
-              return isNotification
-                ? dropNotification(reason)
-                : sendRequestDefect(client, requestId, replySchemas.encodeExit, reason)
-            },
+            onFailure: (error) =>
+              rejectRequest(
+                client,
+                request,
+                "InvalidPayload",
+                SchemaIssue.defaultFormatter(error.issue),
+                requestId,
+                replySchemas.encodeExit
+              ),
             onSuccess: (payload) => writeDecodedRequest(client, requestId, replySchemas, request, payload)
           }
         )
@@ -1065,6 +1125,7 @@ export const layer = <Rpcs extends Rpc.Any>(
     readonly concurrency?: number | "unbounded" | undefined
     readonly disableFatalDefects?: boolean | undefined
     readonly onDisconnect?: ((clientId: number) => Effect.Effect<void>) | undefined
+    readonly onInvalidRequest?: ((invalid: InvalidRequest) => Effect.Effect<void>) | undefined
   }
 ): Layer.Layer<
   never,
@@ -1097,6 +1158,7 @@ export const layerHttp = <Rpcs extends Rpc.Any>(options: {
   readonly concurrency?: number | "unbounded" | undefined
   readonly disableFatalDefects?: boolean | undefined
   readonly onDisconnect?: ((clientId: number) => Effect.Effect<void>) | undefined
+  readonly onInvalidRequest?: ((invalid: InvalidRequest) => Effect.Effect<void>) | undefined
   readonly streamBufferSize?: number | "unbounded" | undefined
 }): Layer.Layer<
   never,
@@ -1354,7 +1416,7 @@ export const makeProtocolWithHttpEffect: (
             return offer(parser.encode(ResponseDefectEncoded(encodeDefectUnsafe(cause)))!)
           }
         },
-      end: Queue.end(queue)
+      end: Effect.andThen(Queue.end(queue), Queue.flush(queue))
     }
 
     // Ends an unfinished response, failing it with `cause` when given, and interrupts its requests.
@@ -1512,6 +1574,7 @@ export const toHttpEffect: <Rpcs extends Rpc.Any>(
     readonly spanAttributes?: Record<string, unknown> | undefined
     readonly disableFatalDefects?: boolean | undefined
     readonly onDisconnect?: ((clientId: number) => Effect.Effect<void>) | undefined
+    readonly onInvalidRequest?: ((invalid: InvalidRequest) => Effect.Effect<void>) | undefined
     readonly streamBufferSize?: number | "unbounded" | undefined
   } | undefined
 ) => Effect.Effect<
@@ -1530,6 +1593,7 @@ export const toHttpEffect: <Rpcs extends Rpc.Any>(
     readonly spanAttributes?: Record<string, unknown> | undefined
     readonly disableFatalDefects?: boolean | undefined
     readonly onDisconnect?: ((clientId: number) => Effect.Effect<void>) | undefined
+    readonly onInvalidRequest?: ((invalid: InvalidRequest) => Effect.Effect<void>) | undefined
     readonly streamBufferSize?: number | "unbounded" | undefined
   }
 ) {
@@ -1558,6 +1622,7 @@ export const toHttpEffectWebsocket: <Rpcs extends Rpc.Any>(
     readonly spanAttributes?: Record<string, unknown> | undefined
     readonly disableFatalDefects?: boolean | undefined
     readonly onDisconnect?: ((clientId: number) => Effect.Effect<void>) | undefined
+    readonly onInvalidRequest?: ((invalid: InvalidRequest) => Effect.Effect<void>) | undefined
   } | undefined
 ) => Effect.Effect<
   Effect.Effect<HttpServerResponse.HttpServerResponse, never, Scope.Scope | HttpServerRequest.HttpServerRequest>,
@@ -1575,6 +1640,7 @@ export const toHttpEffectWebsocket: <Rpcs extends Rpc.Any>(
     readonly spanAttributes?: Record<string, unknown> | undefined
     readonly disableFatalDefects?: boolean | undefined
     readonly onDisconnect?: ((clientId: number) => Effect.Effect<void>) | undefined
+    readonly onInvalidRequest?: ((invalid: InvalidRequest) => Effect.Effect<void>) | undefined
   }
 ) {
   const { httpEffect, protocol } = yield* makeProtocolWithHttpEffectWebsocket
@@ -1590,34 +1656,74 @@ export const toHttpEffectWebsocket: <Rpcs extends Rpc.Any>(
  * Creates a server `Protocol` that reads RPC messages from `Stdio.stdin` and
  * writes encoded responses to `Stdio.stdout`.
  *
+ * **Details**
+ *
+ * The protocol serves a single client with id `0`. When stdout ends, the
+ * fiber that created the protocol is interrupted.
+ *
+ * `onStdinEnd` controls what happens when stdin ends. With `"drain"`, the
+ * default, in-flight requests run to completion and their responses are
+ * written before stdout ends. With `"interrupt"`, queued output is flushed
+ * and stdout ends, stopping the server and interrupting in-flight requests.
+ * Shutdown waits for their finalizers without sending further responses or
+ * remote cancellation notifications. This stops the server rather than
+ * reporting a client disconnect, so `onDisconnect` is not called.
+ *
+ * **Gotchas**
+ *
+ * With `"drain"`, a request that never completes, such as a long-running
+ * tool call, keeps stdout open and the process alive after stdin ends.
+ *
  * @stability unstable
  * @category protocols
  * @since 4.0.0
  */
-export const makeProtocolStdio = Effect.gen(function*() {
+export const makeProtocolStdio = Effect.fnUntraced(function*(options?: {
+  readonly onStdinEnd?: "drain" | "interrupt" | undefined
+}) {
   const stdio = yield* Stdio
   const fiber = Fiber.getCurrent()!
   const serialization = yield* RpcSerialization.RpcSerialization
+  const { encodeDefectUnsafe } = defectCodecs(serialization.codecFor)
 
   return yield* Protocol.make(Effect.fnUntraced(function*(writeRequest) {
     const queue = yield* Queue.bounded<Uint8Array | string, Cause.Done>(8)
-    const parser = serialization.makeUnsafe()
+    const errors: Array<unknown> = []
+    const parser = serialization.makeUnsafe({ onDecodeError: (error) => errors.push(error) })
+    const write = (response: FromServerEncoded) => {
+      const encoded = parser.encode(response)
+      return encoded === undefined ? Effect.void : Queue.offer(queue, encoded)
+    }
 
     yield* stdio.stdin.pipe(
       Stream.runForEach((data) => {
-        const decoded = parser.decode(data) as ReadonlyArray<FromClientEncoded>
-        if (decoded.length === 0) return Effect.void
+        let decoded: ReadonlyArray<FromClientEncoded> = []
+        try {
+          decoded = parser.decode(data) as ReadonlyArray<FromClientEncoded>
+        } catch (cause) {
+          errors.push(cause)
+        }
         let i = 0
-        return Effect.whileLoop({
+        const requests = decoded.length === 0 ? Effect.void : Effect.whileLoop({
           while: () => i < decoded.length,
           body: () => writeRequest(0, decoded[i++]),
           step: constVoid
         })
+        if (errors.length === 0) return requests
+        // Answer decode failures instead of failing, which would resubscribe to stdin and lose input.
+        return Effect.andThen(
+          Effect.forEach(
+            errors.splice(0),
+            (error) => write(ResponseDefectEncoded(encodeDefectUnsafe(error))),
+            { discard: true }
+          ),
+          requests
+        )
       }),
       Effect.sandbox,
       Effect.tapError(Effect.logError),
       Effect.retry(Schedule.spaced(500)),
-      Effect.andThen(() => writeRequest(0, constEof)),
+      Effect.andThen(() => options?.onStdinEnd === "interrupt" ? Queue.end(queue) : writeRequest(0, constEof)),
       Effect.forkScoped
     )
 
@@ -1638,13 +1744,7 @@ export const makeProtocolStdio = Effect.gen(function*() {
 
     return {
       disconnects: yield* Queue.make<number>(),
-      send(_clientId, response) {
-        const responseEncoded = parser.encode(response)
-        if (responseEncoded === undefined) {
-          return Effect.void
-        }
-        return Queue.offer(queue, responseEncoded)
-      },
+      send: (_clientId, response) => write(response),
       end(_clientId) {
         return Queue.end(queue)
       },
@@ -1663,23 +1763,23 @@ export const makeProtocolStdio = Effect.gen(function*() {
  * Provides a server `Protocol` that reads RPC messages from `Stdio.stdin` and
  * writes encoded responses to `Stdio.stdout`.
  *
- * **Gotchas**
+ * **Details**
  *
- * This layer is a module-level constant, and layers are memoized by reference
- * within one layer graph. Providing it to several servers in the same graph
- * yields one shared `Protocol` bound to the first `Stdio` that was built. To
- * run more than one stdio server in a graph, wrap it in `Layer.fresh` or build
- * a separate `Layer.effect(Protocol, makeProtocolStdio)` per server.
+ * `onStdinEnd` selects whether in-flight requests are drained (the default)
+ * or interrupted when stdin ends. See {@link makeProtocolStdio} for the
+ * shutdown sequence of each mode.
  *
  * @stability unstable
  * @category layers
  * @since 4.0.0
  */
-export const layerProtocolStdio: Layer.Layer<
+export const layerProtocolStdio = (options?: {
+  readonly onStdinEnd?: "drain" | "interrupt" | undefined
+}): Layer.Layer<
   Protocol,
   never,
   RpcSerialization.RpcSerialization | Stdio
-> = Layer.effect(Protocol, makeProtocolStdio)
+> => Layer.effect(Protocol, makeProtocolStdio(options))
 
 /**
  * Creates a server `Protocol` backed by `WorkerRunnerPlatform`, routing worker

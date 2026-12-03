@@ -4,7 +4,7 @@
 
 Base: `cab7f2e3493e4a3dceda27cb1b6d28c4599cb939` (`cab7f2e3493e4a3dceda27cb1b6d28c4599cb939`)
 
-Head: `HEAD` (`c8f79a591af295fc75f3eacc4c4b8e304b6dfc64`)
+Head: `3260f0d3535bf9c711e131a8d25c626f6de44580` (`3260f0d3535bf9c711e131a8d25c626f6de44580`)
 
 This file is generated from the API diff and `migration/annotations/*.yaml`.
 
@@ -358,14 +358,9 @@ effect/rpc/Utils (barrel: effect/rpc)
 ## Removed Modules
 
 - `@effect/ai` -> `effect/ai`: The @effect/ai package was merged into the effect package; import the effect/ai barrel or import specific modules directly (e.g. effect/ai/\<Module\>).
-- `@effect/ai-amazon-bedrock` -> `none`: The @effect/ai-amazon-bedrock provider package was removed from v4 with no direct replacement. Use @aws-sdk/client-bedrock-runtime directly or build a custom v4 provider integration.
-- `@effect/ai-amazon-bedrock/AmazonBedrockClient` -> `none`: The @effect/ai-amazon-bedrock provider package was removed from v4, so AmazonBedrockClient, layer, layerConfig, make, and Service have no direct replacements. Use @aws-sdk/client-bedrock-runtime directly or build a custom v4 provider integration.
-- `@effect/ai-amazon-bedrock/AmazonBedrockConfig` -> `none`: The @effect/ai-amazon-bedrock provider package was removed from v4, so AmazonBedrockConfig has no direct replacement. Use @aws-sdk/client-bedrock-runtime directly or build a custom v4 provider integration.
-- `@effect/ai-amazon-bedrock/AmazonBedrockLanguageModel` -> `none`: The @effect/ai-amazon-bedrock language-model integration was removed from v4. Use another supported v4 provider or implement LanguageModel.LanguageModel with @aws-sdk/client-bedrock-runtime.
-- `@effect/ai-amazon-bedrock/AmazonBedrockSchema` -> `none`: The @effect/ai-amazon-bedrock package was removed from v4, including its hand-written Bedrock schemas. Use @aws-sdk/client-bedrock-runtime request and response types, or schemas supplied by a custom v4 provider integration.
-- `@effect/ai-amazon-bedrock/AmazonBedrockTool` -> `none`: The @effect/ai-amazon-bedrock package and its Anthropic-on-Bedrock provider tools were removed from v4. Recreate the capability in a custom provider integration if the Bedrock model still requires it.
-- `@effect/ai-amazon-bedrock/EventStreamEncoding` -> `none`: The @effect/ai-amazon-bedrock package and its AWS event-stream decoder were removed from v4. Use the AWS SDK's Bedrock Runtime streaming support or implement decoding in a custom provider client.
-- `@effect/ai-amazon-bedrock/index` -> `none`: The @effect/ai-amazon-bedrock provider package was removed from v4 with no direct replacement. Use @aws-sdk/client-bedrock-runtime directly or build a custom v4 provider integration.
+- `@effect/ai-amazon-bedrock/AmazonBedrockTool` -> `none`: The Bedrock package remains available, but its Anthropic-specific provider-tool constructors are removed. Define ordinary tools with effect/ai/Tool and handlers where suitable. If you need the exact Anthropic built-in protocol, use an API and provider that support it; ordinary Converse tools are not a drop-in replacement.
+- `@effect/ai-amazon-bedrock/EventStreamEncoding` -> `none`: The event-stream decoder is now internal, not a public module. Use AmazonBedrockClient service.converseStream to decode Bedrock streams and map exception frames to AiError. For a generic AWS event-stream decoder, supply your own implementation or use an AWS SDK; do not import the provider internal module.
+- `@effect/ai-amazon-bedrock/index` -> `@effect/ai-amazon-bedrock`: Import AmazonBedrockClient, AmazonBedrockConfig, AmazonBedrockLanguageModel and AmazonBedrockSchema from the package root or their package subpaths. AmazonBedrockTool and EventStreamEncoding are no longer public modules.
 - `@effect/ai-anthropic/AnthropicTokenizer`: No single module replacement; follow the curated per-API guidance below.
 - `@effect/ai-anthropic/index` -> `@effect/ai-anthropic`: The explicit /index entrypoint was removed; import the same namespaces from the @effect/ai-anthropic package root or import specific modules directly.
 - `@effect/ai-google` -> `none`: The @effect/ai-google provider package was removed from v4 with no direct replacement. Use a supported v4 provider integration for Gemini models or integrate Google's current SDK directly.
@@ -738,7 +733,6 @@ effect/rpc/Utils (barrel: effect/rpc)
 - `effect/StreamHaltStrategy`: No single module replacement; follow the curated per-API guidance below.
 - `effect/Streamable` -> `none`: Removed in v4 with no direct replacement. Instead of extending Streamable.Class, expose the underlying stream as a value (e.g. a property or method built with Stream.suspend).
 - `effect/Subscribable`: No single module replacement; follow the curated per-API guidance below.
-- `effect/Supervisor`: No single module replacement; follow the curated per-API guidance below.
 - `effect/TArray`: No single module replacement; follow the curated per-API guidance below.
 - `effect/TDeferred` -> `effect/TxDeferred`
 - `effect/TMap` -> `effect/TxHashMap`
@@ -765,6 +759,168 @@ effect/rpc/Utils (barrel: effect/rpc)
 - `effect/index`: No single module replacement; follow the curated per-API guidance below.
 
 ## API Reference
+
+### `@effect/ai-amazon-bedrock/AmazonBedrockClient`
+
+- `AmazonBedrockClient.Client` -> `AmazonBedrockClient.Service["client"]`: The old generated client interface is removed. service.client is now the authenticated HttpClient, not an object with converse methods. Use service.converse and service.converseStream for modeled operations, or execute HTTP requests with service.client.
+
+- `AmazonBedrockClient.Service` -> `AmazonBedrockClient.Service`: Pass the ConverseRequest directly to converse and converseStream instead of wrapping it in { payload, params }. streamRequest is removed; use converseStream for Bedrock streams. Both operations report effect/ai/AiError, and service.client is the authenticated HttpClient.
+
+- `AmazonBedrockClient.layer` -> `AmazonBedrockClient.layer`: Provide HttpClient, Digest and Mac services from effect/http and effect/crypto (or platform layers). SigV4 signing now uses these crypto services rather than an internal signer; the client no longer requires Scope just to construct it.
+
+- `AmazonBedrockClient.layerConfig` -> `AmazonBedrockClient.layerConfig`: Provide HttpClient, Digest and Mac services from effect/http and effect/crypto (or platform layers). SigV4 signing now uses these crypto services rather than an internal signer; the client no longer requires Scope just to construct it.
+
+- `AmazonBedrockClient.make` -> `AmazonBedrockClient.make`: Provide HttpClient, Digest and Mac services from effect/http and effect/crypto (or platform layers). SigV4 signing now uses these crypto services rather than an internal signer; the client no longer requires Scope just to construct it.
+
+### `@effect/ai-amazon-bedrock/AmazonBedrockConfig`
+
+- `AmazonBedrockConfig.AmazonBedrockConfig` -> `AmazonBedrockConfig.AmazonBedrockConfig`: The tag is now a Context.Service. Use the exported service identifier rather than the old string key, which incorrectly named @effect/ai-google. getOrUndefined and withClientTransform remain available.
+
+- `AmazonBedrockConfig.AmazonBedrockConfig.Service` -> `AmazonBedrockConfig.AmazonBedrockConfig.Service`: Keep the transformClient callback, updating HttpClient imports from @effect/platform/HttpClient to effect/http/HttpClient.
+
+### `@effect/ai-amazon-bedrock/AmazonBedrockLanguageModel`
+
+- `AmazonBedrockLanguageModel.AmazonBedrockReasoningInfo` -> `AmazonBedrockLanguageModel.ReasoningInfo`: ReasoningInfo now has optional signature and redactedContent fields instead of a type-discriminated union. Rename redactedData to redactedContent, remove the type discriminator, and use the "amazon-bedrock" provider options and metadata key.
+
+- `AmazonBedrockLanguageModel.Config` -> `AmazonBedrockLanguageModel.Config`: Config is now a Context.Service. Use Context.getOrUndefined with the service identifier instead of Config.getOrUndefined. Configure native structured output with structuredOutputs; outputConfig exposes effort while textFormat is derived from the requested response format.
+
+- `AmazonBedrockLanguageModel.Config.Service` -> `typeof AmazonBedrockLanguageModel.Config.Service`: The Config namespace interface is removed. Obtain the service type with typeof Config.Service; it contains partial Converse request options, structuredOutputs and outputConfig.effort.
+
+- `AmazonBedrockLanguageModel.model` -> `AmazonBedrockLanguageModel.model`: The provider implements effect/ai/LanguageModel. Move prompt options and response metadata from the bedrock key to `amazon-bedrock`; model identifiers now accept arbitrary strings. Provide AmazonBedrockClient with its HTTP and crypto dependencies.
+
+### `@effect/ai-amazon-bedrock/AmazonBedrockSchema`
+
+- `AmazonBedrockSchema.BedrockFoundationModelId` -> `AmazonBedrockLanguageModel.Model`: Model identifiers are now arbitrary strings, allowing inference profile IDs and ARNs. Use Schema.String if you need a runtime schema; there is no fixed model-id literal schema.
+
+- `AmazonBedrockSchema.CachePointBlock` -> `AmazonBedrockSchema.CachePointBlock`: Use the CachePointBlock schema value to validate plain data instead of relying on the v3 schema class. The same-named type is now inferred from the schema.
+
+- `AmazonBedrockSchema.ContentBlock` -> `AmazonBedrockSchema.ContentBlock`: Use the ContentBlock schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ContentBlock.Type; the same-named type export is gone. Union members are modeled as optional fields on a struct; check each field before reading it and stop relying on v3 decoded type discriminators.
+
+- `AmazonBedrockSchema.ContentBlockDelta` -> `AmazonBedrockSchema.ContentBlockDelta`: Use the ContentBlockDelta schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ContentBlockDelta.Type; the same-named type export is gone. Union members are modeled as optional fields on a struct; check each field before reading it and stop relying on v3 decoded type discriminators.
+
+- `AmazonBedrockSchema.ContentBlockDeltaEvent` -> `AmazonBedrockSchema.ContentBlockDeltaEvent`: Use the ContentBlockDeltaEvent schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ContentBlockDeltaEvent.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.ContentBlockStart` -> `AmazonBedrockSchema.ContentBlockStartEvent`: The start payload is now inline in ContentBlockStartEvent and optional. Use its start field, checking for undefined, rather than constructing a ContentBlockStart class.
+
+- `AmazonBedrockSchema.ContentBlockStartEvent` -> `AmazonBedrockSchema.ContentBlockStartEvent`: Use the ContentBlockStartEvent schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ContentBlockStartEvent.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.ContentBlockStopEvent` -> `AmazonBedrockSchema.ContentBlockStopEvent`: Use the ContentBlockStopEvent schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ContentBlockStopEvent.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.ConverseMetrics` -> `AmazonBedrockSchema.ConverseMetrics`: Use the ConverseMetrics schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ConverseMetrics.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.ConverseOutput` -> `AmazonBedrockSchema.ConverseResponse`: The standalone output schema is removed. Read response.output or derive its type as AmazonBedrockSchema.ConverseResponse["output"]; validate the full response with ConverseResponse.
+
+- `AmazonBedrockSchema.ConverseRequest` -> `AmazonBedrockSchema.ConverseRequest`: Use the ConverseRequest schema value to validate plain data instead of relying on the v3 schema class. The same-named type is now inferred from the schema.
+
+- `AmazonBedrockSchema.ConverseResponse` -> `AmazonBedrockSchema.ConverseResponse`: Use the ConverseResponse schema value to validate plain data instead of relying on the v3 schema class. The same-named type is now inferred from the schema.
+
+- `AmazonBedrockSchema.ConverseResponseStreamEvent` -> `AmazonBedrockSchema.ConverseStreamEvent`: Use ConverseStreamEvent for both the schema and its type. The union now also preserves unknown event types; narrow known events before reading their payloads. Exception frames fail the client stream instead of being returned as normal events.
+
+- `AmazonBedrockSchema.ConverseStreamMetadataEvent` -> `AmazonBedrockSchema.ConverseStreamMetadataEvent`: Use the ConverseStreamMetadataEvent schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ConverseStreamMetadataEvent.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.ConverseStreamMetrics` -> `AmazonBedrockSchema.ConverseMetrics`: Streaming metadata now uses ConverseMetrics. Use typeof ConverseMetrics.Type for the decoded type; latencyMs is a number and unmodeled response fields are preserved.
+
+- `AmazonBedrockSchema.ConverseStreamTrace` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.ConverseTrace` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.DocumentBlock` -> `AmazonBedrockSchema.DocumentBlock`: Use the DocumentBlock schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.DocumentBlock.Type; the same-named type export is gone. The modeled source is base64 bytes; other source fields are not typed by this schema.
+
+- `AmazonBedrockSchema.DocumentFormat` -> `AmazonBedrockSchema.DocumentFormat`: Keep the DocumentFormat schema value. The separate type alias is removed; use typeof AmazonBedrockSchema.DocumentFormat.Type in type positions.
+
+- `AmazonBedrockSchema.GuardrailAssessment` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailConfiguration` -> `AmazonBedrockSchema.GuardrailConfiguration`: Use the GuardrailConfiguration schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.GuardrailConfiguration.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.GuardrailContentFilter` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailContentPolicyAssessment` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailContextualGroundingFilter` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailContextualGroundingPolicyAssessment` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailConverseContentBlock` -> `none`: This standalone guardrail-content schema is removed. Define an application schema for the payload you need; response content preserves unmodeled fields as unknown. For request fields outside the provider subset, use the authenticated service.client or the AWS SDK.
+
+- `AmazonBedrockSchema.GuardrailConverseImageBlock` -> `none`: This standalone guardrail-content schema is removed. Define an application schema for the payload you need; response content preserves unmodeled fields as unknown. For request fields outside the provider subset, use the authenticated service.client or the AWS SDK.
+
+- `AmazonBedrockSchema.GuardrailConverseTextBlock` -> `none`: This standalone guardrail-content schema is removed. Define an application schema for the payload you need; response content preserves unmodeled fields as unknown. For request fields outside the provider subset, use the authenticated service.client or the AWS SDK.
+
+- `AmazonBedrockSchema.GuardrailCoverage` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailCustomWord` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailImageCoverage` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailInvocationMetrics` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailManagedWord` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailPiiEntityFilter` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailRegexFilter` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailSensitiveInformationPolicyAssessment` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailTextCharactersCoverage` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailTopic` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailTopicPolicyAssessment` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailTraceAssessment` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailUsage` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.GuardrailWordPolicyAssessment` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.ImageBlock` -> `AmazonBedrockSchema.ImageBlock`: Use the ImageBlock schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ImageBlock.Type; the same-named type export is gone. The modeled source is base64 bytes; other source fields are not typed by this schema.
+
+- `AmazonBedrockSchema.ImageFormat` -> `AmazonBedrockSchema.ImageFormat`: Keep the ImageFormat schema value. The separate type alias is removed; use typeof AmazonBedrockSchema.ImageFormat.Type in type positions.
+
+- `AmazonBedrockSchema.InferenceConfiguration` -> `AmazonBedrockSchema.InferenceConfiguration`: Use the InferenceConfiguration schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.InferenceConfiguration.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.IntZeroOrGreater` -> `Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))`: Compose the nonnegative integer schema from effect/Schema. Bedrock response integer schemas no longer impose this nonnegative check.
+
+- `AmazonBedrockSchema.JsonBlock` -> `AmazonBedrockSchema.ToolResultContentBlock`: For tool-result JSON use { json: value } with ToolResultContentBlock. The JSON value remains unknown; there is no JsonBlock class.
+
+- `AmazonBedrockSchema.Message` -> `AmazonBedrockSchema.Message`: Use the Message schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.Message.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.MessageStartEvent` -> `AmazonBedrockSchema.MessageStartEvent`: Use the MessageStartEvent schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.MessageStartEvent.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.MessageStopEvent` -> `AmazonBedrockSchema.MessageStopEvent`: Use the MessageStopEvent schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.MessageStopEvent.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.PerformanceConfiguration` -> `none`: There is no provider request schema for performanceConfig. For unsupported Bedrock Runtime request fields, construct and encode an HTTP request using the authenticated service.client, or use the AWS SDK directly.
+
+- `AmazonBedrockSchema.PromptRouterTrace` -> `none`: This standalone trace or guardrail assessment schema is removed. ConverseResponse.trace and ConverseStreamMetadataEvent.trace are unknown and response structs preserve unmodeled fields. Define an application schema to validate the trace or assessment fields you consume.
+
+- `AmazonBedrockSchema.ReasoningContentBlock` -> `AmazonBedrockSchema.ReasoningContentBlock`: Use the ReasoningContentBlock schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ReasoningContentBlock.Type; the same-named type export is gone. Union members are modeled as optional fields on a struct; check each field before reading it and stop relying on v3 decoded type discriminators.
+
+- `AmazonBedrockSchema.ReasoningContentBlockDelta` -> `AmazonBedrockSchema.ContentBlockDelta`: Use the optional reasoningContent field of ContentBlockDelta. Its text, signature and redactedContent fields are optional strings, not a separately exported union schema.
+
+- `AmazonBedrockSchema.StopReason` -> `AmazonBedrockSchema.StopReason`: StopReason now accepts unknown strings as well as known reasons. Use KnownStopReason when you need the closed set of named stop reasons.
+
+- `AmazonBedrockSchema.SystemContentBlock` -> `AmazonBedrockSchema.SystemContentBlock`: Use the SystemContentBlock schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.SystemContentBlock.Type; the same-named type export is gone. Union members are modeled as optional fields on a struct; check each field before reading it and stop relying on v3 decoded type discriminators.
+
+- `AmazonBedrockSchema.TokenUsage` -> `AmazonBedrockSchema.TokenUsage`: Use the TokenUsage schema value to validate plain data instead of relying on the v3 schema class. The same-named type is now inferred from the schema.
+
+- `AmazonBedrockSchema.Tool` -> `AmazonBedrockSchema.Tool`: Use the Tool schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.Tool.Type; the same-named type export is gone. Union members are modeled as optional fields on a struct; check each field before reading it and stop relying on v3 decoded type discriminators.
+
+- `AmazonBedrockSchema.ToolChoice` -> `AmazonBedrockSchema.ToolChoice`: Use the ToolChoice schema value to validate plain data instead of relying on the v3 schema class. The same-named type is now inferred from the schema.
+
+- `AmazonBedrockSchema.ToolConfiguration` -> `AmazonBedrockSchema.ToolConfiguration`: Use the ToolConfiguration schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ToolConfiguration.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.ToolResultBlock` -> `AmazonBedrockSchema.ToolResultBlock`: Use the ToolResultBlock schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ToolResultBlock.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.ToolSpecification` -> `AmazonBedrockSchema.ToolSpecification`: Use the ToolSpecification schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ToolSpecification.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.ToolUseBlock` -> `AmazonBedrockSchema.ToolUseBlock`: Use the ToolUseBlock schema value to validate plain data instead of relying on the v3 schema class. For type positions use typeof AmazonBedrockSchema.ToolUseBlock.Type; the same-named type export is gone.
+
+- `AmazonBedrockSchema.ToolUseBlockDelta` -> `AmazonBedrockSchema.ContentBlockDelta`: The tool-use delta schema is now inline at ContentBlockDelta.toolUse. Check the optional field before reading its input string; there is no separate class or schema export.
+
+- `AmazonBedrockSchema.ToolUseBlockStart` -> `AmazonBedrockSchema.ContentBlockStartEvent`: The tool-use start schema is now inline at ContentBlockStartEvent.start.toolUse. Check both optional fields before reading toolUseId and name; there is no separate class or schema export.
+
+- `AmazonBedrockSchema.VideoBlock` -> `none`: There is no dedicated video schema or high-level video conversion. Unmodeled response content fields are preserved as unknown; validate video payloads with your own schema. Use the authenticated service.client for request shapes outside the modeled Converse subset.
 
 ### `@effect/ai-anthropic/AnthropicClient`
 
@@ -1124,7 +1280,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.BetaResponseBashCodeExecutionToolResultError` -> `Generated.BetaResponseBashCodeExecutionToolResultError`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
-- `Generated.BetaResponseCharLocationCitation` -> `Generated.BetaResponseCharLocationCitation`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.BetaResponseCharLocationCitation` -> `Generated.BetaResponseCharLocationCitation`: Use the generated type and codec rather than a schema class. `file_id` is optional and nullable; decoding an omitted field leaves it absent instead of supplying the v3 `null` default. Handle `undefined` as well as `null`, or normalize with `citation.file_id ?? null` when the old default is needed.
 
 - `Generated.BetaResponseCitationsConfig` -> `Generated.BetaResponseCitationsConfig`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
@@ -1140,7 +1296,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.BetaResponseContainerUploadBlock` -> `Generated.BetaResponseContainerUploadBlock`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
-- `Generated.BetaResponseContentBlockLocationCitation` -> `Generated.BetaResponseContentBlockLocationCitation`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.BetaResponseContentBlockLocationCitation` -> `Generated.BetaResponseContentBlockLocationCitation`: Use the generated type and codec rather than a schema class. `file_id` is optional and nullable; decoding an omitted field leaves it absent instead of supplying the v3 `null` default. Handle `undefined` as well as `null`, or normalize with `citation.file_id ?? null` when the old default is needed.
 
 - `Generated.BetaResponseContextManagement` -> `Generated.BetaResponseContextManagement`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
@@ -1150,7 +1306,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.BetaResponseMCPToolUseBlock` -> `Generated.BetaResponseMCPToolUseBlock`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
-- `Generated.BetaResponsePageLocationCitation` -> `Generated.BetaResponsePageLocationCitation`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.BetaResponsePageLocationCitation` -> `Generated.BetaResponsePageLocationCitation`: Use the generated type and codec rather than a schema class. `file_id` is optional and nullable; decoding an omitted field leaves it absent instead of supplying the v3 `null` default. Handle `undefined` as well as `null`, or normalize with `citation.file_id ?? null` when the old default is needed.
 
 - `Generated.BetaResponseRedactedThinkingBlock` -> `Generated.BetaResponseRedactedThinkingBlock`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
@@ -1274,7 +1430,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.CacheCreation` -> `Generated.CacheCreation`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
-- `Generated.Client` -> `Generated.AnthropicClient`: Regenerated in v4 under this name; update the identifier and re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.Client` -> `Generated.AnthropicClient`: Renamed to `Generated.AnthropicClient<E, R>`. Endpoint effects include E alongside generated client errors and require R. E defaults to HttpClientError.HttpClientError and R to never; carry custom client error and context types through explicit annotations.
 
 - `Generated.ClientError` -> `Generated.AnthropicClientError`: Regenerated in v4 under this name; update the identifier and re-check the schema's Type/Encoded shape because the generated definition changed.
 
@@ -1446,11 +1602,11 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.RequestWebSearchToolResultError` -> `Generated.RequestWebSearchToolResultError`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
-- `Generated.ResponseCharLocationCitation` -> `Generated.ResponseCharLocationCitation`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.ResponseCharLocationCitation` -> `Generated.ResponseCharLocationCitation`: Use the generated type and codec rather than a schema class. `file_id` is optional and nullable; decoding an omitted field leaves it absent instead of supplying the v3 `null` default. Handle `undefined` as well as `null`, or normalize with `citation.file_id ?? null` when the old default is needed.
 
-- `Generated.ResponseContentBlockLocationCitation` -> `Generated.ResponseContentBlockLocationCitation`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.ResponseContentBlockLocationCitation` -> `Generated.ResponseContentBlockLocationCitation`: Use the generated type and codec rather than a schema class. `file_id` is optional and nullable; decoding an omitted field leaves it absent instead of supplying the v3 `null` default. Handle `undefined` as well as `null`, or normalize with `citation.file_id ?? null` when the old default is needed.
 
-- `Generated.ResponsePageLocationCitation` -> `Generated.ResponsePageLocationCitation`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.ResponsePageLocationCitation` -> `Generated.ResponsePageLocationCitation`: Use the generated type and codec rather than a schema class. `file_id` is optional and nullable; decoding an omitted field leaves it absent instead of supplying the v3 `null` default. Handle `undefined` as well as `null`, or normalize with `citation.file_id ?? null` when the old default is needed.
 
 - `Generated.ResponseRedactedThinkingBlock` -> `Generated.ResponseRedactedThinkingBlock`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
@@ -1522,7 +1678,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.WebSearchToolResultErrorCode` -> `Generated.WebSearchToolResultErrorCode`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
-- `Generated.make` -> `Generated.make`: Still generated in v4 from the current Anthropic specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.make` -> `Generated.make`: make now infers E and R from `HttpClient.With<E, R>` and returns `Generated.AnthropicClient<E, R>`. Preserve those type parameters in wrappers; endpoint effects include the supplied client error E and require R. transformClient must preserve the same E and R.
 
 ### `@effect/ai-openai/Generated`
 
@@ -1678,7 +1834,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.AutomaticThreadTitlingParam` -> `Generated.AutomaticThreadTitlingParam`: Available again in the regenerated v4 OpenAI client; re-check the schema's Type/Encoded shape against the current specification.
 
-- `Generated.Batch` -> `Generated.Batch`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.Batch` -> `Generated.Batch`: Use the current Generated.Batch schema. The object shapes at errors have no catch-all index signature; use their declared fields rather than arbitrary JSON properties.
 
 - `Generated.BatchError` -> `Generated.BatchError`: Available again in the regenerated v4 OpenAI client; re-check the schema's Type/Encoded shape against the current specification.
 
@@ -1796,7 +1952,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.ChatCompletionRequestUserMessageRole` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
-- `Generated.ChatCompletionResponseMessage` -> `Generated.ChatCompletionResponseMessage`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.ChatCompletionResponseMessage` -> `Generated.ChatCompletionResponseMessage`: Use the current Generated.ChatCompletionResponseMessage schema. The object shapes at function\_call have no catch-all index signature; use their declared fields rather than arbitrary JSON properties.
 
 - `Generated.ChatCompletionResponseMessageRole` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
@@ -1846,7 +2002,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.ClickParamType` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
-- `Generated.Client` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
+- `Generated.Client` -> `Generated.OpenAiClient`: Renamed to `Generated.OpenAiClient<E, R>`. Endpoint effects include E alongside generated client errors and require R. E defaults to HttpClientError.HttpClientError and R to never; carry custom client error and context types through explicit annotations.
 
 - `Generated.ClientError` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
@@ -1974,7 +2130,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.CreateBatchRequestEndpoint` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
-- `Generated.CreateChatCompletionRequest` -> `Generated.CreateChatCompletionRequest`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.CreateChatCompletionRequest` -> `Generated.CreateChatCompletionRequest`: Use the current Generated.CreateChatCompletionRequest schema. The object shapes at web\_search\_options.user\_location and audio have no catch-all index signature; use their declared fields rather than arbitrary JSON properties.
 
 - `Generated.CreateChatCompletionRequestAudioFormat` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
@@ -2152,7 +2308,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.CreateSpeechRequestStreamFormat` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
-- `Generated.CreateThreadAndRunRequest` -> `Generated.CreateThreadAndRunRequest`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.CreateThreadAndRunRequest` -> `Generated.CreateThreadAndRunRequest`: Use the current Generated.CreateThreadAndRunRequest schema. The object shapes at tool\_resources have no catch-all index signature; use their declared fields rather than arbitrary JSON properties.
 
 - `Generated.CreateThreadAndRunRequestModelEnum` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
@@ -2498,7 +2654,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.FineTuningIntegrationType` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
-- `Generated.FineTuningJob` -> `Generated.FineTuningJob`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.FineTuningJob` -> `Generated.FineTuningJob`: Use the current Generated.FineTuningJob schema. The object shapes at hyperparameters in both union branches have no catch-all index signature; use their declared fields rather than arbitrary JSON properties. The error field still includes a JSON record alternative.
 
 - `Generated.FineTuningJobCheckpoint` -> `Generated.FineTuningJobCheckpoint`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
@@ -2922,7 +3078,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.ListMessagesParamsOrder` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
-- `Generated.ListMessagesResponse` -> `Generated.ListMessagesResponse`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.ListMessagesResponse` -> `Generated.ListMessagesResponse`: Use the current Generated.ListMessagesResponse schema. Its root object branch has no catch-all index signature; use the declared fields rather than arbitrary JSON properties. The schema still includes primitive, null, and JSON-array alternatives, so narrow to the object branch before accessing its fields.
 
 - `Generated.ListModelsResponse` -> `Generated.ListModelsResponse`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
@@ -2976,7 +3132,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.ListRunStepsParamsOrder` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
-- `Generated.ListRunStepsResponse` -> `Generated.ListRunStepsResponse`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.ListRunStepsResponse` -> `Generated.ListRunStepsResponse`: Use the current Generated.ListRunStepsResponse schema. Its root object branch has no catch-all index signature; use the declared fields rather than arbitrary JSON properties. The schema still includes primitive, null, and JSON-array alternatives, so narrow to the object branch before accessing its fields.
 
 - `Generated.ListRunsParams` -> `Generated.ListRunsParams`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
@@ -3000,13 +3156,13 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.ListVectorStoreFilesParamsOrder` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
-- `Generated.ListVectorStoreFilesResponse` -> `Generated.ListVectorStoreFilesResponse`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.ListVectorStoreFilesResponse` -> `Generated.ListVectorStoreFilesResponse`: Use the current Generated.ListVectorStoreFilesResponse schema. Its root object branch has no catch-all index signature; use the declared fields rather than arbitrary JSON properties. The schema still includes primitive, null, and JSON-array alternatives, so narrow to the object branch before accessing its fields.
 
 - `Generated.ListVectorStoresParams` -> `Generated.ListVectorStoresParams`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
 - `Generated.ListVectorStoresParamsOrder` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
-- `Generated.ListVectorStoresResponse` -> `Generated.ListVectorStoresResponse`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.ListVectorStoresResponse` -> `Generated.ListVectorStoresResponse`: Use the current Generated.ListVectorStoresResponse schema. Its root object branch has no catch-all index signature; use the declared fields rather than arbitrary JSON properties. The schema still includes primitive, null, and JSON-array alternatives, so narrow to the object branch before accessing its fields.
 
 - `Generated.ListVideosParams` -> `Generated.ListVideosParams`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
@@ -3126,7 +3282,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.Metadata` -> `Generated.Metadata`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
-- `Generated.Model` -> `Generated.Model`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.Model` -> `Generated.Model`: Use the current Generated.Model schema. Its root object branch has no catch-all index signature; use the declared fields rather than arbitrary JSON properties. The schema still includes primitive, null, and JSON-array alternatives, so narrow to the object branch before accessing its fields.
 
 - `Generated.ModelIdsResponses` -> `Generated.ModelIdsResponses`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
@@ -3160,7 +3316,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.NoiseReductionType` -> `Generated.NoiseReductionType`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
-- `Generated.OpenAIFile` -> `Generated.OpenAIFile`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.OpenAIFile` -> `Generated.OpenAIFile`: Use the current Generated.OpenAIFile schema. Its root object branch has no catch-all index signature; use the declared fields rather than arbitrary JSON properties. The schema still includes primitive, null, and JSON-array alternatives, so narrow to the object branch before accessing its fields.
 
 - `Generated.OpenAIFileObject` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
@@ -3338,7 +3494,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.RealtimeSessionCreateRequest` -> `Generated.RealtimeSessionCreateRequest`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
-- `Generated.RealtimeSessionCreateRequestGA` -> `Generated.RealtimeSessionCreateRequestGA`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.RealtimeSessionCreateRequestGA` -> `Generated.RealtimeSessionCreateRequestGA`: Use the current Generated.RealtimeSessionCreateRequestGA schema. The object shapes at audio.input.noise\_reduction have no catch-all index signature; use their declared fields rather than arbitrary JSON properties.
 
 - `Generated.RealtimeSessionCreateRequestGAMaxOutputTokensEnum` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
@@ -3352,9 +3508,9 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.RealtimeSessionCreateRequestTracingEnum` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
-- `Generated.RealtimeSessionCreateResponse` -> `Generated.RealtimeSessionCreateResponse`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.RealtimeSessionCreateResponse` -> `Generated.RealtimeSessionCreateResponse`: Use the current Generated.RealtimeSessionCreateResponse schema. The object shapes at audio.input.noise\_reduction, audio.input.turn\_detection, and turn\_detection have no catch-all index signature; use their declared fields rather than arbitrary JSON properties.
 
-- `Generated.RealtimeSessionCreateResponseGA` -> `Generated.RealtimeSessionCreateResponseGA`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.RealtimeSessionCreateResponseGA` -> `Generated.RealtimeSessionCreateResponseGA`: Use the current Generated.RealtimeSessionCreateResponseGA schema. The object shapes at audio.input.noise\_reduction have no catch-all index signature; use their declared fields rather than arbitrary JSON properties.
 
 - `Generated.RealtimeSessionCreateResponseGAMaxOutputTokensEnum` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
@@ -3368,9 +3524,9 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.RealtimeSessionCreateResponseTracingEnum` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
-- `Generated.RealtimeTranscriptionSessionCreateRequest` -> `Generated.RealtimeTranscriptionSessionCreateRequest`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.RealtimeTranscriptionSessionCreateRequest` -> `Generated.RealtimeTranscriptionSessionCreateRequest`: Use the current Generated.RealtimeTranscriptionSessionCreateRequest schema. The object shapes at input\_audio\_noise\_reduction have no catch-all index signature; use their declared fields rather than arbitrary JSON properties.
 
-- `Generated.RealtimeTranscriptionSessionCreateRequestGA` -> `Generated.RealtimeTranscriptionSessionCreateRequestGA`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.RealtimeTranscriptionSessionCreateRequestGA` -> `Generated.RealtimeTranscriptionSessionCreateRequestGA`: Use the current Generated.RealtimeTranscriptionSessionCreateRequestGA schema. The object shapes at audio.input.noise\_reduction have no catch-all index signature; use their declared fields rather than arbitrary JSON properties.
 
 - `Generated.RealtimeTranscriptionSessionCreateRequestGAType` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
@@ -3380,7 +3536,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.RealtimeTranscriptionSessionCreateResponse` -> `Generated.RealtimeTranscriptionSessionCreateResponse`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
-- `Generated.RealtimeTranscriptionSessionCreateResponseGA` -> `Generated.RealtimeTranscriptionSessionCreateResponseGA`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.RealtimeTranscriptionSessionCreateResponseGA` -> `Generated.RealtimeTranscriptionSessionCreateResponseGA`: Use the current Generated.RealtimeTranscriptionSessionCreateResponseGA schema. The object shapes at audio.input.noise\_reduction have no catch-all index signature; use their declared fields rather than arbitrary JSON properties.
 
 - `Generated.RealtimeTranscriptionSessionCreateResponseGAType` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
@@ -3486,7 +3642,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.RunGraderResponse` -> `Generated.RunGraderResponse`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
 
-- `Generated.RunObject` -> `Generated.RunObject`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.RunObject` -> `Generated.RunObject`: Use the current Generated.RunObject schema. The object shapes at required\_action, last\_error, and incomplete\_details have no catch-all index signature; use their declared fields rather than arbitrary JSON properties.
 
 - `Generated.RunObjectIncompleteDetailsReason` -> `none`: Removed when the OpenAI specification client was regenerated; use the current Generated or OpenAiSchema request/response schema for the relevant endpoint instead of this old snapshot helper.
 
@@ -4002,7 +4158,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `Generated.WorkflowTracingParam` -> `Generated.WorkflowTracingParam`: Available again in the regenerated v4 OpenAI client; re-check the schema's Type/Encoded shape against the current specification.
 
-- `Generated.make` -> `Generated.make`: Still generated in v4 from the current OpenAI specification; re-check the schema's Type/Encoded shape because the generated definition changed.
+- `Generated.make` -> `Generated.make`: make now infers E and R from `HttpClient.With<E, R>` and returns `Generated.OpenAiClient<E, R>`. Preserve those type parameters in wrappers; endpoint effects include the supplied client error E and require R. transformClient must preserve the same E and R.
 
 ### `@effect/ai-openai/OpenAiClient`
 
@@ -5268,6 +5424,8 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `CliApp.CliApp.ConstructorArgs` -> `none`: Build the command with Command.make and withDescription, then pass version to Command.run; the old app constructor shape was removed.
 
+- `CliApp.CliApp.Environment` -> `Command.Environment`: Adds ChildProcessSpawner and Stdio to FileSystem, Path and Terminal; NodeServices.layer and BunServices.layer provide all five.
+
 - `CliApp.make` -> `Command.make`: Build the executable Command directly; there is no separate CliApp wrapper.
 
 - `CliApp.run` -> `Command.run`: The CliApp wrapper was removed. Attach the execute function with Command.withHandler, then run the Command with its version; v4 reads arguments through the CLI environment instead of accepting args and execute at this call.
@@ -5804,11 +5962,11 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 ### `@effect/cluster/MessageStorage`
 
-- `MessageStorage.Encoded` -> `effect/cluster/MessageStorage#Encoded`: Moved into core Effect; use the v4 Envelope.Encoded and Reply.Encoded aliases. Custom drivers now implement batched resetAddresses, and unprocessedMessages receives optional limit and address filters.
+- `MessageStorage.Encoded` -> `effect/cluster/MessageStorage#Encoded`: Moved into core Effect; use the v4 Envelope.Encoded and Reply.Encoded aliases. Custom drivers now implement batched resetAddresses and requestsForAddress, and unprocessedMessages receives optional limit and address filters.
 
-- `MessageStorage.make` -> `effect/cluster/MessageStorage#make`: Moved into core Effect. Context service projections now use the Service property instead of Type. Custom service implementations must also provide resetAddresses for batched mailbox resets.
+- `MessageStorage.make` -> `effect/cluster/MessageStorage#make`: Moved into core Effect. Context service projections now use the Service property instead of Type. Custom service implementations must also provide resetAddresses for batched mailbox resets and requestsForAddress, which returns every saved request for an address and RPC tag.
 
-- `MessageStorage.makeEncoded` -> `effect/cluster/MessageStorage#makeEncoded`: Moved into core Effect. Custom encoded drivers must replace resetAddress with resetAddresses and may use the new limit and addresses options passed to unprocessedMessages.
+- `MessageStorage.makeEncoded` -> `effect/cluster/MessageStorage#makeEncoded`: Moved into core Effect. Custom encoded drivers must replace resetAddress with resetAddresses, add requestsForAddress, and may use the new limit and addresses options passed to unprocessedMessages.
 
 ### `@effect/cluster/Reply`
 
@@ -5973,6 +6131,8 @@ effect/rpc/Utils (barrel: effect/rpc)
 - `EventLog.Handlers` -> `effect/eventlog/EventLog#Handlers`: Import Handlers from the v4 EventLog module; handlers now also receive storeId. Remote decode or handler failures leave the entire batch uncommitted and retry it after backoff instead of logging and committing past the failure. Replay handlers must tolerate repeated execution. Conflicts are stored entries with strictly greater ids, in id order; compacted replacements use their source entry as the conflict anchor.
 
 - `EventLog.HandlersTypeId` -> `effect/eventlog/EventLog#HandlersTypeId`: Import HandlersTypeId from the v4 EventLog module.
+
+- `EventLog.Registry` -> `effect/eventlog/EventLog#Registry`: Import Registry from the v4 EventLog module. add(handlers) became registerHandlerUnsafe({ event, handler }), handlers is a ReadonlyMap instead of an Effect of a record, and the static Registry.layer became EventLog.layerRegistry.
 
 - `EventLog.SchemaTypeId` -> `effect/eventlog/EventLog#SchemaTypeId`: Import SchemaTypeId from the v4 EventLog module.
 
@@ -6202,7 +6362,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 ### `@effect/opentelemetry/NodeSdk`
 
-- `NodeSdk.Configuration` -> `NodeSdk.Configuration`: The configuration interface remains; v4 adds metricTemporality and loggerMergeWithExisting options.
+- `NodeSdk.Configuration` -> `NodeSdk.Configuration`: Requires OpenTelemetry JS SDK 3.x. `tracerConfig` takes `TracerProviderOptions` from `@opentelemetry/sdk-trace`, which replaces `sdk-trace-base`, `sdk-trace-node` and `sdk-trace-web`. `loggerProviderConfig` takes `LoggerProviderOptions` from `@opentelemetry/sdk-logs`. V4 also adds `metricTemporality` and `loggerMergeWithExisting` options. Set samplers and span limits in `tracerConfig`; they are no longer read from `OTEL_*` environment variables.
 
 ### `@effect/opentelemetry/Otlp`
 
@@ -6254,7 +6414,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 ### `@effect/opentelemetry/WebSdk`
 
-- `WebSdk.Configuration` -> `WebSdk.Configuration`: The configuration interface remains; v4 adds metricTemporality and loggerMergeWithExisting options.
+- `WebSdk.Configuration` -> `WebSdk.Configuration`: Requires OpenTelemetry JS SDK 3.x. `tracerConfig` takes `TracerProviderOptions` from `@opentelemetry/sdk-trace`, which replaces `sdk-trace-base`, `sdk-trace-node` and `sdk-trace-web`. `loggerProviderConfig` takes `LoggerProviderOptions` from `@opentelemetry/sdk-logs`. V4 also adds `metricTemporality` and `loggerMergeWithExisting` options.
 
 ### `@effect/platform-browser/BrowserHttpClient`
 
@@ -6612,6 +6772,8 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `CommandExecutor.ProcessTypeId` -> `none`: The ChildProcessHandle marker is internal in v4; use the ChildProcessHandle interface.
 
+- `CommandExecutor.Signal` -> `ChildProcess.Signal`: Import `ChildProcess.Signal` from `effect/process/ChildProcess`. The union adds `SIGEMT`; include it in exhaustive switches and lookup tables.
+
 - `CommandExecutor.TypeId` -> `none`: The Context.Service class replaces the public executor type-id alias.
 
 - `CommandExecutor.makeExecutor` -> `ChildProcessSpawner.make`: Use the renamed constructor; it derives output helpers from a spawn implementation.
@@ -6619,6 +6781,8 @@ effect/rpc/Utils (barrel: effect/rpc)
 ### `@effect/platform/Cookies`
 
 - `Cookies.CookieTypeId` -> `Cookies.isCookie`: The cookie brand is private in v4; use the public refinement instead of reading the type-id symbol.
+
+- `Cookies.Cookies` -> `Cookies.Cookies`: `cookies` is now a `ReadonlyArray<Cookie>` instead of a record keyed by name. Cookies are identified by name, domain and path, so setting a cookie with the same name but a different domain or path keeps both. Use `Cookies.get` to look one up by name, or iterate the array.
 
 - `Cookies.CookiesError` -> `Cookies.CookiesError`: The error tag is CookiesError rather than CookieError. Update catchTag calls and \_tag comparisons; validation details are in the reason field.
 
@@ -6869,6 +7033,8 @@ effect/rpc/Utils (barrel: effect/rpc)
 - `HttpApiError.HttpApiDecodeError` -> `effect/http-api/HttpApiError#HttpApiSchemaError`: Validation now stores kind and a SchemaError cause and is a defect unless transformed by schema-error middleware.
 
 - `HttpApiError.Issue` -> `effect/SchemaIssue#Issue`: Structured failures now live at HttpApiSchemaError.cause.issue; format them explicitly when a flat external list is needed.
+
+- `HttpApiError.NotFound` -> `effect/http-api/HttpApiError#NotFoundNoContent`: Use NotFoundNoContent to preserve the empty 404 wire schema; NotFound now has a JSON-tagged body.
 
 - `HttpApiError.TypeId` -> `effect/http-api/HttpApiError#HttpApiSchemaErrorTypeId`: The old module symbol is gone; prefer HttpApiSchemaError.is for runtime narrowing.
 
@@ -7227,6 +7393,8 @@ effect/rpc/Utils (barrel: effect/rpc)
 - `HttpLayerRouter.addHttpApi` -> `HttpApiBuilder.layer`: HTTP API registration moved to effect/http-api.
 
 - `HttpLayerRouter.cors` -> `HttpRouter.cors`: HttpLayerRouter was consolidated into v4 HttpRouter.
+
+- `HttpLayerRouter.disableLogger` -> `HttpRouter.disableLogger`: Moved to the consolidated HttpRouter module; provide this layer to disable HTTP request logging. CloudflareTracer.layer installs tracing and is not a replacement.
 
 - `HttpLayerRouter.layer` -> `HttpRouter.layer`: Use the layer for the consolidated HttpRouter service.
 
@@ -8072,7 +8240,7 @@ effect/rpc/Utils (barrel: effect/rpc)
 
 - `PgClient.PgClient` -> `@effect/sql-pg/PgClient#PgClient`: Retained; the service value is now a Context.Service. The listen method returns a scoped Effect acquiring a Queue.Dequeue\<PgConnection.Notification, SqlError\>; consume it with Queue operations or Stream.fromQueue and read each notification's payload. Connection failures after registration fail the queue with the original SqlError; scope closure interrupts consumers. The PgClient interface no longer extends SqlClient.SqlClient. Yielding the service still gives PgClient & SqlClient, but an effect that requires PgClient no longer type-checks against a SqlClient requirement annotation, and a SqlClient-only layer no longer satisfies PgClient. Annotate a layer chosen between drivers as Layer.Layer\<SqlClient.SqlClient, E\>.
 
-- `PgClient.PgClientConfig` -> `@effect/sql-pg/PgClient#PgClientConfig / PgPoolConfig`: Use PgClientConfig for base settings and PgPoolConfig for make/layer; pool sizing, idle timeout, and connection TTL moved to PgPoolConfig. v3 connectTimeout also bounded waits for a free pooled connection through node-pg; v4 connectTimeout covers only opening a connection, so set acquireTimeout to fail with ConnectionError when the pool stays exhausted. The types option takes a PgTypes.Registry rather than node-pg custom types. Timestamp and timestamptz results (including array elements) are Date values with millisecond precision; infinity, -infinity, and out-of-range values become invalid Dates. Numeric readers can use getTime() or register numeric codecs. Date parameters bind as timestamptz; use PgTypes.timestamp(value) to preserve UTC fields when writing a timestamp column instead of applying the session TimeZone.
+- `PgClient.PgClientConfig` -> `@effect/sql-pg/PgClient#PgClientConfig / PgPoolConfig`: Use PgClientConfig for base settings and PgPoolConfig for make/layer; pool sizing, idle timeout, and connection TTL moved to PgPoolConfig. v3 connectTimeout also bounded waits for a free pooled connection through node-pg; v4 connectTimeout covers only opening a connection, so set acquireTimeout to fail with ConnectionError when the pool stays exhausted. The types option takes a PgTypes.Registry rather than node-pg custom types. Timestamp and timestamptz results (including array elements) are Date values with millisecond precision; infinity, -infinity, and out-of-range values become invalid Dates. Numeric readers can use getTime() or register numeric codecs. Date parameters bind as timestamptz; use PgTypes.timestamp(value) to preserve UTC fields when writing a timestamp column instead of applying the session TimeZone. Built-in range and multirange results (and arrays of both) are PgTypes.Range values and arrays of them where v3 returned text; cast to ::text if you need the server's text formatting.
 
 - `PgClient.PgClientFromPoolOptions` -> `none`: The node-pg Pool wrapper options were removed with fromPool. Use PgClient.PgPoolConfig with PgClient.make or PgClient.layer.
 
@@ -9064,6 +9232,8 @@ Arbitrary.schema(schema)
 
 - `Brand.error` -> `Brand.make`: Return a string or Schema filter issue directly from a Brand.make validator.
 
+- `Brand.errors` -> `Brand.make`: Return an array of strings or Schema filter issues from a Brand.make validator; they are combined into one BrandError.
+
 - `Brand.nominal` -> `Brand.nominal`: Still exported; the constructor's either method is now result.
 
 - `Brand.refined` -> `Brand.make`: Use Brand.make for custom validation or Brand.check for Schema checks.
@@ -9454,7 +9624,7 @@ Arbitrary.schema(schema)
 
 - `Config.boolean` -> `Config.Boolean`: Direct constructor rename.
 
-- `Config.branded` -> `Config.schema(schema.pipe(Schema.brand(brand)), path)`: Brand validation moved to Schema; define the branded schema and construct the Config with Config.schema.
+- `Config.branded` -> `Config.schema(schema.pipe(Schema.fromBrand(key, constructor)), path)`: Brand validation moved to Schema; Schema.fromBrand takes the brand key and the existing Brand.Constructor and applies its checks. Schema.brand is type-only.
 
 - `Config.chunk` -> `Config.schema(Schema.Chunk(valueSchema), path)`: Collection parsing is schema-based in v4; use Schema.Chunk when a Chunk result is still required.
 
@@ -10280,7 +10450,7 @@ Arbitrary.schema(schema)
 
 - `Effect.summarized` -> `Effect.gen`: Run the summary Effect before and after the target Effect and combine the two measurements explicitly. Adapt arguments and imports to the v4 API.
 
-- `Effect.supervised` -> `FiberSet`: Track explicitly forked Fibers in a scoped `FiberSet` instead of installing a runtime Supervisor. Adapt arguments and imports to the v4 API.
+- `Effect.supervised` -> `Effect.withSupervisor`: `Effect.withSupervisor` adds a Supervisor for an effect, but now runs the effect in a new child fiber and joins it, so the effect's own fiber is observed too. To track fibers you fork yourself, use a scoped `FiberSet`.
 
 - `Effect.tagMetrics` -> `Metric.withAttributes`: Convert key/value tags to metric attributes. Adapt arguments and imports to the v4 API.
 
@@ -10554,7 +10724,7 @@ Arbitrary.schema(schema)
 
 - `Equivalence.string` -> `Equivalence.String`: Capitalized instance name; case-sensitive strict equality is unchanged.
 
-- `Equivalence.struct` -> `Equivalence.Struct`: Capitalized constructor name. V4 also compares configured symbol and non-enumerable keys via Reflect.ownKeys.
+- `Equivalence.struct` -> `Equivalence.Struct`: Capitalized constructor name. V4 also compares own enumerable symbol fields.
 
 - `Equivalence.symbol` -> `Equivalence.strictEqual<symbol>()`: There is no Symbol instance export; strictEqual preserves the v3 symbol comparison.
 
@@ -10666,7 +10836,7 @@ Arbitrary.schema(schema)
 
 - `FastCheck.CloneValue`: TODO: needs guidance
 
-- `FastCheck.Command`: TODO: needs guidance
+- `FastCheck.Command` -> `FastCheck.Command`: Depend on fast-check and import it directly. The API is unchanged.
 
 - `FastCheck.CommandsContraints`: TODO: needs guidance
 
@@ -11298,7 +11468,7 @@ FastCheck.uuid({ version: 4 })
 
 - `Fiber.pretty` -> `none`: Runtime fiber pretty-printing was removed; format the public id and polled Exit explicitly.
 
-- `Fiber.roots` -> `none`: The runtime no longer exposes a global root-fiber registry; track application fibers explicitly.
+- `Fiber.roots` -> `none`: The runtime no longer exposes a global root-fiber registry; track application fibers explicitly, or install a `Supervisor.Supervisor` at the runtime with `Supervisor.layer` to discover them.
 
 - `Fiber.scoped` -> `Fiber.runIn`: Register the Fiber in an explicit Scope with Fiber.runIn; acquire the current Scope when migrating the old effectful form.
 
@@ -11306,7 +11476,7 @@ FastCheck.uuid({ version: 4 })
 
 - `Fiber.succeed` -> `Effect.runFork(Effect.succeed(value))`: Synthetic Fiber constructors were removed; run the corresponding Effect when a Fiber handle is required.
 
-- `Fiber.unsafeRoots` -> `none`: The runtime no longer exposes a global root-fiber registry; track application fibers explicitly.
+- `Fiber.unsafeRoots` -> `none`: The runtime no longer exposes a global root-fiber registry; track application fibers explicitly, or install a `Supervisor.Supervisor` at the runtime with `Supervisor.layer` to discover them.
 
 - `Fiber.void` -> `Effect.runFork(Effect.void)`: Synthetic Fiber constants were removed; run Effect.void when a completed Fiber\<void\> is required.
 
@@ -11428,7 +11598,7 @@ FastCheck.uuid({ version: 4 })
 
 - `FiberRef.currentSchedulingPriority` -> `none`: The ambient scheduling-priority FiberRef was removed; use explicit scheduler operations where priority is needed.
 
-- `FiberRef.currentSupervisor` -> `none`: The Supervisor and ambient supervisor FiberRef APIs were removed; track fibers explicitly with FiberSet or FiberMap.
+- `FiberRef.currentSupervisor` -> `Supervisor.Supervisor`: `Supervisor.Supervisor` is the reference. A fiber reads it once, when it is created; providing it directly replaces the Supervisor in place, while `Supervisor.layer` and `Effect.withSupervisor` add to it.
 
 - `FiberRef.currentTracerEnabled` -> `References.TracerEnabled`: Built-in FiberRefs are now Context.Reference values; yield the reference or provide it with Effect.provideService.
 
@@ -11474,7 +11644,7 @@ FastCheck.uuid({ version: 4 })
 
 - `FiberRef.unsafeMakePatch` -> `Context.Reference`: Define a normal Context.Reference; custom Differ, fork patches, and join behavior are not supported in v4.
 
-- `FiberRef.unsafeMakeSupervisor` -> `none`: Supervisor and FiberRef were removed; track managed fibers explicitly with FiberSet or FiberMap.
+- `FiberRef.unsafeMakeSupervisor` -> `none`: FiberRef was removed, and fibers only report to the `Supervisor.Supervisor` reference; see `FiberRef.currentSupervisor`.
 
 - `FiberRef.update` -> `Ref.update`: Use Ref for mutable state; for fiber-local configuration compute a value and scope it with Effect.provideService.
 
@@ -12183,9 +12353,13 @@ JsonSchema.toDocumentDraft07(Schema.toJsonSchemaDocument(schema))
 
 - `Match.When` -> `Match.When`: The case type is retained. Its evaluate method now receives any Match.fn selector arguments after the selected input; update custom case implementations that consume those arguments.
 
+- `Match.discriminators` -> `Match.discriminators`: Only definitely defined handlers remove variants from the unmatched input type. Optional handlers, handlers that may be undefined, and handler-map alternatives without a handler leave those variants unmatched. Supply defined handlers for every case before Match.exhaustive, or handle the remaining variants with another case or Match.orElse. At runtime, undefined handlers are skipped.
+
 - `Match.either` -> `Match.result`: Renamed finalizer with a container change: matched Right and unmatched Left become Result.Success and Result.Failure.
 
 - `Match.not` -> `Match.not`: Object patterns now reject top-level keys absent from every variant of the remaining input type. Correct stale property names or narrow the input before matching; function, refinement, and array patterns are not subject to this object-key check.
+
+- `Match.tags` -> `Match.tags`: Only definitely defined handlers remove variants from the unmatched input type. Optional handlers, handlers that may be undefined, and handler-map alternatives without a handler leave those variants unmatched. Supply defined handlers for every case before Match.exhaustive, or handle the remaining variants with another case or Match.orElse. At runtime, undefined handlers are skipped.
 
 - `Match.when` -> `Match.when`: Object patterns now reject top-level keys absent from every variant of the remaining input type. Correct stale property names or narrow the input before matching. Array prefix patterns retain the unmatched tail in the handler type rather than treating the pattern as the entire array.
 
@@ -13079,7 +13253,7 @@ Effect.forEach(items, handle, { concurrency: 10 })
 
 - `Order.string` -> `Order.String`: Capitalized instance name; case-sensitive JavaScript lexicographic ordering is unchanged.
 
-- `Order.struct` -> `Order.Struct`: Capitalized constructor name; field-order tie-breaking is unchanged.
+- `Order.struct` -> `Order.Struct`: Capitalized constructor name; field-order tie-breaking is unchanged. V4 also compares own enumerable symbol fields, after string fields.
 
 - `Order.tuple` -> `Order.Tuple([orderA, orderB, ...])`: Capitalized constructor now takes one comparator array instead of rest arguments and evaluates every configured position.
 
@@ -13355,7 +13529,7 @@ Schema.decodeSync(Schema.toType(schema))
 
 - `Predicate.some` -> `Predicate.some`: Retained with the same OR semantics, short-circuiting, and false result for an empty collection.
 
-- `Predicate.struct` -> `Predicate.Struct`: Capitalized constructor name; field checks and refinement-aware typing are retained.
+- `Predicate.struct` -> `Predicate.Struct`: Capitalized constructor name; field checks and refinement-aware typing are retained. V4 also checks own enumerable symbol fields.
 
 - `Predicate.tuple` -> `Predicate.Tuple([p1, p2, ...])`: Capitalized constructor now takes one predicate array instead of rest arguments and checks missing positions as undefined.
 
@@ -15035,7 +15209,7 @@ Effect.map(self, Boolean.not)
 
 - `Schema.finite` -> `Schema.isFinite`: Rename the predicate to `isFinite` and apply it with `Schema.check` or a schema's `check` method.
 
-- `Schema.format` -> `SchemaRepresentation.toCodeDocument`: Build a representation with `SchemaRepresentation.toRepresentation`, `toMultiDocument`, then `toCodeDocument`.
+- `Schema.format` -> `none`: Schema.format was removed in v4 and has no replacement.
 
 - `Schema.fromBrand` -> `Schema.fromBrand`: Pass the constructor's single concrete string brand key as the first argument, followed by the constructor and then the schema. Apply fromBrand repeatedly for multiple brands; use Schema.Union for alternatives. Constructor checks remain at runtime, while the brand is type-only and does not add AST metadata.
 
@@ -16306,23 +16480,25 @@ switch (strategy) {
 
 ### `effect/Supervisor`
 
-- `Supervisor.AbstractSupervisor` -> `none`: The ambient Supervisor abstraction and runtime event hooks were removed.
+- `Supervisor.AbstractSupervisor` -> `Supervisor.Supervisor`: Implement the `Supervisor.Supervisor` interface with an object literal or a class; there is no abstract base class.
 
-- `Supervisor.Supervisor` -> `none`: Ambient fiber supervision was removed; use structured concurrency or explicit FiberSet and FiberMap tracking.
+- `Supervisor.Supervisor` -> `Supervisor.Supervisor`: Now a plain interface with four required methods, `onStart`, `onEnd`, `onBlock` and `onUnblock`, and no `value`. Use `Supervisor.combine` instead of `zip`. `onSuspend`/`onResume` became `onBlock`/`onUnblock`, which fire only when a fiber waits, never when it yields. The hooks run synchronously and must not run Effects. There is no `onEffect`: use `Tracer.context` for per-operation interposition. `Supervisor.Supervisor` is also the reference that installs one.
 
-- `Supervisor.Supervisor.Variance` -> `none`: The Supervisor abstraction and its variance marker were removed.
+- `Supervisor.Supervisor.Variance` -> `none`: `Supervisor.Supervisor` has no type parameter, so there is no variance marker.
 
-- `Supervisor.SupervisorTypeId` -> `none`: The Supervisor abstraction and its type identifier were removed.
+- `Supervisor.SupervisorTypeId` -> `none`: There is no type identifier: any object with the four hooks is a `Supervisor.Supervisor`.
 
-- `Supervisor.addSupervisor` -> `none`: Layer-installed ambient supervision was removed; use structured concurrency and explicit FiberSet or FiberMap tracking.
+- `Supervisor.addSupervisor` -> `Supervisor.layer`: `Supervisor.layer` adds a Supervisor to the one in place, as `addSupervisor` did. Under a built `ManagedRuntime` it observes the root fibers; under `Layer.launch` or a platform `runMain` only forks, so use `Effect.withSupervisor` around `main`.
 
-- `Supervisor.fibersIn` -> `FiberSet`: Use a scoped FiberSet and explicitly run or add fibers; it does not ambiently observe every descendant.
+- `Supervisor.fibersIn` -> `FiberSet`: Use a scoped FiberSet and explicitly run or add fibers. To observe every descendant instead, install a `Supervisor.Supervisor` and keep a set in `onStart`/`onEnd`.
 
-- `Supervisor.fromEffect` -> `none`: The Supervisor abstraction and its effect-valued observation hook were removed.
+- `Supervisor.fromEffect` -> `none`: A Supervisor no longer has a `value`; use the Effect directly where you read `value`.
 
-- `Supervisor.none` -> `none`: The Supervisor abstraction was removed; normal structured concurrency needs no no-op supervisor.
+- `Supervisor.none` -> `undefined`: There is no no-op Supervisor: `undefined` means none. Provide `undefined` to `Supervisor.Supervisor` to opt a region's forks out.
 
-- `Supervisor.unsafeTrack` -> `FiberSet`: Use scoped FiberSet.make and explicitly run or add fibers; there is no unsafe unscoped ambient tracker.
+- `Supervisor.track` -> `none`: There is no built-in tracking Supervisor. Keep a `Set` of fibers in `onStart`/`onEnd` of a `Supervisor.Supervisor` (holding them weakly if they may block forever), or use `FiberSet` for fibers you fork yourself.
+
+- `Supervisor.unsafeTrack` -> `none`: There is no built-in tracking Supervisor. Keep a `Set` of fibers in `onStart`/`onEnd` of a `Supervisor.Supervisor`, or use `FiberSet` for fibers you fork yourself.
 
 ### `effect/Symbol`
 

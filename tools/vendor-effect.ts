@@ -14,13 +14,15 @@ const VENDOR_DIR = "vendor/effect";
 const EXECUTABLE_MODE = "100755";
 const CHMOD_BATCH_SIZE = 100;
 
-class VendorEffectError extends Schema.TaggedError<VendorEffectError>()("VendorEffectError", {
-  message: Schema.String,
-}) {}
+class VendorEffectError extends Schema.TaggedError<
+  VendorEffectError,
+  { readonly brand: unique symbol }
+>()("VendorEffectError", { message: Schema.String }) {}
 
-class UsageError extends Schema.TaggedError<UsageError>()("UsageError", {
-  message: Schema.String,
-}) {}
+class UsageError extends Schema.TaggedError<UsageError, { readonly brand: unique symbol }>()(
+  "UsageError",
+  { message: Schema.String },
+) {}
 
 const describe = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 

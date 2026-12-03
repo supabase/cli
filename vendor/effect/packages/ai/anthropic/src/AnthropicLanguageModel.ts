@@ -642,6 +642,7 @@ declare module "effect/ai/Response" {
       readonly container: typeof Generated.BetaContainer.Encoded | null
       readonly contextManagement: typeof Generated.BetaResponseContextManagement.Encoded | null
       readonly stopSequence: string | null
+      readonly stopDetails?: typeof Generated.BetaRefusalStopDetails.Encoded | null
       readonly usage: typeof Generated.BetaMessage.Encoded["usage"] | null
     } | null
   }
@@ -1085,27 +1086,17 @@ const prepareMessages = Effect.fnUntraced(
                       Predicate.hasProperty(part.params, "type") &&
                       (
                         part.params.type === "bash_code_execution" ||
-                        part.params.type === "text_editor_code_execution"
+                        part.params.type === "text_editor_code_execution" ||
+                        part.params.type === "programmatic-tool-call"
                       )
                     ) {
+                      // Strip the injected `type` before sending to Anthropic;
+                      // bash and text editor calls use it as their provider name
+                      const { type, ...params } = part.params
                       content.push({
                         type: "server_tool_use",
                         id: part.id,
-                        name: part.params.type,
-                        input: part.params as any
-                      })
-                    } else if (
-                      // code execution 20250825 programmatic tool calling:
-                      // Strip the fake 'programmatic-tool-call' type before sending to Anthropic
-                      toolName === "code_execution" &&
-                      Predicate.hasProperty(part.params, "type") &&
-                      part.params.type === "programmatic-tool-call"
-                    ) {
-                      const { type: _type, ...params } = part.params
-                      content.push({
-                        type: "server_tool_use",
-                        id: part.id,
-                        name: toolName,
+                        name: type === "programmatic-tool-call" ? toolName : type,
                         input: params as any
                       })
                     } else {
@@ -1190,7 +1181,9 @@ const prepareMessages = Effect.fnUntraced(
                         content: part.result as any
                       })
                     } else if (
-                      part.result.type === "text_editor_code_execution_tool_result" ||
+                      part.result.type === "text_editor_code_execution_view_result" ||
+                      part.result.type === "text_editor_code_execution_create_result" ||
+                      part.result.type === "text_editor_code_execution_str_replace_result" ||
                       part.result.type === "text_editor_code_execution_tool_result_error"
                     ) {
                       content.push({
@@ -1353,6 +1346,26 @@ const prepareToolResultContent = Effect.fnUntraced(function*(
 const getBase64Data = (data: string | Uint8Array): string =>
   typeof data === "string" ? data.replace(/^data:[^;]+;base64,/, "") : Base64.encode(data)
 
+const decodeBase64DataUrl = (
+  data: typeof Prompt.FilePart.Type["data"]
+): Effect.Effect<typeof Prompt.FilePart.Type["data"], AiError.AiError> => {
+  const value = data instanceof URL ? data.href : data
+  if (typeof value !== "string" || !/^data:[^,]*;base64,/i.test(value)) {
+    return Effect.succeed(data)
+  }
+  return Effect.mapError(
+    Effect.fromResult(Base64.decode(value.slice(value.indexOf(",") + 1))),
+    (error) =>
+      AiError.make({
+        module: "AnthropicLanguageModel",
+        method: "prepareMessages",
+        reason: new AiError.InvalidUserInputError({
+          description: `Failed to decode text file data URL: ${error.message}`
+        })
+      })
+  )
+}
+
 const prepareFilePart = Effect.fnUntraced(function*(
   part: Prompt.FilePart,
   cacheControl: typeof Generated.CacheControlEphemeral.Encoded | null,
@@ -1378,17 +1391,19 @@ const prepareFilePart = Effect.fnUntraced(function*(
     const enableCitations = areCitationsEnabled(part)
     const documentOptions = getDocumentMetadata(part)
 
-    const source = isUrlData(part.data)
+    const data = part.mediaType === "text/plain" ? yield* decodeBase64DataUrl(part.data) : part.data
+
+    const source = isUrlData(data)
       ? {
         type: "url",
-        url: getUrlString(part.data)
+        url: getUrlString(data)
       } as const
       : part.mediaType === "application/pdf"
-      ? { type: "base64", media_type: "application/pdf", data: getBase64Data(part.data) } as const
+      ? { type: "base64", media_type: "application/pdf", data: getBase64Data(data) } as const
       : {
         type: "text",
         media_type: "text/plain",
-        data: typeof part.data === "string" ? part.data : new TextDecoder().decode(part.data)
+        data: typeof data === "string" ? data : new TextDecoder().decode(data)
       } as const
 
     return {
@@ -1805,7 +1820,7 @@ const makeResponse = Effect.fnUntraced(
             parts.push({
               type: "tool-call",
               id: part.id,
-              name: toolName,
+              name: toolNameMapper.getCustomName("code_execution"),
               params: { type: part.name, ...part.input },
               providerExecuted: true
             })
@@ -1891,47 +1906,21 @@ const makeResponse = Effect.fnUntraced(
           break
         }
 
-        // Code Execution 20250522
-        case "code_execution_tool_result": {
+        case "code_execution_tool_result":
+        case "bash_code_execution_tool_result":
+        case "text_editor_code_execution_tool_result": {
           const toolName = toolNameMapper.getCustomName("code_execution")
 
           parts.push({
             type: "tool-result",
             id: part.tool_use_id,
             name: toolName,
-            isFailure: part.content.type === "code_execution_tool_result_error",
+            isFailure: part.content.type === "code_execution_tool_result_error" ||
+              part.content.type === "bash_code_execution_tool_result_error" ||
+              part.content.type === "text_editor_code_execution_tool_result_error",
             result: part.content,
             providerExecuted: true
           })
-
-          break
-        }
-
-        // Code Execution 20250825
-        case "bash_code_execution_tool_result":
-        case "text_editor_code_execution_tool_result": {
-          const toolName = toolNameMapper.getCustomName("code_execution")
-
-          if (
-            part.content.type === "bash_code_execution_tool_result_error" ||
-            part.content.type === "text_editor_code_execution_tool_result_error"
-          ) {
-            parts.push({
-              type: "tool-result",
-              id: part.tool_use_id,
-              name: toolName,
-              isFailure: true,
-              result: part.content
-            })
-          } else {
-            parts.push({
-              type: "tool-result",
-              id: part.tool_use_id,
-              name: toolName,
-              isFailure: false,
-              result: part.content
-            })
-          }
 
           break
         }
@@ -2075,7 +2064,8 @@ const makeResponse = Effect.fnUntraced(
           container: rawResponse.container ?? null,
           contextManagement: rawResponse.context_management ?? null,
           usage: rawResponse.usage,
-          stopSequence: rawResponse.stop_sequence
+          stopSequence: rawResponse.stop_sequence,
+          stopDetails: rawResponse.stop_details ?? null
         }
       }
     })
@@ -2107,6 +2097,7 @@ const makeStreamResponse = Effect.fnUntraced(
     let contextManagement: typeof Generated.BetaResponseContextManagement.Encoded | null = null
     let finishReason: Response.FinishReason = "unknown"
     let stopSequence: string | null = null
+    let stopDetails: typeof Generated.BetaRefusalStopDetails.Encoded | null = null
     let rawUsage: typeof Generated.BetaMessage.Encoded["usage"] | null = null
     const mcpToolCalls: Map<string, Response.ToolCallPartEncoded> = new Map()
     const serverToolCalls: Map<string, string> = new Map()
@@ -2160,6 +2151,10 @@ const makeStreamResponse = Effect.fnUntraced(
 
             if (Predicate.isNotNull(event.message.stop_sequence)) {
               stopSequence = event.message.stop_sequence
+            }
+
+            if (Predicate.isNotNullish(event.message.stop_details)) {
+              stopDetails = event.message.stop_details
             }
 
             if (Predicate.isNotNull(event.message.stop_reason)) {
@@ -2266,6 +2261,10 @@ const makeStreamResponse = Effect.fnUntraced(
               stopSequence = event.delta.stop_sequence
             }
 
+            if (Predicate.isNotNullish(event.delta.stop_details)) {
+              stopDetails = event.delta.stop_details
+            }
+
             break
           }
 
@@ -2275,6 +2274,7 @@ const makeStreamResponse = Effect.fnUntraced(
                 container,
                 contextManagement,
                 stopSequence,
+                stopDetails,
                 usage: rawUsage
               }
             }
@@ -2511,7 +2511,9 @@ const makeStreamResponse = Effect.fnUntraced(
                 break
               }
 
-              case "code_execution_tool_result": {
+              case "code_execution_tool_result":
+              case "bash_code_execution_tool_result":
+              case "text_editor_code_execution_tool_result": {
                 const part = event.content_block
                 const toolName = toolNameMapper.getCustomName("code_execution")
 
@@ -2519,38 +2521,12 @@ const makeStreamResponse = Effect.fnUntraced(
                   type: "tool-result",
                   id: part.tool_use_id,
                   name: toolName,
-                  isFailure: part.content.type === "code_execution_tool_result_error",
+                  isFailure: part.content.type === "code_execution_tool_result_error" ||
+                    part.content.type === "bash_code_execution_tool_result_error" ||
+                    part.content.type === "text_editor_code_execution_tool_result_error",
                   result: part.content,
                   providerExecuted: true
                 })
-                break
-              }
-
-              case "bash_code_execution_tool_result":
-              case "text_editor_code_execution_tool_result": {
-                const part = event.content_block
-                const toolName = toolNameMapper.getCustomName("code_execution")
-
-                if (
-                  part.content.type === "bash_code_execution_tool_result_error" ||
-                  part.content.type === "text_editor_code_execution_tool_result_error"
-                ) {
-                  parts.push({
-                    type: "tool-result",
-                    id: part.tool_use_id,
-                    name: toolName,
-                    isFailure: true,
-                    result: part.content
-                  })
-                } else {
-                  parts.push({
-                    type: "tool-result",
-                    id: part.tool_use_id,
-                    name: toolName,
-                    isFailure: false,
-                    result: part.content
-                  })
-                }
                 break
               }
 
