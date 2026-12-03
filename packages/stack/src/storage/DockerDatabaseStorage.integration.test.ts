@@ -599,6 +599,7 @@ describe.runIf(testEngine === "docker")(
               const args = command.args.map(String);
               commands.push(args);
               const following = args[0] === "logs" && args[1] === "--follow";
+              const encode = (text: string) => Stream.succeed(new TextEncoder().encode(text));
               return ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(0),
                 exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
@@ -608,9 +609,13 @@ describe.runIf(testEngine === "docker")(
                 stdout:
                   args[0] === "start"
                     ? Stream.never
-                    : following
-                      ? Stream.succeed(new TextEncoder().encode("supabase-helper-ready\n"))
-                      : Stream.empty,
+                    : args[0] === "inspect" && args.includes("{{.Created}}")
+                      ? encode("2026-12-03T07:40:20.123456789Z\n")
+                      : args[0] === "events"
+                        ? encode("abcdef0123456789\n")
+                        : following
+                          ? encode("supabase-helper-ready\n")
+                          : Stream.empty,
                 stderr: Stream.empty,
                 all: Stream.empty,
                 getInputFd: () => Sink.drain,
@@ -646,7 +651,19 @@ describe.runIf(testEngine === "docker")(
 
           const create = commands.find((args) => args[0] === "create");
           const name = create?.[create.indexOf("--name") + 1];
-          expect(commands).toContainEqual(["logs", "--follow", name]);
+          const startEvents = commands.findIndex((args) => args[0] === "events");
+          expect(commands[startEvents]).toEqual([
+            "events",
+            "--since",
+            "2026-12-03T07:40:20.123456789Z",
+            "--filter",
+            `container=${name}`,
+            "--filter",
+            "event=start",
+          ]);
+          expect(
+            commands.findIndex((args) => args[0] === "logs" && args[1] === "--follow"),
+          ).toBeGreaterThan(startEvents);
           expect(commands.some((args) => args[0] === "exec")).toBe(true);
         }),
       ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),

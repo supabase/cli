@@ -706,9 +706,35 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
           ),
         );
         /* The attach stream can drop the ready line while the helper keeps running, so the
-           helper's log is a second readiness source; a failed or silent follower never wins. */
+           helper's log is a second readiness source; a failed or silent follower never wins.
+           `logs --follow` only follows a running container, so it waits for the start event,
+           which `--since` replays even when the start already happened. */
         const loggedReady = Effect.scoped(
           Effect.gen(function* () {
+            const created = (yield* engineCommand([
+              "inspect",
+              "--format",
+              "{{.Created}}",
+              name,
+            ])).trim();
+            const startEvents = yield* options.spawner.spawn(
+              ChildProcess.make(
+                options.target.engine,
+                [
+                  ...options.target.argv,
+                  "events",
+                  "--since",
+                  created,
+                  "--filter",
+                  `container=${name}`,
+                  "--filter",
+                  "event=start",
+                ],
+                { stdin: "ignore", stdout: "pipe", stderr: "ignore", forceKillAfter: "5 seconds" },
+              ),
+            );
+            if (created === "" || Option.isNone(yield* firstLine(startEvents.stdout)))
+              return Option.none<string>();
             const follower = yield* options.spawner.spawn(
               ChildProcess.make(
                 options.target.engine,
