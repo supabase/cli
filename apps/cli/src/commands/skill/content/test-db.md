@@ -22,8 +22,10 @@ Use `supabase test db` to run pgTAP database tests. Read the overview first (`su
 - A file prints `<path> .. ok` when it passes. A failed assertion prints `# Failed test <n>: "<description>"`, usually with `have:` and `want:` lines, then `Failed <x>/<y> subtests`.
 - `Bad plan. You planned <x> tests but ran <y>` means the count in `plan(<n>)` differs from the assertions that ran; `Dubious, test returned <n>` is the resulting nonzero exit. If stderr also shows `psql:<file>:<line>: ERROR: ...`, the file stopped at that statement. Without such an error, fix `plan(<n>)` or the assertions.
 - The end of the output has `Files=`, `Tests=`, and `Result: PASS`, `FAIL`, or `NOTESTS`.
-- A run failure exits 1 with TAP on stdout and a one-line plain-text message on stderr, such as `error running container: exit 1` or `error running pg_prove: exit 1`, even in JSON mode. It does not say whether tests failed or the setup did, so use the TAP to tell them apart.
-- Errors raised before `pg_prove` runs (stack not running, pgTAP could not be enabled, approval needed) are normal JSON error envelopes with `message` and `suggestion`, and print no TAP. TAP on stdout means `pg_prove` ran; no TAP means a pre-run error.
+- A run failure exits 1 with a one-line plain-text message on stderr, such as `error running container: exit 1` or `error running pg_prove: exit 1`, even in JSON mode. It does not say whether tests failed or the setup did, so use the TAP on stdout to tell them apart.
+- Errors raised before `pg_prove` runs (stack not running, pgTAP could not be enabled, approval needed) are normal JSON error envelopes with `message` and `suggestion`, and print no TAP.
+- No TAP therefore means either a JSON error envelope (a pre-run error) or a plain stderr line from a runner that failed before any test, such as `Cannot detect source of` or `pg_prove run failed: ...`. Match that text against the setup list below.
+- If stderr shows `failed to disable pgTAP: ...`, `pgtap` is still installed on that database even when the result is `PASS`. Tell the user.
 
 ## Test failure or setup failure
 
@@ -37,23 +39,25 @@ A failure is a setup failure when the tests never ran or ran against the wrong s
 - **"Cannot detect source of '<path>'" with a Perl stack trace and `exit 2`.** A file path does not exist. Fix the path.
 - **`pg_prove run failed: ...` (experimental stack backend).** Check that every path exists, fix it, and run once.
 - **`relation ... does not exist`, `function ... does not exist`, or a schema assertion such as `has_table` or `has_column` failing for an object your migrations define.** Pending migrations may not be applied locally. Run `supabase migration list --output-format json`: a row with an empty `remote` is not applied to the local database (the JSON key is `remote`; the text column is "Local DB"). Apply it with `supabase migration up`, then run the tests. If the object is not in any migration, the schema or the test is wrong: fix it.
-- **`migration up` or a reset fails with "Found local migration files to be inserted before the last migration".** Ask the user whether the older files were ever applied. Never guess `--include-all`.
+- **`migration up` fails with "Found local migration files to be inserted before the last migration".** Ask the user whether the older files were ever applied. Never guess `--include-all`.
 
 ## When to reset
 
 `supabase test db` does not reset anything. Reset is not the first step after a failure: decide by the cause.
 
-- Use `migration up` when the cause is pending migrations. It keeps local data.
+Run the recovery commands (`migration list`, `migration up`, `db reset`) with the same `--stack` and `--workdir` as the failing test run, so they act on the database the tests ran against.
+
+- Use `migration up` when the cause is pending migrations. It applies every pending migration in place without wiping the database; read the pending SQL first, since it can change data.
 - A reset helps only when the local database is not what the migrations describe: an earlier run left committed rows behind (for example `duplicate key value violates unique constraint` or `already exists` from a test that passed on a clean database), the schema was changed outside migrations, or a migration file was edited after it was applied. In the last two cases an assertion on an object your migrations define can fail even though `migration list` shows every migration applied.
 - A reset does not help when the cause is the test or the schema code: a wrong expectation, a SQL or syntax error in a test, a plan mismatch, missing files, a stopped stack, or a missing extension.
-- A reset deletes all local data. Run `supabase db reset` only after the user confirms the data can be discarded. After it, run the tests once. If they still fail, the cause is not local state; fix the test or the schema.
+- A reset deletes all local data. Run `supabase db reset` only after the user confirms the data can be discarded, naming the stack or checkout it will wipe. After it, run the tests once. If they still fail, the cause is not local state; fix the test or the schema.
 
 ## Hosted databases
 
 - `--remote` is supported: `--remote` for the linked project, or `--remote=<ref|branch|url>`. Prefer running tests locally. Run against a hosted database only when the user asks for it.
 - The command is not read-only. It creates `pgtap` on the hosted database, runs your test files there as SQL, and drops `pgtap` afterwards unless it was already installed. Test SQL can write hosted data: read it for writes and transaction boundaries. A `ROLLBACK` undoes only the current transaction, not anything committed earlier in the file.
-- Unless approval is already present, the first run fails with "Confirmation required: Run pgTAP tests". The error does not list the files. Resolve bare `--remote` to a specific ref first. Show the user the target (name a URL by its host, port, and database), the test paths, and the SQL in them, and ask. A run with `--yes` can also remove the project's network bans while connecting; tell the user. After the user approves, re-run the same command with `--yes` added and `--remote=<target>` set to the exact approved ref, branch, or URL. If it succeeds, do not run it again.
-- Credentials and linking work as in the overview.
+- Unless approval is already present, the first run fails with "Confirmation required: Run pgTAP tests". The error does not list the files. Resolve bare `--remote` to a specific ref first. Show the user the target (name a URL by its host, port, and database), the test paths, and the SQL in them, including files that a test pulls in with `\i` or `\ir`, and ask. A run with `--yes` can also remove the project's network bans while connecting; tell the user. Files are read again on every run: if a test or an included file changes after approval, ask again. After the user approves, re-run the same command with `--yes` added and `--remote=<target>` set to the exact approved ref, branch, or URL. If it succeeds, do not run it again.
+- Credentials and linking work as in the overview, except that `test db` has no `--password` flag. It takes a database password only from `SUPABASE_DB_PASSWORD` (for the linked project) or from an approved `--remote=<postgres url>`.
 
 ## Examples
 
