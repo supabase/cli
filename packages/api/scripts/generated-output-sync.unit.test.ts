@@ -85,9 +85,9 @@ const expectSameSource = (rendered: string, fileName: string) =>
     );
   });
 
-// Rendering contracts.ts runs the real schema codegen for every operation,
-// which takes well over vitest's default 5s budget.
-const RENDER_TIMEOUT_MS = 120_000;
+// Each case renders and spawns oxfmt on a file of up to ~1 MB, which can
+// exceed vitest's default 5s budget when the whole repo's tests share the CPU.
+const RENDER_TIMEOUT_MS = 30_000;
 
 const document = await Effect.runPromise(loadSpec.pipe(Effect.provide(NodeServices.layer)));
 
