@@ -829,37 +829,30 @@ export const runCli = Effect.fnUntraced(function* <
     Layer.provideMerge(ttyLayer),
     Layer.provideMerge(BunServices.layer),
   );
-  const signalAwareProgram = Effect.scoped(
-    Effect.gen(function* () {
-      const processControl = yield* ProcessControl;
-      yield* processControl.holdSignals(["SIGINT", "SIGTERM"]);
-      const cliFiber = yield* cliProgram.pipe(Effect.forkScoped);
-      const outcome = yield* Effect.raceFirst(
-        Fiber.await(cliFiber).pipe(Effect.map((exit) => ({ _tag: "cli" as const, exit }))),
-        processControl
-          .awaitSignal()
-          .pipe(Effect.map((signal) => ({ _tag: "signal" as const, signal }))),
-      );
-
-      if (Predicate.isTagged(outcome, "signal")) {
-        // SIGHUP must also stay held once cleanup begins.
-        yield* Effect.scoped(
-          processControl.holdSignals(["SIGHUP"]).pipe(Effect.andThen(Fiber.interrupt(cliFiber))),
+  const signalAwareProgram = (holdUntilExit: Effect.Effect<void>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const processControl = yield* ProcessControl;
+        yield* holdUntilExit;
+        const cliFiber = yield* cliProgram.pipe(Effect.forkScoped);
+        const outcome = yield* Effect.raceFirst(
+          Fiber.await(cliFiber).pipe(Effect.map((exit) => ({ _tag: "cli" as const, exit }))),
+          processControl
+            .awaitSignal()
+            .pipe(Effect.map((signal) => ({ _tag: "signal" as const, signal }))),
         );
-        return yield* Effect.interrupt;
-      }
 
-      return yield* outcome.exit;
-    }),
-  ).pipe(Effect.provide(signalAwareLayer));
+        if (Predicate.isTagged(outcome, "signal")) {
+          // SIGHUP must also stay held once cleanup begins.
+          yield* Effect.scoped(
+            processControl.holdSignals(["SIGHUP"]).pipe(Effect.andThen(Fiber.interrupt(cliFiber))),
+          );
+          return yield* Effect.interrupt;
+        }
 
-  const selfManagedSignalProgram = Effect.scoped(
-    Effect.gen(function* () {
-      const processControl = yield* ProcessControl;
-      yield* processControl.holdSignals(["SIGINT", "SIGTERM"]);
-      return yield* cliProgram;
-    }),
-  ).pipe(Effect.provide(processControlLayer));
+        return yield* outcome.exit;
+      }),
+    ).pipe(Effect.provide(signalAwareLayer));
 
   const handledRuntimeLayer = Layer.mergeAll(processControlLayer, runtimeInfoLayer, ttyLayer);
   const runToExitCodeLayer = outputLayerFor(outputFormat).pipe(
@@ -911,7 +904,7 @@ export const runCli = Effect.fnUntraced(function* <
               const trailers = yield* successTrailer.takeAll;
               if (afterSuccessHook !== undefined || trailers.length > 0) {
                 yield* Effect.scoped(
-                  processControl.holdSignals(["SIGINT", "SIGTERM", "SIGHUP"]).pipe(
+                  processControl.holdSignals(["SIGHUP"]).pipe(
                     Effect.andThen(
                       Effect.gen(function* () {
                         if (afterSuccessHook !== undefined) {
@@ -962,14 +955,22 @@ export const runCli = Effect.fnUntraced(function* <
     }).pipe(Effect.provide(runToExitCodeLayer));
 
   // The exit code is resolved inside the traced scope so its flush completes before
-  // `processControl.exit`, which skips finalizers.
-  const handledProgram = <A, E, R>(program: Effect.Effect<A, E, R>) =>
+  // `processControl.exit`, which skips finalizers. The program installs the SIGINT and SIGTERM hold
+  // right before it starts listening for them, and the hold lasts until that exit: a terminal
+  // Ctrl-C reaches the shim's group and is forwarded again, so repeats can land late.
+  const handledProgram = <A, E, R>(
+    program: (holdUntilExit: Effect.Effect<void>) => Effect.Effect<A, E, R>,
+  ) =>
     Effect.gen(function* () {
       const processControl = yield* ProcessControl;
+      const untilExit = yield* Scope.Scope;
+      const heldProgram = program(
+        processControl.holdSignals(["SIGINT", "SIGTERM"]).pipe(Scope.provide(untilExit)),
+      );
       const exitCode = yield* resolveTraceSettings.pipe(
         Effect.flatMap((settings) =>
           withTraceExport(settings, { "process.boot_ms": bootMs })(
-            runToExitCode(program).pipe(
+            runToExitCode(heldProgram).pipe(
               Effect.tap((code) => Effect.annotateCurrentSpan("process.exit_code", code)),
               Effect.filterOrFail(
                 (code) => code === 0,
@@ -982,6 +983,7 @@ export const runCli = Effect.fnUntraced(function* <
       );
       return yield* processControl.exit(exitCode);
     }).pipe(
+      Effect.scoped,
       Effect.withTracerEnabled(false),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provide(handledProgramLayer),
@@ -990,5 +992,7 @@ export const runCli = Effect.fnUntraced(function* <
   if (useGlobalSignalInterrupt) {
     return yield* handledProgram(signalAwareProgram);
   }
-  return yield* handledProgram(selfManagedSignalProgram);
+  return yield* handledProgram((holdUntilExit) =>
+    holdUntilExit.pipe(Effect.andThen(Effect.scoped(cliProgram))),
+  );
 });
