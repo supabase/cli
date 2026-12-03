@@ -641,7 +641,14 @@ describe("fromConfigDocument — CLI-only field exclusion (CLI-2316)", () => {
         seed: { enabled: false },
         settings: { max_connections: 5 },
       },
-      auth: { email: { enabled: true }, sms: { enabled: true } },
+      auth: {
+        email: { enabled: true },
+        sms: { enabled: true },
+        third_party: {
+          workos: { enabled: true, issuer_url: "https://workos.example" },
+          custom: { keycloak: { enabled: true, issuer_url: "http://localhost:8080/realms/demo" } },
+        },
+      },
       realtime: { enabled: false, ip_version: "IPv6", max_header_length: 1 },
       experimental: {
         compute: true,
@@ -667,6 +674,7 @@ describe("fromConfigDocument — CLI-only field exclusion (CLI-2316)", () => {
     expect(projected.api?.max_rows).toBe(42);
     expect(projected.db?.settings?.max_connections).toBe(5);
     expect(projected.experimental?.webhooks).toEqual({ enabled: true });
+    expect(projected.auth?.third_party?.workos?.issuer_url).toBe("https://workos.example");
     // Proves the exclusion is per-field, not a `db.pooler`- or `db`-wide wipe: these are declared
     // right alongside the excluded `pooler.enabled`/`pooler.port` above.
     expect(projected.db?.major_version).toBe(15);

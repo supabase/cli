@@ -1,10 +1,11 @@
-import { Data, Effect, Schema } from "effect";
+import { Data, Effect, Equal, Order, Predicate, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import {
   actionability,
   ErrorActionabilityId,
   type CliErrorActionabilityDeclaration,
 } from "../telemetry/error-actionability.ts";
+import { escapeControlCharacters } from "../output/escape-control-characters.ts";
 
 const remoteJwksTimeoutMs = 10_000;
 
@@ -95,27 +96,39 @@ export interface ThirdPartyProvidersLike {
   };
   readonly clerk: { readonly enabled: boolean; readonly domain?: string };
   readonly workos: { readonly enabled: boolean; readonly issuer_url?: string };
-  readonly custom_oidc: { readonly enabled: boolean; readonly issuer_url?: string };
+  readonly custom?: Readonly<
+    Record<string, { readonly enabled: boolean; readonly issuer_url?: string }>
+  >;
 }
+
+/** One issuer whose remote signing keys are published, named by the config table declaring it. */
+export interface RemoteJwksSource {
+  readonly configPath: string;
+  readonly issuerUrl: string;
+}
+
+const customConfigPath = (name: string) => `auth.third_party.custom.${name}`;
+
+/** Whether `value` can serve as an OIDC discovery base: an absolute http(s) URL with no query or fragment. */
+export function isIssuerUrl(value: string): boolean {
+  if (/[\s\p{Cc}?#]/u.test(value)) return false;
+  const url = URL.parse(value);
+  return url !== null && (url.protocol === "http:" || url.protocol === "https:");
+}
+
+/** The config error for a custom issuer URL that {@link isIssuerUrl} rejects. */
+export const invalidCustomIssuerUrlMessage = (name: string) =>
+  `Invalid config: ${customConfigPath(name)}.issuer_url must be an absolute http or https URL without a query or fragment.`;
 
 const clerkDomainPattern = /^(clerk([.][a-z0-9-]+){2,}|([a-z0-9-]+[.])+clerk[.]accounts[.]dev)$/;
 
-/**
- * Rejects more than one enabled third-party provider, validates the enabled provider's
- * required field(s), then builds its OIDC issuer URL. Throws a plain `Error` with the
- * established message text on a validation failure; returns `undefined` when no provider is
- * enabled.
- */
-export function resolveThirdPartyIssuerUrl(
-  thirdParty: ThirdPartyProvidersLike,
-): string | undefined {
+function namedIssuerUrl(thirdParty: ThirdPartyProvidersLike): string | undefined {
   const enabledProviders = [
     thirdParty.firebase.enabled ? "firebase" : undefined,
     thirdParty.auth0.enabled ? "auth0" : undefined,
     thirdParty.aws_cognito.enabled ? "aws_cognito" : undefined,
     thirdParty.clerk.enabled ? "clerk" : undefined,
     thirdParty.workos.enabled ? "workos" : undefined,
-    thirdParty.custom_oidc.enabled ? "custom_oidc" : undefined,
   ].filter((value): value is NonNullable<typeof value> => value !== undefined);
 
   if (enabledProviders.length > 1) {
@@ -181,28 +194,53 @@ export function resolveThirdPartyIssuerUrl(
     return thirdParty.workos.issuer_url;
   }
 
-  if (thirdParty.custom_oidc.enabled) {
-    if ((thirdParty.custom_oidc.issuer_url ?? "").length === 0) {
-      throw new Error(
-        "Invalid config: auth.third_party.custom_oidc is enabled but without a issuer_url.",
-      );
-    }
-    return thirdParty.custom_oidc.issuer_url;
-  }
-
   return undefined;
 }
 
+const enabledCustomEntries = (thirdParty: ThirdPartyProvidersLike) =>
+  Object.entries(thirdParty.custom ?? {})
+    .filter(([, entry]) => entry.enabled)
+    .sort(([left], [right]) => Order.String(left, right));
+
+const namedSource = (thirdParty: ThirdPartyProvidersLike, issuerUrl: string | undefined) => {
+  const provider = (["firebase", "auth0", "aws_cognito", "clerk", "workos"] as const).find(
+    (name) => thirdParty[name].enabled,
+  );
+  return provider === undefined || issuerUrl === undefined || issuerUrl.length === 0
+    ? []
+    : [{ configPath: `auth.third_party.${provider}`, issuerUrl }];
+};
+
 /**
- * Builds the OIDC issuer URL for whichever third-party provider is enabled, with no
- * validation: the first enabled provider (firebase, auth0, aws_cognito, clerk, workos,
- * custom_oidc, in that order) wins, and a missing required field produces a URL with an empty
- * segment (or `undefined` for workos and custom_oidc) rather than throwing. Used where
- * {@link resolveThirdPartyIssuerUrl}'s "at most one enabled" and required-field checks don't apply.
+ * Rejects more than one enabled named provider and validates the enabled provider's required
+ * field(s) and every enabled custom issuer, then lists the issuers to fetch keys from: the named
+ * provider first, then custom issuers by name. Throws a plain `Error` with the established
+ * message text on a validation failure.
  */
-export function thirdPartyIssuerUrlUnchecked(
+export function resolveThirdPartyIssuers(
   thirdParty: ThirdPartyProvidersLike,
-): string | undefined {
+): ReadonlyArray<RemoteJwksSource> {
+  const named = namedSource(thirdParty, namedIssuerUrl(thirdParty));
+  const custom = enabledCustomEntries(thirdParty).map(([name, entry]) => {
+    const issuerUrl = entry.issuer_url ?? "";
+    if (issuerUrl.length === 0) {
+      throw new Error(
+        `Invalid config: ${customConfigPath(name)} is enabled but without an issuer_url.`,
+      );
+    }
+    if (!isIssuerUrl(issuerUrl)) throw new Error(invalidCustomIssuerUrlMessage(name));
+    return { configPath: customConfigPath(name), issuerUrl };
+  });
+  return [...named, ...custom];
+}
+
+/**
+ * Builds the OIDC issuer URL for whichever named provider is enabled, with no validation: the
+ * first enabled provider (firebase, auth0, aws_cognito, clerk, workos, in that order) wins, and a
+ * missing required field produces a URL with an empty segment (or `undefined` for workos) rather
+ * than throwing.
+ */
+function namedIssuerUrlUnchecked(thirdParty: ThirdPartyProvidersLike): string | undefined {
   if (thirdParty.firebase.enabled) {
     return `https://securetoken.google.com/${thirdParty.firebase.project_id ?? ""}`;
   }
@@ -220,10 +258,25 @@ export function thirdPartyIssuerUrlUnchecked(
   if (thirdParty.workos.enabled) {
     return thirdParty.workos.issuer_url;
   }
-  if (thirdParty.custom_oidc.enabled) {
-    return thirdParty.custom_oidc.issuer_url;
-  }
   return undefined;
+}
+
+/**
+ * Lists the issuers {@link resolveThirdPartyIssuers} would, without throwing: the first enabled
+ * named provider unvalidated, then every enabled custom issuer whose URL {@link isIssuerUrl}
+ * accepts. Used where those checks don't apply, such as while Auth is disabled.
+ */
+export function thirdPartyIssuersUnchecked(
+  thirdParty: ThirdPartyProvidersLike,
+): ReadonlyArray<RemoteJwksSource> {
+  return [
+    ...namedSource(thirdParty, namedIssuerUrlUnchecked(thirdParty)),
+    ...enabledCustomEntries(thirdParty).flatMap(([name, entry]) =>
+      entry.issuer_url !== undefined && isIssuerUrl(entry.issuer_url)
+        ? [{ configPath: customConfigPath(name), issuerUrl: entry.issuer_url }]
+        : [],
+    ),
+  ];
 }
 
 /** Failure to discover or retrieve a provider's public signing keys. */
@@ -234,6 +287,15 @@ class RemoteJwksError extends Data.TaggedError("RemoteJwksError")<{
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return this.reason === "response" ? actionability.apiStatus : actionability.externalNetwork;
+  }
+}
+
+/** Two issuers publish a signing key with the same `kid`, so a verifier cannot tell them apart. */
+export class RemoteJwksKidCollisionError extends Data.TaggedError("RemoteJwksKidCollisionError")<{
+  readonly message: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidConfig;
   }
 }
 
@@ -287,8 +349,8 @@ const readRemoteDocument = Effect.fnUntraced(function* <A>(
 
 /** Resolves remote signing keys through OIDC discovery, bounding each complete response read. */
 export const resolveRemoteJwks = Effect.fnUntraced(function* (issuerUrl: string) {
-  /* OIDC Discovery 1.0 §4: drop the issuer's trailing slash before appending the well-known path. */
-  const discoveryUrl = `${issuerUrl.replace(/\/$/, "")}/.well-known/openid-configuration`;
+  /* OIDC Discovery 1.0 §4: drop the issuer's trailing slashes before appending the well-known path. */
+  const discoveryUrl = `${issuerUrl.replace(/\/+$/, "")}/.well-known/openid-configuration`;
   const discovery = yield* readRemoteDocument(
     discoveryUrl,
     discoverySchema,
@@ -301,3 +363,148 @@ export const resolveRemoteJwks = Effect.fnUntraced(function* (issuerUrl: string)
   );
   return jwks.keys;
 });
+
+const keyId = (key: unknown): string | undefined =>
+  Predicate.hasProperty(key, "kid") && typeof key.kid === "string" && key.kid.length > 0
+    ? key.kid
+    : undefined;
+
+/** Whether `source` is an `auth.third_party.custom.<name>` issuer rather than a named provider. */
+export const isCustomSource = (source: RemoteJwksSource) =>
+  source.configPath.startsWith(customConfigPath(""));
+
+/**
+ * The warning a serve path prints for a source whose keys it skipped. Named providers keep their
+ * established text.
+ */
+export const skippedRemoteJwksWarning = (
+  error: { readonly message: string },
+  source: RemoteJwksSource,
+) =>
+  `Unable to refresh third-party JWKS: ${escapeControlCharacters(error.message)}. ${isCustomSource(source) ? "Skipping that issuer's signing keys" : "Using local signing keys"}.\n`;
+
+const fetchSourceKeys = (source: RemoteJwksSource) =>
+  resolveRemoteJwks(source.issuerUrl).pipe(
+    /* Named providers keep their established failure messages. */
+    Effect.mapError((error) =>
+      isCustomSource(source)
+        ? new RemoteJwksError({
+            message: `${source.configPath}: ${error.message}`,
+            reason: error.reason,
+            cause: error.cause,
+          })
+        : error,
+    ),
+  );
+
+const mergeSourceKeys = Effect.fn("Auth.resolveRemoteJwksSources")(function* <E, R>(
+  sources: ReadonlyArray<RemoteJwksSource>,
+  fetchKeys: (source: RemoteJwksSource) => Effect.Effect<ReadonlyArray<unknown>, E, R>,
+) {
+  yield* Effect.annotateCurrentSpan("auth.jwks.sources", sources.length);
+  const fetched = yield* Effect.forEach(
+    sources,
+    (source) => fetchKeys(source).pipe(Effect.map((keys) => ({ source, keys }))),
+    { concurrency: 4 },
+  );
+  /* One pass groups each kid's keys and notes the first other issuer that publishes it. */
+  const published = new Map<
+    string,
+    {
+      readonly configPath: string;
+      otherConfigPath: string | undefined;
+      readonly entries: Array<{ readonly configPath: string; readonly key: unknown }>;
+    }
+  >();
+  for (const { source, keys: sourceKeys } of fetched) {
+    for (const key of sourceKeys) {
+      const kid = keyId(key);
+      if (kid === undefined) continue;
+      const entry = { configPath: source.configPath, key };
+      const group = published.get(kid);
+      if (group === undefined) {
+        published.set(kid, {
+          configPath: source.configPath,
+          otherConfigPath: undefined,
+          entries: [entry],
+        });
+      } else {
+        group.entries.push(entry);
+        if (group.otherConfigPath === undefined && source.configPath !== group.configPath) {
+          group.otherConfigPath = source.configPath;
+        }
+      }
+    }
+  }
+  /*
+   * A kid one issuer owns is kept as is. A shared kid must carry one key, so every copy is checked
+   * against the first; an identical copy cannot mask a different key.
+   */
+  const shared = new Set<string>();
+  for (const [kid, { configPath, otherConfigPath, entries }] of published) {
+    if (otherConfigPath === undefined) continue;
+    const representative = entries[0]?.key;
+    const conflict = entries.find((entry) => !Equal.equals(entry.key, representative));
+    if (conflict !== undefined) {
+      return yield* new RemoteJwksKidCollisionError({
+        message: `Invalid config: ${configPath} and ${conflict.configPath === configPath ? otherConfigPath : conflict.configPath} both publish a signing key with kid "${escapeControlCharacters(kid)}". Disable one of them.`,
+      });
+    }
+    shared.add(kid);
+  }
+  /* Two matching keys under one kid still break the verifier, so a shared kid is emitted once. */
+  const emitted = new Set<string>();
+  const keys = fetched.flatMap(({ keys: sourceKeys }) =>
+    sourceKeys.filter((key) => {
+      const kid = keyId(key);
+      if (kid === undefined || !shared.has(kid)) return true;
+      if (emitted.has(kid)) return false;
+      emitted.add(kid);
+      return true;
+    }),
+  );
+  yield* Effect.annotateCurrentSpan("auth.jwks.keys", keys.length);
+  return keys;
+});
+
+/**
+ * Fetches every source's signing keys, at most four at a time, and returns them in source order.
+ * A custom issuer's failure names its config table. A `kid` two sources publish with different
+ * keys fails; an identical copy is kept once. With `onFetchFailure`, a source whose keys cannot be
+ * fetched is reported to it and contributes no keys instead of failing the batch.
+ */
+export function resolveRemoteJwksSources(
+  sources: ReadonlyArray<RemoteJwksSource>,
+): Effect.Effect<
+  ReadonlyArray<unknown>,
+  RemoteJwksError | RemoteJwksKidCollisionError,
+  HttpClient.HttpClient
+>;
+export function resolveRemoteJwksSources<R>(
+  sources: ReadonlyArray<RemoteJwksSource>,
+  onFetchFailure: (
+    error: RemoteJwksError,
+    source: RemoteJwksSource,
+  ) => Effect.Effect<void, never, R>,
+): Effect.Effect<ReadonlyArray<unknown>, RemoteJwksKidCollisionError, HttpClient.HttpClient | R>;
+export function resolveRemoteJwksSources<R>(
+  sources: ReadonlyArray<RemoteJwksSource>,
+  onFetchFailure?: (
+    error: RemoteJwksError,
+    source: RemoteJwksSource,
+  ) => Effect.Effect<void, never, R>,
+): Effect.Effect<
+  ReadonlyArray<unknown>,
+  RemoteJwksError | RemoteJwksKidCollisionError,
+  HttpClient.HttpClient | R
+> {
+  return onFetchFailure === undefined
+    ? mergeSourceKeys(sources, fetchSourceKeys)
+    : mergeSourceKeys(sources, (source) =>
+        fetchSourceKeys(source).pipe(
+          Effect.catchTag("RemoteJwksError", (error) =>
+            onFetchFailure(error, source).pipe(Effect.as([])),
+          ),
+        ),
+      );
+}

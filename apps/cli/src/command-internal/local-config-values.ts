@@ -7,13 +7,13 @@ import {
   DEFAULT_POSTGRES_ROOT_KEY,
 } from "@supabase/stack/defaults";
 import { defaultPublishableKey, defaultSecretKey } from "../shared/stack-constants.ts";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 
 import {
-  resolveRemoteJwks,
-  resolveThirdPartyIssuerUrl,
-  thirdPartyIssuerUrlUnchecked,
+  resolveRemoteJwksSources,
+  resolveThirdPartyIssuers,
+  thirdPartyIssuersUnchecked,
   toPublicJwk,
 } from "../shared/auth/jwks.ts";
 import { resolveApiExternalUrl } from "./api-url.ts";
@@ -58,7 +58,7 @@ interface SmtpInput {
 }
 
 interface ThirdPartyInput {
-  readonly provider: "firebase" | "auth0" | "cognito" | "clerk" | "workos" | "custom_oidc";
+  readonly provider: "firebase" | "auth0" | "cognito" | "clerk" | "workos";
   readonly requiredField: string;
   readonly cognitoUserPoolRegion?: string;
 }
@@ -401,12 +401,6 @@ export function resolveThirdPartyProviders(
   if (thirdParty.workos.enabled) {
     resolved.push({ provider: "workos", requiredField: thirdParty.workos.issuer_url ?? "" });
   }
-  if (thirdParty.custom_oidc.enabled) {
-    resolved.push({
-      provider: "custom_oidc",
-      requiredField: thirdParty.custom_oidc.issuer_url ?? "",
-    });
-  }
   return resolved;
 }
 
@@ -637,30 +631,25 @@ export const resolveLocalJwks = Effect.fnUntraced(function* (
     workdir,
   )) ?? [DEFAULT_SIGNING_KEY];
 
-  // `resolveThirdPartyIssuerUrl`'s "at most one enabled" + required-field checks are only
+  // `resolveThirdPartyIssuers`' "at most one enabled" + required-field checks are only
   // meaningful while auth is enabled; when auth is disabled they are skipped, so the
-  // unchecked, no-throw issuer-url builder applies instead.
+  // unchecked, no-throw issuer builder applies instead.
   const thirdParty = config.auth.third_party;
-  const issuerUrl = Option.fromNullishOr(
-    yield* Effect.try({
-      try: () =>
-        config.auth.enabled
-          ? resolveThirdPartyIssuerUrl(thirdParty)
-          : thirdPartyIssuerUrlUnchecked(thirdParty),
-      catch: (cause) =>
-        cause instanceof ConfigValidateError
-          ? cause
-          : new ConfigValidateError(cause instanceof Error ? cause.message : String(cause)),
-    }),
-  ).pipe(Option.filter((value) => value.length > 0));
-  const keys: unknown[] = [];
-  if (Option.isSome(issuerUrl)) {
-    keys.push(
-      ...(yield* resolveRemoteJwks(issuerUrl.value).pipe(
-        Effect.mapError((cause) => new ConfigValidateError(cause.message)),
-      )),
-    );
-  }
+  const issuers = yield* Effect.try({
+    try: () =>
+      config.auth.enabled
+        ? resolveThirdPartyIssuers(thirdParty)
+        : thirdPartyIssuersUnchecked(thirdParty),
+    catch: (cause) =>
+      cause instanceof ConfigValidateError
+        ? cause
+        : new ConfigValidateError(cause instanceof Error ? cause.message : String(cause)),
+  });
+  const keys: unknown[] = [
+    ...(yield* resolveRemoteJwksSources(issuers).pipe(
+      Effect.mapError((cause) => new ConfigValidateError(cause.message)),
+    )),
+  ];
   keys.push(...signingKeys.map(toPublicJwk));
   if (signingKeysPath === undefined || signingKeysPath.length === 0) {
     keys.push({ kty: "oct", k: Base64Url.encode(jwtSecret) });

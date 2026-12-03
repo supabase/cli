@@ -599,9 +599,6 @@
         "clerk": {
           "enabled": false
         },
-        "custom_oidc": {
-          "enabled": false
-        },
         "firebase": {
           "enabled": false
         },
@@ -986,9 +983,6 @@
               "enabled": false
             },
             "clerk": {
-              "enabled": false
-            },
-            "custom_oidc": {
               "enabled": false
             },
             "firebase": {

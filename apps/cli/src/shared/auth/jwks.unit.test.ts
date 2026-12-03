@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  resolveThirdPartyIssuerUrl,
-  thirdPartyIssuerUrlUnchecked,
+  isIssuerUrl,
+  resolveThirdPartyIssuers,
+  thirdPartyIssuersUnchecked,
   toPublicJwk,
   type ThirdPartyProvidersLike,
 } from "./jwks.ts";
@@ -31,37 +32,99 @@ describe("toPublicJwk", () => {
   });
 });
 
-describe("auth.third_party.custom_oidc", () => {
+describe("third-party issuers", () => {
   const thirdParty = (overrides: Partial<ThirdPartyProvidersLike>): ThirdPartyProvidersLike => ({
     firebase: { enabled: false },
     auth0: { enabled: false },
     aws_cognito: { enabled: false },
     clerk: { enabled: false },
     workos: { enabled: false },
-    custom_oidc: { enabled: false },
     ...overrides,
   });
-  const issuer_url = "http://localhost:8080/realms/demo";
+  const keycloak = "http://localhost:8080/realms/demo";
 
-  it("uses the configured issuer URL as is", () => {
-    const enabled = thirdParty({ custom_oidc: { enabled: true, issuer_url } });
-    expect(resolveThirdPartyIssuerUrl(enabled)).toBe(issuer_url);
-    expect(thirdPartyIssuerUrlUnchecked(enabled)).toBe(issuer_url);
-  });
-
-  it("requires an issuer_url", () => {
-    expect(() =>
-      resolveThirdPartyIssuerUrl(thirdParty({ custom_oidc: { enabled: true } })),
-    ).toThrow("Invalid config: auth.third_party.custom_oidc is enabled but without a issuer_url.");
-  });
-
-  it("counts toward the one enabled provider limit", () => {
-    const both = thirdParty({
-      workos: { enabled: true, issuer_url },
-      custom_oidc: { enabled: true, issuer_url },
+  it("lists the named provider first, then enabled custom issuers by name", () => {
+    const config = thirdParty({
+      workos: { enabled: true, issuer_url: "https://workos.example" },
+      custom: {
+        zitadel: { enabled: true, issuer_url: "https://zitadel.example" },
+        authentik: { enabled: false, issuer_url: "https://authentik.example" },
+        keycloak: { enabled: true, issuer_url: keycloak },
+      },
     });
-    expect(() => resolveThirdPartyIssuerUrl(both)).toThrow(
+    const expected = [
+      { configPath: "auth.third_party.workos", issuerUrl: "https://workos.example" },
+      { configPath: "auth.third_party.custom.keycloak", issuerUrl: keycloak },
+      { configPath: "auth.third_party.custom.zitadel", issuerUrl: "https://zitadel.example" },
+    ];
+    expect(resolveThirdPartyIssuers(config)).toEqual(expected);
+    expect(thirdPartyIssuersUnchecked(config)).toEqual(expected);
+  });
+
+  it("still allows only one named provider", () => {
+    const both = thirdParty({
+      workos: { enabled: true, issuer_url: "https://workos.example" },
+      clerk: { enabled: true, domain: "clerk.example.com" },
+    });
+    expect(() => resolveThirdPartyIssuers(both)).toThrow(
       "Invalid config: Only one third_party provider allowed to be enabled at a time.",
     );
+  });
+
+  it("requires an enabled custom issuer to have a usable issuer_url", () => {
+    expect(() =>
+      resolveThirdPartyIssuers(thirdParty({ custom: { keycloak: { enabled: true } } })),
+    ).toThrow(
+      "Invalid config: auth.third_party.custom.keycloak is enabled but without an issuer_url.",
+    );
+    expect(() =>
+      resolveThirdPartyIssuers(
+        thirdParty({ custom: { keycloak: { enabled: true, issuer_url: "keycloak.local/demo" } } }),
+      ),
+    ).toThrow(
+      "Invalid config: auth.third_party.custom.keycloak.issuer_url must be an absolute http or https URL without a query or fragment.",
+    );
+  });
+
+  it("skips unusable custom issuers without throwing when unchecked", () => {
+    const config = thirdParty({
+      custom: {
+        missing: { enabled: true },
+        relative: { enabled: true, issuer_url: "keycloak.local/demo" },
+        keycloak: { enabled: true, issuer_url: keycloak },
+      },
+    });
+    expect(thirdPartyIssuersUnchecked(config)).toEqual([
+      { configPath: "auth.third_party.custom.keycloak", issuerUrl: keycloak },
+    ]);
+  });
+});
+
+describe("isIssuerUrl", () => {
+  it.each([
+    "https://idp.example.com",
+    "http://localhost:8080/realms/demo",
+    "http://127.0.0.1:9000/",
+    "https://idp.example.com/tenant//",
+  ])("accepts %s", (value) => {
+    expect(isIssuerUrl(value)).toBe(true);
+  });
+
+  it.each([
+    "",
+    "keycloak.local/realms/demo",
+    "/realms/demo",
+    "file:///etc/passwd",
+    "ftp://idp.example.com",
+    "https://idp.example.com?",
+    "https://idp.example.com/?tenant=a",
+    "https://idp.example.com#",
+    "https://idp.example.com/#keys",
+    " https://idp.example.com",
+    "https://idp.example.com/realms/de mo",
+    "https://a\u0000",
+    "https://a\u0001",
+  ])("rejects %j", (value) => {
+    expect(isIssuerUrl(value)).toBe(false);
   });
 });

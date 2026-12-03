@@ -418,9 +418,6 @@
           "clerk": {
             "enabled": false
           },
-          "custom_oidc": {
-            "enabled": false
-          },
           "firebase": {
             "enabled": false
           },

@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { type CliConfigTableRuleIssue, tableRuleFilter } from "../table-rule.ts";
 
 const tags = ["auth"];
 
@@ -10,6 +11,24 @@ const enabledField = Schema.Boolean.annotate({
   description: "Enable this third-party auth provider.",
   tags,
 }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultEnabled)));
+
+const customIssuerName = /^[a-z][a-z0-9_]*$/u;
+
+/** The `[auth.third_party.custom]` entry-name issues; a name must map to one env-name segment. */
+export function cliConfigThirdPartyCustomIssues(
+  custom: Readonly<Record<string, unknown>>,
+): ReadonlyArray<CliConfigTableRuleIssue> {
+  return Object.keys(custom).flatMap((name) =>
+    customIssuerName.test(name)
+      ? []
+      : [
+          {
+            path: [name],
+            message: `Invalid config: auth.third_party.custom.${name} must be named with lowercase letters, digits and underscores, starting with a letter.`,
+          },
+        ],
+  );
+}
 
 export const third_party = Schema.Struct({
   firebase: Schema.Struct({
@@ -69,13 +88,25 @@ export const third_party = Schema.Struct({
       }),
     ),
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
-  custom_oidc: Schema.Struct({
-    enabled: enabledField,
-    issuer_url: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "OIDC issuer URL, without the `/.well-known/openid-configuration` suffix.",
-        tags,
+  custom: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        enabled: enabledField,
+        issuer_url: Schema.optionalKey(
+          Schema.String.annotate({
+            description:
+              "OIDC issuer URL, without the `/.well-known/openid-configuration` suffix: an absolute http or https URL with no query or fragment.",
+            tags,
+          }),
+        ),
       }),
-    ),
-  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+    )
+      .annotate({
+        description:
+          "Custom OIDC issuers keyed by a name of lowercase letters, digits and underscores, starting with a letter. Used by the local stack only and never pushed to a hosted project.",
+        tags,
+      })
+      .check(tableRuleFilter(cliConfigThirdPartyCustomIssues)),
+  ),
 }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({ ...defaultThirdParty })));
