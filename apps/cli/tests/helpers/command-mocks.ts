@@ -116,7 +116,7 @@ export const mockLinkedProjectCacheLayer = Layer.succeed(LinkedProjectCache, {
  * socket. Direct-path tests provide their own definitive `LocalDockerEngine`.
  */
 export const mockLocalDockerEngineUnavailableLayer = Layer.succeed(LocalDockerEngine, {
-  inspectContainer: () => Effect.succeed(Option.none()),
+  inspectContainer: () => Effect.succeedNone,
 });
 
 export const mockTelemetryStateLayer = Layer.succeed(TelemetryState, {
@@ -288,7 +288,7 @@ export function mockLoginApi(
     fetchGotrueId: () => {
       gotrueCallCount += 1;
       if (opts.profileFails === true) return Effect.succeed(Option.none<string>());
-      return Effect.succeed(Option.some(opts.gotrueId ?? "gotrue-user-123"));
+      return Effect.succeedSome(opts.gotrueId ?? "gotrue-user-123");
     },
   });
   return {
@@ -1053,6 +1053,10 @@ export function mockShadowContainerCliSpawner(
             stderr: Stream.fromIterable([encoder.encode(stderrText)]),
             all: Stream.empty,
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+            exitStatus: Effect.succeed({
+              _tag: "Exited" as const,
+              code: ChildProcessSpawner.ExitCode(1),
+            }),
             isRunning: Effect.succeed(false),
             stdin: Sink.drain,
             kill: () => Effect.void,
@@ -1069,6 +1073,10 @@ export function mockShadowContainerCliSpawner(
             stderr: Stream.empty,
             all: Stream.empty,
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            exitStatus: Effect.succeed({
+              _tag: "Exited" as const,
+              code: ChildProcessSpawner.ExitCode(0),
+            }),
             isRunning: Effect.succeed(false),
             stdin: Sink.drain,
             kill: () => Effect.void,
@@ -1105,6 +1113,10 @@ export function mockShadowContainerCliSpawner(
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(exitCode),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -1392,6 +1404,10 @@ export function mockDockerDaemonCliSpawner(
         stderr: Stream.fromIterable(stderr.length > 0 ? [encoder.encode(stderr)] : []),
         all: Stream.empty,
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+        exitStatus: Effect.succeed({
+          _tag: "Exited" as const,
+          code: ChildProcessSpawner.ExitCode(exitCode),
+        }),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,

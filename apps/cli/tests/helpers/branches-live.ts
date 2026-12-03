@@ -86,17 +86,15 @@ function command<E>(
 ): Effect.Effect<BranchCliResult, BranchError<E>, never> {
   const response = timeout === undefined ? cli(args) : cli(args, { exitTimeoutMs: timeout });
   return response.pipe(
-    Effect.flatMap((result) =>
-      result.exitCode === 0
-        ? Effect.succeed(result)
-        : Effect.fail(
-            new BranchCommandFailed({
-              phase,
-              exitCode: result.exitCode,
-              stdout: bounded(result.stdout),
-              stderr: bounded(result.stderr),
-            }),
-          ),
+    Effect.filterOrFail(
+      (result) => result.exitCode === 0,
+      (result) =>
+        new BranchCommandFailed({
+          phase,
+          exitCode: result.exitCode,
+          stdout: bounded(result.stdout),
+          stderr: bounded(result.stderr),
+        }),
     ),
   );
 }
@@ -171,16 +169,14 @@ export function runLiveBranchCreateEffect<E>(
     ),
   );
   return create.pipe(
-    Effect.catch((rejected) =>
-      isPlatformTransientCreateRejection(rejected)
-        ? clearRejected.pipe(
-            Effect.mapError(
-              (cleanup) =>
-                new AggregateError([rejected, cleanup], "Branch create retry cleanup failed"),
-            ),
-            Effect.flatMap(() => create),
-          )
-        : Effect.fail(rejected),
+    Effect.catchIf(isPlatformTransientCreateRejection, (rejected) =>
+      clearRejected.pipe(
+        Effect.mapError(
+          (cleanup) =>
+            new AggregateError([rejected, cleanup], "Branch create retry cleanup failed"),
+        ),
+        Effect.andThen(create),
+      ),
     ),
   );
 }
@@ -352,7 +348,7 @@ function removeBranchEffect<E>(
           schedule: Schedule.spaced(POLL_INTERVAL),
           while: (error) => error instanceof BranchNotReady,
         },
-      ).pipe(Effect.flatMap(() => waitForList));
+      ).pipe(Effect.andThen(waitForList));
   return Effect.timeoutOrElse(acknowledged, {
     duration: REMOVAL_TIMEOUT,
     orElse: () => Effect.fail(new BranchPollTimedOut({ phase: `branch removal ${target}` })),

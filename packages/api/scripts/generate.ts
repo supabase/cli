@@ -5,6 +5,7 @@ import { NodeServices } from "@effect/platform-node";
 import { Console, Effect, FileSystem, Path, Schema } from "effect";
 import * as Arr from "effect/Array";
 import * as JsonSchema from "effect/JsonSchema";
+import * as Codegen from "effect/Codegen";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
 
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
@@ -140,10 +141,13 @@ const httpMethods: Record<OpenApiHttpMethod, HttpMethod> = {
 const sourceSpecPath = fileURLToPath(new URL("../src/generated/openapi.json", import.meta.url));
 const generatedDir = fileURLToPath(new URL("../src/generated", import.meta.url));
 
-class GenerateError extends Schema.TaggedError<GenerateError>()("GenerateError", {
-  message: Schema.String,
-  cause: Schema.Defect(),
-}) {}
+class GenerateError extends Schema.TaggedError<GenerateError, { readonly brand: unique symbol }>()(
+  "GenerateError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {}
 
 const generationStep = <A>(step: () => A) =>
   Effect.try({
@@ -1017,8 +1021,25 @@ function renderSchemaSource(
     },
   );
 
-  const codeDocument = SchemaRepresentation.toCodeDocument(
-    SchemaRepresentation.toRepresentations(Arr.map(importedSchemas, (schema) => schema.ast)),
+  const { representations, references } = SchemaRepresentation.toRepresentations(
+    Arr.map(importedSchemas, (schema) => schema.ast),
+  );
+  const module = new Codegen.Module();
+  module.provideImport({
+    module: "effect/Schema",
+    kind: "Namespace",
+    imported: "*",
+    local: "Schema",
+    typeOnly: false,
+    attributes: "",
+  });
+  const operationBindings = new Set<Codegen.Binding>(
+    module
+      .addSchemas(
+        Object.fromEntries(nameMap.map((name, index) => [name, representations[index]!])),
+        { references },
+      )
+      .values(),
   );
   const hasBinaryInputs = operations.some((operation) =>
     containsBinarySchema(operation.inputSchema),
@@ -1029,22 +1050,25 @@ function renderSchemaSource(
     return hasBinaryInputs ? replaceBinarySchemaCode(withOpenStrings) : withOpenStrings;
   };
 
-  const parts: Array<string> = [];
-  if (codeDocument.references.nonRecursives.length > 0) {
-    parts.push("// non-recursive definitions");
-    for (const reference of codeDocument.references.nonRecursives) {
-      parts.push(`export const ${reference.$ref} = ${finalizeCode(reference.code.runtime)}`);
-    }
-  }
+  // The type alias is only needed where the runtime schema suspends on itself.
+  const renderDeclaration = ({ fragments }: { readonly fragments: ReadonlyArray<string> }) => {
+    const runtime = fragments.find((fragment) => fragment.startsWith("export const "))!;
+    return (runtime.includes("Schema.suspend(") ? fragments : [runtime])
+      .map(finalizeCode)
+      .join("\n");
+  };
 
-  const recursiveEntries = Object.entries(codeDocument.references.recursives);
-  if (recursiveEntries.length > 0) {
-    parts.push("// recursive definitions");
-    for (const [name, code] of recursiveEntries) {
-      parts.push(
-        `export type ${name} = ${code.Type}\nexport const ${name} = ${finalizeCode(code.runtime)}`,
-      );
-    }
+  const { declarations } = module.finalize();
+  const componentDeclarations = declarations.filter(
+    ({ binding }) => !operationBindings.has(binding),
+  );
+  const operationDeclarations = declarations.filter(({ binding }) =>
+    operationBindings.has(binding),
+  );
+
+  const parts: Array<string> = [];
+  if (componentDeclarations.length > 0) {
+    parts.push("// definitions", ...componentDeclarations.map(renderDeclaration));
   }
 
   if (hasBinaryInputs) {
@@ -1054,12 +1078,8 @@ function renderSchemaSource(
     );
   }
 
-  if (codeDocument.codes.length > 0) {
-    parts.push("// operation schemas");
-    for (const [index, code] of codeDocument.codes.entries()) {
-      const name = nameMap[index]!;
-      parts.push(`export const ${name} = ${finalizeCode(code.runtime)}`);
-    }
+  if (operationDeclarations.length > 0) {
+    parts.push("// operation schemas", ...operationDeclarations.map(renderDeclaration));
   }
 
   for (const operation of operations) {

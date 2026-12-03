@@ -248,11 +248,7 @@ const makeNetwork = (options: {
                 Effect.provideService(Scope.Scope, scope),
                 Effect.mapError((cause) => errorFor("bind", cause)),
               ),
-          ).pipe(
-            Effect.onExit((exit) =>
-              Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void,
-            ),
-          );
+          ).pipe(Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))));
           const routes = yield* Ref.get(pendingJoins);
           yield* result.listener.proxy.setRoutes(routes);
           yield* Ref.set(pendingJoins, []);
@@ -344,9 +340,7 @@ const makeNetwork = (options: {
                             Effect.mapError((cause) => errorFor("bind", cause)),
                           ),
                   ).pipe(
-                    Effect.onExit((exit) =>
-                      Exit.isFailure(exit) ? Scope.close(endpointScope, exit) : Effect.void,
-                    ),
+                    Effect.onError((cause) => Scope.close(endpointScope, Exit.failCause(cause))),
                   );
                   if (endpoint.shared !== undefined && result.listener.proxy !== undefined) {
                     const previous = yield* Ref.get(shared);
@@ -526,9 +520,9 @@ const makeNetwork = (options: {
              saved once the previous TLS is saved again; if that can't be saved, or the reopen
              is interrupted first, a listener still open closes so the next bind opens the saved
              TLS. */
-          Effect.catch((error) =>
+          Effect.tapError(() =>
             restoreSaved.pipe(
-              Effect.onExit((exit) => (Exit.isFailure(exit) ? loseApi : Effect.void)),
+              Effect.onError(() => loseApi),
               Effect.andThen(
                 reviveApi.pipe(
                   Effect.catch((restored) =>
@@ -538,7 +532,6 @@ const makeNetwork = (options: {
                   ),
                 ),
               ),
-              Effect.andThen(Effect.fail(error)),
             ),
           ),
         ),

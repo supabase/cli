@@ -25,7 +25,7 @@ export const mapToServiceError = (
 const stderrTailReady = (drained: Fiber.Fiber<void>) =>
   Fiber.await(drained).pipe(
     Effect.asVoid,
-    Effect.raceFirst(Effect.sleep("1 second")),
+    Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.void }),
     Effect.ignore,
   );
 

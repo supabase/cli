@@ -123,7 +123,7 @@ function mockResolver(conn: PgConnInput = LOCAL_CONN) {
         ref: input.target.kind === "linked" ? Option.some(input.target.ref) : Option.none(),
         target: input.target,
       } satisfies ResolvedDbConnection),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 }
 

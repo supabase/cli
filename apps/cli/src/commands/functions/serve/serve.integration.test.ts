@@ -388,12 +388,14 @@ function mockDockerLogSpawner(behaviors: ReadonlyArray<LogProcessBehavior>) {
           index += 1;
           if (behavior.onSpawn !== undefined) yield* behavior.onSpawn();
 
+          const exitCode =
+            behavior.pending === true
+              ? Effect.never
+              : Effect.succeed(ChildProcessSpawner.ExitCode(behavior.exitCode ?? 0));
           return ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(1_000 + spawned.length),
-            exitCode:
-              behavior.pending === true
-                ? Effect.never
-                : Effect.succeed(ChildProcessSpawner.ExitCode(behavior.exitCode ?? 0)),
+            exitCode,
+            exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
             isRunning: Effect.succeed(behavior.pending === true),
             kill: () => Effect.void,
             unref: Effect.succeed(Effect.void),

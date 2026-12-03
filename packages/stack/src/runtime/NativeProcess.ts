@@ -311,7 +311,7 @@ export const spawnNativeProcess = Effect.fn("NativeProcess.spawn")(function* (
           // failed group cleanup must not skip forcing and confirming it.
           const cleanupFailure = yield* cleanupProcessGroup().pipe(
             Effect.as(Option.none<NativeProcessError>()),
-            Effect.catch((error) => Effect.succeed(Option.some(error))),
+            Effect.catch((error) => Effect.succeedSome(error)),
           );
           const reaped = yield* launcherSettled(launcherReapGuardTimeout).pipe(
             Effect.tap((settled) =>
