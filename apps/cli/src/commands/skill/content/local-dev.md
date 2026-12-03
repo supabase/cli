@@ -33,7 +33,7 @@ Rules for the local Supabase stack: `start`, `status`, and `stop`. They take no 
 
 ## Experimental stack backend
 
-- The user can opt in to a different local runtime with `SUPABASE_EXPERIMENTAL_STACK=1` or `experimental.stack` set to `true` in the project config. Never turn it on yourself. If `start` prints a suggestion to switch, tell the user and ask before changing any config. Detect it by checking whether the `supabase stack` command group exists.
+- The user can opt in to a different local runtime with `SUPABASE_EXPERIMENTAL_STACK_ENABLED=1` or `enabled = true` under `[experimental.stack]` in the project config. Never turn it on yourself. If `start` prints a suggestion to switch, tell the user and ask before changing any config. Detect it by checking whether the `supabase stack` command group exists.
 - With the backend on, `start`, `status`, and `stop` become aliases of `supabase stack start`, `status`, and `stop`. The same three rules apply, except that a `status` exit 0 does not prove the stack is running (see below): `status` first, `start` once, `stop` only when asked or when a recovery step below says so.
 - Ports are picked automatically, so port conflicts are rare. Read the real ports from `status`. A start that fails on a contested port names the config setting to change.
 - `status` with no stack reports `ExperimentalStackStatusError` ("No managed stack exists for the selected project") and the suggestion to start one. Run `supabase start` once. A stopped stack keeps its saved definition, so `status` can also exit 0 with `owner` `unavailable` (text: "The stack owner is not running"). Read `owner`, `lifecycle` and `readiness` in the report, and run `supabase start` once when `owner` is unavailable or the lifecycle is stopped.
