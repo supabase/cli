@@ -24528,11 +24528,41 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 "size": {
-                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
                   "example": "10",
                   "default": "20",
                   "type": "string",
                   "pattern": "^-?\\d+$"
+                }
+              }
+            },
+            "style": "deepObject"
+          },
+          {
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "description": "Filter deliveries by status:\n\n  - `pending`\n- `success`\n- `failure`\n- `skipped`\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+                  "example": "pending",
+                  "type": "string"
+                },
+                "response_code": {
+                  "description": "Filter deliveries by response's HTTP status code.\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.\n- `lt` - Less than: `lt(value)`.\n- `lte` - Less than or equal: `lte(value)`.\n- `gt` - Greater than: `gt(value)`.\n- `gte` - Greater than or equal: `gte(value)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+                  "example": "204",
+                  "type": "string"
+                },
+                "attempt_timestamp": {
+                  "description": "Filter deliveries by attempt timestamp.\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `lt` - Less than: `lt(value)`.\n- `lte` - Less than or equal: `lte(value)`.\n- `gt` - Greater than: `gt(value)`.\n- `gte` - Greater than or equal: `gte(value)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+                  "example": "and(gte(2026-01-01T00:00:00.000Z),lte(2026-03-31T23:59:59.999Z)",
+                  "type": "string"
+                },
+                "event.type": {
+                  "description": "Filter deliveries by their event's type:\n\n  \n  - `v1.project.paused`\n- `v1.project.created`\n- `v1.project.restored`\n- `v1.project.transferred`\n- `v1.project.removed`\n- `v1.project.restarted`\n- `v1.project.status.changed`\n- `v1.project.backup.started`\n- `v1.project.branch.created`\n- `v1.project.branch.updated`\n- `v1.project.branch.removed`\n- `v1.project.secrets.leaked`\n- `v1.organization.member.invitation.created`\n- `v1.organization.member.invitation.canceled`\n- `v1.organization.member.added`\n- `v1.organization.member.removed`\n- `v1.organization.member.role.assigned`\n- `v1.organization.member.role.removed`\n- `v1.organization.member.role.updated`\n- `v1.organization.billing.plan.upgraded`\n- `v1.organization.billing.plan.downgraded`\n- `v1.organization.secrets.leaked`\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.",
+                  "example": "in(v1.project.paused,v1.project.restarted)",
+                  "type": "string"
                 }
               }
             },
@@ -32921,11 +32951,41 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 "size": {
-                  "description": "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+                  "description": "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
                   "example": "10",
                   "default": "20",
                   "type": "string",
                   "pattern": "^-?\\d+$"
+                }
+              }
+            },
+            "style": "deepObject"
+          },
+          {
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "description": "Filter deliveries by status:\n\n  - `pending`\n- `success`\n- `failure`\n- `skipped`\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+                  "example": "pending",
+                  "type": "string"
+                },
+                "response_code": {
+                  "description": "Filter deliveries by response's HTTP status code.\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.\n- `lt` - Less than: `lt(value)`.\n- `lte` - Less than or equal: `lte(value)`.\n- `gt` - Greater than: `gt(value)`.\n- `gte` - Greater than or equal: `gte(value)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+                  "example": "204",
+                  "type": "string"
+                },
+                "attempt_timestamp": {
+                  "description": "Filter deliveries by attempt timestamp.\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `lt` - Less than: `lt(value)`.\n- `lte` - Less than or equal: `lte(value)`.\n- `gt` - Greater than: `gt(value)`.\n- `gte` - Greater than or equal: `gte(value)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+                  "example": "and(gte(2026-01-01T00:00:00.000Z),lte(2026-03-31T23:59:59.999Z)",
+                  "type": "string"
+                },
+                "event.type": {
+                  "description": "Filter deliveries by their event's type:\n\n  \n  - `v1.project.paused`\n- `v1.project.created`\n- `v1.project.restored`\n- `v1.project.transferred`\n- `v1.project.removed`\n- `v1.project.restarted`\n- `v1.project.status.changed`\n- `v1.project.backup.started`\n- `v1.project.branch.created`\n- `v1.project.branch.updated`\n- `v1.project.branch.removed`\n- `v1.project.secrets.leaked`\n- `v1.organization.member.invitation.created`\n- `v1.organization.member.invitation.canceled`\n- `v1.organization.member.added`\n- `v1.organization.member.removed`\n- `v1.organization.member.role.assigned`\n- `v1.organization.member.role.removed`\n- `v1.organization.member.role.updated`\n- `v1.organization.billing.plan.upgraded`\n- `v1.organization.billing.plan.downgraded`\n- `v1.organization.secrets.leaked`\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.",
+                  "example": "in(v1.project.paused,v1.project.restarted)",
+                  "type": "string"
                 }
               }
             },
