@@ -147,7 +147,7 @@ describe("buildSpanTree", () => {
     expect(tree[0]!.children).toHaveLength(0);
   });
 
-  it("renders a 5,000-span trace without pathological slowness", () => {
+  it("builds and flattens a 5,000-span trace without pathological slowness", () => {
     const spans: Array<TraceSpanRecord> = [span({ spanId: "root", startMs: 0, endMs: 5000 })];
     for (let i = 1; i < 5000; i++) {
       spans.push(
