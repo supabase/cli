@@ -77,7 +77,7 @@ export const experimentalOptInAdvice = (
   const [env] = CliConfigKeys.experimental[feature].enabled.env;
   if (shellOverrides.length > 0) {
     const many = shellOverrides.length > 1;
-    return `${shellOverrides.join(" and ")} in your shell turn${many ? "" : "s"} it off; unset ${many ? "them" : "it"} or set ${env}=1.`;
+    return `${shellOverrides.join(" and ")} in your shell turn${many ? "" : "s"} it off; set ${env}=1 instead.`;
   }
   const file = configFile ?? DEFAULT_CONFIG_FILE;
   const setting = configSetting(file.format, `experimental.${feature}`, "enabled", "true");

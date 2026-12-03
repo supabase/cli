@@ -127,7 +127,7 @@ describe("unknown subcommand with --help", () => {
           shellOverrides: { [feature]: [`${env}=0`] },
         });
         expect(result.message).toContain(
-          `\`${feature}\` is experimental and not enabled. ${env}=0 in your shell turns it off; unset it or set ${env}_ENABLED=1.`,
+          `\`${feature}\` is experimental and not enabled. ${env}=0 in your shell turns it off; set ${env}_ENABLED=1 instead.`,
         );
       }),
     );

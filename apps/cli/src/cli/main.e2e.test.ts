@@ -69,6 +69,7 @@ describe("CLI feature routing", () => {
     {
       name: "TOML project",
       configFile: "config.toml",
+      config: "[experimental.compute]\nenabled = false\n",
       env: undefined,
       advice:
         "Set [experimental.compute] enabled = true in supabase/config.toml, or set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1.",
@@ -76,20 +77,22 @@ describe("CLI feature routing", () => {
     {
       name: "JSON project",
       configFile: "config.jsonc",
+      config: "{}\n",
       env: undefined,
       advice:
         "Set `experimental.compute.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1.",
     },
     {
-      name: "shell variable that turns it off",
+      name: "shell variable that turns it off over the config",
       configFile: "config.jsonc",
+      config: '{ "experimental": { "compute": { "enabled": true } } }\n',
       env: "0",
       advice:
-        "SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=0 in your shell turns it off; unset it or set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1.",
+        "SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=0 in your shell turns it off; set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1 instead.",
     },
   ];
 
-  for (const { name, configFile, env, advice } of computeHintCases) {
+  for (const { name, configFile, config, env, advice } of computeHintCases) {
     it.live(`names the compute opt-in for a ${name}`, () =>
       withTempHome((home) =>
         withTempCliProject("supabase-main-routing-e2e-", (project) =>
@@ -97,9 +100,9 @@ describe("CLI feature routing", () => {
             const fs = yield* FileSystem.FileSystem;
             const path = yield* Path.Path;
             yield* fs.makeDirectory(path.join(project.dir, "supabase"), { recursive: true });
-            yield* fs.writeFileString(path.join(project.dir, "supabase", configFile), "{}\n");
+            yield* fs.writeFileString(path.join(project.dir, "supabase", configFile), config);
 
-            const result = yield* runSupabaseEffect(["compute", "deploy", "foo"], {
+            const result = yield* runSupabaseEffect(["compute", "--help"], {
               cwd: project.dir,
               home: home.dir,
               env: {

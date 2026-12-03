@@ -108,7 +108,7 @@ describe("stack-only flags rejected by the legacy backend", () => {
       name: "a shell variable that turns it off",
       options: { configFile: tomlConfig, shellOverrides: ["SUPABASE_EXPERIMENTAL_STACK=0"] },
       advice:
-        "SUPABASE_EXPERIMENTAL_STACK=0 in your shell turns it off; unset it or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.",
+        "SUPABASE_EXPERIMENTAL_STACK=0 in your shell turns it off; set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 instead.",
     },
     {
       name: "both shell variables turning it off",
@@ -116,7 +116,7 @@ describe("stack-only flags rejected by the legacy backend", () => {
         shellOverrides: ["SUPABASE_EXPERIMENTAL_STACK_ENABLED=0", "SUPABASE_EXPERIMENTAL_STACK=0"],
       },
       advice:
-        "SUPABASE_EXPERIMENTAL_STACK_ENABLED=0 and SUPABASE_EXPERIMENTAL_STACK=0 in your shell turn it off; unset them or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.",
+        "SUPABASE_EXPERIMENTAL_STACK_ENABLED=0 and SUPABASE_EXPERIMENTAL_STACK=0 in your shell turn it off; set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 instead.",
     },
   ];
 
