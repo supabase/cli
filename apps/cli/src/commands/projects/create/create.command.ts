@@ -157,7 +157,12 @@ export const projectsCreateCommand = Command.make("create", config).pipe(
       // `high-availability` is omitted from `safeFlags` since boolean flags are always logged
       // verbatim regardless of that list. `config` auto-detects `region`/`size`/`release-channel`/
       // `postgres-engine` as safe since they're `Flag.Literals`.
-      withCommandTelemetry({ flags, safeFlags: ["org-id"], config }),
+      withCommandTelemetry({
+        flags,
+        safeFlags: ["org-id"],
+        config,
+        omitAliasesFor: ["interactive"],
+      }),
       withJsonErrorHandling,
     ),
   ),
