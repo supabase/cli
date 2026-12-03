@@ -1,6 +1,6 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Effect, FileSystem, Path } from "effect";
+import { Deferred, Effect, Fiber, FileSystem, Path } from "effect";
 import { makeTempHome, runSupabaseEffect, spawnSupabase } from "../../../tests/helpers/cli.ts";
 
 /**
@@ -208,10 +208,15 @@ describe("CLI interrupt", () => {
         home: home.dir,
         env: { SUPABASE_ACCESS_TOKEN: `sbp_${"a".repeat(40)}`, SUPABASE_PROFILE: profile },
       });
-      yield* Deferred.await(requested);
+      const exited = yield* Effect.forkScoped(child.waitForExit());
+      const exitedEarly = yield* Effect.raceFirst(
+        Deferred.await(requested).pipe(Effect.as(undefined)),
+        Fiber.join(exited),
+      );
+      expect(exitedEarly, "the CLI exited before calling the API").toBeUndefined();
 
       const interrupted = yield* Effect.raceFirst(
-        child.waitForExit(),
+        Fiber.join(exited),
         Effect.forever(child.kill("SIGINT").pipe(Effect.andThen(Effect.yieldNow))),
       );
 

@@ -949,16 +949,20 @@ export const runCli = Effect.fnUntraced(function* <
     }).pipe(Effect.provide(runToExitCodeLayer));
 
   // The exit code is resolved inside the traced scope so its flush completes before
-  // `processControl.exit`, which skips finalizers. SIGINT and SIGTERM stay held until that exit:
-  // a terminal Ctrl-C reaches the shim's group and is forwarded again, so repeats can land late.
+  // `processControl.exit`, which skips finalizers. SIGINT and SIGTERM are held from the command's
+  // start until that exit: a terminal Ctrl-C reaches the shim's group and is forwarded again, so
+  // repeats can land late. Startup stays unheld so an early Ctrl-C still ends the process.
   const handledProgram = <A, E, R>(program: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const processControl = yield* ProcessControl;
-      yield* processControl.holdSignals(["SIGINT", "SIGTERM"]);
+      const untilExit = yield* Scope.Scope;
+      const heldProgram = processControl
+        .holdSignals(["SIGINT", "SIGTERM"])
+        .pipe(Scope.provide(untilExit), Effect.andThen(program));
       const exitCode = yield* resolveTraceSettings.pipe(
         Effect.flatMap((settings) =>
           withTraceExport(settings, { "process.boot_ms": bootMs })(
-            runToExitCode(program).pipe(
+            runToExitCode(heldProgram).pipe(
               Effect.tap((code) => Effect.annotateCurrentSpan("process.exit_code", code)),
               Effect.flatMap((code) =>
                 code === 0 ? Effect.succeed(code) : Effect.fail(new CliNonZeroExit(code)),
