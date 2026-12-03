@@ -110,41 +110,43 @@ export const edgeRuntimeScriptLayer = Layer.effect(
           const entrypointBody = buildEdgeRuntimeEntrypoint(files, startCmd);
           const env = opts.env;
 
-          const result = yield* docker
-            .runCapture({
-              image: registryImage,
-              entrypoint: Option.some("sh"),
-              cmd: ["-c", entrypointBody],
-              env,
-              projectEnvValues: opts.projectEnvValues,
-              binds: opts.binds,
-              workingDir: Option.none(),
-              // SELinux-enforcing hosts (e.g. Fedora + rootless Podman) block the container from
-              // reading CLI-generated files under the `/workspace` bind, like the pg-delta CA
-              // bundle. Disable label separation for this helper container instead of relabeling
-              // the user's project files — same as `db test`'s pg_prove run; Bitbucket CI clears
-              // it via `applyBitbucketDockerFilter`.
-              securityOpt: ["label:disable"],
-              extraHosts,
-              network,
-            })
-            // A spawn failure (e.g. Docker not installed) carries no container stderr, so wrap
-            // it with the caller's prefix. Threading the docker discriminant keeps a
-            // daemon-down/registry-pull failure from being misclassified as user SQL.
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new EdgeRuntimeScriptError({
-                    message: `${opts.errPrefix}: ${cause.message}`,
-                    docker:
-                      cause.reason === "spawn" || cause.daemonDown
-                        ? "daemon"
-                        : cause.reason === "pull"
-                          ? "pull"
-                          : "inspect",
-                  }),
-              ),
-            );
+          const result = yield* (
+            docker
+              .runCapture({
+                image: registryImage,
+                entrypoint: Option.some("sh"),
+                cmd: ["-c", entrypointBody],
+                env,
+                projectEnvValues: opts.projectEnvValues,
+                binds: opts.binds,
+                workingDir: Option.none(),
+                // SELinux-enforcing hosts (e.g. Fedora + rootless Podman) block the container from
+                // reading CLI-generated files under the `/workspace` bind, like the pg-delta CA
+                // bundle. Disable label separation for this helper container instead of relabeling
+                // the user's project files — same as `db test`'s pg_prove run; Bitbucket CI clears
+                // it via `applyBitbucketDockerFilter`.
+                securityOpt: ["label:disable"],
+                extraHosts,
+                network,
+              })
+              // A spawn failure (e.g. Docker not installed) carries no container stderr, so wrap
+              // it with the caller's prefix. Threading the docker discriminant keeps a
+              // daemon-down/registry-pull failure from being misclassified as user SQL.
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new EdgeRuntimeScriptError({
+                      message: `${opts.errPrefix}: ${cause.message}`,
+                      docker:
+                        cause.reason === "spawn" || cause.daemonDown
+                          ? "daemon"
+                          : cause.reason === "pull"
+                            ? "pull"
+                            : "inspect",
+                    }),
+                ),
+              )
+          );
 
           // A non-zero exit is ignored when stderr reports the runtime tore down its worker
           // after the script completed — the script's output is still valid. Any other

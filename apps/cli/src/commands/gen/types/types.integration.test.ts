@@ -226,15 +226,15 @@ function mockDbConfigResolver(
         resolves.push(input);
         const resolved = yield* (
           opts.resolve?.(input) ??
-            Effect.succeed(
-              remoteResolvedConfig({
-                host: "127.0.0.1",
-                port: 5432,
-                user: "postgres",
-                password: "postgres",
-                database: "postgres",
-              }),
-            )
+          Effect.succeed(
+            remoteResolvedConfig({
+              host: "127.0.0.1",
+              port: 5432,
+              user: "postgres",
+              password: "postgres",
+              database: "postgres",
+            }),
+          )
         );
         return { ...resolved, target: input.target } satisfies ResolvedDbConnection;
       }),
