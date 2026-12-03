@@ -69,4 +69,3 @@ const _serviceCoverageCheck: Layer.Layer<
   Layer.Error<typeof pullRuntimeLayer>,
   Layer.Services<typeof pullRuntimeLayer>
 > = pullRuntimeLayer;
-void _serviceCoverageCheck;

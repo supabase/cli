@@ -90,7 +90,7 @@
     "@standard-schema/spec": "^1.1.0",
     "dedent": "^1.7.2",
     "jsonc-parser": "^3.3.1",
-    "smol-toml": "^1.8.0"
+    "smol-toml": "^1.9.1"
   },
   "devDependencies": {
     "@effect/platform-bun": "catalog:",
@@ -104,7 +104,7 @@
     "effect": "catalog:",
     "semantic-release": "catalog:",
     "tsrs": "catalog:",
-    "vite": "^8.2.4",
+    "vite": "^8.3.8",
     "vitest": "catalog:"
   },
   "peerDependencies": {
