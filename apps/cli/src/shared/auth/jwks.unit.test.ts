@@ -82,7 +82,7 @@ describe("third-party issuers", () => {
         thirdParty({ custom: { keycloak: { enabled: true, issuer_url: "keycloak.local/demo" } } }),
       ),
     ).toThrow(
-      "Invalid config: auth.third_party.custom.keycloak.issuer_url must be an absolute http or https URL without a query or fragment.",
+      "Invalid config: auth.third_party.custom.keycloak.issuer_url must be an absolute http or https URL without credentials, a query or a fragment.",
     );
   });
 
@@ -124,6 +124,8 @@ describe("isIssuerUrl", () => {
     "https://idp.example.com/realms/de mo",
     "https://a\u0000",
     "https://a\u0001",
+    "https://user:pass@idp.example.com/realms/demo",
+    "https://user@idp.example.com/realms/demo",
   ])("rejects %j", (value) => {
     expect(isIssuerUrl(value)).toBe(false);
   });

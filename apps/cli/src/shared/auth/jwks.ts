@@ -109,16 +109,21 @@ export interface RemoteJwksSource {
 
 const customConfigPath = (name: string) => `auth.third_party.custom.${name}`;
 
-/** Whether `value` can serve as an OIDC discovery base: an absolute http(s) URL with no query or fragment. */
+/** Whether `value` can serve as an OIDC discovery base: an absolute http(s) URL with no credentials, query or fragment. */
 export function isIssuerUrl(value: string): boolean {
   if (/[\s\p{Cc}?#]/u.test(value)) return false;
   const url = URL.parse(value);
-  return url !== null && (url.protocol === "http:" || url.protocol === "https:");
+  return (
+    url !== null &&
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    url.username === "" &&
+    url.password === ""
+  );
 }
 
 /** The config error for a custom issuer URL that {@link isIssuerUrl} rejects. */
 export const invalidCustomIssuerUrlMessage = (name: string) =>
-  `Invalid config: ${customConfigPath(name)}.issuer_url must be an absolute http or https URL without a query or fragment.`;
+  `Invalid config: ${customConfigPath(name)}.issuer_url must be an absolute http or https URL without credentials, a query or a fragment.`;
 
 const clerkDomainPattern = /^(clerk([.][a-z0-9-]+){2,}|([a-z0-9-]+[.])+clerk[.]accounts[.]dev)$/;
 

@@ -316,7 +316,7 @@ const scenarios: ReadonlyArray<ParityScenario> = [
       },
     },
     message:
-      "Invalid config: auth.third_party.custom.keycloak.issuer_url must be an absolute http or https URL without a query or fragment.",
+      "Invalid config: auth.third_party.custom.keycloak.issuer_url must be an absolute http or https URL without credentials, a query or a fragment.",
   },
   {
     name: "auth.email.smtp present table missing a required field",

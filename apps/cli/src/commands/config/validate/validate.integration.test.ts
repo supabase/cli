@@ -1053,7 +1053,7 @@ describe("config validate integration", () => {
           code: "invalid_value",
           key: "auth.third_party.custom.keycloak.issuer_url",
           line: 8,
-          reason: "not an absolute http or https URL without a query or fragment",
+          reason: "not an absolute http or https URL without credentials, a query or a fragment",
         },
       ]);
     }).pipe(Effect.provide(BunServices.layer)),

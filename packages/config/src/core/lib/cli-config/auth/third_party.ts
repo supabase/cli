@@ -96,7 +96,7 @@ export const third_party = Schema.Struct({
         issuer_url: Schema.optionalKey(
           Schema.String.annotate({
             description:
-              "OIDC issuer URL, without the `/.well-known/openid-configuration` suffix: an absolute http or https URL with no query or fragment.",
+              "OIDC issuer URL, without the `/.well-known/openid-configuration` suffix: an absolute http or https URL with no credentials, query or fragment.",
             tags,
           }),
         ),
@@ -104,7 +104,7 @@ export const third_party = Schema.Struct({
     )
       .annotate({
         description:
-          "Custom OIDC issuers keyed by a name of lowercase letters, digits and underscores, starting with a letter. Used by the local stack only and never pushed to a hosted project.",
+          "Custom OIDC issuers keyed by a name of lowercase letters, digits and underscores, starting with a letter. Used by the local stack only and not pushed to hosted projects.",
         tags,
       })
       .check(tableRuleFilter(cliConfigThirdPartyCustomIssues)),

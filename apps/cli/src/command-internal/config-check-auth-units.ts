@@ -571,8 +571,8 @@ export const thirdPartyUnits = [
             invalid(
               [...base, "issuer_url"],
               invalidCustomIssuerUrlMessage(name),
-              "not an absolute http or https URL without a query or fragment",
-              "use a URL like https://idp.example.com/realms/demo, without a query or fragment",
+              "not an absolute http or https URL without credentials, a query or a fragment",
+              "use a URL like https://idp.example.com/realms/demo, without credentials, a query or a fragment",
             ),
           ];
     },
