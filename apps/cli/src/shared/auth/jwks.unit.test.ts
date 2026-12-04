@@ -126,6 +126,7 @@ describe("isIssuerUrl", () => {
     "https://a\u0001",
     "https://user:pass@idp.example.com/realms/demo",
     "https://user@idp.example.com/realms/demo",
+    "https://idp.example.com/realms/demo\\",
   ])("rejects %j", (value) => {
     expect(isIssuerUrl(value)).toBe(false);
   });

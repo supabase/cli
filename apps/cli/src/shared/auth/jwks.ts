@@ -111,7 +111,7 @@ const customConfigPath = (name: string) => `auth.third_party.custom.${name}`;
 
 /** Whether `value` can serve as an OIDC discovery base: an absolute http(s) URL with no credentials, query or fragment. */
 export function isIssuerUrl(value: string): boolean {
-  if (/[\s\p{Cc}?#]/u.test(value)) return false;
+  if (/[\s\p{Cc}?#\\]/u.test(value)) return false;
   const url = URL.parse(value);
   return (
     url !== null &&
