@@ -1,7 +1,7 @@
 import type { V2GetTraceOutput } from "@supabase/api/effect";
 import { Effect, Option } from "effect";
 
-import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
+import { CommandPlatformApiFactory } from "../../auth/command-platform-api-factory.service.ts";
 import { mapHttpError } from "../../command-internal/http-errors.ts";
 import { resolveProjectTarget } from "../../command-internal/target/resolve-project-target.ts";
 import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
@@ -71,7 +71,9 @@ export const tracesGet = Effect.fn("Traces.get")(function* (flags: TracesFlags) 
   const output = yield* Output;
   const outputFlag = yield* OutputFlag;
   const tty = yield* Tty;
-  const api = yield* CommandPlatformApi;
+  // Yielded here only to read the service out of context — no credential resolution happens
+  // until `apiFactory.make` is forced below, after `--trace-id` is validated.
+  const apiFactory = yield* CommandPlatformApiFactory;
   const linkedProjectCache = yield* LinkedProjectCache;
   const telemetryState = yield* TelemetryState;
 
@@ -95,6 +97,9 @@ export const tracesGet = Effect.fn("Traces.get")(function* (flags: TracesFlags) 
     yield* Effect.gen(function* () {
       const fetching =
         output.format === "text" ? yield* output.task("Fetching trace...") : undefined;
+      const api = yield* apiFactory.make.pipe(
+        Effect.tapError(() => fetching?.fail() ?? Effect.void),
+      );
       const response = yield* api.v2.getTrace({ ref, trace_id: traceId }).pipe(
         Effect.tapError(() => fetching?.fail() ?? Effect.void),
         Effect.catch(mapTracesError),

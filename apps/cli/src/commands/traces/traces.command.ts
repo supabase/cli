@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -11,7 +11,8 @@ import { branchResolution } from "../../command-internal/target/branch-resolutio
 import { projectTargetFlags } from "../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { projectRefPicker } from "../../config/project-ref.layer.ts";
-import { managementApiRuntimeLayer } from "../../command-internal/management-api-runtime.layer.ts";
+import { identityStitchLayer } from "../../command-internal/identity-stitch.ts";
+import { lazyManagementApiRuntimeLayer } from "../../command-internal/management-api-runtime.layer.ts";
 import { linkedProjectCache } from "../../telemetry/linked-project-cache.layer.ts";
 import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
@@ -61,7 +62,9 @@ export const tracesCommand = Command.make("traces", config).pipe(
       yield* requiredExperimentalAccess.check;
       return yield* tracesGet(flags).pipe(
         withCommandTelemetry({ flags }),
-        Effect.provide(managementApiRuntimeLayer(["traces"])),
+        Effect.provide(
+          lazyManagementApiRuntimeLayer(["traces"]).pipe(Layer.provide(identityStitchLayer)),
+        ),
       );
     }).pipe(withJsonErrorHandling),
   ),
