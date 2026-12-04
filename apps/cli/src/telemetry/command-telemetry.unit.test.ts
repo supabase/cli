@@ -1577,6 +1577,30 @@ describe("withCommandTelemetry", () => {
         ),
       ),
     );
+
+    it.live("reads no org slug from an org route in the upgrade URL's query", () =>
+      runGated(
+        new BranchesCreateUnexpectedStatusError({
+          status: 400,
+          body: "{}",
+          message: "unexpected create branch status 400",
+          entitlement: {
+            feature: "custom_domain",
+            upgrade_url:
+              "https://supabase.com/dashboard/project/abcdefghijklmnopqrst/settings/addons?returnTo=/dashboard/org/env-org/billing",
+          },
+        }),
+      ).pipe(
+        Effect.tap((captured) =>
+          Effect.sync(() => {
+            expect(captured[0]?.properties).toMatchObject({
+              org_slug: "",
+              fix_kind: "addon",
+            });
+          }),
+        ),
+      ),
+    );
   });
 
   it.live("skips analytics capture when analytics are disabled", () => {
