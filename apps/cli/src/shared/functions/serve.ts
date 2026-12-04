@@ -1839,6 +1839,11 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
       projectId,
       existingDbNetworkId,
     });
+    // Printed here, not in the shared `startEdgeRuntimeContainer` core,
+    // since `start`'s own bring-up (which calls that core directly) doesn't
+    // print it.
+    yield* output.raw("Setting up Edge Functions runtime...\n", "stderr");
+
     // Finalized here, not inside `startEdgeRuntimeContainer`, to keep the
     // shared core's caller-supplies-artifacts contract intact for `start`'s
     // bring-up, which resolves its own JWKS. Before the removal below so a
@@ -1846,11 +1851,6 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
     const authArtifacts = yield* finalizeAuthArtifacts(localAuthArtifacts);
 
     yield* bestEffortRemoveContainer(containerId);
-
-    // Printed here, not in the shared `startEdgeRuntimeContainer` core,
-    // since `start`'s own bring-up (which calls that core directly) doesn't
-    // print it.
-    yield* output.raw("Setting up Edge Functions runtime...\n", "stderr");
 
     // Resolved here, not earlier: an unreachable-daemon check on the image
     // resolver would hijack the down-daemon message `inspectLocalDb`

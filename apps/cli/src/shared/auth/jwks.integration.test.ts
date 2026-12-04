@@ -315,6 +315,51 @@ describe("remote signing keys from several issuers", () => {
     }),
   );
 
+  it.effect("labels a malformed custom issuer response once and escapes the issuer's text", () =>
+    Effect.gen(function* () {
+      const client = HttpClient.make((request) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            Response.json(
+              request.url.endsWith("openid-configuration")
+                ? { jwks_uri: "https://k.example/keys\nfake line" }
+                : { keys: [] },
+            ),
+          ),
+        ),
+      );
+      const custom = yield* resolveRemoteJwksSources([
+        { configPath: "auth.third_party.custom.keycloak", issuerUrl: issuer },
+      ]).pipe(Effect.provideService(HttpClient.HttpClient, client), Effect.flip);
+      expect(custom.message).toBe(
+        `auth.third_party.custom.keycloak: JWKS at URL "https://k.example/keys\\u000afake line" as discovered from "${issuer}/.well-known/openid-configuration" does not contain any JWK keys`,
+      );
+      const named = yield* resolveRemoteJwksSources([
+        { configPath: "auth.third_party.workos", issuerUrl: issuer },
+      ]).pipe(Effect.provideService(HttpClient.HttpClient, client), Effect.flip);
+      expect(named.message).toBe(
+        `auth.third_party: JWKS at URL "https://k.example/keys\nfake line" as discovered from "${issuer}/.well-known/openid-configuration" does not contain any JWK keys`,
+      );
+    }),
+  );
+
+  it.effect("fails naming a custom issuer whose JWKS holds a non-object key", () =>
+    Effect.gen(function* () {
+      const client = issuersClient({
+        "https://workos.example": [{ kty: "RSA", kid: "workos" }],
+        "https://keycloak.example": [null, 7],
+      });
+      const error = yield* resolveRemoteJwksSources([
+        { configPath: "auth.third_party.workos", issuerUrl: "https://workos.example" },
+        { configPath: "auth.third_party.custom.keycloak", issuerUrl: "https://keycloak.example" },
+      ]).pipe(Effect.provideService(HttpClient.HttpClient, client), Effect.flip);
+      expect(error.message).toBe(
+        'auth.third_party.custom.keycloak: JWKS of issuer "https://keycloak.example" contains a key that is not a JSON object',
+      );
+    }),
+  );
+
   it.effect("escapes control characters an issuer puts into a skipped-source warning", () =>
     Effect.gen(function* () {
       const source = { configPath: "auth.third_party.custom.keycloak", issuerUrl: issuer };

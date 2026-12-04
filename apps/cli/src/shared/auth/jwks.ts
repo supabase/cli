@@ -390,11 +390,20 @@ export const skippedRemoteJwksWarning = (
 
 const fetchSourceKeys = (source: RemoteJwksSource) =>
   resolveRemoteJwks(source.issuerUrl).pipe(
-    /* Named providers keep their established failure messages. */
+    /* Functions rejects a whole JWKS holding a non-object entry, so a custom issuer serving one fails alone. */
+    Effect.filterOrFail(
+      (keys) => !isCustomSource(source) || keys.every(Predicate.isObject),
+      () =>
+        new RemoteJwksError({
+          message: `JWKS of issuer "${source.issuerUrl}" contains a key that is not a JSON object`,
+          reason: "response",
+        }),
+    ),
+    /* Named providers keep their established failure messages; startup prints a custom one as is. */
     Effect.mapError((error) =>
       isCustomSource(source)
         ? new RemoteJwksError({
-            message: `${source.configPath}: ${error.message}`,
+            message: `${source.configPath}: ${escapeControlCharacters(error.message.replace(/^auth\.third_party: /, ""))}`,
             reason: error.reason,
             cause: error.cause,
           })

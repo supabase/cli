@@ -3476,10 +3476,19 @@ describe("functions serve integration", () => {
       expect((yield* decodeJwks(jwks.slice("SUPABASE_JWKS=".length))).keys).toContainEqual(
         expect.objectContaining({ kid: "workos-key" }),
       );
-      expect(out.rawChunks).toContainEqual({
-        stream: "stderr",
-        text: "Unable to refresh third-party JWKS: auth.third_party.custom.keycloak: Failed to fetch https://keycloak.example/realms/demo/.well-known/openid-configuration. Skipping that issuer's signing keys.\n",
-      });
+      expect(
+        out.rawChunks.filter(
+          ({ text }) =>
+            text === "Setting up Edge Functions runtime...\n" ||
+            text.startsWith("Unable to refresh third-party JWKS"),
+        ),
+      ).toEqual([
+        { stream: "stderr", text: "Setting up Edge Functions runtime...\n" },
+        {
+          stream: "stderr",
+          text: "Unable to refresh third-party JWKS: auth.third_party.custom.keycloak: Failed to fetch https://keycloak.example/realms/demo/.well-known/openid-configuration. Skipping that issuer's signing keys.\n",
+        },
+      ]);
     }),
   );
 
