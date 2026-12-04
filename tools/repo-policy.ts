@@ -46,10 +46,7 @@ const ALLOWED = {
 
 /** Byte ceilings for the instruction files an agent loads without asking. */
 const INSTRUCTION_BUDGET: Readonly<Record<string, number>> = {
-  "AGENTS.md": 5_500,
-  "apps/cli/AGENTS.md": 5_500,
-  "apps/cli-e2e/AGENTS.md": 1_500,
-  "packages/config/AGENTS.md": 2_200,
+  "AGENTS.md": 1_000,
 };
 const DEFAULT_INSTRUCTION_BUDGET = 2_000;
 

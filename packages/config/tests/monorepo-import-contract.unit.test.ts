@@ -420,7 +420,7 @@ describe("violationsInSource", () => {
 });
 
 describe("monorepo import contract for @supabase/config", () => {
-  test("no file outside this package breaks the import rules in AGENTS.md", () =>
+  test("no file outside this package breaks the entrypoint import rules", () =>
     runPlatform(
       Effect.gen(function* () {
         expect(yield* scanMonorepo()).toEqual([]);

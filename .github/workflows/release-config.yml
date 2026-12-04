@@ -11,7 +11,7 @@ on:
   # to `true` so a stray "Run workflow" click can't accidentally publish.
   #
   # There is no `version` input: the publish job's registry probe already skips versions that
-  # exist on npm with matching bytes. See packages/config/AGENTS.md's recovery section for the
+  # exist on npm with matching bytes. See the recovery section of packages/config/docs/build-and-release.md for the
   # published-but-untagged case.
   workflow_dispatch:
     inputs:
@@ -168,7 +168,7 @@ jobs:
             *required_reviewers*) echo "config-release gate armed: ${rules}" ;;
             *)
               echo "The config-release environment has no required_reviewers rule (found: '${rules:-none}')." >&2
-              echo "Configure required reviewers in repo settings before releasing — see packages/config/AGENTS.md." >&2
+              echo "Configure required reviewers in repo settings before releasing — see packages/config/docs/build-and-release.md." >&2
               exit 1
               ;;
           esac
@@ -269,7 +269,7 @@ jobs:
               echo "  registry: ${registry_integrity}" >&2
               echo "  reviewed: ${reviewed_integrity}" >&2
               echo "Refusing to tag a commit for bytes this run never reviewed." >&2
-              echo "See packages/config/AGENTS.md's recovery section if config-v${VERSION} is also missing from origin." >&2
+              echo "See the recovery section of packages/config/docs/build-and-release.md if config-v${VERSION} is also missing from origin." >&2
               exit 1
             fi
             echo "@supabase/config@${VERSION} already on npm with matching integrity; skipping publish."

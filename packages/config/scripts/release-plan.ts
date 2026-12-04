@@ -197,7 +197,7 @@ const computeReleasePlan = Effect.fnUntraced(function* (isPrivate: boolean) {
   // With no config-v* tag on the branch, semantic-release would cut 1.0.0
   // analyzed from the entire monorepo history, so the release notes would be a
   // changelog of every commit that ever touched packages/config/. Refuse until a
-  // baseline tag exists (see AGENTS.md "One-time setup"); the escape hatch is
+  // baseline tag exists (see docs/build-and-release.md); the escape hatch is
   // for an intentional first cut.
   if (!result.lastRelease.gitTag && !(yield* readEnv("CONFIG_RELEASE_ALLOW_NO_BASELINE"))) {
     return yield* new ReleasePlanError({
