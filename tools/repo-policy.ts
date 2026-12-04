@@ -26,7 +26,7 @@ type RuleName = keyof typeof ALLOWED;
 
 /**
  * Violations each rule tolerates. A count above the number fails the check; a count below it
- * fails too, so the number only ever goes down.
+ * prints a note to lower the number, without failing, so unrelated cleanups still merge.
  */
 const ALLOWED = {
   "test-tier-name": 0,
@@ -86,11 +86,13 @@ const PullRequestLintWorkflow = Schema.Struct({
   jobs: Schema.Record(
     Schema.String,
     Schema.Struct({
-      steps: Schema.Array(
-        Schema.Struct({
-          uses: Schema.optional(Schema.String),
-          with: Schema.optional(Schema.Struct({ scopes: Schema.optional(Schema.String) })),
-        }),
+      steps: Schema.optional(
+        Schema.Array(
+          Schema.Struct({
+            uses: Schema.optional(Schema.String),
+            with: Schema.optional(Schema.Struct({ scopes: Schema.optional(Schema.String) })),
+          }),
+        ),
       ),
     }),
   ),
@@ -287,12 +289,18 @@ const run = Effect.fn("RepoPolicy.run")(function* (
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   return yield* Effect.gen(function* () {
     const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd }));
-    const [stdout, exitCode] = yield* Effect.all(
-      [Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode],
+    const [stdout, stderr, exitCode] = yield* Effect.all(
+      [
+        Stream.mkString(Stream.decodeText(handle.stdout)),
+        Stream.mkString(Stream.decodeText(handle.stderr)),
+        handle.exitCode,
+      ],
       { concurrency: "unbounded" },
     );
     if (exitCode !== ChildProcessSpawner.ExitCode(0)) {
-      return yield* fail(`\`${command} ${args.join(" ")}\` exited with code ${exitCode}`);
+      return yield* fail(
+        `\`${command} ${args.join(" ")}\` exited with code ${exitCode}: ${stderr.trim()}`,
+      );
     }
     return stdout;
   }).pipe(
@@ -327,7 +335,16 @@ const trackedFiles = Effect.fn("RepoPolicy.trackedFiles")(function* (repoRoot: s
   );
   const present = yield* Effect.filter(
     [...indexed, ...untracked],
-    (file) => (file.symlink ? Effect.succeed(true) : fs.exists(path.join(repoRoot, file.path))),
+    (file) => {
+      const absolute = path.join(repoRoot, file.path);
+      // A dangling link still counts as present; `exists` follows links, so check the link first.
+      return file.symlink
+        ? fs.readLink(absolute).pipe(
+            Effect.as(true),
+            Effect.catch(() => fs.exists(absolute)),
+          )
+        : fs.exists(absolute);
+    },
     { concurrency: 16 },
   );
   yield* Effect.annotateCurrentSpan({ files: present.length });
@@ -347,7 +364,7 @@ const commitScopeViolations = Effect.fn("RepoPolicy.commitScopes")(function* (re
   const parsed = yield* Effect.try({ try: () => YAML.parse(text), catch: describe });
   const workflow = yield* Schema.decodeUnknownEffect(PullRequestLintWorkflow)(parsed);
   const validator = Object.values(workflow.jobs)
-    .flatMap((job) => job.steps)
+    .flatMap((job) => job.steps ?? [])
     .find((step) => step.uses?.startsWith("amannn/action-semantic-pull-request@") === true);
   if (validator?.with?.scopes === undefined) {
     return [
@@ -385,16 +402,31 @@ const agentFileLinkViolations = Effect.fn("RepoPolicy.agentFileLinks")(function*
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const expectLink = Effect.fnUntraced(function* (file: TrackedFile, target: string) {
+    const absolute = path.join(repoRoot, file.path);
+    // With `core.symlinks=false`, Git checks a link out as a plain file holding its target.
     const actual = file.symlink
-      ? yield* fs.readLink(path.join(repoRoot, file.path)).pipe(Effect.orElseSucceed(() => ""))
+      ? yield* fs.readLink(absolute).pipe(
+          Effect.catch(() => fs.readFileString(absolute)),
+          Effect.map((text) => text.trim()),
+          Effect.orElseSucceed(() => ""),
+        )
       : "";
-    return actual === target
+    if (actual !== target) {
+      return [
+        {
+          rule: "agent-file-link" as const,
+          file: file.path,
+          message: `Must be a symlink to \`${target}\` so every agent reads one source.`,
+        },
+      ];
+    }
+    return (yield* fs.exists(path.join(path.dirname(absolute), target)))
       ? []
       : [
           {
             rule: "agent-file-link" as const,
             file: file.path,
-            message: `Must be a symlink to \`${target}\` so every agent reads one source.`,
+            message: `Links to \`${target}\`, which does not exist.`,
           },
         ];
   });
@@ -437,7 +469,7 @@ const instructionViolations = Effect.fn("RepoPolicy.instructions")(function* (
   const budget = file.endsWith("AGENTS.md")
     ? (INSTRUCTION_BUDGET[file] ?? DEFAULT_INSTRUCTION_BUDGET)
     : undefined;
-  const bytes = new TextEncoder().encode(text).length;
+  const bytes = new TextEncoder().encode(text.replaceAll("\r\n", "\n")).length;
   if (budget !== undefined && bytes > budget) {
     violations.push({
       rule: "instruction-budget",
@@ -526,7 +558,7 @@ const main = Effect.fn("RepoPolicy.main")(function* (mode: string) {
     }
     if (found.length === allowed) continue;
     if (found.length < allowed) {
-      failures.push(`${rule}: ${found.length} left; lower its ALLOWED entry from ${allowed}.`);
+      yield* Console.log(`${rule}: ${found.length} left; lower its ALLOWED entry from ${allowed}.`);
       continue;
     }
     failures.push(
