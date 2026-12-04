@@ -14,6 +14,7 @@ import {
   mockLoginApi,
   mockLoginCrypto,
 } from "../../../tests/helpers/command-mocks.ts";
+import { branchRow } from "../../../tests/helpers/remote-selection.ts";
 import { configValuesLayer, flagInput } from "../../../tests/helpers/config-values-layer.ts";
 import { mockStdin, mockAnalytics } from "../../../tests/helpers/mocks.ts";
 import { CommandPlatformApiFactory } from "../../auth/command-platform-api-factory.service.ts";
@@ -666,5 +667,66 @@ describe("hosted bootstrap", () => {
       expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
       expect(test.opened).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+  it.effect(
+    "deploys an explicit branch to its canonical project and preserves the checkout link on reopen",
+    () =>
+      Effect.gen(function* () {
+        const parentRef = "zyxwvutsrqponmlkjihg";
+        const test = yield* fixture({
+          ...deploymentRoutes(),
+          [`GET /v1/projects/${parentRef}/branches`]: {
+            status: 200,
+            body: [
+              branchRow("feature-x", {
+                project_ref: COMPUTE_PROJECT_REF,
+                parent_project_ref: parentRef,
+              }),
+            ],
+          },
+        });
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const temp = path.join(test.project.dir, "supabase", ".temp");
+        yield* fs.makeDirectory(temp, { recursive: true });
+        const linkedMetadata = JSON.stringify({
+          ref: parentRef,
+          name: "Production",
+          organization_slug: "fixture-org",
+          organization_id: "org-1",
+        });
+        yield* fs.writeFileString(path.join(temp, "project-ref"), parentRef);
+        yield* fs.writeFileString(path.join(temp, "linked-project.json"), linkedMetadata);
+        const branchFlags = flags({ remote: Option.some({ _tag: "Branch", name: "feature-x" }) });
+        yield* bootstrap(branchFlags).pipe(Effect.provide(test.layer));
+        expect(test.http.routeKeys).toContain(`GET /v1/projects/${parentRef}/branches`);
+        expect(test.http.routeKeys).toContain(`POST ${computeRoute("/web/deploy")}`);
+        expect(
+          test.http.requests
+            .filter((request) => new URL(request.url).pathname.startsWith("/v2/projects/"))
+            .every((request) =>
+              new URL(request.url).pathname.startsWith(
+                `/v2/projects/${COMPUTE_PROJECT_REF}/compute`,
+              ),
+            ),
+        ).toBe(true);
+        const receipts = (yield* fs.readDirectory(temp)).filter(
+          (name) => name.startsWith("bootstrap-") && name.endsWith(".json"),
+        );
+        expect(receipts).toHaveLength(1);
+        expect(
+          JSON.parse(yield* fs.readFileString(path.join(temp, receipts[0] ?? "missing"))),
+        ).toMatchObject({ projectRef: COMPUTE_PROJECT_REF, deployed: true });
+        expect(test.opened).toEqual([`https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web/`]);
+        yield* bootstrap(branchFlags).pipe(Effect.provide(test.layer));
+        expect(
+          test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
+        ).toHaveLength(1);
+        expect(yield* fs.readFileString(path.join(temp, "project-ref"))).toBe(parentRef);
+        expect(yield* fs.readFileString(path.join(temp, "linked-project.json"))).toBe(
+          linkedMetadata,
+        );
+        expect(test.opened).toHaveLength(2);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 });

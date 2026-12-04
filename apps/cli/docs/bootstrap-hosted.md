@@ -16,6 +16,16 @@ project explicitly:
 supabase bootstrap <template> --remote=<project-ref> --yes
 ```
 
+To deploy to a branch of the linked project, pass its name with the same selector:
+
+```sh
+supabase bootstrap <template> --remote=feature-x --yes
+```
+
+The CLI resolves the branch to its own project ref and saves that target in the
+launch receipt. Reopening the template uses the same branch project and preserves
+the checkout's existing link.
+
 Use a project you own and review the template before confirming. The template can
 apply database migrations, create Storage buckets and deploy a public application.
 The CLI waits for the deployment and its HTTP readiness check before reporting the
