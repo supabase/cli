@@ -16,6 +16,7 @@
     "test:vitest": "bun --bun vitest run --project '!*e2e*' --project '!*live*'",
     "check:all": "pnpm exec turbo run types:check lint:check fmt:check knip:check lint:actions:check api-commands:check vendor:effect:check policy:check",
     "fix:all": "pnpm exec turbo run knip:fix && pnpm exec turbo run lint:fix && pnpm exec turbo run fmt:fix",
+    "types:check": "tsrs --noEmit -p tools/tsconfig.json",
     "lint:check": "oxlint --config .oxlintrc.json",
     "lint:fix": "oxlint --config .oxlintrc.json --fix --fix-suggestions",
     "lint:actions:check": "jactionlint",

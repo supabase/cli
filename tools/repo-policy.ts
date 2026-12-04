@@ -4,7 +4,7 @@
  */
 
 import { BunServices } from "@effect/platform-bun";
-import { Array as Arr, Console, Effect, FileSystem, Path, Schema, Stream } from "effect";
+import { Array as Arr, Console, Effect, FileSystem, Path, Schema, Stream, Struct } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { YAML } from "bun";
 import process from "node:process";
@@ -410,7 +410,7 @@ const collect = Effect.fn("RepoPolicy.collect")(function* (repoRoot: string) {
     }),
     { concurrency: 16 },
   );
-  const violations = [
+  const violations: ReadonlyArray<Violation> = [
     ...perFile.flat(),
     ...(yield* commitScopeViolations(repoRoot)),
     ...(yield* agentFileLinkViolations(repoRoot, files)),
@@ -429,7 +429,8 @@ const main = Effect.fn("RepoPolicy.main")(function* (mode: string) {
   );
   const byRule = Arr.groupBy(violations, (violation) => violation.rule);
   const failures: Array<string> = [];
-  for (const [rule, allowed] of Object.entries(ALLOWED)) {
+  for (const rule of Struct.keys(ALLOWED)) {
+    const allowed = ALLOWED[rule];
     const found = byRule[rule] ?? [];
     if (mode === "report") {
       yield* Console.log(`${rule}: ${found.length} (allowed ${allowed})`);
