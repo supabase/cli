@@ -14,7 +14,7 @@
     "test:integration": "pnpm exec turbo run test:integration:run --continue=always --",
     "test:e2e": "pnpm exec turbo run supabase#build && pnpm exec turbo run test:e2e:run --only --concurrency=1 --continue=always --",
     "test:vitest": "bun --bun vitest run --project '!*e2e*' --project '!*live*'",
-    "check:all": "pnpm exec turbo run types:check lint:check fmt:check knip:check lint:actions:check api-commands:check vendor:effect:check",
+    "check:all": "pnpm exec turbo run types:check lint:check fmt:check knip:check lint:actions:check api-commands:check vendor:effect:check policy:check",
     "fix:all": "pnpm exec turbo run knip:fix && pnpm exec turbo run lint:fix && pnpm exec turbo run fmt:fix",
     "lint:check": "oxlint --config .oxlintrc.json",
     "lint:fix": "oxlint --config .oxlintrc.json --fix --fix-suggestions",
@@ -26,6 +26,7 @@
     "check:config-api": "bun tools/config-api-compare.ts",
     "vendor:effect": "bun tools/vendor-effect.ts sync",
     "vendor:effect:check": "bun tools/vendor-effect.ts check",
+    "policy:check": "bun tools/repo-policy.ts check",
     "local-registry": "bun tools/release/local-registry.ts",
     "cli-release": "bun tools/release/local-release.ts"
   },

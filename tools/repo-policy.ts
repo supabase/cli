@@ -1,0 +1,441 @@
+/**
+ * Checks the repository conventions that are mechanical enough to verify without a reviewer.
+ * Usage: bun tools/repo-policy.ts [check|report]
+ */
+
+import { BunServices } from "@effect/platform-bun";
+import { Array as Arr, Console, Effect, FileSystem, Path, Schema, Stream } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { YAML } from "bun";
+import process from "node:process";
+
+interface Violation {
+  readonly rule: RuleName;
+  readonly file: string;
+  readonly line?: number;
+  readonly message: string;
+}
+
+interface TrackedFile {
+  readonly path: string;
+  readonly symlink: boolean;
+}
+
+type RuleName = keyof typeof ALLOWED;
+
+/**
+ * Violations each rule tolerates. A count above the number fails the check; a count below it
+ * fails too, so the number only ever goes down.
+ */
+const ALLOWED = {
+  "test-tier-name": 0,
+  "commit-scope-sync": 0,
+  "package-runner": 0,
+  "lint-disable-reason": 0,
+  "vendor-import": 0,
+  "agent-file-link": 0,
+  "instruction-link": 0,
+  "instruction-budget": 0,
+  "comment-section-banner": 0,
+  "comment-filler-word": 176,
+  "comment-caps-emphasis": 12,
+  "comment-ticket-provenance": 22,
+  "comment-ratio": 207,
+} as const;
+
+/** Byte ceilings for the instruction files an agent loads without asking. */
+const INSTRUCTION_BUDGET: Readonly<Record<string, number>> = {
+  "AGENTS.md": 12_000,
+  "apps/cli/AGENTS.md": 21_000,
+  "apps/cli-e2e/AGENTS.md": 10_100,
+  "packages/config/AGENTS.md": 21_600,
+};
+
+const TEST_TIERS = ["unit", "integration", "e2e", "live"];
+const COMMENT_RATIO_LIMIT = 0.25;
+const COMMENT_RATIO_MIN_CODE_LINES = 40;
+
+class RepoPolicyError extends Schema.TaggedError<
+  RepoPolicyError,
+  { readonly brand: unique symbol }
+>()("RepoPolicyError", { message: Schema.String }) {}
+
+class UsageError extends Schema.TaggedError<UsageError, { readonly brand: unique symbol }>()(
+  "UsageError",
+  { message: Schema.String },
+) {}
+
+const describe = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+
+const fail = (message: string) => new RepoPolicyError({ message });
+
+const PackageManifest = Schema.fromJsonString(
+  Schema.Struct({ scripts: Schema.optional(Schema.Record(Schema.String, Schema.String)) }),
+);
+
+const CommitlintConfig = Schema.Struct({
+  default: Schema.Struct({
+    rules: Schema.Struct({
+      "scope-enum": Schema.Tuple([Schema.Finite, Schema.String, Schema.Array(Schema.String)]),
+    }),
+  }),
+});
+
+const PullRequestLintWorkflow = Schema.Struct({
+  jobs: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      steps: Schema.Array(
+        Schema.Struct({
+          with: Schema.optional(Schema.Struct({ scopes: Schema.optional(Schema.String) })),
+        }),
+      ),
+    }),
+  ),
+});
+
+const isSource = (file: string) =>
+  /^(apps|packages|tools)\/.*\.(ts|tsx|js|mjs)$/.test(file) &&
+  !/(^|\/)(generated[^/]*|testdata|fixtures|database\.types\.ts)(\/|$)/.test(file) &&
+  !file.startsWith("apps/cli/src/shared/compute/stacks/");
+
+const isInstruction = (file: string) =>
+  /(^|\/)AGENTS\.md$/.test(file) || /^\.agents\/skills\/.*\.md$/.test(file);
+
+const isRunnerSurface = (file: string) =>
+  /^\.github\/(workflows|actions)\/.*\.ya?ml$/.test(file) || file.startsWith(".husky/");
+
+const commentText = (line: string) => {
+  const trimmed = line.trimStart();
+  return trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*")
+    ? trimmed
+    : undefined;
+};
+
+const FILLER_WORD = /\b(deliberately|crucially|exactly)\b/i;
+const CAPS_EMPHASIS =
+  /\b(NEVER|MUST|ALWAYS|IMPORTANT|DO NOT)\b|\bNOT\b(?! (NULL|EXISTS|IN|LIKE|VALID)\b)/;
+const SECTION_BANNER = /^(\/\/|\/\*|\*)\s*[-=#*~]{6,}/;
+const TICKET = /\b(?!(?:SHA|UTF|ISO|RFC|ECMA|HTTP|CVE|GHSA|PGRST|SQLSTATE)-)[A-Z]{3,8}-\d{3,}\b/;
+const LINT_DISABLE = /\b(oxlint|eslint)-disable(-next-line|-line)?\b/;
+const RUNNER = /\b(npm|yarn) run\b|\bbun run (?![\w./-]*[./])/;
+const VENDOR_IMPORT = /\b(from|import|require)\s*\(?\s*["'][^"']*\bvendor\/effect\b/;
+
+const sourceViolations = (file: string, text: string): ReadonlyArray<Violation> => {
+  const violations: Array<Violation> = [];
+  let comments = 0;
+  let code = 0;
+  text.split("\n").forEach((raw, index) => {
+    const line = index + 1;
+    const comment = commentText(raw);
+    if (VENDOR_IMPORT.test(raw) && comment === undefined) {
+      violations.push({
+        rule: "vendor-import",
+        file,
+        line,
+        message: "vendor/effect is reference source; import from the `effect` package.",
+      });
+    }
+    if (LINT_DISABLE.test(raw) && !raw.includes(" -- ")) {
+      violations.push({
+        rule: "lint-disable-reason",
+        file,
+        line,
+        message: "Give the lint disable a short reason after ` -- `.",
+      });
+    }
+    if (comment === undefined) {
+      if (raw.trim() !== "") code += 1;
+      return;
+    }
+    comments += 1;
+    if (LINT_DISABLE.test(comment)) return;
+    if (SECTION_BANNER.test(comment)) {
+      violations.push({
+        rule: "comment-section-banner",
+        file,
+        line,
+        message: "Drop the section banner; split the file or name the code instead.",
+      });
+    }
+    if (FILLER_WORD.test(comment)) {
+      violations.push({
+        rule: "comment-filler-word",
+        file,
+        line,
+        message: "Drop `deliberately`, `crucially` and `exactly`; state the constraint itself.",
+      });
+    }
+    if (CAPS_EMPHASIS.test(comment)) {
+      violations.push({
+        rule: "comment-caps-emphasis",
+        file,
+        line,
+        message: "Write the comment without all-caps emphasis.",
+      });
+    }
+    if (TICKET.test(comment) && !/TODO\([A-Z]+-\d+\)/.test(comment)) {
+      violations.push({
+        rule: "comment-ticket-provenance",
+        file,
+        line,
+        message: "A ticket ID belongs in `TODO(ID):`; link an ADR or doc for the decision.",
+      });
+    }
+  });
+  if (code >= COMMENT_RATIO_MIN_CODE_LINES && comments > code * COMMENT_RATIO_LIMIT) {
+    violations.push({
+      rule: "comment-ratio",
+      file,
+      message: `${comments} comment lines for ${code} code lines; move the prose into docs.`,
+    });
+  }
+  return violations;
+};
+
+const testTierViolations = (file: string): ReadonlyArray<Violation> =>
+  /^(apps|packages)\/.*\.test\.tsx?$/.test(file) &&
+  !TEST_TIERS.some((tier) => new RegExp(`\\.${tier}\\.test\\.tsx?$`).test(file))
+    ? [
+        {
+          rule: "test-tier-name",
+          file,
+          message: `Name the test \`*.{${TEST_TIERS.join(",")}}.test.ts\`; no Vitest project runs an untiered file.`,
+        },
+      ]
+    : [];
+
+const runnerViolations = (file: string, text: string): ReadonlyArray<Violation> =>
+  text.split("\n").flatMap((raw, index) =>
+    RUNNER.test(raw) && !raw.trimStart().startsWith("#")
+      ? [
+          {
+            rule: "package-runner" as const,
+            file,
+            line: index + 1,
+            message: "Run package scripts with `pnpm <script>`, not npm, yarn or `bun run`.",
+          },
+        ]
+      : [],
+  );
+
+const run = Effect.fn("RepoPolicy.run")(function* (
+  command: string,
+  args: ReadonlyArray<string>,
+  cwd: string,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  return yield* Effect.gen(function* () {
+    const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd }));
+    const [stdout, exitCode] = yield* Effect.all(
+      [Stream.mkString(Stream.decodeText(handle.stdout)), handle.exitCode],
+      { concurrency: "unbounded" },
+    );
+    if (exitCode !== ChildProcessSpawner.ExitCode(0)) {
+      return yield* fail(`\`${command} ${args.join(" ")}\` exited with code ${exitCode}`);
+    }
+    return stdout;
+  }).pipe(
+    Effect.scoped,
+    Effect.mapError((cause) => fail(describe(cause))),
+  );
+});
+
+const trackedFiles = Effect.fn("RepoPolicy.trackedFiles")(function* (repoRoot: string) {
+  const listing = yield* run("git", ["ls-files", "-s", "-z"], repoRoot);
+  const files = listing
+    .split("\0")
+    .filter((entry) => entry !== "")
+    .map((entry): TrackedFile => {
+      const [meta = "", path = ""] = entry.split("\t");
+      return { path, symlink: meta.startsWith("120000") };
+    })
+    .filter((file) => !file.path.startsWith("vendor/"));
+  yield* Effect.annotateCurrentSpan({ files: files.length });
+  return files;
+});
+
+const commitScopeViolations = Effect.fn("RepoPolicy.commitScopes")(function* (repoRoot: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const workflowFile = ".github/workflows/lint-pull-request.yml";
+  const module = yield* Effect.tryPromise({
+    try: () => import(path.join(repoRoot, "commitlint.config.js")),
+    catch: describe,
+  });
+  const config = yield* Schema.decodeUnknownEffect(CommitlintConfig)(module);
+  const text = yield* fs.readFileString(path.join(repoRoot, workflowFile));
+  const parsed = yield* Effect.try({ try: () => YAML.parse(text), catch: describe });
+  const workflow = yield* Schema.decodeUnknownEffect(PullRequestLintWorkflow)(parsed);
+  const mirrored = Object.values(workflow.jobs)
+    .flatMap((job) => job.steps)
+    .flatMap((step) => step.with?.scopes?.split("\n") ?? [])
+    .map((scope) => scope.trim())
+    .filter((scope) => scope !== "");
+  const declared = config.default.rules["scope-enum"][2];
+  const drift = [
+    ...Arr.difference(declared, mirrored).map(
+      (scope) => `${scope} is missing from ${workflowFile}`,
+    ),
+    ...Arr.difference(mirrored, declared).map(
+      (scope) => `${scope} is missing from commitlint.config.js`,
+    ),
+  ];
+  return drift.map((message): Violation => ({
+    rule: "commit-scope-sync",
+    file: workflowFile,
+    message,
+  }));
+});
+
+const agentFileLinkViolations = Effect.fn("RepoPolicy.agentFileLinks")(function* (
+  repoRoot: string,
+  files: ReadonlyArray<TrackedFile>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const expectLink = Effect.fnUntraced(function* (file: TrackedFile, target: string) {
+    const actual = file.symlink
+      ? yield* fs.readLink(path.join(repoRoot, file.path)).pipe(Effect.orElseSucceed(() => ""))
+      : "";
+    return actual === target
+      ? []
+      : [
+          {
+            rule: "agent-file-link" as const,
+            file: file.path,
+            message: `Must be a symlink to \`${target}\` so every agent reads one source.`,
+          },
+        ];
+  });
+  const claude = files.filter((file) => /(^|\/)CLAUDE\.md$/.test(file.path));
+  const skills = files.filter((file) => /^\.claude\/skills\/[^/]+$/.test(file.path));
+  const checked = yield* Effect.forEach(
+    [
+      ...claude.map((file) => expectLink(file, "AGENTS.md")),
+      ...skills.map((file) => expectLink(file, `../../.agents/skills/${path.basename(file.path)}`)),
+    ],
+    (effect) => effect,
+  );
+  const copies = files
+    .filter((file) => /^\.claude\/skills\/[^/]+\/.+/.test(file.path))
+    .map((file): Violation => ({
+      rule: "agent-file-link",
+      file: file.path,
+      message: "Keep skills in `.agents/skills/` and symlink the directory from `.claude/skills/`.",
+    }));
+  return [...checked.flat(), ...copies];
+});
+
+const instructionViolations = Effect.fn("RepoPolicy.instructions")(function* (
+  repoRoot: string,
+  file: string,
+  text: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const violations: Array<Violation> = [];
+  const budget = INSTRUCTION_BUDGET[file];
+  const bytes = new TextEncoder().encode(text).length;
+  if (budget !== undefined && bytes > budget) {
+    violations.push({
+      rule: "instruction-budget",
+      file,
+      message: `${bytes} bytes exceeds the ${budget}-byte budget; replace prose with a check or a link before adding more.`,
+    });
+  }
+  const prose = text.replace(/```[\s\S]*?```/g, "");
+  const targets = [...prose.matchAll(/\]\(([^)\s]+)\)/g)]
+    .map((match) => match[1] ?? "")
+    .filter((target) => !/^([a-z]+:|#)/i.test(target))
+    .map((target) => target.split("#")[0] ?? "");
+  for (const target of Arr.dedupe(targets)) {
+    const resolved = path.resolve(repoRoot, path.dirname(file), target);
+    if (!(yield* fs.exists(resolved))) {
+      violations.push({
+        rule: "instruction-link",
+        file,
+        message: `Link target \`${target}\` does not exist.`,
+      });
+    }
+  }
+  return violations;
+});
+
+const collect = Effect.fn("RepoPolicy.collect")(function* (repoRoot: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const files = yield* trackedFiles(repoRoot);
+  const perFile = yield* Effect.forEach(
+    files.filter((file) => !file.symlink),
+    Effect.fnUntraced(function* (file) {
+      const name = file.path;
+      const tier = testTierViolations(name);
+      const manifest = path.basename(name) === "package.json";
+      if (!isSource(name) && !isInstruction(name) && !isRunnerSurface(name) && !manifest) {
+        return tier;
+      }
+      const text = yield* fs.readFileString(path.join(repoRoot, name));
+      if (isSource(name)) return [...tier, ...sourceViolations(name, text)];
+      if (isInstruction(name)) return yield* instructionViolations(repoRoot, name, text);
+      if (isRunnerSurface(name)) return runnerViolations(name, text);
+      const scripts = (yield* Schema.decodeEffect(PackageManifest)(text)).scripts ?? {};
+      return runnerViolations(name, Object.values(scripts).join("\n")).map((violation) => ({
+        ...violation,
+        line: undefined,
+      }));
+    }),
+    { concurrency: 16 },
+  );
+  const violations = [
+    ...perFile.flat(),
+    ...(yield* commitScopeViolations(repoRoot)),
+    ...(yield* agentFileLinkViolations(repoRoot, files)),
+  ];
+  yield* Effect.annotateCurrentSpan({ violations: violations.length });
+  return violations;
+});
+
+const main = Effect.fn("RepoPolicy.main")(function* (mode: string) {
+  if (mode !== "check" && mode !== "report") {
+    return yield* new UsageError({ message: "Usage: bun tools/repo-policy.ts [check|report]" });
+  }
+  const path = yield* Path.Path;
+  const violations = yield* collect(path.resolve(import.meta.dir, "..")).pipe(
+    Effect.mapError((cause) => fail(describe(cause))),
+  );
+  const byRule = Arr.groupBy(violations, (violation) => violation.rule);
+  const failures: Array<string> = [];
+  for (const [rule, allowed] of Object.entries(ALLOWED)) {
+    const found = byRule[rule] ?? [];
+    if (mode === "report") {
+      yield* Console.log(`${rule}: ${found.length} (allowed ${allowed})`);
+      continue;
+    }
+    if (found.length === allowed) continue;
+    if (found.length < allowed) {
+      failures.push(`${rule}: ${found.length} left; lower its ALLOWED entry from ${allowed}.`);
+      continue;
+    }
+    failures.push(
+      `${rule}: ${found.length} violations, ${allowed} allowed.`,
+      ...found.map(
+        (violation) =>
+          `  ${violation.file}${violation.line === undefined ? "" : `:${violation.line}`} ${violation.message}`,
+      ),
+    );
+  }
+  if (failures.length > 0) return yield* fail(failures.join("\n"));
+});
+
+process.exit(
+  await Effect.runPromise(
+    main(process.argv[2] ?? "check").pipe(
+      Effect.as(0),
+      Effect.catch((error) =>
+        Console.error(error.message).pipe(Effect.as(error._tag === "UsageError" ? 2 : 1)),
+      ),
+      Effect.provide(BunServices.layer),
+    ),
+  ),
+);
