@@ -1,0 +1,228 @@
+import { describe, expect, it } from "@effect/vitest";
+import { Data, Effect, Layer, Option, PlatformError, Schema, Sink, Stdio, Stream } from "effect";
+
+import { mockCommandSettings } from "../../tests/helpers/command-mocks.ts";
+import { mockOutput, mockProcessControl } from "../../tests/helpers/mocks.ts";
+import { AccessTokenRequiredError } from "../auth/errors.ts";
+import { LoginMissingTokenError } from "../commands/login/login.errors.ts";
+import { DbQueryLoginRequiredError } from "../commands/db/query/query.errors.ts";
+import { SsoAccessTokenError } from "../commands/sso/sso.errors.ts";
+import { CliArgs } from "../shared/cli/cli-args.service.ts";
+import { withJsonErrorHandling } from "../shared/output/json-error-handling.ts";
+import { streamJsonOutputLayer } from "../shared/output/output.layer.ts";
+import { AiTool } from "../shared/telemetry/ai-tool.service.ts";
+import { DbAdvisorsNotLoggedInError } from "./advisors/advisors.errors.ts";
+import { emitAgentSignupHint } from "./agent-signup-hint.ts";
+import { AgentFlag } from "./global-flags.ts";
+import { TargetRemoteAmbiguousError } from "./target/target.errors.ts";
+
+const MISSING_TOKEN = "Access token not provided.";
+const SIGN_UP = "Ask your human to sign up at https://supabase.com/dashboard/sign-up";
+const SECRET_ARGV = ["db", "push", "--db-password", "hunter2-secret"];
+
+class UnrelatedError extends Data.TaggedError("UnrelatedError")<{ readonly message: string }> {}
+
+const decodeEvent = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ type: Schema.String, message: Schema.optional(Schema.String) }),
+  ),
+);
+
+const failWith = <E>(error: E) => Effect.fail(error).pipe(withJsonErrorHandling);
+const tokenError = () => new AccessTokenRequiredError({ message: MISSING_TOKEN });
+
+const context = (opts: {
+  readonly agent?: "yes" | "no";
+  readonly detectedTool?: string;
+  readonly profile?: string;
+  readonly processControl?: ReturnType<typeof mockProcessControl>;
+}) =>
+  Layer.mergeAll(
+    opts.agent === undefined ? Layer.empty : Layer.succeed(AgentFlag, opts.agent),
+    Layer.succeed(AiTool, { name: Option.fromUndefinedOr(opts.detectedTool) }),
+    Layer.succeed(CliArgs, { args: SECRET_ARGV }),
+    mockCommandSettings({ workdir: "/tmp", profile: opts.profile }),
+    (opts.processControl ?? mockProcessControl()).layer,
+  );
+
+const infoMessages = (out: ReturnType<typeof mockOutput>) =>
+  out.messages.filter((m) => m.type === "info").map((m) => m.message);
+
+describe("agent sign-up hint in machine output", () => {
+  it.effect.each([
+    { name: "AccessTokenRequiredError", error: tokenError() },
+    {
+      name: "DbAdvisorsNotLoggedInError",
+      error: new DbAdvisorsNotLoggedInError({ message: MISSING_TOKEN, suggestion: "" }),
+    },
+    {
+      name: "DbQueryLoginRequiredError",
+      error: new DbQueryLoginRequiredError({ message: MISSING_TOKEN, suggestion: "" }),
+    },
+    { name: "SsoAccessTokenError", error: new SsoAccessTokenError({ message: MISSING_TOKEN }) },
+    { name: "LoginMissingTokenError", error: new LoginMissingTokenError({ message: "non-TTY" }) },
+  ])("tells an agent to hand sign-up to its human on $name", ({ error }) => {
+    const out = mockOutput({ format: "json" });
+    return Effect.gen(function* () {
+      yield* failWith(error);
+      const [hint] = infoMessages(out);
+      expect(hint).toContain(SIGN_UP);
+      expect(hint).toContain("run `supabase login` in their own terminal");
+      expect(hint).toContain("Re-run your command");
+      expect(out.failures).toEqual([expect.objectContaining({ message: error.message })]);
+    }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
+  it.effect("links the sign-up page of the active profile", () => {
+    const out = mockOutput({ format: "json" });
+    return Effect.gen(function* () {
+      yield* failWith(tokenError());
+      expect(infoMessages(out)[0]).toContain("https://supabase.green/dashboard/sign-up");
+    }).pipe(
+      Effect.provide(
+        Layer.merge(out.layer, context({ agent: "yes", profile: "supabase-staging" })),
+      ),
+    );
+  });
+
+  it.effect("never echoes the command's arguments", () => {
+    const out = mockOutput({ format: "json" });
+    return Effect.gen(function* () {
+      yield* failWith(tokenError());
+      const [hint] = infoMessages(out);
+      expect(hint).toContain(SIGN_UP);
+      for (const arg of SECRET_ARGV) expect(hint).not.toContain(arg);
+    }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
+  it.effect("shows the hint for a detected agent without --agent", () => {
+    const out = mockOutput({ format: "json" });
+    return Effect.gen(function* () {
+      yield* failWith(tokenError());
+      expect(infoMessages(out)[0]).toContain(SIGN_UP);
+    }).pipe(Effect.provide(Layer.merge(out.layer, context({ detectedTool: "claude" }))));
+  });
+
+  it.effect("stays silent without an agent", () => {
+    const out = mockOutput({ format: "json" });
+    return Effect.gen(function* () {
+      yield* failWith(tokenError());
+      expect(infoMessages(out)).toEqual([]);
+      expect(out.failures).toHaveLength(1);
+    }).pipe(Effect.provide(Layer.merge(out.layer, context({}))));
+  });
+
+  it.effect("stays silent with --agent no even when an agent is detected", () => {
+    const out = mockOutput({ format: "json" });
+    return Effect.gen(function* () {
+      yield* failWith(tokenError());
+      expect(infoMessages(out)).toEqual([]);
+      expect(out.failures).toHaveLength(1);
+    }).pipe(
+      Effect.provide(Layer.merge(out.layer, context({ agent: "no", detectedTool: "claude" }))),
+    );
+  });
+
+  it.effect("stays silent for unrelated errors", () => {
+    const out = mockOutput({ format: "json" });
+    return Effect.gen(function* () {
+      yield* failWith(new UnrelatedError({ message: "boom" }));
+      expect(infoMessages(out)).toEqual([]);
+    }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
+  it.effect("writes the hint to stderr once in text mode", () => {
+    const out = mockOutput({ format: "text" });
+    const error = tokenError();
+    return Effect.gen(function* () {
+      expect(yield* Effect.flip(failWith(error))).toBe(error);
+      yield* emitAgentSignupHint({ error });
+      expect(out.rawChunks).toEqual([{ text: expect.stringContaining(SIGN_UP), stream: "stderr" }]);
+    }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
+  it.effect("links the profile stamped on the error over the ambient one", () => {
+    const out = mockOutput({ format: "json" });
+    const error = new AccessTokenRequiredError({
+      message: MISSING_TOKEN,
+      profile: "supabase-staging",
+    });
+    return Effect.gen(function* () {
+      yield* failWith(error);
+      expect(infoMessages(out)[0]).toContain("https://supabase.green/dashboard/sign-up");
+    }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
+  it.effect("finds a missing login wrapped as the cause of another error", () => {
+    const out = mockOutput({ format: "json" });
+    const error = new TargetRemoteAmbiguousError({ message: "branch lookup", cause: tokenError() });
+    return Effect.gen(function* () {
+      yield* failWith(error);
+      expect(infoMessages(out)[0]).toContain(SIGN_UP);
+    }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
+  it.effect("emits a stream-json log event before the error event", () => {
+    const stdout: Array<string> = [];
+    const stdio = Layer.succeed(
+      Stdio.Stdio,
+      Stdio.make({
+        args: Effect.succeed([]),
+        stdin: Stream.empty,
+        stdout: () =>
+          Sink.forEach((chunk: string | Uint8Array) =>
+            Effect.sync(() => {
+              stdout.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+            }),
+          ),
+        stderr: () => Sink.drain,
+      }),
+    );
+    return Effect.gen(function* () {
+      yield* failWith(tokenError());
+      const events = yield* Effect.forEach(stdout.join("").trim().split("\n"), (line) =>
+        decodeEvent(line),
+      );
+      expect(events.map((event) => event.type)).toEqual(["log", "error"]);
+      expect(events[0]?.message).toContain(SIGN_UP);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(streamJsonOutputLayer.pipe(Layer.provide(stdio)), context({ agent: "yes" })),
+      ),
+    );
+  });
+
+  it.effect("keeps exit code 1 when stream-json stdout is already closed", () => {
+    const processControl = mockProcessControl();
+    const closedStdout = Layer.succeed(
+      Stdio.Stdio,
+      Stdio.make({
+        args: Effect.succeed([]),
+        stdin: Stream.empty,
+        stdout: () =>
+          Sink.forEach(() =>
+            Effect.fail(
+              PlatformError.systemError({
+                _tag: "Unknown",
+                module: "Stdio",
+                method: "stdout",
+                cause: Object.assign(new Error("EPIPE"), { code: "EPIPE" }),
+              }),
+            ),
+          ),
+        stderr: () => Sink.drain,
+      }),
+    );
+    return Effect.gen(function* () {
+      yield* failWith(tokenError());
+      expect(processControl.exitCode).toBe(1);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          streamJsonOutputLayer.pipe(Layer.provide(closedStdout)),
+          context({ agent: "yes", processControl }),
+        ),
+      ),
+    );
+  });
+});

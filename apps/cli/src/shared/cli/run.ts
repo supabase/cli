@@ -9,6 +9,7 @@ import {
   FileSystem,
   Fiber,
   Layer,
+  Option,
   Path,
   PlatformError,
   Predicate,
@@ -33,6 +34,10 @@ import { textCliOutputLayer } from "../output/text-cli-output.layer.ts";
 import { outputLayerFor } from "../output/output.layer.ts";
 import { failureBesideClosedStdout, ignoreStdoutClosed } from "../output/errors.ts";
 import { normalizeCause } from "../output/normalize-error.ts";
+import {
+  emitAgentSignupHint,
+  isMissingLoginError,
+} from "../../command-internal/agent-signup-hint.ts";
 import type { OutputFormat } from "../output/types.ts";
 import { Output } from "../output/output.service.ts";
 import { cliSettingsLayer } from "../config/cli-settings.layer.ts";
@@ -878,10 +883,15 @@ export const runCli = Effect.fnUntraced(function* <
       const terminalResponse = yield* Ref.make<"pending" | "attempted" | "writer-defect">(
         "pending",
       );
-      const reportFailure = (cause: Cause.Cause<unknown>) =>
-        shouldReportFailure(exitCodeForFailure(cause))
-          ? ignoreStdoutClosed(output.fail(normalizeCause(cause, suggestionContext)))
-          : Effect.void;
+      const reportFailure = (cause: Cause.Cause<unknown>) => {
+        if (!shouldReportFailure(exitCodeForFailure(cause))) return Effect.void;
+        const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+        const hint =
+          agentMode && isMissingLoginError(error) ? emitAgentSignupHint({ error }) : Effect.void;
+        return ignoreStdoutClosed(
+          hint.pipe(Effect.andThen(output.fail(normalizeCause(cause, suggestionContext)))),
+        );
+      };
       const exit = yield* program.pipe(
         Effect.provideService(TerminalResponse, {
           reportFailure: (cause) => {
