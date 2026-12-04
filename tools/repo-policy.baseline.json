@@ -225,7 +225,6 @@
     "apps/cli/src/command-internal/sql-files-glob.ts": 1,
     "apps/cli/src/command-internal/status-errors.ts": 1,
     "apps/cli/src/command-internal/status-pretty.ts": 1,
-    "apps/cli/src/command-internal/status-values.ts": 1,
     "apps/cli/src/command-internal/storage-bucket-config.ts": 1,
     "apps/cli/src/command-internal/storage-credentials.errors.ts": 1,
     "apps/cli/src/command-internal/storage-url.ts": 1,
