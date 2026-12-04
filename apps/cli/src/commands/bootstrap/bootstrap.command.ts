@@ -18,6 +18,7 @@ import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { bootstrapRuntimeLayer } from "./bootstrap.layers.ts";
 import { bootstrap } from "./bootstrap.handler.ts";
 import { projectRefPicker } from "../../config/project-ref.layer.ts";
+import { branchResolution } from "../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 
@@ -30,7 +31,7 @@ const config = {
     Flag.withDescription("Create a new project for a hosted template."),
     Flag.withDefault(false),
   ),
-  ...projectTargetFlags({ parent: true }),
+  ...projectTargetFlags(),
   password: CliConfigKeys.linkedDb.password.flag({
     name: "password",
     alias: "p",
@@ -86,6 +87,7 @@ export const bootstrapCommand = Command.make("bootstrap", config).pipe(
       },
       organizationPicker,
       projectRefPicker,
+      branchResolution,
       projectApiKeys,
       linkServices,
       linkedProjectCache,

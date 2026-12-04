@@ -1,13 +1,13 @@
 import { Effect, Option } from "effect";
-import { OutputFlag } from "../../../command-internal/global-flags.ts";
-import type { ProjectTargetFlagValues } from "../../../command-internal/target/target-flags.ts";
-import { Output } from "../../../shared/output/output.service.ts";
+import { OutputFlag } from "../../command-internal/global-flags.ts";
+import type { ProjectTargetFlagValues } from "../../command-internal/target/target-flags.ts";
+import { Output } from "../output/output.service.ts";
 import {
   encodeSortedJson,
   encodeToml,
   encodeYaml,
-} from "../../../command-internal/output.encoders.ts";
-import { ComputeEnvNotSupportedError } from "./compute.errors.ts";
+} from "../../command-internal/output.encoders.ts";
+import { ComputeEnvNotSupportedError } from "./compute-command.errors.ts";
 
 /**
  * Which `-o` values these commands answer with a payload.

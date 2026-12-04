@@ -29,13 +29,13 @@ import {
 import { computeUrl } from "../../shared/compute/compute-url.ts";
 import { readComputeSection } from "../../shared/compute/compute-config.ts";
 import { computeRootDir } from "../../shared/compute/compute-paths.ts";
-import { validateComputeName } from "../experimental/compute/compute.shared.ts";
-import { deployOneCompute } from "../experimental/compute/push/push.handler.ts";
+import { validateComputeName } from "../../shared/compute/compute-project.ts";
+import { deployOneCompute } from "../../shared/compute/compute-deploy.ts";
 import {
   emitComputeMachineOutput,
   computeMachineOutputRequested,
   rejectComputeEnvOutput,
-} from "../experimental/compute/compute.output.ts";
+} from "../../shared/compute/compute-output.ts";
 import { BootstrapHealthError, BootstrapInvalidTemplateError } from "./bootstrap.errors.ts";
 import {
   TemplateService,
@@ -160,7 +160,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         yield* ensureLogin({ openBrowser: tty.stdinIsTty });
         let projectRef = receipt?.projectRef;
         if (explicit) {
-          const selected = yield* resolveProjectTarget(flags, { parent: true });
+          const selected = yield* resolveProjectTarget(flags);
           if (projectRef !== undefined && selected !== projectRef)
             return yield* invalid(
               "The selected project differs from this template's saved launch. Use a separate workdir.",
