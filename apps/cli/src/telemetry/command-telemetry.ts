@@ -105,8 +105,8 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
   readonly exitCodeTwoIsResult?: boolean;
 }
 
-function orgSlugFromUpgradeUrl(upgradeUrl: string): string {
-  const match = /\/org\/([^/]+)/.exec(upgradeUrl);
+function orgSlugFromUpgradeUrl(upgradeUrl: string | undefined): string {
+  const match = /\/org\/([^/]+)/.exec(upgradeUrl ?? "");
   return match?.[1] ?? "";
 }
 
