@@ -1,0 +1,55 @@
+import { Effect, Option, Predicate } from "effect";
+
+import { CommandSettings } from "../config/command-settings.service.ts";
+import { emitNudge } from "./nudge.ts";
+import { dashboardUrl } from "./profile.ts";
+
+const MISSING_LOGIN_TAGS: ReadonlySet<string> = new Set([
+  "AccessTokenRequiredError",
+  "DbAdvisorsNotLoggedInError",
+  "DbQueryLoginRequiredError",
+  "LoginMissingTokenError",
+  "SsoAccessTokenError",
+]);
+
+const isTaggedMissingLogin = (
+  u: unknown,
+): u is { readonly _tag: string; readonly profile?: unknown } =>
+  Predicate.hasProperty(u, "_tag") && typeof u._tag === "string" && MISSING_LOGIN_TAGS.has(u._tag);
+
+const missingLoginError = (error: unknown) => {
+  if (isTaggedMissingLogin(error)) return error;
+  if (Predicate.hasProperty(error, "cause") && isTaggedMissingLogin(error.cause))
+    return error.cause;
+  return undefined;
+};
+
+export const isMissingLoginError = (error: unknown): boolean =>
+  missingLoginError(error) !== undefined;
+
+const hinted = new WeakSet<object>();
+
+/** Prints once per error; gate it on agent mode so humans never see it. */
+export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
+  readonly error: unknown;
+}) {
+  const { error } = options;
+  if (Predicate.isObject(error)) {
+    if (hinted.has(error)) return;
+    hinted.add(error);
+  }
+  const stamped = missingLoginError(error)?.profile;
+  const settings = yield* Effect.serviceOption(CommandSettings);
+  const profile =
+    typeof stamped === "string"
+      ? stamped
+      : Option.match(settings, { onNone: () => "supabase", onSome: (s) => s.profile });
+  yield* emitNudge(
+    [
+      "This needs a Supabase account. You can't sign up or log in for your human, so stop and:",
+      `  1. Ask your human to sign up at ${dashboardUrl(profile)}/sign-up`,
+      "  2. Ask them to run `supabase login` in their own terminal",
+      "  3. Re-run your command",
+    ].join("\n"),
+  );
+});
