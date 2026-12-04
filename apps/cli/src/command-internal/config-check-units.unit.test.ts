@@ -563,6 +563,28 @@ describe("counting units", () => {
     }),
   );
 
+  it.effect("third_party lets enabled custom issuers sit next to one named provider", () =>
+    Effect.gen(function* () {
+      const view = untrackedCliConfigView({
+        config: decodeConfig({
+          project_id: "test",
+          ...auth({
+            third_party: {
+              workos: { enabled: true, issuer_url: "https://workos.example" },
+              custom: {
+                keycloak: { enabled: true, issuer_url: "http://localhost:8080/realms/demo" },
+                zitadel: { enabled: true, issuer_url: "https://zitadel.example" },
+              },
+            },
+          }),
+        }),
+        workdir: WORKDIR,
+      });
+      expect(yield* run("auth.third_party", view)).toEqual([]);
+      expect(yield* run("auth.third_party.custom.issuer_url", view)).toEqual([]);
+    }),
+  );
+
   const smsGate = (provider: string): Segments => ["auth", "sms", provider, "enabled"];
   const twilioThenVonage = untrackedCliConfigView({
     config: decodeConfig({

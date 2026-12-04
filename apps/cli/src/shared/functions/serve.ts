@@ -45,9 +45,12 @@ import { inspectContainerState } from "../../command-internal/docker-lifecycle.t
 import { isDockerDaemonUnreachable } from "../../command-internal/docker-suggest.ts";
 import { supabaseEnvStringWithProjectFallback } from "../../command-internal/supabase-env.ts";
 import {
-  resolveRemoteJwks,
-  resolveThirdPartyIssuerUrl,
-  thirdPartyIssuerUrlUnchecked,
+  isCustomSource,
+  resolveRemoteJwksSources,
+  resolveThirdPartyIssuers,
+  skippedRemoteJwksWarning,
+  thirdPartyIssuersUnchecked,
+  type RemoteJwksSource,
   toPublicJwk,
 } from "../auth/jwks.ts";
 import { Output } from "../output/output.service.ts";
@@ -420,6 +423,16 @@ function toPlainAuthConfig(
         enabled: auth.third_party.workos.enabled,
         issuer_url: reveal(auth.third_party.workos.issuer_url),
       },
+      ...(auth.third_party.custom === undefined
+        ? {}
+        : {
+            custom: Object.fromEntries(
+              Object.entries(auth.third_party.custom).map(([name, entry]) => [
+                name,
+                { enabled: entry.enabled, issuer_url: reveal(entry.issuer_url) },
+              ]),
+            ),
+          }),
     },
   };
 }
@@ -550,8 +563,8 @@ interface ServeLocalAuthArtifacts {
   readonly jwtSecret: string;
   readonly anonKey: string;
   readonly serviceRoleKey: string;
-  /** Third-party issuer to fetch remote JWKS from, if one is configured. */
-  readonly issuerUrl: string | undefined;
+  /** Third-party issuers to fetch remote JWKS from. */
+  readonly issuers: ReadonlyArray<RemoteJwksSource>;
   /** Local JWKS entries (signing keys / oct fallback), appended after any remote keys. */
   readonly localKeys: ReadonlyArray<unknown>;
 }
@@ -627,11 +640,11 @@ const resolveLocalAuthArtifacts = Effect.fn("functions.serve.resolveLocalAuthArt
   const shouldUseJwtSecretFallback = signingKeysPath.length === 0;
 
   // A malformed/multi-enabled third-party config must not throw when auth is
-  // disabled, so this uses the unchecked, no-throw issuer-URL-only builder
-  // instead of the validating one in that case.
-  const issuerUrl = auth.enabled
-    ? resolveThirdPartyIssuerUrl(auth.third_party)
-    : thirdPartyIssuerUrlUnchecked(auth.third_party);
+  // disabled, so this uses the unchecked, no-throw issuer builder instead of
+  // the validating one in that case.
+  const issuers = auth.enabled
+    ? resolveThirdPartyIssuers(auth.third_party)
+    : thirdPartyIssuersUnchecked(auth.third_party);
   const localKeys: unknown[] = [];
   localKeys.push(
     ...(signingKeys.length > 0
@@ -659,30 +672,29 @@ const resolveLocalAuthArtifacts = Effect.fn("functions.serve.resolveLocalAuthArt
     jwtSecret,
     anonKey,
     serviceRoleKey,
-    issuerUrl,
+    issuers,
     localKeys,
   } satisfies ServeLocalAuthArtifacts;
 });
 
 /**
  * The post-assertion half of auth resolution: fetches the third-party
- * provider's remote JWKS (error discarded on failure) and assembles the
- * final key set with remote keys first, then local keys. Kept separate from
- * {@link resolveLocalAuthArtifacts} so `startEdgeRuntime` can run it strictly
- * after the DB assertion — with Docker down, no external JWKS request is made.
+ * issuers' remote JWKS (a source that fails to fetch is skipped, with a
+ * warning for a custom issuer; a `kid` collision fails) and assembles the
+ * final key set with remote keys first, then local keys. Kept separate from {@link resolveLocalAuthArtifacts} so
+ * `startEdgeRuntime` can run it strictly after the DB assertion — with Docker
+ * down, no external JWKS request is made.
  */
 const finalizeAuthArtifacts = Effect.fn("functions.serve.finalizeAuthArtifacts")(function* (
   local: ServeLocalAuthArtifacts,
 ) {
-  const keys: unknown[] = [];
-  if (local.issuerUrl !== undefined) {
-    const issuerUrl = local.issuerUrl;
-    const remoteJwks = yield* resolveRemoteJwks(issuerUrl).pipe(
-      Effect.catchTag("RemoteJwksError", () => Effect.succeed<ReadonlyArray<unknown>>([])),
-    );
-    keys.push(...remoteJwks);
-  }
-  keys.push(...local.localKeys);
+  const output = yield* Output;
+  const remoteJwks = yield* resolveRemoteJwksSources(local.issuers, (error, source) =>
+    isCustomSource(source)
+      ? output.raw(skippedRemoteJwksWarning(error, source), "stderr")
+      : Effect.void,
+  );
+  const keys = [...remoteJwks, ...local.localKeys];
 
   return {
     publishableKey: local.publishableKey,
@@ -1826,8 +1838,6 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
       projectId,
       existingDbNetworkId,
     });
-    yield* bestEffortRemoveContainer(containerId);
-
     // Printed here, not in the shared `startEdgeRuntimeContainer` core,
     // since `start`'s own bring-up (which calls that core directly) doesn't
     // print it.
@@ -1835,8 +1845,11 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
 
     // Finalized here, not inside `startEdgeRuntimeContainer`, to keep the
     // shared core's caller-supplies-artifacts contract intact for `start`'s
-    // bring-up, which resolves its own JWKS.
+    // bring-up, which resolves its own JWKS. Before the removal below so a
+    // `kid` collision leaves the running runtime in place.
     const authArtifacts = yield* finalizeAuthArtifacts(localAuthArtifacts);
+
+    yield* bestEffortRemoveContainer(containerId);
 
     // Resolved here, not earlier: an unreachable-daemon check on the image
     // resolver would hijack the down-daemon message `inspectLocalDb`

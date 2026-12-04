@@ -287,6 +287,38 @@ const scenarios: ReadonlyArray<ParityScenario> = [
     message: "Invalid config: Only one third_party provider allowed to be enabled at a time.",
   },
   {
+    name: "auth.third_party.custom entry enabled without issuer_url",
+    toml: ["[auth.third_party.custom.keycloak]", "enabled = true"],
+    overrides: {
+      auth: {
+        enabled: true,
+        site_url: "http://localhost:3000",
+        third_party: { custom: { keycloak: { enabled: true } } },
+      },
+    },
+    message:
+      "Invalid config: auth.third_party.custom.keycloak is enabled but without an issuer_url.",
+  },
+  {
+    name: "auth.third_party.custom entry with a relative issuer_url",
+    toml: [
+      "[auth.third_party.custom.keycloak]",
+      "enabled = true",
+      'issuer_url = "keycloak.local/realms/demo"',
+    ],
+    overrides: {
+      auth: {
+        enabled: true,
+        site_url: "http://localhost:3000",
+        third_party: {
+          custom: { keycloak: { enabled: true, issuer_url: "keycloak.local/realms/demo" } },
+        },
+      },
+    },
+    message:
+      "Invalid config: auth.third_party.custom.keycloak.issuer_url must be an absolute http or https URL without credentials, a query or a fragment.",
+  },
+  {
     name: "auth.email.smtp present table missing a required field",
     // Both pipelines read every smtp field straight off the raw TOML/document, not a
     // schema-decoded, always-defaulted value — L needs the raw `document` (5th param) for this.
