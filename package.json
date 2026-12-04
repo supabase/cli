@@ -28,6 +28,7 @@
     "vendor:effect": "bun tools/vendor-effect.ts sync",
     "vendor:effect:check": "bun tools/vendor-effect.ts check",
     "policy:check": "bun tools/repo-policy.ts check",
+    "policy:baseline": "bun tools/repo-policy.ts baseline",
     "local-registry": "bun tools/release/local-registry.ts",
     "cli-release": "bun tools/release/local-release.ts"
   },

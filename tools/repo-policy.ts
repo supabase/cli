@@ -1,10 +1,14 @@
 /**
  * Checks the repository conventions that are mechanical enough to verify without a reviewer.
- * Usage: bun tools/repo-policy.ts [check|report]
+ * Usage: bun tools/repo-policy.ts [check|report|baseline]
+ *
+ * Existing violations are recorded per rule and file in `repo-policy.baseline.json`. A file with
+ * more violations than its baseline fails; a file with fewer fails until `pnpm policy:baseline`
+ * lowers the entry, so the baseline only goes down.
  */
 
 import { BunServices } from "@effect/platform-bun";
-import { Array as Arr, Console, Effect, FileSystem, Path, Schema, Stream, Struct } from "effect";
+import { Array as Arr, Console, Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { YAML } from "bun";
 import { posix } from "node:path";
@@ -22,29 +26,32 @@ interface TrackedFile {
   readonly symlink: boolean;
 }
 
-type RuleName = keyof typeof ALLOWED;
+type RuleName = (typeof RULES)[number];
 
-/**
- * Violations each rule tolerates. A count above the number fails the check; a count below it
- * prints a note to lower the number, without failing, so unrelated cleanups still merge.
- */
-const ALLOWED = {
-  "test-tier-name": 0,
-  "commit-scope-sync": 0,
-  "package-runner": 0,
-  "lint-disable-reason": 0,
-  "vendor-import": 0,
-  "agent-file-link": 0,
-  "instruction-link": 0,
-  "instruction-budget": 0,
-  "config-context-reload": 0,
-  "comment-section-banner": 0,
-  "doc-reference": 0,
-  "comment-filler-word": 176,
-  "comment-caps-emphasis": 12,
-  "comment-ticket-provenance": 22,
-  "comment-ratio": 207,
-} as const;
+const RULES = [
+  "test-tier-name",
+  "commit-scope-sync",
+  "package-runner",
+  "lint-disable-reason",
+  "vendor-import",
+  "agent-file-link",
+  "instruction-link",
+  "instruction-budget",
+  "config-context-reload",
+  "comment-section-banner",
+  "doc-reference",
+  "comment-filler-word",
+  "comment-caps-emphasis",
+  "comment-ticket-provenance",
+  "comment-ratio",
+] as const;
+
+const BASELINE_FILE = "tools/repo-policy.baseline.json";
+
+/** Rule → file → violations that existed when the rule was added. */
+const Baseline = Schema.fromJsonString(
+  Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Finite)),
+);
 
 /** Byte ceilings for the instruction files an agent loads without asking. */
 const INSTRUCTION_BUDGET: Readonly<Record<string, number>> = {
@@ -52,7 +59,8 @@ const INSTRUCTION_BUDGET: Readonly<Record<string, number>> = {
 };
 const DEFAULT_INSTRUCTION_BUDGET = 2_000;
 
-const TEST_TIERS = ["unit", "integration", "e2e", "live"];
+const VITEST_CONFIG = /^(apps|packages)\/[^/]+\/vitest\.config\.ts$/;
+const VITEST_TIER = /\*\*\/\*\.([a-z0-9]+)\.test\.ts/g;
 const COMMENT_RATIO_LIMIT = 0.25;
 const COMMENT_RATIO_MIN_CODE_LINES = 40;
 
@@ -255,17 +263,30 @@ const sourceViolations = (
   return violations;
 };
 
-const testTierViolations = (file: string): ReadonlyArray<Violation> =>
-  /^(apps|packages)\/.*\.test\.tsx?$/.test(file) &&
-  !TEST_TIERS.some((tier) => new RegExp(`\\.${tier}\\.test\\.tsx?$`).test(file))
-    ? [
-        {
-          rule: "test-tier-name",
-          file,
-          message: `Name the test \`*.{${TEST_TIERS.join(",")}}.test.ts\`; no Vitest project runs an untiered file.`,
-        },
-      ]
-    : [];
+/** A test file must use a tier that its workspace's Vitest config runs, or it never runs. */
+const testTierViolations = (
+  file: string,
+  tiersByWorkspace: ReadonlyMap<string, ReadonlyArray<string>>,
+): ReadonlyArray<Violation> => {
+  if (!/^(apps|packages)\/.*\.test\.tsx?$/.test(file)) return [];
+  const workspace = file.split("/").slice(0, 2).join("/");
+  const tiers = tiersByWorkspace.get(workspace) ?? [];
+  if (
+    tiers.some((tier) => file.endsWith(`.${tier}.test.ts`) || file.endsWith(`.${tier}.test.tsx`))
+  ) {
+    return [];
+  }
+  return [
+    {
+      rule: "test-tier-name",
+      file,
+      message:
+        tiers.length === 0
+          ? `${workspace} has no Vitest config, so this test never runs.`
+          : `Name the test \`*.{${tiers.join(",")}}.test.ts\`; ${workspace}'s Vitest config runs only those tiers.`,
+    },
+  ];
+};
 
 const runnerViolations = (file: string, text: string): ReadonlyArray<Violation> =>
   text.split("\n").flatMap((raw, index) =>
@@ -509,11 +530,21 @@ const collect = Effect.fn("RepoPolicy.collect")(function* (repoRoot: string) {
     ),
   );
   const files = everything.filter((file) => !file.path.startsWith("vendor/"));
+  const tiersByWorkspace = new Map(
+    yield* Effect.forEach(
+      files.filter((file) => VITEST_CONFIG.test(file.path)),
+      Effect.fnUntraced(function* (file) {
+        const text = yield* fs.readFileString(path.join(repoRoot, file.path));
+        const tiers = Arr.dedupe([...text.matchAll(VITEST_TIER)].map((match) => match[1] ?? ""));
+        return [path.dirname(file.path), tiers] as const;
+      }),
+    ),
+  );
   const perFile = yield* Effect.forEach(
     files.filter((file) => !file.symlink),
     Effect.fnUntraced(function* (file) {
       const name = file.path;
-      const tier = testTierViolations(name);
+      const tier = testTierViolations(name, tiersByWorkspace);
       const manifest = path.basename(name) === "package.json";
       if (!isSource(name) && !isInstruction(name) && !isRunnerSurface(name) && !manifest) {
         return tier;
@@ -539,34 +570,76 @@ const collect = Effect.fn("RepoPolicy.collect")(function* (repoRoot: string) {
   return violations;
 });
 
+const formatViolation = (violation: Violation) =>
+  `  ${violation.file}${violation.line === undefined ? "" : `:${violation.line}`} ${violation.message}`;
+
 const main = Effect.fn("RepoPolicy.main")(function* (mode: string) {
-  if (mode !== "check" && mode !== "report") {
-    return yield* new UsageError({ message: "Usage: bun tools/repo-policy.ts [check|report]" });
+  if (mode !== "check" && mode !== "report" && mode !== "baseline") {
+    return yield* new UsageError({
+      message: "Usage: bun tools/repo-policy.ts [check|report|baseline]",
+    });
   }
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const violations = yield* collect(path.resolve(import.meta.dir, "..")).pipe(
+  const repoRoot = path.resolve(import.meta.dir, "..");
+  const baselinePath = path.join(repoRoot, BASELINE_FILE);
+  const violations = yield* collect(repoRoot).pipe(
     Effect.mapError((cause) => fail(describe(cause))),
   );
-  const byRule = Arr.groupBy(violations, (violation) => violation.rule);
+  const counts = (rule: RuleName) =>
+    Arr.groupBy(
+      violations.filter((violation) => violation.rule === rule),
+      (violation) => violation.file,
+    );
+  if (mode === "baseline") {
+    const next = Object.fromEntries(
+      RULES.map((rule) => {
+        const byFile = counts(rule);
+        return [
+          rule,
+          Object.fromEntries(
+            Object.keys(byFile)
+              .sort()
+              .map((file) => [file, byFile[file]?.length ?? 0]),
+          ),
+        ] as const;
+      }).filter(([, byFile]) => Object.keys(byFile).length > 0),
+    );
+    yield* fs.writeFileString(baselinePath, `${JSON.stringify(next, null, 2)}\n`);
+    return yield* Console.log(`Wrote ${BASELINE_FILE}.`);
+  }
+  const baseline = yield* fs.readFileString(baselinePath).pipe(
+    Effect.flatMap(Schema.decodeEffect(Baseline)),
+    Effect.mapError((cause) => fail(describe(cause))),
+  );
   const failures: Array<string> = [];
-  for (const rule of Struct.keys(ALLOWED)) {
-    const allowed = ALLOWED[rule];
-    const found = byRule[rule] ?? [];
+  const stale: Array<string> = [];
+  for (const rule of RULES) {
+    const byFile = counts(rule);
+    const allowed = baseline[rule] ?? {};
     if (mode === "report") {
-      yield* Console.log(`${rule}: ${found.length} (allowed ${allowed})`);
+      const total = Object.values(byFile).reduce((sum, found) => sum + found.length, 0);
+      const baselined = Object.values(allowed).reduce((sum, count) => sum + count, 0);
+      yield* Console.log(`${rule}: ${total} (baseline ${baselined})`);
       continue;
     }
-    if (found.length === allowed) continue;
-    if (found.length < allowed) {
-      yield* Console.log(`${rule}: ${found.length} left; lower its ALLOWED entry from ${allowed}.`);
-      continue;
+    for (const file of Arr.dedupe([...Object.keys(byFile), ...Object.keys(allowed)]).sort()) {
+      const found = byFile[file] ?? [];
+      const limit = allowed[file] ?? 0;
+      if (found.length > limit) {
+        failures.push(
+          `${rule}: ${file} has ${found.length}, baseline ${limit}.`,
+          ...found.map(formatViolation),
+        );
+      } else if (found.length < limit) {
+        stale.push(`${rule}: ${file} has ${found.length}, baseline ${limit}.`);
+      }
     }
+  }
+  if (stale.length > 0) {
     failures.push(
-      `${rule}: ${found.length} violations, ${allowed} allowed.`,
-      ...found.map(
-        (violation) =>
-          `  ${violation.file}${violation.line === undefined ? "" : `:${violation.line}`} ${violation.message}`,
-      ),
+      `Fewer violations than the baseline; run \`pnpm policy:baseline\` and commit ${BASELINE_FILE}:`,
+      ...stale.map((line) => `  ${line}`),
     );
   }
   if (failures.length > 0) return yield* fail(failures.join("\n"));
