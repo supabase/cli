@@ -65,7 +65,7 @@ describe("resolveAccessToken", () => {
 
   it.effect("returns no token when credentials are absent", () =>
     Effect.gen(function* () {
-      const token = yield* resolve(Option.none(), Effect.succeed(Option.none()));
+      const token = yield* resolve(Option.none(), Effect.succeedNone);
       expect(Option.isNone(token)).toBe(true);
     }),
   );

@@ -3092,6 +3092,22 @@ export const versionedEffectOperations = {
           options,
         );
       }),
+    deployEnvironment: (
+      input: typeof operationDefinitions.v2DeployEnvironment.inputSchema.Type,
+      options?: SupabaseApiRequestOptions,
+    ): Effect.Effect<
+      typeof operationDefinitions.v2DeployEnvironment.outputSchema.Type,
+      SupabaseApiError,
+      SupabaseApiClient
+    > =>
+      Effect.gen(function* () {
+        const client = yield* SupabaseApiClient;
+        return yield* client.execute<"v2DeployEnvironment">(
+          operationDefinitions.v2DeployEnvironment,
+          input,
+          options,
+        );
+      }),
     disableWarehouse: (
       input: typeof operationDefinitions.v2DisableWarehouse.inputSchema.Type,
       options?: SupabaseApiRequestOptions,
@@ -3187,6 +3203,18 @@ export const versionedEffectOperations = {
           input,
           options,
         );
+      }),
+    getTrace: (
+      input: typeof operationDefinitions.v2GetTrace.inputSchema.Type,
+      options?: SupabaseApiRequestOptions,
+    ): Effect.Effect<
+      typeof operationDefinitions.v2GetTrace.outputSchema.Type,
+      SupabaseApiError,
+      SupabaseApiClient
+    > =>
+      Effect.gen(function* () {
+        const client = yield* SupabaseApiClient;
+        return yield* client.execute<"v2GetTrace">(operationDefinitions.v2GetTrace, input, options);
       }),
     getWarehouseCapacity: (
       input: typeof operationDefinitions.v2GetWarehouseCapacity.inputSchema.Type,
@@ -3440,6 +3468,22 @@ export const versionedEffectOperations = {
         const client = yield* SupabaseApiClient;
         return yield* client.execute<"v2ListOrganizationGithubConnections">(
           operationDefinitions.v2ListOrganizationGithubConnections,
+          input,
+          options,
+        );
+      }),
+    listOrganizationInvitations: (
+      input: typeof operationDefinitions.v2ListOrganizationInvitations.inputSchema.Type,
+      options?: SupabaseApiRequestOptions,
+    ): Effect.Effect<
+      typeof operationDefinitions.v2ListOrganizationInvitations.outputSchema.Type,
+      SupabaseApiError,
+      SupabaseApiClient
+    > =>
+      Effect.gen(function* () {
+        const client = yield* SupabaseApiClient;
+        return yield* client.execute<"v2ListOrganizationInvitations">(
+          operationDefinitions.v2ListOrganizationInvitations,
           input,
           options,
         );
@@ -3728,6 +3772,38 @@ export const versionedEffectOperations = {
         const client = yield* SupabaseApiClient;
         return yield* client.execute<"v2ProjectGetDownloadableBackups">(
           operationDefinitions.v2ProjectGetDownloadableBackups,
+          input,
+          options,
+        );
+      }),
+    projectsDatabaseCloneStatus: (
+      input: typeof operationDefinitions.v2ProjectsDatabaseCloneStatus.inputSchema.Type,
+      options?: SupabaseApiRequestOptions,
+    ): Effect.Effect<
+      typeof operationDefinitions.v2ProjectsDatabaseCloneStatus.outputSchema.Type,
+      SupabaseApiError,
+      SupabaseApiClient
+    > =>
+      Effect.gen(function* () {
+        const client = yield* SupabaseApiClient;
+        return yield* client.execute<"v2ProjectsDatabaseCloneStatus">(
+          operationDefinitions.v2ProjectsDatabaseCloneStatus,
+          input,
+          options,
+        );
+      }),
+    projectsDatabaseCloneableBackups: (
+      input: typeof operationDefinitions.v2ProjectsDatabaseCloneableBackups.inputSchema.Type,
+      options?: SupabaseApiRequestOptions,
+    ): Effect.Effect<
+      typeof operationDefinitions.v2ProjectsDatabaseCloneableBackups.outputSchema.Type,
+      SupabaseApiError,
+      SupabaseApiClient
+    > =>
+      Effect.gen(function* () {
+        const client = yield* SupabaseApiClient;
+        return yield* client.execute<"v2ProjectsDatabaseCloneableBackups">(
+          operationDefinitions.v2ProjectsDatabaseCloneableBackups,
           input,
           options,
         );

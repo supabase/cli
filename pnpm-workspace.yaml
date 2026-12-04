@@ -11,27 +11,26 @@ allowBuilds:
   sharp: true
 
 catalog:
-  "@effect/platform-bun": "4.1.4"
-  "@effect/platform-node": "4.1.4"
-  "@effect/sql-pg": "4.1.4"
-  "@effect/tsgo": &effect-tsgo-version "0.37.0"
-  "@effect/vitest": "4.1.4"
-  "@supabase/supabase-js": ^2.110.7
-  "@tsconfig/bun": "^1.0.11"
-  "@types/bun": "^1.4.2"
-  "@types/ws": "8.18.1"
-  "typescript": "^7.0.2"
-  "@vitest/coverage-v8": "^5.0.0"
-  "effect": "4.1.4"
-  "knip": "^6.32.2"
-  "oxfmt": "^0.65.0"
-  "oxlint": "1.80.0"
-  "oxlint-tsgolint": "^7.0.2001"
-  "semantic-release": "^25.0.9"
-  "tldts": "^7.4.11"
-  "turbo": "2.10.12"
-  "vitest": "^5.0.0"
-  "ws": "8.21.3"
+  "@effect/platform-bun": "4.2.0"
+  "@effect/platform-node": "4.2.0"
+  "@effect/sql-pg": "4.2.0"
+  "@effect/tsgo": &effect-tsgo-version "0.73.7"
+  "@effect/vitest": "4.2.0"
+  "@supabase/supabase-js": ^2.119.2
+  "@tsconfig/bun": "^1.0.12"
+  "@types/bun": "^1.4.5"
+  "@types/ws": "8.18.2"
+  "@vitest/coverage-v8": "^5.1.2"
+  "effect": "4.2.0"
+  "knip": "^6.48.0"
+  "oxfmt": "^0.80.0"
+  "oxlint": "1.95.0"
+  "semantic-release": "^26.0.1"
+  "tldts": "^7.6.0"
+  "tsrs": "7.1.0-beta.tsrs5"
+  "turbo": "2.11.13"
+  "vitest": "^5.1.2"
+  "ws": "8.23.0"
 
 blockExoticSubdeps: true
 
@@ -68,7 +67,7 @@ packageExtensions:
     peerDependencies:
       vite: "*"
   "@effect/vitest": *vitest-consumer
-  # The root `prepare` script (`effect-tsgo patch --oxlint`) replaces files
+  # The root `prepare` script (`effect-tsgo patch --oxlint --tsrs`) replaces files
   # inside these installed packages. Their global-store directories are keyed
   # only by each package's own dependency graph and shared with every checkout
   # on the machine that resolves the same graph, so the in-place patches would
@@ -87,33 +86,27 @@ packageExtensions:
   "@oxlint/binding-linux-x64-musl": *effect-tsgo-patched
   "@oxlint/binding-win32-arm64-msvc": *effect-tsgo-patched
   "@oxlint/binding-win32-x64-msvc": *effect-tsgo-patched
-  "@oxlint-tsgolint/darwin-arm64": *effect-tsgo-patched
-  "@oxlint-tsgolint/darwin-x64": *effect-tsgo-patched
-  "@oxlint-tsgolint/linux-arm64": *effect-tsgo-patched
-  "@oxlint-tsgolint/linux-x64": *effect-tsgo-patched
-  "@oxlint-tsgolint/win32-arm64": *effect-tsgo-patched
-  "@oxlint-tsgolint/win32-x64": *effect-tsgo-patched
+  "@tsrs/darwin-arm64": *effect-tsgo-patched
+  "@tsrs/darwin-x64": *effect-tsgo-patched
+  "@tsrs/linux-arm64-gnu": *effect-tsgo-patched
+  "@tsrs/linux-arm64-musl": *effect-tsgo-patched
+  "@tsrs/linux-x64-gnu": *effect-tsgo-patched
+  "@tsrs/linux-x64-musl": *effect-tsgo-patched
+  "@tsrs/win32-arm64": *effect-tsgo-patched
+  "@tsrs/win32-x64": *effect-tsgo-patched
 
 minimumReleaseAge: 10200
 minimumReleaseAgeExclude:
-  - "@turbo/darwin-64@2.10.11"
-  - "@turbo/darwin-arm64@2.10.11"
-  - "@turbo/linux-64@2.10.11"
-  - "@turbo/linux-arm64@2.10.11"
-  - "@turbo/windows-64@2.10.11"
-  - "@turbo/windows-arm64@2.10.11"
-  - "@effect/platform-bun@4.1.4"
-  - "@effect/platform-node@4.1.4"
-  - "@effect/platform-node-shared@4.1.4"
-  - "@effect/sql-pg@4.1.4"
-  - "@effect/vitest@4.1.4"
-  - "@supabase/pg-delta@1.0.0-alpha.60"
-  - "@supabase/pg-topo@1.0.0-alpha.8"
-  - "@supabase/postgrest-typegen@0.8.1"
-  - "@supabase/typegen@0.4.0"
-  - "effect@4.1.4"
-  - "turbo@2.10.11"
-  - "ws@8.22.1"
+  - "@effect/platform-bun@4.2.0"
+  - "@effect/platform-node@4.2.0"
+  - "@effect/platform-node-shared@4.2.0"
+  - "@effect/sql-pg@4.2.0"
+  - "@effect/vitest@4.2.0"
+  - "@supabase/postgrest-typegen@0.9.0"
+  - "@supabase/typegen@0.5.0"
+  - "effect@4.2.0"
+  - "undici@8.14.0"
+  - "ws@8.23.1"
 
 supportedArchitectures:
   cpu:
@@ -131,9 +124,12 @@ supportedArchitectures:
     - win32
 
 patchedDependencies:
-  "@effect/platform-node-shared@4.1.4": patches/@effect__platform-node-shared@4.1.4.patch
-  "@effect/vitest@4.1.4": patches/@effect__vitest@4.1.4.patch
-  "@libpg-query/parser@17.6.10": patches/@libpg-query__parser@17.6.10.patch
-  "effect@4.1.4": patches/effect@4.1.4.patch
+  "@effect/platform-node-shared@4.2.0": patches/@effect__platform-node-shared@4.2.0.patch
+  "@effect/vitest@4.2.0": patches/@effect__vitest@4.2.0.patch
+  "@libpg-query/parser@17.8.0": patches/@libpg-query__parser@17.8.0.patch
+  "effect@4.2.0": patches/effect@4.2.0.patch
 
 virtualStoreType: global
+permissions:
+  dotenv:
+    skills: false

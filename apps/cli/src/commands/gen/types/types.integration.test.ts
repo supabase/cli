@@ -226,15 +226,15 @@ function mockDbConfigResolver(
         resolves.push(input);
         const resolved = yield* (
           opts.resolve?.(input) ??
-            Effect.succeed(
-              remoteResolvedConfig({
-                host: "127.0.0.1",
-                port: 5432,
-                user: "postgres",
-                password: "postgres",
-                database: "postgres",
-              }),
-            )
+          Effect.succeed(
+            remoteResolvedConfig({
+              host: "127.0.0.1",
+              port: 5432,
+              user: "postgres",
+              password: "postgres",
+              database: "postgres",
+            }),
+          )
         );
         return { ...resolved, target: input.target } satisfies ResolvedDbConnection;
       }),
@@ -414,6 +414,10 @@ function mockInspectSpawner(
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(opts.exitCode ?? 0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(opts.exitCode ?? 0),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -2025,6 +2029,7 @@ describe("gen types", () => {
           );
           expect(out.stderrText).toContain("Connecting to 127.0.0.1 5432");
           expect(out.stderrText).not.toContain("unformatted");
+          expect(out.stderrText).not.toContain("experimental");
           expect(out.stdoutText).toContain(scenario.stdout);
           expect(dbConfig.resolves).toHaveLength(1);
           expect(dbConfig.resolves[0]?.target).toEqual({
@@ -2042,6 +2047,28 @@ describe("gen types", () => {
         }).pipe(Effect.provide(BunServices.layer)),
       );
     }
+
+    it.effect("warns on stderr that the json language is experimental", () =>
+      Effect.gen(function* () {
+        const metadata = '{"version":1,"tables":[]}';
+        const { layer, out, generator } = yield* setup({
+          args: ["gen", "types", "--lang", "json", `--remote=${VALID_REF}`],
+          generatorOutput: metadata,
+        });
+        yield* genTypes(
+          defaultFlags({
+            remote: Option.some({ _tag: "Ref", ref: VALID_REF } as const),
+            lang: "json",
+          }),
+        ).pipe(Effect.provide(layer));
+
+        expect(generator.calls[0]?.lang).toBe("json");
+        expect(out.stdoutText).toBe(metadata);
+        expect(out.stderrText).toContain(
+          "Warning: --lang json is experimental. Its output format may change in any release.",
+        );
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
     it.effect("resolves the linked workdir DB without ad-hoc project-ref semantics", () =>
       Effect.gen(function* () {
@@ -3450,30 +3477,6 @@ describe("gen types", () => {
       }).pipe(Effect.provide(BunServices.layer)),
     );
 
-    it.effect("ignores rest-version v9 marker on databases older than 15", () =>
-      Effect.gen(function* () {
-        const workdir = yield* makeWorkdir("supabase-gen-types-local-pg14-");
-        yield* writeConfig(
-          workdir,
-          [
-            'project_id = "demo"',
-            "",
-            "[api]",
-            'schemas = ["public"]',
-            "",
-            "[db]",
-            "major_version = 14",
-            "port = 54321",
-          ].join("\n"),
-        );
-        yield* writeTempFile(workdir, "rest-version", "v9.0.1\n");
-        const { layer, generator } = yield* setup({ workdir });
-        yield* genTypes(defaultFlags({ local: true })).pipe(Effect.provide(layer));
-
-        expect(generator.calls[0]?.options["detect-one-to-one-relationships"]).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
-    );
-
     it.effect("prefers explicit --schema over config schemas for local generation", () =>
       Effect.gen(function* () {
         const workdir = yield* makeWorkdir("supabase-gen-types-local-schema-");
@@ -4506,6 +4509,7 @@ describe("gen types permissions through the real layers", () => {
       expect(methodPaths(ctx.api.requests)).toEqual([`GET /v1/projects/${VALID_REF}`]);
       expect(ctx.stubbed.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+        `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
         `POST /v1/projects/${VALID_REF}/cli/login-role`,
       ]);
       expect(methodPaths(ctx.http.calls)).toEqual([`GET /v1/projects/${VALID_REF}`]);
@@ -4545,6 +4549,7 @@ describe("gen types permissions through the real layers", () => {
         expect(ctx.stubbed.map(({ method, path }) => `${method} ${path}`)).toEqual([
           `POST /v1/projects/${VALID_REF}/cli/login-role`,
           `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+          `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
           `POST /v1/projects/${VALID_REF}/cli/login-role`,
         ]);
         expect(ctx.generator.calls.map((call) => call.conn.host)).toEqual([

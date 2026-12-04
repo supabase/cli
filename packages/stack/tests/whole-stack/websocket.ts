@@ -2,15 +2,21 @@ import { Effect, Exit, Queue, Schedule, Schema, Scope } from "effect";
 import { NodeWS } from "@effect/platform-node";
 import * as Socket from "effect/socket/Socket";
 
-class RealtimeProbeError extends Schema.TaggedError<RealtimeProbeError>()("RealtimeProbeError", {
+class RealtimeProbeError extends Schema.TaggedError<
+  RealtimeProbeError,
+  { readonly brand: unique symbol }
+>()("RealtimeProbeError", {
   message: Schema.String,
   cause: Schema.optionalKey(Schema.Unknown),
 }) {}
 
-export class WebSocketChannelError extends Schema.TaggedError<WebSocketChannelError>()(
-  "WebSocketChannelError",
-  { message: Schema.String, cause: Schema.optionalKey(Schema.Unknown) },
-) {}
+export class WebSocketChannelError extends Schema.TaggedError<
+  WebSocketChannelError,
+  { readonly brand: unique symbol }
+>()("WebSocketChannelError", {
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Unknown),
+}) {}
 
 export interface WebSocketChannel {
   readonly messages: Queue.Queue<string, WebSocketChannelError>;
@@ -61,9 +67,7 @@ export const openWebSocket = Effect.fn("WholeStack.openWebSocket")(
         const attempt = yield* Scope.fork(scope);
         return yield* Socket.readerString(socket).pipe(
           Scope.provide(attempt),
-          Effect.onExit((exit) =>
-            Exit.isFailure(exit) ? Scope.close(attempt, exit) : Effect.void,
-          ),
+          Effect.onError((cause) => Scope.close(attempt, Exit.failCause(cause))),
         );
       });
       const pull = yield* openReader.pipe(

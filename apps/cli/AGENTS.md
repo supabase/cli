@@ -24,6 +24,9 @@ src/commands/<command>/
   <command>.errors.ts    # domain errors
 ```
 
+Generated Management API commands have no folder of their own; the generated
+[`src/commands/api/generated.md`](src/commands/api/generated.md) is their per-command reference.
+
 Register every command in `src/cli/root.ts`. Keep `.format.ts` and `.encoders.ts` pure. Handler
 phase spans are named `<command>.<phase>`; see the root tracing rule. Read `src/shared/` and the
 command-level infrastructure under
@@ -183,8 +186,8 @@ Resolve opt-in booleans with `shared/config/experimental-feature.ts`: a shell bo
 values are typed failures on applicable command paths. Disabled families are absent from the
 command tree, help, and completion; enabled help is marked experimental and stays out of stable
 generated command documentation. Environment opt-ins do not write project configuration, except
-`supabase init` (and blank `bootstrap`) with `SUPABASE_EXPERIMENTAL_STACK=1`, which persists
-`experimental.stack = true` and omits Docker-era default ports.
+`supabase init` (and blank `bootstrap`) with `SUPABASE_EXPERIMENTAL_STACK_ENABLED=1`, which persists
+`[experimental.stack] enabled = true` and omits Docker-era default ports.
 Keep config-discovery failure policy explicit and cover TOML, JSON, precedence, and disabled
 behavior.
 
@@ -201,9 +204,10 @@ contracts remain unchanged. Update tests, generated schemas, and user docs.
 > [`src/shared/telemetry/error-tag-stability.unit.test.ts`](src/shared/telemetry/error-tag-stability.unit.test.ts)
 > compares every CLI and `@supabase/config` tag with the committed snapshot.
 
-Native commands use `withCommandTelemetry` from `telemetry/command-telemetry.ts`; pass the
-handler's `flags`, and pass its own `config` when it has choice flags. Preserve the established
-property shape (`flags`, `is_agent`, and `env_signals`), use canonical names and keys from the
+Use `withCommandTelemetry({ flags, config })` for native commands so telemetry can resolve handler
+keys and local shorthands to canonical flag names and recognize declared choices. When migrating a
+`{ flags }` caller, compare long and short invocations. Use `omitAliasesFor` for shorthands that
+were not counted so per-flag counts stay comparable. Preserve the established property shape (`flags`, `is_agent`, and `env_signals`), use canonical names and keys from the
 [event catalog](src/shared/telemetry/event-catalog.ts), and redact sensitive values.
 
 `safeFlags` may include only values that carry no user data. Keep the established safe project,

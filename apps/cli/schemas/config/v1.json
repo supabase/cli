@@ -3989,6 +3989,10 @@
                     "type": "string",
                     "description": "The path to the objects in the bucket.",
                     "default": ""
+                  },
+                  "objects_metadata_path": {
+                    "type": "string",
+                    "description": "The path to a JSON file mapping object paths under `objects_path` (`/`-separated) to their user metadata. Applied by `start`, `db reset` and `seed buckets`, not by automatic preview branch seeding."
                   }
                 },
                 "additionalProperties": false
@@ -4320,10 +4324,28 @@
       "type": "object",
       "properties": {
         "compute": {
-          "description": "Enable the experimental compute command family.",
           "anyOf": [
             {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Deprecated: set `enabled` in the table form instead."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "description": "Enable the experimental compute command family.",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^env\\((.*)\\)$"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
             },
             {
               "type": "string",
@@ -4331,11 +4353,47 @@
             }
           ]
         },
+        "warehouse": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "description": "Enable the experimental warehouse command family.",
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^env\\((.*)\\)$"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
         "stack": {
-          "description": "Use the new local stack backend for start, stop, and status, and for --local targets of the db, migration, test db, gen types, inspect, and pull command families.",
           "anyOf": [
             {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Deprecated: set `enabled` in the table form instead."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "description": "Use the new local stack backend for start, stop, and status, and for --local targets of the db, migration, test db, gen types, inspect, and pull command families.",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^env\\((.*)\\)$"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
             },
             {
               "type": "string",
@@ -8914,6 +8972,10 @@
                                   "type": "string",
                                   "description": "The path to the objects in the bucket.",
                                   "default": ""
+                                },
+                                "objects_metadata_path": {
+                                  "type": "string",
+                                  "description": "The path to a JSON file mapping object paths under `objects_path` (`/`-separated) to their user metadata. Applied by `start`, `db reset` and `seed buckets`, not by automatic preview branch seeding."
                                 }
                               },
                               "additionalProperties": false
@@ -9245,10 +9307,28 @@
                     "type": "object",
                     "properties": {
                       "compute": {
-                        "description": "Enable the experimental compute command family.",
                         "anyOf": [
                           {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "description": "Deprecated: set `enabled` in the table form instead."
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "enabled": {
+                                "description": "Enable the experimental compute command family.",
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^env\\((.*)\\)$"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false
                           },
                           {
                             "type": "string",
@@ -9256,11 +9336,47 @@
                           }
                         ]
                       },
+                      "warehouse": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "description": "Enable the experimental warehouse command family.",
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^env\\((.*)\\)$"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
                       "stack": {
-                        "description": "Use the new local stack backend for start, stop, and status, and for --local targets of the db, migration, test db, gen types, inspect, and pull command families.",
                         "anyOf": [
                           {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "description": "Deprecated: set `enabled` in the table form instead."
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "enabled": {
+                                "description": "Use the new local stack backend for start, stop, and status, and for --local targets of the db, migration, test db, gen types, inspect, and pull command families.",
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^env\\((.*)\\)$"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false
                           },
                           {
                             "type": "string",

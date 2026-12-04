@@ -113,7 +113,7 @@ export const services = Effect.fn("services")(function* (_flags: ServicesFlags) 
 
   yield* Effect.gen(function* () {
     const accessToken = yield* credentials.getAccessToken.pipe(
-      Effect.catchTag("InvalidAccessTokenError", () => Effect.succeed(Option.none())),
+      Effect.catchTag("InvalidAccessTokenError", () => Effect.succeedNone),
     );
 
     const validLinkedRef = Option.filter(linkedProjectRef, (ref) => PROJECT_REF_PATTERN.test(ref));
@@ -168,12 +168,7 @@ export const services = Effect.fn("services")(function* (_flags: ServicesFlags) 
       const serviceVersions =
         tomlValues === null
           ? {}
-          : yield* readServiceVersionOverrides(
-              fs,
-              path,
-              cliSettings.workdir,
-              tomlValues.majorVersion,
-            );
+          : yield* readServiceVersionOverrides(fs, path, cliSettings.workdir);
       const postgresImage =
         tomlValues === null
           ? undefined

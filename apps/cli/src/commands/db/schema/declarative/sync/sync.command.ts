@@ -9,7 +9,10 @@ import { withCliConfigFlags } from "../../../../../config/cli-config-flags.ts";
 import { withJsonErrorHandling } from "../../../../../shared/output/json-error-handling.ts";
 import { parseSchemaFlags } from "../../../../../command-internal/schema-flags.ts";
 import { withCommandTelemetry } from "../../../../../telemetry/command-telemetry.ts";
-import { dbSchemaDeclarativeSharedBase } from "../declarative.shared.ts";
+import {
+  dbSchemaDeclarativeSharedBase,
+  dbSchemaDeclarativeSharedFlags,
+} from "../declarative.shared.ts";
 import { dbSchemaDeclarativeSync } from "./sync.handler.ts";
 import { dbSchemaDeclarativeSyncRuntimeLayer } from "./sync.layers.ts";
 import { cliConfigValuesLayer } from "../../../../../config/cli-config-values.layer.ts";
@@ -98,19 +101,8 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
       };
       return yield* dbSchemaDeclarativeSync(merged).pipe(
         withCommandTelemetry({
-          flags: {
-            "no-cache": merged.noCache,
-            "strict-coverage": merged.strictCoverage,
-            schema: merged.schema,
-            file: merged.file,
-            name: merged.name,
-            apply: merged.apply,
-            "no-apply": merged.noApply,
-            "fail-on-destructive": merged.failOnDestructive,
-          },
-          // Telemetry reports changed flags by canonical name, so map the shorthands: `sync
-          // -s public -f out.sql` must log `schema`/`file`.
-          aliases: { s: "schema", f: "file" },
+          flags: merged,
+          config: { ...config, ...dbSchemaDeclarativeSharedFlags },
         }),
         withJsonErrorHandling,
       );

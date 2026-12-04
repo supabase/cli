@@ -1,4 +1,10 @@
 AccessTokenRequiredError
+ApiCommandNetworkError
+ApiCommandOperationFailedError
+ApiCommandStatusError
+ApiCommandUnexpectedResponseError
+ApiCommandUsageError
+ApiCommandWaitTimeoutError
 ApiMaxRetriesError
 BackupListNetworkError
 BackupListUnexpectedStatusError
@@ -454,7 +460,6 @@ RemoteJwksError
 RemovedSurfaceError
 ResetLocalDbFailedError
 ResetLocalDbNotRunningError
-ResetReplicationSlotsError
 RestartServicesError
 SecretsEnvFileOpenError
 SecretsEnvFileParseError
@@ -476,6 +481,8 @@ ServeLocalDbNotRunningError
 ServiceVersionNotFoundError
 ServicesEnvNotSupportedError
 ShadowDbError
+SkillDisplayOutputFlagUnsupportedError
+SkillTopicNotFoundError
 SnippetsDownloadNetworkError
 SnippetsDownloadUnexpectedStatusError
 SnippetsEnvNotSupportedError
@@ -531,6 +538,7 @@ StackStorageUnavailableError
 StartBackupVolumeExistsError
 StartConfigLoadError
 StartInvalidConfigError
+StartPostgresMajorMismatchError
 StartSnippetsDirectoryError
 StartWorkdirError
 StatusConfigLoadError
@@ -552,6 +560,7 @@ StopVolumePruneError
 StopWorkdirError
 StorageApiKeysNetworkError
 StorageAuthTokenError
+StorageBucketFileSizeLimitError
 StorageConfigError
 StorageCopyBetweenBucketsError
 StorageFileError

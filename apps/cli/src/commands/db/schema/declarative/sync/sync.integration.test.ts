@@ -311,7 +311,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
         ref: Option.none(),
         target,
       }),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
   const runtimeInfo = mockRuntimeInfo({ platform: "linux" });
   const processControl = mockProcessControl();
@@ -698,7 +698,9 @@ describe("db schema declarative sync integration", () => {
       expect(stripAnsi(s.out.stderrText)).toContain(
         "WARNING: found declarative schema files in supabase/database, but the default declarative directory is now supabase/schemas.",
       );
-      expect(stripAnsi(s.out.stderrText)).toContain('declarative_schema_path = "./database"');
+      expect(stripAnsi(s.out.stderrText)).toContain(
+        'Set `experimental.pgdelta.declarative_schema_path` to `"./database"` in supabase/config.jsonc',
+      );
     }).pipe(Effect.provide(s.layer));
   });
 
@@ -1314,7 +1316,7 @@ describe("db schema declarative sync integration", () => {
       );
       expect(error).toMatchObject({
         _tag: "DeclarativeCompatibilityError",
-        message: expect.stringContaining("[experimental.webhooks]\nenabled = true"),
+        message: expect.stringContaining('"webhooks": {\n      "enabled": true'),
       });
       expect(yield* fs.exists(path.join(tmp.current, "supabase", "migrations"))).toBe(false);
     }).pipe(Effect.provide(s.layer));

@@ -41,8 +41,7 @@ export const lstatPath = (path: string): Effect.Effect<LstatInfo | undefined, Pl
     Effect.map(toLstatInfo),
     Effect.catchIf(
       (error) => error.reason._tag === "NotFound",
-      // oxlint-disable-next-line effecttsgo/effect-succeed-with-void -- the success type is `undefined`, not `void`.
-      () => Effect.succeed(undefined),
+      () => Effect.undefined,
     ),
   );
 

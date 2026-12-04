@@ -131,24 +131,7 @@ export const dbDiffCommand = Command.make("diff", config).pipe(
     },
   ]),
   Command.withHandler((flags) =>
-    dbDiff(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "use-migra": flags.useMigra,
-          "use-pgadmin": flags.usePgAdmin,
-          "use-pg-schema": flags.usePgSchema,
-          "use-pg-delta": flags.usePgDelta,
-          "strict-coverage": flags.strictCoverage,
-          from: flags.from,
-          to: flags.to,
-          output: flags.output,
-          file: flags.file,
-          schema: flags.schema,
-        },
-        aliases: { o: "output", f: "file", s: "schema" },
-      }),
-      withJsonErrorHandling,
-    ),
+    dbDiff(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(dbDiffRuntimeLayer),
   Command.provide(cliConfigValuesLayer),

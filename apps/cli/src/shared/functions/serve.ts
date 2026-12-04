@@ -5,7 +5,7 @@ import {
   type CliConfig,
   type ResolvedCliConfigValue,
   type ResolvedFunctionConfig as ManifestFunctionConfig,
-} from "@supabase/config/effect";
+} from "@supabase/config/effect/io";
 import {
   defaultJwtSecret,
   defaultPublishableKey,
@@ -27,7 +27,6 @@ import {
   Deferred,
   Duration,
   Effect,
-  Exit,
   Fiber,
   Option,
   Redacted,
@@ -41,6 +40,7 @@ import {
   isContainerNotFoundMessage,
   spawnContainerCli,
 } from "../../command-internal/container-cli.ts";
+import { parseInspectStdout } from "../../command-internal/db-bootstrap/local-db-running.ts";
 import { inspectContainerState } from "../../command-internal/docker-lifecycle.ts";
 import { isDockerDaemonUnreachable } from "../../command-internal/docker-suggest.ts";
 import { supabaseEnvStringWithProjectFallback } from "../../command-internal/supabase-env.ts";
@@ -1280,15 +1280,15 @@ const streamContainerLogs = Effect.fn("functions.serve.streamContainerLogs")(fun
   }
 });
 
-const assertLocalDbRunning = Effect.fn("functions.serve.assertLocalDbRunning")(function* (
-  projectId: string,
-) {
+/* Fails when the db container is missing or can't be inspected; returns its user-defined network, if
+   any, so serve keeps the edge runtime on the stack's network. */
+const inspectLocalDb = Effect.fn("functions.serve.inspectLocalDb")(function* (projectId: string) {
   const dbId = localDockerId("db", projectId);
   // A spawn failure (neither `docker` nor `podman` on PATH) must keep its
   // cause: blanking stderr here would demote it to a bare "failed to inspect
   // service" with no install guidance.
   const result = yield* runChildProcess("docker", ["container", "inspect", dbId], {
-    stdout: "ignore",
+    stdout: "pipe",
     stderr: "pipe",
   }).pipe(
     Effect.catch((cause) =>
@@ -1297,7 +1297,7 @@ const assertLocalDbRunning = Effect.fn("functions.serve.assertLocalDbRunning")(f
   );
 
   if (result.exitCode === 0) {
-    return;
+    return parseInspectStdout(result.stdout).network;
   }
 
   if (result.stderr.includes("No such container") || result.stderr.includes("No such object")) {
@@ -1792,7 +1792,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
 }) {
   const output = yield* Output;
   // No docker precheck here: config resolution runs first, then
-  // `assertLocalDbRunning` below surfaces a down daemon as "failed to
+  // `inspectLocalDb` below surfaces a down daemon as "failed to
   // inspect service: ..." with the install hint as a suggestion. The
   // remote-JWKS fetch is likewise held until after that assertion
   // (`finalizeAuthArtifacts` below), so a down daemon never waits on
@@ -1807,14 +1807,6 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
   let ownsRuntime = false;
   let startedRuntime: StartedRuntime | undefined;
   return yield* Effect.gen(function* () {
-    const networkMode = resolveDockerNetworkMode({
-      explicit: Option.getOrUndefined(input.networkId),
-      envNetworkId: yield* supabaseEnvStringWithProjectFallback(
-        "SUPABASE_NETWORK_ID",
-        resolved.projectEnvValues,
-      ),
-      projectId,
-    });
     const localAuthArtifacts = yield* resolveLocalAuthArtifacts(resolved.auth, resolved.configPath);
     const edgeRuntimeVersionOverride = yield* resolveEdgeRuntimeVersionPin(
       input.dependencies.projectRoot,
@@ -1824,7 +1816,16 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
       edgeRuntimeVersionOverride,
     );
 
-    yield* assertLocalDbRunning(projectId);
+    const existingDbNetworkId = yield* inspectLocalDb(projectId);
+    const networkMode = resolveDockerNetworkMode({
+      explicit: Option.getOrUndefined(input.networkId),
+      envNetworkId: yield* supabaseEnvStringWithProjectFallback(
+        "SUPABASE_NETWORK_ID",
+        resolved.projectEnvValues,
+      ),
+      projectId,
+      existingDbNetworkId,
+    });
     yield* bestEffortRemoveContainer(containerId);
 
     // Printed here, not in the shared `startEdgeRuntimeContainer` core,
@@ -1838,7 +1839,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
     const authArtifacts = yield* finalizeAuthArtifacts(localAuthArtifacts);
 
     // Resolved here, not earlier: an unreachable-daemon check on the image
-    // resolver would hijack the down-daemon message `assertLocalDbRunning`
+    // resolver would hijack the down-daemon message `inspectLocalDb`
     // is responsible for. Known gap: parsing env-file/function config after
     // this resolve means a broken `--env-file` now surfaces after a slow
     // `docker pull` on cold cache instead of immediately — left open since
@@ -1889,13 +1890,11 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
     // escapes its own `Effect.onError`, so this wrapper also runs the
     // returned runtime's staging-file cleanup, not just container removal —
     // the shared core never removes the container it created.
-    Effect.onExit((exit) =>
-      Exit.isFailure(exit)
-        ? Effect.all([
-            ownsRuntime ? bestEffortRemoveContainer(containerId) : Effect.void,
-            startedRuntime === undefined ? Effect.void : startedRuntime.cleanup,
-          ]).pipe(Effect.asVoid)
-        : Effect.void,
+    Effect.onError(() =>
+      Effect.all([
+        ownsRuntime ? bestEffortRemoveContainer(containerId) : Effect.void,
+        startedRuntime === undefined ? Effect.void : startedRuntime.cleanup,
+      ]).pipe(Effect.asVoid),
     ),
   );
 });

@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Scope, Stream } from "effect";
+import { Effect, Schema, Scope, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { openWebSocket } from "./websocket.ts";
 
@@ -19,7 +19,10 @@ const MailMessage = Schema.Struct({
 
 type MailMessage = Schema.Schema.Type<typeof MailMessage>;
 
-class MailProbeError extends Schema.TaggedError<MailProbeError>()("MailProbeError", {
+class MailProbeError extends Schema.TaggedError<
+  MailProbeError,
+  { readonly brand: unique symbol }
+>()("MailProbeError", {
   message: Schema.String,
   cause: Schema.optionalKey(Schema.Unknown),
 }) {}
@@ -64,9 +67,10 @@ export const watchRecoveryMail = Effect.fn("WholeStack.watchRecoveryMail")(
           Stream.filter((event) => event.Data.To.some((recipient) => recipient.Address === email)),
           Stream.runHead,
           Effect.flatMap((result) =>
-            Option.isSome(result)
-              ? Effect.succeed(result.value)
-              : Effect.fail(new MailProbeError({ message: "Mail event stream ended" })),
+            Effect.fromOption(
+              result,
+              () => new MailProbeError({ message: "Mail event stream ended" }),
+            ),
           ),
           Effect.flatMap((event) =>
             Effect.gen(function* () {

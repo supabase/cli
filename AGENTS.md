@@ -34,6 +34,11 @@ all TypeScript runtime code in Effect. Promise-returning APIs are allowed only a
 for consumers that do not use Effect.
 The skill is authoritative for Effect coding practices when repository instructions conflict.
 
+`vendor/effect/` is the Effect source at the version the `pnpm-workspace.yaml` catalog pins. Read
+it, starting with `vendor/effect/LLMS.md`, for APIs and idioms instead of guessing or searching the
+web. Never edit or import from it; after changing the catalog's `effect` version, run
+`pnpm vendor:effect` and commit the result.
+
 Effect linting is part of the repo lint (`.oxlintrc.json` extends the Effect oxlint preset); run
 `pnpm lint:check` or `pnpm lint:fix` from the repository root; `lint:fix` also applies suggestion
 fixes, so review its diff. `ignorePatterns` keeps `.github/scripts`, the npm launcher shim, compute

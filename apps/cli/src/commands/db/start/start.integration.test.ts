@@ -76,7 +76,6 @@ import { database15, selection } from "../../../../tests/helpers/pins.ts";
 const DEFAULT_FLAGS: DbStartFlags = { fromBackup: Option.none() };
 const PG_NET_CREATE_FINGERPRINT = "create extension if not exists pg_net schema extensions";
 const PG_NET_DROP_FINGERPRINT = "drop extension if exists pg_net";
-const GLOBALS_FINGERPRINT = "CREATE ROLE anon";
 
 function flags(fromBackup?: string): DbStartFlags {
   return { fromBackup: fromBackup === undefined ? Option.none() : Option.some(fromBackup) };
@@ -89,6 +88,8 @@ interface SpawnRecord {
 type RouteResult = {
   readonly exitCode?: number;
   readonly stdout?: ReadonlyArray<string>;
+  /** Raw stdout bytes, for binary payloads such as the tar `docker cp -` streams. */
+  readonly stdoutBytes?: Uint8Array;
   readonly stderr?: ReadonlyArray<string>;
 };
 
@@ -114,7 +115,10 @@ function mockContainerCliSpawner(route: (args: ReadonlyArray<string>) => RouteRe
         }
 
         const result = route(args);
-        const stdoutBytes = (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
+        const stdoutBytes =
+          result.stdoutBytes !== undefined
+            ? [result.stdoutBytes]
+            : (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
         const stderrBytes = (result.stderr ?? []).map((line) => encoder.encode(`${line}\n`));
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(6000 + spawned.length),
@@ -122,6 +126,10 @@ function mockContainerCliSpawner(route: (args: ReadonlyArray<string>) => RouteRe
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode ?? 0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(result.exitCode ?? 0),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -171,7 +179,7 @@ function bindsFromCreateArgs(args: ReadonlyArray<string>): ReadonlyArray<string>
   return binds;
 }
 
-/** The three PG15+ one-shot migrate jobs (`startSetupLocalDatabase`'s `DockerRun` calls). */
+/** The three one-shot migrate jobs (`startSetupLocalDatabase`'s `DockerRun` calls). */
 function dbSetupJobCalls(spawned: ReadonlyArray<SpawnRecord>): ReadonlyArray<SpawnRecord> {
   return spawned.filter((s) => s.args[0] === "run" && s.args[1] === "--rm");
 }
@@ -317,15 +325,19 @@ interface DbContainerState {
 function leftBehindDbRoute(
   state: DbContainerState,
   base: (args: ReadonlyArray<string>) => RouteResult,
+  network?: string,
 ): (args: ReadonlyArray<string>) => RouteResult {
   let removed = false;
+  const networks = network === undefined ? {} : { [network]: {} };
   return (args) => {
     if (args[0] === "container" && args[1] === "rm" && args.includes(DB_CONTAINER)) {
       removed = true;
       return { exitCode: 0 };
     }
     if (!removed && args[0] === "container" && args[1] === "inspect" && args[2] === DB_CONTAINER) {
-      return { stdout: [JSON.stringify([{ State: state }])] };
+      return {
+        stdout: [JSON.stringify([{ State: state, NetworkSettings: { Networks: networks } }])],
+      };
     }
     if (!removed && args[0] === "create" && containerNameFromCreateArgs(args) === DB_CONTAINER) {
       return {
@@ -366,8 +378,7 @@ function leftBehindDbProbe(probe: DbProbePath, status: string) {
     ? {
         route: defaultRoute(),
         engine: Layer.succeed(LocalDockerEngine, {
-          inspectContainer: () =>
-            Effect.succeed(Option.some({ exists: true, running: false, status })),
+          inspectContainer: () => Effect.succeedSome({ exists: true, running: false, status }),
         }),
       }
     : { route: leftBehindDbRoute(state, defaultRoute()), engine: undefined };
@@ -403,7 +414,7 @@ function alwaysReadyHttpClient() {
   return { layer, calls };
 }
 
-/** PG15+ (this suite's default) never calls `exec`/`query` directly — its schema init is three one-shot `DockerRun` jobs instead. */
+/** Setup never calls `exec`/`query` directly — its schema init is three one-shot `DockerRun` jobs instead. */
 function fakeDbSession() {
   const calls: Array<{ kind: "exec" | "query"; sql: string }> = [];
   const session: DbSession = {
@@ -626,7 +637,7 @@ describe("db start", () => {
               layer,
               Layer.succeed(LocalDockerEngine, {
                 inspectContainer: () =>
-                  Effect.succeed(Option.some({ exists: true, running: true, status: "running" })),
+                  Effect.succeedSome({ exists: true, running: true, status: "running" }),
               }),
             ),
           ),
@@ -685,6 +696,19 @@ describe("db start", () => {
         }).pipe(withEmptyConfigEnv);
       },
     );
+
+    it.effect("brings a stopped db container back up on its network", () => {
+      const { layer, child } = setup({
+        route: leftBehindDbRoute({ Running: false, Status: "exited" }, defaultRoute(), "local-net"),
+        projectId: DB_PROJECT_ID,
+      });
+      return Effect.gen(function* () {
+        yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+        const args = createArgs(child.spawned);
+        const networkIndex = args?.indexOf("--network") ?? -1;
+        expect(args?.[networkIndex + 1]).toBe("local-net");
+      }).pipe(withEmptyConfigEnv);
+    });
 
     it.effect.each(["Engine API", "container CLI"] as const)(
       "inside Bitbucket Pipelines the %s-reported stopped container fails with a supabase stop suggestion and is left in place",
@@ -819,7 +843,7 @@ describe("db start", () => {
         expect(out.stderrText).not.toContain("Starting database from backup...");
         expect(createArgs(child.spawned)).not.toBeUndefined();
         expect(out.stderrText).toContain("Initialising schema...");
-        // Default config: realtime, storage, and auth are all enabled (PG >= 15 default).
+        // Default config: realtime, storage, and auth are all enabled.
         expect(dbSetupJobCalls(child.spawned)).toHaveLength(3);
         expect(yield* readCurrentBranch(tempRoot.current)).toBe("main");
         expect(out.stderrText).not.toContain("Finished");
@@ -858,24 +882,6 @@ describe("db start", () => {
       expect(s.connectAttempts).toBe(2);
     });
   });
-
-  it.effect(
-    "PG <= 14 on a fresh volume: execs schema/globals SQL directly instead of the PG15+ one-shot migrate jobs",
-    () => {
-      const { layer, out, child, dbSession } = setup({
-        configContents: 'project_id = "test"\n[db]\nmajor_version = 14\n',
-        route: freshVolumeRoute(defaultRoute()),
-      });
-      return Effect.gen(function* () {
-        yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-        expect(out.stderrText).toContain("Postgres 14 reached end of life");
-        expect(out.stderrText).toContain("Initialising schema...");
-        expect(dbSetupJobCalls(child.spawned)).toHaveLength(0);
-        expect(dbSession.calls.length).toBeGreaterThan(0);
-        expect(yield* readCurrentBranch(tempRoot.current)).toBe("main");
-      });
-    },
-  );
 
   it.effect(
     "a fresh volume with realtime disabled skips the realtime migrate job AND never attempts JWKS resolution",
@@ -951,7 +957,6 @@ describe("db start", () => {
         expect(dbSession.calls.some((call) => call.sql.includes(PG_NET_CREATE_FINGERPRINT))).toBe(
           false,
         );
-        expect(dbSession.calls.some((call) => call.sql.includes(GLOBALS_FINGERPRINT))).toBe(false);
         expect(dbSession.calls.some((call) => call.sql.includes(PG_NET_DROP_FINGERPRINT))).toBe(
           true,
         );
@@ -1012,6 +1017,37 @@ describe("db start", () => {
         });
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
         // The rollback must never remove the volume this guard detected.
+        expect(rollbackWasAttempted(child.spawned)).toBe(true);
+        expect(volumeRemovals(child.spawned)).toEqual([]);
+      });
+    },
+  );
+
+  it.effect(
+    "an existing volume initialised by a different Postgres major fails without starting Postgres or removing the volume",
+    () => {
+      const base = defaultRoute();
+      return Effect.gen(function* () {
+        const pgVersionTar = yield* Effect.promise(() =>
+          new Bun.Archive({ PG_VERSION: "15\n" }).bytes(),
+        );
+        const { layer, child } = setup({
+          configContents: 'project_id = "test"\n[db]\nmajor_version = 17\n',
+          route: (args) =>
+            args[0] === "cp" && args[1]?.endsWith(":/var/lib/postgresql/data/PG_VERSION")
+              ? { stdoutBytes: pgVersionTar }
+              : base(args),
+        });
+
+        const error = yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.flip);
+
+        expect(error).toMatchObject({
+          _tag: "StartPostgresMajorMismatchError",
+          message:
+            "The local database was initialized by Postgres 15, but this project now runs Postgres 17.",
+          suggestion: expect.stringContaining("supabase stop --no-backup"),
+        });
+        expect(child.spawned.some((s) => s.args[0] === "start")).toBe(false);
         expect(rollbackWasAttempted(child.spawned)).toBe(true);
         expect(volumeRemovals(child.spawned)).toEqual([]);
       });

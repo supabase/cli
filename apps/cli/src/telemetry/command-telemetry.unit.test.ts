@@ -441,7 +441,7 @@ describe("withCommandTelemetry", () => {
     return Effect.void.pipe(
       withCommandTelemetry({
         flags: { schema: Option.some(["public"]) },
-        aliases: { s: "schema" },
+        config: { schema: Flag.String("schema").pipe(Flag.withAlias("s")) },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -468,6 +468,7 @@ describe("withCommandTelemetry", () => {
     () => {
       const analytics = mockContextualAnalytics();
       const config = {
+        follow: Flag.Boolean("follow").pipe(Flag.withAlias("f")),
         service: Flag.Literals("service", ["database"] as const),
       };
 
@@ -475,7 +476,6 @@ describe("withCommandTelemetry", () => {
         withCommandTelemetry({
           flags: { follow: true, service: "database" },
           config,
-          aliases: { f: "follow" },
         }),
         Effect.provide(
           Layer.mergeAll(
@@ -498,13 +498,17 @@ describe("withCommandTelemetry", () => {
     },
   );
 
-  it.live("records db dump shorthand flags (-x/-f) under their canonical names", () => {
+  it.live("records shorthand names while redacting strings and preserving declared choices", () => {
     const analytics = mockContextualAnalytics();
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { exclude: ["public.users"], file: Option.some("out.sql") },
-        aliases: { s: "schema", x: "exclude", f: "file", p: "password" },
+        flags: { dbPassword: Option.some("secret"), file: Option.some("out.sql"), mode: "local" },
+        config: {
+          mode: Flag.Literals("mode", ["local", "remote"] as const).pipe(Flag.withAlias("m")),
+          dbPassword: Flag.String("password").pipe(Flag.withAlias("p"), Flag.optional),
+          file: Flag.String("file").pipe(Flag.withAlias("f"), Flag.optional),
+        },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -512,7 +516,7 @@ describe("withCommandTelemetry", () => {
           mockProcessControl().layer,
           mockOutput({ format: "text" }).layer,
           Stdio.layerTest({
-            args: Effect.succeed(["db", "dump", "-x", "public.users", "-f", "out.sql"]),
+            args: Effect.succeed(["db", "dump", "-p", "secret", "-f", "out.sql", "-m", "local"]),
           }),
           commandRuntimeLayer(["db", "dump"]).pipe(Layer.provide(BunCrypto.layer)),
         ),
@@ -520,7 +524,11 @@ describe("withCommandTelemetry", () => {
       Effect.tap(() =>
         Effect.sync(() => {
           const event = analytics.captured[0];
-          expect(event?.properties.flags).toEqual({ exclude: "<redacted>", file: "<redacted>" });
+          expect(event?.properties.flags).toEqual({
+            password: "<redacted>",
+            file: "<redacted>",
+            mode: "local",
+          });
         }),
       ),
     );
@@ -532,7 +540,7 @@ describe("withCommandTelemetry", () => {
     return Effect.void.pipe(
       withCommandTelemetry({
         flags: { file: Option.some("query.sql") },
-        aliases: { f: "file" },
+        config: { file: Flag.String("file").pipe(Flag.withAlias("f")) },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -560,7 +568,10 @@ describe("withCommandTelemetry", () => {
     return Effect.void.pipe(
       withCommandTelemetry({
         flags: { schema: ["public"], password: Option.some("secret") },
-        aliases: { s: "schema", p: "password" },
+        config: {
+          schema: Flag.String("schema").pipe(Flag.withAlias("s")),
+          password: Flag.String("password").pipe(Flag.withAlias("p")),
+        },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -599,7 +610,10 @@ describe("withCommandTelemetry", () => {
     return Effect.void.pipe(
       withCommandTelemetry({
         flags: { schema: ["public"], file: Option.some("out.sql") },
-        aliases: { s: "schema", f: "file" },
+        config: {
+          schema: Flag.String("schema").pipe(Flag.withAlias("s")),
+          file: Flag.String("file").pipe(Flag.withAlias("f")),
+        },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -916,17 +930,16 @@ describe("withCommandTelemetry", () => {
     },
   );
 
-  it.live("resolves a Flag.Literals's shorthand alias to its canonical name", () => {
+  it.live("discloses a choice under its declared name when the handler key differs", () => {
     const analytics = mockContextualAnalytics();
     const config = {
-      type: Flag.Literals("type", ["saml"] as const).pipe(Flag.withAlias("t")),
+      providerType: Flag.Literals("type", ["saml"] as const).pipe(Flag.withAlias("t")),
     };
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { type: "saml" },
+        flags: { providerType: "saml" },
         config,
-        aliases: { t: "type" },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -1786,7 +1799,7 @@ describe("withCommandTelemetry", () => {
     return Effect.void.pipe(
       withCommandTelemetry({
         flags: { schema: Option.some(["--linked"]) },
-        aliases: { s: "schema" },
+        config: { schema: Flag.String("schema").pipe(Flag.withAlias("s")) },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -1814,8 +1827,11 @@ describe("withCommandTelemetry", () => {
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { schema: Option.some(["public"]), linked: true },
-        aliases: { s: "schema" },
+        flags: { schema: ["public"], linked: true },
+        config: {
+          schema: Flag.String("schema").pipe(Flag.withAlias("s"), Flag.atLeast(0)),
+          linked: Flag.Boolean("linked"),
+        },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -1830,8 +1846,10 @@ describe("withCommandTelemetry", () => {
       ),
       Effect.tap(() =>
         Effect.sync(() => {
-          const flags = analytics.captured[0]?.properties.flags as Record<string, unknown>;
-          expect(Object.keys(flags).sort()).toEqual(["linked", "schema"]);
+          expect(analytics.captured[0]?.properties.flags).toEqual({
+            linked: true,
+            schema: "<redacted>",
+          });
         }),
       ),
     );
@@ -1842,8 +1860,11 @@ describe("withCommandTelemetry", () => {
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { schema: Option.some(["public"]), linked: true },
-        aliases: { s: "schema" },
+        flags: { schema: ["public"], linked: true },
+        config: {
+          schema: Flag.String("schema").pipe(Flag.withAlias("s"), Flag.atLeast(0)),
+          linked: Flag.Boolean("linked"),
+        },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -1858,9 +1879,10 @@ describe("withCommandTelemetry", () => {
       ),
       Effect.tap(() =>
         Effect.sync(() => {
-          const flags = analytics.captured[0]?.properties.flags as Record<string, unknown>;
-          expect(Object.keys(flags).sort()).toEqual(["linked", "schema"]);
-          expect(Object.keys(flags)).not.toContain("public");
+          expect(analytics.captured[0]?.properties.flags).toEqual({
+            linked: true,
+            schema: "<redacted>",
+          });
         }),
       ),
     );
@@ -2039,23 +2061,23 @@ describe("withCommandTelemetry", () => {
   it.live(
     "still redacts a global choice flag shadowed by a command's own differently-typed local flag (db diff's local string --output)",
     () => {
-      // `db diff` declares its own local `output: Flag.String("output")` (a file path) rather
-      // than a `Flag.Literals`. Simulated here: `output` is in the handler's own `flags` record
-      // (so `isFromHandler` is true) but absent from `config`, so it must not inherit safety from
-      // `GLOBAL_CHOICE_FLAG_NAMES` just because the CLI name collides with the global flag.
       const analytics = mockContextualAnalytics();
 
       return Effect.void.pipe(
-        withCommandTelemetry({ flags: { output: "diff.sql" } }),
+        withCommandTelemetry({
+          flags: { outputPath: "diff.sql" },
+          config: { outputPath: Flag.String("output").pipe(Flag.withAlias("o")) },
+        }),
         Effect.provide(
           Layer.mergeAll(
             analytics.layer,
             mockProcessControl().layer,
             mockOutput({ format: "text" }).layer,
             Stdio.layerTest({
-              args: Effect.succeed(["db", "diff", "--output", "diff.sql"]),
+              args: Effect.succeed(["db", "diff", "-o", "diff.sql"]),
             }),
             commandRuntimeLayer(["db", "diff"]).pipe(Layer.provide(BunCrypto.layer)),
+            Layer.succeed(OutputFlag, Option.some("json" as const)),
           ),
         ),
         Effect.tap(() =>

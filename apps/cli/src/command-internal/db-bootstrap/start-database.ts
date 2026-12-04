@@ -28,7 +28,6 @@ import type { DockerRun } from "../docker-run.service.ts";
 import {
   ensureNetwork,
   createContainer,
-  postgresDataInitialized,
   volumeExists,
   COMPOSE_PROJECT_LABEL,
   type ContainerCreateError,
@@ -46,6 +45,7 @@ import {
   type StartSetupLocalDatabaseError,
 } from "./db-setup.ts";
 import type { ImagePrepullError } from "./image-prepull.ts";
+import { probePostgresDataDir } from "./pgdata-snapshot.ts";
 import { waitForPostgresReady, type HealthCheckTimeoutError } from "./health-check.ts";
 import { startInternalDbPassword } from "./internal-db-connection.ts";
 import {
@@ -82,11 +82,33 @@ export const backupVolumeExistsError = () =>
     suggestion: `Run ${aqua("supabase stop --no-backup")} to remove existing docker volumes.`,
   });
 
+/**
+ * An existing data volume was initialised by a different Postgres major than the image that will run,
+ * which that image cannot open. Refused before `docker start` so the container never crash-loops.
+ */
+export class StartPostgresMajorMismatchError extends Data.TaggedError(
+  "StartPostgresMajorMismatchError",
+)<{
+  readonly message: string;
+  readonly suggestion?: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.stopStack;
+  }
+}
+
+const postgresMajorMismatchError = (dataMajor: number, runningMajor: number) =>
+  new StartPostgresMajorMismatchError({
+    message: `The local database was initialized by Postgres ${dataMajor}, but this project now runs Postgres ${runningMajor}.`,
+    suggestion: `To keep your local data, switch back to Postgres ${dataMajor} and export it with ${aqua("supabase db dump --local --data-only -f local-data.sql")} first. To start fresh, run ${aqua("supabase stop --no-backup")} (all local data is lost), then ${aqua("supabase start")} to recreate the database from your migrations.`,
+  });
+
 /** Every failure {@link startDatabase} itself can produce, independent of the caller's own `E`. */
 export type StartDatabaseError =
   | NetworkCreateError
   | VolumeInspectError
   | StartBackupVolumeExistsError
+  | StartPostgresMajorMismatchError
   | VolumeCreateError
   | ContainerCreateError
   | ContainerStartError
@@ -108,6 +130,8 @@ export interface StartDatabaseInput<E> {
   readonly containerOpts: ContainerOpts;
   /** Fed straight to `buildPostgresStartContainerSpec` — `fromBackup` (if set) drives both the restore-entrypoint variant and the backup-volume-exists guard below. */
   readonly postgresSpec: Omit<PostgresStartServiceInput, "image">;
+  /** Postgres major of the image that will run, compared with an existing data volume's `PG_VERSION`. */
+  readonly postgresMajorVersion: number;
   /**
    * Lazy — evaluated right here rather than pre-resolved. See this module's header. Fixed to
    * `ImagePrepullError` (not generic `E`) since both callers' real implementations either never
@@ -190,6 +214,8 @@ export const startDatabase = <E>(
     });
     // A reused volume with no `PG_VERSION` was never initialised, so it still needs the
     // fresh-volume setup. Published before `docker start` so a failed start rolls the volume back.
+    // A reused volume initialised by another major is refused here, with `onFreshVolumeResolved`
+    // still `false`, so rollback removes the stopped container but never the data volume.
     let dataInitialized = true;
     yield* createContainer(
       spawner,
@@ -197,10 +223,14 @@ export const startDatabase = <E>(
       input.containerOpts,
       volumeExisted
         ? (containerId) =>
-            postgresDataInitialized(spawner, containerId).pipe(
-              Effect.map((initialized) => {
+            probePostgresDataDir(spawner, containerId).pipe(
+              Effect.flatMap(({ initialized, major }) => {
+                if (major !== undefined && major !== input.postgresMajorVersion) {
+                  return Effect.fail(postgresMajorMismatchError(major, input.postgresMajorVersion));
+                }
                 dataInitialized = initialized;
                 if (!initialized) input.onFreshVolumeResolved(true);
+                return Effect.void;
               }),
             )
         : undefined,

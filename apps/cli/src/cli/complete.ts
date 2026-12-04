@@ -629,12 +629,16 @@ function isValidRfc3339(value: string): boolean {
 }
 
 /**
- * `db reset`'s `--sql-paths` stores each repeated occurrence verbatim, unlike every other
- * variadic string flag in this tree, which CSV-splits each occurrence. Kept as a small
- * exclusion set rather than an inclusion table, since the inclusion side is much longer.
+ * `db reset`'s `--sql-paths` and `db lint`'s `--ignore` store each repeated occurrence
+ * verbatim, unlike every other variadic string flag in this tree, which CSV-splits each
+ * occurrence. Kept as a small exclusion set rather than an inclusion table, since the inclusion
+ * side is much longer.
  * Key = `<matched command path>:<flag name>`.
  */
-const COMPLETION_NON_CSV_VARIADIC_FLAGS: ReadonlySet<string> = new Set(["db reset:sql-paths"]);
+const COMPLETION_NON_CSV_VARIADIC_FLAGS: ReadonlySet<string> = new Set([
+  "db reset:sql-paths",
+  "db lint:ignore",
+]);
 
 /**
  * Validates a CSV-per-occurrence variadic flag's value with `parseStringSliceFlag`, reused

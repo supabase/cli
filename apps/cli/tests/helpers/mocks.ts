@@ -13,6 +13,8 @@ import {
   Path,
   Random,
   Schema,
+  Sink,
+  Stdio,
   Stream,
 } from "effect";
 import type { CliProjectEnvironment, CliProjectPaths } from "@supabase/config";
@@ -228,6 +230,8 @@ export function mockProcessControl(
   };
 }
 
+const optionalMessage = (message: string | undefined) => (message === undefined ? {} : { message });
+
 export function mockOutput(
   opts: {
     format?: OutputFormat;
@@ -246,6 +250,7 @@ export function mockOutput(
   const messages: OutputMessage[] = [];
   const failures: Array<Parameters<ReturnType<typeof Output.of>["fail"]>[0]> = [];
   const progressEvents: ProgressEvent[] = [];
+  const taskSettlements: Array<{ type: "clear" | "fail" | "cancel"; message?: string }> = [];
   const events: OutputEvent[] = [];
   const rawChunks: Array<{ text: string; stream: "stdout" | "stderr" }> = [];
   const promptConfirmCalls: Array<{
@@ -321,6 +326,7 @@ export function mockOutput(
               }),
             fail: (nextMessage?: string) =>
               Effect.sync(() => {
+                taskSettlements.push({ type: "fail", ...optionalMessage(nextMessage) });
                 if (nextMessage !== undefined) {
                   messages.push({ type: "error", message: nextMessage });
                 }
@@ -333,11 +339,14 @@ export function mockOutput(
               }),
             cancel: (nextMessage?: string) =>
               Effect.sync(() => {
+                taskSettlements.push({ type: "cancel", ...optionalMessage(nextMessage) });
                 if (nextMessage !== undefined) {
                   messages.push({ type: "warn", message: nextMessage });
                 }
               }),
-            clear: Effect.void,
+            clear: Effect.sync(() => {
+              taskSettlements.push({ type: "clear" });
+            }),
           };
         }),
       event: (event) =>
@@ -464,6 +473,7 @@ export function mockOutput(
     messages,
     failures,
     progressEvents,
+    taskSettlements,
     events,
     promptConfirmCalls,
     promptSelectCalls,
@@ -762,6 +772,26 @@ export function emptyEnv(env: Readonly<Record<string, string | undefined>> = {})
       Layer.provide(BunServices.layer),
     ),
   );
+}
+
+/** A `Stdio` layer whose stderr writes are recorded; it receives no input. */
+export function capturedStderr(): {
+  readonly layer: Layer.Layer<Stdio.Stdio>;
+  readonly writes: Array<string>;
+} {
+  const writes: Array<string> = [];
+  const decoder = new TextDecoder();
+  return {
+    writes,
+    layer: Stdio.layerTest({
+      stderr: () =>
+        Sink.forEach((chunk: string | Uint8Array) =>
+          Effect.sync(() => {
+            writes.push(typeof chunk === "string" ? chunk : decoder.decode(chunk));
+          }),
+        ),
+    }),
+  };
 }
 
 /**

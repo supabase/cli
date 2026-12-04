@@ -1257,8 +1257,9 @@ describe("pins", () => {
               },
               catch: (cause) => new ProcessProbeError({ cause }),
             }).pipe(
-              Effect.catch((error) =>
-                isESRCH(error.cause) ? Effect.succeed(false) : Effect.fail(error),
+              Effect.catchIf(
+                (error) => isESRCH(error.cause),
+                () => Effect.succeed(false),
               ),
             );
           /**

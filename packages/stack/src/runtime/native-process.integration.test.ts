@@ -68,6 +68,7 @@ const makeSpawner = (options: FakeProcessOptions) => {
         const handle = ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(87_036),
           exitCode: Effect.never,
+          exitStatus: Effect.never,
           isRunning: Effect.succeed(true),
           kill: () => Effect.void,
           stdin: Sink.drain,
@@ -99,6 +100,10 @@ const makeSpawner = (options: FakeProcessOptions) => {
         ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(87_036),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(options.groupExitCode ?? 0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(options.groupExitCode ?? 0),
+          }),
           isRunning: Effect.succeed(false),
           kill: () => Effect.void,
           stdin: Sink.drain,
@@ -114,19 +119,20 @@ const makeSpawner = (options: FakeProcessOptions) => {
         }),
       );
     }
+    const exit = options.exitCode;
+    const exitCode =
+      exit === undefined
+        ? Effect.succeed(ChildProcessSpawner.ExitCode(0))
+        : Effect.gen(function* () {
+            if (options.exitStarted !== undefined)
+              yield* Deferred.succeed(options.exitStarted, undefined);
+            return yield* Deferred.await(exit);
+          });
     return Effect.succeed(
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(options.targetPid ?? targetPid),
-        exitCode: (() => {
-          const exit = options.exitCode;
-          return exit === undefined
-            ? Effect.succeed(ChildProcessSpawner.ExitCode(0))
-            : Effect.gen(function* () {
-                if (options.exitStarted !== undefined)
-                  yield* Deferred.succeed(options.exitStarted, undefined);
-                return yield* Deferred.await(exit);
-              });
-        })(),
+        exitCode,
+        exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
         isRunning: Effect.succeed(options.isRunning ?? false),
         kill: (killOptions) => Effect.sync(() => options.onForcedKill?.(killOptions?.killSignal)),
         stdin: Sink.drain,
@@ -968,6 +974,7 @@ describe("native process group cleanup", () => {
               return ChildProcessSpawner.makeHandle({
                 pid: child.pid,
                 exitCode: child.exitCode,
+                exitStatus: child.exitStatus,
                 isRunning: child.isRunning,
                 kill: child.kill,
                 stdin: child.stdin,
