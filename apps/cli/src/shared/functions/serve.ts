@@ -300,10 +300,9 @@ export interface StartEdgeRuntimeContainerInput {
   readonly config: ServeEdgeRuntimeContainerConfig;
   readonly authArtifacts: ServeAuthArtifacts;
   /**
-   * `SUPABASE_DB_URL`. Not hardcoded in the shared core: both callers use the
-   * `db` network alias, but standalone `functions serve` passes
-   * {@link defaultServeDbUrl} below while `start` builds its own from its
-   * resolved `dbUrl`.
+   * `SUPABASE_DB_URL`. Not hardcoded in the shared core: standalone `functions serve` passes
+   * {@link defaultServeDbUrl} below (`db` alias), while `start` uses the db container's
+   * project-specific alias and its resolved `dbUrl` password.
    * Every caller must supply its own value; this module does not choose one.
    */
   readonly dbUrl: string;

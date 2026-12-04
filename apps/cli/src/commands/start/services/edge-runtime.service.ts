@@ -10,9 +10,10 @@
  * `start.handler.ts` must call {@link startStackEdgeRuntimeContainer} directly, the
  * same way it already special-cases Postgres.
  *
- * `SUPABASE_DB_URL` takes its password from `start`'s resolved `dbUrl` and uses
- * the `db` network alias, since Edge Runtime's `node:dns` (used by Postgres.js)
- * rejects the `_` in the db container name.
+ * `SUPABASE_DB_URL` takes its password from `start`'s resolved `dbUrl` and uses the db
+ * container's project-specific alias: Edge Runtime's `node:dns` (used by Postgres.js) rejects
+ * the `_` in its container name, and the shared `db` alias can match another project's
+ * database on a shared `--network-id`.
  */
 
 import { Effect, Option } from "effect";
@@ -26,6 +27,7 @@ import {
   startInternalDbPassword,
   startInternalDbUrl,
 } from "../../../command-internal/db-bootstrap/internal-db-connection.ts";
+import { localDbNetworkAlias } from "../../../command-internal/docker-ids.ts";
 
 export interface EdgeRuntimeBringUpInput {
   /** The sanitized project id — see `serviceContainerName`'s callers. */
@@ -109,7 +111,11 @@ export const startStackEdgeRuntimeContainer = Effect.fn("start.edgeRuntime")(fun
       configPath: input.configPath,
     },
     authArtifacts: input.authArtifacts,
-    dbUrl: startInternalDbUrl("postgres", "db", startInternalDbPassword(input.dbUrl)),
+    dbUrl: startInternalDbUrl(
+      "postgres",
+      localDbNetworkAlias(input.projectId),
+      startInternalDbPassword(input.dbUrl),
+    ),
     image: input.image,
     projectRoot: input.workdir,
     supabaseDir: `${input.workdir}/supabase`,
