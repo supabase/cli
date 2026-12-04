@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
 
 import { mockOutput, mockStdin, mockTty } from "../../../tests/helpers/mocks.ts";
+import { INIT_README_TEMPLATE } from "./project-init.templates.ts";
 import { initProject } from "./project-init.ts";
 
 const makeTempProjectDir = Effect.flatMap(FileSystem.FileSystem, (fs) =>
@@ -24,18 +25,51 @@ function runInit(cwd: string, force = false) {
 }
 
 describe("initProject README", () => {
+  it.effect("writes the README on a fresh init", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* makeTempProjectDir;
+
+      const result = yield* runInit(cwd);
+
+      expect(result.created).toBe(true);
+      expect(yield* fs.readFileString(path.join(cwd, "supabase", "README.md"))).toBe(
+        INIT_README_TEMPLATE,
+      );
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
   it.effect("keeps an existing README when re-initializing with --force", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const cwd = yield* makeTempProjectDir;
       const readmePath = path.join(cwd, "supabase", "README.md");
+      const configPath = path.join(cwd, "supabase", "config.jsonc");
       yield* fs.makeDirectory(path.join(cwd, "supabase"), { recursive: true });
+      yield* fs.writeFileString(configPath, "{}\n");
       yield* fs.writeFileString(readmePath, "# My project notes\n");
 
       yield* runInit(cwd, true);
 
+      expect(yield* fs.readFileString(configPath)).not.toBe("{}\n");
       expect(yield* fs.readFileString(readmePath)).toBe("# My project notes\n");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("does not write through a dangling README symlink", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* makeTempProjectDir;
+      const target = path.join(cwd, "outside.md");
+      yield* fs.makeDirectory(path.join(cwd, "supabase"), { recursive: true });
+      yield* fs.symlink(target, path.join(cwd, "supabase", "README.md"));
+
+      yield* runInit(cwd);
+
+      expect(yield* fs.exists(target)).toBe(false);
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
