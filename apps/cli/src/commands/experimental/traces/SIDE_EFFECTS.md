@@ -2,8 +2,10 @@
 
 Target: hosted, no consent — see [Command target](../../../../docs/command-target.md)
 
-Experimental (requires `--experimental` or `SUPABASE_EXPERIMENTAL=1`): closed alpha, and the
-rendered output may change.
+Experimental: gated by the project-level `[experimental.traces] enabled = true` setting or
+`SUPABASE_EXPERIMENTAL_TRACES_ENABLED=1`, the same mechanism as `compute`/`stack`. The command is
+absent from the command tree, `--help`, and shell completion until the project opts in; this is
+closed alpha, and the rendered output may change.
 
 ## Files Read
 
@@ -37,11 +39,11 @@ route means the project ref itself wasn't found.
 
 ## Environment Variables
 
-| Variable                   | Purpose                                               | Required?                                               |
-| -------------------------- | ----------------------------------------------------- | ------------------------------------------------------- |
-| `SUPABASE_ACCESS_TOKEN`    | auth token (bypasses credential file/keyring lookup)  | no (falls back to keyring → `~/.supabase/access-token`) |
-| `SUPABASE_EXPERIMENTAL`    | enables the command without passing `--experimental`  | no                                                      |
-| `SUPABASE_API_MAX_RETRIES` | Management API client retries after the first attempt | no                                                      |
+| Variable                               | Purpose                                                                                                       | Required?                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `SUPABASE_ACCESS_TOKEN`                | auth token (bypasses credential file/keyring lookup)                                                          | no (falls back to keyring → `~/.supabase/access-token`) |
+| `SUPABASE_EXPERIMENTAL_TRACES_ENABLED` | enables the command; an explicit value always wins over `[experimental.traces] enabled` in the project config | no                                                      |
+| `SUPABASE_API_MAX_RETRIES`             | Management API client retries after the first attempt                                                         | no                                                      |
 
 ## Exit Codes
 

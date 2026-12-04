@@ -5,7 +5,7 @@ import {
   type CliErrorActionabilityDeclaration,
   ErrorActionabilityId,
   statusCodeActionability,
-} from "../../shared/telemetry/error-actionability.ts";
+} from "../../../shared/telemetry/error-actionability.ts";
 
 /** `--trace-id` is required until trace search exists; this gives a clearer message than a parser error. */
 export class TracesMissingTraceIdError extends Data.TaggedError("TracesMissingTraceIdError")<{

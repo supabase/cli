@@ -1,16 +1,16 @@
 import type { V2GetTraceOutput } from "@supabase/api/effect";
 import { Effect, Option } from "effect";
 
-import { CommandPlatformApiFactory } from "../../auth/command-platform-api-factory.service.ts";
-import { mapHttpError } from "../../command-internal/http-errors.ts";
-import { resolveProjectTarget } from "../../command-internal/target/resolve-project-target.ts";
-import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
-import { OutputFlag } from "../../command-internal/global-flags.ts";
-import { Output } from "../../shared/output/output.service.ts";
-import { Tty } from "../../shared/runtime/tty.service.ts";
-import { supportsColor } from "../../command-internal/colors.ts";
-import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
+import { CommandPlatformApiFactory } from "../../../auth/command-platform-api-factory.service.ts";
+import { mapHttpError } from "../../../command-internal/http-errors.ts";
+import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
+import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
+import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
+import { OutputFlag } from "../../../command-internal/global-flags.ts";
+import { Output } from "../../../shared/output/output.service.ts";
+import { Tty } from "../../../shared/runtime/tty.service.ts";
+import { supportsColor } from "../../../command-internal/colors.ts";
+import { unsupportedOutputFlagMessage } from "../../../command-internal/output-formats.ts";
 import {
   TracesInvalidTraceIdError,
   TracesMissingTraceIdError,

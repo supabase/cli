@@ -4401,6 +4401,36 @@
             }
           ]
         },
+        "traces": {
+          "anyOf": [
+            {
+              "type": "boolean",
+              "description": "Deprecated: set `enabled` in the table form instead."
+            },
+            {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "description": "Enable the experimental traces command family.",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^env\\((.*)\\)$"
+                    }
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "string",
+              "pattern": "^env\\((.*)\\)$"
+            }
+          ]
+        },
         "orioledb_version": {
           "type": "string",
           "enum": [""],
@@ -9365,6 +9395,36 @@
                             "properties": {
                               "enabled": {
                                 "description": "Use the new local stack backend for start, stop, and status, and for --local targets of the db, migration, test db, gen types, inspect, and pull command families.",
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^env\\((.*)\\)$"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^env\\((.*)\\)$"
+                          }
+                        ]
+                      },
+                      "traces": {
+                        "anyOf": [
+                          {
+                            "type": "boolean",
+                            "description": "Deprecated: set `enabled` in the table form instead."
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "enabled": {
+                                "description": "Enable the experimental traces command family.",
                                 "anyOf": [
                                   {
                                     "type": "boolean"

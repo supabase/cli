@@ -73,6 +73,7 @@ export const experimental = Schema.Struct({
       "Use the new local stack backend for start, stop, and status, and for --local targets of the db, migration, test db, gen types, inspect, and pull command families.",
     ),
   ),
+  traces: Schema.optionalKey(featureGate("Enable the experimental traces command family.")),
   orioledb_version: Schema.optionalKey(
     Schema.Literal("").annotate({
       description:

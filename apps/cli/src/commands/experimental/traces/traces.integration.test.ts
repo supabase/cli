@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "@effect/vitest";
 import { Cause, Effect, Exit, Option } from "effect";
 
-import { mockOutput, mockTty } from "../../../tests/helpers/mocks.ts";
+import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
   buildTestRuntime,
   mockCommandPlatformApi,
@@ -10,7 +10,7 @@ import {
   mockTelemetryStateTracked,
   useTempWorkdir,
   VALID_REF,
-} from "../../../tests/helpers/command-mocks.ts";
+} from "../../../../tests/helpers/command-mocks.ts";
 import { tracesGet } from "./traces.handler.ts";
 import type { TracesFlags } from "./traces.command.ts";
 

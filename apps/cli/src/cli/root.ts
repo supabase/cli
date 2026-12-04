@@ -60,7 +60,7 @@ import { stopCommand } from "../commands/stop/stop.command.ts";
 import { storageCommand } from "../commands/storage/storage.command.ts";
 import { testCommand } from "../commands/test/test.command.ts";
 import { telemetryCommand } from "../commands/telemetry/telemetry.command.ts";
-import { tracesCommand } from "../commands/traces/traces.command.ts";
+import { tracesCommand } from "../commands/experimental/traces/traces.command.ts";
 import { unlinkCommand } from "../commands/unlink/unlink.command.ts";
 import { vanitySubdomainsCommand } from "../commands/vanity-subdomains/vanity-subdomains.command.ts";
 import { whoamiCommand } from "../commands/whoami/whoami.command.ts";
@@ -135,6 +135,7 @@ interface RootCommandFeatures {
   readonly projectState?: Exit.Exit<ProjectStateMode, ExperimentalFeatureFlagError>;
   readonly stackBackend?: StackBackend;
   readonly computeEnabled?: boolean;
+  readonly tracesEnabled?: boolean;
   readonly apiFeatures?: ReadonlyArray<ExperimentalFeature>;
 }
 
@@ -200,7 +201,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           storageCommand,
           telemetryCommand,
           testCommand,
-          tracesCommand,
+          ...(options.tracesEnabled ? [tracesCommand] : []),
           unlinkCommand,
           vanitySubdomainsCommand,
           whoamiCommand,

@@ -2,16 +2,16 @@ import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer } from "effect";
 import { CliOutput, Command } from "effect/cli";
 
-import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
-import { GLOBAL_FLAGS } from "../../command-internal/global-flags.ts";
-import { mockOutput, mockTelemetryRuntime } from "../../../tests/helpers/mocks.ts";
+import { textCliOutputFormatter } from "../../../shared/output/text-formatter.ts";
+import { GLOBAL_FLAGS } from "../../../command-internal/global-flags.ts";
+import { mockOutput, mockTelemetryRuntime } from "../../../../tests/helpers/mocks.ts";
 import {
   buildTestRuntime,
   isolatedHomeLayer,
   mockCommandSettings,
   mockCommandPlatformApi,
   useTempWorkdir,
-} from "../../../tests/helpers/command-mocks.ts";
+} from "../../../../tests/helpers/command-mocks.ts";
 import { tracesCommand } from "./traces.command.ts";
 
 // `lazyManagementApiRuntimeLayer` defers access-token resolution until a handler branch actually

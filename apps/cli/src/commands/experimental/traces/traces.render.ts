@@ -1,7 +1,7 @@
 import { DateTime } from "effect";
-import { sanitizeInlineName } from "../../command-internal/http-errors.ts";
-import { red, yellow, type ColorStream } from "../../command-internal/colors.ts";
-import { stringWidth } from "../../command-internal/string-width.ts";
+import { sanitizeInlineName } from "../../../command-internal/http-errors.ts";
+import { red, yellow, type ColorStream } from "../../../command-internal/colors.ts";
+import { stringWidth } from "../../../command-internal/string-width.ts";
 import {
   buildSpanTree,
   flattenSpanTree,
