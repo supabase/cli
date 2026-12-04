@@ -103,6 +103,21 @@ function setupDownload(listings: Readonly<Record<string, ReadonlyArray<DownloadE
 }
 
 describe("bootstrap template service", () => {
+  it.effect("decodes hosted requirements while preserving ordinary templates", () => {
+    const hosted = {
+      compute: "web",
+      migrations: true,
+      storage: [{ name: "uploads", public: false }],
+      readinessPath: "/health",
+    };
+    const sample = { ...SAMPLES.samples[0], name: "hosted-demo", hosted };
+    const s = setup({ content: JSON.stringify({ samples: [SAMPLES.samples[0], sample] }) });
+    return Effect.gen(function* () {
+      const service = yield* TemplateService;
+      expect(yield* service.listSamples).toEqual([SAMPLES.samples[0], sample]);
+    }).pipe(Effect.provide(s.layer));
+  });
+
   it.effect("lists samples with a bearer header when settings carry GITHUB_TOKEN", () => {
     const s = setup({ githubToken: "gh-tok" });
     return Effect.gen(function* () {
