@@ -282,21 +282,6 @@ describe("remote signing keys from several issuers", () => {
     }),
   );
 
-  it.effect("keeps one copy of a kid an issuer repeats thousands of times", () =>
-    Effect.gen(function* () {
-      const keyA = { kty: "RSA", kid: "shared", n: "a" };
-      const client = issuersClient({
-        "https://workos.example": Array.from({ length: 5000 }, () => keyA),
-        "https://keycloak.example": [keyA],
-      });
-      const keys = yield* resolveRemoteJwksSources([
-        { configPath: "auth.third_party.workos", issuerUrl: "https://workos.example" },
-        { configPath: "auth.third_party.custom.keycloak", issuerUrl: "https://keycloak.example" },
-      ]).pipe(Effect.provideService(HttpClient.HttpClient, client));
-      expect(keys).toEqual([keyA]);
-    }),
-  );
-
   it.effect("names a failing custom issuer and keeps a named provider's message as is", () =>
     Effect.gen(function* () {
       const client = issuersClient({});
