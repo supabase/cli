@@ -7,6 +7,7 @@ import { BunServices } from "@effect/platform-bun";
 import { Array as Arr, Console, Effect, FileSystem, Path, Schema, Stream, Struct } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { YAML } from "bun";
+import { posix } from "node:path";
 import process from "node:process";
 
 interface Violation {
@@ -38,6 +39,7 @@ const ALLOWED = {
   "instruction-budget": 0,
   "config-context-reload": 0,
   "comment-section-banner": 0,
+  "doc-reference": 0,
   "comment-filler-word": 176,
   "comment-caps-emphasis": 12,
   "comment-ticket-provenance": 22,
@@ -86,6 +88,7 @@ const PullRequestLintWorkflow = Schema.Struct({
     Schema.Struct({
       steps: Schema.Array(
         Schema.Struct({
+          uses: Schema.optional(Schema.String),
           with: Schema.optional(Schema.Struct({ scopes: Schema.optional(Schema.String) })),
         }),
       ),
@@ -117,16 +120,50 @@ const CAPS_EMPHASIS =
 const SECTION_BANNER = /^(\/\/|\/\*|\*)\s*[-=#*~]{6,}/;
 const TICKET = /\b(?!(?:SHA|UTF|ISO|RFC|ECMA|HTTP|CVE|GHSA|PGRST|SQLSTATE)-)[A-Z]{3,8}-\d{3,}\b/;
 const LINT_DISABLE = /\b(oxlint|eslint)-disable(-next-line|-line)?\b/;
+const LINT_DIRECTIVE = /(\/\/|\/\*)\s*(oxlint|eslint)-disable(-next-line|-line)?\b(.*)/;
 const RUNNER = /\b(npm|yarn) run\b|\bbun run (?![\w./-]*[./])/;
 const CONFIG_CONTEXT_LOAD = /\bloadResolvedConfigContext\(/g;
-const VENDOR_IMPORT = /\b(from|import|require)\s*\(?\s*["'][^"']*\bvendor\/effect\b/;
+const VENDOR_IMPORT = /\b(from|import|require)\s*\(?\s*["'][^"']*\bvendor\/effect\b/g;
+const DOC_REFERENCE = /(?<![\w./*-])(?:\.{1,2}\/)*(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.md\b/g;
 
-const sourceViolations = (file: string, text: string): ReadonlyArray<Violation> => {
+const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;
+
+/**
+ * Whether a Markdown path named in `file` resolves relative to the file or to one of its
+ * ancestor directories (the package root, the repo root). A path whose first directory exists
+ * under none of those is an example, not a reference, and is not checked.
+ */
+const docExists = (
+  file: string,
+  reference: string,
+  known: ReadonlySet<string>,
+  dirs: ReadonlySet<string>,
+) => {
+  const dir = posix.dirname(file);
+  const parts = dir === "." ? [] : dir.split("/");
+  const bases = ["", ...parts.map((_, index) => parts.slice(0, index + 1).join("/"))];
+  if (known.has(posix.join(dir, reference))) return true;
+  if (reference.startsWith(".")) return false;
+  const [first = ""] = reference.split("/");
+  if (reference.includes("/") && !bases.some((base) => dirs.has(posix.join(base, first)))) {
+    return true;
+  }
+  return bases.some((base) => known.has(posix.join(base, reference)));
+};
+
+const sourceViolations = (
+  file: string,
+  text: string,
+  known: ReadonlySet<string>,
+  dirs: ReadonlySet<string>,
+): ReadonlyArray<Violation> => {
   const violations: Array<Violation> = [];
+  const lines = text.split("\n");
+  const codeOnly = lines.map((raw) => (commentText(raw) === undefined ? raw : "")).join("\n");
   if (
     file.startsWith("apps/cli/src/") &&
     !file.endsWith(".test.ts") &&
-    (text.match(CONFIG_CONTEXT_LOAD) ?? []).length > 1
+    (codeOnly.match(CONFIG_CONTEXT_LOAD) ?? []).length > 1
   ) {
     violations.push({
       rule: "config-context-reload",
@@ -135,20 +172,21 @@ const sourceViolations = (file: string, text: string): ReadonlyArray<Violation> 
         "`loadResolvedConfigContext` is called more than once; load the config once and pass the result down.",
     });
   }
+  for (const match of codeOnly.matchAll(VENDOR_IMPORT)) {
+    violations.push({
+      rule: "vendor-import",
+      file,
+      line: lineAt(codeOnly, match.index),
+      message: "vendor/effect is reference source; import from the `effect` package.",
+    });
+  }
   let comments = 0;
   let code = 0;
-  text.split("\n").forEach((raw, index) => {
+  lines.forEach((raw, index) => {
     const line = index + 1;
     const comment = commentText(raw);
-    if (VENDOR_IMPORT.test(raw) && comment === undefined) {
-      violations.push({
-        rule: "vendor-import",
-        file,
-        line,
-        message: "vendor/effect is reference source; import from the `effect` package.",
-      });
-    }
-    if (LINT_DISABLE.test(raw) && !raw.includes(" -- ")) {
+    const directive = LINT_DIRECTIVE.exec(raw);
+    if (directive !== null && !/ -- \S/.test(directive[4] ?? "")) {
       violations.push({
         rule: "lint-disable-reason",
         file,
@@ -162,6 +200,16 @@ const sourceViolations = (file: string, text: string): ReadonlyArray<Violation> 
     }
     comments += 1;
     if (LINT_DISABLE.test(comment)) return;
+    for (const match of comment.replace(/\w+:\/\/\S+/g, "").matchAll(DOC_REFERENCE)) {
+      if (!docExists(file, match[0], known, dirs)) {
+        violations.push({
+          rule: "doc-reference",
+          file,
+          line,
+          message: `\`${match[0]}\` does not exist; point at a file that does or state the reason inline.`,
+        });
+      }
+    }
     if (SECTION_BANNER.test(comment)) {
       violations.push({
         rule: "comment-section-banner",
@@ -253,18 +301,37 @@ const run = Effect.fn("RepoPolicy.run")(function* (
   );
 });
 
+/**
+ * Files in the working tree: tracked ones that still exist plus untracked ones that are not
+ * ignored, so a local run sees what the next commit will contain.
+ */
 const trackedFiles = Effect.fn("RepoPolicy.trackedFiles")(function* (repoRoot: string) {
-  const listing = yield* run("git", ["ls-files", "-s", "-z"], repoRoot);
-  const files = listing
-    .split("\0")
-    .filter((entry) => entry !== "")
-    .map((entry): TrackedFile => {
-      const [meta = "", path = ""] = entry.split("\t");
-      return { path, symlink: meta.startsWith("120000") };
-    })
-    .filter((file) => !file.path.startsWith("vendor/"));
-  yield* Effect.annotateCurrentSpan({ files: files.length });
-  return files;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const split = (listing: string) => listing.split("\0").filter((entry) => entry !== "");
+  const indexed = split(yield* run("git", ["ls-files", "-s", "-z"], repoRoot)).map(
+    (entry): TrackedFile => {
+      const [meta = "", name = ""] = entry.split("\t");
+      return { path: name, symlink: meta.startsWith("120000") };
+    },
+  );
+  const untracked = yield* Effect.forEach(
+    split(yield* run("git", ["ls-files", "--others", "--exclude-standard", "-z"], repoRoot)),
+    (name) =>
+      fs.readLink(path.join(repoRoot, name)).pipe(
+        Effect.match({
+          onFailure: (): TrackedFile => ({ path: name, symlink: false }),
+          onSuccess: (): TrackedFile => ({ path: name, symlink: true }),
+        }),
+      ),
+  );
+  const present = yield* Effect.filter(
+    [...indexed, ...untracked],
+    (file) => (file.symlink ? Effect.succeed(true) : fs.exists(path.join(repoRoot, file.path))),
+    { concurrency: 16 },
+  );
+  yield* Effect.annotateCurrentSpan({ files: present.length });
+  return present;
 });
 
 const commitScopeViolations = Effect.fn("RepoPolicy.commitScopes")(function* (repoRoot: string) {
@@ -279,9 +346,20 @@ const commitScopeViolations = Effect.fn("RepoPolicy.commitScopes")(function* (re
   const text = yield* fs.readFileString(path.join(repoRoot, workflowFile));
   const parsed = yield* Effect.try({ try: () => YAML.parse(text), catch: describe });
   const workflow = yield* Schema.decodeUnknownEffect(PullRequestLintWorkflow)(parsed);
-  const mirrored = Object.values(workflow.jobs)
+  const validator = Object.values(workflow.jobs)
     .flatMap((job) => job.steps)
-    .flatMap((step) => step.with?.scopes?.split("\n") ?? [])
+    .find((step) => step.uses?.startsWith("amannn/action-semantic-pull-request@") === true);
+  if (validator?.with?.scopes === undefined) {
+    return [
+      {
+        rule: "commit-scope-sync",
+        file: workflowFile,
+        message: "The PR-title validator step or its `scopes` input is missing.",
+      } satisfies Violation,
+    ];
+  }
+  const mirrored = validator.with.scopes
+    .split("\n")
     .map((scope) => scope.trim())
     .filter((scope) => scope !== "");
   const declared = config.default.rules["scope-enum"][2];
@@ -388,7 +466,17 @@ const instructionViolations = Effect.fn("RepoPolicy.instructions")(function* (
 const collect = Effect.fn("RepoPolicy.collect")(function* (repoRoot: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const files = yield* trackedFiles(repoRoot);
+  const everything = yield* trackedFiles(repoRoot);
+  const known = new Set(everything.map((file) => file.path));
+  const dirs = new Set(
+    everything.flatMap((file) =>
+      file.path
+        .split("/")
+        .slice(0, -1)
+        .map((_, index, parts) => parts.slice(0, index + 1).join("/")),
+    ),
+  );
+  const files = everything.filter((file) => !file.path.startsWith("vendor/"));
   const perFile = yield* Effect.forEach(
     files.filter((file) => !file.symlink),
     Effect.fnUntraced(function* (file) {
@@ -399,7 +487,7 @@ const collect = Effect.fn("RepoPolicy.collect")(function* (repoRoot: string) {
         return tier;
       }
       const text = yield* fs.readFileString(path.join(repoRoot, name));
-      if (isSource(name)) return [...tier, ...sourceViolations(name, text)];
+      if (isSource(name)) return [...tier, ...sourceViolations(name, text, known, dirs)];
       if (isInstruction(name)) return yield* instructionViolations(repoRoot, name, text);
       if (isRunnerSurface(name)) return runnerViolations(name, text);
       const scripts = (yield* Schema.decodeEffect(PackageManifest)(text)).scripts ?? {};
