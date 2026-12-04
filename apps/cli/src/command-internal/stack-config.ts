@@ -13,7 +13,7 @@ import {
 import { type ArtifactSelection } from "@supabase/stack/internal/artifacts";
 import { Effect, Data, FileSystem, Option, Path, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 
 import { CliConfigKeys, type AnyCliConfigKey } from "../config/cli-config-keys.ts";
 import { resolveConfigSubtree } from "../config/cli-config-subtree.ts";
@@ -63,9 +63,10 @@ import {
 } from "../commands/start/templates/kong-local-tls.ts";
 import { recordOrioleDbTelemetry } from "./db-image.ts";
 import {
-  resolveRemoteJwks,
-  resolveThirdPartyIssuerUrl,
-  thirdPartyIssuerUrlUnchecked,
+  resolveRemoteJwksSources,
+  resolveThirdPartyIssuers,
+  skippedRemoteJwksWarning,
+  thirdPartyIssuersUnchecked,
   toPublicJwk,
 } from "../shared/auth/jwks.ts";
 import {
@@ -104,7 +105,10 @@ interface StackStartConfig {
   >;
   readonly projectEnvValues: Readonly<Record<string, string>>;
   readonly originAt: CliConfigMaterialized["originAt"];
-  readonly remoteJwks: Effect.Effect<string | undefined, StackConfigError>;
+  /** Re-fetches remote JWKS for `functions serve`, warning about and skipping each issuer that fails. */
+  readonly remoteJwks: (
+    warn: (line: string) => Effect.Effect<void>,
+  ) => Effect.Effect<string | undefined, StackConfigError>;
   readonly keys: Effect.Effect<
     {
       readonly publishableKey?: string;
@@ -394,13 +398,11 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
         return pair;
       });
       const auth = validatedConfig.auth;
-      const issuer = yield* Effect.try({
-        try: () => {
-          const resolved = auth.enabled
-            ? resolveThirdPartyIssuerUrl(auth.third_party)
-            : thirdPartyIssuerUrlUnchecked(auth.third_party);
-          return resolved === undefined || resolved.length === 0 ? undefined : resolved;
-        },
+      const issuers = yield* Effect.try({
+        try: () =>
+          auth.enabled
+            ? resolveThirdPartyIssuers(auth.third_party)
+            : thirdPartyIssuersUnchecked(auth.third_party),
         catch: (cause) =>
           new StackConfigError({
             message: cause instanceof Error ? cause.message : String(cause),
@@ -461,20 +463,29 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
           Effect.provideService(Path.Path, path),
         ),
       );
-      const remoteJwks = Effect.gen(function* () {
-        return issuer === undefined
-          ? undefined
-          : encodeJwkArray(
-              yield* resolveRemoteJwks(issuer).pipe(
-                Effect.provide(FetchHttpClient.layer),
-                Effect.mapError((cause) => new StackConfigError({ message: cause.message })),
-                Effect.withSpan("StackConfig.fetchRemoteJwks"),
-              ),
-            );
-      });
+      const fetchRemoteJwks = <E extends { readonly message: string }>(
+        fetched: Effect.Effect<ReadonlyArray<unknown>, E, HttpClient.HttpClient>,
+      ) =>
+        Effect.gen(function* () {
+          return issuers.length === 0
+            ? undefined
+            : encodeJwkArray(
+                yield* fetched.pipe(
+                  Effect.provide(FetchHttpClient.layer),
+                  Effect.mapError((cause) => new StackConfigError({ message: cause.message })),
+                  Effect.withSpan("StackConfig.fetchRemoteJwks"),
+                ),
+              );
+        });
+      const remoteJwks = (warn: (line: string) => Effect.Effect<void>) =>
+        fetchRemoteJwks(
+          resolveRemoteJwksSources(issuers, (error, source) =>
+            warn(skippedRemoteJwksWarning(error, source)),
+          ),
+        );
       const keys = Effect.gen(function* () {
         const configuredKeys = yield* localKeys;
-        const refreshedRemoteJwks = yield* remoteJwks;
+        const refreshedRemoteJwks = yield* fetchRemoteJwks(resolveRemoteJwksSources(issuers));
         return {
           ...configuredKeys,
           ...(refreshedRemoteJwks === undefined ? {} : { remoteJwks: refreshedRemoteJwks }),
