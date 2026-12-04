@@ -48,6 +48,7 @@ import {
   parseComputeSecretsScopeToAPIFormat,
   uploadBuildContext,
   type ComputeDeploySpec,
+  type ComputeRecord,
 } from "../../../../shared/compute/compute-api.ts";
 import {
   NoComputeToDeployError,
@@ -288,7 +289,11 @@ function addYourCode(sourceDisplay: string): string {
   return `Add your compute's code to ${sourceDisplay}, then run this command again.`;
 }
 
-const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
+export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
+  E = never,
+  R = never,
+>(input: {
+  readonly onAccepted?: (record: ComputeRecord) => Effect.Effect<void, E, R>;
   readonly project: ComputeProject;
   readonly name: string;
   readonly projectRef: string;
@@ -482,6 +487,8 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
   const accepted = yield* deployCompute(api, projectRef, name, { spec, contextUploadId }).pipe(
     Effect.tapError(() => deploying.fail()),
   );
+
+  yield* input.onAccepted?.(accepted) ?? Effect.void;
 
   // Polled only when the deploy response left the build unresolved.
   // `V2DeployAWorkerOutput` permits a terminal `active` or `failed` on the
