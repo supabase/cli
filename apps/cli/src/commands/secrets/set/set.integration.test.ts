@@ -38,7 +38,17 @@ import {
 } from "../../../../tests/helpers/permission-real-layers.ts";
 import { DebugLogger } from "../../../shared/output/debug-logger.service.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
-import { secretsSet } from "./set.handler.ts";
+import { secretsSetDeclaration, type SecretsSetFlags } from "./set.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+
+const secretsSet = (flags: SecretsSetFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...secretsSetDeclaration }, flags, Layer.empty),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["secrets", "set"])]));
 
 function mockDebugLoggerTracked() {
   const messages: Array<string> = [];
@@ -82,6 +92,7 @@ interface SetupOpts {
   format?: "text" | "json" | "stream-json";
   outputFlag?: "pretty" | "json" | "yaml" | "toml" | "env";
   status?: number;
+  handler?: NonNullable<Parameters<typeof mockCommandPlatformApi>[0]>["handler"];
   network?: "fail";
   env?: Record<string, string | undefined>;
   confirm?: boolean;
@@ -101,6 +112,7 @@ function setup(opts: SetupOpts = {}) {
     // POST `/v1/projects/{ref}/secrets` returns 201 with no body on success.
     response: { status: opts.status ?? 201, body: null },
     network: opts.network,
+    handler: opts.handler,
   });
   const cliSettings = mockCommandSettings({
     workdir: underTemp(opts.workdir),
@@ -243,6 +255,42 @@ describe("secrets set integration", () => {
       expect(yield* decodePostBody(api.requests[0]?.body)).toHaveLength(100);
       expect(yield* decodePostBody(api.requests[1]?.body)).toHaveLength(100);
       expect(yield* decodePostBody(api.requests[2]?.body)).toHaveLength(50);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("stops uploading and delivers one machine error when the second batch fails", () => {
+    const value = "partial-upload-redaction-sentinel";
+    let posts = 0;
+    const { layer, out, api } = setup({
+      format: "json",
+      handler: (request) => {
+        const status = request.method === "POST" && ++posts === 1 ? 201 : 500;
+        return Effect.succeed(jsonResponse(request, status, null));
+      },
+    });
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(
+        secretsSet({
+          remote: Option.none(),
+          projectRef: Option.none(),
+          envFile: Option.none(),
+          secrets: Array.from({ length: 250 }, (_, i) => `KEY${i}=${value}`),
+        }),
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      const uploads = api.requests.filter((request) => request.method === "POST");
+      expect(uploads).toHaveLength(2);
+      expect(yield* decodePostBody(uploads[0]?.body)).toHaveLength(100);
+      expect(yield* decodePostBody(uploads[1]?.body)).toHaveLength(100);
+      expect(out.failures).toEqual([
+        expect.objectContaining({
+          code: "SecretsSetUnexpectedStatusError",
+          message: "Unexpected error setting project secrets: null",
+        }),
+      ]);
+      expect(out.stdoutText).toBe("");
+      expect(out.messages.filter((message) => message.type === "success")).toEqual([]);
+      expect(JSON.stringify([out.failures, out.stderrText, out.messages])).not.toContain(value);
     }).pipe(Effect.provide(layer));
   });
 
@@ -1191,7 +1239,7 @@ FROM_CONFIG = "config-value"
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a success event with { project_ref, count } for --output-format=json", () => {
+  it.effect("writes the project ref, count and completion message for --output-format=json", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* secretsSet({
@@ -1200,9 +1248,11 @@ FROM_CONFIG = "config-value"
         envFile: Option.none(),
         secrets: ["FOO=bar", "BAZ=qux"],
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toEqual({ project_ref: VALID_REF, count: 2 });
+      expect(JSON.parse(out.stdoutText)).toEqual({
+        project_ref: VALID_REF,
+        count: 2,
+        message: "Finished supabase secrets set.",
+      });
     }).pipe(Effect.provide(layer));
   });
 

@@ -26,7 +26,17 @@ import {
 } from "../../../../tests/helpers/permission-real-layers.ts";
 import { SecretsNoArgumentsError, SecretsUnsetInputError } from "../secrets.errors.ts";
 import type { SecretsUnsetFlags } from "./unset.command.ts";
-import { secretsUnset } from "./unset.handler.ts";
+import { secretsUnsetDeclaration } from "./unset.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+
+const secretsUnset = (flags: SecretsUnsetFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...secretsUnsetDeclaration }, flags, Layer.empty),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["secrets", "unset"])]));
 
 type SecretsList = typeof V1ListAllSecretsOutput.Type;
 
@@ -344,14 +354,13 @@ describe("secrets unset integration", () => {
       const { layer, out, api } = setup({ format: "json" });
       return Effect.gen(function* () {
         yield* unset({ names: ["FOO", "BAR"], dryRun: true });
-        const successes = out.messages.filter((m) => m.type === "success");
-        expect(successes).toEqual([
-          {
-            type: "success",
-            message: "Dry run: no secrets were unset.",
-            data: { project_ref: VALID_REF, count: 2, names: ["FOO", "BAR"], dry_run: true },
-          },
-        ]);
+        expect(JSON.parse(out.stdoutText)).toEqual({
+          project_ref: VALID_REF,
+          count: 2,
+          names: ["FOO", "BAR"],
+          dry_run: true,
+          message: "Dry run: no secrets were unset.",
+        });
         expect(api.requests).toEqual([]);
       }).pipe(Effect.provide(layer));
     });
@@ -364,14 +373,20 @@ describe("secrets unset integration", () => {
         const { layer, out, api } = setup({ yes: true, format });
         return Effect.gen(function* () {
           yield* unset({ names: ["FOO", "BAR"] });
-          const successes = out.messages.filter((m) => m.type === "success");
-          expect(successes).toEqual([
-            {
-              type: "success",
-              message: "Finished supabase secrets unset.",
-              data: { project_ref: VALID_REF, count: 2, names: ["FOO", "BAR"], dry_run: false },
-            },
-          ]);
+          const data = {
+            project_ref: VALID_REF,
+            count: 2,
+            names: ["FOO", "BAR"],
+            dry_run: false,
+            message: "Finished supabase secrets unset.",
+          };
+          if (format === "json") expect(JSON.parse(out.stdoutText)).toEqual(data);
+          else
+            expect(out.events).toContainEqual({
+              type: "result",
+              data,
+              timestamp: expect.any(String),
+            });
           expect(methods(api)).toEqual(["DELETE"]);
         }).pipe(Effect.provide(layer));
       },
@@ -390,14 +405,20 @@ describe("secrets unset integration", () => {
         });
         return Effect.gen(function* () {
           yield* unset({ all: true, dryRun });
-          const successes = out.messages.filter((m) => m.type === "success");
-          expect(successes).toEqual([
-            {
-              type: "success",
-              message: "You have not set any function secrets, nothing to do.",
-              data: { project_ref: VALID_REF, count: 0, names: [], dry_run: dryRun },
-            },
-          ]);
+          const data = {
+            project_ref: VALID_REF,
+            count: 0,
+            names: [],
+            dry_run: dryRun,
+            message: "You have not set any function secrets, nothing to do.",
+          };
+          if (format === "json") expect(JSON.parse(out.stdoutText)).toEqual(data);
+          else
+            expect(out.events).toContainEqual({
+              type: "result",
+              data,
+              timestamp: expect.any(String),
+            });
           expect(out.stderrText).toBe(unverifiedTargetBanner());
           expect(methods(api)).toEqual(["GET"]);
         }).pipe(Effect.provide(layer));
