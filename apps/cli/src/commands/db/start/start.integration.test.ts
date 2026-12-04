@@ -126,6 +126,10 @@ function mockContainerCliSpawner(route: (args: ReadonlyArray<string>) => RouteRe
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode ?? 0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(result.exitCode ?? 0),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -321,15 +325,19 @@ interface DbContainerState {
 function leftBehindDbRoute(
   state: DbContainerState,
   base: (args: ReadonlyArray<string>) => RouteResult,
+  network?: string,
 ): (args: ReadonlyArray<string>) => RouteResult {
   let removed = false;
+  const networks = network === undefined ? {} : { [network]: {} };
   return (args) => {
     if (args[0] === "container" && args[1] === "rm" && args.includes(DB_CONTAINER)) {
       removed = true;
       return { exitCode: 0 };
     }
     if (!removed && args[0] === "container" && args[1] === "inspect" && args[2] === DB_CONTAINER) {
-      return { stdout: [JSON.stringify([{ State: state }])] };
+      return {
+        stdout: [JSON.stringify([{ State: state, NetworkSettings: { Networks: networks } }])],
+      };
     }
     if (!removed && args[0] === "create" && containerNameFromCreateArgs(args) === DB_CONTAINER) {
       return {
@@ -370,8 +378,7 @@ function leftBehindDbProbe(probe: DbProbePath, status: string) {
     ? {
         route: defaultRoute(),
         engine: Layer.succeed(LocalDockerEngine, {
-          inspectContainer: () =>
-            Effect.succeed(Option.some({ exists: true, running: false, status })),
+          inspectContainer: () => Effect.succeedSome({ exists: true, running: false, status }),
         }),
       }
     : { route: leftBehindDbRoute(state, defaultRoute()), engine: undefined };
@@ -630,7 +637,7 @@ describe("db start", () => {
               layer,
               Layer.succeed(LocalDockerEngine, {
                 inspectContainer: () =>
-                  Effect.succeed(Option.some({ exists: true, running: true, status: "running" })),
+                  Effect.succeedSome({ exists: true, running: true, status: "running" }),
               }),
             ),
           ),
@@ -689,6 +696,19 @@ describe("db start", () => {
         }).pipe(withEmptyConfigEnv);
       },
     );
+
+    it.effect("brings a stopped db container back up on its network", () => {
+      const { layer, child } = setup({
+        route: leftBehindDbRoute({ Running: false, Status: "exited" }, defaultRoute(), "local-net"),
+        projectId: DB_PROJECT_ID,
+      });
+      return Effect.gen(function* () {
+        yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+        const args = createArgs(child.spawned);
+        const networkIndex = args?.indexOf("--network") ?? -1;
+        expect(args?.[networkIndex + 1]).toBe("local-net");
+      }).pipe(withEmptyConfigEnv);
+    });
 
     it.effect.each(["Engine API", "container CLI"] as const)(
       "inside Bitbucket Pipelines the %s-reported stopped container fails with a supabase stop suggestion and is left in place",

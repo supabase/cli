@@ -178,7 +178,7 @@ layer(BunServices.layer)("migrateAndSeed experimental declarative-schema branch"
         expect(execs).toContain("create table migration_marker ()");
         expect(execs).not.toContain("create table schema_marker ()");
         expect(out.rawChunks.map((c) => c.text).join("")).toContain(
-          "[db.migrations].schema_paths is not applied while pg-delta is enabled",
+          "db.migrations.schema_paths is not applied while pg-delta is enabled",
         );
       }),
   );
@@ -270,7 +270,7 @@ layer(BunServices.layer)("migrateAndSeed experimental declarative-schema branch"
         expect(execs).not.toContain("create table migration_marker ()");
         expect(execs).not.toContain("create table schema_marker ()");
         expect(out.rawChunks.map((c) => c.text).join("")).toContain(
-          "[db.migrations].schema_paths is not applied while pg-delta is enabled",
+          "db.migrations.schema_paths is not applied while pg-delta is enabled",
         );
       }),
   );

@@ -222,6 +222,10 @@ function mockStartContainerCliSpawner(
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode ?? 0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(result.exitCode ?? 0),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -1137,6 +1141,48 @@ describe("start integration", () => {
       }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
+    it.effect.each([
+      ["its network", "local-net", "local-net", "local-net"],
+      ["the network it joined by id", "local-net", "0f3a", "local-net"],
+      [
+        "the generated network when its network is named like an option",
+        "-net",
+        "0f3a",
+        "supabase_network_demo",
+      ],
+    ] as const)("brings a stopped stack back up on %s", ([, name, mode, network]) =>
+      Effect.gen(function* () {
+        const recovering = recoveringStackRoute(STOPPED_STATE, tempRoot.current);
+        let pulling = false;
+        const { layer, child } = yield* setup({
+          /* Only the network read inspects without `--format`; it has to come before the image
+             pulls, when the container can go away. */
+          route: (args) => {
+            pulling ||= args[0] === "image";
+            return !pulling && args.join(" ") === "container inspect supabase_db_demo"
+              ? {
+                  stdout: [
+                    JSON.stringify([
+                      {
+                        HostConfig: { NetworkMode: mode },
+                        NetworkSettings: { Networks: { [name]: { NetworkID: "0f3a" } } },
+                      },
+                    ]),
+                  ],
+                }
+              : recovering(args);
+          },
+        });
+
+        yield* start(flags()).pipe(Effect.provide(layer));
+
+        const networks = child.spawned
+          .filter((spawn) => spawn.args[0] === "create")
+          .map((spawn) => spawn.args[spawn.args.indexOf("--network") + 1]);
+        expect(new Set(networks)).toEqual(new Set([network]));
+      }).pipe(withEmptyConfigEnv, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
     it.effect("does not remove containers when the project id sanitizes to empty", () =>
       Effect.gen(function* () {
         const { layer, child } = yield* setup({
@@ -1416,7 +1462,8 @@ describe("start integration", () => {
             if (
               args[0] === "container" &&
               args[1] === "inspect" &&
-              args[2] === "supabase_db_demo"
+              args[2] === "supabase_db_demo" &&
+              args.includes("--format")
             ) {
               dbInspects += 1;
               if (dbInspects === 1) return { stdout: [STOPPED_STATE] };

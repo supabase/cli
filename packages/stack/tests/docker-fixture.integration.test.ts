@@ -125,12 +125,10 @@ describe.runIf(testEngine === "docker")(
           expect(yield* query(secondEndpoint, "SELECT value FROM fixture_isolation")).toEqual([
             { value: "second" },
           ]);
-          const markers = yield* Effect.all(
-            [firstRoot, secondRoot].map((root) =>
-              fs
-                .readFileString(`${root}/database/.supabase-database-storage.json`)
-                .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(marker)))),
-            ),
+          const markers = yield* Effect.forEach([firstRoot, secondRoot], (root) =>
+            fs
+              .readFileString(`${root}/database/.supabase-database-storage.json`)
+              .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(marker)))),
           );
           yield* secondService.destroy;
           yield* firstService.destroy;

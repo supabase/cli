@@ -82,7 +82,9 @@ export const resolveStackIdentity = Effect.fn("Identity.resolveStackIdentity")(f
 
     const stackName = options.name ?? DEFAULT_STACK_NAME;
     if (stackName.trim().length === 0) {
-      return yield* identityFailure("The stack name must not be blank", { name: options.name });
+      return yield* identityFailure("The stack name must not be blank", {
+        stackName: options.name,
+      });
     }
 
     const branchContext = yield* resolveGitBranchContext(canonicalProjectRoot);

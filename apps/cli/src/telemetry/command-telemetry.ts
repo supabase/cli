@@ -90,20 +90,17 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
   // Flag names (kebab-case) whose values are safe to log verbatim. Boolean flag values are always
   // passed through regardless of this list.
   readonly safeFlags?: ReadonlyArray<string>;
-  // A command's flag config record (the object passed to `Command.make`). Any
-  // `Flag.Literals`/`Flag.ChoiceWithValue` flag in it is treated as telemetry-safe automatically, so
-  // enum flags don't need hand-listing in `safeFlags`. The three global choice flags (`--output`,
-  // `--dns-resolver`, `--agent`) are covered separately via `GLOBAL_CHOICE_FLAG_NAMES` below.
-  readonly config?: Record<string, Param.Any>;
+  // Declarations supply canonical names, aliases, and choice disclosure. Arguments and values
+  // outside this config do not supply flag values.
+  // Telemetry records parsed choice values verbatim. Only use choices whose mapped values are safe to disclose.
+  readonly config?: Readonly<Record<string, Param.Any>>;
+  // Canonical names whose shorthands are excluded to keep per-flag counts comparable.
+  readonly omitAliasesFor?: ReadonlyArray<string>;
   // The `-o`/`--output` values this command accepts. Defaults to the resource-command set; `db
   // query` overrides with `json|table|csv`. The shared global `OutputFlag` accepts the union of
   // every command's values, so this re-validates against the command's own narrower set. See
   // `output-formats.ts`.
   readonly outputFormats?: ReadonlyArray<string>;
-  // Short-flag → canonical-flag-name map (e.g. `{ s: "schema" }`) for this command's own flags,
-  // so a `-s public` invocation records the `schema` flag rather than `s`. Global shorthands
-  // (`-o` for `--output`) are merged in automatically via `GLOBAL_SHORT_ALIASES` below.
-  readonly aliases?: Readonly<Record<string, string>>;
 }
 
 function orgSlugFromUpgradeUrl(upgradeUrl: string): string {
@@ -333,63 +330,65 @@ function normalizeFlagValue(value: unknown): unknown {
   return normalizeFlagValue(value.value);
 }
 
-// Every `Flag.Literals`/`Flag.ChoiceWithValue` flag is treated as telemetry-safe automatically —
-// checks the unwrapped `Single`'s primitive `_tag`. Restricted to `kind === Param.flagKind` so a
-// same-named `Argument.Literals` positional can never be mistaken for a `--flag`.
-function getChoiceFlagNames(config: Record<string, Param.Any> | undefined): ReadonlySet<string> {
-  const names = new Set<string>();
-  if (config === undefined) return names;
-
-  for (const param of Object.values(config)) {
+function flagDeclarations(config: Readonly<Record<string, Param.Any>>) {
+  const declarations = new Map<string, Param.Single<Param.ParamKind, unknown>>();
+  for (const [key, param] of Object.entries(config)) {
     const single = unwrapToSingleParam(param);
-    if (
-      single !== undefined &&
-      single.kind === Param.flagKind &&
-      single.primitiveType._tag === "Choice"
-    ) {
-      names.add(single.name);
-    }
+    if (single?.kind === Param.flagKind) declarations.set(key, single);
   }
-  return names;
+  return declarations;
 }
 
-// Short-flag → canonical-name entries for every global/persistent flag with a shorthand alias,
-// derived from `GLOBAL_FLAGS` so it never drifts from that source of truth (today just `{ o:
-// "output" }`). Merged ahead of each command's own `aliases` in `extractChangedFlagNames`, so a
-// command's own alias still wins on conflict.
-const GLOBAL_SHORT_ALIASES: Readonly<Record<string, string>> = (() => {
+function shortAliases(
+  declarations: Iterable<Param.Single<Param.ParamKind, unknown>>,
+  omitAliasesFor: ReadonlyArray<string> = [],
+): Record<string, string> {
   const aliases: Record<string, string> = {};
-  for (const globalFlag of GLOBAL_FLAGS) {
-    const single = unwrapToSingleParam(globalFlag.flag);
-    if (single === undefined) continue;
-    for (const alias of single.aliases) {
-      aliases[alias] = single.name;
+  for (const flag of declarations) {
+    if (omitAliasesFor.includes(flag.name)) continue;
+    for (const alias of flag.aliases) {
+      if (alias.length === 1) aliases[alias] = flag.name;
     }
   }
   return aliases;
-})();
+}
 
-/**
- * CLI-name set for every global/persistent flag that is itself a `Flag.Literals`/
- * `Flag.ChoiceWithValue` (today `output`, `dns-resolver`, `agent`), derived from `GLOBAL_FLAGS`
- * the same way `GLOBAL_SHORT_ALIASES` is. Applied only to the global-fallback path in
- * `buildFlagsMap` (`!isFromHandler`): a command that registers its own differently-typed local
- * flag under the same CLI name (e.g. `db diff`'s local string `--output`) must pass that flag in
- * its own `flags` record so this global set is never consulted for it — otherwise the fallback
- * would report it verbatim even though it isn't actually a choice flag there.
- */
-const GLOBAL_CHOICE_FLAG_NAMES: ReadonlySet<string> = getChoiceFlagNames(
-  Object.fromEntries(GLOBAL_FLAGS.map((globalFlag) => [globalFlag.id, globalFlag.flag])),
+const globalDeclarations = flagDeclarations(
+  Object.fromEntries(GLOBAL_FLAGS.map(({ id, flag }) => [id, flag])),
+);
+const GLOBAL_SHORT_ALIASES = shortAliases(globalDeclarations.values());
+const GLOBAL_CHOICE_FLAG_NAMES = new Set(
+  [...globalDeclarations.values()]
+    .filter((flag) => flag.primitiveType._tag === "Choice")
+    .map((flag) => flag.name),
 );
 
-function buildFlagsMap<Flags extends Record<string, unknown>>(options: {
-  readonly flags: Flags | undefined;
+function localFlagValues(
+  flags: Readonly<Record<string, unknown>> | undefined,
+  declarations: ReturnType<typeof flagDeclarations> | undefined,
+) {
+  const values = new Map<string, { value: unknown; choice: boolean }>();
+  if (declarations === undefined) {
+    // Callers without declarations still pass values keyed by their handler names.
+    for (const [key, value] of Object.entries(flags ?? {})) {
+      values.set(toCliFlagName(key), { value, choice: false });
+    }
+  } else {
+    for (const [key, flag] of declarations) {
+      values.set(flag.name, { value: flags?.[key], choice: flag.primitiveType._tag === "Choice" });
+    }
+  }
+  return values;
+}
+
+function buildFlagsMap(options: {
+  readonly flags: Readonly<Record<string, unknown>> | undefined;
   // Live global/persistent flag values, keyed by CLI flag name — the fallback source for a
   // changed flag the handler never declared locally (e.g. `debug`).
   readonly globalFlagValues: Record<string, unknown>;
   readonly safeFlagSet: ReadonlySet<string>;
   readonly changedFlagNames: ReadonlyArray<string>;
-  readonly choiceFlagNames: ReadonlySet<string>;
+  readonly declarations: ReturnType<typeof flagDeclarations> | undefined;
   // The target flags' recorded values, read from argv for a command that acts on a project.
   readonly targetFlagValues: ReadonlyMap<string, string | boolean>;
 }): Record<string, unknown> | undefined {
@@ -398,18 +397,13 @@ function buildFlagsMap<Flags extends Record<string, unknown>>(options: {
     globalFlagValues: globalFlags,
     safeFlagSet,
     changedFlagNames,
-    choiceFlagNames,
+    declarations,
     targetFlagValues,
   } = options;
   if (changedFlagNames.length === 0) return undefined;
 
   const result: Record<string, unknown> = {};
-  const handlerFlagsByCliName = new Map<string, unknown>();
-  if (flags !== undefined) {
-    for (const [key, value] of Object.entries(flags)) {
-      handlerFlagsByCliName.set(toCliFlagName(key), value);
-    }
-  }
+  const localFlags = localFlagValues(flags, declarations);
 
   for (const cliName of changedFlagNames) {
     const target = targetFlagValues.get(cliName);
@@ -421,20 +415,12 @@ function buildFlagsMap<Flags extends Record<string, unknown>>(options: {
     // A command's own flag always wins over a global/persistent flag sharing the same CLI name
     // (e.g. `db diff`'s local `--output` file-path flag shadows the global `--output` enum) —
     // only fall back to the live global-flag value when the handler never declared this name.
-    const isFromHandler = handlerFlagsByCliName.has(cliName);
-    const rawValue = isFromHandler ? handlerFlagsByCliName.get(cliName) : globalFlags[cliName];
-    const value = normalizeFlagValue(rawValue);
-
-    // `safeFlagSet`/`choiceFlagNames` vouch for a value only when it actually came from this
-    // command's own `flags` record — a value resolved from the global-flag fallback instead
-    // consults `GLOBAL_CHOICE_FLAG_NAMES`, the global flag's own choice-ness, so it can't inherit
-    // a different command's per-flag safe/choice annotation just because the CLI name matches.
-    // Boolean values are always safe, regardless of source.
+    const local = localFlags.get(cliName);
+    const value = normalizeFlagValue(local === undefined ? globalFlags[cliName] : local.value);
     const isSafe =
-      typeof value === "boolean" ||
-      (isFromHandler
-        ? safeFlagSet.has(cliName) || choiceFlagNames.has(cliName)
-        : GLOBAL_CHOICE_FLAG_NAMES.has(cliName));
+      local === undefined
+        ? typeof value === "boolean" || GLOBAL_CHOICE_FLAG_NAMES.has(cliName)
+        : typeof value === "boolean" || local.choice || safeFlagSet.has(cliName);
 
     result[cliName] = isSafe ? (value ?? REDACTED_VALUE) : REDACTED_VALUE;
   }
@@ -474,7 +460,11 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
   options?: CommandTelemetryOptions<Flags>,
 ) {
   const safeFlagSet = new Set(options?.safeFlags ?? []);
-  const choiceFlagNames = getChoiceFlagNames(options?.config);
+  const declarations = options?.config === undefined ? undefined : flagDeclarations(options.config);
+  const aliases = {
+    ...GLOBAL_SHORT_ALIASES,
+    ...shortAliases(declarations?.values() ?? [], options?.omitAliasesFor),
+  };
   return <A, E, R>(self: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const commandRuntime = yield* CommandRuntime;
@@ -489,10 +479,7 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
         const stdio = yield* Stdio.Stdio;
         const args = yield* stdio.args;
         const startedAt = yield* Clock.currentTimeMillis;
-        const changedFlagNames = extractChangedFlagNames(args, {
-          ...GLOBAL_SHORT_ALIASES,
-          ...options?.aliases,
-        });
+        const changedFlagNames = extractChangedFlagNames(args, aliases);
         const globalFlags = yield* globalFlagValues;
         const targetPolicy = yield* Effect.serviceOption(TargetPolicy);
         const actsOnTarget = Option.exists(
@@ -504,7 +491,7 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
           globalFlagValues: globalFlags,
           safeFlagSet,
           changedFlagNames,
-          choiceFlagNames,
+          declarations,
           targetFlagValues: actsOnTarget ? extractTargetFlagValues(args) : new Map(),
         });
         const analyticsContext = {
@@ -598,8 +585,9 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
             })
             .pipe(
               withAnalyticsContext(captureContext),
-              Effect.catchCause((cause) =>
-                Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.void,
+              Effect.catchCauseIf(
+                (cause) => !Cause.hasInterruptsOnly(cause),
+                () => Effect.void,
               ),
             );
         }
@@ -624,8 +612,9 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
             // Best-effort: a capture failure or defect must never replace the command's own
             // result, but a fiber interruption (e.g. Ctrl+C during this trailing capture) must
             // still propagate.
-            Effect.catchCause((cause) =>
-              Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause) : Effect.void,
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              () => Effect.void,
             ),
           );
 

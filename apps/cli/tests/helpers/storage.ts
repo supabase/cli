@@ -507,7 +507,7 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
           : Effect.succeed({ ref: projectRefRef, source: "file" as const, matchesLinkedRef: true }),
     resolveForLink: () =>
       opts.linkedFails === true ? Effect.fail(notLinked()) : Effect.succeed(projectRefRef),
-    resolveOptional: () => Effect.succeed(Option.some(projectRefRef)),
+    resolveOptional: () => Effect.succeedSome(projectRefRef),
     // An explicit `--project-ref` flag takes precedence and short-circuits before
     // `linkedFails`, so a test can resolve a ref even for an "unlinked" workdir.
     promptProjectRef: () => Effect.succeed(projectRefRef),

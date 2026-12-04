@@ -783,10 +783,18 @@ const spawnSupabaseProgram = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const [exit] = yield* Effect.all(
         [
-          /* A signal death has no code and reports exit code 1. */
+          /* A signal death has no code and reports exit code 1; the cause names the signal. */
           handle.exitCode.pipe(
             Effect.map((code): Pick<RunResult, "exitCode" | "exitFailure"> => ({ exitCode: code })),
-            Effect.catch((error) => Effect.succeed({ exitCode: 1, exitFailure: error.message })),
+            Effect.catch((error) =>
+              Effect.succeed({
+                exitCode: 1,
+                exitFailure:
+                  error.cause instanceof Error
+                    ? `${error.message}: ${error.cause.message}`
+                    : error.message,
+              }),
+            ),
           ),
           Fiber.join(stdoutDrained),
           Fiber.join(stderrDrained),
@@ -856,10 +864,9 @@ const spawnSupabaseProgram = Effect.fnUntraced(function* (
         ),
       ),
       Effect.tap(() => disposeOwnHome),
-      Effect.flatMap((result) =>
-        stdinError === undefined
-          ? Effect.succeed(result)
-          : Effect.fail(new CliStdinWriteError({ cause: stdinFailure(result) })),
+      Effect.filterOrFail(
+        () => stdinError === undefined,
+        (result) => new CliStdinWriteError({ cause: stdinFailure(result) }),
       ),
     );
 

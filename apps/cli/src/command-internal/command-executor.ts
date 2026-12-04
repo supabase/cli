@@ -299,10 +299,9 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
           const report = response.reportFailure(cause);
           yield* isMachine(output) ? report.pipe(Effect.tapCause(markWriterDefect)) : report;
         }).pipe(
-          Effect.catchCause((writeCause) =>
-            Cause.hasInterrupts(writeCause)
-              ? Effect.failCause(writeCause)
-              : Ref.set(reportDefect, writeCause),
+          Effect.catchCauseIf(
+            (writeCause) => !Cause.hasInterrupts(writeCause),
+            (writeCause) => Ref.set(reportDefect, writeCause),
           ),
         ),
       ),

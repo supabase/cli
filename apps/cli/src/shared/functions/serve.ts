@@ -27,7 +27,6 @@ import {
   Deferred,
   Duration,
   Effect,
-  Exit,
   Fiber,
   Option,
   Redacted,
@@ -1817,7 +1816,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
       edgeRuntimeVersionOverride,
     );
 
-    const runningNetworkId = yield* inspectLocalDb(projectId);
+    const existingDbNetworkId = yield* inspectLocalDb(projectId);
     const networkMode = resolveDockerNetworkMode({
       explicit: Option.getOrUndefined(input.networkId),
       envNetworkId: yield* supabaseEnvStringWithProjectFallback(
@@ -1825,7 +1824,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
         resolved.projectEnvValues,
       ),
       projectId,
-      runningNetworkId,
+      existingDbNetworkId,
     });
     yield* bestEffortRemoveContainer(containerId);
 
@@ -1891,13 +1890,11 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
     // escapes its own `Effect.onError`, so this wrapper also runs the
     // returned runtime's staging-file cleanup, not just container removal —
     // the shared core never removes the container it created.
-    Effect.onExit((exit) =>
-      Exit.isFailure(exit)
-        ? Effect.all([
-            ownsRuntime ? bestEffortRemoveContainer(containerId) : Effect.void,
-            startedRuntime === undefined ? Effect.void : startedRuntime.cleanup,
-          ]).pipe(Effect.asVoid)
-        : Effect.void,
+    Effect.onError(() =>
+      Effect.all([
+        ownsRuntime ? bestEffortRemoveContainer(containerId) : Effect.void,
+        startedRuntime === undefined ? Effect.void : startedRuntime.cleanup,
+      ]).pipe(Effect.asVoid),
     ),
   );
 });

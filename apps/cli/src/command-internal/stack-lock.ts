@@ -188,22 +188,22 @@ const staleServices = (
   );
 
 /** Why the project lock could not be read, resolved, or written. */
-export class LockResolutionError extends Schema.TaggedError<LockResolutionError>()(
-  "LockResolutionError",
-  {
-    reason: Schema.Literals([
-      "unpublished",
-      "transient",
-      "integrity",
-      "invalid-lock",
-      "frozen-missing",
-      "frozen-stale",
-      "lease-busy",
-      "io",
-    ]),
-    message: Schema.String,
-  },
-) {
+export class LockResolutionError extends Schema.TaggedError<
+  LockResolutionError,
+  { readonly brand: unique symbol }
+>()("LockResolutionError", {
+  reason: Schema.Literals([
+    "unpublished",
+    "transient",
+    "integrity",
+    "invalid-lock",
+    "frozen-missing",
+    "frozen-stale",
+    "lease-busy",
+    "io",
+  ]),
+  message: Schema.String,
+}) {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     switch (this.reason) {
       case "unpublished":

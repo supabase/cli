@@ -84,9 +84,7 @@ const runSatelliteService = (
     }),
   ).pipe(
     Effect.catch((cause) =>
-      Effect.succeed(
-        Option.some(`failed to ${verb} ${containerId}: ${describeContainerCliFailure(cause)}`),
-      ),
+      Effect.succeedSome(`failed to ${verb} ${containerId}: ${describeContainerCliFailure(cause)}`),
     ),
   );
 
@@ -117,8 +115,9 @@ function runSatelliteServices(
     serviceContainerName("pooler", projectId),
   ];
   return Effect.gen(function* () {
-    const results = yield* Effect.all(
-      containerIds.map((containerId) => runSatelliteService(spawner, verb, containerId)),
+    const results = yield* Effect.forEach(
+      containerIds,
+      (containerId) => runSatelliteService(spawner, verb, containerId),
       { concurrency: "unbounded" },
     );
     const failures = results.filter(Option.isSome).map((result) => result.value);
