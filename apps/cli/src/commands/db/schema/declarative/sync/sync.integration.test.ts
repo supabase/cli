@@ -91,6 +91,8 @@ import {
   DeclarativeDestructiveChangesError,
   DeclarativeNotEnabledError,
 } from "../declarative.errors.ts";
+import { StdoutClosedError } from "../../../../../shared/output/errors.ts";
+import { Output } from "../../../../../shared/output/output.service.ts";
 import { commandRuntimeLayer } from "../../../../../shared/runtime/command-runtime.layer.ts";
 import {
   withDbSchemaDeclarativeSyncTelemetry,
@@ -1520,6 +1522,37 @@ describe("db schema declarative sync integration", () => {
       }).pipe(Effect.provide(s.layer));
     },
   );
+
+  it.effect("--exit-code keeps exit 2 when stdout closes before the json result", () => {
+    const s = setup(tmp.current, { format: "json", diffSql: "ALTER TABLE a ADD COLUMN b int;\n" });
+    const analytics = mockContextualAnalytics();
+    return Effect.gen(function* () {
+      yield* seedDeclarative(tmp.current);
+      const merged = flags({ exitCode: true });
+      const exit = yield* dbSchemaDeclarativeSync(merged).pipe(
+        withDbSchemaDeclarativeSyncTelemetry(merged),
+        Effect.updateService(Output, (output) => ({
+          ...output,
+          success: () => Effect.die(new StdoutClosedError()),
+        })),
+        Effect.exit,
+      );
+      expect(Exit.isSuccess(exit)).toBe(true);
+      expect(s.processControl.exitCode).toBe(2);
+      expect(analytics.captured[0]?.properties.exit_code).toBe(2);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          s.layer,
+          analytics.layer,
+          commandRuntimeLayer(["db", "schema", "declarative", "sync"]).pipe(
+            Layer.provide([BunServices.layer, BunCrypto.layer]),
+          ),
+          Stdio.layerTest({ args: Effect.succeed(["db", "schema", "declarative", "sync"]) }),
+        ),
+      ),
+    );
+  });
 
   it.effect("--exit-code drift is recorded as exit 2 by the real command wrapper", () => {
     const s = setup(tmp.current, { diffSql: "ALTER TABLE a ADD COLUMN b int;\n" });

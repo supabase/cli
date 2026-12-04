@@ -6,6 +6,7 @@ import {
   resolveYesWithProjectEnv,
 } from "../../../../../command-internal/global-flags.ts";
 import { promptYesNo } from "../../../../../command-internal/prompt-yes-no.ts";
+import { ignoreStdoutClosed } from "../../../../../shared/output/errors.ts";
 import { Output } from "../../../../../shared/output/output.service.ts";
 import { ProcessControl } from "../../../../../shared/runtime/process-control.service.ts";
 import { Tty } from "../../../../../shared/runtime/tty.service.ts";
@@ -483,11 +484,14 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
       if (output.format === "text") {
         yield* output.raw("Exiting 2: schema changes found (--exit-code).\n", "stderr");
       } else {
-        yield* output.success("Schema changes found.", {
-          changed: true,
-          sql: result.diffSQL,
-          destructive: result.dropWarnings,
-        });
+        /* The CLI still exits 2 if its stdout reader closes before the result is written. */
+        yield* ignoreStdoutClosed(
+          output.success("Schema changes found.", {
+            changed: true,
+            sql: result.diffSQL,
+            destructive: result.dropWarnings,
+          }),
+        );
       }
       return yield* processControl.setExitCode(2);
     }
