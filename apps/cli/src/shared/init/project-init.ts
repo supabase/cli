@@ -298,11 +298,9 @@ const ensureSupabaseReadme = Effect.fnUntraced(function* (supabaseDir: string) {
   const path = yield* Path.Path;
 
   const readmePath = path.join(supabaseDir, "README.md");
-  if (yield* fs.exists(readmePath)) {
-    return;
-  }
-
-  yield* fs.writeFileString(readmePath, INIT_README_TEMPLATE, { mode: INIT_FILE_MODE });
+  yield* fs
+    .writeFileString(readmePath, INIT_README_TEMPLATE, { flag: "wx", mode: INIT_FILE_MODE })
+    .pipe(Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.void));
 });
 
 /**
