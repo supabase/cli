@@ -196,6 +196,14 @@ export interface TraceSummary {
   readonly hasReliableStart: boolean;
   readonly durationMs: number;
   readonly errorSpanIds: ReadonlyArray<string>;
+  /**
+   * The error span with the earliest `startNs`, not the first one traversal visits — two sibling
+   * branches can disagree on which starts earlier at their own root while one holds a deeper,
+   * later-starting error than the other's shallower, earlier one. A span with an unreliable start
+   * never wins this pick over one with a reliable start; among spans that all lack one, the first
+   * traversal visits stands in, since no real order can be known.
+   */
+  readonly firstErrorSpanId: string | undefined;
   readonly slowestNonRootSpanId: string | undefined;
 }
 
@@ -204,6 +212,9 @@ export function summarizeTrace(flattened: ReadonlyArray<FlattenedSpan>): TraceSu
   let startNs: bigint | undefined;
   let endNs: bigint | undefined;
   const errorSpanIds: Array<string> = [];
+  let firstErrorSpanId: string | undefined;
+  let firstErrorStartNs: bigint | undefined;
+  let firstErrorHasReliableStart = false;
   let slowestNonRootSpanId: string | undefined;
   let slowestDurationNs: bigint | undefined;
   for (const { span, depth } of flattened) {
@@ -212,7 +223,20 @@ export function summarizeTrace(flattened: ReadonlyArray<FlattenedSpan>): TraceSu
       const spanEndNs = span.startNs + span.durationNs;
       if (endNs === undefined || spanEndNs > endNs) endNs = spanEndNs;
     }
-    if (span.isError) errorSpanIds.push(span.spanId);
+    if (span.isError) {
+      errorSpanIds.push(span.spanId);
+      if (
+        firstErrorSpanId === undefined ||
+        (span.hasReliableStart &&
+          (!firstErrorHasReliableStart || span.startNs < firstErrorStartNs!))
+      ) {
+        firstErrorSpanId = span.spanId;
+        if (span.hasReliableStart) {
+          firstErrorStartNs = span.startNs;
+          firstErrorHasReliableStart = true;
+        }
+      }
+    }
     if (depth > 0 && (slowestDurationNs === undefined || span.durationNs > slowestDurationNs)) {
       slowestDurationNs = span.durationNs;
       slowestNonRootSpanId = span.spanId;
@@ -230,6 +254,7 @@ export function summarizeTrace(flattened: ReadonlyArray<FlattenedSpan>): TraceSu
     hasReliableStart: startNs !== undefined,
     durationMs: Number(resolvedEndNs - resolvedStartNs) / 1_000_000,
     errorSpanIds,
+    firstErrorSpanId,
     slowestNonRootSpanId,
   };
 }
@@ -249,6 +274,9 @@ export function summarizeSpanTree(nodes: ReadonlyArray<TraceSpanNode>): TraceSum
   let startNs: bigint | undefined;
   let endNs: bigint | undefined;
   const errorSpanIds: Array<string> = [];
+  let firstErrorSpanId: string | undefined;
+  let firstErrorStartNs: bigint | undefined;
+  let firstErrorHasReliableStart = false;
   let slowestNonRootSpanId: string | undefined;
   let slowestDurationNs: bigint | undefined;
 
@@ -269,7 +297,20 @@ export function summarizeSpanTree(nodes: ReadonlyArray<TraceSpanNode>): TraceSum
       const spanEndNs = span.startNs + span.durationNs;
       if (endNs === undefined || spanEndNs > endNs) endNs = spanEndNs;
     }
-    if (span.isError) errorSpanIds.push(span.spanId);
+    if (span.isError) {
+      errorSpanIds.push(span.spanId);
+      if (
+        firstErrorSpanId === undefined ||
+        (span.hasReliableStart &&
+          (!firstErrorHasReliableStart || span.startNs < firstErrorStartNs!))
+      ) {
+        firstErrorSpanId = span.spanId;
+        if (span.hasReliableStart) {
+          firstErrorStartNs = span.startNs;
+          firstErrorHasReliableStart = true;
+        }
+      }
+    }
     if (depth > 0 && (slowestDurationNs === undefined || span.durationNs > slowestDurationNs)) {
       slowestDurationNs = span.durationNs;
       slowestNonRootSpanId = span.spanId;
@@ -286,6 +327,7 @@ export function summarizeSpanTree(nodes: ReadonlyArray<TraceSpanNode>): TraceSum
     hasReliableStart: startNs !== undefined,
     durationMs: Number(resolvedEndNs - resolvedStartNs) / 1_000_000,
     errorSpanIds,
+    firstErrorSpanId,
     slowestNonRootSpanId,
   };
 }

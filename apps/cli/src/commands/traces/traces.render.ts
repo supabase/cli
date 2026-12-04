@@ -181,8 +181,8 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
   });
 
   const closingLine =
-    summary.errorSpanIds.length > 0
-      ? `\nTrace has errors. First error span: ${shortenTraceId(sanitizeInlineName(summary.errorSpanIds[0]!))}\n`
+    summary.firstErrorSpanId !== undefined
+      ? `\nTrace has errors. First error span: ${shortenTraceId(sanitizeInlineName(summary.firstErrorSpanId))}\n`
       : "";
 
   return `${summaryLine}\n\n${header}\n${rows.join("\n")}\n${closingLine}`;

@@ -223,6 +223,52 @@ describe("summarizeTrace", () => {
     expect(summary.errorSpanIds).toEqual(["second-error", "first-error"]);
   });
 
+  it("picks the error with the earliest start time as firstErrorSpanId, not the one traversal visits first", () => {
+    const tree = buildSpanTree([
+      span({ spanId: "root", startMs: 0, endMs: 100 }),
+      // Traversed first (its own start, 0ms, sorts before "late-branch"'s, 1ms) and depth-first
+      // traversal visits its whole subtree — including this deep, later-starting error — before
+      // "late-branch" is visited at all.
+      span({ spanId: "early-branch", parentSpanId: "root", startMs: 0, endMs: 60 }),
+      span({
+        spanId: "early-branch-error",
+        parentSpanId: "early-branch",
+        startMs: 50,
+        endMs: 55,
+        isError: true,
+      }),
+      span({ spanId: "late-branch", parentSpanId: "root", startMs: 1, endMs: 5 }),
+      span({
+        spanId: "late-branch-error",
+        parentSpanId: "late-branch",
+        startMs: 2,
+        endMs: 3,
+        isError: true,
+      }),
+    ]);
+
+    const summary = summarizeTrace(flattenSpanTree(tree));
+    expect(summary.errorSpanIds).toEqual(["early-branch-error", "late-branch-error"]);
+    expect(summary.firstErrorSpanId).toBe("late-branch-error");
+  });
+
+  it("prefers an error with a reliable start over one without, regardless of traversal order", () => {
+    const tree = buildSpanTree([
+      span({ spanId: "root", startMs: 0, endMs: 10 }),
+      span({
+        spanId: "unreliable-error",
+        parentSpanId: "root",
+        endMs: 1,
+        isError: true,
+        hasReliableStart: false,
+      }),
+      span({ spanId: "reliable-error", parentSpanId: "root", startMs: 5, endMs: 6, isError: true }),
+    ]);
+
+    const summary = summarizeTrace(flattenSpanTree(tree));
+    expect(summary.firstErrorSpanId).toBe("reliable-error");
+  });
+
   it("picks the slowest non-root span, ignoring the root's own duration", () => {
     const tree = buildSpanTree([
       span({ spanId: "root", startMs: 0, endMs: 1000 }),

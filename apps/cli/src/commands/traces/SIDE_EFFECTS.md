@@ -71,7 +71,8 @@ and — when the endpoint's `meta.partial` is true, which it currently always is
 `(partial — untagged/sampled spans omitted)` note, since the totals describe only the returned
 spans), a blank line, an indented span tree with `SPAN`, `START`, `DURATION`, `ID` columns (offsets
 from the earliest span; span ids shortened to 8 characters), and — only when the trace has error
-spans — a closing line naming the first error span's id. Each span's label is
+spans — a closing line naming the error span with the earliest start time (not necessarily the
+first one printed in the tree above it). Each span's label is
 `<span_name> (<service_name>)`.
 Layout (Unicode glyphs vs. plain indentation, and width-bounded truncation) and color are
 independent, driven by separate signals: layout follows stdout's TTY status, color follows
