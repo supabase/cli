@@ -45,11 +45,12 @@ const ALLOWED = {
 
 /** Byte ceilings for the instruction files an agent loads without asking. */
 const INSTRUCTION_BUDGET: Readonly<Record<string, number>> = {
-  "AGENTS.md": 12_000,
-  "apps/cli/AGENTS.md": 21_000,
-  "apps/cli-e2e/AGENTS.md": 10_100,
-  "packages/config/AGENTS.md": 21_600,
+  "AGENTS.md": 5_500,
+  "apps/cli/AGENTS.md": 5_500,
+  "apps/cli-e2e/AGENTS.md": 1_500,
+  "packages/config/AGENTS.md": 2_200,
 };
+const DEFAULT_INSTRUCTION_BUDGET = 2_000;
 
 const TEST_TIERS = ["unit", "integration", "e2e", "live"];
 const COMMENT_RATIO_LIMIT = 0.25;
@@ -309,6 +310,15 @@ const agentFileLinkViolations = Effect.fn("RepoPolicy.agentFileLinks")(function*
         ];
   });
   const claude = files.filter((file) => /(^|\/)CLAUDE\.md$/.test(file.path));
+  const tracked = new Set(files.map((file) => file.path));
+  const unlinked = files
+    .filter((file) => /(^|\/)AGENTS\.md$/.test(file.path))
+    .filter((file) => !tracked.has(file.path.replace(/AGENTS\.md$/, "CLAUDE.md")))
+    .map((file): Violation => ({
+      rule: "agent-file-link",
+      file: file.path,
+      message: "Add a sibling `CLAUDE.md` symlink to `AGENTS.md` so every agent reads it.",
+    }));
   const skills = files.filter((file) => /^\.claude\/skills\/[^/]+$/.test(file.path));
   const checked = yield* Effect.forEach(
     [
@@ -324,7 +334,7 @@ const agentFileLinkViolations = Effect.fn("RepoPolicy.agentFileLinks")(function*
       file: file.path,
       message: "Keep skills in `.agents/skills/` and symlink the directory from `.claude/skills/`.",
     }));
-  return [...checked.flat(), ...copies];
+  return [...checked.flat(), ...copies, ...unlinked];
 });
 
 const instructionViolations = Effect.fn("RepoPolicy.instructions")(function* (
@@ -335,7 +345,9 @@ const instructionViolations = Effect.fn("RepoPolicy.instructions")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const violations: Array<Violation> = [];
-  const budget = INSTRUCTION_BUDGET[file];
+  const budget = file.endsWith("AGENTS.md")
+    ? (INSTRUCTION_BUDGET[file] ?? DEFAULT_INSTRUCTION_BUDGET)
+    : undefined;
   const bytes = new TextEncoder().encode(text).length;
   if (budget !== undefined && bytes > budget) {
     violations.push({
