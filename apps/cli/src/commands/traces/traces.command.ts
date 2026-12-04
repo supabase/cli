@@ -11,6 +11,7 @@ import { branchResolution } from "../../command-internal/target/branch-resolutio
 import { projectTargetFlags } from "../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { projectRefPicker } from "../../config/project-ref.layer.ts";
+import { GLOBAL_OUTPUT_FORMATS } from "../../command-internal/global-flags.ts";
 import { identityStitchLayer } from "../../command-internal/identity-stitch.ts";
 import { lazyManagementApiRuntimeLayer } from "../../command-internal/management-api-runtime.layer.ts";
 import { linkedProjectCache } from "../../telemetry/linked-project-cache.layer.ts";
@@ -61,7 +62,7 @@ export const tracesCommand = Command.make("traces", config).pipe(
     Effect.gen(function* () {
       yield* requiredExperimentalAccess.check;
       return yield* tracesGet(flags).pipe(
-        withCommandTelemetry({ flags }),
+        withCommandTelemetry({ flags, outputFormats: GLOBAL_OUTPUT_FORMATS }),
         Effect.provide(
           lazyManagementApiRuntimeLayer(["traces"]).pipe(Layer.provide(identityStitchLayer)),
         ),
