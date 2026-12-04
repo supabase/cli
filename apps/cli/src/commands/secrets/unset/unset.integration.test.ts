@@ -25,8 +25,7 @@ import {
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
 import { SecretsNoArgumentsError, SecretsUnsetInputError } from "../secrets.errors.ts";
-import type { SecretsUnsetFlags } from "./unset.command.ts";
-import { secretsUnsetDeclaration } from "./unset.command.ts";
+import { secretsUnsetDeclaration, type SecretsUnsetFlags } from "./unset.command.ts";
 import {
   CommandExecutor,
   commandExecutorLayer,

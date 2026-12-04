@@ -55,6 +55,7 @@ export const secretsUnset = scenario("unset", [
     exitCode: 0,
     routes: { ...list(["SUPABASE_SKIP", "FOO"]), ...mutation("DELETE") },
   },
+  { name: "all-no-consent", args: [remote, "--all"], exitCode: 1, routes: list(["FOO"]) },
   { name: "preview", args: [remote, "--dry-run", "FOO"], exitCode: 0, routes: {} },
   { name: "all-preview", args: [remote, "--all", "--dry-run"], exitCode: 0, routes: list(["FOO"]) },
   { name: "empty", args: [remote, "--all"], exitCode: 0, routes: list([]) },
