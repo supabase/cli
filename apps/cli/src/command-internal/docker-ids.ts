@@ -33,8 +33,7 @@ export const CLI_PROJECT_LABEL = "com.supabase.cli.project";
 export const CLI_WORKDIR_LABEL = "com.supabase.cli.workdir";
 
 /**
- * The 13 service container ids checked as "running", excluding `db`, `network`, and the
- * `differ` shadow container.
+ * All 13 service container ids, excluding `db`, `network`, and the `differ` shadow container.
  */
 export function serviceContainerIds(projectId: string): ReadonlyArray<string> {
   return [
