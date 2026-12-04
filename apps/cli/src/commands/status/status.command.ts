@@ -74,6 +74,10 @@ export const statusCommand = Command.make("status", config).pipe(
       command: "supabase status --output-format json",
       description: "Output status as JSON",
     },
+    {
+      command: "supabase status -o env --override-name api.url=NEXT_PUBLIC_SUPABASE_URL",
+      description: "Output env vars with custom variable names",
+    },
   ]),
   withPermissions(
     compose(

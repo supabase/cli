@@ -46,7 +46,9 @@ describe("CLI --help (text)", () => {
         Effect.provide(builtinLayer(args, console)),
       );
       const help = calls.join("\n");
-      expect(help).toContain("api.url=NEXT_PUBLIC_SUPABASE_URL");
+      expect(help).toContain(
+        "supabase status -o env --override-name api.url=NEXT_PUBLIC_SUPABASE_URL",
+      );
       expect(help).toContain("auth.publishable_key");
     }),
   );
