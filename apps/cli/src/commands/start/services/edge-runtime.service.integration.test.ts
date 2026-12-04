@@ -156,20 +156,25 @@ layer(BunServices.layer)("startStackEdgeRuntimeContainer", (it) => {
   );
 
   it.effect(
-    "sends the real internal db url (db container name, port 5432, config.db.password) — NOT functions serve's `db`-alias default",
+    "sends the internal db url on the project's db alias (port 5432, password from dbUrl)",
     () =>
       Effect.gen(function* () {
         const mock = mockDockerSpawner();
         const out = mockOutput();
+        const input = {
+          ...baseInput(tempWorkdir.current),
+          projectId: "my_proj",
+          dbUrl: "postgresql://postgres:p%40ss@127.0.0.1:54322/postgres",
+        };
 
-        yield* startStackEdgeRuntimeContainer(baseInput(tempWorkdir.current)).pipe(
+        yield* startStackEdgeRuntimeContainer(input).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, mock.spawner),
           Effect.provide(out.layer),
         );
 
         const entries = yield* envEntries(mock.runCall);
         expect(entries).toContain(
-          "SUPABASE_DB_URL=postgresql://postgres:postgres@supabase_db_proj:5432/postgres",
+          "SUPABASE_DB_URL=postgresql://postgres:p%40ss@db-my-proj:5432/postgres",
         );
       }),
   );

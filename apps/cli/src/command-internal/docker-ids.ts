@@ -16,6 +16,12 @@ export function localDbContainerId(projectId: string) {
   return serviceContainerName("db", projectId);
 }
 
+/* The db container's own network alias: Edge Runtime's `node:dns` rejects `_`, and `.` splits labels.
+ * Mapping both to `-` can give two databases the same DNS name on a shared `--network-id`. */
+export function localDbNetworkAlias(projectId: string): string {
+  return `db-${sanitizeProjectId(projectId).replaceAll(/[_.]/g, "-")}`;
+}
+
 /** The default generated Docker network name. */
 export function localNetworkId(projectId: string) {
   return serviceContainerName("network", projectId);
