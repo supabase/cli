@@ -380,8 +380,9 @@ describe("pickCliConfigKey failure text", () => {
 
     expect(stringKeys.length).toBeGreaterThan(10);
     for (const key of stringKeys) {
-      const picked = pickCliConfigKey(key, makeSources({ config: { [key.path]: 123456789 } }));
-      if (Result.isSuccess(picked)) throw new Error(`${key.path} accepted a number`);
+      const invalidValue = key.path === "storage.file_size_limit" ? [123456789] : 123456789;
+      const picked = pickCliConfigKey(key, makeSources({ config: { [key.path]: invalidValue } }));
+      if (Result.isSuccess(picked)) throw new Error(`${key.path} accepted the invalid fixture`);
       expect(picked.failure.message, key.path).not.toContain("123456789");
     }
   });
