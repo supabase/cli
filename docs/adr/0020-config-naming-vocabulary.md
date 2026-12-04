@@ -51,7 +51,8 @@ config in question is the local-checkout document.
 This convention is documented normatively in three places, so it is available wherever a session —
 human or agent — starts working in this repo:
 
-- repo-root `AGENTS.md`, in a "Config Naming Vocabulary" section
+- repo-root `AGENTS.md`, in a "Config Naming Vocabulary" section (since removed; the two places
+  below still carry it)
 - `packages/config/README.md`, in a "Naming" section
 - `packages/config/docs/cli-config-loading.md`, in its "Vocabulary" section
 
