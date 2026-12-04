@@ -22,7 +22,7 @@ const EXCLUDABLE_SERVICE_KEYS_IN_START_ORDER: ReadonlyArray<string> = [
   "supavisor",
 ];
 
-const EXCLUDE_KEY_BY_SERVICE = new Map(
+const EXCLUDE_KEY_BY_SERVICE = new Map<string, string | undefined>(
   SERVICE_CATALOG.map((entry) => [entry.service, entry.excludeKey]),
 );
 

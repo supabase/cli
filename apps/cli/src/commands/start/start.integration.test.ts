@@ -1042,6 +1042,31 @@ describe("start integration", () => {
       }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
+    it.effect("already running does not report services the config disables as stopped", () =>
+      Effect.gen(function* () {
+        const notRunning = ["kong", "imgproxy", "pg_meta", "studio", "pooler"].map(
+          (service) => `supabase_${service}_demo`,
+        );
+        const { layer, out } = yield* setup({
+          configContents: 'project_id = "demo"\n[studio]\nenabled = false\n',
+          route: (args) => {
+            if (args[0] === "container" && args[1] === "inspect") {
+              return { stdout: [HEALTHY_STATE] };
+            }
+            if (args[0] === "ps") {
+              return {
+                stdout: serviceContainerIds("demo").filter((name) => !notRunning.includes(name)),
+              };
+            }
+            return { exitCode: 0 };
+          },
+        });
+
+        yield* start(flags()).pipe(Effect.provide(layer));
+        expect(out.stderrText).toContain("Stopped services: [supabase_kong_demo]\n");
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
     it.effect("fails on a bucket's invalid file_size_limit even when already running", () =>
       Effect.gen(function* () {
         // `checkDbConfig` runs unconditionally before the already-running short-circuit; later

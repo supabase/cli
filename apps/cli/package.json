@@ -60,7 +60,7 @@
     "@napi-rs/keyring": "^2.1.2",
     "@supabase/api": "workspace:*",
     "@supabase/config": "workspace:*",
-    "@supabase/pg-delta": "1.0.0-alpha.60",
+    "@supabase/pg-delta": "1.0.0-alpha.61",
     "@supabase/pg-topo": "1.0.0-alpha.8",
     "@supabase/stack": "workspace:*",
     "@supabase/supabase-js": "catalog:",

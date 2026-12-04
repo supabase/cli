@@ -49,7 +49,6 @@ import { decryptSecretMap } from "../../shared/config/vault-decrypt.ts";
 import { configureLoopbackProxyBypass } from "../../command-internal/hostname.ts";
 import {
   cliProjectFilterValue,
-  serviceContainerIds,
   serviceContainerName,
   localDbContainerId,
 } from "../../command-internal/docker-ids.ts";
@@ -112,6 +111,7 @@ import {
 import { renderStatusPretty } from "../../command-internal/status-pretty.ts";
 import { maybeShowStartStackNudge } from "../../command-internal/stack-nudge.ts";
 import {
+  configEnabledServiceIds,
   gateStatusState,
   resolveStatusLocalState,
   statusContainerIds,
@@ -685,7 +685,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         format: "names",
       }).pipe(Effect.mapError((cause) => new StatusListError({ message: cause.message })));
       const runningSet = new Set(runningNames);
-      const serviceIds = serviceContainerIds(projectId);
+      const serviceIds = configEnabledServiceIds(config, projectId);
       const stopped = serviceIds.filter((id) => !runningSet.has(id));
       yield* Effect.annotateCurrentSpan({ "service.stopped_count": stopped.length });
       // Unconditional here — stderr text, never corrupts a JSON stdout payload.
