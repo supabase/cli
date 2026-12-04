@@ -93,7 +93,7 @@ function fakeDatabase(opts: SetupOpts = {}) {
         target: input.target,
       } satisfies ResolvedDbConnection);
     },
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 
   const connection = Layer.succeed(DbConnection, {
@@ -148,7 +148,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
         source: Option.isSome(flagValue) ? "flag" : "file",
         matchesLinkedRef: Option.isNone(flagValue),
       }),
-    resolveOptional: () => Effect.succeed(Option.some(VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(VALID_REF),
     promptProjectRef: () => Effect.succeed(VALID_REF),
   });
 
@@ -392,6 +392,7 @@ describe("migration up", () => {
       expect(insertedVersions(ctx.queries)).toEqual(["20240101000000"]);
       expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+        `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
         `POST /v1/projects/${VALID_REF}/cli/login-role`,
       ]);
       expect(ctx.http.calls.map(({ method, url }) => `${method} ${url}`)).toEqual([

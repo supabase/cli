@@ -1,9 +1,5 @@
-/**
- * Native TS implementation of `start` — see `SIDE_EFFECTS.md` for the full
- * behavior contract.
- */
 import { BunPath } from "@effect/platform-bun";
-import { inferFunctionsManifest } from "@supabase/config/effect";
+import { inferFunctionsManifest } from "@supabase/config/effect/io";
 import { Effect, FileSystem, Option, Path, Predicate, Result } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -39,6 +35,7 @@ import {
   resolveEmailTemplateContentPath,
 } from "../../command-internal/config-validate.ts";
 import {
+  containerCliOutput,
   dockerSupportsHealthStartInterval,
   isContainerNotFoundMessage,
 } from "../../command-internal/container-cli.ts";
@@ -52,7 +49,6 @@ import { decryptSecretMap } from "../../shared/config/vault-decrypt.ts";
 import { configureLoopbackProxyBypass } from "../../command-internal/hostname.ts";
 import {
   cliProjectFilterValue,
-  serviceContainerIds,
   serviceContainerName,
   localDbContainerId,
 } from "../../command-internal/docker-ids.ts";
@@ -109,7 +105,9 @@ import {
   StatusListError,
 } from "../../command-internal/status-errors.ts";
 import { renderStatusPretty } from "../../command-internal/status-pretty.ts";
+import { maybeShowStartStackNudge } from "../../command-internal/stack-nudge.ts";
 import {
+  configEnabledServiceIds,
   gateStatusState,
   resolveStatusLocalState,
   statusContainerIds,
@@ -138,7 +136,7 @@ import {
   rollbackStart,
 } from "../../command-internal/db-bootstrap/rollback.ts";
 import { resolveDbBootstrapConfig } from "../../command-internal/db-bootstrap/bootstrap-config.ts";
-import { warnIfPostgres14Deprecated } from "../../command-internal/db-image.ts";
+import { stoppedDbNetworkName } from "../../command-internal/db-bootstrap/local-db-running.ts";
 import { startDatabase } from "../../command-internal/db-bootstrap/start-database.ts";
 import { START_SERVICES } from "./start.services.ts";
 import {
@@ -190,7 +188,10 @@ import { buildSupavisorContainerSpec } from "./services/supavisor.service.ts";
 /** The analytics API key's only possible value; never configurable. */
 const ANALYTICS_API_KEY = "api-key";
 
-/** Multiplies the service health budget when Logflare or Vector start; see SIDE_EFFECTS.md. */
+/**
+ * Multiplies the service health budget when Logflare or Vector start: Logflare migrates its
+ * database before serving `/health`, and Vector starts only after Logflare answers.
+ */
 const ANALYTICS_HEALTH_TIMEOUT_FACTOR = 2;
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -537,7 +538,6 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     const dbTomlValues = yield* checkDbConfig(fs, path, cliSettings.workdir).pipe(
       Effect.withSpan("start.validateDbConfig"),
     );
-    yield* warnIfPostgres14Deprecated(config.db.major_version);
 
     const dbContainerId = localDbContainerId(projectId);
     const filterValue = cliProjectFilterValue(projectId);
@@ -597,6 +597,20 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       // Bring-up's data-directory probe decides whether a reused volume still needs setup.
       state?.running === false && state.status.length > 0;
     const shouldRecoverStoppedStack = isRecoverableStoppedState(dbState) && !inBitbucketPipeline;
+    const networkIdFlag = yield* NetworkIdFlag;
+    const envNetworkId = yield* supabaseEnvStringWithProjectFallback(
+      "SUPABASE_NETWORK_ID",
+      projectEnvValues,
+    );
+    /* Read right after the state inspect, and only when it can decide. Recovery prunes the
+       project's networks, which can leave an id stale, so the network is kept by name. */
+    const stoppedDbNetwork =
+      shouldRecoverStoppedStack && Option.isNone(networkIdFlag) && envNetworkId.length === 0
+        ? yield* containerCliOutput(spawner, ["container", "inspect", dbContainerId]).pipe(
+            Effect.map(({ stdout }) => stoppedDbNetworkName(stdout)),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : undefined;
     yield* Effect.annotateCurrentSpan({
       "start.already_running": dbState?.running === true,
       "start.recover_stopped_stack": shouldRecoverStoppedStack,
@@ -636,7 +650,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         format: "names",
       }).pipe(Effect.mapError((cause) => new StatusListError({ message: cause.message })));
       const runningSet = new Set(runningNames);
-      const serviceIds = serviceContainerIds(projectId);
+      const serviceIds = configEnabledServiceIds(config, projectId);
       const stopped = serviceIds.filter((id) => !runningSet.has(id));
       yield* Effect.annotateCurrentSpan({ "service.stopped_count": stopped.length });
       // Unconditional here — stderr text, never corrupts a JSON stdout payload.
@@ -695,6 +709,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       storageFileSizeLimit,
       postgresImage,
       postgresConfigImage,
+      postgresMajorVersion,
       serviceVersionOverrides,
       dbHealthTimeoutSeconds,
       storageTargetMigration,
@@ -786,18 +801,24 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
           ),
         );
 
-    // `--network-id` wins over the generated `supabase_network_<project>` fallback, falling back
-    // to `SUPABASE_NETWORK_ID` only when the flag was never passed. See
-    // {@link resolveDockerNetworkMode} for the full flag/env precedence.
-    const networkIdFlag = yield* NetworkIdFlag;
+    // `--network-id`, then `SUPABASE_NETWORK_ID`, then a stopped stack's network, then the
+    // generated `supabase_network_<project>`; see {@link resolveDockerNetworkMode}.
     const networkId = resolveDockerNetworkMode({
       explicit: Option.getOrUndefined(networkIdFlag),
-      envNetworkId: yield* supabaseEnvStringWithProjectFallback(
-        "SUPABASE_NETWORK_ID",
-        projectEnvValues,
-      ),
+      envNetworkId,
       projectId,
+      existingDbNetworkId: stoppedDbNetwork,
     });
+    yield* Effect.annotateCurrentSpan(
+      "start.network.source",
+      Option.isSome(networkIdFlag)
+        ? "flag"
+        : envNetworkId.length > 0
+          ? "env"
+          : stoppedDbNetwork === undefined
+            ? "generated"
+            : "stopped_db",
+    );
     // Linux-only `host.docker.internal:host-gateway` extra host; empty on darwin/windows, where
     // Docker Desktop already resolves that hostname.
     const extraHosts =
@@ -1163,6 +1184,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     // interrupt), and there's no non-mutable way to thread a value computed mid-effect into a
     // sibling failure handler.
     let isFreshVolume = false;
+    let healthFailureIgnored = false;
 
     // 8. Bring-up order: network -> Postgres (+ health wait, gated on `--ignore-health-check`
     // like every other service below) -> the fresh-volume-gated `SetupLocalDatabase` equivalent,
@@ -1225,6 +1247,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         // Already resolved as part of this run's batched pre-pull above — `start` has no
         // per-container lazy resolve of its own, unlike `db start`.
         resolvePostgresImage: Effect.succeed(resolveImage(postgresImage)),
+        postgresMajorVersion,
         dbHealthTimeoutSeconds,
         webhooksEnabled: dbTomlValues.webhooksEnabled,
         setup: {
@@ -1280,6 +1303,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         if (flags.ignoreHealthCheck && isUnhealthyStartError(error)) {
           // Downgrades to a warning and short-circuits the rest of this phase, falling through
           // to the same unconditional tail every other path reaches.
+          healthFailureIgnored = true;
           yield* output.raw(`${healthWarningText(error)}\n`, "stderr");
           return { kind: "postgresUnhealthyIgnored" as const };
         }
@@ -1495,7 +1519,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       // pipe's comment for why `onError`, not `tapError`, is required).
       yield* Effect.gen(function* () {
         // 9. Bulk health check over every non-Postgres started container, at the service
-        // timeout (doubled when Logflare or Vector start; see SIDE_EFFECTS.md).
+        // timeout (doubled when Logflare or Vector start; see `ANALYTICS_HEALTH_TIMEOUT_FACTOR`).
         if (output.format === "text") {
           yield* output.raw(START_WAITING_FOR_HEALTH_CHECKS_MESSAGE, "stderr");
         }
@@ -1585,6 +1609,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
               }
             }
             // Downgrade to a warning and fall through to the success path, no rollback.
+            healthFailureIgnored = true;
             yield* output.raw(`${healthWarningText(error)}\n`, "stderr");
             if (error.readinessAssumed !== undefined) {
               yield* output.raw(
@@ -1661,8 +1686,10 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       const { values: statusValues, names } = yield* buildStatusValues(statusExcluded, values);
       yield* output.raw(renderStatusPretty(statusValues, names));
       yield* output.raw(startSecurityNotice(), "stderr");
+      if (!healthFailureIgnored) yield* maybeShowStartStackNudge(configFile);
     } else {
       const { values: statusValues } = yield* buildStatusValues(statusExcluded, values);
+      if (!healthFailureIgnored) yield* maybeShowStartStackNudge(configFile);
       yield* output.success("", statusValues);
     }
   }).pipe(Effect.scoped, Effect.ensuring(telemetryState.flush));

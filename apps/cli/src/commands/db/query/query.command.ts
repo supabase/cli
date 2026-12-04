@@ -23,7 +23,7 @@ import {
  * `db query` needs its own `--output`/`-o` (`json|table|csv`), but Effect CLI keeps one global
  * flag registry that can't hold two `output` flags, so the global choice is the union of every
  * command's values instead. This handler reads the global flag, honors `json`/`table`/`csv`, and
- * defaults by agent mode (JSON for agents, table for humans) when unset. See SIDE_EFFECTS.md.
+ * defaults by agent mode (JSON for agents, table for humans) when unset.
  */
 const config = {
   sql: Argument.String("sql").pipe(
@@ -51,15 +51,7 @@ export const dbQueryCommand = Command.make("query", config).pipe(
   Command.withShortDescription("Execute a SQL query against the database"),
   Command.withHandler((flags) =>
     dbQuery(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          file: flags.file,
-          "read-only": flags.readOnly,
-        },
-        outputFormats: QUERY_OUTPUT_FORMATS,
-        // Telemetry reports changed flags by canonical name, so `-f query.sql` must log as `file`.
-        aliases: { f: "file" },
-      }),
+      withCommandTelemetry({ flags, config, outputFormats: QUERY_OUTPUT_FORMATS }),
       withJsonErrorHandling,
     ),
   ),

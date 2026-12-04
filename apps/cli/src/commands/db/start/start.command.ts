@@ -1,3 +1,4 @@
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -24,17 +25,11 @@ const config = {
 export type DbStartFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const dbStartCommand = Command.make("start", config).pipe(
+  withSidebar({ title: "Start only the local database" }),
   Command.withDescription("Starts local Postgres database."),
   Command.withShortDescription("Starts local Postgres database"),
   Command.withHandler((flags) =>
-    dbStart(flags).pipe(
-      withCommandTelemetry({
-        // `--from-backup` is not telemetry-safe, so a set value reaches
-        // telemetry as `<redacted>`.
-        flags: { "from-backup": flags.fromBackup },
-      }),
-      withJsonErrorHandling,
-    ),
+    dbStart(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(dbStartRuntimeLayer),
   Command.provide(cliConfigValuesLayer),

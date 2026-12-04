@@ -113,7 +113,7 @@ function fakeShadowDbConnection() {
   return { layer };
 }
 
-/** The shadow's own PG15+ one-shot platform-baseline job(s). */
+/** The shadow's own one-shot platform-baseline job(s). */
 function fakeShadowSetupDocker() {
   const layer = Layer.succeed(DockerRun, {
     run: () => Effect.die("run unused"),
@@ -166,13 +166,11 @@ function setup(
       ? mockLocalDockerEngineUnavailableLayer
       : Layer.succeed(LocalDockerEngine, {
           inspectContainer: () =>
-            Effect.succeed(
-              Option.some({
-                exists: true as const,
-                running: dbContainer.running,
-                status: dbContainer.status,
-              }),
-            ),
+            Effect.succeedSome({
+              exists: true as const,
+              running: dbContainer.running,
+              status: dbContainer.status,
+            }),
         });
   const seam = declarativeSeamLayer.pipe(
     Layer.provide(configValuesLayer({ output: out.layer, env: opts.env })),
@@ -253,7 +251,7 @@ describe("declarativeSeamLayer.ensureLocalDatabaseStarted under a selected stack
         create: () => Effect.die("a missing selected stack must not be created"),
         open: () => Effect.die("unused"),
         discover: () => Effect.die("unused"),
-        find: () => Effect.succeed(Option.none()),
+        find: () => Effect.succeedNone,
         findDeleted: () => Effect.die("unused"),
       }),
     });

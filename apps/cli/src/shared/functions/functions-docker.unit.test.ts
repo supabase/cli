@@ -60,6 +60,10 @@ function mockStreamingChildProcessLayer(
         stderr: Stream.fromIterable(opts.stderr ?? []),
         all: Stream.empty,
         exitCode: Deferred.await(exitDeferred),
+        exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+          _tag: "Exited" as const,
+          code,
+        })),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,
@@ -362,6 +366,21 @@ describe("resolveDockerNetworkMode", () => {
 
     expect(result).toBe(localDockerId("network", "my-project"));
     expect(result).toBe("supabase_network_my-project");
+  });
+
+  it("keeps the existing db container's network only when neither the flag nor the env names one", () => {
+    const resolve = (explicit: string | undefined, envNetworkId: string) =>
+      resolveDockerNetworkMode({
+        explicit,
+        envNetworkId,
+        projectId: "my-project",
+        existingDbNetworkId: "existing-network",
+      });
+
+    expect(resolve(undefined, "")).toBe("existing-network");
+    expect(resolve(undefined, "env-network")).toBe("env-network");
+    expect(resolve("supabase_network_my-project", "")).toBe("supabase_network_my-project");
+    expect(resolve("", "")).toBe("supabase_network_my-project");
   });
 });
 

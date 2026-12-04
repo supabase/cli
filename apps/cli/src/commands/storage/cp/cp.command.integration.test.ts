@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { BunCrypto, BunServices } from "@effect/platform-bun";
-import { Cause, Effect, Exit, Layer, Option } from "effect";
+import { Cause, Effect, Exit, Layer, Option, Stdio } from "effect";
 import { CliOutput, Command } from "effect/cli";
 
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
@@ -8,7 +8,7 @@ import { textCliOutputFormatter } from "../../../shared/output/text-formatter.ts
 import { normalizeCause } from "../../../shared/output/normalize-error.ts";
 import { GLOBAL_FLAGS } from "../../../command-internal/global-flags.ts";
 import {
-  mockAnalytics,
+  mockContextualAnalytics,
   mockOutput,
   mockProcessControl,
   mockRuntimeInfo,
@@ -19,6 +19,8 @@ import { makeTelemetryIdentity } from "../../../shared/telemetry/identity.ts";
 import { TelemetryRuntime } from "../../../shared/telemetry/runtime.service.ts";
 import { storageCommand } from "../storage.command.ts";
 import { commandTargetLayer } from "../../../shared/output/command-target.layer.ts";
+import { isolatedHomeLayer, useTempWorkdir } from "../../../../tests/helpers/command-mocks.ts";
+import { EventCommandExecuted } from "../../../shared/telemetry/event-catalog.ts";
 
 // Proves `--jobs`'s negative-value rejection is wired into the real command tree, ahead of the
 // `--experimental` gate and the `--remote`/`--local` mutex check in the handler — not just
@@ -29,8 +31,12 @@ const testRoot = Command.make("supabase").pipe(
   Command.withGlobalFlags(GLOBAL_FLAGS),
 );
 
-function setup(args: ReadonlyArray<string>) {
+function setup(
+  args: ReadonlyArray<string>,
+  configDir = "/tmp/supabase-storage-cp-jobs-test/.supabase",
+) {
   const out = mockOutput({ format: "text" });
+  const analytics = mockContextualAnalytics();
   const layer = Layer.mergeAll(
     BunServices.layer,
     BunCrypto.layer,
@@ -44,11 +50,11 @@ function setup(args: ReadonlyArray<string>) {
     mockRuntimeInfo(),
     mockProcessControl().layer,
     mockTty({ stdinIsTty: false, stdoutIsTty: false }),
-    mockAnalytics().layer,
+    analytics.layer,
     Layer.succeed(
       TelemetryRuntime,
       TelemetryRuntime.of({
-        configDir: "/tmp/supabase-storage-cp-jobs-test/.supabase",
+        configDir,
         consent: "granted",
         deviceId: "test-device-id",
         sessionId: "test-session-id",
@@ -62,8 +68,56 @@ function setup(args: ReadonlyArray<string>) {
       }),
     ),
   );
-  return { layer };
+  return { layer, analytics };
 }
+
+describe("storage cp telemetry", () => {
+  const tmp = useTempWorkdir();
+
+  it.effect("redacts long-form metadata and does not report storage shorthands", () => {
+    const args = [
+      "storage",
+      "cp",
+      "private-source",
+      "ss:///bucket/private-destination",
+      "--workdir",
+      tmp.current,
+      "--experimental",
+      "--remote",
+      "--local",
+      "-r",
+      "-j",
+      "0x10",
+      "--content-type",
+      "private-content-type",
+    ];
+    const { layer, analytics } = setup(args, `${tmp.current}/.supabase`);
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(Command.runWith(testRoot, { version: "0.0.0-test" })(args));
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain("TargetSelectorConflictError");
+      }
+      const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
+      expect(events).toHaveLength(1);
+      expect(events[0]?.properties.flags).toEqual({
+        "content-type": "<redacted>",
+        experimental: true,
+        local: true,
+        remote: true,
+        workdir: "<redacted>",
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layer,
+          Stdio.layerTest({ args: Effect.succeed(args) }),
+          isolatedHomeLayer(tmp.current),
+        ),
+      ),
+    );
+  });
+});
 
 describe("storage cp --jobs negative rejection (command-tree wiring)", () => {
   it.effect(

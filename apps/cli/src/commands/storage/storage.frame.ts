@@ -1,4 +1,4 @@
-import { findCliProjectPaths, type CliConfig } from "@supabase/config/effect";
+import { findCliProjectPaths, type CliConfig } from "@supabase/config/effect/io";
 import { Effect, FileSystem, Option } from "effect";
 
 import {

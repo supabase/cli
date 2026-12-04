@@ -63,7 +63,7 @@ import { captureStackSelectorFlags } from "../../../command-internal/stack-targe
 
 const allocateFreeHostPort = Effect.callback<Option.Option<number>>((resume) => {
   const server = Net.createServer();
-  const onError = () => resume(Effect.succeed(Option.none()));
+  const onError = () => resume(Effect.succeedNone);
   server.once("error", onError);
   server.listen(0, "127.0.0.1", () => {
     const address = server.address();
@@ -90,6 +90,12 @@ const nextShadowError = (cause: unknown) =>
         cause !== null &&
         Reflect.get(cause, "reason") === "docker_daemon"
           ? { docker: "daemon" as const }
+          : {}),
+        ...(typeof cause === "object" &&
+        cause !== null &&
+        "suggestion" in cause &&
+        typeof cause.suggestion === "string"
+          ? { suggestion: cause.suggestion }
           : {}),
       });
 

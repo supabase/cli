@@ -106,24 +106,30 @@ export const Lock = Schema.Struct({
 export interface Lock extends Schema.Schema.Type<typeof Lock> {}
 
 /** The lock declares a `lockfileVersion` newer than this build reads. */
-export class LockUnsupportedVersionError extends Schema.TaggedError<LockUnsupportedVersionError>()(
-  "LockUnsupportedVersionError",
-  {
-    path: Schema.String,
-    found: Schema.Int,
-    supported: Schema.Int,
-    message: Schema.String,
-  },
-) {}
+export class LockUnsupportedVersionError extends Schema.TaggedError<
+  LockUnsupportedVersionError,
+  { readonly brand: unique symbol }
+>()("LockUnsupportedVersionError", {
+  path: Schema.String,
+  found: Schema.Int,
+  supported: Schema.Int,
+  message: Schema.String,
+}) {}
 
 /** The lock, or a lock being written, is not a valid document of the supported version. */
-export class LockInvalidError extends Schema.TaggedError<LockInvalidError>()("LockInvalidError", {
+export class LockInvalidError extends Schema.TaggedError<
+  LockInvalidError,
+  { readonly brand: unique symbol }
+>()("LockInvalidError", {
   path: Schema.String,
   message: Schema.String,
 }) {}
 
 /** Reading or writing the lock failed for a reason other than absence. */
-export class LockIoError extends Schema.TaggedError<LockIoError>()("LockIoError", {
+export class LockIoError extends Schema.TaggedError<
+  LockIoError,
+  { readonly brand: unique symbol }
+>()("LockIoError", {
   path: Schema.String,
   message: Schema.String,
   cause: Schema.optionalKey(Schema.Defect()),
@@ -150,7 +156,7 @@ export const readLock = Effect.fn("Lock.read")(function* (projectRoot: string) {
   const path = yield* Path.Path;
   const file = lockPath(path, projectRoot);
   const content = yield* fs.readFileString(file).pipe(
-    Effect.map(Option.some),
+    Effect.asSome,
     Effect.catchTag("PlatformError", (error) =>
       error.reason._tag === "NotFound"
         ? Effect.succeed(Option.none<string>())

@@ -1,8 +1,8 @@
 import { BunServices } from "@effect/platform-bun";
 import { beforeAll, describe, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Path } from "effect";
+import { Config, Effect, FileSystem, Path } from "effect";
+import { FlagDocumentation } from "../command-internal/flag-documentation.ts";
 import { Command, Flag } from "effect/cli";
-import type { PlatformError } from "effect/PlatformError";
 
 import { ExperimentalFlag } from "../command-internal/global-flags.ts";
 import { hostedRemoteFlag, remoteFlag } from "../../tests/helpers/remote-flag-fixture.ts";
@@ -17,7 +17,6 @@ import {
   stringifyDocsSpec,
 } from "./docs-spec.ts";
 import type { DocsCommand } from "./docs-spec.ts";
-import { DOCS_EXCLUDED, DOCS_EXPERIMENTAL } from "./docs-spec.tables.ts";
 
 interface BuiltSpecFixture {
   readonly content: DocsContent;
@@ -88,6 +87,79 @@ describe("docsStripOverlayHeading", () => {
 });
 
 describe("docsFlagDoc", () => {
+  it.each([
+    [Flag.String("value").pipe(Flag.withDefault("custom")), "custom"],
+    [Flag.Int("value").pipe(Flag.withDefault(42)), "42"],
+    [Flag.String("value").pipe(Flag.withDefault("inner"), Flag.withDefault("outer")), "inner"],
+    [
+      Flag.String("value").pipe(
+        Flag.withDefault("inner"),
+        Flag.withDefault(Effect.die("must not execute")),
+      ),
+      "inner",
+    ],
+    [Flag.Boolean("value").pipe(Flag.withDefault(true)), "true"],
+    [Flag.String("value").pipe(Flag.atLeast(0), Flag.withDefault(["public"])), '["public"]'],
+    [
+      Flag.String("value").pipe(
+        Flag.withDefault("30m"),
+        Flag.map((value) => value.length),
+      ),
+      "30m",
+    ],
+  ])("derives literal defaults without parsing: %s", (flag, expected) => {
+    expect(docsFlagDoc(["supabase", "fixture"], flag)?.default_value).toBe(expected);
+    expect(docsFlagDoc(["supabase", "fixture"], flag)?.required).toBeUndefined();
+  });
+
+  it("keeps per-occurrence defaults out of collection documentation", () => {
+    const flag = Flag.String("value").pipe(Flag.withDefault("first"), Flag.atLeast(2));
+    expect(docsFlagDoc(["supabase", "fixture"], flag)).toMatchObject({
+      required: true,
+      default_value: "[]",
+    });
+  });
+
+  it("does not run effectful defaults or config lookups to build docs", () => {
+    const flags = [
+      Flag.String("value").pipe(
+        Flag.withDefault(Effect.die("must not execute")),
+        Flag.withDefault("outer"),
+      ),
+      Flag.String("value").pipe(Flag.withFallbackConfig(Config.String("DOCS_SECRET"))),
+    ];
+    for (const flag of flags) {
+      expect(docsFlagDoc(["supabase", "fixture"], flag)).toMatchObject({ default_value: "" });
+      expect(docsFlagDoc(["supabase", "fixture"], flag)?.required).toBeUndefined();
+    }
+  });
+
+  it.each([
+    [Flag.String("value"), true],
+    [Flag.Boolean("value"), undefined],
+    [Flag.Boolean("value").pipe(Flag.atLeast(2)), true],
+    [Flag.Boolean("value").pipe(Flag.annotate(FlagDocumentation, { required: true })), true],
+    [Flag.String("value").pipe(Flag.optional), undefined],
+    [Flag.String("value").pipe(Flag.atLeast(0)), undefined],
+    [Flag.String("value").pipe(Flag.atLeast(2)), true],
+    [Flag.String("value").pipe(Flag.withDefault("first"), Flag.atLeast(2)), true],
+  ])("derives required badges from flag cardinality: %s", (flag, required) => {
+    expect(docsFlagDoc(["supabase", "fixture"], flag)?.required).toBe(required);
+  });
+
+  it("reads website exceptions from flag-local annotations", () => {
+    const flag = Flag.Literals("value", ["a", "b"]).pipe(
+      Flag.optional,
+      Flag.annotate(FlagDocumentation, { defaultValue: "a", required: true, choices: ["a"] }),
+    );
+    expect(docsFlagDoc(["supabase", "fixture"], flag)).toMatchObject({
+      default_value: "a",
+      required: true,
+      accepted_values: [{ id: "a", name: "a", type: "[ a ]" }],
+    });
+    expect(docsFlagDoc(["supabase", "fixture"], flag.pipe(Flag.withHidden))).toBeUndefined();
+  });
+
   it("renders --remote with the value hint its declaration carries", () => {
     const doc = docsFlagDoc(["supabase", "db", "push"], remoteFlag);
 
@@ -142,12 +214,6 @@ describe("buildDocsSpec", () => {
     expect(spec.clispec).toBe("001");
     expect(spec.info.id).toBe("cli");
     expect(spec.info.version).toBe("1.2.3");
-    expect(spec.info.tags.map((tag) => tag.id)).toEqual([
-      "quick-start",
-      "local-dev",
-      "management-api",
-      "other-commands",
-    ]);
   });
 
   it("excludes gated Compute and Stack commands from the default docs spec", () => {
@@ -179,7 +245,17 @@ describe("buildDocsSpec", () => {
 
   it("excludes deprecated commands from the spec and from subcommand lists", () => {
     const { byId } = builtSpec();
-    for (const excluded of DOCS_EXCLUDED) {
+    for (const excluded of [
+      "supabase-inspect-db-cache-hit",
+      "supabase-inspect-db-index-sizes",
+      "supabase-inspect-db-index-usage",
+      "supabase-inspect-db-role-configs",
+      "supabase-inspect-db-role-connections",
+      "supabase-inspect-db-seq-scans",
+      "supabase-inspect-db-table-record-counts",
+      "supabase-inspect-db-table-sizes",
+      "supabase-inspect-db-unused-indexes",
+    ]) {
       expect(byId.has(excluded)).toBe(false);
     }
     expect(byId.get("supabase-gen")?.subcommands).not.toContain("supabase-gen-keys");
@@ -191,13 +267,12 @@ describe("buildDocsSpec", () => {
   it("includes the TS-only completion and issue families", () => {
     const { byId } = builtSpec();
     expect(byId.get("supabase-completion")?.subcommands).toContain("supabase-completion-zsh");
-    expect(byId.get("supabase-issue")?.tags).toEqual(["other-commands"]);
+    expect(byId.get("supabase-issue")?.subcommands).toContain("supabase-issue-bug");
   });
 
-  it("includes the top-level whoami command in the Management API reference", () => {
+  it("includes the top-level whoami command with its usage and description", () => {
     const whoami = builtSpec().byId.get("supabase-whoami");
     expect(whoami).toBeDefined();
-    expect(whoami?.tags).toEqual(["management-api"]);
     expect(whoami?.usage).toBe("supabase whoami [flags]");
     expect(whoami?.subcommands).toEqual([]);
     expect(whoami?.description).toBe("Show information about the currently logged-in user.");
@@ -215,7 +290,6 @@ describe("buildDocsSpec", () => {
     const { byId, content } = builtSpec();
     const link = byId.get("supabase-link");
     expect(link).toBeDefined();
-    expect(link?.tags).toEqual(["local-dev"]);
     expect(link?.usage).toBe("supabase link [ref-or-branch] [flags]");
     expect(link?.flags.map((flag) => flag.id)).toEqual(["project-ref", "skip-pooler"]);
     expect(link?.description).toBe(
@@ -229,8 +303,33 @@ describe("buildDocsSpec", () => {
 
   it("injects the required --experimental flag into experimental leaves only", () => {
     const { byId } = builtSpec();
-    const storageLs = byId.get("supabase-storage-ls");
-    const experimental = storageLs?.flags.find((flag) => flag.id === "experimental");
+    const requiredCommands = [
+      "network-bans-get",
+      "network-bans-remove",
+      "network-restrictions-get",
+      "network-restrictions-update",
+      "postgres-config-delete",
+      "postgres-config-get",
+      "postgres-config-update",
+      "ssl-enforcement-get",
+      "ssl-enforcement-update",
+      "storage-cp",
+      "storage-ls",
+      "storage-mv",
+      "storage-rm",
+      "vanity-subdomains-activate",
+      "vanity-subdomains-check-availability",
+      "vanity-subdomains-delete",
+      "vanity-subdomains-get",
+    ];
+    for (const command of requiredCommands) {
+      expect(
+        byId.get(`supabase-${command}`)?.flags.find((flag) => flag.id === "experimental"),
+      ).toMatchObject({ required: true, default_value: "false" });
+    }
+    const experimental = byId
+      .get("supabase-storage-ls")
+      ?.flags.find((flag) => flag.id === "experimental");
     expect(experimental).toMatchObject({ required: true, default_value: "false" });
     expect(Object.keys(experimental ?? {})).toEqual([
       "id",
@@ -242,11 +341,16 @@ describe("buildDocsSpec", () => {
     expect(byId.get("supabase-db-push")?.flags.some((flag) => flag.id === "experimental")).toBe(
       false,
     );
-    const declarativeSync = byId
-      .get("supabase-db-schema-declarative-sync")
-      ?.flags.find((flag) => flag.id === "experimental");
-    expect(declarativeSync).toBeDefined();
-    expect(declarativeSync?.required).toBeUndefined();
+    for (const leaf of ["generate", "sync"]) {
+      const experimental = byId
+        .get(`supabase-db-schema-declarative-${leaf}`)
+        ?.flags.find((flag) => flag.id === "experimental");
+      expect(experimental).toMatchObject({ default_value: "false" });
+      expect(experimental?.required).toBeUndefined();
+    }
+    expect(
+      byId.get("supabase-projects-create")?.flags.some((flag) => flag.id === "experimental"),
+    ).toBe(false);
   });
 
   it("emits enum flags with accepted_values and defaults", () => {
@@ -434,21 +538,13 @@ describe("build guards fail loudly", () => {
     expect(() => buildDocsSpec({ root, ...emptyInput })).toThrow(/no --experimental global flag/);
   });
 
-  it("throws for a top-level command without a docs section tag", () => {
-    const root = Command.make("supabase").pipe(
-      Command.withSubcommands([Command.make("not-a-real-command")]),
-      Command.withGlobalFlags([ExperimentalFlag]),
-    );
-    expect(() => buildDocsSpec({ root, ...emptyInput })).toThrow(/no DOCS_TAGS entry/);
-  });
-
   it("throws listing stale static-table entries for a shrunken tree", () => {
     const root = Command.make("supabase").pipe(
       Command.withSubcommands([Command.make("link")]),
       Command.withGlobalFlags([ExperimentalFlag]),
     );
     expect(() => buildDocsSpec({ root, ...emptyInput })).toThrow(
-      /stale static-table entries[^]*DOCS_EXPERIMENTAL[^]*DOCS_EXTRA_FLAGS/,
+      /stale static-table entries[^]*DOCS_EXTRA_FLAGS/,
     );
   });
 
@@ -493,40 +589,5 @@ describe("readDocsContent walk", () => {
       const content = yield* readDocsContent(dir);
       expect([...content.overlays.keys()]).toEqual(["supabase/link.md"]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
-  );
-});
-
-describe("DOCS_EXPERIMENTAL mirrors the runtime gate", () => {
-  it.effect("matches the requireExperimental call sites exactly", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const commandsDir = path.resolve(import.meta.dirname, "../commands");
-      const gated = new Set<string>();
-      const isSymlinkOrDenied = (entryPath: string) =>
-        fs.readLink(entryPath).pipe(
-          Effect.catchReason("PlatformError", "PermissionDenied", () => Effect.void),
-          Effect.isSuccess,
-        );
-      const walk = (dir: string): Effect.Effect<void, PlatformError> =>
-        Effect.gen(function* () {
-          for (const name of yield* fs.readDirectory(dir)) {
-            const entryPath = path.join(dir, name);
-            if (
-              !(yield* isSymlinkOrDenied(entryPath)) &&
-              (yield* fs.stat(entryPath)).type === "Directory"
-            )
-              yield* walk(entryPath);
-            else if (name.endsWith(".command.ts")) {
-              if ((yield* fs.readFileString(entryPath)).includes("yield* requireExperimental")) {
-                const relative = path.relative(commandsDir, path.dirname(entryPath));
-                gated.add(`supabase-${relative.split(path.sep).join("-")}`);
-              }
-            }
-          }
-        });
-      yield* walk(commandsDir);
-      expect([...gated].sort()).toEqual([...DOCS_EXPERIMENTAL].sort());
-    }).pipe(Effect.provide(BunServices.layer)),
   );
 });

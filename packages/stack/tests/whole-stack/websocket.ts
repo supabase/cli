@@ -1,16 +1,22 @@
-import { Effect, Queue, Schedule, Schema, Scope } from "effect";
+import { Effect, Exit, Queue, Schedule, Schema, Scope } from "effect";
 import { NodeWS } from "@effect/platform-node";
 import * as Socket from "effect/socket/Socket";
 
-class RealtimeProbeError extends Schema.TaggedError<RealtimeProbeError>()("RealtimeProbeError", {
+class RealtimeProbeError extends Schema.TaggedError<
+  RealtimeProbeError,
+  { readonly brand: unique symbol }
+>()("RealtimeProbeError", {
   message: Schema.String,
   cause: Schema.optionalKey(Schema.Unknown),
 }) {}
 
-export class WebSocketChannelError extends Schema.TaggedError<WebSocketChannelError>()(
-  "WebSocketChannelError",
-  { message: Schema.String, cause: Schema.optionalKey(Schema.Unknown) },
-) {}
+export class WebSocketChannelError extends Schema.TaggedError<
+  WebSocketChannelError,
+  { readonly brand: unique symbol }
+>()("WebSocketChannelError", {
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Unknown),
+}) {}
 
 export interface WebSocketChannel {
   readonly messages: Queue.Queue<string, WebSocketChannelError>;
@@ -52,10 +58,26 @@ export const openWebSocket = Effect.fn("WholeStack.openWebSocket")(
   (url: string): Effect.Effect<WebSocketChannel, WebSocketChannelError, Scope.Scope> =>
     Effect.gen(function* () {
       const messages = yield* Queue.unbounded<string, WebSocketChannelError>();
-      const socket = yield* Socket.makeWebSocket(url, { openTimeout: "60 seconds" }).pipe(
+      const socket = yield* Socket.makeWebSocket(url, { openTimeout: "20 seconds" }).pipe(
         Effect.provide(NodeWS.layerWebSocketConstructor),
       );
-      const pull = yield* Socket.readerString(socket).pipe(Effect.mapError(channelError));
+      const scope = yield* Effect.scope;
+      // Each attempt opens a fresh connection in its own scope, so a stalled one closes before retry.
+      const openReader = Effect.gen(function* () {
+        const attempt = yield* Scope.fork(scope);
+        return yield* Socket.readerString(socket).pipe(
+          Scope.provide(attempt),
+          Effect.onError((cause) => Scope.close(attempt, Exit.failCause(cause))),
+        );
+      });
+      const pull = yield* openReader.pipe(
+        Effect.retry({
+          schedule: Schedule.spaced("1 second"),
+          times: 3,
+          while: (cause) => cause.reason._tag === "SocketOpenError",
+        }),
+        Effect.mapError(channelError),
+      );
       yield* pull.pipe(
         Effect.flatMap((frames) => Queue.offerAll(messages, frames)),
         Effect.forever,

@@ -41,10 +41,10 @@ type JsonPatchOperation = (
   readonly $comment?: unknown;
 };
 
-class OpenApiDownloadError extends Schema.TaggedError<OpenApiDownloadError>()(
-  "OpenApiDownloadError",
-  { message: Schema.String, cause: Schema.optional(Schema.Defect()) },
-) {}
+class OpenApiDownloadError extends Schema.TaggedError<
+  OpenApiDownloadError,
+  { readonly brand: unique symbol }
+>()("OpenApiDownloadError", { message: Schema.String, cause: Schema.optional(Schema.Defect()) }) {}
 
 const downloadStep = <A>(step: () => A) =>
   Effect.try({

@@ -334,12 +334,16 @@ const credentialsFor = (
   };
 };
 
-const fakeStack = (compositionStart?: Stack["composition"]["start"]) => {
+const fakeStack = (
+  compositionStart?: Stack["composition"]["start"],
+  databaseStart?: Effect.Effect<void, StackError>,
+) => {
   let members: Array<ServiceInstances[keyof ServiceInstances]> = [];
   const memberCreations = new Map<string, ServiceCreation>();
   let stopped = 0;
   let hostStopped = 0;
   let hostDestroyed = 0;
+  let created = 0;
   let composed = 0;
   let catalogApplied = 0;
   const catalogOverlays: Array<boolean> = [];
@@ -368,7 +372,10 @@ const fakeStack = (compositionStart?: Stack["composition"]["start"]) => {
   /** Builds a member from a creation, tracking it for a later `reassignEndpoint`. */
   const buildMember = (id: string, creation: ServiceCreation) => {
     memberCreations.set(id, creation);
-    return instance(creation, id, () => memberView(id));
+    const member = instance(creation, id, () => memberView(id));
+    return databaseStart === undefined || member.service !== "database"
+      ? member
+      : { ...member, start: databaseStart };
   };
   const stack: Stack = {
     id: "a".repeat(64),
@@ -482,6 +489,13 @@ const fakeStack = (compositionStart?: Stack["composition"]["start"]) => {
     },
     get hostDestroyed() {
       return hostDestroyed;
+    },
+    create() {
+      created += 1;
+      return this.stack;
+    },
+    get created() {
+      return created;
     },
     get composed() {
       return composed;
@@ -622,7 +636,7 @@ const layers = (
       }),
   });
   const api = Layer.succeed(StackApi, {
-    create: () => Effect.succeed(fixture.stack),
+    create: () => Effect.sync(() => fixture.create()),
     open: (options) => {
       if (options.requestedCreations !== undefined)
         fixture.applyStartupReplan(options.requestedCreations);
@@ -817,6 +831,84 @@ describe("experimental stack start", () => {
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
+  const bucketLimitConfig = [
+    'project_id = "bucket-limit"',
+    "",
+    "[storage]",
+    'file_size_limit = "25MiB"',
+    "",
+    "[storage.buckets.videos]",
+    'file_size_limit = "40MiB"',
+    "",
+    "[storage.buckets.avatars]",
+    'file_size_limit = "1MiB"',
+    "",
+  ].join("\n");
+  const bucketLimitMessage = [
+    "storage.buckets.videos.file_size_limit (40MiB) exceeds storage.file_size_limit (25MiB).",
+    "Raise storage.file_size_limit or lower the bucket limit.",
+  ].join("\n");
+
+  it.effect(
+    "rejects a bucket file_size_limit above storage.file_size_limit before creating a stack",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-bucket-limit-" });
+        yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+        yield* fs.writeFileString(`${root}/supabase/config.toml`, bucketLimitConfig);
+        const fixture = fakeStack();
+        const error = yield* stackStart(flags()).pipe(
+          Effect.provide(layers(root, fixture, mockOutput(), false)),
+          Effect.flip,
+        );
+        expect(error).toMatchObject({
+          _tag: "ExperimentalStackStartError",
+          reason: "invalid-config",
+        });
+        expect(error.message).toBe(bucketLimitMessage);
+        expect(fixture.created).toBe(0);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("rejects a bucket file_size_limit when an existing stack has no saved services", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-bucket-limit-" });
+      yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+      yield* fs.writeFileString(`${root}/supabase/config.toml`, bucketLimitConfig);
+      const fixture = fakeStack();
+      const error = yield* stackStart(flags()).pipe(
+        Effect.provide(layers(root, fixture)),
+        Effect.flip,
+      );
+      expect(error).toMatchObject({
+        _tag: "ExperimentalStackStartError",
+        reason: "invalid-config",
+        message: bucketLimitMessage,
+      });
+      expect(fixture.composed).toBe(0);
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect(
+    "restarts a stopped stack whose bucket file_size_limit now exceeds the global limit",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-bucket-limit-" });
+        yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+        yield* fs.writeFileString(`${root}/supabase/config.toml`, 'project_id = "bucket-limit"\n');
+        const fixture = fakeStack();
+        yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
+        yield* fixture.stack.composition.stop;
+        yield* fs.writeFileString(`${root}/supabase/config.toml`, bucketLimitConfig);
+        yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
+        expect(fixture.composed).toBe(2);
+        expect(fixture.compositionStarts).toBe(2);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
   it.effect("refuses an unreadable Auth email template before creating a stack", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -909,6 +1001,51 @@ describe("experimental stack start", () => {
         key: KONG_LOCAL_TLS_KEY,
       });
       expect(yield* start('project_id = "start-tls"\n')).toBeUndefined();
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("names this project's stacks on other branches when creating one", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-other-branch-" });
+      yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+      yield* fs.writeFileString(`${root}/supabase/config.toml`, 'project_id = "other-branch"\n');
+      const fixture = fakeStack();
+      const output = mockOutput();
+      const api = Layer.succeed(StackApi, {
+        create: () => Effect.succeed(fixture.stack),
+        open: () => Effect.die("open must not run"),
+        discover: (options) =>
+          Effect.succeed(
+            options.owners === false
+              ? [
+                  {
+                    definition: {
+                      id: "b".repeat(64),
+                      identity: {
+                        projectRoot: root,
+                        branchContext: "ordinary-workspace",
+                        stackName: "default",
+                      },
+                      runtime: "native" as const,
+                      instances: [],
+                      composition: { members: [], dependencies: [] },
+                      lifetime: "detached" as const,
+                    },
+                    host: undefined,
+                  },
+                ]
+              : [],
+          ),
+        find: () => Effect.die("identity not used"),
+        findDeleted: () => Effect.die("identity not used"),
+      });
+      yield* stackStart(flags()).pipe(
+        Effect.provide(Layer.merge(layers(root, fixture, output, false), api)),
+      );
+      expect(infoMessages(output)).toContain(
+        "Creating a new stack for this branch. This project has stacks on other branches: --stack bbbbbbbb (ordinary-workspace).",
+      );
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
@@ -1291,6 +1428,67 @@ describe("experimental stack start", () => {
         detail: "analytics (analytics-member-1): Service health timed out",
       });
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("points at running stacks when PostgreSQL runs out of shared memory segments", () =>
+    Effect.gen(function* () {
+      const root = yield* lockProject();
+      const fixture = fakeStack(
+        undefined,
+        Effect.fail(
+          new StackError({
+            operation: "start",
+            message:
+              "database-member-1 failed: PostgreSQL exited with code 1: FATAL:  could not create shared memory segment: No space left on device",
+          }),
+        ),
+      );
+      const error = yield* stackStart(flags()).pipe(
+        Effect.provide(layers(root, fixture)),
+        Effect.flip,
+      );
+      expect(error).toBeInstanceOf(StackCommandStartError);
+      expect(error).toMatchObject({
+        suggestion: expect.stringMatching(
+          /`supabase stack list`.*`supabase stack stop --stack <id>`.*`supabase stack prune --dry-run`/,
+        ),
+      });
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect(
+    "points at running stacks when a relaunched PostgreSQL runs out of shared memory segments",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* lockProject();
+        const fixture = fakeStack(
+          Effect.fail(
+            new StackError({
+              operation: "composition.start",
+              message: "Composition start had failures",
+              outcomes: [
+                {
+                  id: "database-member-1",
+                  succeeded: false,
+                  error:
+                    "database-member-1 failed: PostgreSQL exited with code 1: FATAL:  could not create shared memory segment: No space left on device",
+                },
+              ],
+            }),
+          ),
+        );
+        const error = yield* stackStart(flags()).pipe(
+          Effect.provide(layers(root, fixture)),
+          Effect.flip,
+        );
+        expect(error).toBeInstanceOf(StackCommandStartError);
+        expect(error).toMatchObject({
+          message: "Composition start had failures",
+          suggestion: expect.stringMatching(
+            /`supabase stack list`.*`supabase stack stop --stack <id>`.*`supabase stack prune --dry-run`/,
+          ),
+        });
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
   it.effect("loads Functions env only when Functions are selected", () =>

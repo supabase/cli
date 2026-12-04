@@ -71,6 +71,13 @@ It is emitted once per handled command invocation and includes:
 - `config_format` (`toml`, `json` or `jsonc`) once the command reads the project's config file,
   set on success and on failure, including when the file fails to parse. Commands that never read
   the project config, and projects without one, omit it
+- `convert_target` (`toml` or `jsonc`) on `config convert`, the format being written, from `--to`
+  as soon as the command starts, on success and on failure
+- `convert_reason` (`editor`, `third-party-tool`, `older-cli`, `ci-or-deploy`, `ai-agent`,
+  `preference` or `other`) on `config convert --to toml`, from `--reason` or the interactive
+  prompt, which is not shown when telemetry is opted out; omitted when the user skips
+- `convert_moved_comment_count` (number) on `config convert` after a conversion renders, in either
+  direction, counting comments that could not keep their place and moved to a nearby line
 
 Failed invocations (`exit_code != 0`) handled by the TS shells also carry a
 sanitized error classification:
@@ -100,7 +107,7 @@ rather than assumed.
 
 Local-runtime commands also carry properties that split error rates by runtime:
 
-- `stack_backend` (`legacy` or `stack`) on commands routed by `experimental.stack`; see
+- `stack_backend` (`legacy` or `stack`) on commands routed by `experimental.stack.enabled`; see
   [backend selection](stack-commands.md)
 - `stack_runtime` (`docker`, `podman`, or `native`): the runtime of the stack a stack-backend
   command looked up, which for `--remote=<url>` may be the project stack even when the URL targets
@@ -117,6 +124,9 @@ Local-runtime commands also carry properties that split error rates by runtime:
 - `edge_runtime_exit_code` (number) alongside `serve_end_reason` when the container's exit code is
   known: its stop code for `container_stopped`, `0` for `container_exited`, its crash code for
   `container_crashed`
+
+`skill display` records `skill_topic` on success: the canonical topic it printed (`overview`,
+growing with the topic registry), never the raw input.
 
 Flag capture is intentionally conservative: `flags` records only flags changed on the command
 line, and redacts each value unless it is boolean, a choice flag, or listed in the command's
@@ -158,9 +168,10 @@ Identity is resolved from `SUPABASE_HOME/telemetry.json`:
 
 At login time, if the auth response includes a `user_id`, the CLI can:
 
-- `alias(device_id -> user_id)`
-- `identify(user_id, ...)`
+- `alias(device_id -> user_id)`, for the first identity a device sees
 - persist `distinct_id`
+
+The CLI does not call `identify()`.
 
 That stitching is intentionally best-effort. The current token format is opaque, so the CLI does
 not derive the user ID locally from the stored token.
@@ -172,14 +183,15 @@ When a project is linked, the CLI can also attach PostHog groups for:
 - `organization`
 - `project`
 
-The linked project snapshot cached in repo-local `.supabase/project.json` includes organization and
-project metadata used for this purpose, while the user-level telemetry state remains in
-`SUPABASE_HOME/telemetry.json`.
+The linked project snapshot cached in `supabase/.temp/linked-project.json` includes organization
+and project metadata used for this purpose (stack-mode projects read `supabase/.link.json`
+instead), while the user-level telemetry state remains in `SUPABASE_HOME/telemetry.json`.
 
 During `supabase link`, the CLI:
 
 - refreshes linked project metadata
-- calls `groupIdentify()` for organization and project
+- calls `groupIdentify()` for organization and project, with the organization slug as the only
+  group property. The project name is user-chosen and is never sent.
 - emits `cli_project_linked`
 - uses scoped analytics context so later captures in the same invocation can reuse those groups
 
@@ -205,6 +217,12 @@ The telemetry commands:
 - `supabase telemetry status`
 
 read and update that same `telemetry.json` file.
+
+A `telemetry.json` that cannot be read or decoded is treated as an opt-out, and
+`supabase telemetry disable` sends no event of its own.
+
+On the first interactive run the CLI prints the telemetry notice and sends nothing in that
+invocation, so `is_first_run` is only true on events from non-interactive first runs.
 
 ## Comparison: Vercel CLI
 
@@ -243,7 +261,6 @@ That means:
 
 - analytics gets one or a few meaningful events per command
 - traces remain in the tracing path
-- Sentry and PostHog remain distinct telemetry systems with different responsibilities
 
 In short:
 

@@ -1,3 +1,5 @@
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
+import { FlagDocumentation } from "../../../command-internal/flag-documentation.ts";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
@@ -22,14 +24,17 @@ const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
   type: Flag.Literals("type", ["all", "security", "performance"] as const).pipe(
     Flag.withDescription("Type of advisors to check: all, security, performance."),
+    Flag.annotate(FlagDocumentation, { defaultValue: "all" }),
     Flag.optional,
   ),
   level: Flag.Literals("level", ["info", "warn", "error"] as const).pipe(
     Flag.withDescription("Minimum issue level to display: info, warn, error."),
+    Flag.annotate(FlagDocumentation, { defaultValue: "warn" }),
     Flag.optional,
   ),
   failOn: Flag.Literals("fail-on", ["none", "info", "warn", "error"] as const).pipe(
     Flag.withDescription("Issue level to exit with non-zero status: none, info, warn, error."),
+    Flag.annotate(FlagDocumentation, { defaultValue: "none" }),
     Flag.optional,
   ),
 } as const;
@@ -37,21 +42,11 @@ const config = {
 export type DbAdvisorsFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const dbAdvisorsCommand = Command.make("advisors", config).pipe(
+  withSidebar({ title: "Check database for security and performance issues" }),
   Command.withDescription("Checks database for security and performance issues."),
   Command.withShortDescription("Checks database for security and performance issues"),
   Command.withHandler((flags) =>
-    dbAdvisors(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          type: flags.type,
-          level: flags.level,
-          "fail-on": flags.failOn,
-        },
-        // type/level/fail-on are auto-detected as safe via `config` below.
-        config,
-      }),
-      withJsonErrorHandling,
-    ),
+    dbAdvisors(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(dbAdvisorsRuntimeLayer),
   Command.provide(cliConfigValuesLayer),

@@ -144,7 +144,14 @@ const scenarios: ReadonlyArray<ParityScenario> = [
     toml: ["[db]", "major_version = 13"],
     overrides: { db: { major_version: 13 } },
     message:
-      "Postgres version 13.x is unsupported. To use the CLI, upgrade your project to Postgres 17, then set db.major_version = 17 in your project config: https://supabase.com/docs/guides/platform/upgrading.",
+      "Postgres version 13.x is unsupported. To use the CLI, upgrade your project to Postgres 17 (https://supabase.com/docs/guides/platform/upgrading), set db.major_version = 17 in your project config, then run supabase stop --no-backup to recreate the local database.",
+  },
+  {
+    name: "db.major_version unsupported (14)",
+    toml: ["[db]", "major_version = 14"],
+    overrides: { db: { major_version: 14 } },
+    message:
+      "Postgres version 14.x is unsupported. To use the CLI, upgrade your project to Postgres 17 (https://supabase.com/docs/guides/platform/upgrading), set db.major_version = 17 in your project config, then run supabase stop --no-backup to recreate the local database.",
   },
   {
     name: "db.major_version unsupported (16)",
@@ -278,6 +285,38 @@ const scenarios: ReadonlyArray<ParityScenario> = [
       },
     },
     message: "Invalid config: Only one third_party provider allowed to be enabled at a time.",
+  },
+  {
+    name: "auth.third_party.custom entry enabled without issuer_url",
+    toml: ["[auth.third_party.custom.keycloak]", "enabled = true"],
+    overrides: {
+      auth: {
+        enabled: true,
+        site_url: "http://localhost:3000",
+        third_party: { custom: { keycloak: { enabled: true } } },
+      },
+    },
+    message:
+      "Invalid config: auth.third_party.custom.keycloak is enabled but without an issuer_url.",
+  },
+  {
+    name: "auth.third_party.custom entry with a relative issuer_url",
+    toml: [
+      "[auth.third_party.custom.keycloak]",
+      "enabled = true",
+      'issuer_url = "keycloak.local/realms/demo"',
+    ],
+    overrides: {
+      auth: {
+        enabled: true,
+        site_url: "http://localhost:3000",
+        third_party: {
+          custom: { keycloak: { enabled: true, issuer_url: "keycloak.local/realms/demo" } },
+        },
+      },
+    },
+    message:
+      "Invalid config: auth.third_party.custom.keycloak.issuer_url must be an absolute http or https URL without credentials, a query or a fragment.",
   },
   {
     name: "auth.email.smtp present table missing a required field",

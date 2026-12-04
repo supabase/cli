@@ -293,7 +293,6 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
       if (linkMode === "stack") {
         yield* identifyProjectGroups(analytics, {
           ref: projectRef,
-          name: created.name,
           organization_id: created.organizationId,
           organization_slug: created.organizationSlug,
         });
@@ -380,7 +379,7 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
         dnsResolver,
         Option.some(created.dbPassword),
         {
-          removeNetworkBans: Option.isSome(yield* hostedMutationPreapproval),
+          networkBans: Option.isSome(yield* hostedMutationPreapproval) ? "remove" : "require-yes",
           poolerUrl: linkSnapshot.poolerUrl,
           dashboardUrl: cliSettings.dashboardUrl,
         },

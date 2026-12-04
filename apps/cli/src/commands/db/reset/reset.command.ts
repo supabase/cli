@@ -1,3 +1,4 @@
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -35,7 +36,7 @@ const config = {
     Flag.optional,
   ),
   last: Flag.Int("last").pipe(
-    Flag.withDescription("Reset up to the last n migration versions."),
+    Flag.withDescription("Reset the database and skip the last n local migrations."),
     Flag.optional,
   ),
 } as const;
@@ -43,6 +44,7 @@ const config = {
 export type DbResetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const dbResetCommand = Command.make("reset", config).pipe(
+  withSidebar({ title: "Reset local database" }),
   Command.withDescription("Resets a database to current migrations."),
   Command.withShortDescription("Resets a database to current migrations"),
   Command.withExamples([
@@ -56,17 +58,7 @@ export const dbResetCommand = Command.make("reset", config).pipe(
     },
   ]),
   Command.withHandler((flags) =>
-    dbReset(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "no-seed": flags.noSeed,
-          "sql-paths": flags.sqlPaths,
-          version: flags.version,
-          last: flags.last,
-        },
-      }),
-      withJsonErrorHandling,
-    ),
+    dbReset(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(dbResetRuntimeLayer),
   Command.provide(cliConfigValuesLayer),

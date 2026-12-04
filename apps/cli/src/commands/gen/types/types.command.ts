@@ -1,3 +1,4 @@
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Argument, Command, Flag, Param } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
@@ -45,7 +46,7 @@ const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
   projectId: deprecatedProjectIdFlag,
   lang: Flag.Literals("lang", GEN_TYPES_LANGUAGES).pipe(
-    Flag.withDescription("Output language of the generated types. (default typescript)"),
+    Flag.withDescription("Output language of the generated types."),
     Flag.withDefault("typescript"),
   ),
   schema: Flag.String("schema").pipe(
@@ -64,7 +65,7 @@ const config = {
     Flag.withDefault(false),
   ),
   queryTimeout: Flag.String("query-timeout").pipe(
-    Flag.withDescription("Maximum timeout allowed for the database query. (default 15s)"),
+    Flag.withDescription("Maximum timeout allowed for the database query."),
     Flag.withDefault("15s"),
   ),
 } as const;
@@ -117,11 +118,13 @@ const genTypesHandler = (flags: CliCommand.Command.Config.Infer<typeof commandCo
     withCommandTelemetry({
       flags,
       config: flagsConfig,
+      omitAliasesFor: ["schema"],
     }),
     withJsonErrorHandling,
   );
 
 export const genTypesCommand = Command.make("types", commandConfig).pipe(
+  withSidebar({ title: "Generate types (Postgres schema)" }),
   Command.withDescription("Generate types from Postgres schema."),
   Command.withShortDescription("Generate types from Postgres schema"),
   Command.withExamples([

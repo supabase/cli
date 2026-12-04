@@ -1,10 +1,15 @@
+import { wrapTerminalText } from "../../shared/output/wrap-terminal-text.ts";
 import { hasGatewayLogs } from "../../command-internal/logs/local-sources.ts";
 import { logEvent, markerText } from "../../command-internal/stack-log-events.ts";
-import { Clock, Effect, FileSystem, Option, Path, Result, Schema, Stream } from "effect";
+import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from "effect";
 import { gatewayLog } from "@supabase/stack/effect";
 import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
 import { OutputFlag } from "../../command-internal/global-flags.ts";
-import { missingStackAdvice, StackTargetResolver } from "../../command-internal/stack-target.ts";
+import {
+  missingStackAdvice,
+  StackTargetResolver,
+  stackOptInAdvice,
+} from "../../command-internal/stack-target.ts";
 import { parseTargetSelector } from "../../command-internal/target/target-selector.ts";
 import { stripControlSequences } from "../../shared/output/strip-control-sequences.ts";
 import { resolveTarget } from "../../command-internal/target/resolve-target.ts";
@@ -21,7 +26,7 @@ import { Output } from "../../shared/output/output.service.ts";
 import { Stdin } from "../../shared/runtime/stdin.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
 import { encodeHtmlSafeJsonIndented } from "../../command-internal/html-safe-json.ts";
-import { renderLogsRows, renderLogsSources, wrapLogsText } from "./logs.display.ts";
+import { renderLogsRows, renderLogsSources } from "./logs.display.ts";
 import { hostedSources, severityServices } from "./logs.catalog.ts";
 import { logsWindow } from "./logs.format.ts";
 import { LogsInputError } from "./logs.errors.ts";
@@ -172,11 +177,10 @@ export const logs = Effect.fn("logs")(function* (input: LogsFlags & StackIdAlias
           "Custom SQL cannot be combined with service, resource, kind, level, search, or stack filters.",
       });
     const args = yield* Effect.serviceOption(CliArgs);
-    const { selection } = yield* Result.match(
+    const { selection } = yield* Effect.fromResult(
       parseTargetSelector(flags, {
         remoteConflict: Option.getOrUndefined(args)?.remoteConflict === true,
       }),
-      { onFailure: Effect.fail, onSuccess: Effect.succeed },
     );
     if (selection._tag === "DbUrl")
       return yield* new LogsInputError({ message: "Logs do not support database URLs." });
@@ -193,8 +197,7 @@ export const logs = Effect.fn("logs")(function* (input: LogsFlags & StackIdAlias
     const sql = yield* sqlInput(flags);
     if (target.kind === "local" && (yield* currentProjectStateMode) !== "stack")
       return yield* new LogsInputError({
-        message:
-          "Local logs require the experimental stack backend. Set SUPABASE_EXPERIMENTAL_STACK=1 or [experimental] stack = true in supabase/config.toml, or use --remote for hosted logs.",
+        message: `Local logs require the experimental stack backend. ${yield* stackOptInAdvice()} Or use --remote for hosted logs.`,
       });
     const output = yield* Output;
     const interactive = yield* useLogsBrowser();
@@ -235,7 +238,7 @@ export const logs = Effect.fn("logs")(function* (input: LogsFlags & StackIdAlias
         else {
           const text = filteredText(row);
           yield* output.raw(
-            `${wrap ? wrapLogsText(text, width) : stripControlSequences(text.replaceAll("\r", "\\r").replaceAll("\n", "\\n"))}\n`,
+            `${wrap ? wrapTerminalText(text, width) : stripControlSequences(text.replaceAll("\r", "\\r").replaceAll("\n", "\\n"))}\n`,
           );
         }
       }
@@ -324,8 +327,7 @@ export const logsSources = Effect.fn("logs.sources")(function* (
     }
     if ((yield* currentProjectStateMode) !== "stack")
       return yield* new LogsInputError({
-        message:
-          "Local log discovery requires the experimental stack backend. Set SUPABASE_EXPERIMENTAL_STACK=1 or [experimental] stack = true in supabase/config.toml, or use --remote for hosted sources.",
+        message: `Local log discovery requires the experimental stack backend. ${yield* stackOptInAdvice()} Or use --remote for hosted sources.`,
       });
     return yield* Effect.gen(function* () {
       const resolver = yield* StackTargetResolver;

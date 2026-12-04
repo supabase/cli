@@ -57,6 +57,7 @@ import {
   initializeStackDatabase,
   projectCatalogOverlay,
 } from "../../../../command-internal/stack-bootstrap.ts";
+import { checkBucketFileSizeLimits } from "../../../../command-internal/storage-bucket-limits.ts";
 import { stackStorageCredentialsFor } from "../../../../command-internal/stack-storage.ts";
 import {
   hasConfiguredBuckets,
@@ -87,8 +88,10 @@ import {
   describeStackSelector,
   failedOutcomesDetail,
   mapTargetError,
+  otherBranchStacks,
   rejectStackOutput,
   selectStack,
+  sharedMemorySuggestion,
   StackApi,
   stackCapabilityForService,
   StackTargetResolver,
@@ -167,7 +170,9 @@ const stackError = (
     const service = members.find((member) => member.id === id)?.service;
     return service === undefined ? id : `${service} (${id})`;
   });
-  const suggestion = portConflictSuggestion(cause.conflict, requested, portSaved, configFile);
+  const suggestion =
+    portConflictSuggestion(cause.conflict, requested, portSaved, configFile) ??
+    sharedMemorySuggestion(`${cause.message}\n${detail ?? ""}`);
   return new StackCommandStartError({
     reason: "stack",
     message: cause.message,
@@ -313,7 +318,7 @@ const settingKeyLabel = (
 
 /**
  * One setting behind an incompatible path, reported as the JSON/stream-json error envelope's
- * `stack_changes` entries (contract documented in `SIDE_EFFECTS.md`). `editable` marks whether `key` is a
+ * `stack_changes` entries. `editable` marks whether `key` is a
  * config key or env var the user can revert, or plain wording otherwise.
  */
 interface StructuredSettingChange {
@@ -453,7 +458,7 @@ const dedupe = (values: ReadonlyArray<string>): ReadonlyArray<string> => [...new
  * The exact `supabase stack destroy` invocation that recreates this stack. Always targets the
  * full ID: a name re-resolves against the caller's current `--workdir`, which can point at a
  * different project's stack of the same name. Omits `--yes` on purpose, since destroying deletes
- * local database data (details in `SIDE_EFFECTS.md`).
+ * local database data.
  */
 const destroyCommandFor = (id: string): string => `supabase stack destroy --stack ${id}`;
 
@@ -629,7 +634,32 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       ),
     );
     if (target.id === undefined || !target.hostRunning) yield* startConfig;
-    if (target.id === undefined) yield* ensurePostgresUser;
+    // Buckets are seeded only into an empty composition, so only such a start checks their limits.
+    const checkSeededBucketLimits = (
+      config: Effect.Success<ReturnType<typeof loadStartConfig>>["config"],
+    ) =>
+      config.source.storage.enabled && !exclusions.includes("storage")
+        ? checkBucketFileSizeLimits({ config: config.source, document: config.document }).pipe(
+            Effect.mapError(
+              (error) =>
+                new StackCommandStartError({
+                  reason: "invalid-config",
+                  configIssue: "project-config",
+                  message: error.message,
+                  cause: error,
+                }),
+            ),
+          )
+        : Effect.void;
+    if (target.id === undefined) {
+      yield* checkSeededBucketLimits((yield* startConfig).config);
+      yield* ensurePostgresUser;
+      const others = yield* otherBranchStacks(target.projectRoot, target.name);
+      if (others !== undefined)
+        yield* output.info(
+          `Creating a new stack for this branch. This project has stacks on other branches: ${others}.`,
+        );
+    }
     const stateRoot = path.join(settings.supabaseHome, "stacks");
     const cacheRoot = path.join(settings.supabaseHome, "cache", "stack");
     const resolveRequested = (
@@ -884,6 +914,8 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
         suggestion: "Destroy the standalone database before starting this stack.",
       });
     const { config, keys, toml, apiTls } = yield* startConfig;
+    if (target.id !== undefined && composition.members.length === 0)
+      yield* checkSeededBucketLimits(config);
     // Reuses the creations resolved for a fresh owner's re-plan above instead of reading the
     // Functions dotenv a second time. A new stack has none yet, and a live owner's were resolved
     // silently, so both resolve here with warnings.
@@ -993,8 +1025,8 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
           continue;
         const status = yield* stack.services.get(candidate.id).pipe(
           Effect.flatMap((instance) => instance.status),
-          Effect.map(Option.some),
-          Effect.catchTag("StackError", () => Effect.succeed(Option.none())),
+          Effect.asSome,
+          Effect.catchTag("StackError", () => Effect.succeedNone),
         );
         if (
           Option.isSome(status) &&

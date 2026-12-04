@@ -22,7 +22,11 @@ import {
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { homedir } from "node:os";
 
-import { type SpawnedSupabase, spawnSupabase } from "../../../../tests/helpers/cli.ts";
+import {
+  requireCliSuccess,
+  type SpawnedSupabase,
+  spawnSupabase,
+} from "../../../../tests/helpers/cli.ts";
 import { generateLocalJwt } from "../../../command-internal/local-jwt.ts";
 import { destroyTestStack } from "../../../../tests/helpers/stack-cleanup.ts";
 import { stackArtifactCacheRoot } from "../../../../tests/helpers/stack-artifacts.ts";
@@ -61,7 +65,7 @@ const fixture = Effect.fn("FunctionsServeE2e.fixture")(function* (
   yield* fs.makeDirectory(path.join(functionsRoot, "hello"), { recursive: true });
   yield* fs.writeFileString(
     path.join(root, "supabase", "config.toml"),
-    'project_id = "functions-serve-e2e"\n[experimental]\nstack = true\n[db]\nmajor_version = 17\n[edge_runtime]\nenabled = true\n',
+    'project_id = "functions-serve-e2e"\n[experimental.stack]\nenabled = true\n[db]\nmajor_version = 17\n[edge_runtime]\nenabled = true\n',
   );
   yield* fs.writeFileString(
     path.join(functionsRoot, "hello", "index.ts"),
@@ -171,7 +175,7 @@ const serve = Effect.fn("FunctionsServeE2e.serve")(function* (
   const child = yield* spawnSupabase(["functions", "serve", ...flags], {
     cwd: root,
     home,
-    env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+    env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
     exitTimeoutMs: 120_000,
   }).pipe(
     Effect.mapError((cause) => new FunctionsServeE2eError({ message: "CLI spawn failed", cause })),
@@ -189,7 +193,7 @@ const serve = Effect.fn("FunctionsServeE2e.serve")(function* (
 const interrupt = Effect.fn("FunctionsServeE2e.interrupt")(function* (child: SpawnedSupabase) {
   yield* child.kill("SIGINT");
   const exit = yield* child.waitForExit(120_000);
-  expect(exit.exitCode, `stdout:\n${child.stdout()}\nstderr:\n${child.stderr()}`).toBe(0);
+  requireCliSuccess(exit, "supabase functions serve shutdown");
 });
 
 const invoke = Effect.fn("FunctionsServeE2e.invoke")(function* (

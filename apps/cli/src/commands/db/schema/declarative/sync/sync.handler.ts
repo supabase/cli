@@ -6,7 +6,9 @@ import {
   resolveYesWithProjectEnv,
 } from "../../../../../command-internal/global-flags.ts";
 import { promptYesNo } from "../../../../../command-internal/prompt-yes-no.ts";
+import { ignoreStdoutClosed } from "../../../../../shared/output/errors.ts";
 import { Output } from "../../../../../shared/output/output.service.ts";
+import { ProcessControl } from "../../../../../shared/runtime/process-control.service.ts";
 import { Tty } from "../../../../../shared/runtime/tty.service.ts";
 import { CliConfigValues } from "../../../../../config/cli-config-values.service.ts";
 import { CommandSettings } from "../../../../../config/command-settings.service.ts";
@@ -43,6 +45,7 @@ import {
 import {
   DeclarativeApplyError,
   DeclarativeCompatibilityError,
+  DeclarativeDestructiveChangesError,
   DeclarativeMutuallyExclusiveFlagsError,
   DeclarativeNoFilesGeneratedError,
   DeclarativeNonInteractiveError,
@@ -61,7 +64,7 @@ import { currentShellPlatform } from "../../../../../command-internal/shell-quot
 import { rejectStackSelectorOnLegacy } from "../../../../../command-internal/stack-target.ts";
 import { warnFormerDeclarativeDefault } from "../declarative.former-default.ts";
 import { appendExtensionDeclarations } from "../declarative.extension-repair.ts";
-import { requirePgDelta } from "../declarative.gate.ts";
+import { pgDeltaAccess } from "../declarative.gate.ts";
 import {
   type DeclarativeRunContext,
   type DeclarativeSyncResult,
@@ -100,14 +103,15 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
   const yes = yield* resolveYesWithProjectEnv(projectEnv);
   const dnsResolver = yield* DnsResolverFlag;
   const seam = yield* DeclarativeSeam;
+  const processControl = yield* ProcessControl;
 
   yield* Effect.gen(function* () {
     yield* rejectStackSelectorOnLegacy;
     if ((yield* currentStackBackend).kind === "stack") yield* stackRequireSelected;
     const toml = yield* readDbConfig(fs, path, cliSettings.workdir);
     // Gate before the mutex check below — order matters; see
-    // requirePgDelta's doc comment for why.
-    yield* requirePgDelta({
+    // pgDeltaAccess's doc comment for why.
+    yield* pgDeltaAccess.check({
       experimental,
       pgDeltaEnabled: toml.pgDelta.enabled,
       configPath: toml.configFile.path,
@@ -190,7 +194,8 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
       const noFiles = new DeclarativeNonInteractiveError({
         message: "no declarative schema found. Run supabase db schema declarative generate first",
       });
-      if (!tty.stdinIsTty && !yes) return yield* noFiles;
+      /* `--exit-code` never prompts, bootstraps or repairs. */
+      if ((!tty.stdinIsTty && !yes) || flags.exitCode) return yield* noFiles;
       // `--yes`/`SUPABASE_YES` auto-confirms, but still echoes the `<label> [Y/n] y` stderr line
       // via `promptYesNo` rather than skipping it.
       const ok = yield* promptYesNo(
@@ -326,7 +331,7 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
             ].join("\n"),
           });
         }
-        if (!tty.stdinIsTty || yes) return yield* error;
+        if (!tty.stdinIsTty || yes || flags.exitCode) return yield* error;
 
         yield* output.raw(`${yellow(error.message)}\n`, "stderr");
         const choice = yield* output.promptSelect("How would you like to continue?", [
@@ -395,7 +400,7 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
           platform: currentShellPlatform(),
         },
       });
-      if (!tty.stdinIsTty || yes) {
+      if (!tty.stdinIsTty || yes || flags.exitCode) {
         return yield* new DeclarativeCompatibilityError({
           message: gate.message,
           suggestion: gate.suggestion,
@@ -455,10 +460,41 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
     // Step 3: empty diff.
     if (result.diffSQL.trim().length < 2) {
       yield* output.raw("No schema changes found\n", "stderr");
+      if (flags.exitCode && output.format !== "text") {
+        yield* output.success("No schema changes found.", {
+          changed: false,
+          sql: "",
+          destructive: [],
+        });
+      }
       return;
     }
     yield* output.raw("Generated migration SQL:\n", "stderr");
     yield* output.raw(`${result.diffSQL}\n`, "stderr");
+    if (flags.failOnDestructive && result.dropWarnings.length > 0) {
+      return yield* new DeclarativeDestructiveChangesError({
+        message: "Found destructive changes in schema diff; no migration was written.",
+        detail: result.dropWarnings.join("\n"),
+        suggestion: flags.exitCode
+          ? "Check that these destructive changes are expected, then rerun without --fail-on-destructive and --exit-code to write the migration."
+          : "Check that these destructive changes are expected, then rerun without --fail-on-destructive to write the migration.",
+      });
+    }
+    if (flags.exitCode) {
+      if (output.format === "text") {
+        yield* output.raw("Exiting 2: schema changes found (--exit-code).\n", "stderr");
+      } else {
+        /* The CLI still exits 2 if its stdout reader closes before the result is written. */
+        yield* ignoreStdoutClosed(
+          output.success("Schema changes found.", {
+            changed: true,
+            sql: result.diffSQL,
+            destructive: result.dropWarnings,
+          }),
+        );
+      }
+      return yield* processControl.setExitCode(2);
+    }
 
     // Step 4: resolve migration name (prompt in TTY when --name unset).
     const file = Option.getOrElse(flags.file, () => DEFAULT_SYNC_NAME);

@@ -22,8 +22,10 @@ src/commands/<command>/
   <command>.command.ts   # command definition, flags, layer provision
   <command>.handler.ts   # command implementation
   <command>.errors.ts    # domain errors
-  SIDE_EFFECTS.md        # required compatibility contract
 ```
+
+Generated Management API commands have no folder of their own; the generated
+[`src/commands/api/generated.md`](src/commands/api/generated.md) is their per-command reference.
 
 Register every command in `src/cli/root.ts`. Keep `.format.ts` and `.encoders.ts` pure. Handler
 phase spans are named `<command>.<phase>`; see the root tracing rule. Read `src/shared/` and the
@@ -59,15 +61,12 @@ limits; put richer content in reference page bodies.
 
 The established CLI surface is a contract: command paths, flags, output text and streams,
 filesystem paths, API routes and request shapes, exit codes, and telemetry event timing and
-payloads. Use current tests, command `SIDE_EFFECTS.md`, and shipped behavior as the source of
-truth. Update tests and side-effect documentation with intentional behavior changes.
+payloads. Use current tests, the error-tag fixture, the telemetry event catalog, and shipped
+behavior as the source of truth. Update the tests, fixture, catalog entries, and user docs that
+an intentional behavior change affects.
 
 State locations are also public: preserve `~/.supabase/…`, `<workdir>/supabase/.temp/…`, and
 native keyring entries. Do not move or rename them.
-
-Every command has a `SIDE_EFFECTS.md` based on the [template](src/SIDE_EFFECTS_TEMPLATE.md), documenting exact
-files and formats, API calls and shapes, environment variables, and exit codes. Keep it accurate;
-it is the command compatibility checklist and an input to E2E coverage.
 
 Every applicable command must preserve these invariants:
 
@@ -106,9 +105,7 @@ rather than deleting it; `db remote commit` is the reference:
   `withJsonErrorHandling`. Provide only `commandRuntimeLayer` and `telemetryStateLayer`.
 - Keep the old flag and argument config so existing invocations reach the removal error, not a
   parse error, and register the command with `Command.unlisted`.
-- Delete the handler, its tests, and its docs pages, and drop it from `DOCS_EXCLUDED`.
-- `SIDE_EFFECTS.md` documents exit 1, the removal message and suggestion, and the post-run
-  `telemetry.json` read and write under `SUPABASE_HOME`.
+- Delete the handler, its tests, and its docs pages, and remove its `withDeprecated` annotation.
 - Test every tombstone through the real parser with and without its old flags, asserting the
   `RemovedSurfaceError` message and suggestion.
 
@@ -189,8 +186,8 @@ Resolve opt-in booleans with `shared/config/experimental-feature.ts`: a shell bo
 values are typed failures on applicable command paths. Disabled families are absent from the
 command tree, help, and completion; enabled help is marked experimental and stays out of stable
 generated command documentation. Environment opt-ins do not write project configuration, except
-`supabase init` (and blank `bootstrap`) with `SUPABASE_EXPERIMENTAL_STACK=1`, which persists
-`experimental.stack = true` and omits Docker-era default ports.
+`supabase init` (and blank `bootstrap`) with `SUPABASE_EXPERIMENTAL_STACK_ENABLED=1`, which persists
+`[experimental.stack] enabled = true` and omits Docker-era default ports.
 Keep config-discovery failure policy explicit and cover TOML, JSON, precedence, and disabled
 behavior.
 
@@ -198,7 +195,7 @@ Experimental paths may change outside the stable compatibility promise, but befo
 family identify published config, disk, server, and telemetry boundaries and record the approved
 compatibility decision in the PR. For the Compute transition, no local compatibility aliases or
 migrations are required. Compute error tags intentionally start new fingerprints; server-owned
-contracts remain unchanged. Update tests, generated schemas, and side-effect documentation.
+contracts remain unchanged. Update tests, generated schemas, and user docs.
 
 ## Telemetry
 
@@ -207,9 +204,10 @@ contracts remain unchanged. Update tests, generated schemas, and side-effect doc
 > [`src/shared/telemetry/error-tag-stability.unit.test.ts`](src/shared/telemetry/error-tag-stability.unit.test.ts)
 > compares every CLI and `@supabase/config` tag with the committed snapshot.
 
-Native commands use `withCommandTelemetry` from `telemetry/command-telemetry.ts`; pass the
-handler's `flags`, and pass its own `config` when it has choice flags. Preserve the established
-property shape (`flags`, `is_agent`, and `env_signals`), use canonical names and keys from the
+Use `withCommandTelemetry({ flags, config })` for native commands so telemetry can resolve handler
+keys and local shorthands to canonical flag names and recognize declared choices. When migrating a
+`{ flags }` caller, compare long and short invocations. Use `omitAliasesFor` for shorthands that
+were not counted so per-flag counts stay comparable. Preserve the established property shape (`flags`, `is_agent`, and `env_signals`), use canonical names and keys from the
 [event catalog](src/shared/telemetry/event-catalog.ts), and redact sensitive values.
 
 `safeFlags` may include only values that carry no user data. Keep the established safe project,
@@ -225,8 +223,12 @@ path-valued `--output` remains redacted. Keep free-form user content redacted.
 Do not remove, rename, or reshape custom events. Preserve login aliasing after token persistence,
 link project and organization identity after the link write (including branch-link metadata),
 stack-started after health succeeds, and upgrade-suggested billing-gate events with their existing
-envelope and payload semantics. Use the catalog and the relevant command `SIDE_EFFECTS.md` for
-the complete current event contract.
+envelope and payload semantics. Use the catalog and the telemetry tests for the complete current
+event contract.
+
+Telemetry opt-out: every send goes through the `Analytics` layer, every reader and writer of
+`telemetry.json` resolves it from `TelemetryRuntime.configDir`, and event and group properties
+carry no user-chosen names.
 
 ## Error classification
 
@@ -261,8 +263,7 @@ Plan-gated denials carry an optional `entitlement: { feature, upgrade_url }` on 
 `executeRaw` caller that builds its own status error attaches it with `planGateFromResponse`. The
 json and stream-json error object carries it, the text layer's `fail` prints the upgrade hint from
 it, and `withCommandTelemetry` fires `cli_upgrade_suggested` from it, so a handler that rebuilds a
-mapped status error must forward it. `suggestUpgrade` prints and fires only on its
-entitlements-lookup fallback.
+mapped status error must forward it.
 
 ## Targets and hosted consent
 

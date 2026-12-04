@@ -4,8 +4,7 @@ import type { PlatformError } from "effect/PlatformError";
 import { InvalidProjectRootError, InvalidStackIdentityError } from "./Errors.ts";
 import { StackIdSchema } from "./StackId.ts";
 import { resolveGitBranchContext } from "./GitBranchContext.ts";
-
-const DEFAULT_STACK_NAME = "default";
+import { DEFAULT_STACK_NAME } from "../Defaults.ts";
 
 export interface StackIdentity {
   readonly projectRoot: string;
@@ -83,7 +82,9 @@ export const resolveStackIdentity = Effect.fn("Identity.resolveStackIdentity")(f
 
     const stackName = options.name ?? DEFAULT_STACK_NAME;
     if (stackName.trim().length === 0) {
-      return yield* identityFailure("The stack name must not be blank", { name: options.name });
+      return yield* identityFailure("The stack name must not be blank", {
+        stackName: options.name,
+      });
     }
 
     const branchContext = yield* resolveGitBranchContext(canonicalProjectRoot);

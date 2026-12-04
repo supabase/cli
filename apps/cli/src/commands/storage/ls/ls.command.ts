@@ -7,7 +7,7 @@ import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
-import { requireExperimental } from "../../../command-internal/experimental-gate.ts";
+import { requiredExperimentalAccess } from "../../../command-internal/experimental-gate.ts";
 import { storageGatewayRuntimeLayer } from "../../../command-internal/storage-runtime.layer.ts";
 import { STORAGE_PERMISSIONS, storageTargetFlags } from "../storage.flags.ts";
 import { storageLs } from "./ls.handler.ts";
@@ -40,15 +40,20 @@ export const storageLsCommand = Command.make("ls", config).pipe(
   withPermissions(STORAGE_PERMISSIONS),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
-      yield* requireExperimental;
-      const telemetryFlags = {
-        recursive: flags.recursive,
-      };
-      return yield* storageLs(flags).pipe(withCommandTelemetry({ flags: telemetryFlags }));
+      yield* requiredExperimentalAccess.check;
+      return yield* storageLs(flags).pipe(
+        withCommandTelemetry({
+          flags,
+          config,
+          // Keep short forms out of the event, so per-flag counts stay comparable.
+          omitAliasesFor: ["recursive"],
+        }),
+      );
     }).pipe(withJsonErrorHandling),
   ),
   Command.provide(storageGatewayRuntimeLayer(["storage", "ls"])),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
+  requiredExperimentalAccess.annotate,
   withTargetPolicy({ group: "selectable", consent: "none", consentExemptReason: "read-only" }),
 );

@@ -3,6 +3,7 @@ import { inspect } from "node:util";
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Predicate } from "effect";
+import { convertCliConfigJsoncToToml } from "@supabase/config/convert";
 
 import { pinnedConfigProvider } from "../../../../tests/helpers/config-env-pins.ts";
 import {
@@ -10,9 +11,15 @@ import {
   mockTelemetryStateTracked,
   useTempWorkdir,
 } from "../../../../tests/helpers/command-mocks.ts";
-import { mockOutput, mockProcessControl } from "../../../../tests/helpers/mocks.ts";
+import {
+  mockOutput,
+  mockProcessControl,
+  mockStdin,
+  mockTty,
+} from "../../../../tests/helpers/mocks.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { CliEnvNameSource } from "../../../shared/config/cli-config-provider.layer.ts";
+import { initProject } from "../../../shared/init/project-init.ts";
 import { renderCliConfigTemplate } from "../../../shared/init/project-init.templates.ts";
 import type { OutputFormat } from "../../../shared/output/types.ts";
 import { configValidate } from "./validate.handler.ts";
@@ -125,7 +132,9 @@ const payloadOf = (result: { readonly successes: ReadonlyArray<{ readonly data?:
 describe("config validate integration", () => {
   it.effect("accepts the init template with no warnings", () =>
     Effect.gen(function* () {
-      const text = yield* validate(tomlFile(renderCliConfigTemplate("demo", false)));
+      const text = yield* validate(
+        tomlFile(convertCliConfigJsoncToToml(renderCliConfigTemplate("demo", false)).text),
+      );
       expect(text.failure).toBeUndefined();
       expect(text.stdout).toBe(
         "✓ supabase/config.toml is valid\n  7 values come from env(); run with --resolve-env to check them\n",
@@ -134,9 +143,12 @@ describe("config validate integration", () => {
       expect(text.exitCode).toBeUndefined();
       expect(text.flushed).toBe(true);
 
-      const json = yield* validate(tomlFile(renderCliConfigTemplate("demo", false)), {
-        format: "json",
-      });
+      const json = yield* validate(
+        tomlFile(convertCliConfigJsoncToToml(renderCliConfigTemplate("demo", false)).text),
+        {
+          format: "json",
+        },
+      );
       expect(payloadOf(json)).toEqual({
         schema_version: 1,
         valid: true,
@@ -146,6 +158,39 @@ describe("config validate integration", () => {
         remotes: [],
         unknown_values: 7,
         deferred: [],
+        errors: [],
+        warnings: [],
+      });
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("validates the config.jsonc written by init with no warnings", () =>
+    Effect.gen(function* () {
+      yield* initProject({
+        cwd: tempRoot.current,
+        force: false,
+        useOrioledb: false,
+        interactive: false,
+        yes: false,
+        withVscodeSettings: false,
+        withIntellijSettings: false,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            mockOutput({ format: "text", interactive: false }).layer,
+            mockTty(),
+            mockStdin(false),
+          ),
+        ),
+      );
+
+      const result = yield* validate({}, { format: "json" });
+
+      expect(result.failure).toBeUndefined();
+      expect(payloadOf(result)).toMatchObject({
+        valid: true,
+        file: "supabase/config.jsonc",
+        format: "jsonc",
         errors: [],
         warnings: [],
       });
@@ -185,7 +230,7 @@ describe("config validate integration", () => {
 
           ✗ db.major_version  unsupported Postgres version
             supabase/config.toml:9:17
-            help: use one of 14, 15, 17
+            help: use one of 15, 17
 
           ✗ auth.external.github.client_id  required when auth.external.github.enabled = true
             supabase/config.toml:11:2
@@ -252,7 +297,7 @@ describe("config validate integration", () => {
               "column": 17,
               "end_column": 19,
               "end_line": 9,
-              "help": "use one of 14, 15, 17",
+              "help": "use one of 15, 17",
               "key": "db.major_version",
               "line": 9,
               "path": "db.major_version",
@@ -325,7 +370,7 @@ describe("config validate integration", () => {
 
           ✗ db.major_version  unsupported Postgres version
             supabase/config.jsonc:8:28
-            help: use one of 14, 15, 17
+            help: use one of 15, 17
 
         ✗ 3 errors in supabase/config.jsonc
         "
@@ -976,6 +1021,44 @@ describe("config validate integration", () => {
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
+  it.effect("reports a custom issuer with a bad name or a relative issuer_url", () =>
+    Effect.gen(function* () {
+      const result = yield* validate(
+        tomlFile(
+          [
+            'project_id = "demo"',
+            "[auth.third_party.custom.key-cloak]",
+            "enabled = false",
+            "[auth.third_party.custom.KeyCloak]",
+            "enabled = false",
+            "[auth.third_party.custom.keycloak]",
+            "enabled = true",
+            'issuer_url = "keycloak.local/realms/demo"',
+            "",
+          ].join("\n"),
+        ),
+        { format: "json" },
+      );
+
+      expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
+        {
+          code: "invalid_value",
+          key: "auth.third_party.custom.key-cloak",
+          line: 2,
+          reason: "not a valid entry name",
+          help: "use lowercase letters, digits and underscores, starting with a letter, like keycloak_dev",
+        },
+        { code: "invalid_value", key: "auth.third_party.custom.KeyCloak", line: 4 },
+        {
+          code: "invalid_value",
+          key: "auth.third_party.custom.keycloak.issuer_url",
+          line: 8,
+          reason: "not an absolute http or https URL without credentials, a query or a fragment",
+        },
+      ]);
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
   it.effect("locates a remote without project_id inside that remote, not on the base key", () =>
     Effect.gen(function* () {
       const result = yield* validate(
@@ -1232,10 +1315,13 @@ describe("config validate integration", () => {
 
     it.effect("passes a fresh init project with warnings only", () =>
       Effect.gen(function* () {
-        const result = yield* validate(tomlFile(renderCliConfigTemplate("demo", false)), {
-          resolveEnv: true,
-          format: "json",
-        });
+        const result = yield* validate(
+          tomlFile(convertCliConfigJsoncToToml(renderCliConfigTemplate("demo", false)).text),
+          {
+            resolveEnv: true,
+            format: "json",
+          },
+        );
 
         expect(result.exitCode).toBeUndefined();
         expect(payloadOf(result)).toMatchObject({ valid: true, errors: [], deferred: [] });

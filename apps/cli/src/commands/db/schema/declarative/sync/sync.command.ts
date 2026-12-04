@@ -1,3 +1,4 @@
+import { FlagDocumentation } from "../../../../../command-internal/flag-documentation.ts";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
@@ -8,10 +9,14 @@ import { withCliConfigFlags } from "../../../../../config/cli-config-flags.ts";
 import { withJsonErrorHandling } from "../../../../../shared/output/json-error-handling.ts";
 import { parseSchemaFlags } from "../../../../../command-internal/schema-flags.ts";
 import { withCommandTelemetry } from "../../../../../telemetry/command-telemetry.ts";
-import { dbSchemaDeclarativeSharedBase } from "../declarative.shared.ts";
+import {
+  dbSchemaDeclarativeSharedBase,
+  dbSchemaDeclarativeSharedFlags,
+} from "../declarative.shared.ts";
 import { dbSchemaDeclarativeSync } from "./sync.handler.ts";
 import { dbSchemaDeclarativeSyncRuntimeLayer } from "./sync.layers.ts";
 import { cliConfigValuesLayer } from "../../../../../config/cli-config-values.layer.ts";
+import { pgDeltaAccess } from "../declarative.gate.ts";
 import { withTargetPolicy } from "../../../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAG_NAMES } from "../../../../../command-internal/stack-target.ts";
 
@@ -30,6 +35,7 @@ const config = {
   file: Flag.String("file").pipe(
     Flag.withAlias("f"),
     Flag.withDescription("Saves schema diff to a new migration file."),
+    Flag.annotate(FlagDocumentation, { defaultValue: "declarative_sync" }),
     Flag.optional,
   ),
   name: Flag.String("name").pipe(
@@ -48,6 +54,18 @@ const config = {
     ),
     Flag.optional,
   ),
+  failOnDestructive: Flag.Boolean("fail-on-destructive").pipe(
+    Flag.withDescription(
+      "Exit non-zero without writing a migration when sync warns about destructive changes, like DROP TABLE or DROP COLUMN.",
+    ),
+    Flag.withDefault(false),
+  ),
+  exitCode: Flag.Boolean("exit-code").pipe(
+    Flag.withDescription(
+      "Exit with status 2 when schema changes are found, without prompting, writing or applying a migration (errors keep exiting 1).",
+    ),
+    Flag.withDefault(false),
+  ),
 } as const;
 
 // `--no-cache` is a shared flag on the `declarative` group (read from the parent),
@@ -56,6 +74,13 @@ export type DbSchemaDeclarativeSyncFlags = CliCommand.Command.Config.Infer<typeo
   readonly noCache: boolean;
   readonly strictCoverage: boolean;
 };
+
+export const withDbSchemaDeclarativeSyncTelemetry = (merged: DbSchemaDeclarativeSyncFlags) =>
+  withCommandTelemetry({
+    flags: merged,
+    config: { ...config, ...dbSchemaDeclarativeSharedFlags },
+    exitCodeTwoIsResult: true,
+  });
 
 export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
   Command.withDescription(
@@ -71,6 +96,8 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
         "name",
         "apply",
         "no-apply",
+        "fail-on-destructive",
+        "exit-code",
         "no-cache",
         "strict-coverage",
         ...STACK_SELECTOR_FLAG_NAMES,
@@ -87,20 +114,7 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
         strictCoverage: shared.strictCoverage,
       };
       return yield* dbSchemaDeclarativeSync(merged).pipe(
-        withCommandTelemetry({
-          flags: {
-            "no-cache": merged.noCache,
-            "strict-coverage": merged.strictCoverage,
-            schema: merged.schema,
-            file: merged.file,
-            name: merged.name,
-            apply: merged.apply,
-            "no-apply": merged.noApply,
-          },
-          // Telemetry reports changed flags by canonical name, so map the shorthands: `sync
-          // -s public -f out.sql` must log `schema`/`file`.
-          aliases: { s: "schema", f: "file" },
-        }),
+        withDbSchemaDeclarativeSyncTelemetry(merged),
         withJsonErrorHandling,
       );
     }),
@@ -108,5 +122,6 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
   Command.provide(dbSchemaDeclarativeSyncRuntimeLayer),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
+  pgDeltaAccess.annotate,
   withTargetPolicy({ group: "local-only", consent: "none" }),
 );

@@ -71,9 +71,8 @@ export const selectTarget = Effect.fnUntraced(function* (
     : "This command";
   const cliArgs = yield* Effect.serviceOption(CliArgs);
   const remoteConflict = Option.getOrUndefined(cliArgs)?.remoteConflict === true;
-  const { selection, deprecations } = yield* Result.match(
+  const { selection, deprecations } = yield* Effect.fromResult(
     parseTargetSelector(flags, { remoteConflict, ...options }),
-    { onFailure: Effect.fail, onSuccess: Effect.succeed },
   );
   yield* warnTargetDeprecations(deprecations);
   return { selection, commandName };

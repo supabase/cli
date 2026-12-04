@@ -187,7 +187,7 @@ describe("loadLocalProjectContext", () => {
 
       const error = yield* loadContext(workdir).pipe(Effect.flip);
       expect(error.message).toBe(
-        "failed to read config: Invalid TOML document: incomplete declaration: value expected (line 3, column 9)",
+        "failed to read config: Invalid TOML document: invalid value (line 3, column 9)",
       );
     }).pipe(Effect.provide(layerWithShellEnv()));
   });

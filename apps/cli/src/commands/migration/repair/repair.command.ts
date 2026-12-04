@@ -1,3 +1,4 @@
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Argument, Command, Flag } from "effect/cli";
 
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
@@ -34,6 +35,7 @@ const config = {
 } as const;
 
 export const migrationRepairCommand = Command.make("repair", config).pipe(
+  withSidebar({ title: "Repair migration history table" }),
   Command.withDescription("Repair the migration history table."),
   Command.withShortDescription("Repair the migration history table"),
   Command.withHandler((flags) =>
@@ -46,19 +48,7 @@ export const migrationRepairCommand = Command.make("repair", config).pipe(
       local: flags.local,
       projectRef: flags.projectRef,
       password: flags.password,
-    }).pipe(
-      withCommandTelemetry({
-        flags: {
-          status: flags.status,
-          // `password` is a credential — always reaches telemetry as `<redacted>`.
-          password: flags.password,
-        },
-        // --status is auto-detected as safe via config below; password stays redacted.
-        config,
-        aliases: { p: "password" },
-      }),
-      withJsonErrorHandling,
-    ),
+    }).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(migrationDbRuntimeLayer(["migration", "repair"])),
   Command.provide(cliConfigValuesLayer),

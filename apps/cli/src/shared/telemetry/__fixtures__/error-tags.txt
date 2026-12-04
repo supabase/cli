@@ -1,4 +1,10 @@
 AccessTokenRequiredError
+ApiCommandNetworkError
+ApiCommandOperationFailedError
+ApiCommandStatusError
+ApiCommandUnexpectedResponseError
+ApiCommandUsageError
+ApiCommandWaitTimeoutError
 ApiMaxRetriesError
 BackupListNetworkError
 BackupListUnexpectedStatusError
@@ -76,6 +82,8 @@ ConfigConvertAlreadyJsonError
 ConfigConvertFileChangedError
 ConfigConvertLoadConfigError
 ConfigConvertOutputFlagUnsupportedError
+ConfigConvertReasonWithoutTomlTargetError
+ConfigConvertTomlExistsError
 ConfigConvertUnsupportedError
 ConfigConvertWorkdirError
 ConfigConvertWriteError
@@ -198,6 +206,7 @@ DbSetupError
 DbStartFromBackupUnsupportedError
 DeclarativeApplyError
 DeclarativeCompatibilityError
+DeclarativeDestructiveChangesError
 DeclarativeDiffError
 DeclarativeMutuallyExclusiveFlagsError
 DeclarativeNoFilesGeneratedError
@@ -315,6 +324,11 @@ InvalidProjectRefError
 InvalidRemoteProjectIdError
 InvalidSecretPairError
 InvalidServiceVersionTagError
+IssuesChecksUnavailableError
+IssuesFailOnError
+IssuesHealthAuthorizationError
+IssuesHealthUnsupportedError
+IssuesOutputFlagUnsupportedError
 KongReloadError
 LinkApiKeysNetworkError
 LinkAuthTokenError
@@ -443,10 +457,10 @@ PullOutputFlagUnsupportedError
 PullUncommittedChangesError
 PullWorkdirError
 RemoteJwksError
+RemoteJwksKidCollisionError
 RemovedSurfaceError
 ResetLocalDbFailedError
 ResetLocalDbNotRunningError
-ResetReplicationSlotsError
 RestartServicesError
 SecretsEnvFileOpenError
 SecretsEnvFileParseError
@@ -468,6 +482,8 @@ ServeLocalDbNotRunningError
 ServiceVersionNotFoundError
 ServicesEnvNotSupportedError
 ShadowDbError
+SkillDisplayOutputFlagUnsupportedError
+SkillTopicNotFoundError
 SnippetsDownloadNetworkError
 SnippetsDownloadUnexpectedStatusError
 SnippetsEnvNotSupportedError
@@ -486,13 +502,11 @@ SsoAddAttributeMappingFileError
 SsoAddMetadataFileError
 SsoAddNetworkError
 SsoAddRequiredFlagError
-SsoAddSamlDisabledError
 SsoAddUnexpectedStatusError
 SsoFlagNeedsArgumentError
 SsoInvalidFlagValueError
 SsoInvalidUuidError
 SsoListNetworkError
-SsoListSamlDisabledError
 SsoListUnexpectedStatusError
 SsoMetadataUrlInvalidError
 SsoMetadataUrlNetworkError
@@ -525,6 +539,7 @@ StackStorageUnavailableError
 StartBackupVolumeExistsError
 StartConfigLoadError
 StartInvalidConfigError
+StartPostgresMajorMismatchError
 StartSnippetsDirectoryError
 StartWorkdirError
 StatusConfigLoadError
@@ -546,6 +561,7 @@ StopVolumePruneError
 StopWorkdirError
 StorageApiKeysNetworkError
 StorageAuthTokenError
+StorageBucketFileSizeLimitError
 StorageConfigError
 StorageCopyBetweenBucketsError
 StorageFileError

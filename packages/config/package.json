@@ -29,34 +29,49 @@
   "sideEffects": false,
   "exports": {
     ".": {
-      "bun": "./src/index.ts",
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "bun": "./src/core/index.ts",
+      "types": "./dist/core/index.d.ts",
+      "default": "./dist/core/index.js"
     },
     "./internal": {
-      "bun": "./src/internal.ts",
-      "types": "./dist/internal.d.ts",
-      "default": "./dist/internal.js"
+      "bun": "./src/internal/index.ts",
+      "types": "./dist/internal/index.d.ts",
+      "default": "./dist/internal/index.js"
+    },
+    "./convert": {
+      "bun": "./src/convert/index.ts",
+      "types": "./dist/convert/index.d.ts",
+      "default": "./dist/convert/index.js"
     },
     "./io": {
-      "bun": "./src/bun.ts",
+      "bun": "./src/io/bun.ts",
       "node": {
-        "types": "./dist/node.d.ts",
-        "default": "./dist/node.js"
+        "types": "./dist/io/node.d.ts",
+        "default": "./dist/io/node.js"
       },
       "browser": {
-        "types": "./dist/io-browser.d.ts",
-        "default": "./dist/io-browser.js"
+        "types": "./dist/io/browser.d.ts",
+        "default": "./dist/io/browser.js"
       },
       "default": {
-        "types": "./dist/node.d.ts",
-        "default": "./dist/node.js"
+        "types": "./dist/io/node.d.ts",
+        "default": "./dist/io/node.js"
       }
     },
     "./effect": {
-      "bun": "./src/effect.ts",
-      "types": "./dist/effect.d.ts",
-      "default": "./dist/effect.js"
+      "bun": "./src/core/effect.ts",
+      "types": "./dist/core/effect.d.ts",
+      "default": "./dist/core/effect.js"
+    },
+    "./effect/io": {
+      "bun": "./src/io/effect.ts",
+      "types": "./dist/io/effect.d.ts",
+      "default": "./dist/io/effect.js"
+    },
+    "./effect/convert": {
+      "bun": "./src/convert/effect.ts",
+      "types": "./dist/convert/effect.d.ts",
+      "default": "./dist/convert/effect.js"
     },
     "./schema.json": "./dist/schema.json",
     "./project-schema.json": "./dist/project-schema.json"
@@ -66,7 +81,7 @@
   },
   "scripts": {
     "build": "bun run ./scripts/build.ts",
-    "types:check": "tsc --noEmit",
+    "types:check": "tsrs --noEmit",
     "test": "pnpm run test:unit",
     "test:unit": "pnpm exec turbo run @supabase/config#test:unit:run --",
     "test:unit:run": "bun --bun vitest run --project unit --coverage.reportsDirectory=coverage/unit"
@@ -75,7 +90,7 @@
     "@standard-schema/spec": "^1.1.0",
     "dedent": "^1.7.2",
     "jsonc-parser": "^3.3.1",
-    "smol-toml": "^1.8.0"
+    "smol-toml": "^1.9.1"
   },
   "devDependencies": {
     "@effect/platform-bun": "catalog:",
@@ -88,8 +103,8 @@
     "ajv": "^8.20.0",
     "effect": "catalog:",
     "semantic-release": "catalog:",
-    "typescript": "catalog:",
-    "vite": "^8.2.2",
+    "tsrs": "catalog:",
+    "vite": "^8.3.8",
     "vitest": "catalog:"
   },
   "peerDependencies": {

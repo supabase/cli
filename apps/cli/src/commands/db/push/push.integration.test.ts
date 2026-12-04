@@ -107,7 +107,7 @@ function mockResolver(
           target: input.target,
         } satisfies ResolvedDbConnection;
       }),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
   return { layer, calls };
 }
@@ -254,7 +254,7 @@ function setup(
               source: "file",
               matchesLinkedRef: true,
             }),
-    resolveOptional: () => Effect.succeed(Option.some(opts.projectRef ?? VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(opts.projectRef ?? VALID_REF),
     promptProjectRef: () => Effect.succeed(opts.projectRef ?? VALID_REF),
   });
 
@@ -798,6 +798,26 @@ describe("db push", () => {
         expect(Option.isNone(withoutYes.resolver.calls[0]!.networkBanRemoval)).toBe(true);
       }),
     );
+
+    it.effect(
+      "runs a dry run under --yes without error and tells the resolver it is a dry run",
+      () => {
+        const { layer, out, resolver, conn } = setup(tmp.current, {
+          toml: 'project_id = "test"\n',
+          files: migrationFile("20240101000000"),
+          yes: true,
+        });
+        return Effect.gen(function* () {
+          yield* dbPush({ ...linked, dryRun: true }).pipe(Effect.provide(layer));
+          expect(out.stderrText).toContain(
+            "DRY RUN: migrations will *not* be pushed to the database.",
+          );
+          expect(out.stderrText).toContain("Would push these migrations:");
+          expect(conn.execs).not.toContain("BEGIN");
+          expect(resolver.calls[0]!.dryRun).toBe(true);
+        });
+      },
+    );
   });
 
   it.effect("creates custom roles with --include-roles", () => {
@@ -1056,6 +1076,7 @@ describe("db push", () => {
       }).pipe(Effect.provide(layer));
       expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+        `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
         `POST /v1/projects/${VALID_REF}/cli/login-role`,
       ]);
       expect(projectHttp.calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
