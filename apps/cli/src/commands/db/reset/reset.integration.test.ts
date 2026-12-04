@@ -105,6 +105,7 @@ import { projectStateModeLayer } from "../../../shared/config/project-state-mode
 import { StackApi } from "../../../command-internal/stack-api.ts";
 import {
   StackCatalogSetup,
+  StackCatalogSetupError,
   type StackCatalogSetupInput,
 } from "../../../command-internal/stack-catalog-setup.ts";
 import {
@@ -1072,7 +1073,7 @@ function setup(
     stackCompositionStartFailure?: StackError;
     stackReadyFailure?: StackError;
     /** Runs after each stack catalog apply is recorded. */
-    stackCatalogApply?: Effect.Effect<void>;
+    stackCatalogApply?: Effect.Effect<void, StackCatalogSetupError>;
     httpClient?: Layer.Layer<HttpClient.HttpClient>;
     /** Runs the real `DbConfigResolver` and linked-project cache against `workdir`. */
     realLayers?: boolean;
@@ -1811,6 +1812,28 @@ describe("db reset", () => {
         expect(stackApi.compositionCalls).toEqual(["stop", "start"]);
         expect(out.stderrText).toContain("Resuming local stack services...\n");
         expect(out.stderrText).not.toContain("left stopped");
+      });
+    });
+
+    it.effect("keeps the catalog setup's firewall advice when initialization fails", () => {
+      const { layer } = setup(tmp.current, {
+        toml: 'project_id = "test"\n',
+        args: ["db", "reset"],
+        isLocal: true,
+        stackBackend: true,
+        stackCatalogApply: Effect.fail(
+          new StackCatalogSetupError({
+            message: "realtime.initialize exited with code 1",
+            suggestion: "check the host firewall",
+          }),
+        ),
+      });
+      return Effect.gen(function* () {
+        const error = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.flip);
+        expect(error).toMatchObject({
+          message: "realtime.initialize exited with code 1",
+          suggestion: "check the host firewall",
+        });
       });
     });
 

@@ -58,7 +58,11 @@ import {
 import { configFileRefOf } from "../config-advice.ts";
 import { loadStackConfig } from "../stack-config.ts";
 import { readSelectionOrBundled } from "../stack-lock.ts";
-import { catalogDatabaseServices, StackCatalogSetup } from "../stack-catalog-setup.ts";
+import {
+  catalogDatabaseServices,
+  catalogSuggestion,
+  StackCatalogSetup,
+} from "../stack-catalog-setup.ts";
 import {
   initializeStackDatabase,
   projectCatalogOverlay,
@@ -101,8 +105,12 @@ const notRunning = () =>
     message: `${aqua("supabase start")} is not running.`,
   });
 
-const resetFailed = (message: string, cause?: unknown) =>
-  new ResetLocalDbFailedError({ message, ...(cause === undefined ? {} : { cause }) });
+const resetFailed = (message: string, cause?: unknown, suggestion?: string) =>
+  new ResetLocalDbFailedError({
+    message,
+    ...(cause === undefined ? {} : { cause }),
+    ...(suggestion === undefined ? {} : { suggestion }),
+  });
 
 const suggestionOf = (error: unknown): string | undefined =>
   error instanceof StackStorageUnavailableError ||
@@ -244,7 +252,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
       Effect.provideService(StackCatalogSetup, catalog.value),
       Effect.mapError((cause) =>
         !(cause instanceof StackBootstrapError)
-          ? resetFailed(cause.message)
+          ? resetFailed(cause.message, undefined, catalogSuggestion(cause))
           : cause.reason === "unavailable"
             ? new ResetLocalDbNotRunningError({ message: cause.message })
             : cause.reason === "connect"

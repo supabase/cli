@@ -41,6 +41,7 @@ interface ServiceCredentials {
 
 export class StackCatalogSetupError extends Data.TaggedError("StackCatalogSetupError")<{
   readonly message: string;
+  readonly suggestion?: string;
   readonly cause?: unknown;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
@@ -68,13 +69,31 @@ export interface StackCatalogSetupInput {
   readonly overlay?: StackCatalogOverlay;
 }
 
-const catalogError = (cause: unknown): StackCatalogSetupError =>
+const catalogError = (cause: unknown, suggestion?: string): StackCatalogSetupError =>
   cause instanceof StackCatalogSetupError
     ? cause
     : new StackCatalogSetupError({
         message: cause instanceof Error ? cause.message : String(cause),
+        ...(suggestion === undefined ? {} : { suggestion }),
         cause,
       });
+
+/* Containers reach host listeners through this alias; @supabase/stack does not export it. */
+const CONTAINER_HOST_ALIAS = "host.supabase.internal";
+
+/* Postgrex logs this when a host firewall drops a job's traffic to its own database endpoint. */
+const hostFirewallSuggestion = (databaseUrl: string, message: string): string | undefined => {
+  const url = URL.parse(databaseUrl);
+  if (url?.hostname !== CONTAINER_HOST_ALIAS) return undefined;
+  const endpoint = `${url.hostname}:${url.port}`;
+  return message.includes(`tcp connect (${endpoint}): timeout`)
+    ? `Containers could not reach ${endpoint}; check that the host firewall (for example ufw) allows traffic from containers to the host: https://github.com/supabase/cli/blob/develop/apps/cli/docs/stack-commands.md#host-firewall`
+    : undefined;
+};
+
+/** The advice a failed catalog setup carries, if the failure is one. */
+export const catalogSuggestion = (cause: unknown): string | undefined =>
+  cause instanceof StackCatalogSetupError ? cause.suggestion : undefined;
 
 type StackCatalogSetupFailure =
   | StackCatalogSetupError
@@ -152,24 +171,24 @@ const applyCatalog = Effect.fn("StackCatalogSetup.apply")(function* (
 
       yield* Effect.forEach(
         input.target.databaseServices,
-        (service) =>
-          input.target.stack.commands
-            .run(
-              serviceCommand(
-                service,
-                input.target.database.id,
-                serviceCredentials,
-                storagePath,
-                input.target.selection,
-              ),
-            )
-            .pipe(
-              Effect.asVoid,
-              Effect.mapError(catalogError),
-              Effect.withSpan("StackCatalogSetup.initializeCatalogService", {
-                attributes: { service, operation: "initialize" },
-              }),
+        (service) => {
+          const command = serviceCommand(
+            service,
+            input.target.database.id,
+            serviceCredentials,
+            storagePath,
+            input.target.selection,
+          );
+          return input.target.stack.commands.run(command).pipe(
+            Effect.asVoid,
+            Effect.mapError((cause) =>
+              catalogError(cause, hostFirewallSuggestion(command.databaseUrl, cause.message)),
             ),
+            Effect.withSpan("StackCatalogSetup.initializeCatalogService", {
+              attributes: { service, operation: "initialize" },
+            }),
+          );
+        },
         { concurrency: "unbounded", discard: true },
       );
 

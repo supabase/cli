@@ -46,7 +46,10 @@ import {
   NetworkIdFlag,
 } from "../../../command-internal/global-flags.ts";
 import type { OutputFormat } from "../../../shared/output/types.ts";
-import { LocalDockerEngine } from "../../../command-internal/db-bootstrap/local-db-running.ts";
+import {
+  LocalDbRunningError,
+  LocalDockerEngine,
+} from "../../../command-internal/db-bootstrap/local-db-running.ts";
 import { ContainerStartError } from "../../../command-internal/db-bootstrap/container-lifecycle.ts";
 import { HealthCheckTimeoutError } from "../../../command-internal/db-bootstrap/health-check.ts";
 import { DbConnectError } from "../../../command-internal/db-connection.errors.ts";
@@ -570,7 +573,12 @@ function setup(opts: SetupOpts = {}) {
     Layer.succeed(StackCatalogSetup, {
       apply: (input) =>
         opts.catalogFails === true
-          ? Effect.fail(new StackCatalogSetupError({ message: "catalog setup failed" }))
+          ? Effect.fail(
+              new StackCatalogSetupError({
+                message: "catalog setup failed",
+                suggestion: "check the host firewall",
+              }),
+            )
           : Effect.sync(() => {
               catalogApplied.push({ serviceCount: input.target.databaseServices.length });
             }),
@@ -2582,6 +2590,28 @@ describe("db start stack backend", () => {
         suggestion: expect.stringMatching(
           /`supabase stack list`.*`supabase stack stop --stack <id>`.*`supabase stack prune --dry-run`/,
         ),
+      });
+    });
+  });
+
+  it.effect("keeps the catalog setup's firewall advice when initialization fails", () => {
+    const { layer } = setup({ catalogFails: true });
+    const fixture = stackFixture(false);
+    return Effect.gen(function* () {
+      const error = yield* dbStart(DEFAULT_FLAGS).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layer,
+            stackBackendLayer("stack"),
+            stackLayer(tempRoot.current, fixture, false),
+          ),
+        ),
+        Effect.flip,
+      );
+      expect(error).toBeInstanceOf(LocalDbRunningError);
+      expect(error).toMatchObject({
+        message: "failed to start local database: catalog setup failed",
+        suggestion: "check the host firewall",
       });
     });
   });

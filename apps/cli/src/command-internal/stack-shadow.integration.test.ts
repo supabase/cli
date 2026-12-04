@@ -26,7 +26,11 @@ import { DbConnection } from "./db-connection.service.ts";
 import { dbConnectionLayer } from "./db-connection.sql-pg.layer.ts";
 import { loadLocalProjectContext } from "./local-project-context.ts";
 import { StackApi, stackApiLayer } from "./stack-api.ts";
-import { StackCatalogSetup, stackCatalogSetupLayer } from "./stack-catalog-setup.ts";
+import {
+  StackCatalogSetup,
+  StackCatalogSetupError,
+  stackCatalogSetupLayer,
+} from "./stack-catalog-setup.ts";
 import { parseConnectionString } from "./db-config.parse.ts";
 import {
   stackAcquireShadowDatabase,
@@ -34,7 +38,7 @@ import {
   stackShadowRuntime,
   stackWithShadowDatabase,
 } from "./stack-shadow.ts";
-import type { ShadowSetupInput } from "./db-bootstrap/shadow-database.ts";
+import { ShadowDbError, type ShadowSetupInput } from "./db-bootstrap/shadow-database.ts";
 import type { ArtifactPin } from "@supabase/stack/internal/artifacts";
 import {
   database15,
@@ -52,6 +56,7 @@ const recordingApi = (
   restoreFailures = 0,
   warmReadyFailures = 0,
   startFailure?: string,
+  startsWithoutEngine = false,
 ) =>
   Layer.effect(
     StackApi,
@@ -73,11 +78,13 @@ const recordingApi = (
                 const restored = yield* Ref.make(false);
                 return {
                   ...instance,
-                  start:
-                    startFailure === undefined
+                  start: startsWithoutEngine
+                    ? Effect.void
+                    : startFailure === undefined
                       ? instance.start
                       : Effect.fail(new StackError({ operation: "start", message: startFailure })),
                   ready: Effect.gen(function* () {
+                    if (startsWithoutEngine) return;
                     if (yield* Ref.get(restored)) {
                       const remaining = yield* Ref.getAndUpdate(readyFailures, (value) =>
                         Math.max(0, value - 1),
@@ -557,6 +564,46 @@ describe("stack shadow databases", () => {
           suggestion: expect.stringMatching(
             /`supabase stack list`.*`supabase stack stop --stack <id>`.*`supabase stack prune --dry-run`/,
           ),
+        });
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    120_000,
+  );
+
+  it.live(
+    "keeps the catalog setup's firewall advice when the shadow initialization fails",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-shadow-catalog-" });
+        const error = yield* stackWithShadowDatabase(input(fs, path, root), () => Effect.void, {
+          runtime: "native",
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              recordingApi([], [], 0, 0, undefined, true),
+              Layer.succeed(StackCatalogSetup, {
+                apply: () =>
+                  Effect.fail(
+                    new StackCatalogSetupError({
+                      message: "realtime.initialize exited with code 1",
+                      suggestion: "check the host firewall",
+                    }),
+                  ),
+              }),
+              dbConnectionLayer,
+              runtimeInfoLayer,
+              mockCommandSettings({ workdir: root, supabaseHome: root }),
+              mockOutput().layer,
+            ),
+          ),
+          Effect.flip,
+        );
+
+        expect(error).toBeInstanceOf(ShadowDbError);
+        expect(error).toMatchObject({
+          message: "realtime.initialize exited with code 1",
+          suggestion: "check the host firewall",
         });
       }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
     120_000,

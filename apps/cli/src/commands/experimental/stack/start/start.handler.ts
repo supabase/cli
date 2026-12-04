@@ -51,7 +51,10 @@ import {
 } from "../../../../command-internal/config-advice.ts";
 import { loadConfigFileRef } from "../../../../command-internal/config-file-ref.ts";
 import { readDbConfig } from "../../../../command-internal/db-config.read.ts";
-import { catalogDatabaseServices } from "../../../../command-internal/stack-catalog-setup.ts";
+import {
+  catalogDatabaseServices,
+  catalogSuggestion,
+} from "../../../../command-internal/stack-catalog-setup.ts";
 import {
   applyStackWebhooksOnly,
   initializeStackDatabase,
@@ -171,6 +174,7 @@ const stackError = (
     return service === undefined ? id : `${service} (${id})`;
   });
   const suggestion =
+    catalogSuggestion(cause) ??
     portConflictSuggestion(cause.conflict, requested, portSaved, configFile) ??
     sharedMemorySuggestion(`${cause.message}\n${detail ?? ""}`);
   return new StackCommandStartError({

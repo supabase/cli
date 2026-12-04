@@ -24,7 +24,11 @@ import { ensureStackWebhookSchema } from "./db-bootstrap/db-setup.ts";
 import { parseConnectionString } from "./db-config.parse.ts";
 import { DbConnection, type DbSession } from "./db-connection.service.ts";
 import { dbConnectionLayer } from "./db-connection.sql-pg.layer.ts";
-import { stackCatalogSetupLayer, StackCatalogSetup } from "./stack-catalog-setup.ts";
+import {
+  catalogSuggestion,
+  stackCatalogSetupLayer,
+  StackCatalogSetup,
+} from "./stack-catalog-setup.ts";
 import { destroyTestStack } from "../../tests/helpers/stack-cleanup.ts";
 import { stackArtifactCacheRoot } from "../../tests/helpers/stack-artifacts.ts";
 import { selection } from "../../tests/helpers/pins.ts";
@@ -346,6 +350,80 @@ describe("stack catalog setup", { timeout: 180_000 }, () => {
 
                   yield* runControlledSetup("failure");
                   yield* runControlledSetup("interruption");
+
+                  const failureFor = (runtimeUrl: string, log: string) =>
+                    setup
+                      .apply({
+                        target: {
+                          stack: {
+                            ...stack,
+                            commands: {
+                              ...stack.commands,
+                              run: () =>
+                                Effect.fail(
+                                  new StackError({
+                                    operation: "initialize",
+                                    message: `realtime.initialize exited with code 1\nstdout:\nfailed to connect: ** (DBConnection.ConnectionError) ${log}`,
+                                  }),
+                                ),
+                            },
+                          },
+                          database: {
+                            ...database,
+                            credentials: (options) => {
+                              const url =
+                                options?.from === "host"
+                                  ? "postgresql://u:p@127.0.0.1:54322/postgres"
+                                  : runtimeUrl;
+                              return Effect.succeed({
+                                databaseUrl: url,
+                                authDatabaseUrl: url,
+                                storageDatabaseUrl: url,
+                              });
+                            },
+                          },
+                          databaseServices: ["realtime"],
+                          selection,
+                        },
+                      })
+                      .pipe(Effect.flip);
+                  const expectNoSuggestion = Effect.fn(function* (runtimeUrl: string, log: string) {
+                    const error = yield* failureFor(runtimeUrl, log);
+                    expect(error.message).toContain(log);
+                    expect(catalogSuggestion(error)).toBeUndefined();
+                  });
+                  const alias = "postgresql://u:p@host.supabase.internal:54322/postgres";
+                  expect(
+                    catalogSuggestion(
+                      yield* failureFor(
+                        alias,
+                        "tcp connect (host.supabase.internal:54322): timeout",
+                      ),
+                    ),
+                  ).toBe(
+                    "Containers could not reach host.supabase.internal:54322; check that the host firewall (for example ufw) allows traffic from containers to the host: https://github.com/supabase/cli/blob/develop/apps/cli/docs/stack-commands.md#host-firewall",
+                  );
+                  yield* expectNoSuggestion(alias, "tcp connect (127.0.0.1:54322): timeout");
+                  yield* expectNoSuggestion(
+                    "postgresql://u:p@127.0.0.1:54322/postgres",
+                    "tcp connect (127.0.0.1:54322): timeout",
+                  );
+                  yield* expectNoSuggestion(
+                    alias,
+                    "tcp connect (host.supabase.internal:54323): timeout",
+                  );
+                  yield* expectNoSuggestion(
+                    alias,
+                    "tcp connect (host.supabase.internal:54322): connection refused",
+                  );
+                  if (runtime === "docker") {
+                    const live = new URL(databaseUrl).host;
+                    expect(
+                      catalogSuggestion(
+                        yield* failureFor(databaseUrl, `tcp connect (${live}): timeout`),
+                      ),
+                    ).toContain(`Containers could not reach ${live};`);
+                  }
                 }),
               destroyTestStack,
             );

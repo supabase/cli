@@ -471,6 +471,40 @@ one of them has none.
 
 Host listener assignment for `supabase stack` is documented in [Port intents](./supabase-home.md#port-intents).
 
+## Host firewall
+
+With rootful Docker Engine on Linux, service containers reach the stack's listeners on the host
+through the bridge gateway (`host.supabase.internal`, `172.17.0.1` on the default `docker0`
+bridge). A host firewall that drops incoming traffic from the bridge, such as ufw's default
+`deny (incoming)`, makes `start` fail when an initialization job cannot connect to
+`host.supabase.internal:<port>`. Allow TCP from the bridge to the automatic port range and to the
+ports your project config sets (`54320`-`54329` in the template plain `supabase init` writes):
+
+```sh
+sudo ufw allow in on docker0 to 172.17.0.1 port 20000:32767 proto tcp
+sudo ufw allow in on docker0 to 172.17.0.1 port 54320:54329 proto tcp
+```
+
+These rules allow incoming TCP from any container on `docker0` to host listeners at `172.17.0.1`
+on those ports. If your config moves the database or another port that containers connect to
+outside these ranges, add a rule for that port; a port only the host uses, such as
+`edge_runtime.inspector_port`, needs none. `sudo ufw delete allow` with the same arguments removes
+a rule. Rootful Podman puts containers on its own bridge (`podman0` by default, see
+`podman network inspect podman`); allow incoming TCP to the same ports on that interface.
+
+Or start a new stack on the native runtime (Linux x64/arm64), which does not use the bridge.
+Export both variables in the shell you run `start` and every later command from, so they all use
+that stack:
+
+```sh
+export SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 SUPABASE_STACK=native-dev
+supabase stack start --runtime native --stack native-dev
+```
+
+Shadow databases for `db diff`, `db pull` and `migration squash` ignore `SUPABASE_STACK`; pass
+`--stack native-dev` to those commands when they target the local stack to run the shadow on the
+native runtime as well.
+
 ## Service selection and shutdown
 
 With the current defaults, enabled non-database services with endpoints are lazy and stop after

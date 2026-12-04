@@ -6,6 +6,7 @@ import { Output } from "../shared/output/output.service.ts";
 import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
 import { StackApi } from "./stack-api.ts";
 import { initializeStackDatabase } from "./stack-bootstrap.ts";
+import { catalogSuggestion } from "./stack-catalog-setup.ts";
 import { stackProjectRuntime } from "./stack-local-database.ts";
 import { selectStackRuntime, type StackRuntime } from "./stack-runtime.ts";
 import { sharedMemorySuggestion, StackEnvSelection } from "./stack-target.ts";
@@ -44,7 +45,7 @@ interface ShadowOptions {
 
 const shadowError = (cause: { readonly message: string }) => {
   if (cause instanceof ShadowDbError) return cause;
-  const suggestion = sharedMemorySuggestion(cause.message);
+  const suggestion = catalogSuggestion(cause) ?? sharedMemorySuggestion(cause.message);
   return new ShadowDbError({
     message: cause.message,
     reason: "database",
