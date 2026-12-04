@@ -10,6 +10,7 @@ import {
   Layer,
   Option,
   Redacted,
+  Schema,
   Scope,
   Stream,
 } from "effect";
@@ -26,6 +27,7 @@ import {
   type DatabaseInstance,
   type ServiceCreationInput,
   type ServiceInstance,
+  type Stack,
   type StackError,
 } from "./effect.ts";
 import { initialization, postgres } from "./Commands.ts";
@@ -973,75 +975,127 @@ it.live("sends no call to a process that took the port of a replaced owner", () 
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.live("reports the released lease and log tail of an owner lost during an accepted call", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-lost-owner-" });
-    const options = {
-      projectRoot: root,
-      stateRoot: `${root}/state`,
-      cacheRoot: `${root}/cache`,
-      runtime: "native",
-    } satisfies Parameters<typeof create>[0];
-    const stack = yield* create(options);
-    const state = yield* StackNamespace.Service.pipe(
-      Effect.provide(StackNamespace.layer({ root: options.stateRoot })),
-    );
-    const saved = yield* state.read(stack.id);
-    if (saved === undefined) return yield* Effect.die("Expected a registered stack");
-    // This process stands in for the owner so the test orders the lease release before the drop.
-    const ownership = yield* Scope.fork(yield* Scope.Scope, "sequential");
-    const lease = yield* state.acquireLease(stack.id).pipe(Scope.provide(ownership));
-    const control = yield* bindControl();
-    const endpoint = {
-      stackId: stack.id,
-      identity: saved.identity,
-      pid: process.pid,
-      port: control.port,
-      release: yield* currentRelease,
-    };
-    const callAccepted = yield* Deferred.make<void>();
-    yield* control.server.serve(
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        if (request.method === "GET" && request.url === "/identity")
-          return HttpServerResponse.jsonUnsafe(endpoint);
-        if (request.method !== "POST" || !request.url.startsWith("/rpc"))
-          return HttpServerResponse.empty({ status: 404 });
-        yield* Deferred.succeed(callAccepted, undefined);
-        return yield* Effect.interruptible(Effect.never);
-      }),
-    );
-    yield* lease.publishHolder({
-      role: "owner",
-      pid: endpoint.pid,
-      port: endpoint.port,
-      secret: "lost-owner-secret",
-      release: endpoint.release,
-      lifetime: "detached",
-      startedAt: "2026-01-01T00:00:00.000Z",
-    });
-    const log = state.ownerLog(stack.id);
-    yield* fs.writeFileString(log, "owner started\npanic: owner lost mid-call\n");
-    const start = yield* Effect.forkScoped(stack.composition.start);
-    yield* Effect.raceFirst(
-      Deferred.await(callAccepted),
-      Fiber.await(start).pipe(
-        Effect.flatMap((exit) =>
-          Effect.die(`The call settled before the owner accepted it: ${exit}`),
+const runVersion = (stack: Stack, stdout: (bytes: Uint8Array) => Effect.Effect<void>) =>
+  stack.commands
+    .run(postgres.psql({ pin: selection.database }), {
+      args: ["--version"],
+      stdout,
+      stderr: () => Effect.void,
+    })
+    .pipe(Effect.asVoid);
+
+const RpcRequestLine = Schema.fromJsonString(Schema.TaggedStruct("Request", { id: Schema.Int }));
+
+const lostOwnerCases: ReadonlyArray<{
+  readonly name: string;
+  readonly streamsOutput: boolean;
+  readonly trigger: (
+    stack: Stack,
+    ready: Deferred.Deferred<void>,
+  ) => Effect.Effect<void, StackError>;
+}> = [
+  {
+    name: "a pending call",
+    streamsOutput: false,
+    trigger: (stack) => Effect.asVoid(stack.composition.start),
+  },
+  {
+    name: "a pending command",
+    streamsOutput: false,
+    trigger: (stack) => runVersion(stack, () => Effect.void),
+  },
+  {
+    name: "a command streaming output",
+    streamsOutput: true,
+    trigger: (stack, ready) =>
+      runVersion(stack, () => Effect.asVoid(Deferred.succeed(ready, undefined))),
+  },
+];
+
+it.live.each(lostOwnerCases)(
+  "reports the released lease and log tail of an owner lost during $name",
+  ({ streamsOutput, trigger }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-lost-owner-" });
+      const options = {
+        projectRoot: root,
+        stateRoot: `${root}/state`,
+        cacheRoot: `${root}/cache`,
+        runtime: "native",
+      } satisfies Parameters<typeof create>[0];
+      const stack = yield* create(options);
+      const state = yield* StackNamespace.Service.pipe(
+        Effect.provide(StackNamespace.layer({ root: options.stateRoot })),
+      );
+      const saved = yield* state.read(stack.id);
+      if (saved === undefined) return yield* Effect.die("Expected a registered stack");
+      // This process stands in for the owner so the test orders the lease release before the drop.
+      const ownership = yield* Scope.fork(yield* Scope.Scope, "sequential");
+      const lease = yield* state.acquireLease(stack.id).pipe(Scope.provide(ownership));
+      const control = yield* bindControl();
+      const endpoint = {
+        stackId: stack.id,
+        identity: saved.identity,
+        pid: process.pid,
+        port: control.port,
+        release: yield* currentRelease,
+      };
+      const ready = yield* Deferred.make<void>();
+      yield* control.server.serve(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          if (request.method === "GET" && request.url === "/identity")
+            return HttpServerResponse.jsonUnsafe(endpoint);
+          if (request.method !== "POST" || !request.url.startsWith("/rpc"))
+            return HttpServerResponse.empty({ status: 404 });
+          if (!streamsOutput) {
+            yield* Deferred.succeed(ready, undefined);
+            return yield* Effect.interruptible(Effect.never);
+          }
+          // Response headers go out with the first frame, so the drop happens during the body read.
+          const body = yield* Effect.orDie(request.text);
+          const { id } = yield* Effect.orDie(
+            Schema.decodeUnknownEffect(RpcRequestLine)(body.trim().split("\n")[0]),
+          );
+          const frame = `{"_tag":"Chunk","requestId":${id},"values":[{"_tag":"Stdout","bytes":"b3V0cHV0"}]}\n`;
+          return HttpServerResponse.stream(
+            Stream.concat(Stream.make(new TextEncoder().encode(frame)), Stream.never),
+          );
+        }),
+      );
+      yield* lease.publishHolder({
+        role: "owner",
+        pid: endpoint.pid,
+        port: endpoint.port,
+        secret: "lost-owner-secret",
+        release: endpoint.release,
+        lifetime: "detached",
+        startedAt: "2026-01-01T00:00:00.000Z",
+      });
+      const log = state.ownerLog(stack.id);
+      yield* fs.writeFileString(log, "owner started\npanic: owner lost mid-call\n");
+      const pending = yield* Effect.forkScoped(trigger(stack, ready));
+      yield* Effect.raceFirst(
+        Deferred.await(ready),
+        Fiber.await(pending).pipe(
+          Effect.flatMap((exit) =>
+            Effect.die(`The request settled before the owner was ready to drop it: ${exit}`),
+          ),
         ),
-      ),
-    );
-    yield* Scope.close(ownership, Exit.void);
-    yield* control.closeConnections;
+      );
+      yield* Scope.close(ownership, Exit.void);
+      yield* control.closeConnections;
 
-    const lost = yield* Effect.flip(Fiber.join(start));
+      const lost = yield* Effect.flip(Fiber.join(pending));
 
-    expect(lost.message).toContain("Owner response unavailable; the request outcome is uncertain");
-    expect(lost.message).toContain(
-      `; owner ${process.pid} no longer holds the stack lease (owner log: ${log})\nowner started\npanic: owner lost mid-call`,
-    );
-  }).pipe(Effect.scoped, Effect.provide(layer)),
+      expect(lost.message).toContain(
+        "Owner response unavailable; the request outcome is uncertain",
+      );
+      expect(lost.message).toContain(
+        `; owner ${process.pid} no longer holds the stack lease (owner log: ${log})\nowner started\npanic: owner lost mid-call`,
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.live(

@@ -383,13 +383,16 @@ const ownerGone = (cause: unknown) =>
       Predicate.hasProperty(cause.reason.cause.response, "status") &&
       cause.reason.cause.response.status === 401));
 
-/** An HTTP transport failure, such as a reset, that `ownerGone` does not count as a missing owner. */
+/**
+ * A connection lost before the response headers (`TransportError`) or during the body read
+ * (`DecodeError`); the HTTP RPC protocol reports frame-parse failures as `RpcClientDefect`.
+ */
 const lostMidCall = (cause: unknown) =>
   Schema.is(RpcClientError)(cause) &&
   !ownerGone(cause) &&
   cause.reason._tag === "HttpError" &&
   Predicate.hasProperty(cause.reason, "kind") &&
-  cause.reason.kind === "TransportError";
+  (cause.reason.kind === "TransportError" || cause.reason.kind === "DecodeError");
 
 interface Connection {
   readonly access: HostAccess;
@@ -600,6 +603,12 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
         return yield* run(current.rpc).pipe(Effect.tapError(dropIfGone(current)));
       }),
     ).pipe(Effect.retry({ times: 1, while: ownerGone }), Effect.provideContext(services));
+  const ownerFailure = (operation: string, cause: unknown, access: HostAccess | undefined) =>
+    Effect.gen(function* () {
+      const detail =
+        lostMidCall(cause) && access !== undefined ? yield* observeLostOwner(access) : undefined;
+      return yield* failure(operation, cause, undefined, detail);
+    });
   const call = <A, E, R>(
     operation: string,
     run: (rpc: Client) => Effect.Effect<A, E, R>,
@@ -609,14 +618,7 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
       const reached = yield* Ref.make<HostAccess | undefined>(undefined);
       return yield* invoke(run, reach, reached).pipe(
         Effect.catch((cause) =>
-          Effect.gen(function* () {
-            const access = yield* Ref.get(reached);
-            const detail =
-              lostMidCall(cause) && access !== undefined
-                ? yield* observeLostOwner(access)
-                : undefined;
-            return yield* failure(operation, cause, undefined, detail);
-          }),
+          Ref.get(reached).pipe(Effect.flatMap((access) => ownerFailure(operation, cause, access))),
         ),
       );
     });
@@ -849,7 +851,9 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
               started = true;
             }),
           ),
-          Stream.mapError((cause) => failure("command", cause)),
+          Stream.catch((cause) =>
+            Stream.fromEffect(ownerFailure("command", cause, current.access)),
+          ),
           Stream.runForEach((event): Effect.Effect<void, E | StackError, R> =>
             Match.valueTags(event, {
               Attached: () =>
