@@ -3,10 +3,7 @@ import { Effect } from "effect";
 
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
-import { requireHostedMutationConsent } from "../../../command-internal/hosted-consent/hosted-consent.ts";
-import { Output } from "../../../shared/output/output.service.ts";
+import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { mapHttpError, sanitizeInlineName } from "../../../command-internal/http-errors.ts";
 import {
   SecretsListNetworkError,
@@ -36,12 +33,9 @@ const mapUnsetError = mapHttpError({
   statusMessage: (_status, body) => `Unexpected error unsetting project secrets: ${body}`,
 });
 
-export const secretsUnset = Effect.fn("secrets.unset")(function* (flags: SecretsUnsetFlags) {
-  const output = yield* Output;
-  const api = yield* CommandPlatformApi;
-  const linkedProjectCache = yield* LinkedProjectCache;
-  const telemetryState = yield* TelemetryState;
-
+export const resolveUnsetProject = Effect.fn("secrets.unset.resolveProject")(function* (
+  flags: SecretsUnsetFlags,
+) {
   if (flags.all && flags.names.length > 0) {
     return yield* new SecretsUnsetInputError({
       message: "Pass secret names or --all, not both. Nothing was unset.",
@@ -55,77 +49,45 @@ export const secretsUnset = Effect.fn("secrets.unset")(function* (flags: Secrets
     });
   }
 
-  const ref = yield* resolveProjectTarget(flags);
+  return yield* resolveProjectTarget(flags);
+});
 
-  yield* Effect.gen(function* () {
-    let names: ReadonlyArray<string> = flags.names;
+export const secretsUnset = Effect.fn("secrets.unset")(function* (
+  flags: SecretsUnsetFlags,
+  ref: string,
+) {
+  const ux = yield* CommandUX;
+  const api = yield* CommandPlatformApi;
+  let names: ReadonlyArray<string> = flags.names;
 
-    if (flags.all) {
-      const all: Secrets = yield* api.v1
-        .listAllSecrets({ ref })
-        .pipe(Effect.catch(mapListErrorForUnset));
-      names = all.filter((s) => !s.name.startsWith("SUPABASE_")).map((s) => s.name);
-    }
+  if (flags.all) {
+    const all: Secrets = yield* api.v1
+      .listAllSecrets({ ref })
+      .pipe(Effect.catch(mapListErrorForUnset));
+    names = all.filter((s) => !s.name.startsWith("SUPABASE_")).map((s) => s.name);
+  }
 
-    if (names.length === 0) {
-      const message = "You have not set any function secrets, nothing to do.";
-      if (output.format === "text") {
-        yield* output.raw(`${message}\n`, "stderr");
-        return;
-      }
-      yield* output.success(message, {
-        project_ref: ref,
-        count: 0,
-        names,
-        dry_run: flags.dryRun,
-      });
-      return;
-    }
+  const result = (message: string) => ({
+    output: { project_ref: ref, count: names.length, names, dry_run: flags.dryRun, message },
+  });
+  if (names.length === 0) return result("You have not set any function secrets, nothing to do.");
 
-    yield* Effect.annotateCurrentSpan({
-      "secret.count": names.length,
-      "secret.dry_run": flags.dryRun,
-    });
+  yield* Effect.annotateCurrentSpan({
+    "secret.count": names.length,
+    "secret.dry_run": flags.dryRun,
+  });
 
-    if (flags.dryRun) {
-      if (output.format === "text") {
-        yield* output.raw(
-          `Would unset these function secrets from project ${ref}:\n • ${names.join("\n • ")}\n`,
-        );
-        return;
-      }
-      yield* output.success("Dry run: no secrets were unset.", {
-        project_ref: ref,
-        count: names.length,
-        names,
-        dry_run: true,
-      });
-      return;
-    }
+  if (flags.dryRun) {
+    return result("Dry run: no secrets were unset.");
+  }
 
-    yield* requireHostedMutationConsent({
-      action: `Unset ${names.length} ${names.length === 1 ? "secret" : "secrets"}`,
-      details: ["Secrets to unset:", ...names.map((name) => ` • ${sanitizeInlineName(name)}`)],
-    });
+  yield* ux.requireHostedMutationConsent({
+    action: `Unset ${names.length} ${names.length === 1 ? "secret" : "secrets"}`,
+    details: ["Secrets to unset:", ...names.map((name) => ` • ${sanitizeInlineName(name)}`)],
+  });
 
-    const unsetting =
-      output.format === "text" ? yield* output.task("Unsetting secrets...") : undefined;
-    yield* api.v1.bulkDeleteSecrets({ ref, body: names }).pipe(
-      Effect.tapError(() => unsetting?.fail() ?? Effect.void),
-      Effect.catch(mapUnsetError),
-    );
-    yield* unsetting?.clear ?? Effect.void;
-
-    if (output.format === "json" || output.format === "stream-json") {
-      yield* output.success("Finished supabase secrets unset.", {
-        project_ref: ref,
-        count: names.length,
-        names,
-        dry_run: false,
-      });
-      return;
-    }
-
-    yield* output.raw("Finished supabase secrets unset.\n");
-  }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)), Effect.ensuring(telemetryState.flush));
+  yield* ux
+    .task("Unsetting secrets...", api.v1.bulkDeleteSecrets({ ref, body: names }))
+    .pipe(Effect.catch(mapUnsetError));
+  return result("Finished supabase secrets unset.");
 });
