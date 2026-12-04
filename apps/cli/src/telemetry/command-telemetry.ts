@@ -108,8 +108,8 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
   readonly outputFormats?: ReadonlyArray<string>;
 }
 
-function orgSlugFromUpgradeUrl(upgradeUrl: string): string {
-  const match = /\/org\/([^/]+)/.exec(upgradeUrl);
+function orgSlugFromUpgradeUrl(upgradeUrl: string | undefined): string {
+  const match = /\/org\/([^/]+)/.exec(upgradeUrl ?? "");
   return match?.[1] ?? "";
 }
 

@@ -20,10 +20,10 @@ export type UpgradeFixKind = "plan" | "addon";
 const PROJECT_ADDONS_PAGE = /^[^?#]*\/project\/([a-z]{20})\/settings\/addons\/?(?:[?#]|$)/;
 
 /** The project whose add-ons page an `upgrade_url` points at, when it points at one. */
-export const addonProjectRefFromUpgradeUrl = (upgradeUrl: string): string | undefined =>
-  PROJECT_ADDONS_PAGE.exec(upgradeUrl)?.[1];
+export const addonProjectRefFromUpgradeUrl = (upgradeUrl: string | undefined): string | undefined =>
+  PROJECT_ADDONS_PAGE.exec(upgradeUrl ?? "")?.[1];
 
-export const fixKindFromUpgradeUrl = (upgradeUrl: string): UpgradeFixKind =>
+export const fixKindFromUpgradeUrl = (upgradeUrl: string | undefined): UpgradeFixKind =>
   addonProjectRefFromUpgradeUrl(upgradeUrl) === undefined ? "plan" : "addon";
 
 const UPGRADE_HINT_LEAD: Record<UpgradeFixKind, string> = {
