@@ -1,7 +1,7 @@
 # Supabase
 
-Bun monorepo with workspaces under `apps/` and `packages/`. `pnpm` is the package manager; use
-`pnpm <script>`, never `bun run` or `npm run`.
+Bun monorepo with workspaces under `apps/` and `packages/`. Run package scripts with
+`pnpm <script>`, never `bun run <script>` or `npm run`.
 
 `pnpm check:all` (lint, format, knip, types, workflows, `tools/repo-policy.ts`) and the guard tests
 own the mechanical rules; when one fails, its message is the rule. Run the type, lint, and format
@@ -13,3 +13,5 @@ Write TypeScript runtime code in Effect. `vendor/effect/` is the pinned Effect s
 instead of guessing APIs, and never edit it.
 
 Non-breaking PRs target `develop`, breaking PRs target `next`; titles are conventional commits.
+This repo is public: PRs, issues, and comments must omit internal metrics (ratios are fine),
+vendor, legal, pricing, or strategy details, and competitor names. Keep internal context in Linear.
