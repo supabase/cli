@@ -289,7 +289,7 @@ jobs:
 
       # Runs ahead of the verification steps: once npm accepts the bytes, the tag must land
       # regardless of how the probes below fare, since release-plan.ts derives the next version
-      # from the last config-v* tag, never from npm (recovery: packages/config/AGENTS.md). Idempotent.
+      # from the last config-v* tag, never from npm (recovery: packages/config/docs/build-and-release.md). Idempotent.
       - name: Push version tag
         run: |
           set -euo pipefail

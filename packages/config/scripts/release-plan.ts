@@ -204,7 +204,7 @@ const computeReleasePlan = Effect.fnUntraced(function* (isPrivate: boolean) {
       message:
         "no config-v* baseline tag found on this branch: semantic-release would release " +
         `${result.nextRelease.version} with notes generated from the entire monorepo history. ` +
-        "Push a baseline tag first (e.g. config-v0.1.0 — see packages/config/AGENTS.md), or set " +
+        "Push a baseline tag first (e.g. config-v0.1.0 — see packages/config/docs/build-and-release.md), or set " +
         "CONFIG_RELEASE_ALLOW_NO_BASELINE=1 to proceed deliberately.",
     });
   }

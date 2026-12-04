@@ -10,7 +10,7 @@ description: |
 
 Two modes share one value bar. Authoring gates every new or changed test at write time. Audit
 sweeps existing tests, read-only until each candidate has recorded evidence. Both apply the
-junk patterns and retention bar below. See [Test quality](../../../AGENTS.md#test-quality) for
+junk patterns and retention bar below. See [Test quality](../../../AGENTS.md#tests) for
 tiers, naming, and flake-resistance rules this skill assumes.
 
 ## Authoring gate
