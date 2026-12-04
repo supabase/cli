@@ -13,6 +13,7 @@ import {
   floatSchemas,
   portSchemas,
   positiveIntSchemas,
+  sizeSchemas,
   stringSchemas,
   uintSchemas,
   unsupportedTypeName,
@@ -157,6 +158,13 @@ export const stringCodec = codecFromSchemas({
   kind: "string",
   expected: "a string",
   schemas: stringSchemas,
+});
+
+/** A size such as `"50MiB"`, or a bare byte count. */
+export const sizeCodec = codecFromSchemas({
+  kind: "string",
+  expected: 'a size such as "50MiB" or a number of bytes',
+  schemas: sizeSchemas,
 });
 
 /** Comma-separated list: no trimming, and an empty string is the empty list. */

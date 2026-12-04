@@ -367,7 +367,11 @@ describe("pickCliConfigKey failure text", () => {
   it("never echoes the config value of any string-codec key", () => {
     const stringKeys: Array<AnyCliConfigKey> = [
       ...cliConfigRegistry.keys.filter(
-        (key) => key.codec.kind === "string" && key.document !== false,
+        (key) =>
+          key.codec.kind === "string" &&
+          key.document !== false &&
+          // A number is a valid byte count for this key.
+          key.path !== "storage.file_size_limit",
       ),
       ...CLI_CONFIG_FAMILIES.flatMap((family) =>
         family.fields.flatMap((field) =>
@@ -384,6 +388,15 @@ describe("pickCliConfigKey failure text", () => {
       if (Result.isSuccess(picked)) throw new Error(`${key.path} accepted a number`);
       expect(picked.failure.message, key.path).not.toContain("123456789");
     }
+  });
+
+  it("names a size for a storage.file_size_limit of the wrong type", () => {
+    const key = cliConfigRegistry.keyAt("storage.file_size_limit");
+    if (key === undefined) throw new Error("storage.file_size_limit is not registered");
+
+    expect(failureOf(key, { config: { "storage.file_size_limit": true } }).message).toBe(
+      'Invalid storage.file_size_limit: expected a size such as "50MiB" or a number of bytes, got a boolean.',
+    );
   });
 
   it("still shows the rejected value of a non-string codec", () => {

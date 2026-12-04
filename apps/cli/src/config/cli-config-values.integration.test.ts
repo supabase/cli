@@ -1276,6 +1276,19 @@ describe("CliConfigValues reads", () => {
     ),
   );
 
+  it.live("reads a bare byte count for storage.file_size_limit as its decimal text", () =>
+    Effect.gen(function* () {
+      const root = yield* project('project_id = "sized"\n[storage]\nfile_size_limit = 5000000\n');
+      const layer = configValuesLayer();
+
+      const resolvedConfig = yield* CliConfigValues.use((values) =>
+        values.load({ workdir: root, projectRef: Option.none() }),
+      ).pipe(Effect.provide(layer));
+
+      expect(resolvedConfig.materialized.config.storage.file_size_limit).toBe("5000000");
+    }).pipe(Effect.provide(BunServices.layer), (effect) => withShell({}, effect), Effect.scoped),
+  );
+
   it.live("coerces weakly typed config values in the file-only view without the env overlay", () =>
     Effect.gen(function* () {
       const root = yield* project(

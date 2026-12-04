@@ -116,6 +116,19 @@ export const stringSchemas: CliConfigCodecSchemas<string> = {
   fromDocument: Schema.String,
 };
 
+/** A bare byte count reads as its decimal text, as the config schema decodes it. */
+const sizeFromDocument = Schema.Union([Schema.String, Schema.Finite]).pipe(
+  Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transform((value) => (typeof value === "number" ? String(value) : value)),
+    encode: SchemaGetter.transform((value) => value),
+  }),
+);
+
+export const sizeSchemas: CliConfigCodecSchemas<string> = {
+  fromString: Schema.String,
+  fromDocument: sizeFromDocument,
+};
+
 /** No trimming; the empty string is the empty list. */
 const listFromString = Schema.String.pipe(
   Schema.decodeTo(Schema.Array(Schema.String), {

@@ -13,6 +13,7 @@ import {
   boolCodec,
   literalCodec,
   positiveIntCodec,
+  sizeCodec,
   stringCodec,
   type CliConfigCodec,
   type CliConfigKeyContext,
@@ -40,12 +41,13 @@ export interface CliConfigKeyDef {
   readonly materializeDefault?: true;
 }
 
-/** Schema leaves whose env decoding differs from the schema-derived codec. */
+/** Schema leaves whose env or document decoding differs from the schema-derived codec. */
 export const CLI_CONFIG_CODEC_OVERRIDES: Readonly<Record<string, CliConfigCodec<unknown>>> = {
   "db.seed.sql_paths": globListCodec,
   "db.migrations.schema_paths": globListCodec,
   "edge_runtime.policy": literalCodec(["per_worker", "oneshot"]),
   "api.db_pool": positiveIntCodec,
+  "storage.file_size_limit": sizeCodec,
   "auth.password_requirements": literalCodec([
     "",
     "letters_digits",
