@@ -36,6 +36,7 @@ const ALLOWED = {
   "agent-file-link": 0,
   "instruction-link": 0,
   "instruction-budget": 0,
+  "config-context-reload": 0,
   "comment-section-banner": 0,
   "comment-filler-word": 176,
   "comment-caps-emphasis": 12,
@@ -120,10 +121,23 @@ const SECTION_BANNER = /^(\/\/|\/\*|\*)\s*[-=#*~]{6,}/;
 const TICKET = /\b(?!(?:SHA|UTF|ISO|RFC|ECMA|HTTP|CVE|GHSA|PGRST|SQLSTATE)-)[A-Z]{3,8}-\d{3,}\b/;
 const LINT_DISABLE = /\b(oxlint|eslint)-disable(-next-line|-line)?\b/;
 const RUNNER = /\b(npm|yarn) run\b|\bbun run (?![\w./-]*[./])/;
+const CONFIG_CONTEXT_LOAD = /\bloadResolvedConfigContext\(/g;
 const VENDOR_IMPORT = /\b(from|import|require)\s*\(?\s*["'][^"']*\bvendor\/effect\b/;
 
 const sourceViolations = (file: string, text: string): ReadonlyArray<Violation> => {
   const violations: Array<Violation> = [];
+  if (
+    file.startsWith("apps/cli/src/") &&
+    !file.endsWith(".test.ts") &&
+    (text.match(CONFIG_CONTEXT_LOAD) ?? []).length > 1
+  ) {
+    violations.push({
+      rule: "config-context-reload",
+      file,
+      message:
+        "`loadResolvedConfigContext` is called more than once; load the config once and pass the result down.",
+    });
+  }
   let comments = 0;
   let code = 0;
   text.split("\n").forEach((raw, index) => {
