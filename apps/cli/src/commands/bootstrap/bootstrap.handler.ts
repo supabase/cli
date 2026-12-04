@@ -1,4 +1,4 @@
-import { DateTime, Effect, Exit, FileSystem, Option, Path, Ref, Schedule } from "effect";
+import { DateTime, Effect, Exit, FileSystem, Option, Path, Ref, Schedule, Schema } from "effect";
 import type * as HttpClientError from "effect/http/HttpClientError";
 
 import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
@@ -63,7 +63,12 @@ import {
   bootstrapBackoff,
   bootstrapRetryNotify,
 } from "./bootstrap.retry.ts";
-import { type StarterTemplate, TemplateService } from "./bootstrap.templates.ts";
+import {
+  type StarterTemplate,
+  TemplateService,
+  HostedTemplateManifest,
+} from "./bootstrap.templates.ts";
+import { bootstrapHosted } from "./bootstrap.hosted.ts";
 import type { BootstrapFlags } from "./bootstrap.command.ts";
 
 const SCRATCH_TEMPLATE: StarterTemplate = {
@@ -78,6 +83,58 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
   retrySchedule: Schedule.Schedule<unknown> = bootstrapBackoff,
 ) {
   const output = yield* Output;
+  const templateService = yield* TemplateService;
+  const telemetryState = yield* TelemetryState;
+  return yield* Effect.gen(function* () {
+    const samples = yield* templateService.listSamples;
+    const allTemplates = [...samples, SCRATCH_TEMPLATE];
+    let starter: StarterTemplate;
+    if (Option.isSome(flags.template)) {
+      const name = flags.template.value;
+      const match = allTemplates.find((t) => t.name.toLowerCase() === name.toLowerCase());
+      if (match === undefined) {
+        return yield* new BootstrapInvalidTemplateError({
+          message: `Invalid template: ${name}`,
+        });
+      }
+      starter = match;
+    } else {
+      const choice = yield* output.promptSelect(
+        "Which starter template do you want to use?",
+        allTemplates.map((t) => ({ value: t.name, label: t.name, hint: t.description })),
+      );
+      starter = allTemplates.find((t) => t.name === choice) ?? SCRATCH_TEMPLATE;
+    }
+    yield* Effect.annotateCurrentSpan("template.name", starter.name);
+
+    if (starter.hosted !== undefined) {
+      const hosted = yield* Schema.decodeUnknownEffect(HostedTemplateManifest)(starter.hosted).pipe(
+        Effect.mapError(
+          (cause) =>
+            new BootstrapInvalidTemplateError({
+              message: `Invalid hosted template manifest: ${cause.message}`,
+            }),
+        ),
+      );
+      return yield* bootstrapHosted({ ...starter, hosted }, flags);
+    }
+
+    if (flags.newProject || Option.isSome(flags.remote) || Option.isSome(flags.projectRef)) {
+      return yield* new BootstrapInvalidTemplateError({
+        message: "Project selectors and --new-project apply only to hosted templates.",
+      });
+    }
+
+    return yield* bootstrapLegacy(flags, starter, retrySchedule);
+  }).pipe(Effect.ensuring(telemetryState.flush));
+});
+
+const bootstrapLegacy = Effect.fn("bootstrap.legacy")(function* (
+  flags: BootstrapFlags,
+  starter: StarterTemplate,
+  retrySchedule: Schedule.Schedule<unknown> = bootstrapBackoff,
+) {
+  const output = yield* Output;
   const tty = yield* Tty;
   const runtimeInfo = yield* RuntimeInfo;
   const cliSettings = yield* CommandSettings;
@@ -88,7 +145,6 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
   const api = yield* CommandPlatformApi;
   const linkedProjectCache = yield* LinkedProjectCache;
   const analytics = yield* Analytics;
-  const telemetryState = yield* TelemetryState;
   const workdirFlag = yield* WorkdirFlag;
   const dnsResolver = yield* DnsResolverFlag;
   const yesFlag = yield* resolveYes;
@@ -124,27 +180,6 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
       ? workdirInput
       : path.join(runtimeInfo.cwd, workdirInput);
     yield* Ref.set(resolvedWorkdir, workdir);
-
-    const samples = yield* templateService.listSamples;
-    const allTemplates = [...samples, SCRATCH_TEMPLATE];
-    let starter: StarterTemplate;
-    if (Option.isSome(flags.template)) {
-      const name = flags.template.value;
-      const match = allTemplates.find((t) => t.name.toLowerCase() === name.toLowerCase());
-      if (match === undefined) {
-        return yield* new BootstrapInvalidTemplateError({
-          message: `Invalid template: ${name}`,
-        });
-      }
-      starter = match;
-    } else {
-      const choice = yield* output.promptSelect(
-        "Which starter template do you want to use?",
-        allTemplates.map((t) => ({ value: t.name, label: t.name, hint: t.description })),
-      );
-      starter = allTemplates.find((t) => t.name === choice) ?? SCRATCH_TEMPLATE;
-    }
-    yield* Effect.annotateCurrentSpan("template.name", starter.name);
 
     const experimentalStack =
       starter.url.length === 0
@@ -452,7 +487,6 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
                 .pipe(Effect.provideService(ProjectStateModeContext, { mode: Exit.succeed(mode) })),
       ),
     ),
-    Effect.ensuring(telemetryState.flush),
   );
 });
 
