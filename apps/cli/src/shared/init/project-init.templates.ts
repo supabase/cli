@@ -520,10 +520,10 @@ This directory holds your [Supabase project configuration](https://supabase.com/
 
 - \`config.jsonc\`: configuration for the local stack and the linked project.
 - \`.gitignore\`: keeps local CLI state out of git. Created when this directory is inside a git repository.
-- \`.temp/\`: CLI state, such as the linked project. Covered by the \`.gitignore\` above.
 
 These appear as you use them:
 
+- \`.temp/\`: local CLI state, such as the linked project. Do not commit it.
 - \`migrations/\`: database migrations, applied in order. Created by \`supabase migration new <name>\`.
 - \`seed.sql\`: seed data loaded by \`supabase db reset\`. You create this file.
 - \`functions/\`: Edge Functions. Created by \`supabase functions new <name>\`.
@@ -538,19 +538,7 @@ Run \`supabase --help\` for everything else, or see the [local development guide
 
 ## What is Supabase?
 
-[Supabase](https://supabase.com) is an open source Postgres development platform. Every project includes a full Postgres database, and you can add the other products together or separately. You can start for free.
-
-Supabase offers:
-
-- [Postgres database](https://supabase.com/docs/guides/database/overview): Every project is a **full Postgres database**, the world's most trusted relational database.
-- [Authentication](https://supabase.com/docs/guides/auth): Add authentication and authorization to your app, including popular auth methods like passwords, magic links, one-time passwords, social sign-in, and SSO.
-- [Edge Functions](https://supabase.com/docs/guides/functions): Author, deploy, and monitor serverless functions distributed globally at the edge, close to your users.
-- [Storage](https://supabase.com/docs/guides/storage): Store, organize, and serve large files, from videos to images.
-- [Realtime](https://supabase.com/docs/guides/realtime): Send and receive messages to connected clients, great for chat applications, collaborative tools, live dashboards, multiplayer games, and more.
-- [Vector](https://supabase.com/docs/guides/ai): Integrate your favorite ML models to store, index, and search vector embeddings.
-- [Queues](https://supabase.com/docs/guides/queues): Create and manage Queues with any Postgres tooling.
-- [Cron](https://supabase.com/docs/guides/cron): Simplify scheduling recurring Cron Jobs with cron syntax and monitoring Job runs inside Postgres.
-- Data APIs: Use our [REST](https://supabase.com/docs/guides/api) and [GraphQL APIs](https://supabase.com/docs/guides/api) automatically generated from your database's schemas.
+[Supabase](https://supabase.com) is an open source Postgres development platform.
 `;
 
 export const VSCODE_EXTENSIONS_TEMPLATE = `{
