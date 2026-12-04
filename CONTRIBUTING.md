@@ -74,7 +74,7 @@ Install workspace dependencies:
 pnpm install
 ```
 
-This also installs a local `commit-msg` git hook (via husky) that validates your commit messages against `commitlint.config.js` — see [Pull Requests](AGENTS.md#pull-requests) for the allowed types and scopes.
+This also installs a local `commit-msg` git hook (via husky) that validates your commit messages against `commitlint.config.js` — see [`commitlint.config.js`](commitlint.config.js) for the allowed scopes.
 
 ## Workspace Layout
 
