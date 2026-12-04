@@ -4,6 +4,7 @@ import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose } from "../../command-internal/command-permissions/model.ts";
+import { FlagDocumentation } from "../../command-internal/flag-documentation.ts";
 import { requiredExperimentalAccess } from "../../command-internal/experimental-gate.ts";
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { branchResolution } from "../../command-internal/target/branch-resolution.ts";
@@ -18,7 +19,11 @@ import { tracesGet } from "./traces.handler.ts";
 
 const config = {
   traceId: Flag.String("trace-id").pipe(
-    Flag.withDescription("The ID of the trace to look up. Trace search is unavailable."),
+    Flag.withDescription(
+      "The ID of the trace to look up, as 32 lowercase hexadecimal characters (W3C Trace " +
+        "Context format). Trace search is unavailable.",
+    ),
+    Flag.annotate(FlagDocumentation, { required: true }),
     Flag.optional,
   ),
   ...projectTargetFlags(),
@@ -32,6 +37,12 @@ export const tracesCommand = Command.make("traces", config).pipe(
       "alpha. Its output might change.",
   ),
   Command.withShortDescription("Look up a trace and print its spans (experimental)"),
+  Command.withExamples([
+    {
+      command: "supabase traces --experimental --trace-id 4bf92f3577b34da6a3ce929d0e0e4736",
+      description: "Look up a trace by ID and print its spans",
+    },
+  ]),
   withPermissions(
     // `--trace-id` only selects which trace the one operation looks up; it never changes which
     // operation runs, so it's a noApiEffectFlags entry rather than a `when` condition.
