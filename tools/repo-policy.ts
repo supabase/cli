@@ -4,7 +4,7 @@
  *
  * Existing violations are recorded per rule and file in `repo-policy.baseline.json`. A file with
  * more violations than its baseline fails; a file with fewer fails until `pnpm policy:baseline`
- * lowers the entry, so the baseline only goes down.
+ * lowers the entry. That command never adds an entry or raises a count.
  */
 
 import { BunServices } from "@effect/platform-bun";
@@ -117,6 +117,69 @@ const isInstruction = (file: string) =>
 const isRunnerSurface = (file: string) =>
   /^\.github\/(workflows|actions)\/.*\.ya?ml$/.test(file) || file.startsWith(".husky/");
 
+/**
+ * Line numbers that start inside a template literal's text, such as the config template that
+ * `init` writes. Those lines are output, not comments, whatever they start with. A lexer-light
+ * scan: it skips comments and quoted strings, and tracks `${…}` nesting, but not regex literals.
+ */
+const templateLines = (text: string): ReadonlySet<number> => {
+  const inside = new Set<number>();
+  const stack: Array<"template" | number> = [];
+  let line = 1;
+  let index = 0;
+  const newline = () => {
+    line += 1;
+    if (stack.at(-1) === "template") inside.add(line);
+  };
+  while (index < text.length) {
+    const char = text[index];
+    const next = text[index + 1];
+    const top = stack.at(-1);
+    if (char === "\n") {
+      newline();
+      index += 1;
+    } else if (top === "template") {
+      if (char === "\\") {
+        if (next === "\n") newline();
+        index += 2;
+      } else if (char === "`") {
+        stack.pop();
+        index += 1;
+      } else if (char === "$" && next === "{") {
+        stack.push(0);
+        index += 2;
+      } else {
+        index += 1;
+      }
+    } else if (char === "/" && next === "/") {
+      const end = text.indexOf("\n", index);
+      index = end === -1 ? text.length : end;
+    } else if (char === "/" && next === "*") {
+      const end = text.indexOf("*/", index + 2);
+      const stop = end === -1 ? text.length : end + 2;
+      for (let at = index; at < stop; at += 1) if (text[at] === "\n") newline();
+      index = stop;
+    } else if (char === '"' || char === "'") {
+      index += 1;
+      while (index < text.length && text[index] !== char && text[index] !== "\n") {
+        index += text[index] === "\\" ? 2 : 1;
+      }
+      if (text[index] === char) index += 1;
+    } else if (char === "`") {
+      stack.push("template");
+      index += 1;
+    } else {
+      if (typeof top === "number" && char === "{") stack[stack.length - 1] = top + 1;
+      if (typeof top === "number" && char === "}") {
+        if (top === 0) stack.pop();
+        else stack[stack.length - 1] = top - 1;
+      }
+      index += 1;
+    }
+  }
+  return inside;
+};
+
 const commentText = (line: string) => {
   const trimmed = line.trimStart();
   return trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*")
@@ -169,7 +232,12 @@ const sourceViolations = (
 ): ReadonlyArray<Violation> => {
   const violations: Array<Violation> = [];
   const lines = text.split("\n");
-  const codeOnly = lines.map((raw) => (commentText(raw) === undefined ? raw : "")).join("\n");
+  const inTemplate = templateLines(text);
+  const commentAt = (raw: string, line: number) =>
+    inTemplate.has(line) ? undefined : commentText(raw);
+  const codeOnly = lines
+    .map((raw, index) => (commentAt(raw, index + 1) === undefined ? raw : ""))
+    .join("\n");
   if (
     file.startsWith("apps/cli/src/") &&
     !file.endsWith(".test.ts") &&
@@ -194,8 +262,8 @@ const sourceViolations = (
   let code = 0;
   lines.forEach((raw, index) => {
     const line = index + 1;
-    const comment = commentText(raw);
-    const directive = LINT_DIRECTIVE.exec(raw);
+    const comment = commentAt(raw, line);
+    const directive = inTemplate.has(line) ? null : LINT_DIRECTIVE.exec(raw);
     if (directive !== null && !/ -- \S/.test(directive[4] ?? "")) {
       violations.push({
         rule: "lint-disable-reason",
@@ -591,27 +659,40 @@ const main = Effect.fn("RepoPolicy.main")(function* (mode: string) {
       violations.filter((violation) => violation.rule === rule),
       (violation) => violation.file,
     );
-  if (mode === "baseline") {
-    const next = Object.fromEntries(
-      RULES.map((rule) => {
-        const byFile = counts(rule);
-        return [
-          rule,
-          Object.fromEntries(
-            Object.keys(byFile)
-              .sort()
-              .map((file) => [file, byFile[file]?.length ?? 0]),
-          ),
-        ] as const;
-      }).filter(([, byFile]) => Object.keys(byFile).length > 0),
-    );
-    yield* fs.writeFileString(baselinePath, `${JSON.stringify(next, null, 2)}\n`);
-    return yield* Console.log(`Wrote ${BASELINE_FILE}.`);
-  }
   const baseline = yield* fs.readFileString(baselinePath).pipe(
     Effect.flatMap(Schema.decodeEffect(Baseline)),
     Effect.mapError((cause) => fail(describe(cause))),
   );
+  if (mode === "baseline") {
+    const kept: Array<string> = [];
+    const next = Object.fromEntries(
+      RULES.map((rule) => {
+        const byFile = counts(rule);
+        const allowed = baseline[rule] ?? {};
+        const entries = Object.keys(byFile)
+          .sort()
+          .flatMap((file) => {
+            const found = byFile[file]?.length ?? 0;
+            const limit = allowed[file] ?? 0;
+            if (found > limit) kept.push(`${rule}: ${file} has ${found}, baseline ${limit}.`);
+            const count = Math.min(found, limit);
+            return count > 0 ? [[file, count] as const] : [];
+          });
+        return [rule, Object.fromEntries(entries)] as const;
+      }).filter(([, byFile]) => Object.keys(byFile).length > 0),
+    );
+    yield* fs.writeFileString(baselinePath, `${JSON.stringify(next, null, 2)}\n`);
+    yield* Console.log(`Wrote ${BASELINE_FILE}.`);
+    if (kept.length > 0) {
+      yield* Console.log(
+        [
+          "The baseline only goes down; fix these, or edit the file by hand if a reviewer agrees:",
+          ...kept.map((entry) => `  ${entry}`),
+        ].join("\n"),
+      );
+    }
+    return;
+  }
   const failures: Array<string> = [];
   const stale: Array<string> = [];
   for (const rule of RULES) {

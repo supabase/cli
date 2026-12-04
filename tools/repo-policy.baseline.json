@@ -136,8 +136,7 @@
     "apps/cli/src/commands/gen/bearer-jwt/bearer-jwt.signing-key.ts": 1,
     "apps/cli/src/commands/gen/signing-key/signing-key.integration.test.ts": 1,
     "apps/cli/src/commands/inspect/db/long-running-queries/long-running-queries.query.ts": 1,
-    "apps/cli/src/commands/start/services/kong.service.ts": 1,
-    "apps/cli/src/shared/init/project-init.templates.ts": 3
+    "apps/cli/src/commands/start/services/kong.service.ts": 1
   },
   "comment-ticket-provenance": {
     "apps/cli/src/cli/complete.ts": 1,
@@ -156,7 +155,6 @@
     "apps/cli/src/commands/start/services/supavisor.service.ts": 1,
     "apps/cli/src/shared/feedback/feedback-client.layer.ts": 1,
     "apps/cli/src/shared/feedback/feedback-client.service.ts": 1,
-    "apps/cli/src/shared/init/project-init.templates.ts": 1,
     "apps/cli/src/shared/init/project-init.templates.unit.test.ts": 1
   },
   "comment-ratio": {
@@ -341,7 +339,6 @@
     "apps/cli/src/shared/functions/functions.shared.ts": 1,
     "apps/cli/src/shared/functions/serve.errors.ts": 1,
     "apps/cli/src/shared/git/git-branch.ts": 1,
-    "apps/cli/src/shared/init/project-init.templates.ts": 1,
     "apps/cli/src/shared/output/output.service.ts": 1,
     "apps/cli/src/shared/telemetry/error-tag-stability.unit.test.ts": 1,
     "apps/cli/src/telemetry/linked-project-cache.layer.ts": 1,
