@@ -195,6 +195,9 @@ export const envRequiresSectionFor = (
   }
   const [root, group, name] = segments;
   if (name === undefined || segments.length < 4) return undefined;
+  if (root === "auth" && group === "third_party" && name === "custom") {
+    return segments.length > 4 ? segments.slice(0, 4) : undefined;
+  }
   const dynamic =
     (root === "auth" && group === "hook") ||
     (root === "auth" && group === "sms" && SMS_PROVIDER_SECTIONS.has(name)) ||
@@ -247,7 +250,8 @@ export type CliConfigFamilyId =
   | "authExternal"
   | "authEmailTemplate"
   | "authEmailNotification"
-  | "authHook";
+  | "authHook"
+  | "authThirdPartyCustom";
 
 export interface CliConfigFamilyDef {
   readonly id: CliConfigFamilyId;
@@ -297,6 +301,14 @@ export const CLI_CONFIG_FAMILIES: ReadonlyArray<CliConfigFamilyDef> = [
       { name: "enabled", codec: boolCodec, default: false },
       { name: "uri", codec: stringCodec, default: "" },
       { name: "secrets", codec: stringCodec, default: "", secret: true },
+    ],
+  },
+  {
+    id: "authThirdPartyCustom",
+    prefix: "auth.third_party.custom",
+    fields: [
+      { name: "enabled", codec: boolCodec, default: false },
+      { name: "issuer_url", codec: stringCodec, optional: true },
     ],
   },
 ];

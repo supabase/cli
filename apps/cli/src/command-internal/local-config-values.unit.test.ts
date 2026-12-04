@@ -1293,6 +1293,75 @@ describe("resolveLocalJwks", () => {
       }).pipe(Effect.provide(BunServices.layer)),
     );
 
+    it.live("publishes every custom issuer's keys after the named provider's", () =>
+      Effect.gen(function* () {
+        const keysByIssuer: Record<string, ReadonlyArray<Record<string, unknown>>> = {
+          "https://issuer.example": [{ kty: "RSA", kid: "workos-key", n: "abc", e: "AQAB" }],
+          "http://localhost:8080/realms/demo": [{ kty: "RSA", kid: "keycloak-key" }],
+          "https://zitadel.example": [{ kty: "RSA", kid: "zitadel-key" }],
+        };
+        vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+          const url =
+            typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          const discovery = url.endsWith("/.well-known/openid-configuration");
+          const issuer = discovery
+            ? url.slice(0, -"/.well-known/openid-configuration".length)
+            : url.slice(0, -"/jwks.json".length);
+          const body = discovery
+            ? { jwks_uri: `${issuer}/jwks.json` }
+            : { keys: keysByIssuer[issuer] };
+          return Promise.resolve(
+            new Response(JSON.stringify(body), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        });
+
+        const config = baseConfig({
+          auth: {
+            third_party: {
+              workos: { enabled: true, issuer_url: "https://issuer.example" },
+              custom: {
+                zitadel: { enabled: true, issuer_url: "https://zitadel.example" },
+                keycloak: { enabled: true, issuer_url: "http://localhost:8080/realms/demo" },
+              },
+            },
+          },
+        });
+        const jwks = (yield* decodeJson(yield* runLocalJwks(config, WORKDIR, "a".repeat(32)))) as {
+          keys: ReadonlyArray<{ kid?: string }>;
+        };
+
+        expect(jwks.keys.slice(0, 3).map((key) => key.kid)).toEqual([
+          "workos-key",
+          "keycloak-key",
+          "zitadel-key",
+        ]);
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live("names the custom issuer whose JWKS fetch fails", () =>
+      Effect.gen(function* () {
+        vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+          Promise.reject(new Error("oidc discovery failed")),
+        );
+
+        const config = baseConfig({
+          auth: {
+            third_party: {
+              custom: {
+                keycloak: { enabled: true, issuer_url: "http://localhost:8080/realms/demo" },
+              },
+            },
+          },
+        });
+        expect((yield* Effect.flip(runLocalJwks(config, WORKDIR, "a".repeat(32)))).message).toBe(
+          "auth.third_party.custom.keycloak: Failed to fetch http://localhost:8080/realms/demo/.well-known/openid-configuration",
+        );
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
     it.live(
       "fails the whole resolution when the remote JWKS fetch fails, unlike functions serve's leniency",
       () =>
