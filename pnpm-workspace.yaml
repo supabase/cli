@@ -26,11 +26,11 @@ catalog:
   "oxfmt": "^0.80.0"
   "oxlint": "1.95.0"
   "semantic-release": "^26.0.1"
-  "tldts": "^7.6.0"
+  "tldts": "^7.6.1"
   "tsrs": "7.1.0-beta.tsrs5"
   "turbo": "2.11.13"
   "vitest": "^5.1.2"
-  "ws": "8.23.0"
+  "ws": "8.23.1"
 
 blockExoticSubdeps: true
 
