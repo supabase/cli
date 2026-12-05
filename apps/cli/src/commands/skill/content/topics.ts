@@ -3,6 +3,7 @@ import dbQueryBody from "./db-query.md" with { type: "text" };
 import functionsBody from "./functions.md" with { type: "text" };
 import migrationsBody from "./migrations.md" with { type: "text" };
 import overviewBody from "./overview.md" with { type: "text" };
+import testDbBody from "./test-db.md" with { type: "text" };
 
 interface TopicDefinition {
   readonly slug: string;
@@ -39,6 +40,12 @@ export const topics = [
     summary: "Create, diff, apply, push, and repair migrations.",
     body: migrationsBody,
     related: ["db-query"],
+  },
+  {
+    slug: "test-db",
+    title: "Database tests with test db",
+    summary: "Run pgTAP tests and recover from failures.",
+    body: testDbBody,
   },
 ] as const satisfies ReadonlyArray<TopicDefinition>;
 
