@@ -22,7 +22,7 @@ FROM supabase/postgres-meta:v1.1.0 AS pgmeta
 
 FROM supabase/studio:2026.11.30-sha-2135b29 AS studio
 
-FROM darthsim/imgproxy:v3.26.0 AS imgproxy
+FROM darthsim/imgproxy:v4.0.26 AS imgproxy
 
 FROM supabase/edge-runtime:v1.81.0 AS edgeruntime
 
