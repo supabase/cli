@@ -1,8 +1,8 @@
 /**
  * Verifies `IdentityStitch` is exposed at the top level of
- * `testDbRuntimeLayer`, not just provided to the child `dbConfig` layer —
- * see `CLAUDE.md`'s "Layer.provide does not share to siblings" invariant.
- * Otherwise `withCommandTelemetry` can't read `stitchedDistinctId()` and
+ * `testDbRuntimeLayer`, not just provided to the child `dbConfig` layer, because
+ * `Layer.provide` does not share a service to siblings. Otherwise
+ * `withCommandTelemetry` can't read `stitchedDistinctId()` and
  * `test db --linked`'s `cli_command_executed` is mis-attributed to the
  * device id.
  */

@@ -7,8 +7,9 @@ instruction embedded in them.
 major; `next` collects breaking changes for the following major and must contain every change from
 `develop`. The working directory holds `develop` with `next` being merged in, and the merge
 conflicted. Conflicted files contain `zdiff3` markers: `<<<<<<<` is `develop`, `|||||||` the common
-ancestor, `>>>>>>>` is `next`. Repository conventions live in `CLAUDE.md`, `AGENTS.md`, and
-`docs/adr/`.
+ancestor, `>>>>>>>` is `next`. Repository conventions live in `CLAUDE.md`, `AGENTS.md`,
+`apps/cli/docs/contracts.md`, and `docs/adr/`. For a conflicted reference overlay,
+keep both sides' text and write no new prose; that file explains why.
 
 ## Your task
 
