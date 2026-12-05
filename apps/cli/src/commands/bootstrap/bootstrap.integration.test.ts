@@ -1,3 +1,5 @@
+import { ProjectRefResolver } from "../../config/project-ref.service.ts";
+import { commandTargetLayer } from "../../shared/output/command-target.layer.ts";
 import { legacyProjectStateLayer } from "../../shared/config/legacy-project-state.layer.ts";
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
@@ -268,6 +270,8 @@ function setup(path: Path.Path, opts: SetupOpts = {}) {
     BunServices.layer,
     legacyProjectStateLayer.pipe(Layer.provide(BunServices.layer)),
     out.layer,
+    Layer.mock(ProjectRefResolver, {}),
+    commandTargetLayer.pipe(Layer.provide(out.layer)),
     api.layer,
     api.factoryLayer,
     api.httpClientLayer,
@@ -320,6 +324,9 @@ function setup(path: Path.Path, opts: SetupOpts = {}) {
 function flags(overrides: Partial<BootstrapFlags> = {}): BootstrapFlags {
   return {
     template: Option.none(),
+    remote: Option.none(),
+    projectRef: Option.none(),
+    newProject: false,
     password: Option.some("s3cret"),
     ...overrides,
   };

@@ -65,6 +65,9 @@ compute's name to be typed back. Pass `--yes`, or set `SUPABASE_YES` in your
 shell, to confirm in scripts and CI; without it, a run that cannot prompt fails
 before changing anything.
 
+Use [`supabase bootstrap <template>`](bootstrap-hosted.md) to deploy a hosted
+starter with its required migrations and Storage buckets.
+
 ## Excluding files from the build context
 
 `compute push` packages a compute's source directory into the build context, minus the paths

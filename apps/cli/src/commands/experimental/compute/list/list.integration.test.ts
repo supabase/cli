@@ -13,7 +13,7 @@ import { assertPermissionDrift } from "../../../../../tests/helpers/permission-d
 import { projectResponse } from "../../../../../tests/helpers/permission-real-layers.ts";
 import { resolveWorkdir } from "../../../../config/command-settings.layer.ts";
 import { ProjectRefNotLinkedError } from "../../../../config/project-ref.errors.ts";
-import { ComputeEnvNotSupportedError } from "../compute.errors.ts";
+import { ComputeEnvNotSupportedError } from "../../../../shared/compute/compute-command.errors.ts";
 import {
   ComputeApiUnexpectedStatusError,
   ComputeProjectNotFoundError,

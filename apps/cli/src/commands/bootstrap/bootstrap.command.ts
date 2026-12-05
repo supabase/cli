@@ -1,6 +1,6 @@
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Layer } from "effect";
-import { Argument, Command } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
@@ -17,6 +17,9 @@ import { cliConfigProviderLayer } from "../../shared/config/cli-config-provider.
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { bootstrapRuntimeLayer } from "./bootstrap.layers.ts";
 import { bootstrap } from "./bootstrap.handler.ts";
+import { projectRefPicker } from "../../config/project-ref.layer.ts";
+import { branchResolution } from "../../command-internal/target/branch-resolution.ts";
+import { projectTargetFlags } from "../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 
 const config = {
@@ -24,6 +27,11 @@ const config = {
     Argument.withDescription("Name of the starter template to bootstrap from."),
     Argument.optional,
   ),
+  newProject: Flag.Boolean("new-project").pipe(
+    Flag.withDescription("Create a new project for a hosted template."),
+    Flag.withDefault(false),
+  ),
+  ...projectTargetFlags(),
   password: CliConfigKeys.linkedDb.password.flag({
     name: "password",
     alias: "p",
@@ -41,6 +49,31 @@ export const bootstrapCommand = Command.make("bootstrap", config).pipe(
     compose(
       {
         operations: [
+          {
+            operationId: "v1-list-all-projects",
+            kind: "required",
+            context: "selecting an eligible project for a hosted template",
+          },
+          {
+            operationId: "v2-list-all-compute-instances",
+            kind: "required",
+            context: "checking hosted template project eligibility",
+          },
+          {
+            operationId: "v2-create-compute-instance-upload",
+            kind: "required",
+            context: "deploying a hosted template",
+          },
+          {
+            operationId: "v2-deploy-a-compute-instance",
+            kind: "required",
+            context: "deploying a hosted template",
+          },
+          {
+            operationId: "v2-get-a-compute-instance",
+            kind: "required",
+            context: "waiting for a hosted template build",
+          },
           { operationId: "v1-create-a-project", kind: "required" },
           { operationId: "v1-get-services-health", kind: "required" },
           {
@@ -50,9 +83,11 @@ export const bootstrapCommand = Command.make("bootstrap", config).pipe(
               "the new project's direct database host is unreachable (IPv4-only network): the migration push connects through the pooler URL this call saves, and without it fails",
           },
         ],
-        noApiEffectFlags: ["password"],
+        noApiEffectFlags: ["password", "new-project"],
       },
       organizationPicker,
+      projectRefPicker,
+      branchResolution,
       projectApiKeys,
       linkServices,
       linkedProjectCache,

@@ -1,0 +1,492 @@
+import { createHash } from "node:crypto";
+import { Effect, FileSystem, Option, Path, Schedule, Schema } from "effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
+import { CliConfigKeys } from "../../config/cli-config-keys.ts";
+import { CliConfigValues } from "../../config/cli-config-values.service.ts";
+import { CommandSettings } from "../../config/command-settings.service.ts";
+import { PROJECT_REF_PATTERN, ProjectRefResolver } from "../../config/project-ref.service.ts";
+import { DnsResolverFlag } from "../../command-internal/global-flags.ts";
+import { ensureLogin } from "../../command-internal/ensure-login.ts";
+import { getProjectApiKeys } from "../../command-internal/get-api-keys.ts";
+import { extractServiceKeys } from "../../command-internal/tenant-keys.ts";
+import { requireHostedMutationConsent } from "../../command-internal/hosted-consent/hosted-consent.ts";
+import { resolveProjectTarget } from "../../command-internal/target/resolve-project-target.ts";
+import { projectCreateCore } from "../../command-internal/project-create-core.ts";
+import { makeStorageGateway } from "../../command-internal/storage-gateway.ts";
+import { resolveLinkedConn } from "../../command-internal/db-config.layer.ts";
+import { resolveExperimentalFeature } from "../../shared/config/experimental-feature.ts";
+import { withProjectLease } from "../../command-internal/stack-lock.ts";
+import { Output } from "../../shared/output/output.service.ts";
+import { Browser } from "../../shared/runtime/browser.service.ts";
+import { Tty } from "../../shared/runtime/tty.service.ts";
+import {
+  listCompute,
+  awaitComputeBuild,
+  type ComputeRecord,
+} from "../../shared/compute/compute-api.ts";
+import { computeUrl } from "../../shared/compute/compute-url.ts";
+import { readComputeSection } from "../../shared/compute/compute-config.ts";
+import { computeRootDir } from "../../shared/compute/compute-paths.ts";
+import { validateComputeName } from "../../shared/compute/compute-project.ts";
+import { deployOneCompute } from "../../shared/compute/compute-deploy.ts";
+import {
+  emitComputeMachineOutput,
+  computeMachineOutputRequested,
+  rejectComputeEnvOutput,
+} from "../../shared/compute/compute-output.ts";
+import { BootstrapHealthError, BootstrapInvalidTemplateError } from "./bootstrap.errors.ts";
+import {
+  TemplateService,
+  type StarterTemplate,
+  type HostedTemplateManifest,
+} from "./bootstrap.templates.ts";
+import { applyHostedMigrations } from "./bootstrap.migrations.ts";
+import type { BootstrapFlags } from "./bootstrap.command.ts";
+
+const Receipt = Schema.Struct({
+  identity: Schema.String,
+  projectRef: Schema.String.check(Schema.isPattern(PROJECT_REF_PATTERN)),
+  buckets: Schema.Array(Schema.String),
+  deployed: Schema.Boolean,
+  sourceHash: Schema.String,
+  acceptedSpec: Schema.optionalKey(Schema.String),
+  imageVersion: Schema.optionalKey(Schema.String),
+});
+type Receipt = typeof Receipt.Type;
+const invalid = (message: string) => new BootstrapInvalidTemplateError({ message });
+
+export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
+  starter: StarterTemplate & { readonly hosted: HostedTemplateManifest },
+  flags: BootstrapFlags,
+  options: {
+    readonly readinessSchedule?: Schedule.Schedule<unknown>;
+    readonly pollSchedule?: Schedule.Schedule<unknown>;
+  } = {},
+) {
+  const settings = yield* CommandSettings;
+  const configValues = yield* CliConfigValues;
+  const trusted = yield* configValues.load({
+    workdir: settings.workdir,
+    projectRef: Option.none(),
+  });
+  const computeEnabled = yield* trusted.get(CliConfigKeys.experimental.compute.enabled);
+  const enabled = yield* resolveExperimentalFeature({
+    feature: "compute",
+    configValue: Effect.succeed(
+      computeEnabled.origin.tier === "default"
+        ? true
+        : Option.getOrElse(computeEnabled.value, () => true),
+    ),
+  });
+  if (!enabled)
+    return yield* invalid(
+      "Hosted bootstrap requires Compute. Remove the explicit Compute disable to continue.",
+    );
+  const filesystem = yield* FileSystem.FileSystem;
+  const paths = yield* Path.Path;
+  yield* filesystem.makeDirectory(paths.join(settings.workdir, "supabase"), { recursive: true });
+  return yield* withProjectLease(
+    settings.workdir,
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const api = yield* CommandPlatformApi;
+        const output = yield* Output;
+        const tty = yield* Tty;
+        const browser = yield* Browser;
+        const resolver = yield* ProjectRefResolver;
+        const templates = yield* TemplateService;
+        const http = yield* HttpClient.HttpClient;
+        const dnsResolver = yield* DnsResolverFlag;
+        const manifest = starter.hosted;
+        yield* validateComputeName(manifest.compute);
+        const readinessPath = manifest.readinessPath ?? "/";
+        const launchPath = manifest.launchPath ?? "/";
+        for (const [label, value] of [
+          ["readinessPath", readinessPath],
+          ["launchPath", launchPath],
+        ]) {
+          if (value === undefined || !isAppPath(value))
+            return yield* invalid(
+              `Hosted ${label} must be an absolute path without a host, query, fragment or traversal segments.`,
+            );
+        }
+        const templateUrl = yield* Effect.try({
+          try: () => new URL(starter.url),
+          catch: () => invalid("Hosted templates require a valid GitHub source URL."),
+        });
+        if (!isGithubTemplateUrl(templateUrl)) {
+          return yield* invalid("Hosted templates require an HTTPS GitHub tree source URL.");
+        }
+        const bucketNames = (manifest.storage ?? []).map((bucket) => bucket.name);
+        if (
+          new Set(bucketNames).size !== bucketNames.length ||
+          bucketNames.some((name) => !/^[a-z0-9][a-z0-9._-]{0,62}$/.test(name))
+        ) {
+          return yield* invalid(
+            "Hosted storage bucket names must be unique lowercase bucket identifiers.",
+          );
+        }
+        yield* rejectComputeEnvOutput();
+        const identity = JSON.stringify({
+          url: starter.url,
+          hosted: manifest,
+          profile: settings.profile,
+          apiUrl: settings.apiUrl,
+          projectHost: settings.projectHost,
+        });
+        const receiptPath = path.join(
+          settings.workdir,
+          "supabase",
+          ".temp",
+          `bootstrap-${createHash("sha256").update(starter.name).digest("hex")}.json`,
+        );
+        let receipt: Receipt | undefined = yield* fs.readFileString(receiptPath).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Receipt))),
+          Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
+        );
+        if (receipt !== undefined && receipt.identity !== identity) {
+          return yield* invalid(
+            `The saved launch for ${starter.name} uses a different template manifest. Use a separate workdir for this launch.`,
+          );
+        }
+        const explicit = Option.isSome(flags.remote) || Option.isSome(flags.projectRef);
+        if (flags.newProject && explicit) {
+          return yield* invalid("--new-project conflicts with a project selector.");
+        }
+        yield* ensureLogin({ openBrowser: tty.stdinIsTty });
+        let projectRef = receipt?.projectRef;
+        if (explicit) {
+          const selected = yield* resolveProjectTarget(flags);
+          if (projectRef !== undefined && selected !== projectRef)
+            return yield* invalid(
+              "The selected project differs from this template's saved launch. Use a separate workdir.",
+            );
+          projectRef = selected;
+        }
+        if (projectRef === undefined && !flags.newProject) {
+          projectRef = Option.getOrUndefined(yield* resolver.resolveOptional(Option.none()));
+          if (projectRef === undefined) {
+            if (!tty.stdinIsTty || !output.interactive)
+              return yield* invalid(
+                "Select a hosted project with --remote=<ref>, or pass --new-project.",
+              );
+            const projects = yield* api.v1.listAllProjects();
+            const eligible = yield* Effect.filter(projects, (project) =>
+              listCompute(api, project.id).pipe(
+                Effect.as(true),
+                Effect.catchTag("ComputeUnavailableError", () => Effect.succeed(false)),
+              ),
+            );
+            const selected = yield* output.promptSelect(
+              "Select a project for this hosted template:",
+              [
+                ...eligible.map((project) => ({
+                  value: project.id,
+                  label: project.name,
+                  hint: project.id,
+                })),
+                { value: "new", label: "Create a new project" },
+              ],
+            );
+            if (selected !== "new") projectRef = selected;
+          }
+        }
+        if (projectRef !== undefined && !explicit) yield* resolver.resolve(Option.some(projectRef));
+        const selectedConfig = yield* configValues.load({
+          workdir: settings.workdir,
+          projectRef: Option.fromUndefinedOr(projectRef),
+        });
+        const selectedCompute = yield* selectedConfig.get(
+          CliConfigKeys.experimental.compute.enabled,
+        );
+        if (
+          selectedCompute.origin.tier !== "default" &&
+          Option.contains(selectedCompute.value, false)
+        )
+          return yield* invalid("The selected project configuration explicitly disables Compute.");
+        let existing = projectRef === undefined ? [] : yield* listCompute(api, projectRef);
+        const collision = existing.find((compute) => compute.name === manifest.compute);
+        if (collision !== undefined && receipt?.acceptedSpec === undefined) {
+          return yield* invalid(
+            `Compute ${manifest.compute} already exists in project ${projectRef}. Bootstrap cannot establish ownership; use a different project.`,
+          );
+        }
+        const writeReceipt = Effect.fn("bootstrap.hosted.saveReceipt")(function* () {
+          yield* fs.makeDirectory(path.dirname(receiptPath), { recursive: true });
+          yield* fs.writeFileString(`${receiptPath}.tmp`, JSON.stringify(receipt));
+          yield* fs.rename(`${receiptPath}.tmp`, receiptPath);
+        });
+        if (receipt?.acceptedSpec !== undefined && collision !== undefined) {
+          if (
+            receipt.acceptedSpec !== computeSpecIdentity(collision) ||
+            (receipt.imageVersion !== undefined && receipt.imageVersion !== collision.imageVersion)
+          )
+            return yield* invalid(
+              "The deployed compute changed outside this launch. Bootstrap cannot reopen it safely.",
+            );
+          const settled =
+            collision.buildState === "building"
+              ? yield* awaitComputeBuild(api, receipt.projectRef, manifest.compute, {
+                  schedule: options.pollSchedule,
+                })
+              : collision;
+          if (settled.buildState !== "failed") {
+            receipt = {
+              ...receipt,
+              deployed: true,
+              ...(settled.imageVersion === undefined ? {} : { imageVersion: settled.imageVersion }),
+            };
+            yield* writeReceipt();
+          }
+        }
+        const finish = Effect.fn("bootstrap.hosted.finish")(function* (projectRef: string) {
+          const baseUrl = computeUrl(projectRef, settings.projectHost, manifest.compute);
+          const url = `${baseUrl}${launchPath}`;
+          const readinessUrl = `${baseUrl}${readinessPath}`;
+          yield* Effect.gen(function* () {
+            const response = yield* http
+              .execute(HttpClientRequest.get(readinessUrl))
+              .pipe(Effect.timeout("10 seconds"));
+            if (response.status < 200 || response.status >= 300)
+              return yield* new BootstrapHealthError({
+                message: `Hosted app is not ready (HTTP ${response.status}).`,
+                status: response.status,
+              });
+          }).pipe(
+            Effect.retry({
+              schedule: options.readinessSchedule ?? Schedule.spaced("2 seconds"),
+              times: 60,
+            }),
+            Effect.withSpan("bootstrap.hosted.awaitReady"),
+          );
+          if (
+            tty.stdinIsTty &&
+            output.interactive &&
+            output.format === "text" &&
+            !(yield* computeMachineOutputRequested())
+          )
+            yield* browser.open(url);
+          const result = {
+            template: starter.name,
+            project_ref: projectRef,
+            compute_name: manifest.compute,
+            url,
+            ready: true,
+          };
+          if (yield* emitComputeMachineOutput(result)) return;
+          if (output.format === "text") yield* output.success(`Hosted app ready: ${url}`);
+          else yield* output.success("", result);
+        });
+        if (receipt?.deployed === true && collision !== undefined) {
+          if (projectRef !== undefined) return yield* finish(projectRef);
+        }
+        const workdir = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-bootstrap-" });
+        yield* templates.download(starter.url, workdir);
+        const resolved = yield* configValues.load({
+          workdir,
+          projectRef: Option.fromUndefinedOr(projectRef),
+        });
+        const section = readComputeSection(resolved.materialized.config.compute);
+        const entry = section.compute[manifest.compute];
+        if (entry === undefined || entry.exposure !== "public" || entry.instances === 0) {
+          return yield* invalid(
+            `Hosted template must configure public compute ${manifest.compute} with at least one instance.`,
+          );
+        }
+        if (entry.secrets_scope === undefined)
+          return yield* invalid("Hosted compute must explicitly configure secrets_scope.");
+        const sourceHash = yield* hashDirectory(workdir);
+        if (receipt !== undefined && receipt.sourceHash !== sourceHash)
+          return yield* invalid(
+            "The template source changed since this launch began. Use a separate workdir to launch the updated template.",
+          );
+        const consent = yield* requireHostedMutationConsent({
+          action: `Launch hosted template ${starter.name}${projectRef === undefined ? " in a new project" : ` in project ${projectRef}`}`,
+          details: [
+            `Deploy public compute ${manifest.compute} with secrets scope ${JSON.stringify(entry.secrets_scope)}`,
+            ...bucketNames.map(
+              (name) =>
+                `Create ${manifest.storage?.find((bucket) => bucket.name === name)?.public === true ? "public" : "private"} storage bucket ${name}`,
+            ),
+            ...(manifest.migrations === true
+              ? ["Apply the template's pending migrations without roles, seeds or vault changes"]
+              : []),
+          ],
+        });
+        let createdPassword: string | undefined;
+        if (projectRef === undefined) {
+          const password = yield* selectedConfig.get(CliConfigKeys.linkedDb.password);
+          const created = yield* projectCreateCore({
+            name: starter.name,
+            orgId: "",
+            dbPassword: Option.getOrElse(password.value, () => ""),
+            region: undefined,
+            size: undefined,
+            highAvailability: undefined,
+            releaseChannel: undefined,
+            postgresEngine: undefined,
+            templateUrl: undefined,
+            emitStructuredResult: false,
+            emitResult: false,
+            consent,
+          });
+          projectRef = created.ref;
+          createdPassword = created.dbPassword;
+          receipt = { identity, projectRef, buckets: [], deployed: false, sourceHash };
+          yield* fs.makeDirectory(path.dirname(receiptPath), { recursive: true });
+          yield* fs.writeFileString(`${receiptPath}.tmp`, JSON.stringify(receipt));
+          yield* fs.rename(`${receiptPath}.tmp`, receiptPath);
+          existing = yield* listCompute(api, projectRef);
+          if (existing.some((compute) => compute.name === manifest.compute))
+            return yield* invalid(
+              "The newly created project already contains the template's compute name.",
+            );
+        }
+        receipt ??= { identity, projectRef, buckets: [], deployed: false, sourceHash };
+        yield* writeReceipt();
+        if (manifest.storage !== undefined && manifest.storage.length > 0) {
+          const { serviceRole } = extractServiceKeys(yield* getProjectApiKeys(projectRef));
+          if (serviceRole.length === 0)
+            return yield* invalid(
+              "The project did not return a service role key required to provision storage.",
+            );
+          const gateway = yield* makeStorageGateway({
+            baseUrl: `https://${projectRef}.${settings.projectHost}`,
+            apiKey: serviceRole,
+            userAgent: settings.userAgent,
+          });
+          const buckets = yield* gateway.listBuckets;
+          for (const bucket of manifest.storage) {
+            if (
+              buckets.some((existingBucket) => existingBucket.name === bucket.name) &&
+              !receipt.buckets.includes(bucket.name)
+            )
+              return yield* invalid(
+                `Storage bucket ${bucket.name} already exists and is not owned by this launch.`,
+              );
+          }
+          for (const bucket of manifest.storage) {
+            if (buckets.some((existingBucket) => existingBucket.name === bucket.name)) continue;
+            yield* gateway.createBucket(bucket.name, {
+              public: bucket.public ?? false,
+              fileSizeLimit: 0,
+              allowedMimeTypes: [],
+            });
+            receipt = { ...receipt, buckets: [...receipt.buckets, bucket.name] };
+            yield* writeReceipt();
+          }
+        }
+        if (manifest.migrations === true && !receipt.deployed) {
+          const password =
+            createdPassword === undefined
+              ? (yield* selectedConfig.get(CliConfigKeys.linkedDb.password)).value
+              : Option.some(createdPassword);
+          const conn = yield* resolveLinkedConn(
+            projectRef,
+            settings.workdir,
+            settings.profile,
+            settings.projectHost,
+            settings.poolerHost,
+            dnsResolver,
+            password,
+            {
+              networkBans: "require-yes",
+              poolerUrl: Option.none(),
+              fetchPoolerFromApi: true,
+              resolveVaultSecrets: false,
+              dashboardUrl: settings.dashboardUrl,
+            },
+          );
+          yield* applyHostedMigrations({
+            workdir,
+            templateIdentity: `${starter.name}:${starter.url}`,
+            conn,
+            dnsResolver,
+          });
+        }
+        if (!receipt.deployed || collision === undefined) {
+          const deployed = yield* deployOneCompute({
+            project: {
+              projectRoot: workdir,
+              supabaseDir: path.join(workdir, "supabase"),
+              configPath: resolved.loaded.path,
+              section,
+              computeDir: computeRootDir(path, workdir),
+            },
+            name: manifest.compute,
+            projectRef,
+            refSuffix: ` --remote=${projectRef}`,
+            instances: Option.none(),
+            exposure: Option.none(),
+            secretsScope: Option.none(),
+            noWait: false,
+            machineOutput: true,
+            onAccepted: (record) => {
+              if (receipt !== undefined)
+                receipt = { ...receipt, acceptedSpec: computeSpecIdentity(record) };
+              return writeReceipt();
+            },
+            ...(options.pollSchedule === undefined ? {} : { pollSchedule: options.pollSchedule }),
+          });
+          receipt = {
+            ...receipt,
+            deployed: true,
+            ...(deployed.image_version === undefined
+              ? {}
+              : { imageVersion: deployed.image_version }),
+          };
+          yield* writeReceipt();
+        }
+        yield* finish(projectRef);
+      }),
+    ),
+  );
+});
+
+const hashDirectory = Effect.fn("bootstrap.hosted.hashSource")(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const hash = createHash("sha256");
+  const directories = [""];
+  while (directories.length > 0) {
+    const directory = directories.shift() ?? "";
+    for (const name of [...(yield* fs.readDirectory(path.join(root, directory)))].sort()) {
+      const relative = path.join(directory, name);
+      const absolute = path.join(root, relative);
+      const info = yield* fs.stat(absolute);
+      if (info.type === "Directory") directories.push(relative);
+      else {
+        const bytes = yield* fs.readFile(absolute);
+        hash.update(JSON.stringify([relative, bytes.length]));
+        hash.update(bytes);
+      }
+    }
+  }
+  return hash.digest("hex");
+});
+
+const computeSpecIdentity = (record: ComputeRecord): string =>
+  JSON.stringify([
+    record.spec.runtime ?? "",
+    record.spec.size,
+    record.spec.exposure,
+    record.spec.instances,
+    record.spec.secrets_scope ?? "",
+  ]);
+
+const isAppPath = (value: string): boolean => {
+  const absolutePath = value.startsWith("/") && !value.startsWith("//");
+  const onlyPath = !/[\\?#]/.test(value);
+  return absolutePath && onlyPath && new URL(value, "https://bootstrap.invalid").pathname === value;
+};
+
+const isGithubTemplateUrl = (url: URL): boolean => {
+  const trustedHost = url.protocol === "https:" && url.hostname === "github.com";
+  const treePath = /^\/[^/]+\/[^/]+\/tree\/[^/]+\/.+/.test(url.pathname);
+  const anonymousUrl = url.username.length === 0 && url.password.length === 0;
+  return trustedHost && treePath && anonymousUrl;
+};

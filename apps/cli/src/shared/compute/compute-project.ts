@@ -1,18 +1,10 @@
 import { Effect, FileSystem, Option, Path } from "effect";
-import { CommandSettings } from "../../../config/command-settings.service.ts";
-import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
-import {
-  readComputeSection,
-  type ComputeEntry,
-  type ComputeSection,
-} from "../../../shared/compute/compute-config.ts";
-import {
-  computeDir,
-  computeRootDir,
-  computeSourceDir,
-} from "../../../shared/compute/compute-paths.ts";
-import { validateComputeNameMessage } from "../../../shared/compute/compute-runtimes.ts";
-import { InvalidComputeNameError } from "../../../shared/compute/compute.errors.ts";
+import { CommandSettings } from "../../config/command-settings.service.ts";
+import { CliConfigValues } from "../../config/cli-config-values.service.ts";
+import { readComputeSection, type ComputeEntry, type ComputeSection } from "./compute-config.ts";
+import { computeDir, computeRootDir, computeSourceDir } from "./compute-paths.ts";
+import { validateComputeNameMessage } from "./compute-runtimes.ts";
+import { InvalidComputeNameError } from "./compute.errors.ts";
 
 /**
  * What every `supabase compute` command needs before it does
