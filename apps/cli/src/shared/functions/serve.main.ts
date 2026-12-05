@@ -454,7 +454,10 @@ Deno.serve({
         const functionConfig =
           functionName === undefined ? undefined : functionsConfig[functionName];
         if (!functionName || functionConfig === undefined) {
-          return getResponse("Function not found", STATUS_CODE.NotFound);
+          return getResponse(
+            "Function not found. Check the function name and that it is enabled. If you added or enabled it after the Edge Runtime started, restart your `supabase functions serve` session or, if `supabase start` launched the runtime, run `supabase stop` then `supabase start`.",
+            STATUS_CODE.NotFound,
+          );
         }
 
         if (req.method !== "OPTIONS" && functionConfig.verifyJWT) {

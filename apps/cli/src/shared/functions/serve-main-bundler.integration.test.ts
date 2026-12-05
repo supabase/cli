@@ -529,6 +529,11 @@ describe("CLI functions bootstrap bundle", () => {
 
         expect(progress).toEqual({ readToEnd: true, cancelled: false });
         expect(response.status).toBe(status);
+        if (status === 404) {
+          expect(yield* Effect.promise(() => response.text())).toBe(
+            "Function not found. Check the function name and that it is enabled. If you added or enabled it after the Edge Runtime started, restart your `supabase functions serve` session or, if `supabase start` launched the runtime, run `supabase stop` then `supabase start`.",
+          );
+        }
       }),
     );
   });
