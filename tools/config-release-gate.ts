@@ -62,10 +62,10 @@ const toolPaths = Effect.gen(function* () {
   return { repoRoot, localDistDir };
 });
 
-class ConfigReleaseGateError extends Schema.TaggedError<ConfigReleaseGateError>()(
-  "ConfigReleaseGateError",
-  { message: Schema.String },
-) {}
+class ConfigReleaseGateError extends Schema.TaggedError<
+  ConfigReleaseGateError,
+  { readonly brand: unique symbol }
+>()("ConfigReleaseGateError", { message: Schema.String }) {}
 
 const foreignFailure = (cause: unknown) =>
   new ConfigReleaseGateError({ message: cause instanceof Error ? cause.message : String(cause) });

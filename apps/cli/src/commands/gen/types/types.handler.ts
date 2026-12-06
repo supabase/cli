@@ -57,6 +57,7 @@ import {
   GEN_TYPES_LANGUAGE_FLAG_NAMES,
   GEN_TYPES_LANGUAGE_VALUE_FLAG_NAMES,
   GEN_TYPES_LANGUAGES,
+  isExperimentalLanguage,
   languageOptionValues,
 } from "./types.languages.ts";
 import {
@@ -412,6 +413,12 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
         "stderr",
       );
     }
+    if (isExperimentalLanguage(lang)) {
+      yield* output.raw(
+        `${yellow(`Warning: --lang ${lang} is experimental. Its output format may change in any release.`)}\n`,
+        "stderr",
+      );
+    }
     if (lang === "typescript") {
       yield* output.raw(
         "Generated TypeScript is unformatted. Format it with:\n  npx oxfmt <generated-file.ts>\n",
@@ -563,7 +570,7 @@ export const genTypes = Effect.fn("gen.types")(function* (flags: GenTypesFlags) 
           Effect.catch(mapProjectDatabaseHostError),
           Effect.as(Option.none<Effect.Success<ReturnType<typeof lookupPreviewBranch>>>()),
           Effect.catchIf(isProjectNotFound, () =>
-            lookupPreviewBranch(projectRef).pipe(Effect.map(Option.some)),
+            lookupPreviewBranch(projectRef).pipe(Effect.asSome),
           ),
         );
         if (Option.isSome(branch)) {

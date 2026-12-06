@@ -13,6 +13,8 @@ import {
   Path,
   Random,
   Schema,
+  Sink,
+  Stdio,
   Stream,
 } from "effect";
 import type { CliProjectEnvironment, CliProjectPaths } from "@supabase/config";
@@ -770,6 +772,26 @@ export function emptyEnv(env: Readonly<Record<string, string | undefined>> = {})
       Layer.provide(BunServices.layer),
     ),
   );
+}
+
+/** A `Stdio` layer whose stderr writes are recorded; it receives no input. */
+export function capturedStderr(): {
+  readonly layer: Layer.Layer<Stdio.Stdio>;
+  readonly writes: Array<string>;
+} {
+  const writes: Array<string> = [];
+  const decoder = new TextDecoder();
+  return {
+    writes,
+    layer: Stdio.layerTest({
+      stderr: () =>
+        Sink.forEach((chunk: string | Uint8Array) =>
+          Effect.sync(() => {
+            writes.push(typeof chunk === "string" ? chunk : decoder.decode(chunk));
+          }),
+        ),
+    }),
+  };
 }
 
 /**

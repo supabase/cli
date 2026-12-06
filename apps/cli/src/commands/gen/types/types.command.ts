@@ -118,6 +118,7 @@ const genTypesHandler = (flags: CliCommand.Command.Config.Infer<typeof commandCo
     withCommandTelemetry({
       flags,
       config: flagsConfig,
+      omitAliasesFor: ["schema"],
     }),
     withJsonErrorHandling,
   );

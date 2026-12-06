@@ -140,10 +140,10 @@ const observeDatabase = Effect.fn("StackLocalDatabase.observe")(function* (stack
   const database = yield* databaseFromStack(stack);
   if (database === undefined) return undefined;
   const observation = yield* database.status.pipe(
-    Effect.map(Option.some),
+    Effect.asSome,
     Effect.catchIf(
       (cause) => cause.reason === "owner-unavailable",
-      () => Effect.succeed(Option.none()),
+      () => Effect.succeedNone,
     ),
   );
   return { database, observation };
@@ -225,8 +225,9 @@ export const stackRequireProjectRuntime: Effect.Effect<
   StackRuntimeUnavailableError,
   ProjectStackServices
 > = stackProjectRuntime.pipe(
-  Effect.flatMap((runtime) =>
-    runtime === undefined ? Effect.fail(RUNTIME_UNAVAILABLE) : Effect.succeed(runtime),
+  Effect.filterOrFail(
+    (runtime) => runtime !== undefined,
+    () => RUNTIME_UNAVAILABLE,
   ),
 );
 
@@ -264,7 +265,7 @@ export const stackRejectNativeDockerDiffEngine = (
   Effect.gen(function* () {
     if ((yield* currentStackBackend).kind === "stack")
       return yield* new StackNativeEngineError({
-        message: `The stack backend only supports the pg-delta engine. Do not pass ${flag}; set SUPABASE_EXPERIMENTAL_STACK=0.`,
+        message: `The stack backend only supports the pg-delta engine. Do not pass ${flag}; set SUPABASE_EXPERIMENTAL_STACK_ENABLED=0.`,
       });
   });
 
@@ -291,10 +292,9 @@ export const stackLocalDatabaseConn: Effect.Effect<
   ProjectStackServices
 > = stackLocalDatabaseUrl.pipe(
   Effect.flatMap((url) => parseConnectionString(url)),
-  Effect.flatMap((conn) =>
-    conn === undefined
-      ? Effect.fail(notRunning("failed to parse stack database URL"))
-      : Effect.succeed(conn),
+  Effect.filterOrFail(
+    (conn) => conn !== undefined,
+    () => notRunning("failed to parse stack database URL"),
   ),
   Effect.mapError(unavailable),
 );

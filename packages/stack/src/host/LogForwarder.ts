@@ -54,10 +54,10 @@ export interface ForwardedStream {
   readonly service: typeof gatewayLog.service;
 }
 
-export class StoredEventsError extends Schema.TaggedError<StoredEventsError>()(
-  "StoredEventsError",
-  { message: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
-) {}
+export class StoredEventsError extends Schema.TaggedError<
+  StoredEventsError,
+  { readonly brand: unique symbol }
+>()("StoredEventsError", { message: Schema.String, cause: Schema.optionalKey(Schema.Defect()) }) {}
 
 /** Which shipped events an Analytics instance has stored. */
 export interface StoredEvents {
@@ -426,7 +426,7 @@ export const make = Effect.fn("LogForwarder.make")(function* (options: LogForwar
   /** A missing or unreadable cursor ships from the oldest retained segment. */
   const readCursor = (directory: string) =>
     fs.readFileString(path.join(directory, cursorFile)).pipe(
-      Effect.map(Option.some),
+      Effect.asSome,
       Effect.catchIf(
         (error) => error.reason._tag === "NotFound",
         () => Effect.succeed(Option.none<string>()),

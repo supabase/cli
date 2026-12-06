@@ -1561,7 +1561,9 @@ const probingEngine = (probes: Probes) =>
               }).pipe(
                 Effect.andThen(Deferred.succeed(hold.started, undefined)),
                 Effect.andThen(
-                  Effect.raceFirst(Deferred.await(hold.intruded), Effect.sleep("2 seconds")),
+                  Deferred.await(hold.intruded).pipe(
+                    Effect.timeoutOrElse({ duration: "2 seconds", orElse: () => Effect.void }),
+                  ),
                 ),
                 Effect.andThen(
                   Effect.sync(() => {

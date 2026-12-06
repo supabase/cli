@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Option } from "effect";
 
 import {
   VALID_REF,
@@ -78,7 +78,7 @@ const getBranch = (argv: ReadonlyArray<string>, name: string) =>
     name: Option.some(name),
     remote: Option.some({ _tag: "Linked" }),
     projectRef: Option.none(),
-  }).pipe(Effect.provide(Layer.succeed(CliArgs, prepareCliArgs(root, argv))));
+  }).pipe(Effect.provideService(CliArgs, prepareCliArgs(root, argv)));
 
 const requested = (api: { readonly requests: ReadonlyArray<{ method: string; url: string }> }) =>
   api.requests.map(({ method, url }) => `${method} ${url}`);

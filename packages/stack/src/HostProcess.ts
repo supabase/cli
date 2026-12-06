@@ -246,15 +246,12 @@ const identityOf = Effect.fn("HostProcess.identityOf")(function* (
 });
 
 const registered = (state: StateInterface, stackId: string) =>
-  state
-    .read(stackId)
-    .pipe(
-      Effect.flatMap((stack) =>
-        stack === undefined
-          ? Effect.fail(error("connect", "Stack is not registered", "unregistered"))
-          : Effect.succeed(stack),
-      ),
-    );
+  state.read(stackId).pipe(
+    Effect.filterOrFail(
+      (stack) => stack !== undefined,
+      () => error("connect", "Stack is not registered", "unregistered"),
+    ),
+  );
 
 /** Reads the live owner's endpoint without waiting; dead stacks cost no network round trip. */
 export const observeHost = Effect.fn("HostProcess.observeHost")(function* (
@@ -680,8 +677,8 @@ export const launchHost = Effect.fn("HostProcess.launchHost")(function* (
   const attempt = Effect.gen(function* () {
     if (options.register === undefined) {
       const existing = yield* connectHost(state, options.stackId).pipe(
-        Effect.map(Option.some),
-        Effect.catchIf(hasReason("not-running"), () => Effect.succeed(Option.none())),
+        Effect.asSome,
+        Effect.catchIf(hasReason("not-running"), () => Effect.succeedNone),
       );
       if (Option.isSome(existing)) return existing.value;
     } else if (

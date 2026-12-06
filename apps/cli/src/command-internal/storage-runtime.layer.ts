@@ -66,7 +66,6 @@ export function storageGatewayRuntimeLayer(subcommand: ReadonlyArray<string>) {
     Layer.Error<typeof built>,
     Layer.Services<typeof built>
   > = built;
-  void _serviceCoverageCheck;
 
   return built;
 }

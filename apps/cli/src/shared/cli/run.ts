@@ -75,6 +75,7 @@ import {
 import { commandInternals } from "../../docs/docs-introspection.ts";
 import { SuccessTrailer, successTrailerLayer } from "./success-trailer.ts";
 import { TerminalResponse } from "./terminal-response.service.ts";
+import type { ConfigFileRef } from "../../command-internal/config-advice.ts";
 import type { CliErrorSuggestionContext, OptInRoot } from "./subcommand-flag-suggestions.ts";
 import {
   findCommand,
@@ -457,12 +458,13 @@ export function shouldUseGlobalSignalInterrupt(args: ReadonlyArray<string>): boo
 function suggestionContextFor(
   rootCommand: Command.Command.Any,
   args: ReadonlyArray<string>,
-  options: Pick<RunCliOptions, "optInRoots">,
+  options: Pick<RunCliOptions, "optInRoots" | "configFile">,
 ): CliErrorSuggestionContext {
   return {
     rootCommand,
     args,
     ...(options.optInRoots ? { optInRoots: options.optInRoots } : {}),
+    ...(options.configFile ? { configFile: options.configFile } : {}),
   };
 }
 
@@ -687,6 +689,8 @@ export interface RunCliOptions<BeforeParseError = never> {
   readonly agentDefaultOutputFormat: OutputFormat;
   /** Roots for each experimental feature that is off, so a rejected command or flag can name its setting. */
   readonly optInRoots?: ReadonlyArray<OptInRoot>;
+  /** The project's config file, so opt-in advice can name it. */
+  readonly configFile?: ConfigFileRef;
   readonly analyticsLayer: Layer.Layer<
     Analytics,
     Config.ConfigError | PlatformError.PlatformError,
@@ -705,7 +709,7 @@ export interface RunCliOptions<BeforeParseError = never> {
       /** Value-taking-token predicate for this argv (global + resolved leaf flags) — see `valueTakingFlagTokenPredicateForArgv`. */
       readonly isValueTakingFlagToken: (token: string) => boolean;
     },
-  ) => Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | RuntimeInfo>;
+  ) => Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | RuntimeInfo | Stdio.Stdio>;
 }
 
 export function cliProgramFor<
@@ -825,37 +829,30 @@ export const runCli = Effect.fnUntraced(function* <
     Layer.provideMerge(ttyLayer),
     Layer.provideMerge(BunServices.layer),
   );
-  const signalAwareProgram = Effect.scoped(
-    Effect.gen(function* () {
-      const processControl = yield* ProcessControl;
-      yield* processControl.holdSignals(["SIGINT", "SIGTERM"]);
-      const cliFiber = yield* cliProgram.pipe(Effect.forkScoped);
-      const outcome = yield* Effect.raceFirst(
-        Fiber.await(cliFiber).pipe(Effect.map((exit) => ({ _tag: "cli" as const, exit }))),
-        processControl
-          .awaitSignal()
-          .pipe(Effect.map((signal) => ({ _tag: "signal" as const, signal }))),
-      );
-
-      if (Predicate.isTagged(outcome, "signal")) {
-        // SIGHUP must also stay held once cleanup begins.
-        yield* Effect.scoped(
-          processControl.holdSignals(["SIGHUP"]).pipe(Effect.andThen(Fiber.interrupt(cliFiber))),
+  const signalAwareProgram = (holdUntilExit: Effect.Effect<void>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const processControl = yield* ProcessControl;
+        yield* holdUntilExit;
+        const cliFiber = yield* cliProgram.pipe(Effect.forkScoped);
+        const outcome = yield* Effect.raceFirst(
+          Fiber.await(cliFiber).pipe(Effect.map((exit) => ({ _tag: "cli" as const, exit }))),
+          processControl
+            .awaitSignal()
+            .pipe(Effect.map((signal) => ({ _tag: "signal" as const, signal }))),
         );
-        return yield* Effect.interrupt;
-      }
 
-      return yield* outcome.exit;
-    }),
-  ).pipe(Effect.provide(signalAwareLayer));
+        if (Predicate.isTagged(outcome, "signal")) {
+          // SIGHUP must also stay held once cleanup begins.
+          yield* Effect.scoped(
+            processControl.holdSignals(["SIGHUP"]).pipe(Effect.andThen(Fiber.interrupt(cliFiber))),
+          );
+          return yield* Effect.interrupt;
+        }
 
-  const selfManagedSignalProgram = Effect.scoped(
-    Effect.gen(function* () {
-      const processControl = yield* ProcessControl;
-      yield* processControl.holdSignals(["SIGINT", "SIGTERM"]);
-      return yield* cliProgram;
-    }),
-  ).pipe(Effect.provide(processControlLayer));
+        return yield* outcome.exit;
+      }),
+    ).pipe(Effect.provide(signalAwareLayer));
 
   const handledRuntimeLayer = Layer.mergeAll(processControlLayer, runtimeInfoLayer, ttyLayer);
   const runToExitCodeLayer = outputLayerFor(outputFormat).pipe(
@@ -907,7 +904,7 @@ export const runCli = Effect.fnUntraced(function* <
               const trailers = yield* successTrailer.takeAll;
               if (afterSuccessHook !== undefined || trailers.length > 0) {
                 yield* Effect.scoped(
-                  processControl.holdSignals(["SIGINT", "SIGTERM", "SIGHUP"]).pipe(
+                  processControl.holdSignals(["SIGHUP"]).pipe(
                     Effect.andThen(
                       Effect.gen(function* () {
                         if (afterSuccessHook !== undefined) {
@@ -958,17 +955,26 @@ export const runCli = Effect.fnUntraced(function* <
     }).pipe(Effect.provide(runToExitCodeLayer));
 
   // The exit code is resolved inside the traced scope so its flush completes before
-  // `processControl.exit`, which skips finalizers.
-  const handledProgram = <A, E, R>(program: Effect.Effect<A, E, R>) =>
+  // `processControl.exit`, which skips finalizers. The program installs the SIGINT and SIGTERM hold
+  // right before it starts listening for them, and the hold lasts until that exit: a terminal
+  // Ctrl-C reaches the shim's group and is forwarded again, so repeats can land late.
+  const handledProgram = <A, E, R>(
+    program: (holdUntilExit: Effect.Effect<void>) => Effect.Effect<A, E, R>,
+  ) =>
     Effect.gen(function* () {
       const processControl = yield* ProcessControl;
+      const untilExit = yield* Scope.Scope;
+      const heldProgram = program(
+        processControl.holdSignals(["SIGINT", "SIGTERM"]).pipe(Scope.provide(untilExit)),
+      );
       const exitCode = yield* resolveTraceSettings.pipe(
         Effect.flatMap((settings) =>
           withTraceExport(settings, { "process.boot_ms": bootMs })(
-            runToExitCode(program).pipe(
+            runToExitCode(heldProgram).pipe(
               Effect.tap((code) => Effect.annotateCurrentSpan("process.exit_code", code)),
-              Effect.flatMap((code) =>
-                code === 0 ? Effect.succeed(code) : Effect.fail(new CliNonZeroExit(code)),
+              Effect.filterOrFail(
+                (code) => code === 0,
+                (code) => new CliNonZeroExit(code),
               ),
             ),
           ),
@@ -977,6 +983,7 @@ export const runCli = Effect.fnUntraced(function* <
       );
       return yield* processControl.exit(exitCode);
     }).pipe(
+      Effect.scoped,
       Effect.withTracerEnabled(false),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provide(handledProgramLayer),
@@ -985,5 +992,7 @@ export const runCli = Effect.fnUntraced(function* <
   if (useGlobalSignalInterrupt) {
     return yield* handledProgram(signalAwareProgram);
   }
-  return yield* handledProgram(selfManagedSignalProgram);
+  return yield* handledProgram((holdUntilExit) =>
+    holdUntilExit.pipe(Effect.andThen(Effect.scoped(cliProgram))),
+  );
 });

@@ -91,8 +91,9 @@ export const readTelemetryConfig = Effect.fnUntraced(
     const path = yield* Path.Path;
     const configPath = path.join(configDir, "telemetry.json");
     const content = yield* fs.readFileString(configPath).pipe(
-      Effect.catch((error) =>
-        error.reason._tag === "NotFound" ? Effect.succeed("") : Effect.fail(error),
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed(""),
       ),
       Effect.option,
     );
