@@ -78,7 +78,7 @@ const testLayer = (root: string) =>
           isLocal: true,
           target: input.target,
         }),
-      resolvePoolerFallback: () => Effect.succeed(Option.none()),
+      resolvePoolerFallback: () => Effect.succeedNone,
     }),
     Layer.succeed(DebugFlag, false),
     Layer.succeed(DnsResolverFlag, "native"),
@@ -93,7 +93,7 @@ const testLayer = (root: string) =>
       resolveForLink: () => Effect.succeed("abcdefghijklmnopqrst"),
       resolveRef: () =>
         Effect.succeed({ ref: "abcdefghijklmnopqrst", source: "file", matchesLinkedRef: true }),
-      resolveOptional: () => Effect.succeed(Option.some("abcdefghijklmnopqrst")),
+      resolveOptional: () => Effect.succeedSome("abcdefghijklmnopqrst"),
       promptProjectRef: () => Effect.succeed("abcdefghijklmnopqrst"),
     }),
     mockTty(),

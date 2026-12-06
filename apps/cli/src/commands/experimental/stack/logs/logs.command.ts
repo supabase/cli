@@ -75,10 +75,7 @@ export const stackLogsCommand = Command.make("logs", config).pipe(
         "stderr",
       );
       yield* stackLogs(flags);
-    }).pipe(
-      withCommandTelemetry({ flags, config, aliases: { f: "follow" } }),
-      withJsonErrorHandling,
-    ),
+    }).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   withTargetPolicy({ group: "local-only", consent: "none" }),
 );

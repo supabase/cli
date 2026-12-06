@@ -41,6 +41,10 @@ function mockSpawner(
         ),
         all: Stream.empty,
         exitCode: Deferred.await(exitDeferred),
+        exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+          _tag: "Exited" as const,
+          code,
+        })),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         // A killed child exits: settle the deferred so an interrupt can finish.
@@ -292,14 +296,16 @@ describe("runDockerEffect", () => {
                 Stream.fromEffect(Deferred.succeed(done, undefined)).pipe(Stream.drain),
               ),
             );
+          const exitCode = Effect.all([Deferred.await(stdoutDone), Deferred.await(stderrDone)], {
+            concurrency: "unbounded",
+          }).pipe(Effect.as(ChildProcessSpawner.ExitCode(0)));
           return ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(1),
             stdout: output("O", "O", stdoutDone),
             stderr: output("😀", "E", stderrDone),
             all: Stream.empty,
-            exitCode: Effect.all([Deferred.await(stdoutDone), Deferred.await(stderrDone)], {
-              concurrency: "unbounded",
-            }).pipe(Effect.as(ChildProcessSpawner.ExitCode(0))),
+            exitCode,
+            exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
             isRunning: Effect.succeed(false),
             stdin: Sink.drain,
             kill: () => Effect.void,

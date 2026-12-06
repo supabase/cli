@@ -29,14 +29,7 @@ export const dbStartCommand = Command.make("start", config).pipe(
   Command.withDescription("Starts local Postgres database."),
   Command.withShortDescription("Starts local Postgres database"),
   Command.withHandler((flags) =>
-    dbStart(flags).pipe(
-      withCommandTelemetry({
-        // `--from-backup` is not telemetry-safe, so a set value reaches
-        // telemetry as `<redacted>`.
-        flags: { "from-backup": flags.fromBackup },
-      }),
-      withJsonErrorHandling,
-    ),
+    dbStart(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(dbStartRuntimeLayer),
   Command.provide(cliConfigValuesLayer),

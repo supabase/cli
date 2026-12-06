@@ -836,9 +836,7 @@ const acquirePgPoolConnection = (cfg: PgConnInput, { isLocal, dnsResolver }: DbC
         return yield* attempt.pool.pipe(
           Effect.map((pool) => ({ pool, attempt })),
           Scope.provide(attemptScope),
-          Effect.onExit((exit) =>
-            Exit.isSuccess(exit) ? Effect.void : Scope.close(attemptScope, exit),
-          ),
+          Effect.onError((cause) => Scope.close(attemptScope, Exit.failCause(cause))),
         );
       });
     const lastIndex = attempts.length - 1;

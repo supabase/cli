@@ -24,6 +24,9 @@ packages/stack/src/functions/generated/* text eol=lf linguist-generated=true
 apps/cli/src/shared/feedback/database.types.ts linguist-generated=true
 apps/cli/schemas/** linguist-generated=true
 
+# Vendored Effect source, refreshed wholesale by `pnpm vendor:effect`.
+vendor/** linguist-generated=true
+
 # Lockfiles. Collapsed rather than hidden -- a dependency change is still one
 # click away in review, which is the same treatment GitHub gives package-lock.json.
 pnpm-lock.yaml linguist-generated=true

@@ -222,6 +222,10 @@ function mockStartContainerCliSpawner(
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode ?? 0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(result.exitCode ?? 0),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -1035,6 +1039,31 @@ describe("start integration", () => {
 
         yield* start(flags()).pipe(Effect.provide(layer));
         expect(out.stderrText).not.toContain("Stopped services");
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect("already running does not report services the config disables as stopped", () =>
+      Effect.gen(function* () {
+        const notRunning = ["kong", "imgproxy", "pg_meta", "studio", "pooler"].map(
+          (service) => `supabase_${service}_demo`,
+        );
+        const { layer, out } = yield* setup({
+          configContents: 'project_id = "demo"\n[studio]\nenabled = false\n',
+          route: (args) => {
+            if (args[0] === "container" && args[1] === "inspect") {
+              return { stdout: [HEALTHY_STATE] };
+            }
+            if (args[0] === "ps") {
+              return {
+                stdout: serviceContainerIds("demo").filter((name) => !notRunning.includes(name)),
+              };
+            }
+            return { exitCode: 0 };
+          },
+        });
+
+        yield* start(flags()).pipe(Effect.provide(layer));
+        expect(out.stderrText).toContain("Stopped services: [supabase_kong_demo]\n");
       }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 

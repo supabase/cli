@@ -65,16 +65,18 @@ function fakeSpawner(
         });
       }
       const stdinRead = yield* Deferred.make<void>();
-      const exitCode = ChildProcessSpawner.ExitCode(opts.exitCode ?? 0);
+      const code = ChildProcessSpawner.ExitCode(opts.exitCode ?? 0);
+      const exitCode =
+        opts.stdinBlocked === true
+          ? Effect.succeed(code)
+          : Deferred.await(stdinRead).pipe(Effect.as(code));
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(4242),
         stdout: Stream.make(encoder.encode(opts.stdout ?? "")),
         stderr: Stream.make(encoder.encode(opts.stderr ?? "")),
         all: Stream.empty,
-        exitCode:
-          opts.stdinBlocked === true
-            ? Effect.succeed(exitCode)
-            : Deferred.await(stdinRead).pipe(Effect.as(exitCode)),
+        exitCode,
+        exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
         isRunning: Effect.succeed(false),
         stdin:
           opts.stdinBlocked === true

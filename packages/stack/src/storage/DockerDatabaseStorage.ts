@@ -68,14 +68,14 @@ interface ResolvedDaemon extends DaemonIdentity {
   readonly volumeConfirmed: boolean;
 }
 
-export class DockerDatabaseStorageError extends Schema.TaggedError<DockerDatabaseStorageError>()(
-  "DockerDatabaseStorageError",
-  {
-    operation: Schema.String,
-    message: Schema.String,
-    cause: Schema.optionalKey(Schema.Defect()),
-  },
-) {}
+export class DockerDatabaseStorageError extends Schema.TaggedError<
+  DockerDatabaseStorageError,
+  { readonly brand: unique symbol }
+>()("DockerDatabaseStorageError", {
+  operation: Schema.String,
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {}
 
 export interface DatabaseStorageMount {
   readonly source: string;
@@ -741,12 +741,8 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                   );
                 }),
           ),
-          Effect.onExit((exit) =>
-            Exit.isFailure(exit)
-              ? child
-                  .kill({ killSignal: "SIGTERM", forceKillAfter: "5 seconds" })
-                  .pipe(Effect.ignore)
-              : Effect.void,
+          Effect.onError(() =>
+            child.kill({ killSignal: "SIGTERM", forceKillAfter: "5 seconds" }).pipe(Effect.ignore),
           ),
         );
       });
@@ -914,13 +910,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
           .pipe(Effect.mapError((cause) => errorFor("helper", cause)));
         return yield* Effect.uninterruptible(
           startAttachedHelper(name, mounts, preparedImage, ["com.supabase.stack-helper=volume"]),
-        ).pipe(
-          Effect.onExit((exit) =>
-            Exit.isFailure(exit)
-              ? closeSharedHelper(name).pipe(Effect.catch(Effect.logError))
-              : Effect.void,
-          ),
-        );
+        ).pipe(Effect.onError(() => closeSharedHelper(name).pipe(Effect.catch(Effect.logError))));
       });
       /** Runs one helper script; `replayLostExec` is only safe for scripts that can run twice. */
       const runHelper = Effect.fn("DockerDatabaseStorage.helper")((
@@ -965,6 +955,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                 const id = yield* restore(acquireHelper(mounts, image));
                 return yield* restore(execInHelper(id, command));
               }).pipe(
+                // oxlint-disable-next-line effecttsgo/on-exit-failure-to-on-error -- cleanupAfterFailure can fail and that failure must surface; onError cleanup cannot fail
                 Effect.onExit((exit) =>
                   Exit.isFailure(exit) ? Effect.uninterruptible(cleanupAfterFailure) : Effect.void,
                 ),
@@ -1127,7 +1118,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
 
       const mount = (_pin: ArtifactPin) =>
         selected.pipe(
-          Effect.flatMap(() => getMarker),
+          Effect.andThen(getMarker),
           Effect.map((marker) =>
             marker.backend === "docker"
               ? {

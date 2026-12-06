@@ -16,7 +16,7 @@ FROM library/kong:2.8.1 AS kong
 
 FROM axllent/mailpit:v1.31.3 AS mailpit
 
-FROM postgrest/postgrest:v16.6 AS postgrest
+FROM postgrest/postgrest:v16.7 AS postgrest
 
 FROM supabase/postgres-meta:v1.1.0 AS pgmeta
 
@@ -24,7 +24,7 @@ FROM supabase/studio:2026.11.30-sha-2135b29 AS studio
 
 FROM darthsim/imgproxy:v3.26.0 AS imgproxy
 
-FROM supabase/edge-runtime:v1.80.0 AS edgeruntime
+FROM supabase/edge-runtime:v1.81.0 AS edgeruntime
 
 FROM timberio/vector:0.58.0-alpine AS vector
 
@@ -32,9 +32,9 @@ FROM supabase/supavisor:2.10.3 AS supavisor
 
 FROM supabase/gotrue:v2.199.0 AS gotrue
 
-FROM supabase/realtime:v2.182.1 AS realtime
+FROM supabase/realtime:v2.186.0 AS realtime
 
-FROM supabase/storage-api:v1.104.1 AS storage
+FROM supabase/storage-api:v1.104.3 AS storage
 
 FROM supabase/logflare:1.50.15 AS logflare
 # One-shot job images (not started as long-running containers); differ's alias

@@ -124,6 +124,10 @@ function mockDockerRunSpawnFailure() {
         stderr: Stream.empty,
         all: Stream.empty,
         exitCode: Deferred.await(exitDeferred),
+        exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+          _tag: "Exited" as const,
+          code,
+        })),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,
@@ -586,7 +590,7 @@ describe("functions download", () => {
       yield* functionsDownload({ ...baseFlags, useDocker: true });
 
       expect(out.stderrText).toMatch(
-        /Path is a directory: rm returned EISDIR \(is a directory\) .*output_hello-world\.eszip\n/,
+        /ENOTEMPTY: directory not empty, rmdir '.*output_hello-world\.eszip'\n/,
       );
     }).pipe(Effect.provide(layer));
   });

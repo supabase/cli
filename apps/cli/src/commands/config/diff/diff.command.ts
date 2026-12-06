@@ -38,6 +38,7 @@ export const configDiffHandler = (flags: ConfigDiffFlags) =>
       // `--output-format`, so the wrapper must allow the full choice set through — otherwise its
       // own generic enum-check message would fire first and the handler would never run.
       outputFormats: GLOBAL_OUTPUT_FORMATS,
+      exitCodeTwoIsResult: true,
     }),
     withJsonErrorHandling,
   );

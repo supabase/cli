@@ -81,7 +81,7 @@
   },
   "scripts": {
     "build": "bun run ./scripts/build.ts",
-    "types:check": "tsc --noEmit",
+    "types:check": "tsrs --noEmit",
     "test": "pnpm run test:unit",
     "test:unit": "pnpm exec turbo run @supabase/config#test:unit:run --",
     "test:unit:run": "bun --bun vitest run --project unit --coverage.reportsDirectory=coverage/unit"
@@ -90,7 +90,7 @@
     "@standard-schema/spec": "^1.1.0",
     "dedent": "^1.7.2",
     "jsonc-parser": "^3.3.1",
-    "smol-toml": "^1.8.0"
+    "smol-toml": "^1.9.1"
   },
   "devDependencies": {
     "@effect/platform-bun": "catalog:",
@@ -103,8 +103,8 @@
     "ajv": "^8.20.0",
     "effect": "catalog:",
     "semantic-release": "catalog:",
-    "typescript": "catalog:",
-    "vite": "^8.2.2",
+    "tsrs": "catalog:",
+    "vite": "^8.3.8",
     "vitest": "catalog:"
   },
   "peerDependencies": {

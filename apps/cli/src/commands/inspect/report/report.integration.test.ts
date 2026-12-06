@@ -102,7 +102,7 @@ function mockResolver(opts: { conn?: PgConnInput; isLocal?: boolean; fails?: boo
         target: input.target,
       } satisfies ResolvedDbConnection);
     },
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
   return {
     layer,

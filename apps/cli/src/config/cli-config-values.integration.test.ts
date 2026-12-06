@@ -1251,6 +1251,21 @@ describe("CliConfigValues reads", () => {
     }).pipe(Effect.provide(BunServices.layer), (effect) => withShell({}, effect), Effect.scoped),
   );
 
+  it.live("reads a bare storage.file_size_limit byte count from config.toml", () =>
+    Effect.gen(function* () {
+      const root = yield* project('project_id = "fsl"\n[storage]\nfile_size_limit = 5000000\n');
+
+      const resolvedConfig = yield* CliConfigValues.use((values) =>
+        values.load({ workdir: root, projectRef: Option.none() }),
+      ).pipe(Effect.provide(configValuesLayer()));
+
+      expect(resolvedConfig.materialized.config.storage.file_size_limit).toBe("5000000");
+      expect((yield* resolvedConfig.get(CliConfigKeys.storage.fileSizeLimit)).value).toBe(
+        "5000000",
+      );
+    }).pipe(Effect.provide(BunServices.layer), (effect) => withShell({}, effect), Effect.scoped),
+  );
+
   it.live("coerces weakly typed config values into the decoded config and an env() bool", () =>
     Effect.gen(function* () {
       const root = yield* project(

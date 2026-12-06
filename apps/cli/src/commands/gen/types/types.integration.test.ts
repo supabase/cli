@@ -226,15 +226,15 @@ function mockDbConfigResolver(
         resolves.push(input);
         const resolved = yield* (
           opts.resolve?.(input) ??
-            Effect.succeed(
-              remoteResolvedConfig({
-                host: "127.0.0.1",
-                port: 5432,
-                user: "postgres",
-                password: "postgres",
-                database: "postgres",
-              }),
-            )
+          Effect.succeed(
+            remoteResolvedConfig({
+              host: "127.0.0.1",
+              port: 5432,
+              user: "postgres",
+              password: "postgres",
+              database: "postgres",
+            }),
+          )
         );
         return { ...resolved, target: input.target } satisfies ResolvedDbConnection;
       }),
@@ -414,6 +414,10 @@ function mockInspectSpawner(
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(opts.exitCode ?? 0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(opts.exitCode ?? 0),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,

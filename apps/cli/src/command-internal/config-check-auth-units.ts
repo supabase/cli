@@ -1,6 +1,7 @@
 import { SMS_PROVIDER_REQUIRED_FIELDS } from "@supabase/config/internal";
 import { Effect, Path, Result } from "effect";
 
+import { invalidCustomIssuerUrlMessage, isIssuerUrl } from "../shared/auth/jwks.ts";
 import { defaultJwtSecret } from "../shared/stack-constants.ts";
 import {
   countingUnit,
@@ -477,6 +478,8 @@ export const authSmtpFieldUnits = SMTP_FIELDS.map((field) =>
   }),
 );
 
+export const THIRD_PARTY_CUSTOM_PATH = ["auth", "third_party", "custom"] as const;
+
 const thirdPartyBase = (provider: string) => ["auth", "third_party", provider] as const;
 
 const thirdPartyMessage = (label: string, field: string) =>
@@ -545,6 +548,35 @@ export const thirdPartyUnits = [
   thirdPartyUnit("workos", (view, base, gate) =>
     requiredField(view, base, gate, "workos", "issuer_url"),
   ),
+  syncUnit({
+    id: "auth.third_party.custom.issuer_url",
+    scope: ["auth"],
+    kind: "requirement",
+    entries: (view) => view.keys(THIRD_PARTY_CUSTOM_PATH),
+    check: (view, name) => {
+      const base = [...THIRD_PARTY_CUSTOM_PATH, name];
+      const gate = [...base, "enabled"];
+      if (!authOn(view) || view.get(gate) !== true) return [];
+      const issuerUrl = str(view.get([...base, "issuer_url"])) ?? "";
+      if (issuerUrl.length === 0) {
+        return [
+          missing([...base, "issuer_url"], gate, {
+            message: `Invalid config: auth.third_party.custom.${name} is enabled but without an issuer_url.`,
+          }),
+        ];
+      }
+      return isIssuerUrl(issuerUrl)
+        ? []
+        : [
+            invalid(
+              [...base, "issuer_url"],
+              invalidCustomIssuerUrlMessage(name),
+              "not an absolute http or https URL without credentials, a query or a fragment",
+              "use a URL like https://idp.example.com/realms/demo, without credentials, a query or a fragment",
+            ),
+          ];
+    },
+  }),
 ];
 
 const THIRD_PARTY_PROVIDER_KEYS = ["firebase", "auth0", "aws_cognito", "clerk", "workos"] as const;

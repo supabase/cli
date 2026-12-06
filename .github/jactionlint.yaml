@@ -12,7 +12,7 @@ self-hosted-runner:
     - blacksmith-8vcpu-windows-2025
     - blacksmith-32vcpu-ubuntu-2404
 paths:
-  # Other projects' repositories, pulled in as git submodules. CI never checks them out.
-  ".repos/**":
+  # Vendored Effect source, whose workflows run only in its own repository.
+  "vendor/**":
     ignore:
       - ".*"
