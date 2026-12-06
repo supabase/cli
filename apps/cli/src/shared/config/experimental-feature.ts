@@ -1,9 +1,31 @@
-import { CliConfigSchema, findCliProjectPaths } from "@supabase/config/effect/io";
+import {
+  type ConfigFormat,
+  CliConfigSchema,
+  findCliProjectPaths,
+} from "@supabase/config/effect/io";
 import { cliConfigFormatForPath, parseCliConfigDocument } from "@supabase/config/internal";
-import { Config, Data, Effect, FileSystem, Option, Path, Predicate, Result, Schema } from "effect";
+import {
+  Config,
+  Context,
+  Data,
+  Effect,
+  FileSystem,
+  Option,
+  Path,
+  Result,
+  Schema,
+  Stdio,
+  Stream,
+} from "effect";
 import { pickCliConfigKey } from "../../config/cli-config-key.ts";
 import { CliConfigKeys } from "../../config/cli-config-keys.ts";
 import { resolveWorkdir } from "../../config/command-settings.layer.ts";
+import { yellow } from "../../command-internal/colors.ts";
+import {
+  type ConfigFileRef,
+  configFileRefFromPath,
+  configSetting,
+} from "../../command-internal/config-advice.ts";
 import { rootFlagTokens } from "../cli/run.ts";
 import {
   actionability,
@@ -26,6 +48,57 @@ const featureSchemas = {
   warehouse: CliConfigSchema.fields.experimental.to.fields.warehouse,
 } as const;
 
+const featureKeys = {
+  stack: CliConfigKeys.experimental.stack.enabled,
+  compute: CliConfigKeys.experimental.compute.enabled,
+  warehouse: CliConfigKeys.experimental.warehouse.enabled,
+} as const;
+
+/** Name of an experimental command family; its gate key lives under `experimental.<feature>`. */
+export type ExperimentalFeature = keyof typeof featureKeys;
+
+/** Config path and env name that switch one experimental feature. */
+export const experimentalFeatureSources = (
+  feature: ExperimentalFeature,
+): { readonly configPath: string; readonly envName: string } => {
+  const { path, env } = featureKeys[feature];
+  return { configPath: path, envName: env[0] ?? "" };
+};
+
+/** Deprecation warnings already printed in this process, so each prints once. */
+export const WarnedExperimentalDeprecations = Context.Reference<Set<string>>(
+  "supabase/cli/WarnedExperimentalDeprecations",
+  { defaultValue: () => new Set() },
+);
+
+/**
+ * Prints a deprecation warning on stderr; stdout may carry the command's payload. It bypasses
+ * `Console`, which `run.ts` buffers until the command exits.
+ */
+const warnDeprecated = Effect.fnUntraced(function* (message: string) {
+  const warned = yield* WarnedExperimentalDeprecations;
+  if (warned.has(message)) return;
+  warned.add(message);
+  const stdio = yield* Stdio.Stdio;
+  yield* Stream.make(`${yellow(`Warning: ${message}`)}\n`).pipe(
+    Stream.run(stdio.stderr()),
+    Effect.ignore,
+  );
+});
+
+// Legacy forms: `SUPABASE_EXPERIMENTAL_<FEATURE>` is a second env name of the feature's key (see
+// CLI_CONFIG_ENV_NAME_PATHS) and `experimental.<feature> = <bool>` is a second document shape. Both
+// can go once the table form has been the only documented one for a release.
+const legacyEnvWarning = (envName: string, canonical: string): string =>
+  `\`${envName}\` is deprecated; use \`${canonical}\`.`;
+
+const legacyConfigWarning = (
+  format: ConfigFormat,
+  feature: ExperimentalFeature,
+  value: boolean,
+): string =>
+  `Setting \`experimental.${feature}\` to a boolean is deprecated; set ${configSetting(format, `experimental.${feature}`, "enabled", String(value))}.`;
+
 const firstExplicitLongFlagValue = (
   args: ReadonlyArray<string>,
   flagName: string,
@@ -43,57 +116,92 @@ const readEnv = (name: string) =>
     Effect.map(Option.getOrUndefined),
   );
 
+const findProject = Effect.fn("ExperimentalFeature.findProject")(function* (input: {
+  readonly args: ReadonlyArray<string>;
+  readonly cwd: string;
+}) {
+  const path = yield* Path.Path;
+  const explicitWorkdir = firstExplicitLongFlagValue(input.args, "workdir");
+  const { workdir } = yield* resolveWorkdir(
+    explicitWorkdir === undefined ? Option.none() : Option.some(explicitWorkdir),
+    Option.fromNullishOr(yield* readEnv("SUPABASE_WORKDIR")),
+    input.cwd,
+    path,
+  );
+  const project = yield* findCliProjectPaths(workdir, { search: false });
+  return project === null ? undefined : { workdir, configPath: project.configPath };
+});
+
+/** The config file of the project the command targets, or `undefined` when there is none or it cannot be read. */
+export const readProjectConfigFileRef = (input: {
+  readonly args: ReadonlyArray<string>;
+  readonly cwd: string;
+}): Effect.Effect<
+  ConfigFileRef | undefined,
+  never,
+  FileSystem.FileSystem | Path.Path | Stdio.Stdio
+> =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const project = yield* findProject(input);
+    return project === undefined
+      ? undefined
+      : configFileRefFromPath(path, project.workdir, project.configPath);
+  }).pipe(Effect.orElseSucceed(() => undefined));
+
+/**
+ * The shell variables, as `NAME=value`, that hold an experimental feature off. Empty when none
+ * is set or the winning variable does not parse as false.
+ */
+export const readExperimentalShellOverrides = (
+  feature: ExperimentalFeature,
+): Effect.Effect<ReadonlyArray<string>> =>
+  Effect.gen(function* () {
+    const { codec, env } = featureKeys[feature];
+    const set: Array<{ readonly name: string; readonly value: string; readonly off: boolean }> = [];
+    for (const name of env) {
+      const value = yield* readEnv(name);
+      if (value !== undefined && value !== "") {
+        set.push({ name, value, off: codec.parse(value) === false });
+      }
+    }
+    return set[0]?.off === true
+      ? set.filter(({ off }) => off).map(({ name, value }) => `${name}=${value}`)
+      : [];
+  });
+
 /** Reads one experimental feature, treating unavailable or invalid configuration as unset. */
 export const readExperimentalFeatureConfig = (input: {
   readonly feature: ExperimentalFeature;
   readonly args: ReadonlyArray<string>;
   readonly cwd: string;
-}): Effect.Effect<boolean | undefined, never, FileSystem.FileSystem | Path.Path> =>
+}): Effect.Effect<boolean | undefined, never, FileSystem.FileSystem | Path.Path | Stdio.Stdio> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const explicitWorkdir = firstExplicitLongFlagValue(input.args, "workdir");
-    const resolvedWorkdir = yield* resolveWorkdir(
-      explicitWorkdir === undefined ? Option.none() : Option.some(explicitWorkdir),
-      Option.fromNullishOr(yield* readEnv("SUPABASE_WORKDIR")),
-      input.cwd,
-      path,
-    );
-    const project = yield* findCliProjectPaths(resolvedWorkdir.workdir, { search: false });
-    if (project === null) return undefined;
+    const project = yield* findProject(input);
+    if (project === undefined) return undefined;
     const content = yield* fs.readFileString(project.configPath);
-    const document = yield* Effect.try(() =>
-      parseCliConfigDocument(content, cliConfigFormatForPath(project.configPath)),
-    );
+    const format = cliConfigFormatForPath(project.configPath);
+    const document = yield* Effect.try(() => parseCliConfigDocument(content, format));
     const schema = Schema.Struct({
       experimental: Schema.optionalKey(
         Schema.Struct({ [input.feature]: featureSchemas[input.feature] }),
       ),
     });
     const decoded = yield* Schema.decodeUnknownEffect(schema)(document);
-    const value = featureKeys[input.feature].segments.reduce<unknown>(
-      (node, segment) => (Predicate.isObject(node) ? node[segment] : undefined),
-      decoded,
-    );
-    return Schema.is(Schema.Boolean)(value) ? value : undefined;
+    const legacy = yield* Schema.decodeUnknownEffect(
+      Schema.Struct({
+        experimental: Schema.optionalKey(
+          Schema.Struct({ [input.feature]: Schema.optionalKey(Schema.Boolean) }),
+        ),
+      }),
+    )(document).pipe(Effect.orElseSucceed(() => undefined));
+    const legacyValue = legacy?.experimental?.[input.feature];
+    if (legacyValue !== undefined) {
+      yield* warnDeprecated(legacyConfigWarning(format, input.feature, legacyValue));
+    }
+    return decoded.experimental?.[input.feature]?.enabled;
   }).pipe(Effect.orElseSucceed(() => undefined));
-
-const featureKeys = {
-  stack: CliConfigKeys.experimental.stack,
-  compute: CliConfigKeys.experimental.compute,
-  warehouse: CliConfigKeys.experimental.warehouse.enabled,
-} as const;
-
-/** Name of an experimental command family; its gate key lives under `experimental.<feature>`. */
-export type ExperimentalFeature = keyof typeof featureKeys;
-
-/** Config path and env name that switch one experimental feature. */
-export const experimentalFeatureSources = (
-  feature: ExperimentalFeature,
-): { readonly configPath: string; readonly envName: string } => {
-  const { path, env } = featureKeys[feature];
-  return { configPath: path, envName: env[0] ?? "" };
-};
 
 /**
  * Resolves one experimental boolean: a shell boolean override, else the project
@@ -102,16 +210,21 @@ export const experimentalFeatureSources = (
 export const resolveExperimentalFeature = <E, R>(input: {
   readonly feature: ExperimentalFeature;
   readonly configValue: Effect.Effect<boolean | undefined, E, R>;
-}): Effect.Effect<boolean, E | ExperimentalFeatureFlagError, R | Path.Path> =>
+}): Effect.Effect<boolean, E | ExperimentalFeatureFlagError, R | Path.Path | Stdio.Stdio> =>
   Effect.gen(function* () {
     const key = featureKeys[input.feature];
-    const { envName } = experimentalFeatureSources(input.feature);
+    const [canonicalEnvName = key.path] = key.env;
     const path = yield* Path.Path;
-    const shell = yield* readEnv(envName);
-    const configValue = shell === undefined || shell === "" ? yield* input.configValue : undefined;
+    const shell = new Map<string, string>();
+    for (const name of key.env) {
+      const value = yield* readEnv(name);
+      if (value !== undefined) shell.set(name, value);
+    }
+    const shellSet = key.env.some((name) => (shell.get(name) ?? "") !== "");
+    const configValue = shellSet ? undefined : yield* input.configValue;
     const picked = pickCliConfigKey(key, {
       flags: () => undefined,
-      shell: (name) => (name === envName ? shell : undefined),
+      shell: (name) => shell.get(name),
       projectEnv: () => undefined,
       config: (segments) =>
         segments.join(".") === key.path && configValue !== undefined
@@ -122,9 +235,13 @@ export const resolveExperimentalFeature = <E, R>(input: {
     });
     if (Result.isFailure(picked)) {
       return yield* new ExperimentalFeatureFlagError({
-        envName,
+        envName: picked.failure.envName ?? canonicalEnvName,
         message: picked.failure.message,
       });
+    }
+    const { origin } = picked.success;
+    if (origin.tier === "shell" && origin.envName !== canonicalEnvName) {
+      yield* warnDeprecated(legacyEnvWarning(origin.envName, canonicalEnvName));
     }
     return Option.getOrElse(picked.success.value, () => false);
   });

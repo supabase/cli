@@ -58,6 +58,9 @@ const sdk = <R extends { readonly data: unknown; readonly error: unknown }>(
 /* Bun's WebSocket trusting the setup's certificate, for Realtime over `wss:`. */
 const trustingWebSocket = (ca: string) =>
   class extends WebSocket {
+    /* realtime-js assigns error handlers typed for a plain `Event`. */
+    declare onerror: ((this: WebSocket, ev: Event) => unknown) | null;
+
     constructor(url: string | URL, protocols?: string | Array<string>) {
       super(url, { tls: { ca }, ...(protocols === undefined ? {} : { protocols }) });
     }
@@ -374,13 +377,13 @@ const functionsCases: ReadonlyArray<ContractCase> = [
     timeout: COLD_LAUNCH_TIMEOUT_MS,
   },
   {
-    name: "Functions sees SUPABASE_DB_URL for the postgres role",
+    name: "Functions sees a resolvable SUPABASE_DB_URL for the postgres role",
     run: Effect.gen(function* () {
       const client = yield* contractClient("PUBLISHABLE_KEY");
       const data = yield* sdk("invoke echo", (signal) =>
         client.functions.invoke("echo", { signal }),
       );
-      expect(data).toMatchObject({ dbUser: "postgres" });
+      expect(data).toMatchObject({ dbUser: "postgres", dbHost: "resolved" });
     }),
     timeout: COLD_LAUNCH_TIMEOUT_MS,
   },

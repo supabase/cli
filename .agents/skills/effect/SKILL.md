@@ -12,8 +12,8 @@ Use current Effect v4 APIs and the production defaults in this skill. Establishe
 
 ## Source Rule
 
-Reviewed against Effect **4.0.0**, upstream commit
-[`6389d9ac6`](https://github.com/Effect-TS/effect/tree/6389d9ac64c0f62ccc8b575fb9afc65fc104e814).
+Reviewed against Effect **4.2.0**, upstream commit
+[`b16fde22d`](https://github.com/Effect-TS/effect/tree/b16fde22dd9ade441a56c0b05006b171cf3a31a8).
 Read `references/V4_APIS.md` when upgrading from v3 or a v4 prerelease.
 The installed version takes precedence: prerelease APIs and import paths can differ.
 

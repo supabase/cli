@@ -71,10 +71,10 @@ const stdin = (text?: string) =>
   Layer.succeed(Stdin, {
     isTTY: text === undefined,
     readPipedText: Effect.succeed(Option.fromUndefinedOr(text)),
-    readPipedBytes: Effect.succeed(Option.none()),
+    readPipedBytes: Effect.succeedNone,
     pipedBytesStream:
       text === undefined ? Stream.empty : Stream.make(new TextEncoder().encode(text)),
-    readLine: () => Effect.succeed(Option.none()),
+    readLine: () => Effect.succeedNone,
   });
 const row = (id: string, ts = now - 1000) => ({
   id,
@@ -543,6 +543,27 @@ describe("unified logs", () => {
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
+  it.effect("names the project's config file when local logs need the stack backend", () =>
+    Effect.gen(function* () {
+      const repo = yield* makeComputeProject({ "supabase/config.toml": "" });
+      const setup = yield* prepare({ workdir: repo.dir, format: "json", routes: {} });
+      const local = baseFlags({ remote: Option.none() });
+      const enable =
+        "Set [experimental.stack] enabled = true in supabase/config.toml, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.";
+      const tail = yield* logs(local).pipe(Effect.provide(setup.layer), Effect.flip);
+      const sources = yield* logsSources({ ...local, service: Option.none() }).pipe(
+        Effect.provide(setup.layer),
+        Effect.flip,
+      );
+      expect(tail.message).toBe(
+        `Local logs require the experimental stack backend. ${enable} Or use --remote for hosted logs.`,
+      );
+      expect(sources.message).toBe(
+        `Local log discovery requires the experimental stack backend. ${enable} Or use --remote for hosted sources.`,
+      );
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
   it.effect("discovers truthful hosted capabilities without querying logs", () =>
     Effect.gen(function* () {
       const repo = yield* makeComputeProject();
@@ -560,7 +581,7 @@ describe("unified logs", () => {
   it.effect("renders source summaries and full selected-service details in text", () =>
     Effect.gen(function* () {
       const repo = yield* makeComputeProject({
-        "supabase/config.toml": "[experimental]\ncompute = true\n",
+        "supabase/config.toml": "[experimental.compute]\nenabled = true\n",
       });
       const overview = yield* prepare({ workdir: repo.dir, format: "text", routes: {} });
       yield* logsSources({ ...tailFlags(), service: Option.none() }).pipe(
@@ -600,9 +621,9 @@ describe("unified logs", () => {
       const failOnRead = Layer.succeed(Stdin, {
         isTTY: false,
         readPipedText: Effect.die("explicit SQL must not consume stdin"),
-        readPipedBytes: Effect.succeed(Option.none()),
+        readPipedBytes: Effect.succeedNone,
         pipedBytesStream: Stream.empty,
-        readLine: () => Effect.succeed(Option.none()),
+        readLine: () => Effect.succeedNone,
       });
       yield* runQuery(queryFlags()).pipe(Effect.provide(Layer.merge(setup.layer, failOnRead)));
       expect(setup.http.requests[1]?.urlParams.sql).toContain("select event_message");

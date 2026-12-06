@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { fileURLToPath } from "node:url";
-import * as ts from "typescript/unstable/ast";
-import { API, type Checker, SymbolFlags } from "typescript/unstable/async";
+import * as ts from "tsrs/ast";
+import { API, type Checker, SymbolFlags } from "tsrs/async";
 
 function* nodes(root: ts.Node): Generator<ts.Node> {
   yield root;
@@ -95,9 +95,14 @@ it.effect(
       Effect.sync(() => new API()),
       (api) => Effect.promise(() => api.close()),
     );
-    const snapshot = yield* Effect.promise(() => api.updateSnapshot({ openProjects: [config] }));
-    const project = snapshot.getProject(config)!;
-    const files = project.rootFiles.filter((file) => file.endsWith(".command.ts"));
+    const snapshot = yield* Effect.acquireRelease(
+      Effect.promise(() => api.createSnapshot({ openProjects: [config] })),
+      (snapshot) => Effect.promise(() => snapshot.dispose()),
+    );
+    const project = snapshot.getConfiguredProject(config)!;
+    const files = project.parsedCommandLine.fileNames.filter((file) =>
+      file.endsWith(".command.ts"),
+    );
     expect(files.length).toBeGreaterThan(0);
     const failures: string[] = [];
     const recognizedPolicies = new Set<string>();

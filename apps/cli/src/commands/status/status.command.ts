@@ -11,6 +11,7 @@ import { commandSettingsLayer } from "../../config/command-settings.layer.ts";
 import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
 import { RESOURCE_OUTPUT_FORMATS } from "../../command-internal/output-formats.ts";
 import { identityStitchLayer } from "../../command-internal/identity-stitch.ts";
+import { STATUS_FIELDS } from "../../command-internal/status-values.ts";
 import { stringSliceFlag } from "../../command-internal/string-slice-flag.ts";
 import { telemetryStateLayer } from "../../telemetry/telemetry-state.layer.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
@@ -26,7 +27,7 @@ import { withTargetPolicy } from "../../command-internal/target/target-policy.ts
 // so `--override-name a=1,b=2` is two overrides, not one. Malformed CSV fails at parse time.
 export const statusOverrideNameFlag = stringSliceFlag(
   "override-name",
-  "Override specific variable names.",
+  `Override specific variable names in machine-readable output, for example api.url=NEXT_PUBLIC_SUPABASE_URL. [${STATUS_FIELDS.map((field) => field.fieldKey).join(",")}]`,
 );
 
 export const statusExcludeFlag = stringSliceFlag(
@@ -72,6 +73,10 @@ export const statusCommand = Command.make("status", config).pipe(
     {
       command: "supabase status --output-format json",
       description: "Output status as JSON",
+    },
+    {
+      command: "supabase status -o env --override-name api.url=NEXT_PUBLIC_SUPABASE_URL",
+      description: "Output env vars with custom variable names",
     },
   ]),
   withPermissions(

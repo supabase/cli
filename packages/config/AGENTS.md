@@ -67,7 +67,7 @@ or a pair's names or parameters drift.
   otherwise-internal registry data (`AUTH_HOOK_NAMES`, `unmappedSecretApiPaths`,
   `projectConfigMappingRows`, `ProjectConfigMappingRow`, `ProjectConfigApiAttributes`,
   `ENV_CAPTURE_REGEX`, and `withoutSafeIntegerBounds` for the CLI's published lock schema), the
-  JSONC parser (`parseJsonc`, `JsoncSyntaxError`) and `cliConfigFormatForPath`, `findUnknownCliConfigKeys` (schema-derived unknown-key paths of a raw document, each with the keys its parent table accepts), `decodeCliConfigWithoutTableRules` (the decode with the table rules left out) with the table rule functions (`cliConfigSmtpIssues`, `cliConfigExternalProviderIssues` with `EXTERNAL_PROVIDER_IDS` (the built-in provider ids), `cliConfigSmsProviderIssues` with `SMS_PROVIDER_REQUIRED_FIELDS`, `cliConfigServiceVersionIssues`, `cliConfigMigrationChecksIssues`), `collectCliConfigEnvReferences` and `cliConfigStandIn`, `scanCliConfigDocument` (a caller-owned scan of raw TOML/JSON/JSONC text whose `locate` finds the line/column of a key or value; `CliConfigLocation` is a position). It also carries
+  JSONC parser (`parseJsonc`, `JsoncSyntaxError`) and `cliConfigFormatForPath`, `findUnknownCliConfigKeys` (schema-derived unknown-key paths of a raw document, each with the keys its parent table accepts), `decodeCliConfigWithoutTableRules` (the decode with the table rules left out) with the table rule functions (`cliConfigSmtpIssues`, `cliConfigExternalProviderIssues` with `EXTERNAL_PROVIDER_IDS` (the built-in provider ids), `cliConfigSmsProviderIssues` with `SMS_PROVIDER_REQUIRED_FIELDS`, `cliConfigServiceVersionIssues`, `cliConfigMigrationChecksIssues`, `cliConfigThirdPartyCustomIssues`), `collectCliConfigEnvReferences` and `cliConfigStandIn`, `scanCliConfigDocument` (a caller-owned scan of raw TOML/JSON/JSONC text whose `locate` finds the line/column of a key or value; `CliConfigLocation` is a position). It also carries
   `supabase config pull`/`diff`'s own support surface
   (CLI-2064): the format-preserving surgical editor (`applyConfigEdits` and its
   `ConfigEdit`/`ConfigEditOutcome`/`ConfigEditRefusal`/`ConfigEditRefusalReason`/`ConfigEditValue`/
@@ -133,7 +133,7 @@ surface must update that test deliberately — it is not meant to be a silent pa
 `scripts/build.ts`, in order:
 
 1. Removes any stale `dist/` (a rename that leaves an orphaned compiled module behind must not
-   ship), then compiles `src/` to `dist/` (`tsc -p tsconfig.build.json`) — the `.js`/`.d.ts` output
+   ship), then compiles `src/` to `dist/` (`tsrs -p tsconfig.build.json`) — the `.js`/`.d.ts` output
    every `dist`/`types`/`default` export condition points at.
 2. Renders both generated JSON Schema artifacts (`dist/schema.json`, `dist/project-schema.json`)
    from `toCliConfigJsonSchema()`/`toProjectConfigJsonSchema()`, post-processed (via
@@ -151,7 +151,7 @@ surface must update that test deliberately — it is not meant to be a silent pa
    `.npmignore` — the exact thing `npm publish` would ship), extracts it into a fresh, isolated
    consumer project, symlinks in the real, already pnpm-resolved runtime deps (network-free), and
    imports every entrypoint and JSON artifact through a real `node` process — catching `files`/
-   `exports` drift a workspace-link smoke test or a `tsc`-only build would miss entirely.
+   `exports` drift a workspace-link smoke test or a `tsrs`-only build would miss entirely.
 
 `dist/` is gitignored and rebuilt on demand — no build output is checked in. The public type
 surface is instead enforced per-PR by export snapshots and purity walkers (see "Testing" below)

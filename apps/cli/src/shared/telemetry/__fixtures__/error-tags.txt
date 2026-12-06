@@ -457,6 +457,7 @@ PullOutputFlagUnsupportedError
 PullUncommittedChangesError
 PullWorkdirError
 RemoteJwksError
+RemoteJwksKidCollisionError
 RemovedSurfaceError
 ResetLocalDbFailedError
 ResetLocalDbNotRunningError
@@ -560,6 +561,7 @@ StopVolumePruneError
 StopWorkdirError
 StorageApiKeysNetworkError
 StorageAuthTokenError
+StorageBucketFileSizeLimitError
 StorageConfigError
 StorageCopyBetweenBucketsError
 StorageFileError

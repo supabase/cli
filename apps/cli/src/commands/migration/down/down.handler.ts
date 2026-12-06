@@ -7,7 +7,7 @@ import { aqua, bold, yellow } from "../../../command-internal/colors.ts";
 import { readDbConfig } from "../../../command-internal/db-config.read.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
-import { dropUserSchemas } from "../../../command-internal/drop-objects.ts";
+import { dropUserSchemas, MigrationDropError } from "../../../command-internal/drop-objects.ts";
 import {
   hostedMutationPreapproval,
   requireTargetMutationConsent,
@@ -85,7 +85,18 @@ const runDown = Effect.fnUntraced(function* (flags: MigrationDownFlags) {
           "migration.version": version,
           "migration.last": flags.last,
         });
-        yield* dropUserSchemas(session);
+        yield* dropUserSchemas(session, {
+          target,
+          isLocal: cfg.isLocal,
+          mapError: (message, suggestion) =>
+            new MigrationDropError({
+              message,
+              ...(suggestion !== undefined ? { suggestion } : {}),
+            }),
+          rerun: `run ${aqua(
+            withTargetFlags(`supabase db reset --version ${version}`, flagsForTarget(target)),
+          )} to finish resetting to version ${version}`,
+        });
         yield* upsertVaultSecrets(session, toml.vault);
         yield* migrateAndSeed(session, fs, path, cliSettings.workdir, version, {
           migrationsEnabled: toml.migrationsEnabled,

@@ -1108,8 +1108,8 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
 
   const uploadScopeTarget = Effect.fnUntraced(function* (pathname: string) {
     const target = yield* hostRealPath(pathname).pipe(
-      Effect.flatMap((resolvedPath) =>
-        hostStat(pathname).pipe(Effect.map((pathInfo) => Option.some({ resolvedPath, pathInfo }))),
+      Effect.zipWith(hostStat(pathname), (resolvedPath, pathInfo) =>
+        Option.some({ resolvedPath, pathInfo }),
       ),
       Effect.catchIf(
         (error) => hasErrorCode(error, "ENOTDIR"),
@@ -1159,7 +1159,7 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
 
   for (const pattern of config.staticFiles) {
     const matches = yield* expandStaticPattern(pattern).pipe(
-      Effect.map(Option.some),
+      Effect.asSome,
       Effect.catch((error) =>
         outputRaw(`WARN: ${error.message}\n`).pipe(Effect.as(Option.none<ReadonlyArray<string>>())),
       ),

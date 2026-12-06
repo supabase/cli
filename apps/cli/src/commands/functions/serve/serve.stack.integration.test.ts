@@ -807,6 +807,203 @@ describe("experimental Stack Functions serve", () => {
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
+  it.live("keeps local signing keys and names the custom issuer when its JWKS refresh fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "functions-remote-jwks-failure-" });
+      yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+      let serverPort = 0;
+      const discoveryServer = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch(request) {
+              const path = new URL(request.url).pathname;
+              if (path === "/.well-known/openid-configuration")
+                return Response.json({ jwks_uri: `http://127.0.0.1:${serverPort}/jwks` });
+              return new Response("unavailable", { status: 503 });
+            },
+          }),
+        ),
+        (server) => Effect.promise(() => server.stop(true)),
+      );
+      if (discoveryServer.port === undefined)
+        return yield* Effect.die("The JWKS discovery server has no TCP port.");
+      serverPort = discoveryServer.port;
+      yield* fs.writeFileString(
+        `${root}/supabase/config.toml`,
+        `project_id = "functions-remote-jwks-failure"\n\n[edge_runtime]\nenabled = true\n\n[auth.third_party.custom.keycloak]\nenabled = true\nissuer_url = "http://127.0.0.1:${discoveryServer.port}"\n`,
+      );
+      const state = yield* fixture({ standaloneProjectRoot: root });
+      const run = yield* functionsServeStack(flags()).pipe(
+        Effect.provide(state.layer),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.await(state.started);
+
+      const created = state.createdFunctions;
+      expect(created?.service).toBe("functions");
+      if (created?.service === "functions") {
+        const jwks = yield* Schema.decodeEffect(testJwksDocument)(created.config.jwks ?? "");
+        expect(
+          jwks.keys.some((key) => key.kty === "oct" && key.k === "c2F2ZWQtand0LXNlY3JldA"),
+        ).toBe(true);
+        expect(jwks.keys).toContainEqual(savedSigningKey);
+        expect(jwks.keys.some((key) => key.kid === "remote-test-key")).toBe(false);
+      }
+      expect(
+        state.output.rawChunks.some(
+          ({ stream, text }) =>
+            stream === "stderr" &&
+            text.includes(
+              "Unable to refresh third-party JWKS: auth.third_party.custom.keycloak: ",
+            ) &&
+            text.includes("Skipping that issuer's signing keys"),
+        ),
+      ).toBe(true);
+
+      yield* Deferred.succeed(state.signal, undefined);
+      yield* Fiber.join(run);
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  /* Serves `/<realm>/.well-known/openid-configuration` and `/<realm>/jwks`; a realm without keys answers 503. */
+  const realmsServer = (keysByRealm: Readonly<Record<string, ReadonlyArray<unknown>>>) =>
+    Effect.acquireRelease(
+      Effect.sync(() =>
+        Bun.serve({
+          hostname: "127.0.0.1",
+          port: 0,
+          fetch(request) {
+            const url = new URL(request.url);
+            const [, realm = "", ...rest] = url.pathname.split("/");
+            const keys = keysByRealm[realm];
+            if (keys === undefined) return new Response("unavailable", { status: 503 });
+            if (rest.join("/") === ".well-known/openid-configuration")
+              return Response.json({ jwks_uri: `${url.origin}/${realm}/jwks` });
+            return Response.json({ keys });
+          },
+        }),
+      ),
+      (server) => Effect.promise(() => server.stop(true)),
+    );
+
+  it.live("keeps a named provider's refreshed keys when a custom issuer's refresh fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "functions-remote-jwks-partial-" });
+      yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+      const workosKey = { kty: "RSA", kid: "workos-key", n: "AQ", e: "AQAB" };
+      const server = yield* realmsServer({ workos: [workosKey] });
+      yield* fs.writeFileString(
+        `${root}/supabase/config.toml`,
+        `project_id = "functions-remote-jwks-partial"\n\n[edge_runtime]\nenabled = true\n\n[auth.third_party.workos]\nenabled = true\nissuer_url = "http://127.0.0.1:${server.port}/workos"\n\n[auth.third_party.custom.keycloak]\nenabled = true\nissuer_url = "http://127.0.0.1:${server.port}/keycloak"\n`,
+      );
+      const state = yield* fixture({ standaloneProjectRoot: root });
+      const run = yield* functionsServeStack(flags()).pipe(
+        Effect.provide(state.layer),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.await(state.started);
+
+      const created = state.createdFunctions;
+      expect(created?.service).toBe("functions");
+      if (created?.service === "functions") {
+        const jwks = yield* Schema.decodeEffect(testJwksDocument)(created.config.jwks ?? "");
+        expect(jwks.keys).toContainEqual(workosKey);
+        expect(jwks.keys).toContainEqual(savedSigningKey);
+      }
+      expect(
+        state.output.rawChunks.filter(({ text }) =>
+          text.startsWith("Unable to refresh third-party JWKS"),
+        ),
+      ).toEqual([
+        {
+          stream: "stderr",
+          text: `Unable to refresh third-party JWKS: auth.third_party.custom.keycloak: Failed to fetch http://127.0.0.1:${server.port}/keycloak/.well-known/openid-configuration. Skipping that issuer's signing keys.\n`,
+        },
+      ]);
+
+      yield* Deferred.succeed(state.signal, undefined);
+      yield* Fiber.join(run);
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.live("skips a custom issuer whose JWKS holds non-object keys and keeps the others", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        prefix: "functions-remote-jwks-malformed-",
+      });
+      yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+      const workosKey = { kty: "RSA", kid: "workos-key", n: "AQ", e: "AQAB" };
+      const server = yield* realmsServer({ workos: [workosKey], keycloak: [null, 7] });
+      yield* fs.writeFileString(
+        `${root}/supabase/config.toml`,
+        `project_id = "functions-remote-jwks-malformed"\n\n[edge_runtime]\nenabled = true\n\n[auth.third_party.workos]\nenabled = true\nissuer_url = "http://127.0.0.1:${server.port}/workos"\n\n[auth.third_party.custom.keycloak]\nenabled = true\nissuer_url = "http://127.0.0.1:${server.port}/keycloak"\n`,
+      );
+      const state = yield* fixture({ standaloneProjectRoot: root });
+      const run = yield* functionsServeStack(flags()).pipe(
+        Effect.provide(state.layer),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Deferred.await(state.started);
+
+      const created = state.createdFunctions;
+      expect(created?.service).toBe("functions");
+      if (created?.service === "functions") {
+        const jwks = yield* Schema.decodeEffect(testJwksDocument)(created.config.jwks ?? "");
+        expect(jwks.keys).toContainEqual(workosKey);
+        expect(jwks.keys).toContainEqual(savedSigningKey);
+      }
+      expect(
+        state.output.rawChunks.filter(({ text }) =>
+          text.startsWith("Unable to refresh third-party JWKS"),
+        ),
+      ).toEqual([
+        {
+          stream: "stderr",
+          text: `Unable to refresh third-party JWKS: auth.third_party.custom.keycloak: JWKS of issuer "http://127.0.0.1:${server.port}/keycloak" contains a key that is not a JSON object. Skipping that issuer's signing keys.\n`,
+        },
+      ]);
+
+      yield* Deferred.succeed(state.signal, undefined);
+      yield* Fiber.join(run);
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.live("fails before creating standalone Functions when two issuers publish one kid", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "functions-remote-jwks-clash-" });
+      yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+      const server = yield* realmsServer({
+        workos: [{ kty: "RSA", kid: "shared", n: "AQ", e: "AQAB" }],
+        keycloak: [{ kty: "RSA", kid: "shared", n: "Ag", e: "AQAB" }],
+      });
+      yield* fs.writeFileString(
+        `${root}/supabase/config.toml`,
+        `project_id = "functions-remote-jwks-clash"\n\n[edge_runtime]\nenabled = true\n\n[auth.third_party.workos]\nenabled = true\nissuer_url = "http://127.0.0.1:${server.port}/workos"\n\n[auth.third_party.custom.keycloak]\nenabled = true\nissuer_url = "http://127.0.0.1:${server.port}/keycloak"\n`,
+      );
+      const state = yield* fixture({ standaloneProjectRoot: root });
+      const error = yield* functionsServeStack(flags()).pipe(
+        Effect.provide(state.layer),
+        Effect.flip,
+      );
+
+      expect(error.message).toBe(
+        'Invalid config: auth.third_party.workos and auth.third_party.custom.keycloak both publish a signing key with kid "shared". Disable one of them.',
+      );
+      expect(state.createdFunctions).toBeUndefined();
+      expect(
+        state.output.rawChunks.some(({ text }) =>
+          text.includes("Unable to refresh third-party JWKS"),
+        ),
+      ).toBe(false);
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
   it.live("forwards Functions output written since serve started and reports lost output", () =>
     Effect.gen(function* () {
       const drained = yield* Deferred.make<void>();
