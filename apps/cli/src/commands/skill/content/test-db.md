@@ -24,28 +24,26 @@ Use `supabase test db` to run pgTAP database tests. Read the overview first (`su
 - The end of the output has `Files=`, `Tests=`, and `Result: PASS`, `FAIL`, or `NOTESTS`.
 - A run failure exits 1 with a one-line plain-text message on stderr, such as `error running container: exit 1` or `error running pg_prove: exit 1`, even in JSON mode. It does not say whether tests failed or the setup did, so use the TAP on stdout to tell them apart.
 - Errors raised before `pg_prove` runs (stack not running, pgTAP could not be enabled, approval needed) are normal JSON error envelopes with `message` and `suggestion`, and print no TAP.
-- No TAP therefore means either a JSON error envelope (a pre-run error) or a plain stderr line from a runner that failed before any test, such as `Cannot detect source of` or `pg_prove run failed: ...`. Match that text against the setup list below.
+- No TAP therefore means either a JSON error envelope (a pre-run error) or a plain stderr line from a runner that failed before any test, such as `Cannot detect source of`. `pg_prove run failed: ...` can also come after some TAP has printed. Match that text against the setup list below.
 - If stderr shows `failed to disable pgTAP: ...`, `pgtap` is still installed on that database even when the result is `PASS`. Tell the user.
 
 ## Test failure or setup failure
 
 A failure is a real test failure when `pg_prove` ran your files and reported `Failed test`, or a SQL error from the test's own statements. Fix the test or the schema, then run again. Never reset the database or re-run unchanged. For a schema fix, add a new migration; never edit a migration that is already applied.
 
-A failure is a setup failure when the tests never ran or ran against the wrong state. Take the next step for what you see:
+A failure is a setup failure when the tests never ran or ran against the wrong state. Run every local command in this topic (`status`, `start`, `db query`, `migration list`, `migration up`, `db reset`) with the same `--stack` and `--workdir` as the failing test run, so they act on the database the tests ran against. Take the next step for what you see:
 
 - **`DbConnectError`, `ECONNREFUSED`, or "The local stack database is unavailable or not running".** The database could not be reached. Run `supabase status`. If the stack is stopped, start it as in the overview, then run the tests once. If it is running but the database is unhealthy, or Docker is not running, report it to the user instead of restarting.
 - **"failed to enable pgTAP: ...".** The `pgtap` extension could not be created. Run this on the database where the tests ran: `supabase db query --read-only "select name, installed_version from pg_available_extensions where name = 'pgtap'"`, with `--remote=<approved target>` added for a hosted run. No row means the database does not offer pgTAP. A permission error means the user must install it with a privileged role. Report either to the user.
 - **"no pgTAP tests found in <path>" with `Result: NOTESTS`.** The path has no `.sql` or `.pg` files. Check the path, or create a test with `supabase test new "$TEST_NAME"`.
 - **"Cannot detect source of '<path>'" with a Perl stack trace and `exit 2`.** A file path does not exist. Fix the path.
-- **`pg_prove run failed: ...` (experimental stack backend).** Check that every path exists, fix it, and run once.
+- **`pg_prove run failed: ...` (experimental stack backend).** Read the cause after `pg_prove run failed:`. A missing path is one cause: fix the path and run once. For any other cause, report it to the user.
 - **`relation ... does not exist`, `function ... does not exist`, or a schema assertion such as `has_table` or `has_column` failing for an object your migrations define.** Pending migrations may not be applied locally. Run `supabase migration list --output-format json`: a row with an empty `remote` is not applied to the local database (the JSON key is `remote`; the text column is "Local DB"). Apply it with `supabase migration up`, then run the tests. If the object is not in any migration, the schema or the test is wrong: fix it.
 - **`migration up` fails with "Found local migration files to be inserted before the last migration".** Ask the user whether the older files were ever applied. Never guess `--include-all`.
 
 ## When to reset
 
 `supabase test db` does not reset anything. Reset is not the first step after a failure: decide by the cause.
-
-Run the recovery commands (`migration list`, `migration up`, `db reset`) with the same `--stack` and `--workdir` as the failing test run, so they act on the database the tests ran against.
 
 - Use `migration up` when the cause is pending migrations. It applies every pending migration in place without wiping the database; read the pending SQL first, since it can change data.
 - A reset helps only when the local database is not what the migrations describe: an earlier run left committed rows behind (for example `duplicate key value violates unique constraint` or `already exists` from a test that passed on a clean database), the schema was changed outside migrations, or a migration file was edited after it was applied. In the last two cases an assertion on an object your migrations define can fail even though `migration list` shows every migration applied.
