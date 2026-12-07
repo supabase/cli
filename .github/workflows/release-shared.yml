@@ -380,15 +380,26 @@ jobs:
         run: |
           set -euo pipefail
           tag="v${VERSION}"
-          if gh release view "${tag}" >/dev/null 2>&1; then
-            echo "Release ${tag} already exists; skipping."
-          else
-            args=(--draft --verify-tag --title "${tag}")
-            if [[ "$PRERELEASE" == true ]]; then
-              args+=(--prerelease)
-            fi
-            gh release create "${tag}" "${args[@]}"
+          args=(--draft --verify-tag --title "${tag}")
+          if [[ "$PRERELEASE" == true ]]; then
+            args+=(--prerelease)
           fi
+          # GitHub can answer 5xx after creating the release, so each attempt re-checks for it first.
+          for attempt in 1 2 3 4; do
+            if gh release view "${tag}" >/dev/null 2>&1; then
+              echo "Release ${tag} already exists; skipping."
+              exit 0
+            fi
+            if gh release create "${tag}" "${args[@]}"; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt 4 ]]; then
+              echo "::warning::gh release create failed (attempt ${attempt}); retrying in $((attempt * 15))s."
+              sleep $((attempt * 15))
+            fi
+          done
+          echo "::error::gh release create failed after 4 attempts." >&2
+          exit 1
 
       # One asset at a time with per-asset retries; see apps/cli/scripts/upload-release-assets.ts.
       - name: Upload release assets
