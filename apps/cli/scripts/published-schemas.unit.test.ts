@@ -203,11 +203,14 @@ describe("published supabase-lock schema definitions", () => {
       const document = yield* readCommitted("schemas/supabase-lock/v1.json");
       const properties = document["properties"];
 
-      expect(isNode(properties) ? properties["$schema"] : undefined).toEqual({
-        type: "string",
-        description: expect.any(String),
-        examples: ["https://supabase.com/schemas/supabase-lock/v1.json"],
-      });
+      const schemaProperty = isNode(properties) ? properties["$schema"] : undefined;
+
+      expect(schemaProperty).toMatchObject({ type: "string" });
+      expect(schemaProperty).not.toHaveProperty("enum");
+      expect(schemaProperty).not.toHaveProperty("const");
+      expect(schemaProperty).toHaveProperty("examples", [
+        "https://supabase.com/schemas/supabase-lock/v1.json",
+      ]);
       expect(document["required"]).not.toContain("$schema");
     }),
   );
