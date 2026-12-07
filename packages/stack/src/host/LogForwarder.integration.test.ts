@@ -539,17 +539,19 @@ describe("LogForwarder", () => {
       yield* manual.advance(flushWindowMillis);
       const retried = yield* logflare.next;
       yield* logflare.apply();
-      // The forwarder can post the burst before its reader has caught up with every line, so the
-      // rest may span several posts.
-      const rest: Array<string> = [];
-      while (rest.at(-1) !== lines.at(-1)) {
-        rest.push(...messages(yield* nextPost(logflare, manual)));
-        yield* logflare.apply();
-      }
-
       expect(ids(retried)).toEqual(ids(failed));
-      expect([...messages(retried), ...rest]).toEqual(lines);
       expect(failed.events.length).toBeLessThanOrEqual(256);
+
+      // The forwarder can post the burst before its reader has caught up with every line, so the
+      // rest may span several posts. Each post is checked as it lands, so a reordered or missing
+      // line fails at once instead of leaving the loop waiting for a post that never comes.
+      const received = messages(retried);
+      while (received.length < lines.length) {
+        received.push(...messages(yield* nextPost(logflare, manual)));
+        yield* logflare.apply();
+        expect(received).toEqual(lines.slice(0, received.length));
+      }
+      expect(received).toEqual(lines);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
