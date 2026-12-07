@@ -49,6 +49,12 @@ updates:
       npm-major:
         patterns:
           - "*"
+    ignore:
+      # The root `prepare` script (`effect-tsgo patch --tsrs`) only accepts the
+      # exact tsrs versions its @effect/tsgo release lists, so bumping either one
+      # alone breaks every install. Bump both together by hand.
+      - dependency-name: "tsrs"
+      - dependency-name: "@effect/tsgo"
     cooldown:
       default-days: 7
   - package-ecosystem: "docker"
