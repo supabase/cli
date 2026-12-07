@@ -7,6 +7,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { Baseline, normalizeStdout } from "./machine-output.ts";
 import { runCase } from "./scenario.ts";
+import { migrationHistoryFailures } from "./migration-history.scenario.ts";
 import { scenarios } from "./scenarios.ts";
 import {
   functionsDelete,
@@ -92,6 +93,18 @@ it.live.each([
       expect(actual.exitCode).toBe(expected.exitCode);
       expect(actual.stdout).toBe(expected.stdout);
     }).pipe(Effect.provide(BunServices.layer)),
+);
+
+it.live.each(migrationHistoryFailures.cases)("$name", ({ code, ...testCase }) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const actual = yield* runCase(
+      yield* path.fromFileUrl(binaryUrl),
+      migrationHistoryFailures,
+      testCase,
+    );
+    expect(JSON.parse(actual.stdout)).toMatchObject({ _tag: "Error", error: { code } });
+  }).pipe(Effect.provide(BunServices.layer)),
 );
 
 for (const scenario of scenarios) {

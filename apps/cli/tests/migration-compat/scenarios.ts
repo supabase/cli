@@ -6,6 +6,11 @@ import {
   functionsDownloadRemoved,
   functionsNew,
 } from "./functions.scenario.ts";
+import {
+  migrationHistory,
+  migrationHistoryDatabase,
+  migrationHistoryRefusal,
+} from "./migration-history.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
 import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import { secretsSet, secretsUnset } from "./secrets.scenario.ts";
@@ -18,6 +23,9 @@ export const scenarios: readonly Scenario[] = [
   functionsDownload,
   functionsDownloadRemoved,
   functionsNew,
+  migrationHistory,
+  migrationHistoryDatabase,
+  migrationHistoryRefusal,
   migrationNew,
   projectsList,
   projectsListRaw,

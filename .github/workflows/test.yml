@@ -404,6 +404,30 @@ jobs:
       - name: Build CLI
         run: pnpm exec turbo run supabase#build
 
+      - name: Ensure PostgreSQL tools for CLI migration fixtures
+        if: matrix.suite == 'cli'
+        shell: bash
+        run: |
+          has_postgres_tools() {
+            local bindir
+            bindir="$(pg_config --bindir 2>/dev/null)" || return 1
+            [[ -x "$bindir/initdb" && -x "$bindir/pg_ctl" &&
+               -x "$bindir/psql" && -x "$bindir/postgres" ]]
+          }
+          if ! has_postgres_tools; then
+            sudo apt-get update
+            sudo apt-get install --yes postgresql-common libpq-dev
+            cluster_config=/etc/postgresql-common/createcluster.conf
+            sudo sed -i '/^#\?create_main_cluster[[:space:]]*=/d' "$cluster_config"
+            echo 'create_main_cluster = false' | sudo tee -a "$cluster_config"
+            pg_version="$(pg_config --version)"
+            [[ "$pg_version" =~ ^PostgreSQL\ ([0-9]+)\. ]]
+            pg_major="${BASH_REMATCH[1]}"
+            sudo apt-get install --yes \
+              "postgresql-$pg_major" "postgresql-client-$pg_major"
+            has_postgres_tools
+          fi
+
       - name: Run end-to-end tests
         if: matrix.suite == 'cli'
         run: pnpm exec turbo run test:e2e:run --only --filter=supabase -- --shard=${{ matrix.shard }}/${{ matrix.shards }}

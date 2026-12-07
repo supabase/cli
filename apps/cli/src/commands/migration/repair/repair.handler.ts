@@ -27,17 +27,15 @@ import {
   flagsForTarget,
   type TargetFlagValuesWithDbUrl,
 } from "../../../command-internal/target/target-flags.ts";
-import { resolveTarget } from "../../../command-internal/target/resolve-target.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
+import { resolveMigrationTarget } from "../migration-target.ts";
 import { MigrationFileNotFoundError, MigrationInvalidVersionError } from "../migration.errors.ts";
 import { MigrationRepairUpdateError } from "./repair.errors.ts";
 
-export interface MigrationRepairInput extends TargetFlagValuesWithDbUrl {
+type MigrationRepairInput = TargetFlagValuesWithDbUrl & {
   readonly versions: ReadonlyArray<string>;
   readonly status: "applied" | "reverted";
   readonly password: Option.Option<string>;
-}
+};
 
 /** Creates the migration table, then runs one batch transaction. */
 const updateMigrationTable = Effect.fn("MigrationRepair.updateMigrationTable")(function* (
@@ -100,7 +98,9 @@ const repairPlan = (
     : { action: "Clear the migration history table", details: [] };
 };
 
-const runRepair = Effect.fnUntraced(function* (input: MigrationRepairInput) {
+export const migrationRepair = Effect.fn("migration.repair")(function* (
+  input: MigrationRepairInput,
+) {
   const output = yield* Output;
   const resolver = yield* DbConfigResolver;
   const connection = yield* DbConnection;
@@ -112,89 +112,71 @@ const runRepair = Effect.fnUntraced(function* (input: MigrationRepairInput) {
   const migrationsDir = path.join(cliSettings.workdir, "supabase", "migrations");
   const repairAll = input.versions.length === 0;
 
-  const target = yield* resolveTarget(input);
-
-  const repairFlow = Effect.gen(function* () {
-    // Resolves the connection before the version parse and any prompt, so an invalid
-    // target surfaces first.
-    const cfg = yield* resolver.resolveConnection({
-      target,
-      dnsResolver,
-      password: input.password,
-      hasPasswordFlag: true,
-      networkBanRemoval: yield* hostedMutationPreapproval,
-    });
-    yield* Effect.annotateCurrentSpan({
-      "db.conn_type": target.kind,
-      "db.is_local": cfg.isLocal,
-      "migration.repair_all": repairAll,
-      "migration.status": input.status,
-    });
-
-    // Rejects non-numeric and out-of-int64-range values.
-    for (const version of input.versions) {
-      if (parseMigrationVersion(version) === undefined) {
-        return yield* new MigrationInvalidVersionError({
-          message: `failed to parse ${version}: invalid version number`,
-        });
-      }
-    }
-
-    const versions = repairAll ? yield* loadLocalVersions(fs, path, migrationsDir) : input.versions;
-
-    // Every file is read before the first write, so a missing file aborts with no DB mutation.
-    const appliedFiles: Array<MigrationFile> = [];
-    if (input.status === "applied") {
-      for (const version of versions) {
-        const resolved = yield* resolveMigrationFile(fs, path, migrationsDir, version);
-        if (Option.isNone(resolved)) {
-          return yield* new MigrationFileNotFoundError({
-            message: `glob supabase/migrations/${version}_*.sql: file does not exist`,
-          });
-        }
-        appliedFiles.push(yield* readMigrationFile(fs, path, resolved.value));
-      }
-    }
-
-    yield* requireTargetMutationConsent(cfg, repairPlan(versions, input.status, repairAll));
-
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const session = yield* connection.connect(cfg.conn, {
-          isLocal: cfg.isLocal,
-          dnsResolver,
-        });
-        yield* updateMigrationTable(session, appliedFiles, versions, input.status, repairAll);
-      }),
-    );
-
-    if (output.format === "text") {
-      // Success banner to stdout; follow-up suggestion to stderr.
-      yield* output.raw(`Finished ${aqua("supabase migration repair")}.\n`);
-      yield* emitSuccessTrailer(
-        `Run ${aqua(withTargetFlags("supabase migration list", flagsForTarget(target)))} to show the updated migration history.\n`,
-      );
-    } else {
-      yield* output.success("Migration history repaired", {
-        versions,
-        status: input.status,
-        repairAll,
-      });
-    }
+  const target = yield* resolveMigrationTarget(input);
+  // Resolves the connection before the version parse and any prompt, so an invalid
+  // target surfaces first.
+  const cfg = yield* resolver.resolveConnection({
+    target,
+    dnsResolver,
+    password: input.password,
+    hasPasswordFlag: true,
+    networkBanRemoval: yield* hostedMutationPreapproval,
+  });
+  yield* Effect.annotateCurrentSpan({
+    "db.conn_type": target.kind,
+    "db.is_local": cfg.isLocal,
+    "migration.repair_all": repairAll,
+    "migration.status": input.status,
   });
 
-  // Attached to the whole flow via `Effect.ensuring` so the cache write still runs even when
-  // the version parse fails or the consent is declined.
-  if (target.kind === "linked") {
-    const linkedProjectCache = yield* LinkedProjectCache;
-    return yield* repairFlow.pipe(Effect.ensuring(linkedProjectCache.cache(target.ref)));
+  // Rejects non-numeric and out-of-int64-range values.
+  for (const version of input.versions) {
+    if (parseMigrationVersion(version) === undefined) {
+      return yield* new MigrationInvalidVersionError({
+        message: `failed to parse ${version}: invalid version number`,
+      });
+    }
   }
-  return yield* repairFlow;
-});
 
-export const migrationRepair = Effect.fn("migration.repair")(function* (
-  input: MigrationRepairInput,
-) {
-  const telemetryState = yield* TelemetryState;
-  yield* runRepair(input).pipe(Effect.ensuring(telemetryState.flush));
+  const versions = repairAll ? yield* loadLocalVersions(fs, path, migrationsDir) : input.versions;
+
+  // Every file is read before the first write, so a missing file aborts with no DB mutation.
+  const appliedFiles: Array<MigrationFile> = [];
+  if (input.status === "applied") {
+    for (const version of versions) {
+      const resolved = yield* resolveMigrationFile(fs, path, migrationsDir, version);
+      if (Option.isNone(resolved)) {
+        return yield* new MigrationFileNotFoundError({
+          message: `glob supabase/migrations/${version}_*.sql: file does not exist`,
+        });
+      }
+      appliedFiles.push(yield* readMigrationFile(fs, path, resolved.value));
+    }
+  }
+
+  yield* requireTargetMutationConsent(cfg, repairPlan(versions, input.status, repairAll));
+
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const session = yield* connection.connect(cfg.conn, {
+        isLocal: cfg.isLocal,
+        dnsResolver,
+      });
+      yield* updateMigrationTable(session, appliedFiles, versions, input.status, repairAll);
+    }),
+  );
+
+  const trailer = `Run ${aqua(withTargetFlags("supabase migration list", flagsForTarget(target)))} to show the updated migration history.\n`;
+  return {
+    output: {
+      versions,
+      status: input.status,
+      repairAll,
+      message: "Migration history repaired" as const,
+    },
+    hookData:
+      output.format === "text"
+        ? emitSuccessTrailer(trailer).pipe(Effect.provideService(Output, output))
+        : Effect.void,
+  };
 });

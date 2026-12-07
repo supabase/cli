@@ -2,6 +2,11 @@
 
 These tests verify current machine output against captures from a pre-migration CLI. The standard
 CLI E2E project only reads baselines. Recording is a separate local command and refuses CI.
+The recorder owns the migration-history capture files byte for byte; the formatter excludes them.
+
+The migration-history cases require local PostgreSQL tools on Unix: `pg_config` on `PATH`, and
+`initdb`, `pg_ctl`, `postgres`, and `psql` in its reported `--bindir`. Run as a non-root user.
+The fixture starts a temporary server on its own Unix socket and does not use an installed cluster.
 
 ## Add a command
 

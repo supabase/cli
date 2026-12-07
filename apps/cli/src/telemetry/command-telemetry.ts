@@ -346,6 +346,10 @@ function flagDeclarations(config: Readonly<Record<string, Param.Any>>) {
   return declarations;
 }
 
+export const RecordTelemetryValue = Context.Service<never, boolean>(
+  "supabase/RecordTelemetryValue",
+);
+
 /** Keep a flag's short forms out of telemetry without changing how its long form is recorded. */
 export const OmitTelemetryAliases = Context.Service<never, boolean>(
   "supabase/OmitTelemetryAliases",
@@ -477,6 +481,10 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
 ) {
   const safeFlagSet = new Set(options?.safeFlags ?? []);
   const declarations = options?.config === undefined ? undefined : flagDeclarations(options.config);
+  for (const flag of declarations?.values() ?? []) {
+    if (Context.getOption(flag.annotations, RecordTelemetryValue).pipe(Option.contains(true)))
+      safeFlagSet.add(flag.name);
+  }
   const aliases = {
     ...GLOBAL_SHORT_ALIASES,
     ...shortAliases(declarations?.values() ?? [], options?.omitAliasesFor),
