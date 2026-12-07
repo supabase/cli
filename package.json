@@ -33,8 +33,8 @@
     "cli-release": "bun tools/release/local-release.ts"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.4",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@effect/platform-bun": "catalog:",
     "@effect/tsgo": "catalog:",
     "@tsconfig/bun": "catalog:",
@@ -44,11 +44,11 @@
     "knip": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
-    "pkg-pr-new": "0.0.94",
+    "pkg-pr-new": "0.0.95",
     "tsrs": "catalog:",
     "turbo": "catalog:",
     "verdaccio": "^7.1.2",
-    "vite": "^8.3.8",
+    "vite": "^8.4.0",
     "vitest": "catalog:"
   },
   "devEngines": {
