@@ -20,9 +20,6 @@
     "lint:actions:check": {
       "cache": false
     },
-    "vendor:effect:check": {
-      "cache": false
-    },
     "policy:check": {
       "cache": false
     },
