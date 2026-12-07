@@ -163,23 +163,36 @@ const readIntegrity = Effect.fnUntraced(
     const request = HttpClientRequest.get(`${registryUrl}/${pkg.name.replaceAll("/", "%2F")}`).pipe(
       HttpClientRequest.accept(ABBREVIATED_PACKUMENT),
     );
-    const res = yield* HttpClient.execute(request).pipe(
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
-    );
+    const res = yield* HttpClient.execute(request);
+    if (res.status >= 400 && res.status < 500 && !RETRYABLE_CLIENT_STATUSES.has(res.status)) {
+      return yield* new NpmRegistryRejected({
+        message: `npm registry read of ${pkg.name}@${pkg.version} returned HTTP ${res.status}`,
+      });
+    }
+    yield* HttpClientResponse.filterStatusOk(res);
     const packument = yield* HttpClientResponse.schemaBodyJson(AbbreviatedPackument)(res);
     if (!Object.hasOwn(packument.versions, pkg.version)) {
-      return yield* new IntegrityNotReadable({ message: `${pkg.version} not listed` });
+      return yield* new IntegrityNotReadable({
+        message: `${pkg.name}@${pkg.version} is not listed in its packument`,
+      });
     }
     const entry = yield* Schema.decodeUnknownEffect(VersionIntegrity)(
       packument.versions[pkg.version],
     );
     return entry.dist.integrity;
   },
-  Effect.timeoutOrElse({
-    duration: PROBE_TIMEOUT,
-    orElse: () =>
-      Effect.fail(new IntegrityNotReadable({ message: `no response within ${PROBE_TIMEOUT}` })),
-  }),
+  (effect, _registryUrl, pkg) =>
+    effect.pipe(
+      Effect.timeoutOrElse({
+        duration: PROBE_TIMEOUT,
+        orElse: () =>
+          Effect.fail(
+            new IntegrityNotReadable({
+              message: `no packument for ${pkg.name}@${pkg.version} within ${PROBE_TIMEOUT}`,
+            }),
+          ),
+      }),
+    ),
 );
 
 /**
@@ -200,6 +213,7 @@ export const verifyPublishedIntegrity = Effect.fn("NpmRegistry.verifyPublishedIn
         schedule: Schedule.spaced(POLL_INTERVAL).pipe(
           Schedule.upTo({ duration: INTEGRITY_READ_BUDGET }),
         ),
+        while: (error) => error._tag !== "NpmRegistryRejected",
       }),
     );
     if (published !== localIntegrity) {

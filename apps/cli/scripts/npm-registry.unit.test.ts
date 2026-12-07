@@ -232,6 +232,19 @@ describe("verifyPublishedIntegrity", () => {
     }).pipe(Effect.provide(registry.layer));
   });
 
+  it.effect("fails at once when the registry rejects the read", () => {
+    const registry = stubRegistry(() => forbidden());
+    return Effect.gen(function* () {
+      const error = yield* verifyPublishedIntegrity({
+        registryUrl: REGISTRY_URL,
+        pkg: DARWIN,
+        localIntegrity: "sha512-local",
+      }).pipe(Effect.flip);
+      expect(error).toBeInstanceOf(NpmRegistryRejected);
+      expect(registry.requests).toHaveLength(1);
+    }).pipe(Effect.provide(registry.layer));
+  });
+
   it.effect("fails when the registry holds different bytes", () => {
     const registry = stubRegistry(() => withIntegrity("sha512-other"));
     return Effect.gen(function* () {

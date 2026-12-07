@@ -64,19 +64,24 @@ const isAlreadyPublished = Effect.fnUntraced(function* (
   });
 });
 
+const capturedOutput = (cause: unknown, stream: "stdout" | "stderr") =>
+  Predicate.hasProperty(cause, stream) ? String(cause[stream]) : "";
+
 const failureKind = (error: PublishStepFailed) =>
   classifyPublishFailure(
-    Predicate.hasProperty(error.cause, "stderr") ? String(error.cause.stderr) : "",
+    `${capturedOutput(error.cause, "stdout")}\n${capturedOutput(error.cause, "stderr")}`,
   );
 
 // npm can answer 5xx after it has already accepted the upload; the retry then reports the version
 // as already on the registry, which the caller verifies by checksum.
 const PUBLISH_RETRY = Schedule.max([Schedule.exponential("10 seconds"), Schedule.recurs(4)]);
 
-type PublishResult = "published" | "skipped";
+/* "skipped": the version was already readable before this run published it, which includes a
+   fresh dispatch that rebuilt different bytes on purpose (see docs/release-process.md).
+   "reconciled": this run's publish failed but npm holds the version, possibly from an earlier
+   attempt's upload, so the caller must verify its checksum. Other failures propagate. */
+type PublishResult = "published" | "skipped" | "reconciled";
 
-/* "skipped" means the registry already holds this version — found before publishing or reported
-   by npm on publish — and the caller must verify its checksum. Other failures propagate. */
 const publishPackage = Effect.fnUntraced(function* (opts: {
   registryUrl: string;
   name: string;
@@ -100,7 +105,7 @@ const publishPackage = Effect.fnUntraced(function* (opts: {
   ).pipe(
     Effect.tapError((error) =>
       failureKind(error) === "transient"
-        ? Console.log(`  ${label} hit a transient registry error; retrying.`)
+        ? Console.log(`  ${label} hit a transient registry error.`)
         : Effect.void,
     ),
     Effect.retry({ schedule: PUBLISH_RETRY, while: (error) => failureKind(error) === "transient" }),
@@ -110,11 +115,11 @@ const publishPackage = Effect.fnUntraced(function* (opts: {
       Effect.gen(function* () {
         if (failureKind(error) === "already-on-registry") {
           yield* Console.log(`  [skip] npm reports ${label} is already on the registry.`);
-          return "skipped" satisfies PublishResult;
+          return "reconciled" satisfies PublishResult;
         }
         if (yield* isAlreadyPublished(registryUrl, name, version)) {
           yield* Console.log(`  [skip] ${label} failed to publish but is now on the registry.`);
-          return "skipped" satisfies PublishResult;
+          return "reconciled" satisfies PublishResult;
         }
         return yield* error;
       }),
@@ -138,19 +143,13 @@ const localIntegrity = Effect.fnUntraced(function* (cwd: string) {
   return `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
 }, Effect.scoped);
 
-/* A re-run must not accept a version an earlier attempt published from different bytes; npm makes
-   a staged version readable only once it is installable, so this waits for that first. */
-const verifySkipped = Effect.fnUntraced(function* (
+/* A re-run must not accept a version an earlier attempt published from different bytes. Call once
+   the packages are installable: npm hides a staged version from reads until then. */
+const verifyReconciled = Effect.fnUntraced(function* (
   registryUrl: string,
-  skipped: ReadonlyArray<PackageVersion & { readonly cwd: string }>,
+  reconciled: ReadonlyArray<PackageVersion & { readonly cwd: string }>,
 ) {
-  if (skipped.length === 0) return;
-  yield* waitUntilInstallable({
-    registryUrl,
-    packages: skipped,
-    onInstallable: () => Effect.void,
-  });
-  for (const pkg of skipped) {
+  for (const pkg of reconciled) {
     yield* verifyPublishedIntegrity({
       registryUrl,
       pkg,
@@ -228,9 +227,9 @@ const main = Effect.gen(function* () {
       packages: platforms,
       onInstallable: ({ name, version }) => Console.log(`  ${name}@${version} is installable.`),
     });
-    yield* verifySkipped(
+    yield* verifyReconciled(
       registryUrl,
-      platforms.filter((_, index) => platformResults[index] === "skipped"),
+      platforms.filter((_, index) => platformResults[index] === "reconciled"),
     );
   }
 
@@ -249,15 +248,19 @@ const main = Effect.gen(function* () {
     version: umbrellaVersion,
     cwd: cliDir,
   });
-  if (!dryRun && umbrellaResult === "skipped") {
-    yield* verifySkipped(registryUrl, [
-      { name: umbrellaName, version: umbrellaVersion, cwd: cliDir },
-    ]);
+  if (!dryRun && umbrellaResult === "reconciled") {
+    const umbrella = { name: umbrellaName, version: umbrellaVersion, cwd: cliDir };
+    yield* waitUntilInstallable({
+      registryUrl,
+      packages: [umbrella],
+      onInstallable: () => Effect.void,
+    });
+    yield* verifyReconciled(registryUrl, [umbrella]);
   }
 
   const results = [...platformResults, umbrellaResult];
   const publishedCount = results.filter((r) => r === "published").length;
-  const skippedCount = results.filter((r) => r === "skipped").length;
+  const skippedCount = results.filter((r) => r !== "published").length;
 
   yield* Console.log(`\nPublished: ${publishedCount}, Skipped: ${skippedCount}.`);
 

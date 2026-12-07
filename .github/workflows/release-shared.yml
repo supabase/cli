@@ -393,11 +393,13 @@ jobs:
             if gh release create "${tag}" "${args[@]}"; then
               exit 0
             fi
-            if [[ "$attempt" -lt 4 ]]; then
-              echo "::warning::gh release create failed (attempt ${attempt}); retrying in $((attempt * 15))s."
-              sleep $((attempt * 15))
-            fi
+            echo "::warning::gh release create failed (attempt ${attempt}); checking again in $((attempt * 15))s."
+            sleep $((attempt * 15))
           done
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            echo "Release ${tag} exists after the last failed create; continuing."
+            exit 0
+          fi
           echo "::error::gh release create failed after 4 attempts." >&2
           exit 1
 
