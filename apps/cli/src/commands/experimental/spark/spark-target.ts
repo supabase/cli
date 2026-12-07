@@ -31,6 +31,7 @@ import {
   runSparkQuery,
   sparkTypescriptTypes as remoteTypescriptTypes,
 } from "./spark-api.ts";
+import { sqlstateText } from "../../../shared/spark-surface/markers.ts";
 import { SparkApiError, SparkBackendError } from "./spark-project.ts";
 import { isSparkRunning, openSpark } from "./spark-stack.ts";
 
@@ -115,11 +116,21 @@ const adminFailure =
   (what: string) =>
   (error: SparkAdminError | SparkTypegenError): SparkTargetError => {
     switch (error._tag) {
-      case "SparkQueryError":
+      case "SparkQueryError": {
+        const message = sanitizeErrorBody(error.message);
         return new SparkApiError({
-          message: `${what} failed (HTTP ${error.status}): ${sanitizeErrorBody(error.message)}`,
+          message: `${what} failed (HTTP ${error.status}): ${
+            error.code === undefined
+              ? message
+              : sqlstateText({
+                  code: error.code,
+                  message,
+                  hint: error.hint === undefined ? undefined : sanitizeErrorBody(error.hint),
+                })
+          }`,
           status: error.status,
         });
+      }
       case "SparkTypegenError":
         return new SparkApiError({ message: `${what} failed: ${error.message}`, cause: error });
       default:

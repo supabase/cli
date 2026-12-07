@@ -5,6 +5,7 @@ import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import { MIGRATE_FILE_PATTERN } from "../../../command-internal/migration-history.ts";
 import { sortMigrationVersions } from "../../../command-internal/migration-timestamp.format.ts";
+import { sqlstateText } from "../../../shared/spark-surface/markers.ts";
 
 export const projectPaths = Effect.fn("Spark.projectPaths")(function* () {
   const settings = yield* CommandSettings;
@@ -29,9 +30,14 @@ export const reportRefusals = Effect.fnUntraced(function* (
   for (const { status, at } of refused) {
     const line = status.line === undefined || status.line === null ? "" : ` (line ${status.line})`;
     if (at !== undefined) yield* output.raw(`  ${at}\n`, "stderr");
+    const message = status.message ?? "";
+    const detail =
+      status.code === undefined || status.code === null
+        ? message
+        : sqlstateText({ code: status.code, message });
     yield* output.raw(
       `  ${status.status} ${status.kind}${line}: ${status.statement}\n${
-        status.message === undefined || status.message === null ? "" : `    ${status.message}\n`
+        detail === "" ? "" : `    ${detail}\n`
       }`,
       "stderr",
     );

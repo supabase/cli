@@ -10,7 +10,15 @@ import {
 } from "../../../command-internal/http-errors.ts";
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
+import { sqlstateText } from "../../../shared/spark-surface/markers.ts";
 import { SparkApiError } from "./spark-project.ts";
+
+/** The Management API's error body; a Spark SQL error also carries its SQLSTATE and hint. */
+const ErrorBody = Schema.Struct({
+  message: Schema.String,
+  code: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  hint: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
 
 const apiFailure = (what: string) => (cause: { readonly message: string }) =>
   new SparkApiError({ message: `${what} failed: ${cause.message}`, cause });
@@ -23,13 +31,21 @@ const okText = Effect.fnUntraced(function* (
   const text = yield* response.text.pipe(Effect.mapError(apiFailure(what)));
   yield* Effect.annotateCurrentSpan({ "http.status_code": response.status });
   if (response.status >= 200 && response.status < 300) return text;
-  const message = Schema.decodeOption(
-    Schema.fromJsonString(Schema.Struct({ message: Schema.String })),
-  )(text).pipe(
-    Option.map((body) => body.message),
-    Option.getOrElse(() => text),
+  const message = Schema.decodeOption(Schema.fromJsonString(ErrorBody))(text).pipe(
+    Option.map((body) =>
+      body.code === undefined || body.code === null
+        ? sanitizeErrorBody(body.message)
+        : sqlstateText({
+            code: body.code,
+            message: sanitizeErrorBody(body.message),
+            hint:
+              body.hint === undefined || body.hint === null
+                ? undefined
+                : sanitizeErrorBody(body.hint),
+          }),
+    ),
     // The body is the server's, or a proxy's: no control sequences on the terminal, and capped.
-    sanitizeErrorBody,
+    Option.getOrElse(() => sanitizeErrorBody(text)),
   );
   return yield* new SparkApiError({
     message: `${what} failed (HTTP ${response.status}): ${message}`,
