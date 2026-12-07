@@ -134,6 +134,12 @@ exists with the wrong bytes fails the sync immediately — that's corruption, no
 GitHub is the primary mirror — but a host that can only reach S3 would otherwise fail
 verification with no fallback.
 
+It also waits, bounded, for the pin's `upstreamImage` tag at its source registry: a slim release
+can publish minutes before that tag reaches Docker Hub, and a bump pinning it would fail every
+image pull in CI. Only the source is checked, because `mirror-template-images.yml` backfills the
+ECR and GHCR copies of a third-party image only after the bump lands, and the CLI falls back to
+the source when a mirror lacks the tag.
+
 ### Hotfix and upgrade pickup
 
 The catalog PRs below keep the catalog, and so legacy mode and the `bundled` pins, current. In

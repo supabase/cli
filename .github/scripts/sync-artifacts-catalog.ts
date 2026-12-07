@@ -39,6 +39,12 @@ const DEFAULT_EXPECT_RELEASE_INTERVAL_MS = 10_000;
 /** ~10 min for `resolveRevisionPin`'s S3-mirror wait: `upload-natives-s3` for all three targets. */
 const S3_WAIT_ATTEMPTS = 20;
 const DEFAULT_S3_WAIT_INTERVAL_MS = 30_000;
+/**
+ * ~10 min for the upstream image itself: a slim release can publish minutes before its upstream
+ * tag reaches the source registry, and a bump pinning it would fail every image pull in CI.
+ */
+const UPSTREAM_IMAGE_WAIT_ATTEMPTS = 20;
+const DEFAULT_UPSTREAM_IMAGE_WAIT_INTERVAL_MS = 30_000;
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1; // setTimeout's own ceiling.
 
 /**
@@ -62,6 +68,8 @@ const expectReleaseIntervalMs = (): number =>
   waitIntervalMs("SLIM_UPDATES_EXPECT_RELEASE_WAIT_MS", DEFAULT_EXPECT_RELEASE_INTERVAL_MS);
 const s3WaitIntervalMs = (): number =>
   waitIntervalMs("SLIM_UPDATES_S3_WAIT_MS", DEFAULT_S3_WAIT_INTERVAL_MS);
+const upstreamImageWaitIntervalMs = (): number =>
+  waitIntervalMs("SLIM_UPDATES_UPSTREAM_IMAGE_WAIT_MS", DEFAULT_UPSTREAM_IMAGE_WAIT_INTERVAL_MS);
 
 /** Real delay, for a caller that didn't override `wait`. */
 function sleep(ms: number): Promise<void> {
@@ -231,7 +239,9 @@ export interface RevisionIo {
   readonly fetchChecksums: (service: string, releaseVersion: string) => Promise<string | undefined>;
   readonly imageDigest: (service: string, releaseVersion: string) => Promise<string | undefined>;
   readonly s3Sha256: (url: string) => Promise<string | undefined>;
-  /** Overridable real delay between the S3-mirror wait's bounded attempts. */
+  /** Whether `image` (an `upstreamImage`, e.g. `supabase/gotrue:v2.199.0`) has a manifest at its source registry. */
+  readonly upstreamImagePublished: (image: string) => Promise<boolean>;
+  /** Overridable real delay between the S3-mirror and upstream-image waits' bounded attempts. */
   readonly wait?: (ms: number) => Promise<void>;
   /**
    * Raw contents of a native target's `.manifest.json` release asset, for a derived service's
@@ -1072,6 +1082,29 @@ export interface CatalogRefreshResult {
 }
 
 /**
+ * Waits, bounded, for `image` at its source registry. Only the source is checked: the ECR and
+ * GHCR mirrors of a third-party image are backfilled by `mirror-template-images.yml` only after
+ * the bump lands, and the CLI falls back to the source when a mirror lacks the tag.
+ */
+async function waitForUpstreamImage(image: string, io: RevisionIo): Promise<void> {
+  const outcome = await boundedWait<true>(
+    async () => {
+      if (await io.upstreamImagePublished(image)) return { kind: "done", value: true };
+      console.log(`Waiting for the upstream image ${image} to be published...`);
+      return { kind: "retry" };
+    },
+    io.wait ?? sleep,
+    UPSTREAM_IMAGE_WAIT_ATTEMPTS,
+    upstreamImageWaitIntervalMs(),
+  );
+  if (outcome.status !== "done") {
+    throw new InvalidPayloadError(
+      `Upstream image ${image} is not published yet; a bump pinning it would fail every image pull. Re-run this job once \`regctl manifest head ${image}\` succeeds.`,
+    );
+  }
+}
+
+/**
  * Refreshes one catalog entry: to the committed release named by `release` (`<U>-r<N>`,
  * required to already be committed — never "highest at apply time"), or to the highest committed
  * revision of `upstream` (or, when both are omitted, of the entry's currently pinned upstream
@@ -1122,15 +1155,14 @@ export async function refreshCatalogPin(input: {
   if (resolution.status !== "resolved") {
     throw new InvalidPayloadError(resolution.message);
   }
-  const pin: CatalogPin = {
-    ...resolution.pin,
-    upstreamImage: await resolveUpstreamImage(
-      input.service,
-      `${resolution.pin.upstreamVersion}-r${resolution.pin.revision}`,
-      resolvedUpstream,
-      input.io,
-    ),
-  };
+  const upstreamImage = await resolveUpstreamImage(
+    input.service,
+    `${resolution.pin.upstreamVersion}-r${resolution.pin.revision}`,
+    resolvedUpstream,
+    input.io,
+  );
+  await waitForUpstreamImage(upstreamImage, input.io);
+  const pin: CatalogPin = { ...resolution.pin, upstreamImage };
   if (entry.kind === "new-line") {
     return {
       source:
@@ -1211,7 +1243,14 @@ async function fetchChecksums(
 }
 
 async function imageDigest(service: string, releaseVersion: string): Promise<string | undefined> {
-  const reference = `${SLIM_IMAGE_PREFIX}${service}:${releaseVersion}`;
+  return manifestDigest(`${SLIM_IMAGE_PREFIX}${service}:${releaseVersion}`);
+}
+
+async function upstreamImagePublished(image: string): Promise<boolean> {
+  return (await manifestDigest(image)) !== undefined;
+}
+
+async function manifestDigest(reference: string): Promise<string | undefined> {
   const proc = Bun.spawn(["regctl", "manifest", "head", reference], {
     stdout: "pipe",
     stderr: "pipe",
@@ -1269,7 +1308,15 @@ async function fetchProvenance(
 }
 
 function defaultRevisionIo(): RevisionIo {
-  return { listReleaseTags, fetchChecksums, imageDigest, s3Sha256, fetchManifest, fetchProvenance };
+  return {
+    listReleaseTags,
+    fetchChecksums,
+    imageDigest,
+    s3Sha256,
+    upstreamImagePublished,
+    fetchManifest,
+    fetchProvenance,
+  };
 }
 
 function parseFlags(argv: ReadonlyArray<string>): ReadonlyMap<string, string> {
