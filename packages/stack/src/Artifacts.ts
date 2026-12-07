@@ -717,23 +717,23 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
   pgmeta: definition(
     "pgmeta",
     {
-      upstreamVersion: "v1.1.0",
+      upstreamVersion: "v1.1.1",
       revision: 0,
       image:
-        "ghcr.io/supabase/cli/pgmeta:v1.1.0-r0@sha256:811e4f84151bfedc0e60964ce12694397c678b19370a0c118760ca8531cd8918",
-      upstreamImage: "supabase/postgres-meta:v1.1.0",
+        "ghcr.io/supabase/cli/pgmeta:v1.1.1-r0@sha256:e295d29c5e8ae7b4737d85c381919d5c087eaebc50a9db655e3f8bf3c1108944",
+      upstreamImage: "supabase/postgres-meta:v1.1.1",
       natives: {
         "darwin-arm64": {
-          archive: "d7eba84be0dc915588d494d7ea80ba6bdfca91ee833014f0b44e38171ed72532",
-          manifest: "8395829a11af60cd81b3e74a17405ecc8fe8388fcd4e35642d1a952871fbb018",
+          archive: "b42b4c480d71d74dfab0a6fd62d53015aed6b1319be46662529772af85dd626e",
+          manifest: "6223381acb1a8a3f9cf94d77491a8824c93a045b8055728791073167c198c661",
         },
         "linux-amd64": {
-          archive: "4994c9e3c9db0adba10bdbae54b7c58bcc550e887fa76a150768375e5cf59366",
-          manifest: "9ccc12b2cf488452f37b0d3be71bedc0ee079ae3c2b7d063a92177a0acc76ee0",
+          archive: "c192cbf5fdc62f4dcd57ca53e8f63af769c533a68b657b476b5b01edd5a6bf46",
+          manifest: "da0bd646af9657be356426e649a03859c18c4a6f335937d063099a6b5ef75c90",
         },
         "linux-arm64": {
-          archive: "e3e21115a03779a6c87779ae09edd21b5cac2a12e91cd54d00869d78c8a44c14",
-          manifest: "01c672228b37d43c5e074f838ba3feaebf1abcc9fe042d64ce0b33a5339d23cf",
+          archive: "bc45ef785c093fc83cca84054ee6a2e1d7604ee3001e35496da94aba949996eb",
+          manifest: "3b1222d9be5063b65bf8647e160efa4121b02c4b43802a8124c123e006ef5da9",
         },
       },
     },
