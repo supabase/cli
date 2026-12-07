@@ -40,11 +40,13 @@ const DEFAULT_EXPECT_RELEASE_INTERVAL_MS = 10_000;
 const S3_WAIT_ATTEMPTS = 20;
 const DEFAULT_S3_WAIT_INTERVAL_MS = 30_000;
 /**
- * ~10 min for the upstream image itself: a slim release can publish minutes before its upstream
- * tag reaches the source registry, and a bump pinning it would fail every image pull in CI.
+ * ~10 min for the upstream image itself (~13 min if every check times out): a slim release can
+ * publish minutes before its upstream tag reaches the source registry, and a bump pinning it
+ * would fail every image pull in CI.
  */
 const UPSTREAM_IMAGE_WAIT_ATTEMPTS = 20;
 const DEFAULT_UPSTREAM_IMAGE_WAIT_INTERVAL_MS = 30_000;
+const MANIFEST_HEAD_TIMEOUT_MS = 10_000;
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1; // setTimeout's own ceiling.
 
 /**
@@ -1254,6 +1256,8 @@ async function manifestDigest(reference: string): Promise<string | undefined> {
   const proc = Bun.spawn(["regctl", "manifest", "head", reference], {
     stdout: "pipe",
     stderr: "pipe",
+    // A stalled registry would otherwise hang one check past the bounded wait's whole budget.
+    timeout: MANIFEST_HEAD_TIMEOUT_MS,
   });
   const [stdout, , exit] = await Promise.all([
     new Response(proc.stdout).text(),
