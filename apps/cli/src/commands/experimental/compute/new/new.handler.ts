@@ -49,8 +49,10 @@ import {
   parseSecretsScopeCustom,
   formatSecretsScope,
 } from "../../../../shared/compute/compute-runtimes.ts";
-import { COMPUTE_STACKS } from "../../../../shared/compute/compute-stacks.ts";
-import { FUNCTIONS_GATEWAY_FILES } from "../../../../shared/compute/functions-gateway.ts";
+import {
+  COMPUTE_STACKS,
+  COMPUTE_TEMPLATE_STACKS,
+} from "../../../../shared/compute/compute-stacks.ts";
 import {
   FUNCTIONS_MANIFEST_FILE,
   FUNCTIONS_SUBDIR,
@@ -458,7 +460,9 @@ export const computeNew = Effect.fn("compute.new")(function* (flags: ComputeNewF
 
     // Everything below this line changes the user's disk, and nothing below it
     // can fail for a reason the plan above could have caught.
-    const starters = Object.entries(migrating ? FUNCTIONS_GATEWAY_FILES : COMPUTE_STACKS[runtime]);
+    const starters = Object.entries(
+      migrating ? COMPUTE_TEMPLATE_STACKS["functions-gateway"] : COMPUTE_STACKS[runtime],
+    );
     yield* Effect.annotateCurrentSpan({
       "compute.runtime": runtime,
       "compute.size": size,

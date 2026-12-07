@@ -1,7 +1,12 @@
 import { BunServices } from "@effect/platform-bun";
 import { Console, Data, Effect, FileSystem, Path } from "effect";
 
-import { COMPUTE_RUNTIMES, type ComputeRuntime } from "./compute-runtimes.ts";
+import {
+  COMPUTE_RUNTIMES,
+  COMPUTE_TEMPLATES,
+  type ComputeRuntime,
+  type ComputeTemplate,
+} from "./compute-runtimes.ts";
 import {
   actionability,
   type CliErrorActionabilityDeclaration,
@@ -11,10 +16,17 @@ import {
 /** The files a scaffolded compute is made of, keyed by the name each is written as. */
 export type ComputeStack = Readonly<Record<string, string>>;
 
+/** Everything `./stacks/` holds: one starter per runtime, and one per named template. */
+export interface ComputeStacks {
+  readonly runtimes: Record<ComputeRuntime, ComputeStack>;
+  readonly templates: Record<ComputeTemplate, ComputeStack>;
+}
+
 /**
- * Fails unless every offered runtime has a non-empty stack and every stack matches an offered
- * runtime — the two lists (`COMPUTE_RUNTIMES` and this directory) are declared separately, so this
- * is what stops them drifting apart. Runs at build time, as the macro is expanded.
+ * Fails unless every offered runtime and template has a non-empty stack and every stack is one of
+ * them — the lists (`COMPUTE_RUNTIMES`, `COMPUTE_TEMPLATES` and this directory) are declared
+ * separately, so this is what stops them drifting apart. Runs at build time, as the macro is
+ * expanded.
  */
 export class ComputeStacksValidationError extends Data.TaggedError("ComputeStacksValidationError")<{
   readonly message: string;
@@ -26,36 +38,52 @@ export class ComputeStacksValidationError extends Data.TaggedError("ComputeStack
 
 function validateComputeStacks(
   stacks: Record<string, ComputeStack>,
-): Effect.Effect<Record<ComputeRuntime, ComputeStack>, ComputeStacksValidationError> {
+): Effect.Effect<ComputeStacks, ComputeStacksValidationError> {
   return Effect.gen(function* () {
-    const offered = new Set<string>(COMPUTE_RUNTIMES);
+    const offeredRuntimes = new Set<string>(COMPUTE_RUNTIMES);
+    const offeredTemplates = new Set<string>(COMPUTE_TEMPLATES);
     const present = new Set(Object.keys(stacks));
 
-    const missing = [...offered].filter((runtime) => !present.has(runtime));
+    const missing = [...offeredRuntimes].filter((runtime) => !present.has(runtime));
     if (missing.length > 0) {
       return yield* new ComputeStacksValidationError({
         message: `no starter files for ${missing.join(", ")}`,
       });
     }
-    const unexpected = [...present].filter((runtime) => !offered.has(runtime));
+    const unexpected = [...present].filter(
+      (name) => !offeredRuntimes.has(name) && !offeredTemplates.has(name),
+    );
     if (unexpected.length > 0) {
       return yield* new ComputeStacksValidationError({
-        message: `stacks/${unexpected.join(", stacks/")} has no matching entry in COMPUTE_RUNTIMES`,
+        message: `stacks/${unexpected.join(", stacks/")} has no matching entry in COMPUTE_RUNTIMES or COMPUTE_TEMPLATES`,
       });
     }
-    for (const [runtime, files] of Object.entries(stacks)) {
+    for (const [name, files] of Object.entries(stacks)) {
       if (Object.keys(files).length === 0) {
         return yield* new ComputeStacksValidationError({
-          message: `stacks/${runtime} is empty`,
+          message: `stacks/${name} is empty`,
         });
       }
     }
-    return stacks;
+    const missingTemplates = [...offeredTemplates].filter((template) => !present.has(template));
+    if (missingTemplates.length > 0) {
+      return yield* new ComputeStacksValidationError({
+        message: `no template files for ${missingTemplates.join(", ")}`,
+      });
+    }
+    return {
+      runtimes: Object.fromEntries(
+        COMPUTE_RUNTIMES.map((runtime) => [runtime, stacks[runtime] ?? {}]),
+      ) as Record<ComputeRuntime, ComputeStack>,
+      templates: Object.fromEntries(
+        COMPUTE_TEMPLATES.map((template) => [template, stacks[template] ?? {}]),
+      ) as Record<ComputeTemplate, ComputeStack>,
+    };
   });
 }
 
 /**
- * Every runtime's starter files, discovered by reading `./stacks/`.
+ * Every runtime's and template's starter files, discovered by reading `./stacks/`.
  *
  * Expanded as a Bun macro so the content is inlined into the transpiled output — a compiled
  * binary needs no `stacks/` directory beside it. Bun expands macros in the source-tree transpiler
@@ -73,7 +101,7 @@ export const loadComputeStacks = (root: string) =>
     for (const entry of yield* fs.readDirectory(root)) {
       const entryPath = path.join(root, entry);
       const entryInfo = yield* fs.stat(entryPath);
-      // `README.md` sits beside the runtime directories and documents them.
+      // `README.md` sits beside the stack directories and documents them.
       if (entryInfo.type !== "Directory") {
         continue;
       }
@@ -95,22 +123,6 @@ const readComputeStacksEffect = Effect.gen(function* () {
   return yield* loadComputeStacks(root);
 });
 
-export function readComputeStacks(): Promise<Record<ComputeRuntime, ComputeStack>> {
+export function readComputeStacks(): Promise<ComputeStacks> {
   return Effect.runPromise(readComputeStacksEffect.pipe(Effect.provide(BunServices.layer)));
-}
-
-const readFunctionsGatewayEffect = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const root = yield* path.fromFileUrl(new URL("functions-gateway", import.meta.url));
-  const files: Record<string, string> = {};
-  for (const name of yield* fs.readDirectory(root)) {
-    files[name] = yield* fs.readFileString(path.join(root, name));
-  }
-  return files;
-});
-
-/** The files of `./functions-gateway/`, inlined the same way as {@link readComputeStacks}. */
-export function readFunctionsGateway(): Promise<ComputeStack> {
-  return Effect.runPromise(readFunctionsGatewayEffect.pipe(Effect.provide(BunServices.layer)));
 }
