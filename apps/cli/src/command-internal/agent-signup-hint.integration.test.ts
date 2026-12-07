@@ -292,6 +292,20 @@ describe("agent sign-up hint in machine output", () => {
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
   });
 
+  it.effect("falls back to the default dashboard when the stamped URL does not parse", () => {
+    const out = mockOutput({ format: "json" });
+    const error = new AccessTokenRequiredError({
+      message: MISSING_TOKEN,
+      dashboardUrl: "not a url",
+      profileSource: "file",
+    });
+    return Effect.gen(function* () {
+      yield* failWith(error);
+      expect(infoMessages(out)[0]).toContain(`${SIGN_UP}\n`);
+      expect(out.failures).toEqual([expect.objectContaining({ message: MISSING_TOKEN })]);
+    }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
   it.effect("links the default dashboard when no settings or profile are available", () => {
     const out = mockOutput({ format: "json" });
     return Effect.gen(function* () {
