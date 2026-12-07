@@ -1,6 +1,7 @@
 import { Effect, Option, Stdio } from "effect";
 import { downloadFunctions, validateDownloadInputs } from "../../../shared/functions/download.ts";
 import { resolveEdgeRuntimeVersionPin } from "../../../shared/functions/functions.shared.ts";
+import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { aqua, bold, yellow } from "../../../command-internal/colors.ts";
 import { functionsLocalConfigLoader } from "../../../command-internal/functions-local-config.ts";
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
@@ -36,6 +37,19 @@ export const functionsDownload = Effect.fn("functions.download")(function* (
     styleAqua: (text) => aqua(text),
     styleWarning: (text) => yellow(text),
   });
+  const ux = yield* CommandUX;
+  if (result.empty) {
+    yield* ux.writeStderrLine(`No functions found in project  ${result.projectRef}`, {
+      suppressInMachineMode: true,
+    });
+  } else if (Option.isNone(flags.functionName)) {
+    yield* ux.writeStderrLine(
+      `Successfully downloaded all functions from project ${result.projectRef}`,
+      {
+        suppressInMachineMode: true,
+      },
+    );
+  }
   yield* Effect.annotateCurrentSpan({ "function.count": result.slugs.length });
   return {
     output: {
@@ -43,6 +57,5 @@ export const functionsDownload = Effect.fn("functions.download")(function* (
       project_ref: result.projectRef,
       message: result.empty ? "No functions found." : "Downloaded Edge Function source.",
     },
-    hookData: { empty: result.empty, all: Option.isNone(flags.functionName) },
   };
 });

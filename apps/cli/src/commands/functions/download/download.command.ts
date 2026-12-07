@@ -10,7 +10,7 @@ import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import { functionsDownload as functionsDownloadCalls } from "../../../shared/functions/download.ts";
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withManagedHandler, type CommandUX } from "../../../command-internal/command-executor.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { RemovedSurfaceError } from "../../../command-internal/removed-command.ts";
 import { functionsDownload, resolveDownloadProject } from "./download.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
@@ -63,19 +63,6 @@ export const downloadExecution = {
           suggestion: `Retry with \`supabase functions download --use-api ${slug}\` to unbundle server-side without Docker. If that also fails and the Function was deployed with a CLI older than 1.120.0, redeploy it with the current CLI.`,
         }),
       );
-    },
-    onResultReady: (
-      { output, hookData }: Effect.Success<ReturnType<typeof functionsDownload>>,
-      { ux }: { ux: Pick<typeof CommandUX.Service, "writeStderrLine"> },
-    ) => {
-      const summary = hookData.empty
-        ? `No functions found in project  ${output.project_ref}`
-        : hookData.all
-          ? `Successfully downloaded all functions from project ${output.project_ref}`
-          : undefined;
-      return summary === undefined
-        ? Effect.void
-        : ux.writeStderrLine(summary, { suppressInMachineMode: true });
     },
   },
 };

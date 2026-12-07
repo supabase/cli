@@ -61,8 +61,7 @@ interruption. Legacy-output runs flush only if the handler started. Both adapter
 ref before flushing. If resolution fails, neither starts the handler or caches a ref.
 
 For final text that should appear only after required cleanup succeeds, use `hooks.onResultReady`
-with `ux.writeStdoutLine`, as in [`migration new`](../src/commands/migration/new/new.command.ts),
-or `ux.writeStderrLine` with `suppressInMachineMode` for a text-only summary on stderr.
+with `ux.writeStdoutLine`, as in [`migration new`](../src/commands/migration/new/new.command.ts).
 The executor runs the hook before writing the machine result. Legacy handlers own their writes
 and do not use this hook.
 

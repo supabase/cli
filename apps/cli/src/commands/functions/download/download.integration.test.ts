@@ -63,9 +63,9 @@ import {
 } from "../../../command-internal/command-executor.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 
-const functionsDownload = (flags: FunctionsDownloadFlags) =>
+const functionsDownload = (flags: FunctionsDownloadFlags, required = Layer.empty) =>
   CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...downloadExecution }, flags, Layer.empty),
+    executor.run({ owner: "executor", ...downloadExecution }, flags, required),
   ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "download"])]));
 
 const PROJECT_ID = "abcdefghijklmnopqrst";
@@ -1747,6 +1747,44 @@ describe("functions download", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.live("prints the empty-project summary even when required cleanup fails", () => {
+    const out = mockOutput({ format: "text" });
+    const api = mockCommandPlatformApi({
+      handler: (request) => Effect.succeed(jsonResponse(request, 200, [])),
+    });
+    const required = Layer.effectDiscard(Effect.addFinalizer(() => Effect.die("cleanup failed")));
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(
+        functionsDownload(
+          {
+            ...baseFlags,
+            functionName: Option.none(),
+            useApi: true,
+            useDocker: false,
+          },
+          required,
+        ),
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(out.stderrText).toContain(`No functions found in project  ${PROJECT_ID}\n`);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          cliConfigValuesTestLayer,
+          buildTestRuntime({
+            out,
+            api,
+            cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+          }),
+          Stdio.layerTest({
+            args: Effect.succeed(["functions", "download", "--use-api", `--remote=${PROJECT_ID}`]),
+          }),
+          mockChildProcessSpawner({ exitCode: 0 }).layer,
+        ),
+      ),
+    );
+  });
 
   it.live("reports no functions found when the project is empty in machine mode", () => {
     const out = mockOutput({ format: "json" });
