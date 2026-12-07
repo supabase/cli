@@ -79,11 +79,12 @@ import {
   commandExecutorLayer,
 } from "../../../command-internal/command-executor.ts";
 
+import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
+
 const functionsDeploy = (flags: FunctionsDeployFlags) =>
   CommandExecutor.use((executor) =>
     executor.run({ owner: "executor", ...deployExecution }, flags, Layer.empty),
   ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "deploy"])]));
-import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 

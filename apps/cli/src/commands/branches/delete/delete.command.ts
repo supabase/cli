@@ -25,13 +25,20 @@ const config = {
 } as const;
 export type BranchesDeleteFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-export const resolveBranchesDeleteProject = (flags: BranchesDeleteFlags) =>
+const resolveBranchesDeleteProject = (flags: BranchesDeleteFlags) =>
   resolveProjectTarget(flags, { parent: true });
 
-export const BranchesDeleteResult = Schema.Struct({
+const BranchesDeleteResult = Schema.Struct({
   project_ref: Schema.String,
   message: Schema.Literal("Deleted preview branch"),
 });
+
+export const branchesDeleteDeclaration = {
+  config,
+  output: BranchesDeleteResult,
+  handler: branchesDelete,
+  resolveProject: resolveBranchesDeleteProject,
+};
 
 export const branchesDeleteCommand = Command.make("delete", config).pipe(
   Command.withDescription("Delete a preview branch by its name or ID."),
@@ -47,10 +54,7 @@ export const branchesDeleteCommand = Command.make("delete", config).pipe(
     ),
   ),
   withManagedHandler({
-    config,
-    output: BranchesDeleteResult,
-    handler: branchesDelete,
-    resolveProject: resolveBranchesDeleteProject,
+    ...branchesDeleteDeclaration,
     runtime: managementApiRuntime(["branches", "delete"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),

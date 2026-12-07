@@ -5,9 +5,12 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { compose } from "../../../command-internal/command-permissions/model.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { type Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { aqua } from "../../../command-internal/colors.ts";
-import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import {
+  type ResultReadyContext,
+  withManagedHandler,
+} from "../../../command-internal/command-executor.ts";
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { functionsDelete, resolveFunctionsDeleteProject } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
@@ -34,10 +37,7 @@ export const deleteExecution = {
   handler: functionsDelete,
   resolveProject: resolveFunctionsDeleteProject,
   hooks: {
-    onResultReady: (
-      { output }: { output: typeof resultSchema.Type },
-      { ux }: { ux: { writeStdoutLine: (line: string) => Effect.Effect<void> } },
-    ) =>
+    onResultReady: ({ output }: { output: typeof resultSchema.Type }, { ux }: ResultReadyContext) =>
       ux.writeStdoutLine(
         `Deleted Function ${aqua(output.function_slug, process.stdout)} from project ${aqua(output.project_ref, process.stdout)}.`,
       ),
