@@ -126,6 +126,7 @@ describe("loadProfile", () => {
       expect(builtin.projectHost).toBe("supabase.red");
       expect(builtin.poolerHost).toBe("supabase.green");
       expect(builtin.dashboardUrl).toBe("https://supabase.green/dashboard");
+      expect(builtin.source).toBe("builtin");
       // pooler_host is omitted below; it's optional and stays empty (disables the MITM
       // assertion).
       const file = yield* writeProfile(
@@ -141,6 +142,17 @@ describe("loadProfile", () => {
       expect(fromFile.projectHost).toBe("example.test");
       expect(fromFile.poolerHost).toBe("");
       expect(fromFile.dashboardUrl).toBe("http://127.0.0.1:44444/dashboard");
+      expect(fromFile.source).toBe("file");
+      const lookalike = yield* writeProfile(
+        "lookalike.yml",
+        [
+          "name: supabase-staging",
+          "api_url: http://127.0.0.1:44444",
+          "dashboard_url: https://supabase.green/dashboard",
+          "project_host: example.test",
+        ].join("\n"),
+      );
+      expect((yield* loadProfile(lookalike, fs)).source).toBe("file");
     }).pipe(Effect.provide(BunServices.layer)),
   );
 

@@ -297,6 +297,47 @@ describe("commandPlatformApiLayer", () => {
     });
   });
 
+  it.effect("stamps the profile when the token disappears after the auth gate", () => {
+    const http = captureRequests();
+    let reads = 0;
+    const credentials = Layer.succeed(CommandCredentials, {
+      getAccessToken: Effect.sync(() =>
+        reads++ === 0 ? Option.some(Redacted.make(VALID_TOKEN)) : Option.none(),
+      ),
+      saveAccessToken: () => Effect.void,
+      deleteAccessToken: Effect.void,
+      deleteAllProjectCredentials: Effect.void,
+      deleteProjectCredential: () => Effect.succeed(false),
+    });
+    const layer = commandPlatformApiLayer.pipe(
+      Layer.provide(
+        mockCliSettings({
+          profile: "acme",
+          dashboardUrl: "https://dash.acme.dev",
+          profileSource: "file",
+        }),
+      ),
+      Layer.provide(credentials),
+      Layer.provide(http.layer),
+      withBaseDeps(),
+    );
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        Effect.gen(function* () {
+          const api = yield* CommandPlatformApi;
+          return yield* api.v1.listAllProjects();
+        }).pipe(Effect.provide(layer)),
+      );
+      expect(reads).toBe(2);
+      expect(error).toMatchObject({
+        _tag: "AccessTokenRequiredError",
+        profile: "acme",
+        dashboardUrl: "https://dash.acme.dev",
+        profileSource: "file",
+      });
+    });
+  });
+
   it.effect("fails with the invalid-token error when the env token is malformed", () => {
     const http = captureRequests();
     const layer = commandPlatformApiLayer.pipe(

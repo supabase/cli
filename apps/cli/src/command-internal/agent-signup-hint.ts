@@ -8,7 +8,6 @@ const MISSING_LOGIN_TAGS: ReadonlySet<string> = new Set([
   "AccessTokenRequiredError",
   "DbAdvisorsNotLoggedInError",
   "DbQueryLoginRequiredError",
-  "LoginMissingTokenError",
   "SsoAccessTokenError",
 ]);
 
@@ -33,6 +32,12 @@ export const isMissingLoginError = (error: unknown): boolean =>
   missingLoginError(error) !== undefined;
 
 const hinted = new WeakSet<object>();
+
+const signUpUrl = (dashboard: string): string => {
+  const url = URL.canParse(dashboard) ? new URL(dashboard) : new URL(dashboardUrl("supabase"));
+  url.pathname = `${url.pathname.replace(/\/+$/, "")}/sign-up`;
+  return url.href;
+};
 
 /** Does not check agent mode: callers must, or humans see the hint. */
 export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
@@ -66,7 +71,7 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
   yield* emitNudge(
     [
       "This needs a Supabase account. You can't sign up or log in for your human, so stop and:",
-      `  1. Ask your human to sign up at ${dashboard}/sign-up`,
+      `  1. Ask your human to sign up at ${signUpUrl(dashboard)}`,
       `  2. Ask them to run ${login} in their own terminal`,
       "  3. Re-run your command",
     ].join("\n"),
