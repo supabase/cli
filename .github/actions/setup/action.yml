@@ -194,16 +194,10 @@ runs:
       run: |
         # A single tarball the registry briefly refuses (5xx, or a firewall 451 that clears on its
         # own) would otherwise fail every job of the run; the install is idempotent, so retry it.
+        # A lockfile out of sync with package.json fails the same way on every try.
         install() {
-          log="$(mktemp)"
-          for attempt in 1 2 3; do
-            # Under the step's `-eo pipefail`, the `if` keeps a failed install from ending the step.
-            if pnpm install --frozen-lockfile 2>&1 | tee "$log"; then return 0; fi
-            # A lockfile out of sync with package.json fails the same way on every try.
-            grep -q ERR_PNPM_OUTDATED_LOCKFILE "$log" && return 1
-            [ "$attempt" = 3 ] || sleep $((attempt * 20))
-          done
-          return 1
+          bun "$GITHUB_ACTION_PATH/../../scripts/retry.ts" --delay 20 \
+            --fail-fast ERR_PNPM_OUTDATED_LOCKFILE -- pnpm install --frozen-lockfile
         }
 
         if [ -z "$DEPENDENCY_FIREWALL_TOKEN" ]; then

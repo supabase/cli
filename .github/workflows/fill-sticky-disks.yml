@@ -63,12 +63,10 @@ jobs:
           cd "$project"
           node "$cli" init
           # Registry pulls hit transient EOF and deadline errors; a retry reuses the layers already pulled.
-          for attempt in 1 2 3; do
-            if node "$cli" start; then break; fi
-            if [ "$attempt" = 3 ]; then exit 1; fi
-            node "$cli" stop --no-backup || true
-            sleep $((attempt * 15))
-          done
+          # The inner script expands "$1" itself, so it stays single-quoted.
+          # shellcheck disable=SC2016
+          bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" -- \
+            bash -c 'node "$1" start || { node "$1" stop --no-backup; exit 1; }' start-with-retry "$cli"
           # The nightly fill drops images of older versions; the next step pulls the catalog back.
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             docker image prune --all --force
@@ -78,16 +76,9 @@ jobs:
       - name: Pull stack package images
         run: |
           set -o pipefail
-          # The inner script expands "$1" itself, per image, so it stays single-quoted.
-          # shellcheck disable=SC2016
           pnpm --silent --filter @supabase/stack prepare:test-artifacts --images |
-            xargs --no-run-if-empty --max-procs 4 --max-args 1 sh -c '
-              for attempt in 1 2 3; do
-                docker pull --quiet "$1" && exit 0
-                [ "$attempt" = 3 ] || sleep $((attempt * 15))
-              done
-              exit 1
-            ' pull-with-retry
+            xargs --no-run-if-empty --max-procs 4 --max-args 1 \
+              bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" -- docker pull --quiet
 
       # Also runs after a failed step so leftover stack containers and volumes never persist.
       - name: Prune Docker before saving its image disk
