@@ -257,11 +257,13 @@ describe("experimental stack update", () => {
       );
       const before = yield* readServices(root);
 
-      yield* update(root, host, ["auth"]).run;
+      const { output, run } = update(root, host, ["auth"]);
+      yield* run;
 
       const after = yield* decodeJson(yield* fs.readFileString(lockPath(root)));
       expect(after["$schema"]).toBe("https://supabase.com/schemas/supabase-lock/v1.json");
       expect(yield* readServices(root)).toEqual(before);
+      expect(output.stdoutText).toBe("Updated supabase/supabase.lock (0 changed, 12 unchanged).\n");
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
