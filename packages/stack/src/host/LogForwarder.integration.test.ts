@@ -539,10 +539,16 @@ describe("LogForwarder", () => {
       yield* manual.advance(flushWindowMillis);
       const retried = yield* logflare.next;
       yield* logflare.apply();
-      const rest = yield* nextPost(logflare, manual);
+      // The forwarder can post the burst before its reader has caught up with every line, so the
+      // rest may span several posts.
+      const rest: Array<string> = [];
+      while (rest.at(-1) !== lines.at(-1)) {
+        rest.push(...messages(yield* nextPost(logflare, manual)));
+        yield* logflare.apply();
+      }
 
       expect(ids(retried)).toEqual(ids(failed));
-      expect([...messages(retried), ...messages(rest)]).toEqual(lines);
+      expect([...messages(retried), ...rest]).toEqual(lines);
       expect(failed.events.length).toBeLessThanOrEqual(256);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
