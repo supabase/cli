@@ -18,9 +18,8 @@ export type BranchCli<E = Error> = (
 const COMMAND_TIMEOUT = 20_000;
 const POLL_INTERVAL = "2 seconds";
 const READINESS_TIMEOUT = Duration.seconds(60);
-const REMOVAL_TIMEOUT = Duration.seconds(240);
+const REMOVAL_TIMEOUT = Duration.seconds(120);
 const CREATE_RETRY_SPACING = "10 seconds";
-const CREATE_RETRIES = 2;
 const UnknownFromJsonString = Schema.fromJsonString(Schema.Unknown);
 const BranchListItem = Schema.Struct({
   name: Schema.String,
@@ -151,7 +150,7 @@ function isPlatformTransientCreateRejection(error: unknown): boolean {
   );
 }
 
-/** Runs `branches create`, re-issuing it up to {@link CREATE_RETRIES} times when the platform rejected it with a transient mid-create failure. */
+/** Runs `branches create`, re-issuing it once when the platform rejected it with a transient mid-create failure. */
 export function runLiveBranchCreateEffect<E>(
   cli: BranchCli<E>,
   project: LiveProject,
@@ -170,24 +169,20 @@ export function runLiveBranchCreateEffect<E>(
       listed ? removeLiveBranchByNameEffect(cli, project, name) : Effect.succeed(true as const),
     ),
   );
-  // A rejected create can leave a half-made branch behind, so clear it before the next attempt;
-  // a failed cleanup is not transient and ends the retries.
-  const attempt = create.pipe(
+  // One retry keeps create plus its cleanups inside the live test timeout. The pause comes before
+  // the LIST check so a half-made branch that surfaces during it is still cleared before the retry.
+  return create.pipe(
     Effect.catchIf(isPlatformTransientCreateRejection, (rejected) =>
-      clearRejected.pipe(
+      Effect.sleep(CREATE_RETRY_SPACING).pipe(
+        Effect.andThen(clearRejected),
         Effect.mapError(
           (cleanup) =>
             new AggregateError([rejected, cleanup], "Branch create retry cleanup failed"),
         ),
-        Effect.andThen(Effect.fail(rejected)),
+        Effect.andThen(create),
       ),
     ),
   );
-  return Effect.retry(attempt, {
-    schedule: Schedule.spaced(CREATE_RETRY_SPACING),
-    times: CREATE_RETRIES,
-    while: isPlatformTransientCreateRejection,
-  });
 }
 
 /** Creates one named branch and captures its immutable reference before polling readiness. */

@@ -39,11 +39,11 @@ function result(stdout = "", stderr = "", exitCode = 0) {
   return { stdout, stderr, exitCode };
 }
 
-// Create retries are spaced on the clock, so drive the test clock past every retry gap.
+// The create retry waits on the clock, so drive the test clock past the retry gap.
 function withCreateRetries<A, E>(effect: Effect.Effect<A, E>) {
   return Effect.gen(function* () {
     const fiber = yield* effect.pipe(Effect.forkChild({ startImmediately: true }));
-    for (let gap = 0; gap < 2; gap += 1) yield* TestClock.adjust("10 seconds");
+    yield* TestClock.adjust("10 seconds");
     return yield* Fiber.join(fiber);
   });
 }
@@ -319,7 +319,7 @@ describe("live branch lifecycle helpers", () => {
     }),
   );
 
-  it.effect("fails a create the platform keeps rejecting after every retry", () =>
+  it.effect("fails a create rejected again after the spaced retry", () =>
     Effect.gen(function* () {
       let creates = 0;
       const cli: BranchCli = (args) =>
@@ -330,12 +330,16 @@ describe("live branch lifecycle helpers", () => {
           }
           return result(yield* json([defaultBranch]));
         });
-      const exit = yield* withCreateRetries(
-        Effect.exit(createLiveBranchEffect(cli, project, branch.name)),
+      const fiber = yield* Effect.exit(createLiveBranchEffect(cli, project, branch.name)).pipe(
+        Effect.forkChild({ startImmediately: true }),
       );
+      yield* TestClock.adjust("9 seconds");
+      expect(creates).toBe(1);
+      yield* TestClock.adjust("1 second");
+      const exit = yield* Fiber.join(fiber);
       if (!Exit.isFailure(exit)) throw new Error("expected create failure");
       expect(String(exit.cause)).toContain("the database system is shutting down");
-      expect(creates).toBe(3);
+      expect(creates).toBe(2);
     }),
   );
 
@@ -347,7 +351,9 @@ describe("live branch lifecycle helpers", () => {
             ? result("", "status 400: FATAL:  57P01: terminating connection", 1)
             : result("", "list forbidden", 1),
         );
-      const exit = yield* Effect.exit(createLiveBranchEffect(cli, project, branch.name));
+      const exit = yield* withCreateRetries(
+        Effect.exit(createLiveBranchEffect(cli, project, branch.name)),
+      );
       if (!Exit.isFailure(exit)) throw new Error("expected create failure");
       const flatten = (error: unknown): string[] =>
         error instanceof AggregateError ? error.errors.flatMap(flatten) : [String(error)];
@@ -413,7 +419,7 @@ describe("live branch lifecycle helpers", () => {
       const cleanup = yield* createLiveBranchEffect(cli, project, branch.name).pipe(
         Effect.forkChild({ startImmediately: true }),
       );
-      yield* TestClock.adjust("240 seconds");
+      yield* TestClock.adjust("120 seconds");
       const exit = yield* Fiber.await(cleanup);
       if (!Exit.isFailure(exit)) throw new Error("expected bounded cleanup failure");
       const failure = Cause.squash(exit.cause);
@@ -433,7 +439,7 @@ describe("live branch lifecycle helpers", () => {
       const waiting = yield* awaitLiveBranchRemovedEffect(cli, project, branchRef).pipe(
         Effect.forkChild({ startImmediately: true }),
       );
-      yield* TestClock.adjust("240 seconds");
+      yield* TestClock.adjust("120 seconds");
       const exit = yield* Fiber.await(waiting);
       if (!Exit.isFailure(exit)) throw new Error("expected removal timeout");
       expect(String(exit.cause)).toContain("timed out");

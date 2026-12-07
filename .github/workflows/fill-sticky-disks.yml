@@ -78,16 +78,16 @@ jobs:
       - name: Pull stack package images
         run: |
           set -o pipefail
-          # The inner script expands "$0" itself, per image, so it stays single-quoted.
+          # The inner script expands "$1" itself, per image, so it stays single-quoted.
           # shellcheck disable=SC2016
           pnpm --silent --filter @supabase/stack prepare:test-artifacts --images |
-            xargs --max-procs 4 --max-args 1 sh -c '
+            xargs --no-run-if-empty --max-procs 4 --max-args 1 sh -c '
               for attempt in 1 2 3; do
-                docker pull --quiet "$0" && exit 0
+                docker pull --quiet "$1" && exit 0
                 [ "$attempt" = 3 ] || sleep $((attempt * 15))
               done
               exit 1
-            '
+            ' pull-with-retry
 
       # Also runs after a failed step so leftover stack containers and volumes never persist.
       - name: Prune Docker before saving its image disk
