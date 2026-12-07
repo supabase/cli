@@ -23,6 +23,7 @@ export class InvalidAccessTokenError extends Data.TaggedError("InvalidAccessToke
 
 export class AccessTokenRequiredError extends Data.TaggedError("AccessTokenRequiredError")<{
   readonly message: string;
+  readonly profile?: string;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.authLogin;
