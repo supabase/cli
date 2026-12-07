@@ -2,7 +2,7 @@ import { cliConfigFormatForPath } from "@supabase/config/internal";
 import { Effect, FileSystem, Option, Path, Ref } from "effect";
 import { Output } from "../../../../shared/output/output.service.ts";
 import { emitSuccessTrailer } from "../../../../shared/cli/success-trailer.ts";
-import { aqua, bold } from "../../../../command-internal/colors.ts";
+import { aqua, bold, yellow } from "../../../../command-internal/colors.ts";
 import { validateWorkdirIsDirectory } from "../../../../command-internal/workdir-validation.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { CliConfigValues } from "../../../../config/cli-config-values.service.ts";
@@ -227,6 +227,8 @@ const resolveSecretsScope = Effect.fnUntraced(function* (options: {
   readonly explicit: Option.Option<ComputeSecretsScope>;
   /** Whether there is a terminal to ask on — see `canPromptFor`. */
   readonly canPrompt: boolean;
+  /** A migrated compute needs the `SUPABASE_*` secrets, so only the scopes that include them are offered. */
+  readonly migrating: boolean;
 }) {
   if (Option.isSome(options.explicit)) {
     return options.explicit.value;
@@ -234,16 +236,20 @@ const resolveSecretsScope = Effect.fnUntraced(function* (options: {
 
   if (options.canPrompt) {
     const output = yield* Output;
+    const offered = options.migrating
+      ? COMPUTE_SECRETS_SCOPE_ENUM.filter((scope) => scope === "all" || scope === "supabase")
+      : COMPUTE_SECRETS_SCOPE_ENUM;
     const selected = yield* output.promptSelect(
-      "Which secrets should be available for this compute?",
-      defaultFirst(
-        [...COMPUTE_SECRETS_SCOPE_ENUM],
-        DEFAULT_COMPUTE_SECRETS_SCOPE as ComputeSecretsScopeEnum,
-      ).map((scope) => ({
-        value: scope,
-        label: scope,
-        hint: COMPUTE_SECRETS_SCOPE_DESCRIPTIONS[scope],
-      })),
+      options.migrating
+        ? "Which secrets should be available for this compute? Your functions need the SUPABASE_* ones."
+        : "Which secrets should be available for this compute?",
+      defaultFirst([...offered], DEFAULT_COMPUTE_SECRETS_SCOPE as ComputeSecretsScopeEnum).map(
+        (scope) => ({
+          value: scope,
+          label: scope,
+          hint: COMPUTE_SECRETS_SCOPE_DESCRIPTIONS[scope],
+        }),
+      ),
     );
 
     let selectedSecretsScope: string | string[] = selected;
@@ -375,7 +381,14 @@ export const computeNew = Effect.fn("compute.new")(function* (flags: ComputeNewF
     const secretsScope = yield* resolveSecretsScope({
       explicit: flags.secretsScope.pipe(Option.orElse(() => flags.secretsScopeCustom)),
       canPrompt,
+      migrating,
     });
+    if (migrating && secretsScope === "none") {
+      yield* output.raw(
+        `${yellow("WARNING:")} secrets scope "none" hides the SUPABASE_* secrets the functions need. Use "all" or "supabase".\n`,
+        "stderr",
+      );
+    }
 
     const instances = recordedInstances(flags.instances);
     // Recorded in the project config because `compute push` has no built-in exclusions.
@@ -546,9 +559,9 @@ export const computeNew = Effect.fn("compute.new")(function* (flags: ComputeNewF
         ["Functions", migrated?.served.join(", ") ?? ""],
       ]),
     );
-    if (migrated !== undefined && migrated.importMapSlugs.length > 0) {
+    if (migrated !== undefined && migrated.unreadableImportMaps.length > 0) {
       yield* output.raw(
-        `Import maps are not applied per function: ${migrated.importMapSlugs.join(", ")}. Move their imports into ${bold(`${sourceDisplay}/deno.json`, process.stdout)}.\n`,
+        `Could not read the import map of ${migrated.unreadableImportMaps.join(", ")}; they resolve imports from ${bold(`${sourceDisplay}/deno.json`, process.stdout)}.\n`,
         "stderr",
       );
     }

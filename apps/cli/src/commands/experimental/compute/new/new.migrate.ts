@@ -1,3 +1,4 @@
+import { BunPath } from "@effect/platform-bun";
 import { operationDefinitions, type ApiClient } from "@supabase/api/effect";
 import { Effect, FileSystem, Option, Path, Result, Stdio } from "effect";
 import { aqua, bold, yellow } from "../../../../command-internal/colors.ts";
@@ -8,11 +9,18 @@ import { ComputeMigrateNoFunctionsError } from "../../../../shared/compute/compu
 import {
   buildFunctionsManifest,
   entrypointFor,
+  importMapFor,
   encodeFunctionsManifest,
   FUNCTIONS_MANIFEST_FILE,
   FUNCTIONS_SUBDIR,
   type RemoteFunctionMetadata,
 } from "../../../../shared/compute/functions-manifest.ts";
+import {
+  parseImportMap,
+  scopesForFunction,
+  withImportScopes,
+  type ImportScopes,
+} from "../../../../shared/compute/functions-import-scopes.ts";
 import { downloadFunctions } from "../../../../shared/functions/download.ts";
 import { resolveEdgeRuntimeVersionPin } from "../../../../shared/functions/functions.shared.ts";
 import { decodeFunctionsResponse } from "../../../functions/list/list.encoders.ts";
@@ -74,9 +82,14 @@ export interface MigratedFunctions {
   readonly served: ReadonlyArray<string>;
   /** Slugs that downloaded without an entrypoint, so the gateway cannot serve them. */
   readonly skipped: ReadonlyArray<string>;
-  /** Slugs whose import map the gateway does not apply, since it runs them in one process. */
-  readonly importMapSlugs: ReadonlyArray<string>;
+  /** Slugs whose own `imports` are scoped to them in the compute's `deno.json`. */
+  readonly scopedSlugs: ReadonlyArray<string>;
+  /** Slugs whose import map could not be read, so they resolve imports from the root `deno.json`. */
+  readonly unreadableImportMaps: ReadonlyArray<string>;
 }
+
+/** Where Edge Runtime finds a function's config when no import map is recorded for it. */
+const DISCOVERED_IMPORT_MAPS = ["deno.json", "deno.jsonc"] as const;
 
 /**
  * Downloads every function into `<destination>/functions/<slug>` and records what the gateway
@@ -90,6 +103,7 @@ export const migrateFunctionsInto = Effect.fn("compute.new.migrate.download")(fu
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const posix = yield* Effect.provide(Path.Path, BunPath.layerPosix);
   const settings = yield* CommandSettings;
   const stdio = yield* Stdio.Stdio;
   const rawArgs = yield* stdio.args;
@@ -125,7 +139,51 @@ export const migrateFunctionsInto = Effect.fn("compute.new.migrate.download")(fu
       skipped.push(metadata.slug);
     }
   }
-  const manifest = buildFunctionsManifest(served);
+
+  const importMaps: Record<string, string> = {};
+  const scopes: Record<string, ImportScopes[string]> = {};
+  const scopedSlugs: string[] = [];
+  const unreadableImportMaps: string[] = [];
+  for (const metadata of served) {
+    const slug = metadata.slug;
+    const recorded = importMapFor(posix, metadata);
+    const candidates = [
+      ...(recorded === undefined ? [] : [recorded]),
+      ...DISCOVERED_IMPORT_MAPS.map((name) => `${FUNCTIONS_SUBDIR}/${slug}/${name}`),
+    ];
+    let mapPath: string | undefined;
+    for (const candidate of candidates) {
+      if (yield* fs.exists(path.join(input.destination, candidate))) {
+        mapPath = candidate;
+        break;
+      }
+    }
+    if (mapPath === undefined) {
+      continue;
+    }
+    importMaps[slug] = mapPath;
+    const document = parseImportMap(
+      yield* fs.readFileString(path.join(input.destination, mapPath)),
+    );
+    if (document === undefined) {
+      unreadableImportMaps.push(slug);
+      continue;
+    }
+    const functionScopes = scopesForFunction(posix, slug, mapPath, document);
+    if (Object.keys(functionScopes).length > 0) {
+      Object.assign(scopes, functionScopes);
+      scopedSlugs.push(slug);
+    }
+  }
+  const manifest = buildFunctionsManifest(served, importMaps);
+
+  if (scopedSlugs.length > 0) {
+    const denoJson = path.join(input.destination, "deno.json");
+    yield* fs.writeFileString(
+      denoJson,
+      withImportScopes(yield* fs.readFileString(denoJson), scopes),
+    );
+  }
 
   if (skipped.length > 0) {
     const output = yield* Output;
@@ -143,8 +201,7 @@ export const migrateFunctionsInto = Effect.fn("compute.new.migrate.download")(fu
   return {
     served: Object.keys(manifest.functions),
     skipped,
-    importMapSlugs: Object.entries(manifest.functions)
-      .filter(([, entry]) => entry.import_map_path !== undefined)
-      .map(([slug]) => slug),
+    scopedSlugs,
+    unreadableImportMaps,
   } satisfies MigratedFunctions;
 });

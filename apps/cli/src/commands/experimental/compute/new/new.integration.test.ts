@@ -1247,7 +1247,7 @@ describe("compute new", () => {
     });
 
     /** A function body download: metadata naming the entrypoint, then its single source file. */
-    const bodyResponse = (source: string) => {
+    const bodyResponse = (source: string, extraFiles: Readonly<Record<string, string>> = {}) => {
       const boundary = "migrate-test";
       return {
         status: 200,
@@ -1262,6 +1262,12 @@ describe("compute new", () => {
           'Content-Disposition: form-data; name="file"; filename="source/index.ts"',
           "",
           source,
+          ...Object.entries(extraFiles).flatMap(([name, contents]) => [
+            `--${boundary}`,
+            `Content-Disposition: form-data; name="file"; filename="source/${name}"`,
+            "",
+            contents,
+          ]),
           `--${boundary}--`,
           "",
         ].join("\r\n"),
@@ -1321,6 +1327,122 @@ describe("compute new", () => {
           });
           expect(yield* repo.config).toContain(`[compute.api]\nruntime = "deno"`);
           expect(out.stdoutText).toContain("hello, webhook");
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("scopes each function's own imports and rewrites the import map path", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const repo = yield* project();
+        const bundled = "file:///tmp/user_fn_x_1/source/supabase/functions/a";
+        const { layer } = setupCompute({
+          workdir: repo.dir,
+          routes: {
+            [`GET ${functionsRoute}`]: {
+              status: 200,
+              body: [
+                remoteFunction("a", {
+                  entrypoint_path: `${bundled}/index.ts`,
+                  import_map_path: `${bundled}/deno.json`,
+                }),
+                remoteFunction("b"),
+                remoteFunction("c"),
+              ],
+            },
+            [`GET ${functionsRoute}/a/body`]: bodyResponse("export {};", {
+              "deno.json": `{"imports":{"lib":"npm:ms@1","@/":"./src/"}}`,
+            }),
+            // No path recorded remotely: the config beside the entrypoint is still picked up.
+            [`GET ${functionsRoute}/b/body`]: bodyResponse("export {};", {
+              "deno.jsonc": `{ // v2\n "imports": { "lib": "npm:ms@2" } }`,
+            }),
+            [`GET ${functionsRoute}/c/body`]: bodyResponse("export {};"),
+          },
+        });
+
+        return yield* Effect.gen(function* () {
+          yield* computeNew(flags({ experimentalMigrateFromFunctions: true }));
+
+          const computeDir = path.join(repo.dir, "supabase", "compute", "api");
+          const read = (name: string) =>
+            fs
+              .readFileString(path.join(computeDir, name))
+              .pipe(
+                Effect.flatMap(
+                  Schema.decodeEffect(
+                    Schema.fromJsonString(Schema.Record(Schema.String, Schema.Any)),
+                  ),
+                ),
+              );
+
+          const manifest = yield* read("functions.json");
+          expect(manifest["functions"]).toMatchObject({
+            a: { import_map_path: "functions/a/deno.json" },
+            b: { import_map_path: "functions/b/deno.jsonc" },
+          });
+          expect(manifest["functions"].c).not.toHaveProperty("import_map_path");
+
+          const config = yield* read("deno.json");
+          expect(config["scopes"]).toEqual({
+            "./functions/a/": { lib: "npm:ms@1", "@/": "./functions/a/src/" },
+            "./functions/b/": { lib: "npm:ms@2" },
+          });
+          // The template's own imports remain the fallback.
+          expect(Object.keys(config["imports"]).length).toBeGreaterThan(0);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("offers only the secrets scopes that carry the SUPABASE_* secrets", () =>
+      Effect.gen(function* () {
+        const repo = yield* project();
+        const { layer, out } = setupCompute({
+          workdir: repo.dir,
+          promptSelectResponses: ["2gb", "public", "supabase"],
+          routes: {
+            [`GET ${functionsRoute}`]: { status: 200, body: [remoteFunction("hello")] },
+            [`GET ${functionsRoute}/hello/body`]: bodyResponse("export {};"),
+          },
+        });
+
+        return yield* Effect.gen(function* () {
+          yield* computeNew(flags({ experimentalMigrateFromFunctions: true }));
+
+          const secretsPrompt = out.promptSelectCalls.find((call) =>
+            call.message.includes("SUPABASE_"),
+          );
+          expect(secretsPrompt?.options.map((option) => option.value)).toEqual(["all", "supabase"]);
+          // The runtime is fixed for a migration, so it is never asked.
+          expect(out.promptSelectCalls.map((call) => call.message)).not.toContainEqual(
+            expect.stringContaining("runtime"),
+          );
+          expect(yield* repo.config).toContain(`secrets_scope = "supabase"`);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("warns when the secrets scope hides the SUPABASE_* secrets", () =>
+      Effect.gen(function* () {
+        const repo = yield* project();
+        const { layer, out } = setupCompute({
+          workdir: repo.dir,
+          routes: {
+            [`GET ${functionsRoute}`]: { status: 200, body: [remoteFunction("hello")] },
+            [`GET ${functionsRoute}/hello/body`]: bodyResponse("export {};"),
+          },
+        });
+
+        return yield* Effect.gen(function* () {
+          yield* computeNew(
+            flags({
+              experimentalMigrateFromFunctions: true,
+              secretsScope: Option.some("none"),
+            }),
+          );
+
+          expect(out.stderrText).toContain(`secrets scope "none" hides the SUPABASE_* secrets`);
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );

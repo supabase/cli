@@ -88,11 +88,16 @@ export default {
     }
 
     if (url.pathname === "/_internal/functions") {
-      return Response.json(manifest);
+      return Response.json({
+        functions: Object.entries(functions).map(([slug, { verify_jwt }]) => ({
+          slug,
+          verify_jwt,
+        })),
+      });
     }
 
     const slug = url.pathname.split("/")[1] ?? "";
-    const entry = functions[slug];
+    const entry = Object.hasOwn(functions, slug) ? functions[slug] : undefined;
     if (!entry) {
       return Response.json({ message: "Function not found" }, { status: 404 });
     }

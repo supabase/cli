@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, type Path } from "effect";
 
 /** The file name, at the compute root, that lists the functions the gateway serves. */
 export const FUNCTIONS_MANIFEST_FILE = "functions.json";
@@ -23,6 +23,7 @@ const FunctionEntry = Schema.Struct({
   entrypoint: Schema.String,
   verify_jwt: Schema.Boolean,
   version: Schema.Finite,
+  /** Path of the function's import map, relative to the compute root. */
   import_map_path: Schema.optionalKey(Schema.String),
 });
 
@@ -44,12 +45,43 @@ export function entrypointFor(metadata: RemoteFunctionMetadata): string {
   return `${FUNCTIONS_SUBDIR}/${metadata.slug}/${fileName}`;
 }
 
+function remoteToPosix(remote: string): string {
+  if (!remote.startsWith("file://")) {
+    return remote.replaceAll("\\", "/");
+  }
+  return decodeURIComponent(remote.slice("file://".length)).replaceAll("\\", "/");
+}
+
+/**
+ * Where a function's import map lands relative to the compute root, or `undefined` when none is
+ * recorded or it falls outside `functions/`. `import_map_path` is a path inside the temporary
+ * directory the function was bundled from, like the entrypoint, so it is rebased the same way:
+ * download extracts every file at its position relative to the entrypoint's directory.
+ */
+export function importMapFor(
+  posix: Path.Path,
+  metadata: RemoteFunctionMetadata,
+): string | undefined {
+  if (!metadata.import_map_path) {
+    return undefined;
+  }
+  const entrypoint = remoteToPosix(metadata.entrypoint_path ?? "index.ts");
+  const relative = posix.relative(
+    posix.dirname(entrypoint),
+    remoteToPosix(metadata.import_map_path),
+  );
+  const local = posix.normalize(posix.join(FUNCTIONS_SUBDIR, metadata.slug, relative));
+  return local.startsWith(`${FUNCTIONS_SUBDIR}/`) ? local : undefined;
+}
+
 /**
  * The manifest for `functions`, keyed by slug and sorted so the file diffs cleanly. A function
  * with no recorded `verify_jwt` is served with verification on, as the platform does.
+ * `importMaps` holds each function's compute-relative import map, by slug.
  */
 export function buildFunctionsManifest(
   functions: ReadonlyArray<RemoteFunctionMetadata>,
+  importMaps: Readonly<Record<string, string>> = {},
 ): FunctionsManifest {
   const entries = [...functions]
     .sort((a, b) => a.slug.localeCompare(b.slug))
@@ -60,7 +92,9 @@ export function buildFunctionsManifest(
         entrypoint: entrypointFor(metadata),
         verify_jwt: metadata.verify_jwt ?? true,
         version: metadata.version,
-        ...(metadata.import_map_path ? { import_map_path: metadata.import_map_path } : {}),
+        ...(importMaps[metadata.slug] === undefined
+          ? {}
+          : { import_map_path: importMaps[metadata.slug] }),
       },
     ]);
   return { functions: Object.fromEntries(entries) };
