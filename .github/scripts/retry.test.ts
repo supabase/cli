@@ -93,6 +93,9 @@ describe("retry.ts", () => {
   test("rejects a call without a command or with unbounded settings", async () => {
     for (const args of [
       ["--attempts", "3"],
+      ["", "true"],
+      ["--", ""],
+      ["-attempts", "3", "--", "true"],
       ["--attempts", "Infinity", "--", "true"],
       ["--delay", "Infinity", "--", "true"],
       ["--attempts", "11", "--delay", "0", "--", "true"],

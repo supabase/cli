@@ -25,10 +25,15 @@ const USAGE =
 
 export function parseRetryArgs(argv: readonly string[]): RetryOptions {
   // Bun drops a `--` that directly follows the script path, so a call without flags arrives as
-  // the bare command. Flags all start with `--`, so anything else is where the command begins.
-  const bare = argv[0] !== undefined && !argv[0].startsWith("--");
+  // the bare command. Anything not dash-prefixed is where the command begins; a mistyped flag
+  // such as `-attempts` still gets the usage error.
+  const bare = argv[0] !== undefined && argv[0] !== "" && !argv[0].startsWith("-");
   const separator = bare ? -1 : argv.indexOf("--");
-  if (!bare && (separator === -1 || separator === argv.length - 1)) throw new Error(USAGE);
+  if (
+    !bare &&
+    (separator === -1 || argv[separator + 1] === undefined || argv[separator + 1] === "")
+  )
+    throw new Error(USAGE);
   const flags = bare ? [] : argv.slice(0, separator);
   let attempts = 3;
   let delaySeconds = 15;
