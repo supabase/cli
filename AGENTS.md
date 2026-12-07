@@ -9,8 +9,8 @@ checks plus the affected `*.unit.test.ts` and `*.integration.test.ts` files. Do 
 unless asked. Before removing a CLI command or flag, changing telemetry, editing a docs overlay,
 loading config, or adding I/O, read `apps/cli/docs/contracts.md`.
 
-Write TypeScript runtime code in Effect. Read the pinned source in `vendor/effect/` instead of
-guessing APIs; never edit it.
+Write TypeScript runtime code in Effect. Read `node_modules/effect/AGENTS.md` and
+`node_modules/effect/src/` instead of guessing APIs.
 
 Non-breaking PRs target `develop`, breaking PRs target `next`; titles are conventional commits.
 This repo is public: PRs, issues, and comments omit internal metrics (ratios are fine), vendor,
