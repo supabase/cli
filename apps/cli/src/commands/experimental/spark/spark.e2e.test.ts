@@ -30,6 +30,12 @@ import {
   type TempHome,
 } from "../../../../tests/helpers/cli.ts";
 import { serveSparkManagementApi } from "../../../../tests/helpers/spark-management-api.ts";
+import { sparkCommandName } from "../../../shared/spark-surface/arm-form.ts";
+import {
+  SPARK_REFUSAL_EXIT_CODE,
+  SPARK_UNAVAILABLE_MARKER,
+} from "../../../shared/spark-surface/markers.ts";
+import type { SparkCommandName } from "../../../shared/spark-surface/spark-commands.ts";
 
 const STEP_TIMEOUT_MS = 600_000;
 const CLI_CANCEL_GRACE_MS = 20_000;
@@ -216,6 +222,7 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
 
   // The local target needs none of these; the linked-project step sets them.
   const baseEnv = (): Record<string, string | undefined> => ({
+    SUPABASE_EXPERIMENTAL_SPARK_EXECUTABLE: sparkBin,
     SUPABASE_EXPERIMENTAL_SPARK_STUDIO_EXECUTABLE: studioBin,
     SUPABASE_PROFILE: undefined,
     SUPABASE_ACCESS_TOKEN: undefined,
@@ -225,6 +232,13 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
     DO_NOT_TRACK: "1",
   });
   let cliEnv = baseEnv();
+
+  /** `command`'s argv in this build's Spark surface, followed by `args`. */
+  const cmd = (command: SparkCommandName, ...args: string[]) => [
+    ...sparkCommandName(command).split(" ").slice(1),
+    ...args,
+  ];
+  const finished = (command: SparkCommandName) => `Finished ${sparkCommandName(command)}`;
 
   const sb = async (
     args: string[],
@@ -445,7 +459,7 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
     const hasStack =
       (await exists(stacksDir)) && (await fsOp((fs) => fs.readDirectory(stacksDir))).length > 0;
     if (hasStack) {
-      const destroyed = await sb(["stack", "destroy", "--yes"], {
+      const destroyed = await sb(cmd("stack destroy", "--yes"), {
         exitTimeoutMs: DESTROY_EXIT_TIMEOUT_MS,
       }).then(
         (result) =>
@@ -532,7 +546,7 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
   step(
     "supabase init in a new project, a todos migration, and [experimental.spark] enabled in config.toml",
     async () => {
-      await run(["init"]);
+      await run(cmd("init"));
       await fsOp((fs) =>
         fs.makeDirectory(join(projectDir, "supabase", "migrations"), { recursive: true }),
       );
@@ -540,30 +554,37 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
         join(projectDir, "supabase", "migrations", "20260101000000_todos.sql"),
         await readText(join(exampleDir, "todos.sql")),
       );
+      // A surface's Spark init writes the opt-in with Studio off; this run checks a Spark-aware Studio.
       const configPath = join(projectDir, "supabase", "config.toml");
+      const config = (await readText(configPath)).replace(
+        /^\[studio\]\nenabled = false$/mu,
+        "[studio]\nenabled = true",
+      );
       await writeText(
         configPath,
-        `${await readText(configPath)}\n[experimental.spark]\nenabled = true\nexecutable = "${sparkBin}"\n`,
+        config.includes("[experimental.spark]")
+          ? config
+          : `${config}\n[experimental.spark]\nenabled = true\n`,
       );
     },
   );
 
   step("supabase start: Spark and Studio on the native stack (no Postgres)", async () => {
-    const started = await run(["start"]);
+    const started = await run(cmd("start"));
     expect(started.log).toContain("Stack is ready");
     expect(started.log).toContain("spark");
     await noPostgres();
   });
 
   step("supabase status reports the Spark stack and its keys", async () => {
-    const status = await run(["status"]);
+    const status = await run(cmd("status"));
     expect(status.log).toContain(API);
     expect(status.log).toContain("spark");
-    const env = (await run(["status", "--env"])).log;
+    const env = (await run(cmd("status", "-o", "env"))).log;
     anonKey = keyFromStatus(env, "ANON_KEY");
     serviceKey = keyFromStatus(env, "SERVICE_ROLE_KEY");
-    expect(anonKey, "supabase status --env printed no ANON_KEY").not.toBe("");
-    expect(serviceKey, "supabase status --env printed no SERVICE_ROLE_KEY").not.toBe("");
+    expect(anonKey, "status -o env printed no ANON_KEY").not.toBe("");
+    expect(serviceKey, "status -o env printed no SERVICE_ROLE_KEY").not.toBe("");
   });
 
   step("app (supabase-js): sign up, CRUD and RLS isolation on todos", async () => {
@@ -585,7 +606,7 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
         body: JSON.stringify({ query: "select 1" }),
       });
       expect(anonQuery.status, "the anon key ran SQL through /pg/query").toBe(401);
-      const historyBefore = (await run(["migration", "list"])).log;
+      const historyBefore = (await run(cmd("migration list"))).log;
       await check("studio.check.mjs");
       expect(await restStatus("comments?select=id"), "Studio's table is not served").toBe(200);
       expect(
@@ -593,7 +614,7 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
         "a change made in Studio wrote a migration file",
       ).toEqual(["20260101000000_todos.sql"]);
       expect(
-        (await run(["migration", "list"])).log,
+        (await run(cmd("migration list"))).log,
         "a change made in Studio was recorded in Spark's migration history",
       ).toBe(historyBefore);
       await noPostgres();
@@ -624,10 +645,10 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
         "the Management API wrote a migration file",
       ).toHaveLength(0);
       expect(
-        (await runFails(["db", "push"])).log,
+        (await runFails(cmd("db push"))).log,
         "db push accepted a history with a version that has no local file",
       ).toContain("Remote migration versions not found in local migrations directory");
-      await run(["migration", "fetch", "--yes"]);
+      await run(cmd("migration fetch", "--yes"));
       const fetched = await migrationFiles("_add_labels.sql");
       expect(fetched, "migration fetch wrote no add_labels migration").toHaveLength(1);
       expect(
@@ -638,7 +659,7 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
         await readText(join(projectDir, "supabase", "migrations", "20260101000000_todos.sql")),
         "migration fetch changed a migration that was pushed from its local file",
       ).toBe(await readText(join(exampleDir, "todos.sql")));
-      expect((await run(["db", "push"])).log).toContain("Remote database is up to date");
+      expect((await run(cmd("db push"))).log).toContain("Remote database is up to date");
     },
   );
 
@@ -682,14 +703,14 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
       expect(
         Schema.decodeSync(McpTypes)(types.text).types.trimEnd(),
         "Studio's types differ from gen types typescript on the same project",
-      ).toBe((await run(["gen", "types", "typescript"])).stdout);
+      ).toBe((await run(cmd("gen types", "typescript"))).stdout);
       const url = await studioMcp("get_project_url");
       expect(url.isError, `get_project_url: ${url.text}`).toBe(false);
       expect(url.text).toContain(API);
       const keys = await studioMcp("get_publishable_keys");
       expect(keys.isError, `get_publishable_keys: ${keys.text}`).toBe(false);
       expect(keys.text).toContain("api_key");
-      await run(["migration", "fetch", "--yes"]);
+      await run(cmd("migration fetch", "--yes"));
       expect(
         await migrationFiles("_add_tags.sql"),
         "migration fetch wrote no add_tags migration",
@@ -698,7 +719,7 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
   );
 
   step("gen types typescript on the local target (no profile, token or link)", async () => {
-    const types = await run(["gen", "types", "typescript"]);
+    const types = await run(cmd("gen types", "typescript"));
     expect(types.log).toContain('"todos": {');
     expect(await exists(join(projectDir, "supabase", ".link.json"))).toBe(false);
   });
@@ -706,7 +727,7 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
   step(
     "db pull: the project's dump in a shadow Postgres, exported by pg-delta to supabase/schemas, with the RLS policies, the table made in Studio and none of the image-only files",
     async () => {
-      await run(["db", "pull"]);
+      await run(cmd("db pull"));
       expect(await exists(join(projectDir, "supabase/schemas/public/tables/todos.sql"))).toBe(true);
       expect(
         await exists(join(projectDir, "supabase/schemas/public/tables/comments.sql")),
@@ -738,7 +759,7 @@ describe.skipIf(sparkBin === "")("experimental spark backend (e2e)", () => {
   step(
     "db diff on the freshly pulled files (Spark, dump, shadow round trip): No schema changes found",
     async () => {
-      await expectNoSchemaChanges(["db", "diff", "-f", "noop"]);
+      await expectNoSchemaChanges(cmd("db diff", "-f", "noop"));
       await noPostgres();
     },
   );
@@ -769,7 +790,7 @@ grant all on table "public"."projects" to "authenticated";
 `,
       );
       todosBefore = await restCount("todos?select=id");
-      const diff = await run(["db", "diff", "-f", "add_projects"]);
+      const diff = await run(cmd("db diff", "-f", "add_projects"));
       expect(diff.log).toContain("Dry run on Spark: OK");
       expect(
         await migrationFiles("_add_projects.sql"),
@@ -781,15 +802,16 @@ grant all on table "public"."projects" to "authenticated";
   step(
     "db push applies the migration (dry run first), existing rows kept; pg_policies lists both policies",
     async () => {
-      const push = await run(["db", "push"]);
-      expect(push.log).toContain("Finished supabase db push");
-      const query = await run([
-        "db",
-        "query",
-        "-o",
-        "json",
-        "select policyname from pg_policies where schemaname = 'public'",
-      ]);
+      const push = await run(cmd("db push"));
+      expect(push.log).toContain(finished("db push"));
+      const query = await run(
+        cmd(
+          "db query",
+          "-o",
+          "json",
+          "select policyname from pg_policies where schemaname = 'public'",
+        ),
+      );
       const policies = parseRows(query.stdout).map((row) => row["policyname"]);
       expect(policies).toContain("Owners manage projects");
       expect(policies).toContain("Users manage their own todos");
@@ -816,12 +838,12 @@ grant all on table "public"."projects" to "authenticated";
   );
 
   step("db diff after push: No schema changes found", async () => {
-    await expectNoSchemaChanges(["db", "diff", "-f", "again"]);
+    await expectNoSchemaChanges(cmd("db diff", "-f", "again"));
   });
 
   step("db query -o json: a JSON array of rows from the local Spark server", async () => {
     // Piped, so the command's stdin wiring runs too.
-    const result = await sb(["db", "query", "-o", "json"], {
+    const result = await sb(cmd("db query", "-o", "json"), {
       stdin: "select count(*) as n from public.todos\n",
     });
     requireCliSuccess(result.raw, "supabase db query (stdin)");
@@ -835,7 +857,7 @@ grant all on table "public"."projects" to "authenticated";
     async () => {
       // The query route has no JWT, so auth.uid() is null: the probe row borrows a user the app checks created.
       const users = parseRows(
-        (await run(["db", "query", "-o", "json", "select id from auth.users limit 1"])).stdout,
+        (await run(cmd("db query", "-o", "json", "select id from auth.users limit 1"))).stdout,
       );
       const uid = users[0]?.["id"];
       expect(typeof uid, "db query found no auth user to own the probe row").toBe("string");
@@ -843,39 +865,42 @@ grant all on table "public"."projects" to "authenticated";
       todosBefore = await restCount("todos?select=id");
       const inserted = parseRows(
         (
-          await run([
-            "db",
-            "query",
-            "-o",
-            "json",
-            `insert into public.todos (user_id, title) values ('${probeUserId}', 'db query probe') returning id, title`,
-          ])
+          await run(
+            cmd(
+              "db query",
+              "-o",
+              "json",
+              `insert into public.todos (user_id, title) values ('${probeUserId}', 'db query probe') returning id, title`,
+            ),
+          )
         ).stdout,
       );
       const probeId = inserted[0]?.["id"];
       expect(probeId, "db query insert returned no id").toBeDefined();
       expect(probeId).not.toBeNull();
-      const failing = await runFails([
-        "db",
-        "query",
-        `insert into public.todos (user_id, title) values ('${probeUserId}', 'rolled back'); insert into public.todos (user_id, title) values ('${probeUserId}', '')`,
-      ]);
+      const failing = await runFails(
+        cmd(
+          "db query",
+          `insert into public.todos (user_id, title) values ('${probeUserId}', 'rolled back'); insert into public.todos (user_id, title) values ('${probeUserId}', '')`,
+        ),
+      );
       expect(failing.log, "db query failed for another reason than the check constraint").toContain(
         "violates check constraint",
       );
       const left = parseRows(
         (
-          await run([
-            "db",
-            "query",
-            "-o",
-            "json",
-            "select id, title from public.todos where title in ('db query probe', 'rolled back') order by id",
-          ])
+          await run(
+            cmd(
+              "db query",
+              "-o",
+              "json",
+              "select id, title from public.todos where title in ('db query probe', 'rolled back') order by id",
+            ),
+          )
         ).stdout,
       );
       expect(left.map((row) => row["title"])).toEqual(["db query probe"]);
-      await run(["db", "query", `delete from public.todos where id = ${String(probeId)}`]);
+      await run(cmd("db query", `delete from public.todos where id = ${String(probeId)}`));
       expect(await restCount("todos?select=id"), "db query left the probe row behind").toBe(
         todosBefore,
       );
@@ -883,12 +908,13 @@ grant all on table "public"."projects" to "authenticated";
   );
 
   step("db query --read-only refuses an insert", async () => {
-    const refused = await runFails([
-      "db",
-      "query",
-      "--read-only",
-      `insert into public.todos (user_id, title) values ('${probeUserId}', 'read only')`,
-    ]);
+    const refused = await runFails(
+      cmd(
+        "db query",
+        "--read-only",
+        `insert into public.todos (user_id, title) values ('${probeUserId}', 'read only')`,
+      ),
+    );
     expect(refused.log).toMatch(/read-only|query_only/);
     expect(await restCount("todos?select=id"), "db query --read-only wrote a row").toBe(
       todosBefore,
@@ -903,7 +929,7 @@ grant all on table "public"."projects" to "authenticated";
         functionsFile,
         "create function public.add(a int, b int) returns int\n  language plpgsql as $$ begin return a + b; end $$;\n",
       );
-      const refused = await runFails(["db", "diff", "-f", "with_function"]);
+      const refused = await runFails(cmd("db diff", "-f", "with_function"));
       expect(refused.log, "the refusal names no function statement").toMatch(
         /(unsupported|error) [^:]*: create (or replace )?function [^ ]*add/i,
       );
@@ -924,7 +950,7 @@ grant all on table "public"."projects" to "authenticated";
     "db push with a refused pending migration applies nothing (one dry run over all pending files)",
     async () => {
       // Two pending files: a good one, then one Spark refuses. The combined dry run must stop both.
-      const historyBefore = (await sb(["migration", "list"])).log;
+      const historyBefore = (await sb(cmd("migration list"))).log;
       await writeText(
         migrationsPath("20990101000000_notes.sql"),
         "create table public.notes (id bigint primary key);\n",
@@ -933,7 +959,7 @@ grant all on table "public"."projects" to "authenticated";
         migrationsPath("20990101000001_events.sql"),
         "-- a partitioned table\ncreate table public.events (\n  id bigint,\n  day timestamptz\n) partition by range (day);\n",
       );
-      const refused = await runFails(["db", "push"]);
+      const refused = await runFails(cmd("db push"));
       expect(
         refused.log,
         "the push refusal does not name the refused statement's file and line",
@@ -945,7 +971,7 @@ grant all on table "public"."projects" to "authenticated";
       await removePath(migrationsPath("20990101000000_notes.sql"));
       await removePath(migrationsPath("20990101000001_events.sql"));
       expect(
-        (await sb(["migration", "list"])).log,
+        (await sb(cmd("migration list"))).log,
         "migration history changed after a refused push",
       ).toBe(historyBefore);
     },
@@ -962,7 +988,7 @@ grant all on table "public"."projects" to "authenticated";
         migrationsPath("20990101000000_other.sql"),
         "create table public.other (id bigint primary key);\n",
       );
-      const refused = await runFails(["db", "push"]);
+      const refused = await runFails(cmd("db push"));
       expect(refused.log).toContain("20990101000000_notes");
       expect(refused.log).toContain("20990101000000_other");
       expect(
@@ -974,18 +1000,19 @@ grant all on table "public"."projects" to "authenticated";
     },
   );
 
-  step("db dump, db lint, inspect db and test db are not in the Spark command tree", async () => {
+  step("db dump, db lint, inspect db and test db are refused on Spark with exit 78", async () => {
     for (const command of [
       ["db", "dump"],
       ["db", "lint"],
       ["inspect", "db", "table-stats"],
       ["test", "db"],
     ]) {
-      const result = await runFails(command);
-      expect(
-        result.log,
-        `supabase ${command.join(" ")}: not reported as an unknown command`,
-      ).toMatch(/unknown|not found|invalid subcommand/i);
+      const result = await sb(command);
+      expect(result.exitCode, `supabase ${command.join(" ")}:\n${result.log}`).toBe(
+        SPARK_REFUSAL_EXIT_CODE,
+      );
+      expect(result.log).toContain(`supabase ${command.join(" ")}`);
+      expect(result.log).toContain(SPARK_UNAVAILABLE_MARKER);
     }
   });
 
@@ -993,19 +1020,19 @@ grant all on table "public"."projects" to "authenticated";
     "stop and start (the project stays on Spark): todos survive, db diff still clean",
     async () => {
       const rowsBefore = await restCount("todos?select=id");
-      await run(["stop"]);
-      await run(["start"]);
+      await run(cmd("stop"));
+      await run(cmd("start"));
       expect(await restCount("todos?select=id"), "todos rows changed across restart").toBe(
         rowsBefore,
       );
-      await expectNoSchemaChanges(["db", "diff", "-f", "after_restart"]);
+      await expectNoSchemaChanges(cmd("db diff", "-f", "after_restart"));
       await noPostgres();
     },
   );
 
   step("db reset: data removed, all migrations replayed, the app works", async () => {
-    const reset = await run(["db", "reset"]);
-    expect(reset.log).toContain("Finished supabase db reset");
+    const reset = await run(cmd("db reset"));
+    expect(reset.log).toContain(finished("db reset"));
     expect(await restCount("todos?select=id"), "db reset kept todos rows").toBe(0);
     expect(await restStatus("projects?select=id"), "projects missing after reset").toBe(200);
     await check("app.test.mjs");
@@ -1017,13 +1044,13 @@ grant all on table "public"."projects" to "authenticated";
       expect(await restStatus("comments?select=id"), "db reset kept the Studio table").not.toBe(
         200,
       );
-      const diff = await run(["db", "diff", "-f", "studio_comments"]);
+      const diff = await run(cmd("db diff", "-f", "studio_comments"));
       expect(diff.log).toContain("Dry run on Spark: OK");
       expect(
         await migrationFiles("_studio_comments.sql"),
         "no studio_comments migration file",
       ).toHaveLength(1);
-      expect((await run(["db", "push"])).log).toContain("Finished supabase db push");
+      expect((await run(cmd("db push"))).log).toContain(finished("db push"));
       expect(await restStatus("comments?select=id"), "db push did not restore comments").toBe(200);
     },
   );
@@ -1039,32 +1066,30 @@ grant all on table "public"."projects" to "authenticated";
       );
       cliEnv = { ...cliEnv, SUPABASE_PROFILE: profilePath, SUPABASE_ACCESS_TOKEN: ACCESS_TOKEN };
 
-      const link = await run(["link", "--project-ref", PROJECT_REF]);
-      expect(link.log).toContain("Finished supabase link");
+      const link = await run(cmd("link", "--project-ref", PROJECT_REF));
+      expect(link.log).toContain(finished("link"));
       const linked = Schema.decodeSync(LinkFile)(
         await readText(join(projectDir, "supabase", ".link.json")),
       );
       expect(linked.project.ref).toBe(PROJECT_REF);
 
-      const count = await run([
-        "db",
-        "query",
-        "--remote",
-        "--read-only",
-        "-o",
-        "json",
-        "select count(*) as n from public.projects",
-      ]);
+      const count = await run(
+        cmd(
+          "db query",
+          "--remote",
+          "--read-only",
+          "-o",
+          "json",
+          "select count(*) as n from public.projects",
+        ),
+      );
       expect(String(parseRows(count.stdout)[0]?.["n"])).toBe("0");
-      const unconfirmed = await runFails([
-        "db",
-        "query",
-        "--remote",
-        "delete from public.projects",
-      ]);
+      const unconfirmed = await runFails(
+        cmd("db query", "--remote", "delete from public.projects"),
+      );
       expect(unconfirmed.log, "db query --remote asked for no confirmation").toContain("--yes");
 
-      const migrations = await run(["migration", "list", "--remote"]);
+      const migrations = await run(cmd("migration list", "--remote"));
       const addProjectsVersion =
         (await migrationFiles("_add_projects.sql"))[0]?.split("_")[0] ?? "";
       expect(addProjectsVersion).not.toBe("");
@@ -1072,10 +1097,10 @@ grant all on table "public"."projects" to "authenticated";
         new RegExp(`${addProjectsVersion}.*${addProjectsVersion}`),
       );
 
-      const types = await run(["gen", "types", "typescript", "--remote"]);
+      const types = await run(cmd("gen types", "typescript", "--remote"));
       expect(types.log).toContain('"projects": {');
-      await expectNoSchemaChanges(["db", "diff", "--remote"]);
-      expect((await run(["db", "push", "--remote"])).log).toContain(
+      await expectNoSchemaChanges(cmd("db diff", "--remote"));
+      expect((await run(cmd("db push", "--remote"))).log).toContain(
         "Remote database is up to date",
       );
 
@@ -1084,17 +1109,17 @@ grant all on table "public"."projects" to "authenticated";
         migrationsPath("20990101000002_remote_probe.sql"),
         "create table public.remote_probe (id bigint primary key);\n",
       );
-      const unconfirmedPush = await runFails(["db", "push", "--remote"]);
+      const unconfirmedPush = await runFails(cmd("db push", "--remote"));
       expect(unconfirmedPush.log, "db push --remote asked for no confirmation").toContain("--yes");
-      const confirmedPush = await run(["db", "push", "--remote", "--yes"]);
-      expect(confirmedPush.log).toContain("Finished supabase db push");
+      const confirmedPush = await run(cmd("db push", "--remote", "--yes"));
+      expect(confirmedPush.log).toContain(finished("db push"));
       expect(
         await restStatus("remote_probe?select=id"),
         "db push --remote applied no remote_probe table",
       ).toBe(200);
 
       await removePath(migrationsPath("20990101000002_remote_probe.sql"));
-      await run(["migration", "fetch", "--remote", "--yes"]);
+      await run(cmd("migration fetch", "--remote", "--yes"));
       expect(
         await readText(migrationsPath("20990101000002_remote_probe.sql")),
         "migration fetch --remote did not write the pushed migration back",
@@ -1107,9 +1132,9 @@ grant all on table "public"."projects" to "authenticated";
         (await readText(profilePath)).replace(/^api_url: .*$/m, "api_url: http://127.0.0.1:9"),
       );
       cliEnv = { ...cliEnv, SUPABASE_PROFILE: deadProfilePath };
-      await runFails(["migration", "list", "--remote"]);
+      await runFails(cmd("migration list", "--remote"));
       expect(
-        (await run(["migration", "list"])).log,
+        (await run(cmd("migration list"))).log,
         "migration list on the local target does not show the pushed migration",
       ).toContain("20990101000002");
       cliEnv = { ...cliEnv, SUPABASE_PROFILE: profilePath };
@@ -1117,7 +1142,7 @@ grant all on table "public"."projects" to "authenticated";
   );
 
   step("supabase stop: nothing left running", async () => {
-    await run(["stop"]);
+    await run(cmd("stop"));
     expect(
       (await ownedProcesses())
         .filter((row) => row.command.startsWith(sparkBin))
