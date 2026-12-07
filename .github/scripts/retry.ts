@@ -24,9 +24,12 @@ const USAGE =
   "usage: retry.ts [--attempts N] [--delay SECONDS] [--fail-fast REGEX] -- command [args...]";
 
 export function parseRetryArgs(argv: readonly string[]): RetryOptions {
-  const separator = argv.indexOf("--");
-  if (separator === -1 || separator === argv.length - 1) throw new Error(USAGE);
-  const flags = argv.slice(0, separator);
+  // Bun drops a `--` that directly follows the script path, so a call without flags arrives as
+  // the bare command. Flags all start with `--`, so anything else is where the command begins.
+  const bare = argv[0] !== undefined && !argv[0].startsWith("--");
+  const separator = bare ? -1 : argv.indexOf("--");
+  if (!bare && (separator === -1 || separator === argv.length - 1)) throw new Error(USAGE);
+  const flags = bare ? [] : argv.slice(0, separator);
   let attempts = 3;
   let delaySeconds = 15;
   let failFast: RegExp | undefined;
