@@ -6,8 +6,6 @@
     "denyWarnings": true
   },
   "ignorePatterns": [
-    /* Vendored Effect source, refreshed by `pnpm vendor:effect`. */
-    "vendor",
     /* Generated from the OpenAPI spec by `packages/api/scripts/generate.ts`. */
     "packages/api/src/generated/contracts.ts",
     // Generated command data, whose API paths are data rather than hand-built requests.

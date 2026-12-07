@@ -114,8 +114,9 @@ The adjudicator checks both sources. The diff-only reviewer can report contradic
 sides are available in its diff. No additional artifact or checkout is required.
 
 This check runs independently of upstream style guidance. It checks existing claims, not documentation
-completeness, and does not edit overlays or propose replacement prose. Overlay edits require explicit
-human authorization, as described in the [CLI agent guide](../../apps/cli/AGENTS.md#reference-overlays).
+completeness, and does not edit overlays or propose replacement prose. Overlays under
+`apps/cli/docs/supabase/` are human-authored: adding, rewriting, or removing one requires explicit
+human authorization, and a command implementation request does not grant it.
 Reviewers do not infer authorship or authorization from writing style or absent PR metadata.
 This is an AI review instruction, not a deterministic guarantee that every contradiction will be found.
 

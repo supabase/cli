@@ -19,7 +19,7 @@ function runPlatform<A, E>(
 
 const { dirname, join, sep } = await runPlatform(Effect.service(Path.Path));
 
-// Enforces the import rules in `packages/config/AGENTS.md`'s "Monorepo import rule" by parsing
+// Enforces the monorepo import rules for this package's entrypoints by parsing
 // each file's import/export specifiers, so a mention in a comment or string never counts.
 const srcDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(srcDir, "..", "..", "..");
@@ -420,7 +420,7 @@ describe("violationsInSource", () => {
 });
 
 describe("monorepo import contract for @supabase/config", () => {
-  test("no file outside this package breaks the import rules in AGENTS.md", () =>
+  test("no file outside this package breaks the entrypoint import rules", () =>
     runPlatform(
       Effect.gen(function* () {
         expect(yield* scanMonorepo()).toEqual([]);
