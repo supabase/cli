@@ -1,0 +1,60 @@
+{
+  "revision": "cf95fa8684b2356ac9e6def1fd70acde8b044f0d",
+  "argv": ["functions", "download", "--remote=abcdefghijklmnopqrst", "--output-format", "<format>"],
+  "cases": {
+    "json/named": {
+      "exitCode": 0,
+      "stdout": "{\"function_slugs\":[\"hello\"],\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"Downloaded Edge Function source.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions/hello/body",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/list-200": {
+      "exitCode": 0,
+      "stdout": "{\"function_slugs\":[],\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"No functions found.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nWARNING: Docker is not running\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/list-403": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"FunctionsApiStatusError\",\"message\":\"unexpected list functions status 403: {\\\"message\\\":\\\"fixture failure\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/named": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"function_slugs\":[\"hello\"],\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"Downloaded Edge Function source.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-04T21:26:27.249Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions/hello/body",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/list-200": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"function_slugs\":[],\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"No functions found.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-04T21:26:27.453Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nWARNING: Docker is not running\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/list-403": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"FunctionsApiStatusError\",\"message\":\"unexpected list functions status 403: {\\\"message\\\":\\\"fixture failure\\\"}\"},\"timestamp\":\"2026-12-04T21:26:27.648Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

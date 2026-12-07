@@ -1,17 +1,20 @@
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
-import { Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
+import {
+  makeManagedCommand,
+  withManagedHandler,
+} from "../../../command-internal/command-executor.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { stdinLayer } from "../../../shared/runtime/stdin.layer.ts";
 import { commandSettingsLayer } from "../../../config/command-settings.layer.ts";
 import { debugLoggerLayer } from "../../../command-internal/debug-logger.layer.ts";
 import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
 import { functionsNew } from "./new.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 
@@ -35,20 +38,28 @@ const functionsNewRuntimeLayer = Layer.mergeAll(
   cliSettings,
   telemetryStateLayer,
   commandRuntimeLayer(["functions", "new"]),
-  // `stdinLayer`: the first-function IDE prompts read piped stdin via
-  // `promptYesNo`.
-  stdinLayer,
+  Layer.succeed(LinkedProjectCache, { cache: () => Effect.void }),
 );
 
-export const functionsNewCommand = Command.make("new", config).pipe(
+export const newExecution = {
+  handler: functionsNew,
+  output: Schema.Struct({
+    path: Schema.String,
+    function_name: Schema.String,
+    auth: Schema.Literals(AUTH_MODE_VALUES),
+    message: Schema.Literal(""),
+  }),
+};
+
+export const functionsNewCommand = makeManagedCommand("new", config).pipe(
   withSidebar({ title: "Create a function" }),
   Command.withDescription("Create a new Function locally."),
   Command.withShortDescription("Create a new Function locally"),
   withPermissions({ operations: [], noApiEffectFlags: ["auth"] }),
-  Command.withHandler((flags) =>
-    functionsNew(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
-  ),
-  Command.provide(functionsNewRuntimeLayer),
+  withManagedHandler({
+    ...newExecution,
+    runtime: { required: stdinLayer, completion: functionsNewRuntimeLayer },
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),

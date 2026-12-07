@@ -206,8 +206,9 @@ contracts remain unchanged. Update tests, generated schemas, and user docs.
 
 Use `withCommandTelemetry({ flags, config })` for native commands so telemetry can resolve handler
 keys and local shorthands to canonical flag names and recognize declared choices. When migrating a
-`{ flags }` caller, compare long and short invocations. Use `omitAliasesFor` for shorthands that
-were not counted so per-flag counts stay comparable. Preserve the established property shape (`flags`, `is_agent`, and `env_signals`), use canonical names and keys from the
+`{ flags }` caller, compare long and short invocations. Managed commands use `makeManagedCommand` to
+share the parser declarations with telemetry. Annotate flags with `OmitTelemetryAliases` to preserve
+uncounted shorthands; direct `withCommandTelemetry` callers use `omitAliasesFor` for that purpose. Preserve the established property shape (`flags`, `is_agent`, and `env_signals`), use canonical names and keys from the
 [event catalog](src/shared/telemetry/event-catalog.ts), and redact sensitive values.
 
 `safeFlags` may include only values that carry no user data. Keep the established safe project,

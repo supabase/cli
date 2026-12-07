@@ -1,4 +1,4 @@
-import { Cause, Clock, Effect, Exit, Option, Ref, Result, Stdio } from "effect";
+import { Cause, Clock, Context, Effect, Exit, Option, Ref, Result, Stdio } from "effect";
 import { Param } from "effect/cli";
 import {
   CommandRuntime,
@@ -341,13 +341,22 @@ function flagDeclarations(config: Readonly<Record<string, Param.Any>>) {
   return declarations;
 }
 
+/** Keep a flag's short forms out of telemetry without changing how its long form is recorded. */
+export const OmitTelemetryAliases = Context.Service<never, boolean>(
+  "supabase/OmitTelemetryAliases",
+);
+
 function shortAliases(
   declarations: Iterable<Param.Single<Param.ParamKind, unknown>>,
   omitAliasesFor: ReadonlyArray<string> = [],
 ): Record<string, string> {
   const aliases: Record<string, string> = {};
   for (const flag of declarations) {
-    if (omitAliasesFor.includes(flag.name)) continue;
+    if (
+      omitAliasesFor.includes(flag.name) ||
+      Context.getOption(flag.annotations, OmitTelemetryAliases).pipe(Option.contains(true))
+    )
+      continue;
     for (const alias of flag.aliases) {
       if (alias.length === 1) aliases[alias] = flag.name;
     }

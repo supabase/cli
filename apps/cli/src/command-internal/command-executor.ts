@@ -11,7 +11,7 @@ import {
   Scope,
   type Stdio,
 } from "effect";
-import { Command } from "effect/cli";
+import { Command, type Param } from "effect/cli";
 
 import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
 import { failureBesideClosedStdout, ignoreStdoutClosed } from "../shared/output/errors.ts";
@@ -50,7 +50,7 @@ interface CommandUXShape {
 export class CommandUX extends Context.Service<CommandUX, CommandUXShape>()("supabase/CommandUX") {}
 
 interface ResultReadyContext {
-  readonly ux: Pick<CommandUXShape, "writeStdoutLine">;
+  readonly ux: Pick<CommandUXShape, "writeStdoutLine" | "writeStderrLine">;
 }
 
 /**
@@ -73,7 +73,12 @@ interface ManagedResult<S extends ResultSchema> {
   readonly hookData?: unknown;
 }
 
-type ProjectRef = string | Option.Option<string>;
+type ProjectRef = string | Option.Option<string> | { readonly projectRef: string };
+
+export interface ProjectResolutionLifecycle {
+  // Once preparation ends, a failed resolution still needs to flush telemetry.
+  readonly armTelemetryFlush: Effect.Effect<void>;
+}
 
 type Handler<Flags, Project extends ProjectRef, A, E, R, PE, PR> =
   | {
@@ -81,7 +86,10 @@ type Handler<Flags, Project extends ProjectRef, A, E, R, PE, PR> =
       readonly handler: (flags: Flags) => Effect.Effect<A, E, R>;
     }
   | {
-      readonly resolveProject: (flags: Flags) => Effect.Effect<Project, PE, PR>;
+      readonly resolveProject: (
+        flags: Flags,
+        lifecycle: ProjectResolutionLifecycle,
+      ) => Effect.Effect<Project, PE, PR>;
       readonly handler: (flags: Flags, project: NoInfer<Project>) => Effect.Effect<A, E, R>;
     };
 
@@ -232,16 +240,31 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         if (!declaration.resolveProject) {
           return yield* start(() => declaration.handler(flags), Option.none());
         }
-        const project = yield* declaration.resolveProject(flags);
+        const project = yield* declaration.resolveProject(flags, {
+          armTelemetryFlush: Effect.sync(() => {
+            finalize = bestEffort(Effect.suspend(() => telemetry.flush));
+          }),
+        });
         return yield* start(
           () => declaration.handler(flags, project),
-          typeof project === "string" ? Option.some(project) : project,
+          typeof project === "string"
+            ? Option.some(project)
+            : Option.isOption(project)
+              ? project
+              : Option.some(project.projectRef),
         );
       }).pipe(Effect.provideService(CommandUX, ux), Effect.scoped, Effect.provideContext(services));
+    const registeredParams =
+      declaration.owner === "executor"
+        ? Option.getOrUndefined(yield* Effect.serviceOption(ManagedCommandParams))
+        : undefined;
     const instrument = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
       operation.pipe(
         Effect.ensuring(Effect.suspend(() => finalize)),
-        withCommandTelemetry({ flags }),
+        withCommandTelemetry({
+          flags,
+          ...(registeredParams === undefined ? {} : { config: registeredParams }),
+        }),
       );
 
     if (declaration.owner === "handler") {
@@ -275,7 +298,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       const onResultReady = declaration.hooks?.onResultReady;
       if (onResultReady) {
         yield* onResultReady(result, {
-          ux: { writeStdoutLine: ux.writeStdoutLine },
+          ux: { writeStdoutLine: ux.writeStdoutLine, writeStderrLine: ux.writeStderrLine },
         });
       }
       if (isMachine(output)) {
@@ -324,6 +347,24 @@ interface ExecutionRuntime<LA, LE, LR, CA, CE, CR> {
   readonly completion: Layer.Layer<CA, CE, CR>;
 }
 
+type ManagedParams = Readonly<Record<string, Param.Any>>;
+const ManagedCommandParams = Context.Service<ManagedParams>("supabase/ManagedCommandParams");
+
+export const makeManagedCommand = <const Name extends string, const Config extends ManagedParams>(
+  name: Name,
+  config: Config,
+) => Command.make(name, config).pipe(Command.annotate(ManagedCommandParams, config));
+
+export const withManagedDispatch =
+  <Input, E, R>(handler: (input: Input) => Effect.Effect<void, E, R>) =>
+  <Name extends string, C, CE, CR>(command: Command.Command<Name, Input, C, CE, CR>) => {
+    const registered = Command.withHandler(command, handler);
+    const params = Context.getOption(command.annotations, ManagedCommandParams);
+    return Option.isSome(params)
+      ? Command.provideSync(registered, ManagedCommandParams, params.value)
+      : registered;
+  };
+
 export const withManagedHandler = <
   Flags extends Record<string, unknown>,
   Project extends ProjectRef,
@@ -345,7 +386,7 @@ export const withManagedHandler = <
   },
 ) =>
   flow(
-    Command.withHandler((flags: Flags) =>
+    withManagedDispatch((flags: Flags) =>
       CommandExecutor.use((executor) =>
         executor.run({ ...declaration, owner: "executor" }, flags, declaration.runtime.required),
       ),

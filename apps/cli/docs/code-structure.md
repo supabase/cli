@@ -43,18 +43,26 @@ Choose the handler by who writes the final result:
 - Use `withLegacyOutputHandler` when adopting the shared lifecycle while preserving a command's existing output writer. See [`projects list`](../src/commands/projects/list/list.command.ts).
 - If the primary result is a byte stream, keep the existing handler. Neither declaration provides executor-owned streaming. Reading a stream internally does not prevent a command from returning a finite result.
 
+Register managed commands with `makeManagedCommand(name, config)` so telemetry reads the same
+parameters as the parser. Use `withManagedDispatch` in place of `Command.withHandler` when a managed
+command needs to choose its execution path at runtime. Annotate a flag with `OmitTelemetryAliases`
+only to preserve an existing telemetry contract that does not count its short forms; this does not
+change parsing or the long form's disclosure rules.
+
 Both `withManagedHandler` and `withLegacyOutputHandler` accept an optional `resolveProject`.
 It receives the parsed flags and runs before the handler, with access to the required runtime
-services. Return a `string` for a required ref or `Option<string>` for an optional ref. The handler
-receives the same flags and the resolver's result as its second argument. Without a resolver, the
-handler receives only the flags.
+services. Return a `string` for a required ref, `Option<string>` for an optional ref, or an object
+with `projectRef` when the handler also needs prepared inputs. The handler receives the same flags
+and the resolver's result as its second argument. Without a resolver, it receives only the flags.
 
-If resolution fails, the executor does not start the handler, cache a ref, or flush telemetry
-state. Once the handler starts, the executor finalizes even on failure or interruption: it caches
-a present ref before flushing telemetry state once. A missing ref skips only the cache write.
+If resolution fails, the executor does not start the handler or cache a ref. Telemetry state is
+flushed only if the resolver opted in by running `lifecycle.armTelemetryFlush` before the failure.
+Once the handler starts, the executor caches a present ref before flushing telemetry state once,
+even on failure or interruption. A missing ref skips only the cache write.
 
 For final text that should appear only after required cleanup succeeds, use `hooks.onResultReady`
-with `ux.writeStdoutLine`, as in [`migration new`](../src/commands/migration/new/new.command.ts).
+with `ux.writeStdoutLine`, as in [`migration new`](../src/commands/migration/new/new.command.ts),
+or `ux.writeStderrLine` with `suppressInMachineMode` for a text-only summary on stderr.
 The executor runs the hook before writing the machine result. Legacy handlers own their writes
 and do not use this hook.
 

@@ -4,7 +4,10 @@ import { Argument, Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
-import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import {
+  makeManagedCommand,
+  withManagedHandler,
+} from "../../../command-internal/command-executor.ts";
 import { migrationNewRuntime } from "../migration.layers.ts";
 import { createdMessage, migrationNew } from "./new.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
@@ -22,7 +25,7 @@ const MigrationNewResult = Schema.Struct({
   message: Schema.Literal("Migration created"),
 });
 
-export const migrationNewCommand = Command.make("new", config).pipe(
+export const migrationNewCommand = makeManagedCommand("new", config).pipe(
   withSidebar({ title: "Create a migration" }),
   Command.withDescription("Create an empty migration script."),
   Command.withShortDescription("Create an empty migration script"),

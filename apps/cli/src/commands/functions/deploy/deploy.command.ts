@@ -1,5 +1,7 @@
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
+import { OmitTelemetryAliases } from "../../../telemetry/command-telemetry.ts";
 import { FlagDocumentation } from "../../../command-internal/flag-documentation.ts";
+import { Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
@@ -10,10 +12,12 @@ import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
-import { functionsDeploy } from "./deploy.handler.ts";
+import {
+  makeManagedCommand,
+  withManagedHandler,
+} from "../../../command-internal/command-executor.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { functionsDeploy, resolveDeployProject } from "./deploy.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 
 const config = {
@@ -40,6 +44,7 @@ const config = {
   ),
   jobs: Flag.Int("jobs").pipe(
     Flag.withAlias("j"),
+    Flag.annotate(OmitTelemetryAliases, true),
     Flag.filter(
       (jobs) => jobs >= 0,
       (jobs) => `Expected --jobs to be non-negative, got ${jobs}`,
@@ -62,12 +67,23 @@ const config = {
 
 export type FunctionsDeployFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+export const deployExecution = {
+  resolveProject: resolveDeployProject,
+  handler: functionsDeploy,
+  output: Schema.Struct({
+    project_ref: Schema.String,
+    functions: Schema.Array(Schema.String),
+    dashboard_url: Schema.String,
+    message: Schema.String,
+  }),
+};
+
 const dockerPath = [
   { flag: "use-api", is: false },
   { flag: "use-docker", is: true },
 ] as const;
 
-export const functionsDeployCommand = Command.make("deploy", config).pipe(
+export const functionsDeployCommand = makeManagedCommand("deploy", config).pipe(
   withSidebar({ title: "Deploy a function" }),
   Command.withDescription("Deploy a Function to the linked Supabase project."),
   Command.withShortDescription("Deploy a Function to Supabase"),
@@ -153,15 +169,10 @@ export const functionsDeployCommand = Command.make("deploy", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    functionsDeploy(flags).pipe(
-      withCommandTelemetry({
-        flags,
-      }),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(managementApiRuntimeLayer(["functions", "deploy"])),
+  withManagedHandler({
+    ...deployExecution,
+    runtime: managementApiRuntime(["functions", "deploy"]),
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "no" }),
