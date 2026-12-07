@@ -512,31 +512,11 @@ export const INIT_GITIGNORE_TEMPLATE = `# Supabase
 .env.*.local
 `;
 
-export const INIT_README_TEMPLATE = `# Supabase directory
+export const INIT_README_TEMPLATE = `# Supabase
 
-This directory holds your [Supabase project configuration](https://supabase.com/docs/guides/local-development/cli/config). \`supabase init\` created it, and it is meant to be committed to git.
+This directory holds the local configuration for your Supabase project, along with the migrations, functions, and seed data you add over time. Commit it to version control, but leave out local CLI state such as \`.temp/\`.
 
-## What is here
-
-- \`config.jsonc\`: configuration for the local stack and the linked project.
-- \`.gitignore\`: keeps local CLI state out of git. Created when this directory is inside a git repository.
-
-These appear as you use them:
-
-- \`.temp/\`: local CLI state, such as the linked project. Do not commit it.
-- \`migrations/\`: database migrations, applied in order. Created by \`supabase migration new <name>\`.
-- \`seed.sql\`: seed data loaded by \`supabase db reset\`. You create this file.
-- \`functions/\`: Edge Functions. Created by \`supabase functions new <name>\`.
-
-## Common commands
-
-- \`supabase login\`: Signs the CLI in to your Supabase account.
-- \`supabase start\`: Starts the full local stack in containers. Requires a [local container runtime](https://supabase.com/docs/guides/local-development/cli/getting-started#running-a-local-supabase-project).
-- \`supabase link\`: Links this directory to a hosted project.
-
-Run \`supabase --help\` for everything else, or see the [local development guide](https://supabase.com/docs/guides/local-development).
-
-## What is Supabase?
+Run \`supabase --help\` to see what the CLI can do, or read the [local development guide](https://supabase.com/docs/guides/local-development).
 
 [Supabase](https://supabase.com) is an open source Postgres development platform.
 `;
