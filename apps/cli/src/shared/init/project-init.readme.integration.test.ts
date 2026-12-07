@@ -58,18 +58,20 @@ describe("initProject README", () => {
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
-  it.effect("does not write through a dangling README symlink", () =>
+  it.effect("keeps a dangling README symlink without writing through it", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const cwd = yield* makeTempProjectDir;
       const target = path.join(cwd, "outside.md");
+      const readmePath = path.join(cwd, "supabase", "README.md");
       yield* fs.makeDirectory(path.join(cwd, "supabase"), { recursive: true });
-      yield* fs.symlink(target, path.join(cwd, "supabase", "README.md"));
+      yield* fs.symlink(target, readmePath);
 
       yield* runInit(cwd);
 
       expect(yield* fs.exists(target)).toBe(false);
+      expect(yield* fs.readLink(readmePath)).toBe(target);
     }).pipe(Effect.provide(BunServices.layer)),
   );
 

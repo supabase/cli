@@ -335,6 +335,8 @@ export const initProject = Effect.fnUntraced(function* (options: ProjectInitOpti
   const projectId = sanitizeProjectId(path.basename(options.cwd)) || "supabase";
 
   yield* fs.makeDirectory(supabaseDir, { recursive: true, mode: INIT_DIR_MODE });
+  // Runs before the config write, which marks the project initialized and makes a retry stop early.
+  yield* ensureSupabaseReadme(supabaseDir);
   // Replaces a symlinked config.jsonc instead of writing through to its target.
   yield* fs.remove(configJsoncPath, { force: true });
   yield* fs.writeFileString(
@@ -346,7 +348,6 @@ export const initProject = Effect.fnUntraced(function* (options: ProjectInitOpti
     yield* fs.remove(staleConfigPath, { force: true });
   }
   yield* ensureSupabaseGitignore(options.cwd);
-  yield* ensureSupabaseReadme(supabaseDir);
 
   // Requires text mode (json/stream-json stay payload-only and never scaffold
   // IDE settings as an undisclosed side effect) and an interactive stdout,
