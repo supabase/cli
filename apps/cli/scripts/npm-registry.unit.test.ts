@@ -186,6 +186,10 @@ describe("classifyPublishFailure", () => {
       "npm error code E403\nnpm error 403 You cannot publish over the previously published versions: 3.0.0.",
       "already-on-registry",
     ],
+    [
+      "the publish request failed: error sending request for url (https://registry.npmjs.org/x)",
+      "transient",
+    ],
     ["npm error code E404\nnpm error 404 Not Found - PUT https://registry.npmjs.org/x", "other"],
     ["npm error code E422\nnpm error 422 Unprocessable Entity - provenance", "other"],
   ] as const)("classifies %j as %s", (output, kind) => {
@@ -205,6 +209,26 @@ describe("verifyPublishedIntegrity", () => {
       registryUrl: REGISTRY_URL,
       pkg: DARWIN,
       localIntegrity: "sha512-local",
+    }).pipe(Effect.provide(registry.layer));
+  });
+
+  it.effect("re-reads through a failed or stale packument before comparing", () => {
+    const registry = stubRegistry((_url, attempt) =>
+      attempt === 0
+        ? new Response("{}", { status: 503 })
+        : attempt === 1
+          ? packument(["2.9.0"])
+          : withIntegrity("sha512-local"),
+    );
+    return Effect.gen(function* () {
+      const fiber = yield* verifyPublishedIntegrity({
+        registryUrl: REGISTRY_URL,
+        pkg: DARWIN,
+        localIntegrity: "sha512-local",
+      }).pipe(Effect.forkChild({ startImmediately: true }));
+      yield* TestClock.adjust("20 seconds");
+      yield* Fiber.join(fiber);
+      expect(registry.requests).toHaveLength(3);
     }).pipe(Effect.provide(registry.layer));
   });
 

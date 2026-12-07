@@ -12,18 +12,14 @@ const AbbreviatedPackument = Schema.Struct({
   versions: Schema.Record(Schema.String, Schema.Unknown),
 });
 
-const PackumentIntegrity = Schema.Struct({
-  versions: Schema.Record(
-    Schema.String,
-    Schema.Struct({ dist: Schema.Struct({ integrity: Schema.String }) }),
-  ),
-});
+const VersionIntegrity = Schema.Struct({ dist: Schema.Struct({ integrity: Schema.String }) });
+const INTEGRITY_READ_BUDGET = "5 minutes";
 
 // npm answers a re-publish of a version it already accepted with 409 "previously staged" while the
 // upload is still invisible to readers, or E403 "previously published" once it is visible.
 const ALREADY_ON_REGISTRY = /cannot publish over (the )?previously (staged|published) version/i;
 const TRANSIENT_FAILURE =
-  /status (429|5\d\d)\b|\bE(429|5\d\d)\b|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|socket hang up/i;
+  /status (429|5\d\d)\b|\bE(429|5\d\d)\b|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|socket hang up|error sending request/i;
 
 export type PublishFailureKind = "already-on-registry" | "transient" | "other";
 
@@ -45,6 +41,10 @@ export class NpmRegistryRejected extends Data.TaggedError("NpmRegistryRejected")
 }> {}
 
 export class NpmPublishedVersionMismatch extends Data.TaggedError("NpmPublishedVersionMismatch")<{
+  readonly message: string;
+}> {}
+
+class IntegrityNotReadable extends Data.TaggedError("IntegrityNotReadable")<{
   readonly message: string;
 }> {}
 
@@ -158,6 +158,30 @@ export const waitUntilInstallable = Effect.fn("NpmRegistry.waitUntilInstallable"
   }
 });
 
+const readIntegrity = Effect.fnUntraced(
+  function* (registryUrl: string, pkg: PackageVersion) {
+    const request = HttpClientRequest.get(`${registryUrl}/${pkg.name.replaceAll("/", "%2F")}`).pipe(
+      HttpClientRequest.accept(ABBREVIATED_PACKUMENT),
+    );
+    const res = yield* HttpClient.execute(request).pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+    );
+    const packument = yield* HttpClientResponse.schemaBodyJson(AbbreviatedPackument)(res);
+    if (!Object.hasOwn(packument.versions, pkg.version)) {
+      return yield* new IntegrityNotReadable({ message: `${pkg.version} not listed` });
+    }
+    const entry = yield* Schema.decodeUnknownEffect(VersionIntegrity)(
+      packument.versions[pkg.version],
+    );
+    return entry.dist.integrity;
+  },
+  Effect.timeoutOrElse({
+    duration: PROBE_TIMEOUT,
+    orElse: () =>
+      Effect.fail(new IntegrityNotReadable({ message: `no response within ${PROBE_TIMEOUT}` })),
+  }),
+);
+
 /**
  * Fails unless the registry's tarball for `pkg` has `localIntegrity`, so a re-run never accepts a
  * version that an earlier attempt published from different bytes. Call after `waitUntilInstallable`.
@@ -169,18 +193,19 @@ export const verifyPublishedIntegrity = Effect.fn("NpmRegistry.verifyPublishedIn
     readonly localIntegrity: string;
   }) {
     const { registryUrl, pkg, localIntegrity } = opts;
-    const request = HttpClientRequest.get(`${registryUrl}/${pkg.name.replaceAll("/", "%2F")}`).pipe(
-      HttpClientRequest.accept(ABBREVIATED_PACKUMENT),
+    // A CDN edge can still serve a packument without the version, or fail, after another edge
+    // reported it installable; only a readable, different integrity is a real mismatch.
+    const published = yield* readIntegrity(registryUrl, pkg).pipe(
+      Effect.retry({
+        schedule: Schedule.spaced(POLL_INTERVAL).pipe(
+          Schedule.upTo({ duration: INTEGRITY_READ_BUDGET }),
+        ),
+      }),
     );
-    const res = yield* HttpClient.execute(request).pipe(
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
-    );
-    const packument = yield* HttpClientResponse.schemaBodyJson(PackumentIntegrity)(res);
-    const published = packument.versions[pkg.version]?.dist.integrity;
     if (published !== localIntegrity) {
       return yield* new NpmPublishedVersionMismatch({
         message:
-          `${pkg.name}@${pkg.version} is already on the registry with integrity ${published ?? "(missing)"}, ` +
+          `${pkg.name}@${pkg.version} is already on the registry with integrity ${published}, ` +
           `but this build packs to ${localIntegrity}. npm versions are immutable; cut a new version.`,
       });
     }
