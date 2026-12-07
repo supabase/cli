@@ -84,8 +84,7 @@ it.effect.each(["managed", "legacy"] as const)(
         : command.pipe(
             withLegacyOutputHandler({
               runtime,
-              resolveProject: ({ ref }: { ref: string }) =>
-                Effect.succeed(Option.some(`parent-${ref}`)),
+              resolveProject: ({ ref }: { ref: string }) => Effect.succeedSome(`parent-${ref}`),
               handler: ({ ref }, project) =>
                 Output.use((writer) =>
                   writer.raw(`${ref}: ${Option.getOrThrow(project).toUpperCase()}\n`),

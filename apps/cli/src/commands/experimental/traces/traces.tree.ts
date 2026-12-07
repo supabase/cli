@@ -1,8 +1,7 @@
 /**
- * A span flattened to the fields the tree builder and renderer need. Start and duration are exact
- * nanoseconds (not derived `number` milliseconds): comparisons, sorting, and duration ranking stay
- * exact regardless of trace depth or span count; callers convert to milliseconds only when
- * formatting text or JSON fields.
+ * A span flattened to the fields the tree builder and renderer need. Start/duration are exact
+ * nanoseconds, not derived millisecond numbers, so comparisons and duration ranking stay precise
+ * regardless of trace depth or span count.
  */
 export interface TraceSpanRecord {
   readonly spanId: string;
@@ -12,10 +11,8 @@ export interface TraceSpanRecord {
   readonly durationNs: bigint;
   readonly isError: boolean;
   /**
-   * `false` when the source `start_time` didn't parse (`startNs` is then an arbitrary
-   * placeholder, used only to give the span a deterministic tree position). Such a span is never
-   * dropped, but its `startNs` must not affect the trace-wide origin/end: one bad timestamp would
-   * otherwise drag every other span's displayed offset along with it.
+   * `false` when `start_time` didn't parse; `startNs` is then an arbitrary placeholder that must
+   * not affect the trace-wide origin/end, or one bad timestamp would drag every span's offset.
    */
   readonly hasReliableStart: boolean;
 }
@@ -37,10 +34,8 @@ interface BuildFrame {
 }
 
 /**
- * Stack-based equivalent of a recursive post-order tree build: entering a span marks it visited
- * and filters its already-filtered-at-entry children exactly as the recursive version did, but
- * frames live on an explicit array instead of the call stack, so a long parent-child chain can't
- * overflow it.
+ * Stack-based equivalent of a recursive post-order tree build, so a long parent-child chain
+ * can't overflow the call stack.
  */
 function buildNodeIterative(
   root: TraceSpanRecord,
@@ -71,13 +66,8 @@ function buildNodeIterative(
 }
 
 /**
- * Walks parent pointers from `start` until it either detects a repeat (the first span seen twice
- * — a cycle member, and the point to break that cycle at) or reaches an already-visited span
- * (this candidate's whole component was already resolved by an earlier candidate in the same
- * sweep). Every span passed in here has a known parent (only residual, non-declared-root spans
- * ever reach this function), so `parentSpanId` always resolves via `byId`: a residual span can
- * only reach a span with no known parent by first repeating or hitting an already-visited one,
- * since a true root is always already visited by the time this walk runs.
+ * Walks parent pointers from `start` until it repeats a span (a cycle member, where to break it)
+ * or reaches an already-visited span (already resolved by an earlier candidate this sweep).
  */
 function findCycleBreakSpan(
   start: TraceSpanRecord,
@@ -119,18 +109,14 @@ export function buildSpanTree(spans: ReadonlyArray<TraceSpanRecord>): ReadonlyAr
   const visited = new Set<string>();
   const declaredRoots = spans.filter((span) => !hasKnownParent.has(span.spanId)).sort(byStart);
   const roots = declaredRoots.map((span) => buildNodeIterative(span, childrenOf, visited));
-  // A span cut off by a pure cycle never gets visited above; surface it rather than dropping it.
-  // Building one stranded root can visit the rest of its cycle (and any non-cyclic descendants
-  // hanging off it), so re-check `visited` per span instead of mapping the whole candidate list
-  // up front.
+  // A span cut off by a pure cycle never gets visited above; surface it instead of dropping it.
+  // Re-check `visited` per span, since building one stranded root can visit the rest of its cycle.
   const strandedRoots: Array<TraceSpanNode> = [];
   for (const span of spans.filter((s) => !visited.has(s.spanId)).sort(byStart)) {
     if (visited.has(span.spanId)) continue;
-    // Picks exactly one member of this span's cycle as the component's synthetic root, so a span
-    // that merely sorted earlier than its (non-cyclic, otherwise-valid) ancestor keeps its real
-    // parent instead of being promoted to its own disconnected root. The `?? span` fallback only
-    // matters if the walk ever hit an already-visited span unexpectedly; it reverts to promoting
-    // this span directly, which is always safe and never drops data.
+    // Picks one member of this span's cycle as the synthetic root, so a span that merely sorted
+    // earlier than its valid ancestor keeps its real parent instead of becoming its own root.
+    // The `?? span` fallback only matters if the walk hits an already-visited span unexpectedly.
     const breakSpan = findCycleBreakSpan(span, byId, visited) ?? span;
     if (!visited.has(breakSpan.spanId)) {
       strandedRoots.push(buildNodeIterative(breakSpan, childrenOf, visited));
@@ -197,11 +183,9 @@ export interface TraceSummary {
   readonly durationMs: number;
   readonly errorSpanIds: ReadonlyArray<string>;
   /**
-   * The error span with the earliest `startNs`, not the first one traversal visits — two sibling
-   * branches can disagree on which starts earlier at their own root while one holds a deeper,
-   * later-starting error than the other's shallower, earlier one. A span with an unreliable start
-   * never wins this pick over one with a reliable start; among spans that all lack one, the first
-   * traversal visits stands in, since no real order can be known.
+   * The error span with the earliest `startNs`, not the first traversal visits — a shallow error
+   * in a later-traversed sibling branch can start before a deeper error in an earlier one. A span
+   * without a reliable start never outranks one that has one.
    */
   readonly firstErrorSpanId: string | undefined;
   readonly slowestNonRootSpanId: string | undefined;

@@ -457,6 +457,7 @@ PullOutputFlagUnsupportedError
 PullUncommittedChangesError
 PullWorkdirError
 RemoteJwksError
+RemoteJwksKidCollisionError
 RemovedSurfaceError
 ResetLocalDbFailedError
 ResetLocalDbNotRunningError

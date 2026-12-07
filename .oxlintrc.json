@@ -6,8 +6,6 @@
     "denyWarnings": true
   },
   "ignorePatterns": [
-    /* Reference submodules, populated by `repos:install`. */
-    ".repos",
     /* Generated from the OpenAPI spec by `packages/api/scripts/generate.ts`. */
     "packages/api/src/generated/contracts.ts",
     // Generated command data, whose API paths are data rather than hand-built requests.
@@ -38,9 +36,18 @@
     "typescript/unbound-method": "off",
     // Too strict for CLI string building; `no-base-to-string` still guards
     // against `[object Object]` interpolation bugs.
-    "typescript/restrict-template-expressions": "off"
+    "typescript/restrict-template-expressions": "off",
+    // Effect v4 marks most platform modules unstable while the repo is built on them.
+    "effecttsgo/unstable-api-usage": "off"
   },
   "overrides": [
+    {
+      // `effect/Codegen` is the only supported way to render the generated API contracts.
+      "files": ["packages/api/scripts/**"],
+      "rules": {
+        "effecttsgo/experimental-api-usage": "off"
+      }
+    },
     {
       // The CLI is the stable, shipped tool; a lint-driven rewrite of
       // its existing string-building code isn't worth the churn.

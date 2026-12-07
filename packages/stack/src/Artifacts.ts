@@ -540,23 +540,23 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
   rest: definition(
     "postgrest",
     {
-      upstreamVersion: "v16.6",
+      upstreamVersion: "v16.7",
       revision: 0,
       image:
-        "ghcr.io/supabase/cli/postgrest:v16.6-r0@sha256:f710c9f38dd5e1f7d071a28b458cf45dbdfb760a9b50b8013375fb1e8bdbf521",
-      upstreamImage: "postgrest/postgrest:v16.6",
+        "ghcr.io/supabase/cli/postgrest:v16.7-r0@sha256:743ae98d835ee6c40dc65a61d42a6beec929378f46a4c0842a5339c026cfd205",
+      upstreamImage: "postgrest/postgrest:v16.7",
       natives: {
         "darwin-arm64": {
-          archive: "479bac83f1d542517e9505f8e54927cde278e660b6414a689f67e2a22bafd9f5",
-          manifest: "e4a178de6e6cb228475b4aa7f8b8c35a9c619a967387f3f96fe88809e00cb5b9",
+          archive: "d3762bc6b32d9d0085cfb03bc91b7c321e89ad468cf0e0838343b8e69d9ba93a",
+          manifest: "d1568e2c383636084ac72ae5d4994b9c7a352135d23e33d04d8345550e308ca6",
         },
         "linux-amd64": {
-          archive: "78c3b6bce995699b527564ae1fd8fd7d7d89378b78570a6778151b49be06c53b",
-          manifest: "06a7c695db373d778656294d7580508672b8fe99c28b847ea62d5499a8848b01",
+          archive: "1609db2701672fc28fcc392d716650ec9d6ed443afc9a44bb0b623ac2b1730a7",
+          manifest: "7f2aad3f4bea9548124fae30383c9407609c1dc7a0f23ffeaebd63359e2d08d0",
         },
         "linux-arm64": {
-          archive: "ce885bf5bd0f778d2f1fea888a69986fd3046769fede67b0d1f639a051ad45fb",
-          manifest: "9fc513a676a0af6e0bd59538a207f62b76f6bcf9ee299c56965ef07eb163a9ba",
+          archive: "c422fc13041c165f3a13d8643758f49a22c9b6c5f553ed9e156a0cc0c8b2506d",
+          manifest: "2e6b53a422432b28d14a67ace1147fdcae3142f1f8640db4de26cfd1882da959",
         },
       },
     },
@@ -590,23 +590,23 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
   realtime: definition(
     "realtime",
     {
-      upstreamVersion: "v2.182.1",
+      upstreamVersion: "v2.186.5",
       revision: 0,
       image:
-        "ghcr.io/supabase/cli/realtime:v2.182.1-r0@sha256:ff0668c074a8bdb24371b998d6cb87f3705df0e4115f4795862e59d9802d0e8d",
-      upstreamImage: "supabase/realtime:v2.182.1",
+        "ghcr.io/supabase/cli/realtime:v2.186.5-r0@sha256:9b4006dd656cbfa8a43d08878e033edad31f0a9d1bab2a7a7abfbb57536d6036",
+      upstreamImage: "supabase/realtime:v2.186.5",
       natives: {
         "darwin-arm64": {
-          archive: "d6ac962f5aef8d46bf0ed5e5817eb1d2e9b78c54cb37914afe87b8ca91497877",
-          manifest: "db9b53c4a2ccdf706885da6519e6ab06bfcf243cc325e976ca9d80eff8b6a1a3",
+          archive: "198348b4442760365d035a25e7864ed6c12c49120fea20a3d7e332c5181d3d0d",
+          manifest: "e431c425c42a5b8dc136d7fe03ea68a5271ce4fa038744a6d94a071a968daa1b",
         },
         "linux-amd64": {
-          archive: "2cbe3198df3bb298e85574706a0060bf7e7fff864be50e5366da423112c39d13",
-          manifest: "7c8eb01fa484916198ea5eaaca7ce2a74691da85d71bc488503e5464aed481e4",
+          archive: "206985b4f6012eeeef672d9506e6f83770a7c98fd0b5c4f3bc86a7cb1c13532c",
+          manifest: "4547f6042944cf2d278b874a3a8e0d760195f13d76246e8640751aad224a33b6",
         },
         "linux-arm64": {
-          archive: "ecb2cdd2f40b0a04da08aa6e7af32253b51d56e4abc66cf46591a7522dcb87da",
-          manifest: "d25591038e623b1a8e39b08bbba041c2694bc716359d01a783a4a11921fa3b1f",
+          archive: "a1841f741f5f5860f904ac893c19b344e7e16b7f90fe72571112099571bf4b1c",
+          manifest: "8df5243778597e51ad6a6586f48e03f9a5bd30d8382cb58286abed0c8b144dc9",
         },
       },
     },
@@ -616,23 +616,23 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
   storage: definition(
     "storage",
     {
-      upstreamVersion: "v1.104.0",
+      upstreamVersion: "v1.104.6",
       revision: 0,
       image:
-        "ghcr.io/supabase/cli/storage:v1.104.0-r0@sha256:ba6ce83f35d6db753b38131779af0b747fd724236e6c3f0e65bd4552d89d7b46",
-      upstreamImage: "supabase/storage-api:v1.104.0",
+        "ghcr.io/supabase/cli/storage:v1.104.6-r0@sha256:5c4e8901998238ef577407e3e4a5322bd840608dc90a97770214551bbeea5a49",
+      upstreamImage: "supabase/storage-api:v1.104.6",
       natives: {
         "darwin-arm64": {
-          archive: "d744283aaf075a42701315ff8e7ba4887ef68ac0972bc0a8a9d3378a89e443fb",
-          manifest: "8b61c17fa12e0600f1b42c86794ca81e21886d76d6f7904636dfe24b7fc4f913",
+          archive: "fbb3ddb45f34586d16c0c3987c071c3c7f195c0a6585221cc9c6b8f3456d476f",
+          manifest: "8ca1b3b85de8183178f8dfe6e09adb43519068291871d18c944b9b2cb87e95ce",
         },
         "linux-amd64": {
-          archive: "9e5b1cb15e9643de29a96611bf56f36ec2ac24393f33ccff8038aa5af9028e40",
-          manifest: "95cdb189691c714d293c554d7ef398e1c821a1d41ce41a3c8c35f62f5ae1efdf",
+          archive: "1235a5763dd06734e2459fc5ea89f1fe64df8df98e6f6a3a4735d10ccc13adf9",
+          manifest: "207bc7f2b014ced0ececb5a2899eafe3296489c91223605bca6c6ebec72cc7b2",
         },
         "linux-arm64": {
-          archive: "03201a93d8061e1a5dbb60d9d7b149c98ca1e2ef4d2acdd0fd00d0bd969dcf0f",
-          manifest: "cc443e72ec202084bc34c75d1020464edeb51c49d57c42cc297881b249976999",
+          archive: "b2d20bf50b6c0be605f93e6cf95dbc83dd5d4d83ccc8973d0dc5a9d4eea34690",
+          manifest: "8de7e0ecf2fa3e61f20b354f455b0edf88edfac36294d9a9893df4e984737db2",
         },
       },
     },
@@ -642,23 +642,23 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
   imgproxy: definition(
     "imgproxy",
     {
-      upstreamVersion: "v3.26.0",
+      upstreamVersion: "v4.0.26",
       revision: 0,
       image:
-        "ghcr.io/supabase/cli/imgproxy:v3.26.0-r0@sha256:5871582cf6c5140d3b50b21e0d1aa236fdf46ee6133e3bfec1baf63545e01cf0",
-      upstreamImage: "ghcr.io/imgproxy/imgproxy:v3.26.0",
+        "ghcr.io/supabase/cli/imgproxy:v4.0.26-r0@sha256:f7011ddaba504ef0db94c6c7259568c8b58ae1031405397838afd6be7f079164",
+      upstreamImage: "ghcr.io/imgproxy/imgproxy:v4.0.26",
       natives: {
         "darwin-arm64": {
-          archive: "1f82084b056bf4806bf492bca0b6f963068d07a6776a2a122b61da940732683b",
-          manifest: "53b5c4f4f069db88c3919571dbee12af2373e5c90db291cf5d7456aa74e17ecb",
+          archive: "531e57cfc1002318cfd67569329b789191e985602ee18bc405f02668acac6724",
+          manifest: "269e78d066fb7c3cd1b8947bcb0bfe0b3bf634948c97a9d070ae957424e15d6e",
         },
         "linux-amd64": {
-          archive: "7865edf054b8217c2daf9d42bce6bebe34f83df5c4183fbbe6495a3603dcd4a8",
-          manifest: "5ae7f22a6fbdc55f41ffc3334747a3475295676699ac1d2c372bc5fe2ad239bb",
+          archive: "370116ff3eedc9a0519cac55c92abc774c210e570843d2055e49840cfcc84911",
+          manifest: "8cd7f60b0bb40a023af3a7be0285148fe56c39ff3bb3ab7cfe0842fb1e0ed785",
         },
         "linux-arm64": {
-          archive: "4528fd7877c9df3052cd6ec06c8cafd7e92977dd26490fb532964c19faec3b0a",
-          manifest: "5420e6d9b3661060b2dedfe157c18b56f22011c43cc3127031b4bbc65e936b59",
+          archive: "b5d16769ae3c89704e1cb7d36e3a421e07ce565d64f1e369a80b41e4930d141f",
+          manifest: "a15b275c4b5690f8565522ce3f3ad44c5f388351c99fd31aa64e57e6385226cb",
         },
       },
     },
@@ -667,23 +667,23 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
   functions: definition(
     "edge-runtime",
     {
-      upstreamVersion: "v1.80.0",
+      upstreamVersion: "v1.81.0",
       revision: 0,
       image:
-        "ghcr.io/supabase/cli/edge-runtime:v1.80.0-r0@sha256:221af3025d70e4d26c76b072010404d48c4595772e930dd067da3a567f1574d4",
-      upstreamImage: "supabase/edge-runtime:v1.80.0",
+        "ghcr.io/supabase/cli/edge-runtime:v1.81.0-r0@sha256:e038172644badaa76e1b55538a98e377d329311a8b88103f646b0b4fe728c6e6",
+      upstreamImage: "supabase/edge-runtime:v1.81.0",
       natives: {
         "darwin-arm64": {
-          archive: "9c81649b872e223a44f9dea44330d3be6fb9fbd97260fdc3bed1f5ad4951a33d",
-          manifest: "9c35f784867f97af2753fc857fe50a90e8dcf68f3bdb7af35b2d5e06b0504d39",
+          archive: "b6aaa5085aedd044835e0fb758b222ba7650e4b8cfbd813824d269f4d5e986bd",
+          manifest: "15d25a7163108fef0512b8b71f57ed3e702d4fb609eb1632a44fc6d1626a30c2",
         },
         "linux-amd64": {
-          archive: "2f6501b67cd192b93bdc9f1a6e8a24b9c6f8db9aec3a5174723f4479a3d493fc",
-          manifest: "fe903e6eab6bd220f999fe6cf67642efb1be79e947c220cfca35a140ecce7171",
+          archive: "de9f83895ad03c9913bdc4789e7105d5449eea196bdfb064ca02b4430e6b88b5",
+          manifest: "76b9996e4e2a5594ec7d03092546aeb03eafeb1b08ecdfefe6844ce8cfbdfb37",
         },
         "linux-arm64": {
-          archive: "f579557b198a3ec65a8664813861dc07dff499d010f381cbc640c0a78ab85b72",
-          manifest: "8c519a8bb0af9cde2ea0f60c01974a3484241c1a8cd25f7c196d09c8bbfa9db7",
+          archive: "26d95fc8bed2b4a176536afe87dcbb29b1caa0d72371f41c12ced1b93455e381",
+          manifest: "849669d6efcaa052d9625c17b0a2a620270964b7ef4d77b690cd2ab3936fdc17",
         },
       },
     },
@@ -692,23 +692,23 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
   studio: definition(
     "studio",
     {
-      upstreamVersion: "2026.11.30-sha-2135b29",
+      upstreamVersion: "2026.12.07-sha-9140cc7",
       revision: 0,
       image:
-        "ghcr.io/supabase/cli/studio:2026.11.30-sha-2135b29-r0@sha256:941c44577852e57174aee79dd1282bc20da314828d89f3122ab3e3125bfe78ba",
-      upstreamImage: "supabase/studio:2026.11.30-sha-2135b29",
+        "ghcr.io/supabase/cli/studio:2026.12.07-sha-9140cc7-r0@sha256:ab482bb7014f4afc985b4ff865e2e474b13156397cb08c5bf4c2d16e83237a24",
+      upstreamImage: "supabase/studio:2026.12.07-sha-9140cc7",
       natives: {
         "darwin-arm64": {
-          archive: "a91d5d42c7be53e01a40ea68e13511c610242915ee3211ac0baaa40dd047edf4",
-          manifest: "1798e202f8ca20c5dce5658a60181884fda829a158056d84fdf03360a5cc2a20",
+          archive: "5abc6c018b3904731cd578be43c66d48925da0a93d3cab0d01b95b47a23e52aa",
+          manifest: "053aff937b2ad6346eed9047182f0a2e437ca9a612aad722a78e74b76fa007a7",
         },
         "linux-amd64": {
-          archive: "22b1a0d037323272a917fea84c014572c617c9be148c42a9a897ee2f6d8048c9",
-          manifest: "bd44bbcdaf7df5df73e7b8d5326fe55c9ab0757c87ea2b4ea30388bf6a526fef",
+          archive: "764dc49aa732e79a1c43f54f9f6b9799b81f1fb82f9c35128138e30f3ce9a87e",
+          manifest: "928d470cf2ac5b393fb7be33ed0baa5a2124adc309c7016533165c3ec8f0385a",
         },
         "linux-arm64": {
-          archive: "43961e802aee9ed38b681ab7e017b01b4ff43fc091a4ddf7b4760d1498e4f4f0",
-          manifest: "da10856498146df62b3627c3edf450767bd9dd67029da51a25d5a0af7aa45d95",
+          archive: "2f52e5e4ee6961fd94aea4d071ad6a17cb8616aeb5b88f829300b487ad685836",
+          manifest: "5e737f12f02ebdab594473f9ac76921ee31e2352cf36df7fdab616551e6384a9",
         },
       },
     },

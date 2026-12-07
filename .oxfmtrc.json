@@ -1,6 +1,5 @@
 {
   "ignorePatterns": [
-    ".repos/",
     "apps/cli/src/shared/feedback/database.types.ts",
     "packages/stack/src/functions/generated/",
     "apps/cli-e2e/fixtures/",

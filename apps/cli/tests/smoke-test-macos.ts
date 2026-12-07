@@ -145,12 +145,7 @@ const main = Effect.gen(function* () {
   yield* Console.log("Homebrew test");
   yield* Console.log("=".repeat(60));
 
-  const hasBrew = yield* releaseStep(() => $`brew --version`.quiet()).pipe(
-    Effect.match({
-      onSuccess: () => true,
-      onFailure: () => false,
-    }),
-  );
+  const hasBrew = yield* releaseStep(() => $`brew --version`.quiet()).pipe(Effect.isSuccess);
 
   if (!hasBrew) {
     yield* Console.log("[brew] SKIP — brew not found");

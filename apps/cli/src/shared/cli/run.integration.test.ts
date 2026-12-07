@@ -256,7 +256,7 @@ describe("withoutParseErrorHelpDump (CLI-1901)", () => {
       const result = yield* withoutParseErrorHelpDump(program, {
         rootCommand: requiredFlagCommand,
         args: [],
-      }).pipe(Effect.provide(Layer.succeed(Console.Console, console)));
+      }).pipe(Effect.provideService(Console.Console, console));
 
       expect(result).toBe("done");
       expect(calls.length).toBeGreaterThan(0);

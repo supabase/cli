@@ -441,7 +441,7 @@ describe("withCommandTelemetry", () => {
     return Effect.void.pipe(
       withCommandTelemetry({
         flags: { schema: Option.some(["public"]) },
-        aliases: { s: "schema" },
+        config: { schema: Flag.String("schema").pipe(Flag.withAlias("s")) },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -468,6 +468,7 @@ describe("withCommandTelemetry", () => {
     () => {
       const analytics = mockContextualAnalytics();
       const config = {
+        follow: Flag.Boolean("follow").pipe(Flag.withAlias("f")),
         service: Flag.Literals("service", ["database"] as const),
       };
 
@@ -475,7 +476,6 @@ describe("withCommandTelemetry", () => {
         withCommandTelemetry({
           flags: { follow: true, service: "database" },
           config,
-          aliases: { f: "follow" },
         }),
         Effect.provide(
           Layer.mergeAll(
@@ -498,13 +498,17 @@ describe("withCommandTelemetry", () => {
     },
   );
 
-  it.live("records db dump shorthand flags (-x/-f) under their canonical names", () => {
+  it.live("records shorthand names while redacting strings and preserving declared choices", () => {
     const analytics = mockContextualAnalytics();
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { exclude: ["public.users"], file: Option.some("out.sql") },
-        aliases: { s: "schema", x: "exclude", f: "file", p: "password" },
+        flags: { dbPassword: Option.some("secret"), file: Option.some("out.sql"), mode: "local" },
+        config: {
+          mode: Flag.Literals("mode", ["local", "remote"] as const).pipe(Flag.withAlias("m")),
+          dbPassword: Flag.String("password").pipe(Flag.withAlias("p"), Flag.optional),
+          file: Flag.String("file").pipe(Flag.withAlias("f"), Flag.optional),
+        },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -512,7 +516,7 @@ describe("withCommandTelemetry", () => {
           mockProcessControl().layer,
           mockOutput({ format: "text" }).layer,
           Stdio.layerTest({
-            args: Effect.succeed(["db", "dump", "-x", "public.users", "-f", "out.sql"]),
+            args: Effect.succeed(["db", "dump", "-p", "secret", "-f", "out.sql", "-m", "local"]),
           }),
           commandRuntimeLayer(["db", "dump"]).pipe(Layer.provide(BunCrypto.layer)),
         ),
@@ -520,7 +524,11 @@ describe("withCommandTelemetry", () => {
       Effect.tap(() =>
         Effect.sync(() => {
           const event = analytics.captured[0];
-          expect(event?.properties.flags).toEqual({ exclude: "<redacted>", file: "<redacted>" });
+          expect(event?.properties.flags).toEqual({
+            password: "<redacted>",
+            file: "<redacted>",
+            mode: "local",
+          });
         }),
       ),
     );
@@ -532,7 +540,7 @@ describe("withCommandTelemetry", () => {
     return Effect.void.pipe(
       withCommandTelemetry({
         flags: { file: Option.some("query.sql") },
-        aliases: { f: "file" },
+        config: { file: Flag.String("file").pipe(Flag.withAlias("f")) },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -560,7 +568,10 @@ describe("withCommandTelemetry", () => {
     return Effect.void.pipe(
       withCommandTelemetry({
         flags: { schema: ["public"], password: Option.some("secret") },
-        aliases: { s: "schema", p: "password" },
+        config: {
+          schema: Flag.String("schema").pipe(Flag.withAlias("s")),
+          password: Flag.String("password").pipe(Flag.withAlias("p")),
+        },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -599,7 +610,10 @@ describe("withCommandTelemetry", () => {
     return Effect.void.pipe(
       withCommandTelemetry({
         flags: { schema: ["public"], file: Option.some("out.sql") },
-        aliases: { s: "schema", f: "file" },
+        config: {
+          schema: Flag.String("schema").pipe(Flag.withAlias("s")),
+          file: Flag.String("file").pipe(Flag.withAlias("f")),
+        },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -916,17 +930,16 @@ describe("withCommandTelemetry", () => {
     },
   );
 
-  it.live("resolves a Flag.Literals's shorthand alias to its canonical name", () => {
+  it.live("discloses a choice under its declared name when the handler key differs", () => {
     const analytics = mockContextualAnalytics();
     const config = {
-      type: Flag.Literals("type", ["saml"] as const).pipe(Flag.withAlias("t")),
+      providerType: Flag.Literals("type", ["saml"] as const).pipe(Flag.withAlias("t")),
     };
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { type: "saml" },
+        flags: { providerType: "saml" },
         config,
-        aliases: { t: "type" },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -1384,7 +1397,7 @@ describe("withCommandTelemetry", () => {
   });
 
   it.live(
-    "records config diff --exit-code drift (exit 2) truthfully, without failure metadata",
+    "records an opted-in --exit-code drift (exit 2) truthfully, without failure metadata",
     () => {
       const analytics = mockContextualAnalytics();
       const processControl = mockProcessControl();
@@ -1393,14 +1406,14 @@ describe("withCommandTelemetry", () => {
         const pc = yield* ProcessControl;
         yield* pc.setExitCode(2);
       }).pipe(
-        withCommandTelemetry(),
+        withCommandTelemetry({ exitCodeTwoIsResult: true }),
         Effect.provide(
           Layer.mergeAll(
             analytics.layer,
             processControl.layer,
             mockOutput({ format: "json" }).layer,
-            Stdio.layerTest({ args: Effect.succeed(["config", "diff", "--exit-code"]) }),
-            commandRuntimeLayer(["config", "diff"]).pipe(Layer.provide(BunCrypto.layer)),
+            Stdio.layerTest({ args: Effect.succeed(["backups", "list", "--exit-code"]) }),
+            commandRuntimeLayer(["backups", "list"]).pipe(Layer.provide(BunCrypto.layer)),
           ),
         ),
         Effect.tap(() =>
@@ -1420,8 +1433,8 @@ describe("withCommandTelemetry", () => {
   it.live(
     "still collapses another command's process-controlled exit 2 to 1 (unknown classification)",
     () => {
-      // Only `config diff` gets the drift-signal exception above — any other
-      // command setting exit code 2 without failing the Effect keeps today's
+      // Only commands that opt in with `exitCodeTwoIsResult` get the drift-signal exception —
+      // any other command setting exit code 2 without failing the Effect keeps today's
       // behavior: collapse to 1 and fall back to the unknown classification.
       const analytics = mockContextualAnalytics();
       const processControl = mockProcessControl();
@@ -1499,9 +1512,9 @@ describe("withCommandTelemetry", () => {
         upgrade_url: "https://supabase.com/dashboard/org/env-org/billing",
       },
     });
-    const runGated = () => {
+    const runGated = (failure = gatedFailure) => {
       const analytics = mockContextualAnalytics();
-      return Effect.fail(gatedFailure).pipe(
+      return Effect.fail(failure).pipe(
         withCommandTelemetry(),
         Effect.provide(
           Layer.mergeAll(
@@ -1528,10 +1541,87 @@ describe("withCommandTelemetry", () => {
             expect(captured[0]?.properties).toMatchObject({
               feature_key: "branching_limit",
               org_slug: "env-org",
+              fix_kind: "plan",
             });
             expect(captured[1]?.properties).toMatchObject({
               exit_code: 1,
               error_category: "plan_limit",
+            });
+          }),
+        ),
+      ),
+    );
+
+    it.live("records an add-on denial as an add-on fix on the project its upgrade URL names", () =>
+      runGated(
+        new BranchesCreateUnexpectedStatusError({
+          status: 400,
+          body: "{}",
+          message: "unexpected create branch status 400",
+          entitlement: {
+            feature: "custom_domain",
+            upgrade_url:
+              "https://supabase.com/dashboard/project/abcdefghijklmnopqrst/settings/addons?panel=customDomain",
+          },
+        }),
+      ).pipe(
+        Effect.tap((captured) =>
+          Effect.sync(() => {
+            expect(captured[0]?.properties).toMatchObject({
+              feature_key: "custom_domain",
+              org_slug: "",
+              fix_kind: "addon",
+              groups: { project: "abcdefghijklmnopqrst" },
+            });
+            expect(
+              captured.find((event) => event.event === "cli_command_executed")?.properties,
+            ).toMatchObject({ groups: { project: "abcdefghijklmnopqrst" } });
+          }),
+        ),
+      ),
+    );
+
+    it.live("reads the org slug from the first org route in the upgrade URL's path", () =>
+      runGated(
+        new BranchesCreateUnexpectedStatusError({
+          status: 402,
+          body: "{}",
+          message: "unexpected create branch status 402",
+          entitlement: {
+            feature: "branching_limit",
+            upgrade_url: "https://supabase.com/dashboard/org/org/billing",
+          },
+        }),
+      ).pipe(
+        Effect.tap((captured) =>
+          Effect.sync(() => {
+            expect(captured[0]?.properties).toMatchObject({
+              org_slug: "org",
+              fix_kind: "plan",
+            });
+          }),
+        ),
+      ),
+    );
+
+    it.live("reads no org slug from an org route in the upgrade URL's query", () =>
+      runGated(
+        new BranchesCreateUnexpectedStatusError({
+          status: 400,
+          body: "{}",
+          message: "unexpected create branch status 400",
+          entitlement: {
+            feature: "custom_domain",
+            upgrade_url:
+              "https://supabase.com/dashboard/project/abcdefghijklmnopqrst/settings/addons?returnTo=/dashboard/org/env-org/billing",
+          },
+        }),
+      ).pipe(
+        Effect.tap((captured) =>
+          Effect.sync(() => {
+            expect(captured[0]?.properties).toMatchObject({
+              org_slug: "",
+              fix_kind: "addon",
             });
           }),
         ),
@@ -1759,7 +1849,7 @@ describe("withCommandTelemetry", () => {
     return Effect.void.pipe(
       withCommandTelemetry({
         flags: { schema: Option.some(["--linked"]) },
-        aliases: { s: "schema" },
+        config: { schema: Flag.String("schema").pipe(Flag.withAlias("s")) },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -1787,8 +1877,11 @@ describe("withCommandTelemetry", () => {
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { schema: Option.some(["public"]), linked: true },
-        aliases: { s: "schema" },
+        flags: { schema: ["public"], linked: true },
+        config: {
+          schema: Flag.String("schema").pipe(Flag.withAlias("s"), Flag.atLeast(0)),
+          linked: Flag.Boolean("linked"),
+        },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -1803,8 +1896,10 @@ describe("withCommandTelemetry", () => {
       ),
       Effect.tap(() =>
         Effect.sync(() => {
-          const flags = analytics.captured[0]?.properties.flags as Record<string, unknown>;
-          expect(Object.keys(flags).sort()).toEqual(["linked", "schema"]);
+          expect(analytics.captured[0]?.properties.flags).toEqual({
+            linked: true,
+            schema: "<redacted>",
+          });
         }),
       ),
     );
@@ -1815,8 +1910,11 @@ describe("withCommandTelemetry", () => {
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { schema: Option.some(["public"]), linked: true },
-        aliases: { s: "schema" },
+        flags: { schema: ["public"], linked: true },
+        config: {
+          schema: Flag.String("schema").pipe(Flag.withAlias("s"), Flag.atLeast(0)),
+          linked: Flag.Boolean("linked"),
+        },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -1831,9 +1929,10 @@ describe("withCommandTelemetry", () => {
       ),
       Effect.tap(() =>
         Effect.sync(() => {
-          const flags = analytics.captured[0]?.properties.flags as Record<string, unknown>;
-          expect(Object.keys(flags).sort()).toEqual(["linked", "schema"]);
-          expect(Object.keys(flags)).not.toContain("public");
+          expect(analytics.captured[0]?.properties.flags).toEqual({
+            linked: true,
+            schema: "<redacted>",
+          });
         }),
       ),
     );
@@ -2012,23 +2111,23 @@ describe("withCommandTelemetry", () => {
   it.live(
     "still redacts a global choice flag shadowed by a command's own differently-typed local flag (db diff's local string --output)",
     () => {
-      // `db diff` declares its own local `output: Flag.String("output")` (a file path) rather
-      // than a `Flag.Literals`. Simulated here: `output` is in the handler's own `flags` record
-      // (so `isFromHandler` is true) but absent from `config`, so it must not inherit safety from
-      // `GLOBAL_CHOICE_FLAG_NAMES` just because the CLI name collides with the global flag.
       const analytics = mockContextualAnalytics();
 
       return Effect.void.pipe(
-        withCommandTelemetry({ flags: { output: "diff.sql" } }),
+        withCommandTelemetry({
+          flags: { outputPath: "diff.sql" },
+          config: { outputPath: Flag.String("output").pipe(Flag.withAlias("o")) },
+        }),
         Effect.provide(
           Layer.mergeAll(
             analytics.layer,
             mockProcessControl().layer,
             mockOutput({ format: "text" }).layer,
             Stdio.layerTest({
-              args: Effect.succeed(["db", "diff", "--output", "diff.sql"]),
+              args: Effect.succeed(["db", "diff", "-o", "diff.sql"]),
             }),
             commandRuntimeLayer(["db", "diff"]).pipe(Layer.provide(BunCrypto.layer)),
+            Layer.succeed(OutputFlag, Option.some("json" as const)),
           ),
         ),
         Effect.tap(() =>

@@ -88,7 +88,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
         target: input.target,
       } satisfies ResolvedDbConnection);
     },
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 
   const connection = Layer.succeed(DbConnection, {
@@ -121,7 +121,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
         source: Option.isSome(flagValue) ? "flag" : "file",
         matchesLinkedRef: Option.isNone(flagValue),
       }),
-    resolveOptional: () => Effect.succeed(Option.some(VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(VALID_REF),
     promptProjectRef: () => Effect.succeed(VALID_REF),
   });
 

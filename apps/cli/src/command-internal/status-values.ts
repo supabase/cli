@@ -1,9 +1,11 @@
 import type { CliConfig } from "@supabase/config";
 import { Effect } from "effect";
 
+import { resolveStartGates } from "../commands/start/start.gates.ts";
 import { dockerfileServiceImageRaw } from "../shared/services/dockerfile-images.ts";
-import { serviceContainerIds } from "./docker-ids.ts";
+import { serviceContainerIds, serviceContainerName } from "./docker-ids.ts";
 import { resolveLocalConfigValues, type LocalConfigValues } from "./local-config-values.ts";
+import { SERVICE_CATALOG } from "./service-catalog.ts";
 
 /**
  * A status output field: the dotted key `--override-name <key>=<name>` matches against
@@ -139,6 +141,18 @@ const CONTAINER_INDEX = {
   studio: 8,
   edgeRuntime: 9,
 } as const;
+
+/** `serviceContainerIds`, minus the services `config` keeps `start` from running. */
+export function configEnabledServiceIds(
+  config: CliConfig,
+  projectId: string,
+): ReadonlyArray<string> {
+  const gates = resolveStartGates({ config, excludedKeys: new Set() });
+  const disabled = SERVICE_CATALOG.filter(
+    ({ service }) => service !== "postgres" && !gates[service],
+  ).map(({ containerSuffix }) => serviceContainerName(containerSuffix, projectId));
+  return serviceContainerIds(projectId).filter((id) => !disabled.includes(id));
+}
 
 /**
  * Derives {@link StatusContainerIds} from `serviceContainerIds`'s flat array for a given

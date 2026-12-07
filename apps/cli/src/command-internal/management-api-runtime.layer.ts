@@ -72,7 +72,7 @@ export function managementApiRuntime(subcommand: ReadonlyArray<string>) {
  *
  * `commandSettingsLayer`, `httpClientLayer`, and `CommandCredentials` are exposed at the top
  * level, not just piped into the platform API stack, because `Layer.provide` doesn't share a
- * service to siblings inside `Layer.mergeAll` (see the CLI Invariants in apps/cli/CLAUDE.md) —
+ * service to siblings inside `Layer.mergeAll` —
  * several handlers yield these services directly or bypass the typed Management API client.
  *
  * Layers are memoised by reference, so shared instances aren't rebuilt per merge/provide site.
@@ -130,7 +130,6 @@ export function managementApiRuntimeLayer(subcommand: ReadonlyArray<string>) {
     Layer.Error<typeof built>,
     Layer.Services<typeof built>
   > = built;
-  void _serviceCoverageCheck;
 
   return built;
 }

@@ -131,9 +131,9 @@ describe("buildSpanTree", () => {
       span({ spanId: "b", parentSpanId: "a", startMs: 10 }),
     ]);
 
-    // Exactly one top-level root: "child" never becomes its own disconnected root just because it
-    // sorted earliest. Which cycle member (a or b) ends up as that root is an arbitrary, equally
-    // valid choice — only that nothing is dropped and nothing extra gets promoted.
+    // One top-level root: "child" never becomes its own disconnected root just because it sorted
+    // earliest. Which cycle member (a or b) ends up as that root is an arbitrary, equally valid
+    // choice — only that nothing is dropped and nothing extra gets promoted.
     expect(tree).toHaveLength(1);
     expect(["a", "b"]).toContain(tree[0]!.span.spanId);
     const flattenedIds = flattenSpanTree(tree).map(({ span: s }) => s.spanId);

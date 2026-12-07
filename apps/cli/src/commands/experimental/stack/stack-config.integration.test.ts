@@ -571,6 +571,69 @@ issuer_url = ""
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
+  it.live("fetches every custom issuer's JWKS, with env overrides per entry", () =>
+    Effect.gen(function* () {
+      const keyFor = (kid: string) => ({ kty: "RSA", kid, n: "Ag", e: "AQAB" });
+      const server = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            port: 0,
+            fetch(request) {
+              const url = new URL(request.url);
+              const [, realm, ...rest] = url.pathname.split("/");
+              if (rest.join("/") === ".well-known/openid-configuration")
+                return Response.json({ jwks_uri: `${url.origin}/${realm}/jwks` });
+              if (rest.join("/") === "jwks")
+                return Response.json({
+                  keys: [
+                    realm === "clash" ? { ...keyFor("workos"), n: "Aw" } : keyFor(realm ?? ""),
+                  ],
+                });
+              return new Response(null, { status: 404 });
+            },
+          }),
+        ),
+        (server) => Effect.promise(() => server.stop(true)),
+      );
+      if (server.port === undefined) return yield* Effect.die("The JWKS server has no TCP port.");
+      const origin = `http://127.0.0.1:${server.port}`;
+      const root = yield* project(
+        `project_id = "stack-config-custom-issuers"
+[auth.third_party.workos]
+enabled = true
+issuer_url = "${origin}/workos"
+[auth.third_party.custom.zitadel]
+enabled = true
+issuer_url = "${origin}/zitadel"
+[auth.third_party.custom.keycloak]
+issuer_url = "${origin}/unused"
+`,
+        {
+          supabaseEnv: `SUPABASE_AUTH_THIRD_PARTY_CUSTOM_KEYCLOAK_ENABLED=true\nSUPABASE_AUTH_THIRD_PARTY_CUSTOM_KEYCLOAK_ISSUER_URL=${origin}/keycloak\n`,
+        },
+      );
+      const keys = yield* (yield* load(root)).keys;
+      const remoteJwks = yield* Schema.decodeEffect(
+        Schema.fromJsonString(Schema.Array(remoteJwkSchema)),
+      )(keys.remoteJwks ?? "[]");
+      expect(remoteJwks.map((key) => key.kid)).toEqual(["workos", "keycloak", "zitadel"]);
+
+      const clash = yield* project(
+        `project_id = "stack-config-custom-issuer-clash"
+[auth.third_party.workos]
+enabled = true
+issuer_url = "${origin}/workos"
+[auth.third_party.custom.legacy]
+enabled = true
+issuer_url = "${origin}/clash"
+`,
+      );
+      expect((yield* Effect.flip((yield* load(clash)).keys)).message).toBe(
+        'Invalid config: auth.third_party.workos and auth.third_party.custom.legacy both publish a signing key with kid "workos". Disable one of them.',
+      );
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
   it.effect("rejects an analytics backend the stack cannot represent", () =>
     Effect.gen(function* () {
       const root = yield* project(`project_id = "stack-config-analytics"

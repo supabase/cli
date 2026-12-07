@@ -657,6 +657,7 @@ describe("src/internal/index.ts export surface", () => {
         "cliConfigSmsProviderIssues",
         "cliConfigSmtpIssues",
         "cliConfigStandIn",
+        "cliConfigThirdPartyCustomIssues",
         "collectCliConfigEnvReferences",
         "createCliConfigDocumentText",
         "decodeCliConfigDocumentForValidationEffect",

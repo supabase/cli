@@ -299,14 +299,12 @@ describe("stack destroy", () => {
       const api = Layer.succeed(StackApi, {
         ...f.api,
         findDeleted: () =>
-          Effect.succeed(
-            Option.some({
-              id,
-              destroy: Effect.sync(() => {
-                destroyed += 1;
-              }),
+          Effect.succeedSome({
+            id,
+            destroy: Effect.sync(() => {
+              destroyed += 1;
             }),
-          ),
+          }),
       });
       const missing = mockCommandSettings({
         workdir: f.path.join(f.root, "deleted-worktree"),
@@ -334,14 +332,12 @@ describe("stack destroy", () => {
       const api = Layer.succeed(StackApi, {
         ...f.api,
         findDeleted: () =>
-          Effect.succeed(
-            Option.some({
-              id,
-              destroy: Effect.sync(() => {
-                destroyed += 1;
-              }),
+          Effect.succeedSome({
+            id,
+            destroy: Effect.sync(() => {
+              destroyed += 1;
             }),
-          ),
+          }),
       });
 
       const error = yield* stackDestroy({ ...f.flags, stack: [] }).pipe(

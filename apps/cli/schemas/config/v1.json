@@ -2890,6 +2890,33 @@
                 }
               },
               "additionalProperties": false
+            },
+            "custom": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "description": "Enable this third-party auth provider.",
+                    "default": false,
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^env\\((.*)\\)$"
+                      }
+                    ]
+                  },
+                  "issuer_url": {
+                    "type": "string",
+                    "description": "OIDC issuer URL, without the `/.well-known/openid-configuration` suffix: an absolute http or https URL with no credentials, query or fragment."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "description": "Custom OIDC issuers keyed by a name of lowercase letters, digits and underscores, starting with a letter. Used by the local stack only and not pushed to hosted projects."
             }
           },
           "additionalProperties": false
@@ -7903,6 +7930,33 @@
                               }
                             },
                             "additionalProperties": false
+                          },
+                          "custom": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "object",
+                              "properties": {
+                                "enabled": {
+                                  "description": "Enable this third-party auth provider.",
+                                  "default": false,
+                                  "anyOf": [
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^env\\((.*)\\)$"
+                                    }
+                                  ]
+                                },
+                                "issuer_url": {
+                                  "type": "string",
+                                  "description": "OIDC issuer URL, without the `/.well-known/openid-configuration` suffix: an absolute http or https URL with no credentials, query or fragment."
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "description": "Custom OIDC issuers keyed by a name of lowercase letters, digits and underscores, starting with a letter. Used by the local stack only and not pushed to hosted projects."
                           }
                         },
                         "additionalProperties": false

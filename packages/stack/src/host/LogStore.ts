@@ -34,7 +34,10 @@ import {
 } from "./LogRecord.ts";
 
 /** A log store operation that failed. */
-export class LogStoreError extends Schema.TaggedError<LogStoreError>()("LogStoreError", {
+export class LogStoreError extends Schema.TaggedError<
+  LogStoreError,
+  { readonly brand: unique symbol }
+>()("LogStoreError", {
   operation: Schema.String,
   message: Schema.String,
   cause: Schema.optionalKey(Schema.Defect()),
@@ -259,7 +262,7 @@ const makeReader = (fs: FileSystem.FileSystem, path: Path.Path) => {
           ),
         ),
         Effect.map(Option.getOrElse(() => new Uint8Array(0))),
-        Effect.map(Option.some),
+        Effect.asSome,
       ),
     ).pipe(
       Effect.catchIf(isNotFound, () => Effect.succeed(Option.none<Uint8Array>())),
@@ -654,7 +657,7 @@ export const make = Effect.fn("LogStore.make")(function* (options: LogStoreOptio
     // An unreadable listing defers choosing the next generation to the first append.
     const existing = yield* reader.segments(directory).pipe(
       retryShared,
-      Effect.map(Option.some),
+      Effect.asSome,
       Effect.catch((error) =>
         Effect.logWarning(`Unable to list logs in ${directory}`, error).pipe(
           Effect.as(Option.none<ReadonlyArray<{ generation: number; size: number }>>()),

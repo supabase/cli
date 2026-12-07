@@ -145,9 +145,9 @@ jobs:
         if: steps.guidance-support.outputs.available == 'true'
         continue-on-error: true
         timeout-minutes: 2
-        uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.11.6
+          version: 2026.11.14
           install_args: node bun pnpm
 
       - name: Install locked collector dependencies
@@ -199,7 +199,7 @@ jobs:
         id: guidance-artifact
         continue-on-error: true
         timeout-minutes: 1
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-guidance
           path: |
@@ -258,7 +258,7 @@ jobs:
         if: needs.docs-guidance.outputs.artifact_id != ''
         continue-on-error: true
         timeout-minutes: 1
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.docs-guidance.outputs.artifact_id }}
           merge-multiple: true
@@ -382,7 +382,7 @@ jobs:
 
       - name: Upload Claude findings
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: claude-findings
           path: |
@@ -438,7 +438,7 @@ jobs:
         if: needs.docs-guidance.outputs.artifact_id != ''
         continue-on-error: true
         timeout-minutes: 1
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.docs-guidance.outputs.artifact_id }}
           merge-multiple: true
@@ -466,7 +466,7 @@ jobs:
         # killing the job regardless of timeout-minutes). A dependabot.yml ignore entry for
         # openai/codex-action stops an automated bump from silently regressing this pin;
         # re-verify both issues are closed before ever re-bumping it.
-        uses: &codex-action-pin openai/codex-action@52fe01ec70a42f454c9d2ebd47598f9fd6893d56 # v1.11
+        uses: &codex-action-pin openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.11
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           prompt-file: .github/ai-review/codex-review-prompt.md
@@ -501,7 +501,7 @@ jobs:
 
       - name: Upload Codex findings
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: codex-findings
           path: /tmp/ai-review/codex-findings.json
@@ -559,14 +559,14 @@ jobs:
 
       - name: Download Claude findings
         if: needs.claude-review.result == 'success'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: claude-findings
           path: ${{ runner.temp }}/claude-in
 
       - name: Download Codex findings
         if: needs.codex-review.result == 'success'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: codex-findings
           path: ${{ runner.temp }}/codex-in
@@ -576,7 +576,7 @@ jobs:
         if: needs.docs-guidance.outputs.artifact_id != ''
         continue-on-error: true
         timeout-minutes: 1
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.docs-guidance.outputs.artifact_id }}
           merge-multiple: true
@@ -677,7 +677,7 @@ jobs:
 
       - name: Upload merged review
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: merged-review
           path: /tmp/ai-review/merged-review.json
@@ -686,7 +686,7 @@ jobs:
       # post-review anchors inline comments against this diff, not the pulls API diff, which
       # rejects PRs over 20,000 lines or 300 files.
       - name: Upload PR diff
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-diff
           path: /tmp/ai-review/pr.diff
@@ -733,7 +733,7 @@ jobs:
         if: needs.docs-guidance.outputs.artifact_id != ''
         continue-on-error: true
         timeout-minutes: 1
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.docs-guidance.outputs.artifact_id }}
           merge-multiple: true
@@ -745,13 +745,13 @@ jobs:
         run: *guidance-fallback
 
       - name: Download merged review
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: merged-review
           path: /tmp/ai-review
 
       - name: Download PR diff
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pr-diff
           path: /tmp/ai-review

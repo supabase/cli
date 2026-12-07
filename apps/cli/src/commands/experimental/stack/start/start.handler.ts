@@ -1025,8 +1025,8 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
           continue;
         const status = yield* stack.services.get(candidate.id).pipe(
           Effect.flatMap((instance) => instance.status),
-          Effect.map(Option.some),
-          Effect.catchTag("StackError", () => Effect.succeed(Option.none())),
+          Effect.asSome,
+          Effect.catchTag("StackError", () => Effect.succeedNone),
         );
         if (
           Option.isSome(status) &&

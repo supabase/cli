@@ -411,7 +411,7 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
             encodeDbSettingsBody({ changes, local, remote }),
             [],
             (body) =>
-              api.v1.updatePostgresConfig({ ref, ...body }).pipe(
+              api.v1.patchPostgresConfig({ ref, ...body }).pipe(
                 Effect.catch(
                   mapHttpError({
                     networkError: ConfigPushDbUpdateNetworkError,

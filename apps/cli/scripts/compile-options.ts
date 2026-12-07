@@ -13,7 +13,9 @@ export const compileOptions = {
   format: "esm",
   // `oxfmt` is an optional peer of `@supabase/postgrest-typegen`, loaded only by the default
   // TypeScript formatter; `gen types` supplies its own, so the binary ships without it.
-  external: ["oxfmt"],
+  // `@react-email/render` is an optional peer of `posthog-node`, loaded only by its email
+  // rendering API, which the CLI's telemetry client never calls.
+  external: ["oxfmt", "@react-email/render"],
 } as const satisfies Partial<Bun.BuildConfig>;
 
 /**
