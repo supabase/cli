@@ -321,6 +321,8 @@ describe("init", () => {
       yield* fs.makeDirectory(supabaseDir, { recursive: true });
       yield* fs.writeFileString(path.join(supabaseDir, "config.json"), "{}\n");
       yield* fs.writeFileString(path.join(supabaseDir, "config.jsonc"), "");
+      // An existing README keeps init from failing on the README write before it reaches the config.
+      yield* fs.writeFileString(path.join(supabaseDir, "README.md"), "");
       yield* fs.chmod(supabaseDir, 0o555);
       const { layer } = setup(tempDir);
 
