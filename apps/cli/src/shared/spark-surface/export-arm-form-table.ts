@@ -8,7 +8,7 @@ import { Effect, FileSystem, Path, Schema } from "effect";
 import type { Command } from "effect/cli";
 import process from "node:process";
 
-import { rootCommandForFeatures } from "../../cli/root.ts";
+import { postgresCommands } from "../../cli/root.ts";
 import { armFormTable } from "./arm-form.ts";
 
 const leafCommands = (
@@ -24,13 +24,7 @@ const leafCommands = (
 
 /** The table the export writes, over every listed leaf command of the Postgres tree. */
 export const currentArmFormTable = () =>
-  armFormTable(
-    leafCommands(
-      rootCommandForFeatures({ stackBackend: "stack" }).subcommands.flatMap(
-        (group) => group.commands,
-      ),
-    ),
-  );
+  armFormTable(leafCommands(postgresCommands({ stackBackend: "stack" })));
 
 if (import.meta.main) {
   await Effect.runPromise(

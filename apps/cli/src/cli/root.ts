@@ -173,7 +173,7 @@ const agentDefaultOutputFormatFor = (
     : "json";
 
 /** The root commands of a Postgres project. */
-const postgresCommands = (options: RootCommandFeatures) =>
+export const postgresCommands = (options: RootCommandFeatures) =>
   [
     backupsCommand,
     bootstrapCommand,
