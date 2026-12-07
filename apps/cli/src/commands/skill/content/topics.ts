@@ -1,8 +1,10 @@
 import { Option } from "effect";
 import dbQueryBody from "./db-query.md" with { type: "text" };
 import functionsBody from "./functions.md" with { type: "text" };
+import localDevBody from "./local-dev.md" with { type: "text" };
 import migrationsBody from "./migrations.md" with { type: "text" };
 import overviewBody from "./overview.md" with { type: "text" };
+import testDbBody from "./test-db.md" with { type: "text" };
 
 interface TopicDefinition {
   readonly slug: string;
@@ -25,7 +27,7 @@ export const topics = [
     title: "Running SQL with db query",
     summary: "Run SQL safely against local and hosted databases.",
     body: dbQueryBody,
-    related: ["migrations"],
+    related: ["migrations", "local-dev"],
   },
   {
     slug: "functions",
@@ -34,11 +36,23 @@ export const topics = [
     body: functionsBody,
   },
   {
+    slug: "local-dev",
+    title: "Local stack: start, status, stop",
+    summary: "Start, check, and stop the local stack.",
+    body: localDevBody,
+  },
+  {
     slug: "migrations",
     title: "Schema changes and migrations",
     summary: "Create, diff, apply, push, and repair migrations.",
     body: migrationsBody,
     related: ["db-query"],
+  },
+  {
+    slug: "test-db",
+    title: "Database tests with test db",
+    summary: "Run pgTAP tests and recover from failures.",
+    body: testDbBody,
   },
 ] as const satisfies ReadonlyArray<TopicDefinition>;
 
