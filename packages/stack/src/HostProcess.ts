@@ -509,6 +509,10 @@ const spawnOwner = Effect.fn("HostProcess.spawnOwner")(function* (
                 ],
                 {
                   cwd: process.cwd(),
+                  // The owner proxies API traffic but does little JS work per request, so the top JIT
+                  // tier (FTL) adds memory without measurable speed. Lower tiers stay on: disabling
+                  // them slows the gateway. A value the user already set wins.
+                  env: { BUN_JSC_useFTLJIT: "0", ...process.env },
                   detached: true,
                   windowsHide: true,
                   stdio: [
