@@ -18,7 +18,9 @@ export type BranchCli<E = Error> = (
 const COMMAND_TIMEOUT = 20_000;
 const POLL_INTERVAL = "2 seconds";
 const READINESS_TIMEOUT = Duration.seconds(60);
-const REMOVAL_TIMEOUT = Duration.seconds(120);
+const REMOVAL_TIMEOUT = Duration.seconds(240);
+const CREATE_RETRY_SPACING = "10 seconds";
+const CREATE_RETRIES = 2;
 const UnknownFromJsonString = Schema.fromJsonString(Schema.Unknown);
 const BranchListItem = Schema.Struct({
   name: Schema.String,
@@ -137,10 +139,10 @@ function branchRefFromCreate(
   );
 }
 
-// The platform rejects `branches create` with a 400 when the database it configures restarts, or its
-// TLS connection drops while setting the database password, mid-create.
+// The platform rejects `branches create` when the database it configures restarts or drops its
+// connection while setting the database password, or when its auth check hiccups, mid-create.
 const PLATFORM_TRANSIENT_CREATE_REJECTION =
-  /\b57P01\b|the database system is shutting down|Failed to update password: Client network socket disconnected before secure TLS connection was established/u;
+  /\b57P01\b|the database system is shutting down|Failed to update password: (?:Client network socket disconnected before secure TLS connection was established|Connection terminated unexpectedly)|\bECONNREFUSED\b|\bECONNRESET\b|Failed to check user auth status/u;
 
 function isPlatformTransientCreateRejection(error: unknown): boolean {
   return (
@@ -149,7 +151,7 @@ function isPlatformTransientCreateRejection(error: unknown): boolean {
   );
 }
 
-/** Runs `branches create`, re-issuing it once when the platform rejected it with a transient mid-create failure. */
+/** Runs `branches create`, re-issuing it up to {@link CREATE_RETRIES} times when the platform rejected it with a transient mid-create failure. */
 export function runLiveBranchCreateEffect<E>(
   cli: BranchCli<E>,
   project: LiveProject,
@@ -168,17 +170,24 @@ export function runLiveBranchCreateEffect<E>(
       listed ? removeLiveBranchByNameEffect(cli, project, name) : Effect.succeed(true as const),
     ),
   );
-  return create.pipe(
+  // A rejected create can leave a half-made branch behind, so clear it before the next attempt;
+  // a failed cleanup is not transient and ends the retries.
+  const attempt = create.pipe(
     Effect.catchIf(isPlatformTransientCreateRejection, (rejected) =>
       clearRejected.pipe(
         Effect.mapError(
           (cleanup) =>
             new AggregateError([rejected, cleanup], "Branch create retry cleanup failed"),
         ),
-        Effect.andThen(create),
+        Effect.andThen(Effect.fail(rejected)),
       ),
     ),
   );
+  return Effect.retry(attempt, {
+    schedule: Schedule.spaced(CREATE_RETRY_SPACING),
+    times: CREATE_RETRIES,
+    while: isPlatformTransientCreateRejection,
+  });
 }
 
 /** Creates one named branch and captures its immutable reference before polling readiness. */

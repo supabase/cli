@@ -39,6 +39,15 @@ function result(stdout = "", stderr = "", exitCode = 0) {
   return { stdout, stderr, exitCode };
 }
 
+// Create retries are spaced on the clock, so drive the test clock past every retry gap.
+function withCreateRetries<A, E>(effect: Effect.Effect<A, E>) {
+  return Effect.gen(function* () {
+    const fiber = yield* effect.pipe(Effect.forkChild({ startImmediately: true }));
+    for (let gap = 0; gap < 2; gap += 1) yield* TestClock.adjust("10 seconds");
+    return yield* Fiber.join(fiber);
+  });
+}
+
 function statefulCli(state: State): BranchCli {
   return (args) =>
     Effect.gen(function* () {
@@ -262,7 +271,7 @@ describe("live branch lifecycle helpers", () => {
               return result(yield* json(state.listed ? [defaultBranch, branch] : [defaultBranch]));
             return result();
           });
-        const ref = yield* createLiveBranchEffect(cli, project, branch.name);
+        const ref = yield* withCreateRetries(createLiveBranchEffect(cli, project, branch.name));
         expect(ref).toBe(branchRef);
         expect(creates).toBe(2);
         const deleteIndex = state.calls.indexOf(
@@ -275,36 +284,42 @@ describe("live branch lifecycle helpers", () => {
       }),
   );
 
-  it.effect("re-issues create once after the platform drops TLS while setting the password", () =>
+  it.effect("re-issues create after a transient platform connection failure mid-create", () =>
     Effect.gen(function* () {
-      let creates = 0;
-      const cli: BranchCli = (args) =>
-        Effect.gen(function* () {
-          if (args[1] === "create") {
-            creates += 1;
-            return creates === 1
-              ? result(
-                  yield* json({
-                    _tag: "Error",
-                    error: {
-                      message:
-                        'unexpected create branch status 400: {"message":"Failed to update password: Client network socket disconnected before secure TLS connection was established"}',
-                    },
-                  }),
-                  "",
-                  1,
-                )
-              : result(yield* json(branch));
-          }
-          return result(yield* json([defaultBranch]));
-        });
-      const ref = yield* createLiveBranchEffect(cli, project, branch.name);
-      expect(ref).toBe(branchRef);
-      expect(creates).toBe(2);
+      const rejections = [
+        "Failed to update password: Client network socket disconnected before secure TLS connection was established",
+        "Failed to update password: Connection terminated unexpectedly",
+        "connect ECONNREFUSED 2600:1f18::1:5432",
+        "read ECONNRESET",
+        "Failed to check user auth status",
+      ];
+      for (const rejection of rejections) {
+        let creates = 0;
+        const cli: BranchCli = (args) =>
+          Effect.gen(function* () {
+            if (args[1] === "create") {
+              creates += 1;
+              return creates === 1
+                ? result(
+                    yield* json({
+                      _tag: "Error",
+                      error: { message: `unexpected create branch status 400: ${rejection}` },
+                    }),
+                    "",
+                    1,
+                  )
+                : result(yield* json(branch));
+            }
+            return result(yield* json([defaultBranch]));
+          });
+        const ref = yield* withCreateRetries(createLiveBranchEffect(cli, project, branch.name));
+        expect(ref, rejection).toBe(branchRef);
+        expect(creates, rejection).toBe(2);
+      }
     }),
   );
 
-  it.effect("fails a create rejected by a second platform database restart", () =>
+  it.effect("fails a create the platform keeps rejecting after every retry", () =>
     Effect.gen(function* () {
       let creates = 0;
       const cli: BranchCli = (args) =>
@@ -315,10 +330,12 @@ describe("live branch lifecycle helpers", () => {
           }
           return result(yield* json([defaultBranch]));
         });
-      const exit = yield* Effect.exit(createLiveBranchEffect(cli, project, branch.name));
+      const exit = yield* withCreateRetries(
+        Effect.exit(createLiveBranchEffect(cli, project, branch.name)),
+      );
       if (!Exit.isFailure(exit)) throw new Error("expected create failure");
       expect(String(exit.cause)).toContain("the database system is shutting down");
-      expect(creates).toBe(2);
+      expect(creates).toBe(3);
     }),
   );
 
@@ -396,7 +413,7 @@ describe("live branch lifecycle helpers", () => {
       const cleanup = yield* createLiveBranchEffect(cli, project, branch.name).pipe(
         Effect.forkChild({ startImmediately: true }),
       );
-      yield* TestClock.adjust("120 seconds");
+      yield* TestClock.adjust("240 seconds");
       const exit = yield* Fiber.await(cleanup);
       if (!Exit.isFailure(exit)) throw new Error("expected bounded cleanup failure");
       const failure = Cause.squash(exit.cause);
@@ -416,7 +433,7 @@ describe("live branch lifecycle helpers", () => {
       const waiting = yield* awaitLiveBranchRemovedEffect(cli, project, branchRef).pipe(
         Effect.forkChild({ startImmediately: true }),
       );
-      yield* TestClock.adjust("120 seconds");
+      yield* TestClock.adjust("240 seconds");
       const exit = yield* Fiber.await(waiting);
       if (!Exit.isFailure(exit)) throw new Error("expected removal timeout");
       expect(String(exit.cause)).toContain("timed out");

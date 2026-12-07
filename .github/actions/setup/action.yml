@@ -192,10 +192,20 @@ runs:
         # PR title separately.
         HUSKY: "0"
       run: |
+        # A single tarball the registry briefly refuses (5xx, or a firewall 451 that clears on its
+        # own) would otherwise fail every job of the run; the install is idempotent, so retry it.
+        install() {
+          for attempt in 1 2 3; do
+            pnpm install --frozen-lockfile && return 0
+            [ "$attempt" = 3 ] || sleep $((attempt * 20))
+          done
+          return 1
+        }
+
         if [ -z "$DEPENDENCY_FIREWALL_TOKEN" ]; then
           echo "Dependency Firewall token unavailable; using default npm registry."
-          pnpm install --frozen-lockfile
-          exit 0
+          install
+          exit $?
         fi
 
         npmrc="${RUNNER_TEMP}/dependency-firewall.npmrc"
@@ -203,7 +213,8 @@ runs:
           echo "registry=https://firewall.depthfirst.com/npm/"
           echo "//firewall.depthfirst.com/npm/:_authToken=${DEPENDENCY_FIREWALL_TOKEN}"
         } > "$npmrc"
-        NPM_CONFIG_USERCONFIG="$npmrc" pnpm install --frozen-lockfile
+        export NPM_CONFIG_USERCONFIG="$npmrc"
+        install
 
     # Pruning keeps only this checkout's packages, so only the default branch
     # prunes; other branches would evict each other's dependencies.
