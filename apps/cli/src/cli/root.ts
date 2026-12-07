@@ -220,7 +220,7 @@ export const postgresCommands = (options: RootCommandFeatures) =>
   ] as const;
 
 /** Every command of the Spark command table, as it runs on a Spark project, at its root path. */
-const sparkTreeCommands = [
+export const sparkTreeCommands = [
   sparkInitCommand,
   stackStartAliasCommand,
   stackStatusAliasCommand,

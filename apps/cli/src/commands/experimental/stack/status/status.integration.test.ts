@@ -16,6 +16,7 @@ import {
   mockTelemetryStateTracked,
 } from "../../../../../tests/helpers/command-mocks.ts";
 import { runtimeInfoLayer } from "../../../../shared/runtime/runtime-info.layer.ts";
+import { OutputFlag } from "../../../../command-internal/global-flags.ts";
 import { StackApi, StackTargetResolver } from "../stack.shared.ts";
 import type { StackStatusFlags } from "./status.command.ts";
 import { stackStatus } from "./status.handler.ts";
@@ -204,6 +205,7 @@ const runStatus = (input: {
   readonly members?: ReadonlyArray<{ readonly id: string; readonly activation: "eager" | "lazy" }>;
   readonly reachable?: boolean;
   readonly outputFormat?: StatusOutputFormat;
+  readonly output?: "env" | "json";
   readonly config?: "missing" | "invalid" | "explicit" | "multiline-functions-env";
   readonly stackCredentials?: StackCredentials;
   readonly credentialsUnavailable?: boolean;
@@ -292,6 +294,9 @@ const runStatus = (input: {
       BunServices.layer,
       BunCrypto.layer,
       runtimeInfoLayer,
+      input.output === undefined
+        ? Layer.empty
+        : Layer.succeed(OutputFlag, Option.some(input.output)),
     );
     if (input.config === "explicit" || input.config === "multiline-functions-env")
       yield* seedLock(root).pipe(Effect.provide(layer));
@@ -917,6 +922,37 @@ it.effect("the status JSON env map equals the status --env export for the same s
     )(exported.out.stdoutText);
     expect(result.env).toEqual(exportedValues);
     expect(result.env.REST_URL).toBe("http://127.0.0.1:54321/rest/v1");
+  }),
+);
+
+it.effect("-o env and -o json export the variables --env does", () =>
+  Effect.gen(function* () {
+    const services = [
+      makeService({
+        id: "database-id",
+        creation: database,
+        statusCalls: { value: 0 },
+        observation: makeObservation("database-id", database, {
+          lifecycle: "running",
+          health: "healthy",
+          endpoints: [{ name: "sql", protocol: "tcp", host: "127.0.0.1", port: 54322 }],
+        }),
+      }),
+    ];
+    const envFlag = yield* runStatus({ services, reachable: true, flags: flags({ env: true }) });
+    yield* envFlag.effect;
+    const envOutput = yield* runStatus({ services, reachable: true, output: "env" });
+    yield* envOutput.effect;
+    const jsonOutput = yield* runStatus({ services, reachable: true, output: "json" });
+    yield* jsonOutput.effect;
+
+    expect(envFlag.out.stdoutText).toContain("DB_URL=");
+    expect(envOutput.out.stdoutText).toBe(envFlag.out.stdoutText);
+    const values = yield* Schema.decodeEffect(
+      Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+    )(jsonOutput.out.stdoutText);
+    expect(values).toMatchObject({ DB_URL: expect.stringContaining("127.0.0.1:54322") });
+    expect(Object.keys(values)).toEqual(Object.keys(values).toSorted());
   }),
 );
 

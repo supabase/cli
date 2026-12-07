@@ -1,10 +1,13 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
+import type { Command } from "effect/cli";
 
+import { sparkTreeCommands } from "../../cli/root.ts";
+import { commandFlagsFor } from "../cli/subcommand-flag-suggestions.ts";
 import { acceptedForms, armForm, ARMS, type ArmId } from "./arm-form.ts";
 import { currentArmFormTable } from "./export-arm-form-table.ts";
-import { commandSet, sparkUnsupportedFlags } from "./spark-commands.ts";
+import { commandSet, SPARK_COMMANDS, sparkUnsupportedFlags } from "./spark-commands.ts";
 
 describe("armForm", () => {
   it.each<[ArmId, ReadonlyArray<string>]>([
@@ -96,6 +99,27 @@ describe("commandSet", () => {
   ])("puts %j in %s", (path, set) => {
     expect(commandSet(path)).toBe(set);
   });
+});
+
+describe("SPARK_COMMANDS", () => {
+  it.each(SPARK_COMMANDS.filter((entry) => entry.sparkFlags !== "all"))(
+    "lists the flags the Spark `$command` parses",
+    ({ command, sparkFlags }) => {
+      let commands: ReadonlyArray<Command.Command.Any> = sparkTreeCommands;
+      let leaf: Command.Command.Any | undefined;
+      for (const token of command.split(" ")) {
+        leaf = commands.find((candidate) => candidate.name === token);
+        commands = leaf?.subcommands.flatMap((group) => group.commands) ?? [];
+      }
+      expect(leaf).toBeDefined();
+      if (leaf === undefined) return;
+      expect(
+        commandFlagsFor(leaf)
+          .map(({ name }) => name)
+          .toSorted(),
+      ).toEqual([...sparkFlags].toSorted());
+    },
+  );
 });
 
 describe("sparkUnsupportedFlags", () => {
