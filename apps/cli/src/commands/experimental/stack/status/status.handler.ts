@@ -4,6 +4,7 @@ import type { Observation, PlannedInstance, ServiceCreation, Stack } from "@supa
 import type { StackCredentials, StackError } from "@supabase/stack/effect";
 import { Output } from "../../../../shared/output/output.service.ts";
 import { OutputFlag } from "../../../../command-internal/global-flags.ts";
+import { encodeSortedJson } from "../../../../command-internal/output.encoders.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import type { StackRuntime } from "../../../../command-internal/stack-runtime.ts";
@@ -353,13 +354,19 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
     const path = yield* Path.Path;
     const api = yield* StackApi;
     const outputFlag = yield* Effect.serviceOption(OutputFlag);
-    yield* rejectStackOutput(outputFlag).pipe(
+    // `-o env` and `-o json` export the variables, as Postgres `status` does; other formats are refused.
+    const envOutput = Option.flatten(outputFlag).pipe(
+      Option.filter((format) => format === "env" || format === "json"),
+    );
+    const exportEnv = flags.env || Option.isSome(envOutput);
+    yield* rejectStackOutput(Option.isSome(envOutput) ? Option.none() : outputFlag).pipe(
       Effect.mapError(
         (error) =>
           new StackCommandStatusError({
             reason: "flags",
             message: error.message,
-            suggestion: "Use --output-format json, --output-format text, or --env.",
+            suggestion:
+              "Use -o env, -o json, --output-format json, --output-format text, or --env.",
             cause: error,
           }),
       ),
@@ -368,7 +375,7 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
       stack: Option.getOrUndefined(flags.stack),
       stackId: Option.getOrUndefined(flags.stackId),
     }).pipe(Effect.mapError(mapTargetError((props) => new StackCommandStatusError(props))));
-    if (!flags.env && flags.overrideName.length > 0)
+    if (!exportEnv && flags.overrideName.length > 0)
       return yield* new StackCommandStatusError({
         reason: "flags",
         message: "--override-name requires --env.",
@@ -391,7 +398,7 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
     const members = observed.observed.flatMap(({ instance, observation }) =>
       memberIds.has(instance.id) ? [{ service: instance.service, observation }] : [],
     );
-    if (flags.env) {
+    if (exportEnv) {
       const database = observed.observed.find(
         ({ instance }) =>
           memberIds.has(instance.id) &&
@@ -427,7 +434,9 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
         });
       const connections = stackConnections(members);
       const values = stackEnvValues(connections, identity, envNames);
-      if (output.format === "text") yield* output.raw(yield* encodeStackEnv(values));
+      if (Option.contains(envOutput, "json")) yield* output.raw(encodeSortedJson(values));
+      else if (Option.isSome(envOutput) || output.format === "text")
+        yield* output.raw(yield* encodeStackEnv(values));
       else yield* output.result(values);
       return;
     }
