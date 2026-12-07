@@ -35,13 +35,18 @@ const context = (opts: {
   readonly agent?: "yes" | "no";
   readonly detectedTool?: string;
   readonly profile?: string;
+  readonly dashboardUrl?: string;
   readonly processControl?: ReturnType<typeof mockProcessControl>;
 }) =>
   Layer.mergeAll(
     opts.agent === undefined ? Layer.empty : Layer.succeed(AgentFlag, opts.agent),
     Layer.succeed(AiTool, { name: Option.fromUndefinedOr(opts.detectedTool) }),
     Layer.succeed(CliArgs, { args: SECRET_ARGV }),
-    mockCommandSettings({ workdir: "/tmp", profile: opts.profile }),
+    mockCommandSettings({
+      workdir: "/tmp",
+      profile: opts.profile,
+      dashboardUrl: opts.dashboardUrl,
+    }),
     (opts.processControl ?? mockProcessControl()).layer,
   );
 
@@ -80,9 +85,45 @@ describe("agent sign-up hint in machine output", () => {
       expect(infoMessages(out)[0]).toContain("https://supabase.green/dashboard/sign-up");
     }).pipe(
       Effect.provide(
+        Layer.merge(
+          out.layer,
+          context({
+            agent: "yes",
+            profile: "supabase-staging",
+            dashboardUrl: "https://supabase.green/dashboard",
+          }),
+        ),
+      ),
+    );
+  });
+
+  it.effect("tells the human to log in to the same built-in profile", () => {
+    const out = mockOutput({ format: "json" });
+    return Effect.gen(function* () {
+      yield* failWith(tokenError());
+      expect(infoMessages(out)[0]).toContain(
+        "run `supabase login --profile supabase-staging` in their own terminal",
+      );
+    }).pipe(
+      Effect.provide(
         Layer.merge(out.layer, context({ agent: "yes", profile: "supabase-staging" })),
       ),
     );
+  });
+
+  it.effect("links a custom profile's own dashboard without naming its file", () => {
+    const out = mockOutput({ format: "json" });
+    const error = new AccessTokenRequiredError({
+      message: MISSING_TOKEN,
+      profile: "acme",
+      dashboardUrl: "https://dash.acme.dev",
+    });
+    return Effect.gen(function* () {
+      yield* failWith(error);
+      const [hint] = infoMessages(out);
+      expect(hint).toContain("sign up at https://dash.acme.dev/sign-up");
+      expect(hint).toContain("`supabase login` with the same `--profile` as your command");
+    }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
   });
 
   it.effect("never echoes the command's arguments", () => {
@@ -151,6 +192,16 @@ describe("agent sign-up hint in machine output", () => {
       yield* failWith(error);
       expect(infoMessages(out)[0]).toContain("https://supabase.green/dashboard/sign-up");
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
+  it.effect("links the default dashboard when no settings or profile are available", () => {
+    const out = mockOutput({ format: "json" });
+    return Effect.gen(function* () {
+      yield* emitAgentSignupHint({ error: tokenError() });
+      const [hint] = infoMessages(out);
+      expect(hint).toContain(SIGN_UP);
+      expect(hint).toContain("run `supabase login` in their own terminal");
+    }).pipe(Effect.provide(out.layer));
   });
 
   it.effect("finds a missing login wrapped as the cause of another error", () => {

@@ -53,6 +53,7 @@ export const makeCommandPlatformApi = Effect.gen(function* () {
     return yield* new AccessTokenRequiredError({
       message: MISSING_TOKEN_MESSAGE,
       profile: cliSettings.profile,
+      dashboardUrl: cliSettings.dashboardUrl,
     });
   }
   yield* debugLogger.debug(`Supabase CLI ${CLI_VERSION}`);
@@ -62,6 +63,7 @@ export const makeCommandPlatformApi = Effect.gen(function* () {
     return yield* new AccessTokenRequiredError({
       message: MISSING_TOKEN_MESSAGE,
       profile: cliSettings.profile,
+      dashboardUrl: cliSettings.dashboardUrl,
     });
   }
 

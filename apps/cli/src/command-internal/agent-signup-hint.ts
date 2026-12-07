@@ -2,7 +2,7 @@ import { Effect, Option, Predicate } from "effect";
 
 import { CommandSettings } from "../config/command-settings.service.ts";
 import { emitNudge } from "./nudge.ts";
-import { dashboardUrl } from "./profile.ts";
+import { dashboardUrl, isBuiltinProfileName } from "./profile.ts";
 
 const MISSING_LOGIN_TAGS: ReadonlySet<string> = new Set([
   "AccessTokenRequiredError",
@@ -14,7 +14,7 @@ const MISSING_LOGIN_TAGS: ReadonlySet<string> = new Set([
 
 const isTaggedMissingLogin = (
   u: unknown,
-): u is { readonly _tag: string; readonly profile?: unknown } =>
+): u is { readonly _tag: string; readonly profile?: unknown; readonly dashboardUrl?: unknown } =>
   Predicate.hasProperty(u, "_tag") && typeof u._tag === "string" && MISSING_LOGIN_TAGS.has(u._tag);
 
 const missingLoginError = (error: unknown) => {
@@ -38,17 +38,27 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
     if (hinted.has(error)) return;
     hinted.add(error);
   }
-  const stamped = missingLoginError(error)?.profile;
-  const settings = yield* Effect.serviceOption(CommandSettings);
+  const stamped = missingLoginError(error);
+  const settings = Option.getOrUndefined(yield* Effect.serviceOption(CommandSettings));
   const profile =
-    typeof stamped === "string"
-      ? stamped
-      : Option.match(settings, { onNone: () => "supabase", onSome: (s) => s.profile });
+    typeof stamped?.profile === "string" ? stamped.profile : (settings?.profile ?? "supabase");
+  const dashboard =
+    typeof stamped?.dashboardUrl === "string"
+      ? stamped.dashboardUrl
+      : typeof stamped?.profile === "string"
+        ? dashboardUrl(stamped.profile)
+        : (settings?.dashboardUrl ?? dashboardUrl(profile));
+  const login =
+    profile === "supabase"
+      ? "`supabase login`"
+      : isBuiltinProfileName(profile)
+        ? `\`supabase login --profile ${profile}\``
+        : "`supabase login` with the same `--profile` as your command";
   yield* emitNudge(
     [
       "This needs a Supabase account. You can't sign up or log in for your human, so stop and:",
-      `  1. Ask your human to sign up at ${dashboardUrl(profile)}/sign-up`,
-      "  2. Ask them to run `supabase login` in their own terminal",
+      `  1. Ask your human to sign up at ${dashboard}/sign-up`,
+      `  2. Ask them to run ${login} in their own terminal`,
       "  3. Re-run your command",
     ].join("\n"),
   );
