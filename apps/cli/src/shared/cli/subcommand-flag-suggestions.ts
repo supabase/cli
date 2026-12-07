@@ -35,7 +35,7 @@ interface CommandWithHelpDoc extends Command.Command.Any {
 /** `"optional-value"` is a switch when bare and takes a value only through `=` (`--remote`). */
 type FlagArity = "switch" | "value" | "optional-value";
 
-interface CommandFlag {
+export interface CommandFlag {
   readonly name: string;
   readonly aliases: ReadonlyArray<string>;
   readonly arity: FlagArity;
@@ -79,7 +79,7 @@ const flagArityOf = (single: Param.Single<Param.ParamKind, unknown>): FlagArity 
 };
 
 /** Every flag the command parses, hidden aliases included: parsing consumes their values too. */
-function commandFlagsFor(command: Command.Command.Any): ReadonlyArray<CommandFlag> {
+export function commandFlagsFor(command: Command.Command.Any): ReadonlyArray<CommandFlag> {
   return commandInternals(command).config.flags.flatMap((param) => {
     const single = unwrapToSingleParam(param);
     if (single === undefined) return [];

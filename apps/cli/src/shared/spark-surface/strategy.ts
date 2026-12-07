@@ -21,6 +21,14 @@ export interface SurfaceTree<R> {
   readonly postgres: ReadonlyArray<SurfaceCommand<R>>;
   /** Every command of the Spark command table, as it runs on a Spark project. */
   readonly spark: ReadonlyArray<SurfaceCommand<R>>;
+  /**
+   * `init` for the Postgres tree that also writes the Spark opt-in, with `--engine spark` or with
+   * `--spark`. The `init` of `spark` always writes it. These two are not decorated.
+   */
+  readonly init: {
+    readonly engineFlag: SurfaceCommand<R>;
+    readonly sparkFlag: SurfaceCommand<R>;
+  };
 }
 
 /** A node of one of the trees, as `decorateCommand` sees it. */
@@ -28,7 +36,7 @@ export interface CommandRef {
   /** Its path from the root, as in `["db", "query"]`. */
   readonly path: ReadonlyArray<string>;
   readonly set: CommandSet;
-  readonly tree: keyof SurfaceTree<unknown>;
+  readonly tree: "postgres" | "spark";
 }
 
 /** The argv `intercept` decides on, resolved against the Postgres tree. */

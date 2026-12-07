@@ -35,10 +35,12 @@ const sparkGenCommand = Command.make("gen").pipe(
   Command.withSubcommands([sparkGenTypesCommand]),
 );
 
-/** The commands a Spark project's tree adds to `init` and the local stack harness. */
-export const sparkCommands = [
-  sparkLinkCommand,
-  sparkDbCommand,
-  sparkMigrationCommand,
-  sparkGenCommand,
-] as const;
+/** The Spark implementations a Spark project's tree mounts in place of the Postgres commands. */
+export const sparkCommands = {
+  link: sparkLinkCommand,
+  db: sparkDbCommand,
+  migration: sparkMigrationCommand,
+  migrationFetch: sparkMigrationFetchCommand,
+  migrationList: sparkMigrationListCommand,
+  gen: sparkGenCommand,
+} as const;

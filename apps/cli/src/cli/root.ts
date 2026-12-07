@@ -9,6 +9,7 @@ import { dbCommand } from "../commands/db/db.command.ts";
 import { domainsCommand } from "../commands/domains/domains.command.ts";
 import { encryptionCommand } from "../commands/encryption/encryption.command.ts";
 import {
+  stackDestroyCommand,
   stackRuntimeLayer,
   stackStartRuntimeLayer,
   stackCommand,
@@ -28,13 +29,19 @@ import { sparkCommands } from "../commands/experimental/spark/spark.command.ts";
 import { feedbackCommand } from "../commands/feedback/feedback.command.ts";
 import { functionsCommand } from "../commands/functions/functions.command.ts";
 import { genCommand } from "../commands/gen/gen.command.ts";
-import { initCommand } from "../commands/init/init.command.ts";
+import {
+  initCommand,
+  initWithEngineCommand,
+  initWithSparkFlagCommand,
+  sparkInitCommand,
+} from "../commands/init/init.command.ts";
 import { inspectCommand } from "../commands/inspect/inspect.command.ts";
 import { issueCommand } from "../commands/issue/issue.command.ts";
 import { linkCommand } from "../commands/link/link.command.ts";
 import { loginCommand } from "../commands/login/login.command.ts";
 import { logoutCommand } from "../commands/logout/logout.command.ts";
 import { migrationCommand } from "../commands/migration/migration.command.ts";
+import { migrationNewCommand } from "../commands/migration/new/new.command.ts";
 import { networkBansCommand } from "../commands/network-bans/network-bans.command.ts";
 import { networkRestrictionsCommand } from "../commands/network-restrictions/network-restrictions.command.ts";
 import { notebooksCommand } from "../commands/notebooks/notebooks.command.ts";
@@ -70,6 +77,11 @@ import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts"
 import { extractCommandPath, type CliRootCommand } from "../shared/cli/run.ts";
 import { isBuiltInTextRequest, resolveAgentOutputFormat } from "../shared/cli/agent-output.ts";
 import type { OutputFormat } from "../shared/output/types.ts";
+import { sparkProjectLayer } from "../shared/spark-surface/command-name.ts";
+import { commandSet } from "../shared/spark-surface/spark-commands.ts";
+import type { CommandRef, ProjectInfo, SurfaceCommand } from "../shared/spark-surface/strategy.ts";
+import { surfaceStrategy } from "../shared/spark-surface/surface-strategy.ts";
+import { groupWith, mapTree } from "../shared/spark-surface/tree.ts";
 import {
   ROOT_GLOBAL_FLAGS,
   AgentFlag,
@@ -147,7 +159,7 @@ interface RootCommandFeatures {
   readonly projectState?: Exit.Exit<ProjectStateMode, ExperimentalFeatureFlagError>;
   readonly stackBackend?: StackBackend;
   readonly computeEnabled?: boolean;
-  /** A Spark project gets its own reduced command tree instead of the mainline one. */
+  /** The project opted into Spark; the surface strategy arranges its tree. */
   readonly sparkEnabled?: boolean;
 }
 
@@ -160,64 +172,107 @@ const agentDefaultOutputFormatFor = (
     ? "stream-json"
     : "json";
 
+/** The root commands of a Postgres project. */
+const postgresCommands = (options: RootCommandFeatures) =>
+  [
+    backupsCommand,
+    bootstrapCommand,
+    branchesCommand,
+    completionCommand,
+    ...(options.computeEnabled ? [computeCommand] : []),
+    configCommand,
+    dbCommand,
+    domainsCommand,
+    encryptionCommand,
+    feedbackCommand,
+    functionsCommand,
+    genCommand,
+    initCommand,
+    inspectCommand,
+    issueCommand,
+    linkCommand,
+    loginCommand,
+    logoutCommand,
+    migrationCommand,
+    networkBansCommand,
+    networkRestrictionsCommand,
+    notebooksCommand,
+    orgsCommand,
+    postgresConfigCommand,
+    projectsCommand,
+    pullCommand,
+    secretsCommand,
+    seedCommand,
+    servicesCommand,
+    snippetsCommand,
+    sslEnforcementCommand,
+    ssoCommand,
+    ...(options.stackBackend === "stack" ? [stackCommand] : []),
+    options.stackBackend === "stack" ? stackStartAliasCommand : startCommand,
+    options.stackBackend === "stack" ? stackStatusAliasCommand : statusCommand,
+    options.stackBackend === "stack" ? stackStopAliasCommand : stopCommand,
+    storageCommand,
+    telemetryCommand,
+    testCommand,
+    unlinkCommand,
+    vanitySubdomainsCommand,
+    whoamiCommand,
+  ] as const;
+
+/** Every command of the Spark command table, as it runs on a Spark project, at its root path. */
+const sparkTreeCommands = [
+  sparkInitCommand,
+  stackStartAliasCommand,
+  stackStatusAliasCommand,
+  stackStopAliasCommand,
+  sparkCommands.link,
+  loginCommand,
+  projectsCommand,
+  orgsCommand,
+  sparkCommands.db,
+  groupWith(sparkCommands.migration, [
+    sparkCommands.migrationFetch,
+    sparkCommands.migrationList,
+    migrationNewCommand,
+  ]),
+  sparkCommands.gen,
+  groupWith(stackCommand, [stackDestroyCommand]),
+] as const;
+
+type ServicesOf<C> =
+  C extends Command.Command<infer _N, infer _I, infer _C, infer _E, infer R> ? R : never;
+type TreeServices = ServicesOf<
+  ReturnType<typeof postgresCommands>[number] | (typeof sparkTreeCommands)[number]
+>;
+
+/** The root's subcommands as this build's surface arranges them for `project`. */
+const surfaceCommands = (options: RootCommandFeatures, project: ProjectInfo) => {
+  const decorate = (
+    tree: CommandRef["tree"],
+    commands: ReadonlyArray<SurfaceCommand<TreeServices>>,
+  ) =>
+    mapTree(commands, (command, path) =>
+      surfaceStrategy.decorateCommand(command, { path, set: commandSet(path), tree }, project),
+    );
+  return surfaceStrategy.mountTree<TreeServices>(
+    {
+      postgres: decorate("postgres", postgresCommands(options)),
+      spark: decorate("spark", sparkTreeCommands),
+      init: { engineFlag: initWithEngineCommand, sparkFlag: initWithSparkFlagCommand },
+    },
+    project,
+  );
+};
+
+/** The Postgres tree with every optional family mounted, which names every command any surface mounts. */
+export const postgresRoot = Command.make("supabase").pipe(
+  Command.withSubcommands(postgresCommands({ stackBackend: "stack", computeEnabled: true })),
+);
+
 export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
   Command.make("supabase").pipe(
     Command.withDescription(rootDescription(CLI_VERSION)),
-    Command.withSubcommands(
-      options.sparkEnabled
-        ? [
-            initCommand,
-            ...(options.stackBackend === "stack" ? [stackCommand] : []),
-            stackStartAliasCommand,
-            stackStatusAliasCommand,
-            stackStopAliasCommand,
-            ...sparkCommands,
-          ]
-        : [
-            backupsCommand,
-            bootstrapCommand,
-            branchesCommand,
-            completionCommand,
-            ...(options.computeEnabled ? [computeCommand] : []),
-            configCommand,
-            dbCommand,
-            domainsCommand,
-            encryptionCommand,
-            feedbackCommand,
-            functionsCommand,
-            genCommand,
-            initCommand,
-            inspectCommand,
-            issueCommand,
-            linkCommand,
-            loginCommand,
-            logoutCommand,
-            migrationCommand,
-            networkBansCommand,
-            networkRestrictionsCommand,
-            notebooksCommand,
-            orgsCommand,
-            postgresConfigCommand,
-            projectsCommand,
-            pullCommand,
-            secretsCommand,
-            seedCommand,
-            servicesCommand,
-            snippetsCommand,
-            sslEnforcementCommand,
-            ssoCommand,
-            ...(options.stackBackend === "stack" ? [stackCommand] : []),
-            options.stackBackend === "stack" ? stackStartAliasCommand : startCommand,
-            options.stackBackend === "stack" ? stackStatusAliasCommand : statusCommand,
-            options.stackBackend === "stack" ? stackStopAliasCommand : stopCommand,
-            storageCommand,
-            telemetryCommand,
-            testCommand,
-            unlinkCommand,
-            vanitySubdomainsCommand,
-            whoamiCommand,
-          ],
-    ),
+    Command.withSubcommands(surfaceCommands(options, { spark: options.sparkEnabled === true })),
     Command.provide(
       Layer.unwrap(
         Effect.gen(function* () {
@@ -253,6 +308,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
             options.stackBackend === undefined
               ? Layer.empty
               : stackBackendLayer(options.stackBackend),
+            sparkProjectLayer({ spark: options.sparkEnabled === true }),
             commandTargetLayer.pipe(Layer.provideMerge(outputLayer)),
             machineErrorContextLayer,
             Layer.succeed(AiTool, aiTool),

@@ -463,6 +463,8 @@ SparkApiError
 SparkBackendError
 SparkMigrationRefusedError
 SparkShadowError
+SparkUnavailableError
+SparkWrongSurfaceError
 SslEnforcementGetNetworkError
 SslEnforcementGetUnexpectedStatusError
 SslEnforcementMutuallyExclusiveFlagsError

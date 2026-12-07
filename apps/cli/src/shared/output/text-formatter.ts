@@ -9,6 +9,7 @@ import type {
 } from "../cli/subcommand-flag-suggestions.ts";
 import { formatCliErrorsForDisplay } from "../cli/subcommand-flag-suggestions.ts";
 import { labelSubcommands, targetHelpFor, withRemoteFlagUsage } from "./target-help.ts";
+import type { HelpSection } from "../spark-surface/strategy.ts";
 
 function stripSingleErrorHeader(text: string): string {
   const prefix = "\nERROR\n  ";
@@ -20,7 +21,14 @@ function insertBeforeUsage(text: string, section: string): string {
   return at === -1 ? text : `${text.slice(0, at)}${section}\n\n${text.slice(at)}`;
 }
 
-export function textCliOutputFormatter(context?: CliErrorSuggestionContext): CliOutput.Formatter {
+/** A section of a command's help: its title line, then its lines indented. */
+const renderHelpSection = ({ title, lines }: HelpSection) =>
+  [title, ...lines.map((line) => `  ${line}`)].join("\n");
+
+export function textCliOutputFormatter(
+  context?: CliErrorSuggestionContext,
+  helpSections: (commandPath: ReadonlyArray<string>) => ReadonlyArray<HelpSection> = () => [],
+): CliOutput.Formatter {
   const base = CliOutput.defaultFormatter({ colors: false });
   const formatErrorMessage = (error: FormattedCliError) =>
     error.changed ? error.message : stripSingleErrorHeader(base.formatErrors([error.source]));
@@ -35,9 +43,14 @@ export function textCliOutputFormatter(context?: CliErrorSuggestionContext): Cli
       const withTarget =
         target === undefined ? text : insertBeforeUsage(text, `TARGET\n  ${target.summary}`);
       const section = permissionSectionForHelp(doc);
-      return section === undefined
-        ? withTarget
-        : `${withTarget}\n\n${renderPermissionsSection(section)}`;
+      const withPermissions =
+        section === undefined
+          ? withTarget
+          : `${withTarget}\n\n${renderPermissionsSection(section)}`;
+      return [
+        withPermissions,
+        ...helpSections(doc.commandPath?.slice(1) ?? []).map(renderHelpSection),
+      ].join("\n\n");
     },
     formatErrors: (errors) => {
       const formatted = formatCliErrorsForDisplay(errors, context);

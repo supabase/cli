@@ -33,6 +33,7 @@ import { outputLayerFor } from "../output/output.layer.ts";
 import { failureBesideClosedStdout, ignoreStdoutClosed } from "../output/errors.ts";
 import { normalizeCause } from "../output/normalize-error.ts";
 import type { OutputFormat } from "../output/types.ts";
+import type { HelpSection } from "../spark-surface/strategy.ts";
 import { Output } from "../output/output.service.ts";
 import { cliSettingsLayer } from "../config/cli-settings.layer.ts";
 import { cliConfigProviderLayer } from "../config/cli-config-provider.layer.ts";
@@ -190,7 +191,7 @@ const isGlobalValueFlagToken = (token: string): boolean => globalFlagsWithValues
  * the resolved command's complete flagset, so `login --name --debug` hands
  * `--debug` to `--name` and never sets the debug flag.
  */
-function valueTakingFlagTokenPredicateForArgv(
+export function valueTakingFlagTokenPredicateForArgv(
   rootCommand: Command.Command.Any,
   args: ReadonlyArray<string>,
 ): (token: string) => boolean {
@@ -396,11 +397,12 @@ function formatterLayerFor(
   rootCommand: Command.Command.Any,
   args: ReadonlyArray<string>,
   format: OutputFormat,
+  helpSections?: RunCliOptions["helpSections"],
 ) {
   const context = { rootCommand, args };
   return format === "json" || format === "stream-json"
     ? CliOutput.layer(jsonCliOutputFormatter(context))
-    : CliOutput.layer(textCliOutputFormatter(context));
+    : CliOutput.layer(textCliOutputFormatter(context, helpSections));
 }
 
 /**
@@ -608,8 +610,12 @@ function cliProjectHomeLayerFor(runtimeLayer: Layer.Layer<never>) {
 }
 
 export interface RunCliOptions<BeforeParseError = never> {
+  /** The argv to parse instead of the process's, as when a surface proxies a command. */
+  readonly args?: ReadonlyArray<string>;
   /** Runs after runtime services are installed and before command parsing. */
   readonly beforeParse?: Effect.Effect<void, BeforeParseError, FileSystem.FileSystem | Path.Path>;
+  /** Extra sections of a command's text help, by command path without the root's name. */
+  readonly helpSections?: (commandPath: ReadonlyArray<string>) => ReadonlyArray<HelpSection>;
   /** The selected root's agent default, applied to failures `runCli` renders itself. */
   readonly agentDefaultOutputFormat: OutputFormat;
   readonly analyticsLayer: Layer.Layer<
@@ -665,9 +671,12 @@ export function cliProgramFor<
     ),
   );
   const commandProgram = options.beforeParse ?? Effect.void;
-  const commandLayer = formatterLayerFor(rootCommand, args, outputFormat).pipe(
-    Layer.provideMerge(options.analyticsLayer),
-  );
+  const commandLayer = formatterLayerFor(
+    rootCommand,
+    args,
+    outputFormat,
+    options.helpSections,
+  ).pipe(Layer.provideMerge(options.analyticsLayer));
   const cliProgramLayer = telemetryRuntimeLayer.pipe(
     Layer.provideMerge(cliSettingsLayerFor(runtimeLayer)),
     Layer.provideMerge(cliProjectHomeLayerFor(runtimeLayer)),
@@ -714,10 +723,12 @@ export const runCli = Effect.fnUntraced(function* <
   options: RunCliOptions<BeforeParseError>,
 ) {
   const bootMs = Math.round(performance.now());
-  const rawArgs = yield* Effect.gen(function* () {
-    const stdio = yield* Stdio.Stdio;
-    return yield* stdio.args;
-  }).pipe(Effect.provide(BunServices.layer));
+  const rawArgs =
+    options.args ??
+    (yield* Effect.gen(function* () {
+      const stdio = yield* Stdio.Stdio;
+      return yield* stdio.args;
+    }).pipe(Effect.provide(BunServices.layer)));
   const cliArgs = prepareCliArgs(rootCommand, rawArgs);
   const { args } = cliArgs;
 

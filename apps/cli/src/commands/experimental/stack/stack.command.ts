@@ -64,36 +64,48 @@ export const stackStartRuntimeLayer = Layer.mergeAll(
 const stackStartCommand = stackStartCommandBase.pipe(
   Command.provide(commandRuntimeLayer(["stack", "start"])),
   Command.provide(stackStartRuntimeLayer),
+  Command.provide(stackRuntimeLayer),
 );
 const stackStopCommand = stackStopCommandBase.pipe(
   Command.provide(commandRuntimeLayer(["stack", "stop"])),
+  Command.provide(stackRuntimeLayer),
 );
 const stackStatusCommand = stackStatusCommandBase.pipe(
   Command.provide(commandRuntimeLayer(["stack", "status"])),
+  Command.provide(stackRuntimeLayer),
 );
-const stackDestroyCommand = stackDestroyCommandBase.pipe(
+/** `stack destroy`, which a Spark project's tree mounts without the other stack commands. */
+export const stackDestroyCommand = stackDestroyCommandBase.pipe(
   Command.provide(commandRuntimeLayer(["stack", "destroy"])),
+  Command.provide(stackRuntimeLayer),
 );
 const stackLogsCommand = stackLogsCommandBase.pipe(
   Command.provide(commandRuntimeLayer(["stack", "logs"])),
+  Command.provide(stackRuntimeLayer),
 );
 const stackListCommand = stackListCommandBase.pipe(
   Command.provide(commandRuntimeLayer(["stack", "list"])),
+  Command.provide(stackRuntimeLayer),
 );
 const stackRestartCommand = stackRestartCommandBase.pipe(
   Command.provide(commandRuntimeLayer(["stack", "restart"])),
+  Command.provide(stackRuntimeLayer),
 );
 const stackInstallCommand = stackInstallCommandBase.pipe(
   Command.provide(commandRuntimeLayer(["stack", "install"])),
+  Command.provide(stackRuntimeLayer),
 );
 const stackOutdatedCommand = stackOutdatedCommandBase.pipe(
   Command.provide(commandRuntimeLayer(["stack", "outdated"])),
+  Command.provide(stackRuntimeLayer),
 );
 const stackUpdateCommand = stackUpdateCommandBase.pipe(
   Command.provide(commandRuntimeLayer(["stack", "update"])),
   Command.provide(stackStartRuntimeLayer),
+  Command.provide(stackRuntimeLayer),
 );
 
+// Each subcommand provides the stack runtime, not the group: a surface rebuilds this group.
 export const stackCommand = Command.make("stack").pipe(
   Command.withDescription(
     "Manage an experimental, unstable local Supabase stack with the new backend. This command is excluded from the CLI compatibility promise.",
@@ -111,5 +123,4 @@ export const stackCommand = Command.make("stack").pipe(
     stackStopCommand,
     stackUpdateCommand,
   ]),
-  Command.provide(stackRuntimeLayer),
 );

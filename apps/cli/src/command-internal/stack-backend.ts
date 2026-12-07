@@ -10,6 +10,7 @@ import {
 } from "effect";
 import { extractCommandPath, hasRootVersionFlag } from "../shared/cli/run.ts";
 import type { ExperimentalFeatureFlagError } from "../shared/config/experimental-feature.ts";
+import { SPARK_NAMESPACE } from "../shared/spark-surface/arm-form.ts";
 import {
   projectStateMode,
   type ProjectStateMode,
@@ -111,7 +112,8 @@ export const resolveProjectStateSelection = Effect.fn("ProjectState.resolveSelec
       commandPath[0] === "__complete" || commandPath[0] === "__completeNoDesc"
         ? commandPath.slice(1)
         : commandPath;
-    const routedPath = completePath[0] === "help" ? completePath.slice(1) : completePath;
+    const helpPath = completePath[0] === "help" ? completePath.slice(1) : completePath;
+    const routedPath = helpPath[0] === SPARK_NAMESPACE ? helpPath.slice(1) : helpPath;
     const command = routedPath[0];
     const routed =
       command === undefined ||
