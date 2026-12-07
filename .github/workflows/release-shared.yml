@@ -280,21 +280,11 @@ jobs:
       contents: write
       id-token: write
     steps:
-      - name: Generate release repository token
-        id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          client-id: ${{ vars.GH_APP_CLIENT_ID }}
-          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: true
+          persist-credentials: false
           fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
 
       - name: Setup
         uses: ./.github/actions/setup
@@ -319,10 +309,27 @@ jobs:
       - name: Publish to npm
         run: bun apps/cli/scripts/publish.ts --tag "${NPM_TAG}"
 
+      # App tokens expire after an hour and publishing can take longer, so mint it right before
+      # the pushes that need it.
+      - name: Generate release repository token
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.GH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Configure git for release pushes
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          basic=$(printf 'x-access-token:%s' "${APP_TOKEN}" | base64 -w0)
+          echo "::add-mask::${basic}"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ${basic}"
 
       # Pushes the tag as soon as npm has the bytes, before any downstream step that can fail —
       # otherwise a later failure leaves origin untagged for a version already live on npm, and

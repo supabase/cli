@@ -20,7 +20,7 @@ const INTEGRITY_READ_BUDGET = "5 minutes";
 // upload is still invisible to readers, or E403 "previously published" once it is visible.
 const ALREADY_ON_REGISTRY = /cannot publish over (the )?previously (staged|published) version/i;
 const TRANSIENT_FAILURE =
-  /status (408|429|5\d\d)\b|\bE(408|429|5\d\d)\b|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|socket hang up|error sending request/i;
+  /status (?:code )?(408|429|5\d\d)\b|\bE(408|429|5\d\d)\b|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|socket hang up|error sending request/i;
 
 export type PublishFailureKind = "already-on-registry" | "transient" | "other";
 

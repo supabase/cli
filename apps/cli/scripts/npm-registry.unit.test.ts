@@ -195,6 +195,10 @@ describe("classifyPublishFailure", () => {
       "Failed to publish package @supabase/cli-darwin-arm64@3.0.0 (status 408 Request Timeout)",
       "transient",
     ],
+    [
+      "Failed token exchange request with body message: Service Unavailable (status code 503)",
+      "transient",
+    ],
     ["npm error code E404\nnpm error 404 Not Found - PUT https://registry.npmjs.org/x", "other"],
     ["npm error code E422\nnpm error 422 Unprocessable Entity - provenance", "other"],
   ] as const)("classifies %j as %s", (output, kind) => {
