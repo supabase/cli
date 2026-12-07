@@ -97,6 +97,18 @@ describe("create-draft-release.ts", () => {
     expect(result.calls).toEqual([VIEW, VIEW, CREATE]);
   });
 
+  test("treats a 5xx lookup that mentions a missing release as unresolved", async () => {
+    const result = await run([{ code: 1, stderr: "HTTP 503: release not found" }, found]);
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([VIEW, VIEW]);
+  });
+
+  test("rejects a flag-shaped tag and a non-finite delay", async () => {
+    expect((await run([], ["--tag", "--prerelease"])).code).toBe(2);
+    expect((await run([], ["--delay", "Infinity"])).code).toBe(2);
+    expect((await run([], ["--delay", ""])).code).toBe(2);
+  });
+
   test("fails at once on a create error that is not a 5xx", async () => {
     const result = await run([notFound, { code: 1, stderr: "HTTP 422: Validation Failed" }]);
     expect(result.code).toBe(1);

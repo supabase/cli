@@ -149,14 +149,19 @@ const verifyReconciled = Effect.fnUntraced(function* (
   registryUrl: string,
   reconciled: ReadonlyArray<PackageVersion & { readonly cwd: string }>,
 ) {
-  for (const pkg of reconciled) {
-    yield* verifyPublishedIntegrity({
-      registryUrl,
-      pkg,
-      localIntegrity: yield* localIntegrity(pkg.cwd),
-    });
-    yield* Console.log(`  ${pkg.name}@${pkg.version} on the registry matches this build.`);
-  }
+  // Concurrent so the per-package read budgets overlap instead of adding up inside the job timeout.
+  yield* Effect.forEach(
+    reconciled,
+    Effect.fnUntraced(function* (pkg) {
+      yield* verifyPublishedIntegrity({
+        registryUrl,
+        pkg,
+        localIntegrity: yield* localIntegrity(pkg.cwd),
+      });
+      yield* Console.log(`  ${pkg.name}@${pkg.version} on the registry matches this build.`);
+    }),
+    { concurrency: 4, discard: true },
+  );
 });
 
 const main = Effect.gen(function* () {

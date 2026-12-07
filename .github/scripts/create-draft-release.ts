@@ -31,13 +31,15 @@ function parseArgs(argv: readonly string[]): Options {
         prerelease = true;
         break;
       case "--delay":
-        delaySeconds = Number(argv[++index]);
+        delaySeconds = Number(argv[++index] || Number.NaN);
         break;
       default:
         throw new Error(USAGE);
     }
   }
-  if (!tag || !(delaySeconds >= 0)) throw new Error(USAGE);
+  if (!tag || tag.startsWith("-") || !Number.isFinite(delaySeconds) || delaySeconds < 0) {
+    throw new Error(USAGE);
+  }
   return { tag, prerelease, delaySeconds };
 }
 
@@ -54,8 +56,8 @@ async function gh(
 async function releaseState(tag: string): Promise<"exists" | "missing" | "unknown"> {
   const { code, stderr } = await gh(["release", "view", tag], "ignore");
   if (code === 0) return "exists";
-  if (stderr.includes("release not found")) return "missing";
   if (SERVER_ERROR.test(stderr)) return "unknown";
+  if (stderr.includes("release not found")) return "missing";
   throw new FatalGhError(`gh release view ${tag} failed (exit ${code}).`);
 }
 
