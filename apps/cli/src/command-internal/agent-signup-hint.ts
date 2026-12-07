@@ -48,12 +48,12 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
       : typeof stamped?.profile === "string"
         ? dashboardUrl(stamped.profile)
         : (settings?.dashboardUrl ?? dashboardUrl(profile));
-  const login =
-    profile === "supabase"
+  const builtin = isBuiltinProfileName(profile) && dashboard === dashboardUrl(profile);
+  const login = !builtin
+    ? "`supabase login` with the same `--profile` as your command"
+    : profile === "supabase"
       ? "`supabase login`"
-      : isBuiltinProfileName(profile)
-        ? `\`supabase login --profile ${profile}\``
-        : "`supabase login` with the same `--profile` as your command";
+      : `\`supabase login --profile ${profile}\``;
   yield* emitNudge(
     [
       "This needs a Supabase account. You can't sign up or log in for your human, so stop and:",

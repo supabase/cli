@@ -106,7 +106,14 @@ describe("agent sign-up hint in machine output", () => {
       );
     }).pipe(
       Effect.provide(
-        Layer.merge(out.layer, context({ agent: "yes", profile: "supabase-staging" })),
+        Layer.merge(
+          out.layer,
+          context({
+            agent: "yes",
+            profile: "supabase-staging",
+            dashboardUrl: "https://supabase.green/dashboard",
+          }),
+        ),
       ),
     );
   });
@@ -193,6 +200,24 @@ describe("agent sign-up hint in machine output", () => {
       expect(infoMessages(out)[0]).toContain("https://supabase.green/dashboard/sign-up");
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
   });
+
+  it.effect.each([{ name: "supabase-staging" }, { name: "supabase" }])(
+    "treats a profile file named $name as custom, not the built-in",
+    ({ name }) => {
+      const out = mockOutput({ format: "json" });
+      const error = new AccessTokenRequiredError({
+        message: MISSING_TOKEN,
+        profile: name,
+        dashboardUrl: "https://dash.acme.dev",
+      });
+      return Effect.gen(function* () {
+        yield* failWith(error);
+        const [hint] = infoMessages(out);
+        expect(hint).toContain("sign up at https://dash.acme.dev/sign-up");
+        expect(hint).toContain("`supabase login` with the same `--profile` as your command");
+      }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+    },
+  );
 
   it.effect("links the default dashboard when no settings or profile are available", () => {
     const out = mockOutput({ format: "json" });

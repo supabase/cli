@@ -38,6 +38,7 @@ function mockCliSettings(opts: {
   userAgent?: string;
   profile?: string;
   projectHost?: string;
+  dashboardUrl?: string;
   apiMaxRetries?: number;
 }) {
   return Layer.succeed(CommandSettings, {
@@ -49,7 +50,7 @@ function mockCliSettings(opts: {
     apiUrl: opts.apiUrl ?? "https://api.supabase.com",
     projectHost: opts.projectHost ?? "supabase.co",
     poolerHost: "supabase.com",
-    dashboardUrl: "https://supabase.com/dashboard",
+    dashboardUrl: opts.dashboardUrl ?? "https://supabase.com/dashboard",
     accessToken:
       opts.accessToken === undefined ? Option.none() : Option.some(Redacted.make(opts.accessToken)),
     projectId: Option.none(),
@@ -261,6 +262,29 @@ describe("commandPlatformApiLayer", () => {
         expect(errorJson).toContain("AccessTokenRequiredError");
         expect(errorJson).toContain("Access token not provided");
       }
+    });
+  });
+
+  it.effect("stamps the active profile and its dashboard on the missing-token error", () => {
+    const http = captureRequests();
+    const layer = commandPlatformApiLayer.pipe(
+      Layer.provide(mockCliSettings({ profile: "acme", dashboardUrl: "https://dash.acme.dev" })),
+      Layer.provide(mockCredentials(Option.none())),
+      Layer.provide(http.layer),
+      withBaseDeps(),
+    );
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        Effect.gen(function* () {
+          const api = yield* CommandPlatformApi;
+          return yield* api.v1.listAllProjects();
+        }).pipe(Effect.provide(layer)),
+      );
+      expect(error).toMatchObject({
+        _tag: "AccessTokenRequiredError",
+        profile: "acme",
+        dashboardUrl: "https://dash.acme.dev",
+      });
     });
   });
 
