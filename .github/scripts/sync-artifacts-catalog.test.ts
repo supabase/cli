@@ -1428,7 +1428,8 @@ describe("refreshCatalogPin waits for the upstream image", () => {
       "Upstream image supabase/logflare:1.50.9 is not published yet",
     );
     await expect(refresh).rejects.toThrow("Re-run this job");
-    expect(waits).toHaveLength(checked.length - 1);
+    expect(checked).toHaveLength(20);
+    expect(waits).toHaveLength(19);
   });
 });
 

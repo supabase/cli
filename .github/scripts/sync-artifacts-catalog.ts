@@ -1101,7 +1101,7 @@ async function waitForUpstreamImage(image: string, io: RevisionIo): Promise<void
   );
   if (outcome.status !== "done") {
     throw new InvalidPayloadError(
-      `Upstream image ${image} is not published yet; a bump pinning it would fail every image pull. Re-run this job once \`regctl manifest head ${image}\` succeeds.`,
+      `Upstream image ${image} is not published yet, or its source registry could not be reached (see the regctl errors above); a bump pinning it would fail every image pull. Re-run this job once \`regctl manifest head ${image}\` succeeds.`,
     );
   }
 }
@@ -1259,13 +1259,17 @@ async function manifestDigest(reference: string): Promise<string | undefined> {
     // A stalled registry would otherwise hang one check past the bounded wait's whole budget.
     timeout: MANIFEST_HEAD_TIMEOUT_MS,
   });
-  const [stdout, , exit] = await Promise.all([
+  const [stdout, stderr, exit] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
   const digest = stdout.trim();
-  return exit === 0 && DIGEST_PATTERN.test(digest) ? digest : undefined;
+  if (exit === 0 && DIGEST_PATTERN.test(digest)) return digest;
+  // Logged so a registry, auth or network error is distinguishable from a tag not pushed yet.
+  const reason = proc.signalCode === null ? stderr.trim() : `timed out (${proc.signalCode})`;
+  console.log(`regctl manifest head ${reference} failed: ${normalizeText(reason) || `exit ${exit}`}`);
+  return undefined;
 }
 
 async function s3Sha256(url: string): Promise<string | undefined> {
