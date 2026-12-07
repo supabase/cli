@@ -1242,7 +1242,7 @@ max_rows = 1000
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("patches the one differing db.settings key and leaves other overrides alone", () => {
+  it.effect("sends only the one differing db.settings key with PATCH", () => {
     const { layer, api } = setup({
       toml: `project_id = "test"
 [db.settings]
