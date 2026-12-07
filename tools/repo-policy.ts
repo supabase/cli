@@ -33,7 +33,6 @@ const RULES = [
   "commit-scope-sync",
   "package-runner",
   "lint-disable-reason",
-  "vendor-import",
   "agent-file-link",
   "instruction-link",
   "instruction-budget",
@@ -196,10 +195,7 @@ const LINT_DISABLE = /\b(oxlint|eslint)-disable(-next-line|-line)?\b/;
 const LINT_DIRECTIVE = /(\/\/|\/\*)\s*(oxlint|eslint)-disable(-next-line|-line)?\b(.*)/;
 const RUNNER = /\b(npm|yarn) run\b|\bbun run (?![\w./-]*[./])/;
 const CONFIG_CONTEXT_LOAD = /\bloadResolvedConfigContext\(/g;
-const VENDOR_IMPORT = /\b(from|import|require)\s*\(?\s*["'][^"']*\bvendor\/effect\b/g;
 const DOC_REFERENCE = /(?<![\w./*-])(?:\.{1,2}\/)*(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.md\b/g;
-
-const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;
 
 /**
  * Whether a Markdown path named in `file` resolves relative to the file or to one of its
@@ -248,14 +244,6 @@ const sourceViolations = (
       file,
       message:
         "`loadResolvedConfigContext` is called more than once; load the config once and pass the result down.",
-    });
-  }
-  for (const match of codeOnly.matchAll(VENDOR_IMPORT)) {
-    violations.push({
-      rule: "vendor-import",
-      file,
-      line: lineAt(codeOnly, match.index),
-      message: "vendor/effect is reference source; import from the `effect` package.",
     });
   }
   let comments = 0;
@@ -587,17 +575,16 @@ const instructionViolations = Effect.fn("RepoPolicy.instructions")(function* (
 const collect = Effect.fn("RepoPolicy.collect")(function* (repoRoot: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const everything = yield* trackedFiles(repoRoot);
-  const known = new Set(everything.map((file) => file.path));
+  const files = yield* trackedFiles(repoRoot);
+  const known = new Set(files.map((file) => file.path));
   const dirs = new Set(
-    everything.flatMap((file) =>
+    files.flatMap((file) =>
       file.path
         .split("/")
         .slice(0, -1)
         .map((_, index, parts) => parts.slice(0, index + 1).join("/")),
     ),
   );
-  const files = everything.filter((file) => !file.path.startsWith("vendor/"));
   const tiersByWorkspace = new Map(
     yield* Effect.forEach(
       files.filter((file) => VITEST_CONFIG.test(file.path)),
