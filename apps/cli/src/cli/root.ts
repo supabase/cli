@@ -15,14 +15,17 @@ import {
 } from "../commands/experimental/stack/stack.command.ts";
 import { stackStartCommand } from "../commands/experimental/stack/start/start.command.ts";
 import { stackStopCommand } from "../commands/experimental/stack/stop/stop.command.ts";
-import { stackStatusCommand } from "../commands/experimental/stack/status/status.command.ts";
 import type { StackBackend } from "../command-internal/stack-backend.ts";
 import { isFunctionsServePath, stackBackendLayer } from "../command-internal/stack-backend.ts";
-import type { ExperimentalFeatureFlagError } from "../shared/config/experimental-feature.ts";
+import type {
+  ExperimentalFeature,
+  ExperimentalFeatureFlagError,
+} from "../shared/config/experimental-feature.ts";
 import {
   type ProjectStateMode,
   projectStateModeLayer,
 } from "../shared/config/project-state-mode.ts";
+import { withApiCommands } from "../commands/api/runtime.ts";
 import { computeCommand } from "../commands/experimental/compute/compute.command.ts";
 import { feedbackCommand } from "../commands/feedback/feedback.command.ts";
 import { functionsCommand } from "../commands/functions/functions.command.ts";
@@ -52,6 +55,7 @@ import { sslEnforcementCommand } from "../commands/ssl-enforcement/ssl-enforceme
 import { ssoCommand } from "../commands/sso/sso.command.ts";
 import { startCommand } from "../commands/start/start.command.ts";
 import { statusCommand } from "../commands/status/status.command.ts";
+import { stackModeStatusCommand } from "../commands/experimental/stack/status/stack-mode-status.command.ts";
 import { stopCommand } from "../commands/stop/stop.command.ts";
 import { storageCommand } from "../commands/storage/storage.command.ts";
 import { testCommand } from "../commands/test/test.command.ts";
@@ -110,26 +114,6 @@ export const stackStopAliasCommand = stackStopCommand.pipe(
     },
   ]),
 );
-export const stackStatusAliasCommand = stackStatusCommand.pipe(
-  Command.provide(commandRuntimeLayer(["status"])),
-  Command.provide(stackRuntimeLayer),
-  Command.withShortDescription("Show the local Supabase stack status"),
-  Command.withExamples([
-    {
-      command: "supabase status",
-      description: "Show the current project stack",
-    },
-    {
-      command: "supabase status --stack feature-a",
-      description: "Show a named stack",
-    },
-    {
-      command: "supabase status --env --output-format text > .env.local",
-      description: "Export connection variables as dotenv",
-    },
-  ]),
-);
-
 /** Stable builds carry no label; other builds say what they are so help output never claims stability it lacks. */
 export function rootDescription(version: string): string {
   switch (cliBuildChannel(version)) {
@@ -150,6 +134,7 @@ interface RootCommandFeatures {
   readonly projectState?: Exit.Exit<ProjectStateMode, ExperimentalFeatureFlagError>;
   readonly stackBackend?: StackBackend;
   readonly computeEnabled?: boolean;
+  readonly apiFeatures?: ReadonlyArray<ExperimentalFeature>;
 }
 
 /**
@@ -169,53 +154,58 @@ const agentDefaultOutputFormatFor = (
 export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
   Command.make("supabase").pipe(
     Command.withDescription(rootDescription(CLI_VERSION)),
-    Command.withSubcommands([
-      backupsCommand,
-      bootstrapCommand,
-      branchesCommand,
-      completionCommand,
-      ...(options.computeEnabled ? [computeCommand] : []),
-      configCommand,
-      dbCommand,
-      domainsCommand,
-      encryptionCommand,
-      feedbackCommand,
-      functionsCommand,
-      genCommand,
-      initCommand,
-      inspectCommand,
-      issueCommand,
-      issuesCommand,
-      linkCommand,
-      loginCommand,
-      logoutCommand,
-      logsCommandFor(),
-      migrationCommand,
-      networkBansCommand,
-      networkRestrictionsCommand,
-      notebooksCommand,
-      orgsCommand,
-      postgresConfigCommand,
-      projectsCommand,
-      pullCommand,
-      secretsCommand,
-      seedCommand,
-      servicesCommand,
-      skillCommand,
-      snippetsCommand,
-      sslEnforcementCommand,
-      ssoCommand,
-      ...(options.stackBackend === "stack" ? [stackCommand] : []),
-      options.stackBackend === "stack" ? stackStartAliasCommand : startCommand,
-      options.stackBackend === "stack" ? stackStatusAliasCommand : statusCommand,
-      options.stackBackend === "stack" ? stackStopAliasCommand : stopCommand,
-      storageCommand,
-      telemetryCommand,
-      testCommand,
-      unlinkCommand,
-      vanitySubdomainsCommand,
-      whoamiCommand,
-    ]),
+    Command.withSubcommands(
+      withApiCommands(
+        [
+          backupsCommand,
+          bootstrapCommand,
+          branchesCommand,
+          completionCommand,
+          ...(options.computeEnabled ? [computeCommand] : []),
+          configCommand,
+          dbCommand,
+          domainsCommand,
+          encryptionCommand,
+          feedbackCommand,
+          functionsCommand,
+          genCommand,
+          initCommand,
+          inspectCommand,
+          issueCommand,
+          issuesCommand,
+          linkCommand,
+          loginCommand,
+          logoutCommand,
+          logsCommandFor(),
+          migrationCommand,
+          networkBansCommand,
+          networkRestrictionsCommand,
+          notebooksCommand,
+          orgsCommand,
+          postgresConfigCommand,
+          projectsCommand,
+          pullCommand,
+          secretsCommand,
+          seedCommand,
+          servicesCommand,
+          skillCommand,
+          snippetsCommand,
+          sslEnforcementCommand,
+          ssoCommand,
+          ...(options.stackBackend === "stack" ? [stackCommand] : []),
+          options.stackBackend === "stack" ? stackStartAliasCommand : startCommand,
+          options.stackBackend === "stack" ? stackModeStatusCommand : statusCommand,
+          options.stackBackend === "stack" ? stackStopAliasCommand : stopCommand,
+          storageCommand,
+          telemetryCommand,
+          testCommand,
+          unlinkCommand,
+          vanitySubdomainsCommand,
+          whoamiCommand,
+        ],
+        options.apiFeatures ?? [],
+      ),
+    ),
     Command.provide(
       Layer.unwrap(
         Effect.gen(function* () {

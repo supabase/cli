@@ -113,7 +113,7 @@ function fakeShadowDbConnection() {
   return { layer };
 }
 
-/** The shadow's own PG15+ one-shot platform-baseline job(s). */
+/** The shadow's own one-shot platform-baseline job(s). */
 function fakeShadowSetupDocker() {
   const layer = Layer.succeed(DockerRun, {
     run: () => Effect.die("run unused"),
@@ -155,8 +155,8 @@ function setup(
   });
 
   // Every service `declarativeSeamLayer` needs must be provided directly into `seam`
-  // itself — the "provide doesn't share to siblings inside Layer.mergeAll" rule (legacy
-  // CLAUDE.md item 5) applies here too: `out.layer`/`mockRuntimeInfo()`/the global-flag
+  // itself — the "provide doesn't share to siblings inside Layer.mergeAll" rule
+  // applies here too: `out.layer`/`mockRuntimeInfo()`/the global-flag
   // `Layer.succeed`s below are ALSO listed as `layer`'s own top-level members (so the test
   // body itself can resolve `Output`/etc.), but that doesn't satisfy `seam`'s OWN identical
   // requirements as a sibling entry in the same merge.
@@ -166,13 +166,11 @@ function setup(
       ? mockLocalDockerEngineUnavailableLayer
       : Layer.succeed(LocalDockerEngine, {
           inspectContainer: () =>
-            Effect.succeed(
-              Option.some({
-                exists: true as const,
-                running: dbContainer.running,
-                status: dbContainer.status,
-              }),
-            ),
+            Effect.succeedSome({
+              exists: true as const,
+              running: dbContainer.running,
+              status: dbContainer.status,
+            }),
         });
   const seam = declarativeSeamLayer.pipe(
     Layer.provide(configValuesLayer({ output: out.layer, env: opts.env })),
@@ -253,7 +251,7 @@ describe("declarativeSeamLayer.ensureLocalDatabaseStarted under a selected stack
         create: () => Effect.die("a missing selected stack must not be created"),
         open: () => Effect.die("unused"),
         discover: () => Effect.die("unused"),
-        find: () => Effect.succeed(Option.none()),
+        find: () => Effect.succeedNone,
         findDeleted: () => Effect.die("unused"),
       }),
     });

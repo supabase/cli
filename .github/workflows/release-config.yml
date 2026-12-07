@@ -11,7 +11,7 @@ on:
   # to `true` so a stray "Run workflow" click can't accidentally publish.
   #
   # There is no `version` input: the publish job's registry probe already skips versions that
-  # exist on npm with matching bytes. See packages/config/AGENTS.md's recovery section for the
+  # exist on npm with matching bytes. See the recovery section of packages/config/docs/build-and-release.md for the
   # published-but-untagged case.
   workflow_dispatch:
     inputs:
@@ -168,7 +168,7 @@ jobs:
             *required_reviewers*) echo "config-release gate armed: ${rules}" ;;
             *)
               echo "The config-release environment has no required_reviewers rule (found: '${rules:-none}')." >&2
-              echo "Configure required reviewers in repo settings before releasing — see packages/config/AGENTS.md." >&2
+              echo "Configure required reviewers in repo settings before releasing — see packages/config/docs/build-and-release.md." >&2
               exit 1
               ;;
           esac
@@ -236,7 +236,16 @@ jobs:
           # The root .gitignore's bare `dist` line once pruned dist/ from the
           # packlist entirely (the reason packages/config/.npmignore exists) —
           # never publish a tarball without its compiled entrypoint.
-          test -f package/dist/index.js
+          # Node only resolves export targets that start with `./` and stay inside the package.
+          root_export="$(jq -r '.exports["."].default' package/package.json)"
+          if [[ "${root_export}" != ./* || "${root_export}" == *..* ]]; then
+            echo "exports[\".\"].default is ${root_export}; Node requires a ./-relative target inside the package." >&2
+            exit 1
+          fi
+          if [[ ! -f "package/${root_export}" ]]; then
+            echo "Release tarball is missing its root entrypoint ${root_export} (exports[\".\"].default)." >&2
+            exit 1
+          fi
           [[ "$(jq -r .name package/package.json)" == "@supabase/config" ]]
           [[ "$(jq -r .version package/package.json)" == "${VERSION}" ]]
           if [[ "$(jq -r .private package/package.json)" == "true" ]]; then
@@ -260,7 +269,7 @@ jobs:
               echo "  registry: ${registry_integrity}" >&2
               echo "  reviewed: ${reviewed_integrity}" >&2
               echo "Refusing to tag a commit for bytes this run never reviewed." >&2
-              echo "See packages/config/AGENTS.md's recovery section if config-v${VERSION} is also missing from origin." >&2
+              echo "See the recovery section of packages/config/docs/build-and-release.md if config-v${VERSION} is also missing from origin." >&2
               exit 1
             fi
             echo "@supabase/config@${VERSION} already on npm with matching integrity; skipping publish."
@@ -280,7 +289,7 @@ jobs:
 
       # Runs ahead of the verification steps: once npm accepts the bytes, the tag must land
       # regardless of how the probes below fare, since release-plan.ts derives the next version
-      # from the last config-v* tag, never from npm (recovery: packages/config/AGENTS.md). Idempotent.
+      # from the last config-v* tag, never from npm (recovery: packages/config/docs/build-and-release.md). Idempotent.
       - name: Push version tag
         run: |
           set -euo pipefail

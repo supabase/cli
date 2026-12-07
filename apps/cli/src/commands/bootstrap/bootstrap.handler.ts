@@ -379,7 +379,7 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
         dnsResolver,
         Option.some(created.dbPassword),
         {
-          removeNetworkBans: Option.isSome(yield* hostedMutationPreapproval),
+          networkBans: Option.isSome(yield* hostedMutationPreapproval) ? "remove" : "require-yes",
           poolerUrl: linkSnapshot.poolerUrl,
           dashboardUrl: cliSettings.dashboardUrl,
         },

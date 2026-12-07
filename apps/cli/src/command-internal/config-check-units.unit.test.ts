@@ -67,6 +67,11 @@ const cases: ReadonlyArray<Case> = [
     message: "Postgres version 12.x is unsupported.",
   },
   {
+    name: "major_version 14",
+    overrides: { db: { major_version: 14 } },
+    message: "Postgres version 14.x is unsupported.",
+  },
+  {
     name: "major_version 16",
     overrides: { db: { major_version: 16 } },
     message: "Failed reading config: Invalid db.major_version: 16.",
@@ -555,6 +560,28 @@ describe("counting units", () => {
       const findings = yield* run("auth.third_party", unknownAt(known, base, reads));
       expect(findings).toEqual([]);
       expect(reads).toContainEqual(thirdParty("auth0"));
+    }),
+  );
+
+  it.effect("third_party lets enabled custom issuers sit next to one named provider", () =>
+    Effect.gen(function* () {
+      const view = untrackedCliConfigView({
+        config: decodeConfig({
+          project_id: "test",
+          ...auth({
+            third_party: {
+              workos: { enabled: true, issuer_url: "https://workos.example" },
+              custom: {
+                keycloak: { enabled: true, issuer_url: "http://localhost:8080/realms/demo" },
+                zitadel: { enabled: true, issuer_url: "https://zitadel.example" },
+              },
+            },
+          }),
+        }),
+        workdir: WORKDIR,
+      });
+      expect(yield* run("auth.third_party", view)).toEqual([]);
+      expect(yield* run("auth.third_party.custom.issuer_url", view)).toEqual([]);
     }),
   );
 

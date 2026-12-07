@@ -163,21 +163,19 @@ const fixture = Effect.fn("StackLogsTest.fixture")(function* (options: {
     StackApi.of({
       ...api,
       find: () =>
-        Effect.succeed(
-          Option.some({
-            definition,
-            host:
-              options.running === true
-                ? {
-                    stackId: stack.id,
-                    identity: definition.identity,
-                    pid: 1,
-                    port: 1,
-                    release: "test",
-                  }
-                : undefined,
-          }),
-        ),
+        Effect.succeedSome({
+          definition,
+          host:
+            options.running === true
+              ? {
+                  stackId: stack.id,
+                  identity: definition.identity,
+                  pid: 1,
+                  port: 1,
+                  release: "test",
+                }
+              : undefined,
+        }),
       open: () =>
         Ref.update(opened, (count) => count + 1).pipe(
           Effect.as({
@@ -294,10 +292,10 @@ const fixture = Effect.fn("StackLogsTest.fixture")(function* (options: {
                 Layer.succeed(OutputFlag, Option.none()),
                 Layer.succeed(Stdin, {
                   isTTY: mode === "browser",
-                  readPipedText: Effect.succeed(Option.none()),
-                  readPipedBytes: Effect.succeed(Option.none()),
+                  readPipedText: Effect.succeedNone,
+                  readPipedBytes: Effect.succeedNone,
                   pipedBytesStream: Stream.empty,
-                  readLine: () => Effect.succeed(Option.none()),
+                  readLine: () => Effect.succeedNone,
                 }),
                 Layer.succeed(Tty, {
                   stdinIsTty: mode === "browser",

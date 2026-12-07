@@ -265,6 +265,10 @@ function mockRoutedContainerCliSpawner(
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Deferred.await(exitDeferred),
+          exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+            _tag: "Exited" as const,
+            code,
+          })),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -563,6 +567,22 @@ describe("status integration", () => {
       yield* status(flags());
       const missing = ALL_RUNNING_NAMES[0];
       expect(out.stderrText).toContain(`Stopped services: [${missing}]`);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("does not report services the config disables as stopped", () => {
+    const notRunning = ["kong", "imgproxy", "pg_meta", "studio", "pooler"].map(
+      (service) => `supabase_${service}_demo`,
+    );
+    const { layer, out } = setup({
+      route: defaultRoute({
+        runningNames: ALL_RUNNING_NAMES.filter((name) => !notRunning.includes(name)),
+      }),
+    });
+    return Effect.gen(function* () {
+      yield* writeConfig('project_id = "demo"\n[studio]\nenabled = false\n');
+      yield* status(flags());
+      expect(out.stderrText).toContain("Stopped services: [supabase_kong_demo]\n");
     }).pipe(Effect.provide(layer));
   });
 

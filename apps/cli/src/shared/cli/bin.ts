@@ -61,10 +61,12 @@ child.on("error", (error) => {
   for (const [signal, forward] of forwarders) process.removeListener(signal, forward);
   throw error;
 });
+// The forwarders stay installed through `process.exit`: removing the last listener restores the
+// default disposition, so a repeated Ctrl-C would kill the shim instead of mirroring the code.
 child.on("exit", (code, signal) => {
-  for (const [sig, forward] of forwarders) process.removeListener(sig, forward);
   if (signal !== null) {
     // Mirror a signal death so the parent shell sees the conventional 128+n.
+    for (const [sig, forward] of forwarders) process.removeListener(sig, forward);
     process.kill(process.pid, signal);
     setInterval(() => {}, 1_000); // keep the loop alive until it lands
     return;

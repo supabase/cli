@@ -5,13 +5,22 @@ import {
   commandExecutorLayer,
 } from "../../../command-internal/command-executor.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
-import { BranchesDeleteResult, type BranchesDeleteFlags } from "./delete.command.ts";
+import {
+  BranchesDeleteResult,
+  resolveBranchesDeleteProject,
+  type BranchesDeleteFlags,
+} from "./delete.command.ts";
 import { branchesDelete } from "./delete.handler.ts";
 
 export const runBranchesDelete = (flags: BranchesDeleteFlags) =>
   CommandExecutor.use((executor) =>
     executor.run(
-      { owner: "executor", output: BranchesDeleteResult, handler: branchesDelete },
+      {
+        owner: "executor",
+        output: BranchesDeleteResult,
+        resolveProject: resolveBranchesDeleteProject,
+        handler: branchesDelete,
+      },
       flags,
       Layer.empty,
     ),

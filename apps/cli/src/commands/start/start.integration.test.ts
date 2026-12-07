@@ -70,6 +70,7 @@ import { serviceContainerIds, serviceContainerName } from "../../command-interna
 import { bindMountSpecSource } from "../../command-internal/docker-bind-classify.ts";
 import { ContainerStartError } from "../../command-internal/db-bootstrap/container-lifecycle.ts";
 import { HealthCheckTimeoutSeconds } from "../../command-internal/db-bootstrap/health-check.ts";
+import { StartPostgresMajorMismatchError } from "../../command-internal/db-bootstrap/start-database.ts";
 import { DbConnectError } from "../../command-internal/db-connection.errors.ts";
 import { DbConnection, type DbSession } from "../../command-internal/db-connection.service.ts";
 import { dockerRunLayer } from "../../command-internal/docker-run.layer.ts";
@@ -130,6 +131,8 @@ interface SpawnRecord {
 type RouteResult = {
   readonly exitCode?: number;
   readonly stdout?: ReadonlyArray<string>;
+  /** Raw stdout bytes, for binary payloads such as the tar `docker cp -` streams. */
+  readonly stdoutBytes?: Uint8Array;
   readonly stderr?: ReadonlyArray<string>;
 };
 
@@ -208,7 +211,10 @@ function mockStartContainerCliSpawner(
 
         const response = route(args);
         const result = Effect.isEffect(response) ? yield* response : response;
-        const stdoutBytes = (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
+        const stdoutBytes =
+          result.stdoutBytes !== undefined
+            ? [result.stdoutBytes]
+            : (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
         const stderrBytes = (result.stderr ?? []).map((line) => encoder.encode(`${line}\n`));
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(5000 + spawned.length),
@@ -216,6 +222,10 @@ function mockStartContainerCliSpawner(
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode ?? 0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(result.exitCode ?? 0),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -432,6 +442,27 @@ function uninitialisedDataDirRoute(
   };
 }
 
+/** `docker cp` of the created Postgres container's `PG_VERSION` streams `pgVersionTar`, as when the data directory is initialised. */
+function initialisedDataDirRoute(
+  pgVersionTar: Uint8Array,
+  base: (
+    args: ReadonlyArray<string>,
+  ) => RouteResult | Effect.Effect<RouteResult, PlatformError.PlatformError>,
+): (
+  args: ReadonlyArray<string>,
+) => RouteResult | Effect.Effect<RouteResult, PlatformError.PlatformError> {
+  return (args) => {
+    if (
+      args[0] === "cp" &&
+      args[1]?.endsWith(":/var/lib/postgresql/data/PG_VERSION") === true &&
+      args[2] === "-"
+    ) {
+      return { stdoutBytes: pgVersionTar };
+    }
+    return base(args);
+  };
+}
+
 /** `docker start` of the Postgres container exits non-zero, as when the runtime cannot launch it. */
 function dbStartFailsRoute(
   base: (
@@ -607,10 +638,8 @@ function mockStorageBucketHttpClient(existingBuckets: ReadonlyArray<string> = []
 }
 
 /**
- * A fake `DbSession` recording every `exec`/`query` call — needed for PG<=14's schema SQL /
- * `ApplyApiPrivileges` path; PG15+ (this suite's default) never calls `exec`/`query` at all (its
- * schema init is three one-shot `DockerRun` jobs instead), so this mostly just needs to exist
- * and satisfy the type.
+ * A fake `DbSession` recording every `exec`/`query` call. Schema init is three one-shot `DockerRun`
+ * jobs that never call `exec`/`query`, so this mostly just needs to exist and satisfy the type.
  */
 function fakeDbSession() {
   const calls: Array<{ kind: "exec" | "query"; sql: string }> = [];
@@ -777,36 +806,6 @@ describe("start integration", () => {
   });
   afterEach(() => {
     vi.unstubAllEnvs();
-  });
-
-  describe("Postgres 14 deprecation", () => {
-    const alreadyRunning = (args: ReadonlyArray<string>) => {
-      if (args[0] === "container" && args[1] === "inspect") return { stdout: [HEALTHY_STATE] };
-      if (args[0] === "ps") return { stdout: [] };
-      return { exitCode: 0 };
-    };
-
-    it.effect("warns that Postgres 14 is end of life and will lose CLI support", () =>
-      Effect.gen(function* () {
-        const { layer, out } = yield* setup({
-          configContents: 'project_id = "demo"\n[db]\nmajor_version = 14\n',
-          route: alreadyRunning,
-        });
-
-        yield* start(flags()).pipe(Effect.provide(layer));
-        expect(out.stderrText).toContain("Postgres 14 reached end of life");
-        expect(out.stderrText).toContain("Upgrade your project to Postgres 17");
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
-    );
-
-    it.effect("stays silent on a supported Postgres major", () =>
-      Effect.gen(function* () {
-        const { layer, out } = yield* setup({ route: alreadyRunning });
-
-        yield* start(flags()).pipe(Effect.provide(layer));
-        expect(out.stderrText).not.toContain("Postgres 14");
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
-    );
   });
 
   describe("--exclude validation", () => {
@@ -1043,6 +1042,31 @@ describe("start integration", () => {
       }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
+    it.effect("already running does not report services the config disables as stopped", () =>
+      Effect.gen(function* () {
+        const notRunning = ["kong", "imgproxy", "pg_meta", "studio", "pooler"].map(
+          (service) => `supabase_${service}_demo`,
+        );
+        const { layer, out } = yield* setup({
+          configContents: 'project_id = "demo"\n[studio]\nenabled = false\n',
+          route: (args) => {
+            if (args[0] === "container" && args[1] === "inspect") {
+              return { stdout: [HEALTHY_STATE] };
+            }
+            if (args[0] === "ps") {
+              return {
+                stdout: serviceContainerIds("demo").filter((name) => !notRunning.includes(name)),
+              };
+            }
+            return { exitCode: 0 };
+          },
+        });
+
+        yield* start(flags()).pipe(Effect.provide(layer));
+        expect(out.stderrText).toContain("Stopped services: [supabase_kong_demo]\n");
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
     it.effect("fails on a bucket's invalid file_size_limit even when already running", () =>
       Effect.gen(function* () {
         // `checkDbConfig` runs unconditionally before the already-running short-circuit; later
@@ -1140,6 +1164,48 @@ describe("start integration", () => {
           child.spawned.some((spawn) => spawn.args[0] === "volume" && spawn.args[1] === "prune"),
         ).toBe(false);
       }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect.each([
+      ["its network", "local-net", "local-net", "local-net"],
+      ["the network it joined by id", "local-net", "0f3a", "local-net"],
+      [
+        "the generated network when its network is named like an option",
+        "-net",
+        "0f3a",
+        "supabase_network_demo",
+      ],
+    ] as const)("brings a stopped stack back up on %s", ([, name, mode, network]) =>
+      Effect.gen(function* () {
+        const recovering = recoveringStackRoute(STOPPED_STATE, tempRoot.current);
+        let pulling = false;
+        const { layer, child } = yield* setup({
+          /* Only the network read inspects without `--format`; it has to come before the image
+             pulls, when the container can go away. */
+          route: (args) => {
+            pulling ||= args[0] === "image";
+            return !pulling && args.join(" ") === "container inspect supabase_db_demo"
+              ? {
+                  stdout: [
+                    JSON.stringify([
+                      {
+                        HostConfig: { NetworkMode: mode },
+                        NetworkSettings: { Networks: { [name]: { NetworkID: "0f3a" } } },
+                      },
+                    ]),
+                  ],
+                }
+              : recovering(args);
+          },
+        });
+
+        yield* start(flags()).pipe(Effect.provide(layer));
+
+        const networks = child.spawned
+          .filter((spawn) => spawn.args[0] === "create")
+          .map((spawn) => spawn.args[spawn.args.indexOf("--network") + 1]);
+        expect(new Set(networks)).toEqual(new Set([network]));
+      }).pipe(withEmptyConfigEnv, Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("does not remove containers when the project id sanitizes to empty", () =>
@@ -1421,7 +1487,8 @@ describe("start integration", () => {
             if (
               args[0] === "container" &&
               args[1] === "inspect" &&
-              args[2] === "supabase_db_demo"
+              args[2] === "supabase_db_demo" &&
+              args.includes("--format")
             ) {
               dbInspects += 1;
               if (dbInspects === 1) return { stdout: [STOPPED_STATE] };
@@ -2007,7 +2074,7 @@ describe("start integration", () => {
           const { layer, out } = yield* setup({ skipConfig: true, interactive: true });
           yield* start(flags()).pipe(Effect.provide(Layer.mergeAll(layer, noShellEnv)));
           expect(out.stderrText).toContain(
-            "run `supabase stop`, remove the fixed ports from supabase/config.json, then set `experimental.stack` to `true`",
+            "run `supabase stop`, remove the fixed ports from supabase/config.json, then set `experimental.stack.enabled` to `true`",
           );
         }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       );
@@ -2902,13 +2969,13 @@ content_path = "./supabase/templates/custom_notice.html"
   });
 
   describe("fresh volume: DB setup + bucket seeding", () => {
-    /** The three PG15+ one-shot migrate jobs (`startSetupLocalDatabase`'s `DockerRun` calls) — a plain `docker run --rm ...`, distinct from Edge Runtime's own create/cp/start bring-up. */
+    /** The three one-shot migrate jobs (`startSetupLocalDatabase`'s `DockerRun` calls) — a plain `docker run --rm ...`, distinct from Edge Runtime's own create/cp/start bring-up. */
     function dbSetupJobCalls(spawned: ReadonlyArray<SpawnRecord>): ReadonlyArray<SpawnRecord> {
       return spawned.filter((s) => s.args[0] === "run" && s.args[1] === "--rm");
     }
 
     it.effect(
-      "triggers the SetupLocalDatabase-equivalent pipeline (PG15+ one-shot migrate jobs) on a fresh volume",
+      "triggers the SetupLocalDatabase-equivalent pipeline (one-shot migrate jobs) on a fresh volume",
       () =>
         Effect.gen(function* () {
           const { layer, out, child } = yield* setup({ route: freshVolumeRoute(defaultRoute()) });
@@ -3184,6 +3251,106 @@ content_path = "./supabase/templates/custom_notice.html"
             }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         );
       }
+    });
+
+    describe("a reused volume initialised by a different Postgres major", () => {
+      const pgVersionTar = (major: number) =>
+        Effect.promise(() => new Bun.Archive({ PG_VERSION: `${major}\n` }).bytes());
+
+      it.effect(
+        "fails before starting Postgres, pointing at supabase stop --no-backup, and keeps the volume",
+        () =>
+          Effect.gen(function* () {
+            const tar = yield* pgVersionTar(15);
+            const { layer, child } = yield* setup({
+              configContents: 'project_id = "demo"\n[db]\nmajor_version = 17\n',
+              route: initialisedDataDirRoute(tar, defaultRoute()),
+            });
+
+            const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+            expect(error).toMatchObject({
+              _tag: "StartPostgresMajorMismatchError",
+              message:
+                "The local database was initialized by Postgres 15, but this project now runs Postgres 17.",
+              suggestion: expect.stringContaining("supabase stop --no-backup"),
+            });
+            expect(error).toBeInstanceOf(StartPostgresMajorMismatchError);
+            expect(child.spawned.some((s) => s.args[0] === "start")).toBe(false);
+            expect(rollbackWasAttempted(child.spawned)).toBe(true);
+            expect(child.spawned.some((s) => s.args[0] === "volume" && s.args[1] === "prune")).toBe(
+              false,
+            );
+            expect(child.spawned.some((s) => s.args[0] === "volume" && s.args[1] === "rm")).toBe(
+              false,
+            );
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      const writePostgresPin = Effect.fnUntraced(function* (workdir: string, version: string) {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fs.makeDirectory(path.join(workdir, "supabase", ".temp"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(workdir, "supabase", ".temp", "postgres-version"),
+          `${version}\n`,
+        );
+      });
+
+      it.effect(
+        "compares the volume with the linked project's pinned Postgres, not db.major_version",
+        () =>
+          Effect.gen(function* () {
+            const tar = yield* pgVersionTar(15);
+            const { layer, out, child, workdir } = yield* setup({
+              configContents: 'project_id = "demo"\n[db]\nmajor_version = 17\n',
+              route: initialisedDataDirRoute(tar, defaultRoute()),
+            });
+            yield* writePostgresPin(workdir, "15.8.1.100");
+
+            yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+
+            expect(child.spawned.some((s) => s.args[0] === "start")).toBe(true);
+            expect(out.stderrText).not.toContain("Initialising schema...");
+            expect(dbSetupJobCalls(child.spawned)).toHaveLength(0);
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      it.effect("refuses a volume from the configured major when the pin selects another", () =>
+        Effect.gen(function* () {
+          const tar = yield* pgVersionTar(17);
+          const { layer, child, workdir } = yield* setup({
+            configContents: 'project_id = "demo"\n[db]\nmajor_version = 17\n',
+            route: initialisedDataDirRoute(tar, defaultRoute()),
+          });
+          yield* writePostgresPin(workdir, "15.8.1.100");
+
+          const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+          expect(error).toMatchObject({
+            _tag: "StartPostgresMajorMismatchError",
+            message:
+              "The local database was initialized by Postgres 17, but this project now runs Postgres 15.",
+          });
+          expect(child.spawned.some((s) => s.args[0] === "start")).toBe(false);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      it.effect("starts without re-running the database setup when the majors match", () =>
+        Effect.gen(function* () {
+          const tar = yield* pgVersionTar(17);
+          const { layer, out, child } = yield* setup({
+            configContents: 'project_id = "demo"\n[db]\nmajor_version = 17\n',
+            route: initialisedDataDirRoute(tar, defaultRoute()),
+          });
+
+          yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+
+          expect(child.spawned.some((s) => s.args[0] === "start")).toBe(true);
+          expect(out.stderrText).not.toContain("Initialising schema...");
+          expect(dbSetupJobCalls(child.spawned)).toHaveLength(0);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
     });
 
     it.effect("seeds a configured bucket on a fresh volume with storage enabled", () =>
@@ -5511,7 +5678,7 @@ content_path = "./supabase/templates/custom_notice.html"
 
   describe("SUPABASE_REALTIME_* env overrides", () => {
     it.effect(
-      "honors SUPABASE_REALTIME_IP_VERSION/_MAX_HEADER_LENGTH for both the long-running container and the PG15+ setup job",
+      "honors SUPABASE_REALTIME_IP_VERSION/_MAX_HEADER_LENGTH for both the long-running container and the setup job",
       () =>
         withEnvVar(
           "SUPABASE_REALTIME_IP_VERSION",
@@ -5533,7 +5700,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(realtimeCreate?.env["ERL_AFLAGS"]).toBe("-proto_dist inet6_tcp");
               expect(realtimeCreate?.env["MAX_HEADER_LENGTH"]).toBe("8192");
 
-              // The first of the three PG15+ one-shot migrate jobs (realtime, storage, auth
+              // The first of the three one-shot migrate jobs (realtime, storage, auth
               // order) — see the "fresh volume: DB setup" describe block's own
               // `dbSetupJobCalls` helper for the same `run --rm` shape.
               const realtimeSetupJob = child.spawned.find(
@@ -5601,11 +5768,11 @@ content_path = "./supabase/templates/custom_notice.html"
             );
             expect(storageCreate?.env["FILE_SIZE_LIMIT"]).toBe(String(5 * 1024 * 1024));
 
-            // Second of the three PG15+ one-shot migrate jobs (realtime, storage, auth order).
+            // Second of the three one-shot migrate jobs (realtime, storage, auth order).
             const migrateJobs = child.spawned.filter(
               (s) => s.args[0] === "run" && s.args[1] === "--rm",
             );
-            expect(migrateJobs[1]?.env["FILE_SIZE_LIMIT"]).toBe(String(5 * 1024 * 1024));
+            expect(migrateJobs[1]?.env["UPLOAD_FILE_SIZE_LIMIT"]).toBe(String(5 * 1024 * 1024));
           }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );

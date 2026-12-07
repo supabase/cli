@@ -335,7 +335,7 @@ const makeOwner = Effect.fn("Owner.make")(function* (
               settle("admitted").pipe(
                 Effect.flatMap((admitted) =>
                   admitted
-                    ? rejectWhileDraining.pipe(Effect.andThen(work), Effect.map(Option.some))
+                    ? rejectWhileDraining.pipe(Effect.andThen(work), Effect.asSome)
                     : Effect.succeed(Option.none<A>()),
                 ),
               ),
@@ -356,15 +356,13 @@ const makeOwner = Effect.fn("Owner.make")(function* (
     });
 
   const readSaved = options.state.read(stackId).pipe(
-    Effect.flatMap((saved) =>
-      saved === undefined
-        ? Effect.fail(
-            new StackNamespace.NamespaceError({
-              operation: "read",
-              message: "Saved stack is missing",
-            }),
-          )
-        : Effect.succeed(saved),
+    Effect.filterOrFail(
+      (saved) => saved !== undefined,
+      () =>
+        new StackNamespace.NamespaceError({
+          operation: "read",
+          message: "Saved stack is missing",
+        }),
     ),
   );
   const updateState = (update: (current: SavedStack) => SavedStack) =>
@@ -654,9 +652,7 @@ const makeOwner = Effect.fn("Owner.make")(function* (
         ),
       ),
     };
-    yield* orchestrator
-      .register(entry)
-      .pipe(Effect.catch((cause) => namespace.release.pipe(Effect.andThen(Effect.fail(cause)))));
+    yield* orchestrator.register(entry).pipe(Effect.tapError(() => namespace.release));
     yield* logStore.attach({
       service: initial.service,
       instanceId: id,
@@ -911,7 +907,7 @@ const makeOwner = Effect.fn("Owner.make")(function* (
         compositionOptions,
       );
     },
-    Effect.catch((cause) => clearUnusedCredentials.pipe(Effect.andThen(Effect.fail(cause)))),
+    Effect.tapError(() => clearUnusedCredentials),
   );
 
   const restart = Effect.fn("Owner.restart")(function* (
@@ -977,11 +973,7 @@ const makeOwner = Effect.fn("Owner.make")(function* (
           // Credentials a failed creation introduced must not pin a retry to its values.
           return yield* resolveCredentials(input).pipe(
             Effect.flatMap(addInstance),
-            Effect.catch((cause) =>
-              (introduced ? clearUnusedCredentials : Effect.void).pipe(
-                Effect.andThen(Effect.fail(cause)),
-              ),
-            ),
+            Effect.tapError(() => (introduced ? clearUnusedCredentials : Effect.void)),
           );
         }),
       ).pipe(rpcError("createService")),

@@ -22,10 +22,15 @@ import {
 import { EventCommandExecuted } from "../../../shared/telemetry/event-catalog.ts";
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+import { resolveProjectsListProject } from "./list.command.ts";
 import { projectsList } from "./list.handler.ts";
 
 const runList = CommandExecutor.use((executor) =>
-  executor.run({ owner: "handler", handler: projectsList }, {}, Layer.empty),
+  executor.run(
+    { owner: "handler", resolveProject: resolveProjectsListProject, handler: projectsList },
+    {},
+    Layer.empty,
+  ),
 ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["projects", "list"])]));
 
 type Projects = typeof V1ListAllProjectsOutput.Type;

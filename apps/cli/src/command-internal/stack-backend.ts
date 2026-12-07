@@ -7,8 +7,9 @@ import {
   Layer,
   Option,
   type Path,
+  type Stdio,
 } from "effect";
-import { extractCommandPath, hasRootVersionFlag } from "../shared/cli/run.ts";
+import { routingArgsFor } from "./routing-args.ts";
 import type { ExperimentalFeatureFlagError } from "../shared/config/experimental-feature.ts";
 import {
   projectStateMode,
@@ -23,7 +24,7 @@ import {
 
 export type StackBackend = "legacy" | "stack";
 
-/** Commands that consult experimental.stack for local database, shadow, and storage routing. */
+/** Commands that consult experimental.stack.enabled for local database, shadow, and storage routing. */
 const STACK_BACKEND_COMMANDS = new Set([
   "start",
   "stop",
@@ -48,7 +49,7 @@ export class StackRoutingError extends Data.TaggedError("StackRoutingError")<{
   readonly cause?: unknown;
 }> {
   get suggestion(): string {
-    return "Set SUPABASE_EXPERIMENTAL_STACK=1 to enable stack commands, or 0 to use legacy start/stop/status.";
+    return "Set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 to enable stack commands, or 0 to use legacy start/stop/status.";
   }
 
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
@@ -82,8 +83,8 @@ export const usesStackState: Effect.Effect<boolean> = Effect.gen(function* () {
 });
 
 /**
- * Resolves the project state mode and, for the commands `experimental.stack` routes, the backend.
- * Routed commands fail on an invalid `SUPABASE_EXPERIMENTAL_STACK`; for the others the failure
+ * Resolves the project state mode and, for the commands `experimental.stack.enabled` routes, the backend.
+ * Routed commands fail on an invalid `SUPABASE_EXPERIMENTAL_STACK_ENABLED`; for the others the failure
  * stays in `projectState` for the readers that need it. Both are `undefined` for `--version`.
  */
 export const resolveProjectStateSelection = Effect.fn("ProjectState.resolveSelection")(
@@ -96,29 +97,17 @@ export const resolveProjectStateSelection = Effect.fn("ProjectState.resolveSelec
       readonly stackBackend: StackBackend | undefined;
     },
     StackRoutingError,
-    FileSystem.FileSystem | Path.Path
+    FileSystem.FileSystem | Path.Path | Stdio.Stdio
   > {
-    // Completion passes the final token as the cursor word, so it is not part of
-    // the resolved command path.
-    const routingArgs =
-      input.args[0] === "__complete" || input.args[0] === "__completeNoDesc"
-        ? input.args.slice(0, -1)
-        : input.args;
-    if (hasRootVersionFlag(routingArgs))
-      return { projectState: undefined, stackBackend: undefined };
-
-    const commandPath = extractCommandPath(routingArgs);
-    const completePath =
-      commandPath[0] === "__complete" || commandPath[0] === "__completeNoDesc"
-        ? commandPath.slice(1)
-        : commandPath;
-    const routedPath = completePath[0] === "help" ? completePath.slice(1) : completePath;
-    const command = routedPath[0];
+    const routing = routingArgsFor(input.args);
+    if (routing === undefined) return { projectState: undefined, stackBackend: undefined };
+    const { routingArgs, path } = routing;
+    const command = path[0];
     const routed =
       command === undefined ||
       command === "stack" ||
       STACK_BACKEND_COMMANDS.has(command) ||
-      isFunctionsServePath(routedPath);
+      isFunctionsServePath(path);
 
     const projectState = yield* Effect.exit(projectStateMode({ ...input, args: routingArgs }));
     const stackBackend = routed

@@ -93,7 +93,7 @@ function mockResolver(opts: { conn?: PgConnInput; isLocal?: boolean } = {}) {
         target: input.target,
       } satisfies ResolvedDbConnection);
     },
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
   return {
     layer,
@@ -112,7 +112,7 @@ const projectRefLayer = Layer.succeed(ProjectRefResolver, {
         ? { ref: flagValue.value, source: "flag" as const, matchesLinkedRef: false }
         : { ref: VALID_REF, source: "file" as const, matchesLinkedRef: true },
     ),
-  resolveOptional: () => Effect.succeed(Option.some(VALID_REF)),
+  resolveOptional: () => Effect.succeedSome(VALID_REF),
   promptProjectRef: () => Effect.succeed(VALID_REF),
 });
 
@@ -805,6 +805,7 @@ describe("test db integration", () => {
       expect(connection.connectCalls[0]?.isLocal).toBe(false);
       expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+        `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
         `POST /v1/projects/${VALID_REF}/cli/login-role`,
       ]);
       assertPermissionDrift({

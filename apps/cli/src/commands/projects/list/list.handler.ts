@@ -2,8 +2,6 @@ import { operationDefinitions } from "@supabase/api/effect";
 import { Effect, Option } from "effect";
 
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
-import { ProjectRefResolver } from "../../../config/project-ref.service.ts";
-import { ResolvedProject } from "../../../command-internal/command-executor.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import { encodeSortedJson } from "../../../command-internal/output.encoders.ts";
@@ -61,16 +59,13 @@ const PROJECTS_LIST_SHAPE = shapeSlice(LINKED_PROJECT_SHAPE);
 
 const PROJECTS_TOML_WRAPPER_SHAPE = shapeTomlListWrapper("projects", LINKED_PROJECT_SHAPE);
 
-export const projectsList = Effect.fn("projects.list")(function* (_flags: ProjectsListFlags) {
+export const projectsList = Effect.fn("projects.list")(function* (
+  _flags: ProjectsListFlags,
+  linkedRef: Option.Option<string>,
+) {
   const output = yield* Output;
   const outputFlag = yield* OutputFlag;
   const api = yield* CommandPlatformApi;
-  const resolver = yield* ProjectRefResolver;
-  const resolvedProject = yield* ResolvedProject;
-
-  // Loaded purely as a marker for the "linked" column; `resolveOptional` never fails or prompts.
-  const linkedRef = yield* resolver.resolveOptional(Option.none());
-  yield* resolvedProject.record(Option.getOrUndefined(linkedRef));
 
   const fetching =
     output.format === "text" ? yield* output.task("Fetching projects...") : undefined;

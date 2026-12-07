@@ -73,10 +73,7 @@ export const stackStartCommand = Command.make("start", config).pipe(
     noApiEffectFlags: ["exclude", "stack", "runtime", "preparation", "frozen", "eager"],
   }),
   Command.withHandler((flags) =>
-    stackStart(flags).pipe(
-      withCommandTelemetry({ flags, config, aliases: { x: "exclude" } }),
-      withJsonErrorHandling,
-    ),
+    stackStart(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   // `stackStart`'s bucket-seeding path satisfies `promptYesNo`'s `Stdin` requirement here even
   // though it always passes `yes: true`/`interactive: false` and never reaches the prompt.

@@ -12,7 +12,7 @@ import {
   Stream,
   type Scope,
 } from "effect";
-import { inferFunctionsManifest, type CliConfig } from "@supabase/config/effect";
+import { inferFunctionsManifest, type CliConfig } from "@supabase/config/effect/io";
 import { Output } from "../../../shared/output/output.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
@@ -285,16 +285,7 @@ const session = Effect.fn("functions.serve.session")(function* (flags: Functions
   const identity = yield* stack.credentials.get;
   if (identity === undefined) return yield* invalidConfig("The stack has no saved credentials.");
   yield* Effect.annotateCurrentSpan("functions.instance", "temporary");
-  const refreshedJwks = yield* config.remoteJwks.pipe(
-    Effect.catch((cause) =>
-      output
-        .raw(
-          `Unable to refresh third-party JWKS: ${cause.message}. Using local signing keys.\n`,
-          "stderr",
-        )
-        .pipe(Effect.as(undefined)),
-    ),
-  );
+  const refreshedJwks = yield* config.remoteJwks((line) => output.raw(line, "stderr"));
   const savedRemoteKeys = yield* Schema.decodeEffect(JwkArray)(identity.remoteJwks);
   const savedJwks = yield* Schema.decodeEffect(JwksDocument)(identity.jwks);
   const localKeys = savedJwks.keys.slice(savedRemoteKeys.length);

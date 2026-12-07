@@ -144,6 +144,7 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
       password: flags.password,
       hasPasswordFlag: true,
       networkBanRemoval: yield* hostedMutationPreapproval,
+      dryRun: flags.dryRun,
     };
     const { conn, isLocal, ref: resolvedRef } = yield* resolver.resolveConnection(connectionInput);
     const db = isLocal ? "local" : "remote";

@@ -123,7 +123,7 @@ function mockResolver(conn: PgConnInput = LOCAL_CONN) {
         ref: input.target.kind === "linked" ? Option.some(input.target.ref) : Option.none(),
         target: input.target,
       } satisfies ResolvedDbConnection),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 }
 
@@ -292,6 +292,7 @@ describe("db test (alias) integration", () => {
       yield* runTestDbCommand(flags({ remote: Option.some({ _tag: "Ref", ref: REF } as const) }));
       expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${REF}/config/database/pooler`,
+        `POST /v1/projects/${REF}/network-bans/retrieve`,
         `POST /v1/projects/${REF}/cli/login-role`,
       ]);
       expect(docker.lastOpts?.cmd[0]).toBe("pg_prove");
