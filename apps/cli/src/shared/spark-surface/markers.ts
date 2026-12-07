@@ -21,6 +21,8 @@ export const SPARK_MESSAGES = {
   proxyNotice: `${SPARK_PROXY_NOTICE_MARKER}\`{command}\``,
   sqlstate: `${SQLSTATE_MARKER}{code}: {message}`,
   sqlstateHint: "Hint: {hint}",
+  flagHelpTitle: "FLAGS SPARK SUPPORTS",
+  flagHelpNone: "none",
 } as const;
 
 const fill = (template: string, values: Readonly<Record<string, string>>) =>

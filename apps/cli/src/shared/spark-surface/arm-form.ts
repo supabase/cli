@@ -74,11 +74,14 @@ export const acceptedForms = (arm: ArmId, command: string): ReadonlyArray<Comman
 export const sparkCommandName = (command: SparkCommandName): string =>
   armForm(armOf(SPARK_SURFACE), command).form;
 
-/** The refusal of the command `invocation` names, listing this build's forms of the supported ones. */
-export const sparkRefusal = (invocation: Pick<Invocation, "path" | "namespaced">): string =>
+/** The refusal of the command `invocation` names, listing `arm`'s forms of the supported ones. */
+export const sparkRefusal = (
+  invocation: Pick<Invocation, "path" | "namespaced">,
+  arm: ArmId = armOf(SPARK_SURFACE),
+): string =>
   sparkUnavailableCommand(
     ["supabase", ...(invocation.namespaced ? [SPARK_NAMESPACE] : []), ...invocation.path].join(" "),
-    SPARK_COMMANDS.map((entry) => sparkCommandName(entry.command)),
+    SPARK_COMMANDS.map((entry) => armForm(arm, entry.command).form),
   );
 
 interface TableCommand {

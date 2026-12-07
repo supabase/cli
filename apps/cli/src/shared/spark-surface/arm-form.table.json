@@ -25,13 +25,16 @@
     "addFlagPointer": "This project uses Spark. Add --spark: `{command}`.",
     "proxyNotice": "Spark: ran `{command}`",
     "sqlstate": "SQLSTATE {code}: {message}",
-    "sqlstateHint": "Hint: {hint}"
+    "sqlstateHint": "Hint: {hint}",
+    "flagHelpTitle": "FLAGS SPARK SUPPORTS",
+    "flagHelpNone": "none"
   },
   "commands": [
     {
       "command": "init",
       "set": "engine-specific",
       "sparkFlags": [
+        "engine",
         "force",
         "interactive",
         "with-intellij-settings",

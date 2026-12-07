@@ -5,7 +5,7 @@ import type { Command } from "effect/cli";
 
 import { sparkTreeCommands } from "../../cli/root.ts";
 import { commandFlagsFor } from "../cli/subcommand-flag-suggestions.ts";
-import { acceptedForms, armForm, ARMS, type ArmId } from "./arm-form.ts";
+import { acceptedForms, armForm, ARMS, type ArmId, sparkRefusal } from "./arm-form.ts";
 import { currentArmFormTable } from "./export-arm-form-table.ts";
 import { commandSet, SPARK_COMMANDS, sparkUnsupportedFlags } from "./spark-commands.ts";
 
@@ -85,6 +85,15 @@ describe("armForm", () => {
     expect(acceptedForms("ns-full", "db push").map(({ form }) => form)).toEqual([
       "supabase spark db push",
     ]);
+  });
+});
+
+describe("sparkRefusal", () => {
+  it("lists the given arm's forms of the supported commands", () => {
+    const refusal = sparkRefusal({ path: ["test", "db"], namespaced: false }, "inplace");
+
+    expect(refusal).toContain('"supabase test db" is not available on Spark projects.');
+    expect(refusal).toContain("supabase init --engine spark, supabase start,");
   });
 });
 

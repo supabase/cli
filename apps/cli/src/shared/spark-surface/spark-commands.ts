@@ -20,6 +20,7 @@ export const SPARK_COMMANDS = [
     command: "init",
     set: "engine-specific",
     sparkFlags: [
+      "engine",
       "force",
       "interactive",
       "with-intellij-settings",

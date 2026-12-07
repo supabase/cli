@@ -94,11 +94,25 @@ export const initCommand = initWith(config, ["use-orioledb"], (flags) => ({
   sparkOptIn: false,
 }));
 
-/** The `init` of a Spark project's tree: it always writes the Spark opt-in. */
-export const sparkInitCommand = initWith(sparkConfig, [], (flags) => ({
-  flags: { ...flags, useOrioledb: false },
-  sparkOptIn: true,
-}));
+/**
+ * The `init` of a Spark project's tree: it always writes the Spark opt-in. It takes `--engine spark`
+ * so the `inplace` surface's form of `init` also runs on a project that is already on Spark.
+ */
+export const sparkInitCommand = initWith(
+  {
+    ...sparkConfig,
+    engine: Flag.Literals("engine", ["spark"]).pipe(
+      Flag.withDescription("Database engine of the new project."),
+      Flag.withHidden,
+      Flag.withDefault("spark"),
+    ),
+  },
+  ["engine"],
+  ({ engine, ...flags }) => ({
+    flags: { ...flags, useOrioledb: false },
+    sparkOptIn: engine === "spark",
+  }),
+);
 
 /** `init` that writes the Spark opt-in with `--engine spark`. */
 export const initWithEngineCommand = initWith(
