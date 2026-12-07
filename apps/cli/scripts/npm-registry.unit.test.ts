@@ -3,8 +3,11 @@ import { Effect, Fiber, Layer } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
+  classifyPublishFailure,
   NpmPackagesNotInstallable,
+  NpmPublishedVersionMismatch,
   NpmRegistryRejected,
+  verifyPublishedIntegrity,
   waitUntilInstallable,
   type PackageVersion,
 } from "./npm-registry.ts";
@@ -160,6 +163,61 @@ describe("waitUntilInstallable", () => {
 
       expect(error).toBeInstanceOf(NpmRegistryRejected);
       expect(error.message).toContain("HTTP 403");
+    }).pipe(Effect.provide(registry.layer));
+  });
+});
+
+describe("classifyPublishFailure", () => {
+  it.each([
+    // Captured from release runs 47795170846 and 41814081115; pnpm wraps the second one.
+    [
+      'Failed to publish package @supabase/cli-windows-x64@3.6.0-beta.23 (status 503 Service Unavailable): {"error":"Service Unavailable"}',
+      "transient",
+    ],
+    [
+      'Failed to publish package @supabase/cli-darwin-arm64@3.6.0-beta.23 (status 409 Conflict): {"success":false,"error":"Cannot publish over previously staged version \\"3.6.0-beta.23\\"."}',
+      "already-on-registry",
+    ],
+    [
+      '× Failed to publish package @supabase/cli-linux-x64-musl@3.1.0-beta.12\n  │ (status 409 Conflict): {"success":false,"error":"Cannot publish over\n  │ previously staged version \\"3.1.0-beta.12\\"."}',
+      "already-on-registry",
+    ],
+    [
+      "npm error code E403\nnpm error 403 You cannot publish over the previously published versions: 3.0.0.",
+      "already-on-registry",
+    ],
+    ["npm error code E404\nnpm error 404 Not Found - PUT https://registry.npmjs.org/x", "other"],
+    ["npm error code E422\nnpm error 422 Unprocessable Entity - provenance", "other"],
+  ] as const)("classifies %j as %s", (output, kind) => {
+    expect(classifyPublishFailure(output)).toBe(kind);
+  });
+});
+
+describe("verifyPublishedIntegrity", () => {
+  const withIntegrity = (integrity: string) =>
+    new Response(JSON.stringify({ versions: { [VERSION]: { dist: { integrity } } } }), {
+      status: 200,
+    });
+
+  it.effect("accepts a registry tarball with the local integrity", () => {
+    const registry = stubRegistry(() => withIntegrity("sha512-local"));
+    return verifyPublishedIntegrity({
+      registryUrl: REGISTRY_URL,
+      pkg: DARWIN,
+      localIntegrity: "sha512-local",
+    }).pipe(Effect.provide(registry.layer));
+  });
+
+  it.effect("fails when the registry holds different bytes", () => {
+    const registry = stubRegistry(() => withIntegrity("sha512-other"));
+    return Effect.gen(function* () {
+      const error = yield* verifyPublishedIntegrity({
+        registryUrl: REGISTRY_URL,
+        pkg: DARWIN,
+        localIntegrity: "sha512-local",
+      }).pipe(Effect.flip);
+      expect(error).toBeInstanceOf(NpmPublishedVersionMismatch);
+      expect(error.message).toContain("sha512-other");
     }).pipe(Effect.provide(registry.layer));
   });
 });
