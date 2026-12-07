@@ -24,6 +24,7 @@
     "usePointer": "This project uses Spark. Use `{command}`.",
     "addFlagPointer": "This project uses Spark. Add --spark: `{command}`.",
     "proxyNotice": "Spark: ran `{command}`",
+    "projectRequired": "This project does not use Spark. Run `{command}` to create a Spark project.",
     "sqlstate": "SQLSTATE {code}: {message}",
     "sqlstateHint": "Hint: {hint}",
     "flagHelpTitle": "FLAGS SPARK SUPPORTS",

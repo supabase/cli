@@ -48,9 +48,14 @@ export interface Invocation {
   readonly set: CommandSet | undefined;
   /** The argv starts with the `spark` namespace token. */
   readonly namespaced: boolean;
-  /** The argv passes `--spark`. */
+  /** The index in `argv` of `path`'s first token; `-1` when `path` is empty. */
+  readonly commandIndex: number;
+  /** The argv sets `--spark` to true. */
   readonly sparkFlag: boolean;
-  /** The command's own flags passed, by long name; global flags and `--spark` are not listed. */
+  /**
+   * The command's own flags passed, by long name, a `--no-` negation included; global flags and
+   * `--spark` are not listed.
+   */
   readonly flags: ReadonlyArray<string>;
   /** `--help` or `-h` is passed. */
   readonly help: boolean;
@@ -62,6 +67,8 @@ export type InterceptResult =
   | { readonly kind: "refuse"; readonly text: string }
   /** Exit 1 with `message`, which starts with the pointer marker. */
   | { readonly kind: "redirect"; readonly message: string }
+  /** Exit 1 with `message`: a Spark command on a project that has not opted into Spark. */
+  | { readonly kind: "notSpark"; readonly message: string }
   /** Prints `notice` on stderr, then parses and runs `argv` instead. */
   | { readonly kind: "proxy"; readonly argv: ReadonlyArray<string>; readonly notice: string };
 

@@ -1,11 +1,12 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Path, Runtime, Schema } from "effect";
+import { Console, Effect, FileSystem, Path, Runtime, Schema } from "effect";
 import { Command } from "effect/cli";
 
 import { postgresRoot } from "../../../cli/root.ts";
 import { armForm, ARMS, type ArmId } from "../arm-form.ts";
 import { dispatchSurface } from "../dispatch.ts";
+import { resolveInvocation } from "../invocation.ts";
 import {
   SPARK_MESSAGES,
   SPARK_POINTER_MARKER,
@@ -107,7 +108,7 @@ describe.each(ARM_OPTIONS)("namespaceStrategy for %s", (arm, options) => {
         ["test", "db"],
         ["db", "push"],
         ["spark", "init"],
-        ["spark", "db", "push"],
+        ["spark", "start", "--help"],
       ]) {
         expect(dispatch(strategy, argv, POSTGRES_PROJECT).args).toEqual(argv);
         expect(
@@ -116,6 +117,24 @@ describe.each(ARM_OPTIONS)("namespaceStrategy for %s", (arm, options) => {
       }
       const error = yield* failureOf(strategy, ["spark", "test", "db"], POSTGRES_PROJECT);
       expect(error[Runtime.errorExitCode]).toBe(SPARK_REFUSAL_EXIT_CODE);
+    }),
+  );
+
+  it.effect("keeps a Postgres project's stack out of reach of the spark commands", () =>
+    Effect.gen(function* () {
+      for (const argv of [
+        ["spark", "start"],
+        ["spark", "stack", "destroy"],
+        ["spark", "db", "push"],
+        ["spark", "link"],
+      ]) {
+        const error = yield* failureOf(strategy, argv, POSTGRES_PROJECT);
+        expect(error.message).toBe(
+          SPARK_MESSAGES.projectRequired.replace("{command}", armForm(arm, "init").form),
+        );
+        expect(error.message).not.toContain(SPARK_POINTER_MARKER);
+        expect(Runtime.getErrorExitCode(error)).toBe(1);
+      }
     }),
   );
 
@@ -156,17 +175,9 @@ describe.each(ARM_OPTIONS)("namespaceStrategy for %s", (arm, options) => {
     expect(names(onPostgres)).toEqual([...names(postgres), "spark"]);
   });
 
-  it("proxies or points at a root command by arm", () => {
+  it("proxies or points at a root command by arm, after a global flag value naming the command", () => {
     const result = strategy.intercept(
-      {
-        argv: ["--debug", "db", "push", "--linked"],
-        path: ["db", "push"],
-        set: "engine-specific",
-        namespaced: false,
-        sparkFlag: false,
-        flags: ["linked"],
-        help: false,
-      },
+      resolveInvocation(postgresRoot, ["--workdir", "db", "--debug", "db", "push", "--linked"]),
       SPARK_PROJECT,
     );
     const form = armForm(arm, "db push").form;
@@ -174,12 +185,33 @@ describe.each(ARM_OPTIONS)("namespaceStrategy for %s", (arm, options) => {
       proxies
         ? {
             kind: "proxy",
-            argv: ["--debug", "spark", "db", "push", "--linked"],
+            argv: ["--workdir", "db", "--debug", "spark", "db", "push", "--linked"],
             notice: `${SPARK_PROXY_NOTICE_MARKER}\`${form}\``,
           }
         : { kind: "redirect", message: `${SPARK_POINTER_MARKER} Use \`${form}\`.` },
     );
   });
+
+  it.effect.runIf(proxies)(
+    "writes the proxy notice to stderr itself, not through the Console the parser buffers",
+    () =>
+      Effect.gen(function* () {
+        const written: Array<string> = [];
+        const originalWrite = process.stderr.write.bind(process.stderr);
+        process.stderr.write = ((chunk: string | Uint8Array) => {
+          written.push(String(chunk));
+          return true;
+        }) as typeof process.stderr.write;
+        const dropped: Console.Console = { ...globalThis.console, error: () => {}, log: () => {} };
+
+        yield* dispatch(strategy, ["start"], SPARK_PROJECT).beforeParse.pipe(
+          Effect.provideService(Console.Console, dropped),
+          Effect.ensuring(Effect.sync(() => (process.stderr.write = originalWrite))),
+        );
+
+        expect(written).toEqual([`${SPARK_PROXY_NOTICE_MARKER}\`supabase spark start\`\n`]);
+      }),
+  );
 
   it("names no command of another arm's form in anything a Spark project shows", () => {
     const own = new Set(SPARK_COMMANDS.map((c) => armForm(arm, c.command).form));
@@ -201,6 +233,7 @@ describe.each(ARM_OPTIONS)("namespaceStrategy for %s", (arm, options) => {
                   ? "unavailable"
                   : "engine-specific",
             namespaced,
+            commandIndex: path.length === 0 ? -1 : namespaced ? 1 : 0,
             sparkFlag: false,
             flags: [],
             help: false,

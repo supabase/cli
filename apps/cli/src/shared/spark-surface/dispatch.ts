@@ -1,9 +1,13 @@
-import { Console, Effect, type FileSystem, type Path } from "effect";
+import { Effect, type FileSystem, type Path } from "effect";
 import type { Command } from "effect/cli";
 
 import { resolveSparkEnabled } from "../../commands/experimental/spark/spark-project.ts";
 import type { ExperimentalFeatureFlagError } from "../config/experimental-feature.ts";
-import { SparkUnavailableError, SparkWrongSurfaceError } from "./errors.ts";
+import {
+  SparkProjectRequiredError,
+  SparkUnavailableError,
+  SparkWrongSurfaceError,
+} from "./errors.ts";
 import { resolveInvocation } from "./invocation.ts";
 import type { ProjectInfo, SurfaceStrategy } from "./strategy.ts";
 
@@ -18,7 +22,10 @@ export interface SurfaceDispatch {
   /** The argv to parse: the invoked one, or the one a proxy runs instead. */
   readonly args: ReadonlyArray<string>;
   /** Runs before parsing: the refusal or pointer failure, or the proxy notice. */
-  readonly beforeParse: Effect.Effect<void, SparkUnavailableError | SparkWrongSurfaceError>;
+  readonly beforeParse: Effect.Effect<
+    void,
+    SparkUnavailableError | SparkWrongSurfaceError | SparkProjectRequiredError
+  >;
 }
 
 /**
@@ -47,7 +54,18 @@ export const dispatchSurface = (
         args: argv,
         beforeParse: Effect.fail(new SparkWrongSurfaceError({ message: result.message })),
       };
+    case "notSpark":
+      return {
+        args: argv,
+        beforeParse: Effect.fail(new SparkProjectRequiredError({ message: result.message })),
+      };
     case "proxy":
-      return { args: result.argv, beforeParse: Console.error(result.notice) };
+      return {
+        args: result.argv,
+        // Straight to stderr: the parser buffers `Console` and drops it when parsing fails.
+        beforeParse: Effect.sync(() => {
+          process.stderr.write(`${result.notice}\n`);
+        }),
+      };
   }
 };

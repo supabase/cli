@@ -34,6 +34,7 @@ import { CONTEXT_CANCELED_MESSAGE, NonInteractiveError, StdoutClosedError } from
 import { MachineErrorContext } from "./machine-error-context.service.ts";
 import type { PlanGateEntitlement } from "./normalize-error.ts";
 import { Output } from "./output.service.ts";
+import { hasSparkMarker } from "../spark-surface/markers.ts";
 import type { OutputFormat, StreamEvent } from "./types.ts";
 
 const TASK_SPINNER_DELAY_MS = 200;
@@ -762,6 +763,33 @@ export const streamJsonOutputLayer = Layer.effect(
   }),
 );
 
+/**
+ * A machine format's error stays on stdout; one that carries a Spark marker is also written to
+ * stderr, where the text format writes every error, so a stderr reader sees it in every format.
+ */
+const withSparkMarkersOnStderr = (
+  layer: Layer.Layer<Output, never, Stdio.Stdio | Tty>,
+): Layer.Layer<Output, never, Stdio.Stdio | Tty> =>
+  Layer.effect(
+    Output,
+    Effect.gen(function* () {
+      const output = yield* Output;
+      const write = stdioWriter(yield* Stdio.Stdio);
+      return Output.of({
+        ...output,
+        fail: (err) => {
+          const marked = [...new Set([err.message, err.detail])].filter(
+            (text): text is string => text !== undefined && hasSparkMarker(text),
+          );
+          return Effect.andThen(
+            Effect.forEach(marked, (text) => write(`${text}\n`, "stderr"), { discard: true }),
+            output.fail(err),
+          );
+        },
+      });
+    }),
+  ).pipe(Layer.provide(layer));
+
 export function outputLayerFor(
   format: OutputFormat,
 ): Layer.Layer<Output, never, Stdio.Stdio | Tty> {
@@ -769,8 +797,8 @@ export function outputLayerFor(
     case "text":
       return textOutputLayer;
     case "json":
-      return jsonOutputLayer;
+      return withSparkMarkersOnStderr(jsonOutputLayer);
     case "stream-json":
-      return streamJsonOutputLayer;
+      return withSparkMarkersOnStderr(streamJsonOutputLayer);
   }
 }

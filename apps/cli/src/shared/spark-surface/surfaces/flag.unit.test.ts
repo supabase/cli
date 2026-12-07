@@ -31,6 +31,7 @@ const invoke = (command: string, extra: Partial<Invocation> = {}): Invocation =>
     path,
     set: commandSet(path),
     namespaced: false,
+    commandIndex: 0,
     sparkFlag: false,
     flags: [],
     help: false,

@@ -61,6 +61,9 @@ export const SPARK_COMMANDS = [
 
 export type SparkCommandName = (typeof SPARK_COMMANDS)[number]["command"];
 
+/** The command that opts a project into Spark. */
+export const SPARK_OPT_IN_COMMAND: SparkCommandName = "init";
+
 const commandsIn = (set: SparkCommand["set"]): ReadonlyArray<SparkCommandName> =>
   SPARK_COMMANDS.flatMap((entry) => (entry.set === set ? [entry.command] : []));
 

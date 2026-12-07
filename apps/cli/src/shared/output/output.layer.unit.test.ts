@@ -35,6 +35,7 @@ import {
   streamJsonOutputLayer,
   textOutputLayer,
 } from "./output.layer.ts";
+import { sparkUnavailableFlag } from "../spark-surface/markers.ts";
 
 const mockClack = vi.hoisted(() => ({
   intro: vi.fn(),
@@ -1800,5 +1801,26 @@ describe("Output", () => {
         expect(out.format).toBe("stream-json");
       }).pipe(Effect.provide(layer));
     });
+
+    it.effect.each(["json", "stream-json"] as const)(
+      "%s keeps the error on stdout and writes a Spark marker's message to stderr too",
+      (format) => {
+        const mock = mockStdio();
+        const layer = outputLayerFor(format).pipe(
+          Layer.provide(Layer.mergeAll(mock.layer, mockTty({ stdoutIsTty: false }))),
+        );
+        const sqlError = "run query failed (HTTP 400): SQLSTATE 42P01: relation missing";
+        return Effect.gen(function* () {
+          const out = yield* Output;
+          yield* out.fail({ code: "SparkApiError", message: sqlError });
+          yield* out.fail({ code: "SparkUnavailableError", message: sparkUnavailableFlag("x") });
+          yield* out.fail({ code: "E_PLAIN", message: "plain failure" });
+
+          expect(mock.stderr).toEqual([`${sqlError}\n`, `${sparkUnavailableFlag("x")}\n`]);
+          expect(mock.stdout.join("")).toContain("SQLSTATE 42P01");
+          expect(mock.stdout.join("")).toContain("plain failure");
+        }).pipe(Effect.provide(layer));
+      },
+    );
   });
 });

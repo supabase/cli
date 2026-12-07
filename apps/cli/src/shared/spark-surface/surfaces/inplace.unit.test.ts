@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Command } from "effect/cli";
 
+import { postgresCommands, sparkTreeCommands } from "../../../cli/root.ts";
 import { acceptedForms, armForm, ARMS } from "../arm-form.ts";
 import {
   SPARK_POINTER_MARKER,
@@ -8,8 +9,9 @@ import {
   SPARK_UNAVAILABLE_MARKER,
   sparkUnavailableCommand,
 } from "../markers.ts";
-import { SPARK_COMMANDS } from "../spark-commands.ts";
+import { commandSet, SPARK_COMMANDS } from "../spark-commands.ts";
 import type { Invocation, ProjectInfo, SurfaceCommand, SurfaceTree } from "../strategy.ts";
+import { mapTree } from "../tree.ts";
 import { inplaceStrategy } from "./inplace.ts";
 
 const spark: ProjectInfo = { spark: true };
@@ -20,6 +22,7 @@ const invocation = (path: ReadonlyArray<string>, set: Invocation["set"]): Invoca
   path,
   set,
   namespaced: false,
+  commandIndex: path.length === 0 ? -1 : 0,
   sparkFlag: false,
   flags: [],
   help: false,
@@ -101,6 +104,46 @@ describe("inplace surface", () => {
       "start: Spark start",
       "migration: Spark migrations",
     ]);
+  });
+
+  it("keeps a group's unsupported commands listed and marked beside its Spark ones", () => {
+    const decorate = (
+      treeName: "postgres" | "spark",
+      commands: ReadonlyArray<SurfaceCommand<unknown>>,
+    ) =>
+      mapTree(commands, (command, path) =>
+        inplaceStrategy.decorateCommand(
+          command,
+          { path, set: commandSet(path), tree: treeName },
+          spark,
+        ),
+      );
+    const root = inplaceStrategy.mountTree(
+      {
+        postgres: decorate("postgres", postgresCommands({ stackBackend: "stack" })),
+        spark: decorate("spark", sparkTreeCommands),
+        init: { engineFlag: leaf("init", ""), sparkFlag: leaf("init", "") },
+      },
+      spark,
+    );
+    const children = (name: string) =>
+      root
+        .find((command) => command.name === name)
+        ?.subcommands.flatMap((group) => group.commands) ?? [];
+    const db = (name: string) => children("db").find((command) => command.name === name);
+    const sparkQuery = sparkTreeCommands
+      .find((command) => command.name === "db")
+      ?.subcommands.flatMap((group) => group.commands)
+      .find((command) => command.name === "query");
+    const mark = `(${SPARK_UNAVAILABLE_MARKER.replace(/\.$/u, "")})`;
+
+    expect(db("query")).toBe(sparkQuery);
+    expect(db("query")?.shortDescription).not.toContain(mark);
+    expect(db("dump")?.shortDescription).toContain(mark);
+    expect(db("lint")?.shortDescription).toContain(mark);
+    expect(children("migration").map((command) => command.name)).toEqual(
+      expect.arrayContaining(["list", "new", "repair", "fetch"]),
+    );
   });
 
   it("mounts `init --engine` in place of `init` on a Postgres project", () => {

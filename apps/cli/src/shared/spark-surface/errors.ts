@@ -28,3 +28,12 @@ export class SparkWrongSurfaceError extends Data.TaggedError("SparkWrongSurfaceE
     return actionability.invalidInput;
   }
 }
+
+/** A Spark command was run on a project that has not opted into Spark. */
+export class SparkProjectRequiredError extends Data.TaggedError("SparkProjectRequiredError")<{
+  readonly message: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}

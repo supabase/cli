@@ -4,7 +4,6 @@ import { Cause, Effect, Exit } from "effect";
 import { postgresRoot } from "../../cli/root.ts";
 import { exitCodeForFailure } from "../cli/run.ts";
 import { dispatchSurface } from "./dispatch.ts";
-import { resolveInvocation } from "./invocation.ts";
 import { SPARK_REFUSAL_EXIT_CODE, SPARK_UNAVAILABLE_MARKER } from "./markers.ts";
 import { offStrategy } from "./off.ts";
 
@@ -34,28 +33,4 @@ describe("dispatchSurface with the off strategy", () => {
       expect(Exit.isSuccess(yield* dispatchOff(["test", "db"], false))).toBe(true);
     }),
   );
-});
-
-describe("resolveInvocation", () => {
-  it("names the command under the spark namespace with its own flags only", () => {
-    expect(
-      resolveInvocation(postgresRoot, [
-        "--debug",
-        "spark",
-        "db",
-        "push",
-        "--include-all",
-        "-o",
-        "json",
-        "--spark",
-      ]),
-    ).toMatchObject({
-      path: ["db", "push"],
-      set: "engine-specific",
-      namespaced: true,
-      sparkFlag: true,
-      flags: ["include-all"],
-      help: false,
-    });
-  });
 });

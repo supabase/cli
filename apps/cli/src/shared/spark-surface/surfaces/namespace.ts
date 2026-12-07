@@ -1,8 +1,8 @@
 import { Command } from "effect/cli";
 
 import { armForm, SPARK_NAMESPACE, sparkRefusal, type ArmId } from "../arm-form.ts";
-import { sparkProxyNotice, sparkUsePointer } from "../markers.ts";
-import { commandSet } from "../spark-commands.ts";
+import { sparkProjectRequired, sparkProxyNotice, sparkUsePointer } from "../markers.ts";
+import { commandSet, SPARK_OPT_IN_COMMAND } from "../spark-commands.ts";
 import type { Invocation, InterceptResult, SurfaceCommand, SurfaceStrategy } from "../strategy.ts";
 
 export interface NamespaceOptions {
@@ -50,11 +50,17 @@ export const namespaceStrategy = (options: NamespaceOptions): SurfaceStrategy =>
         return invocation.namespaced || project.spark
           ? { kind: "refuse", text: sparkRefusal(invocation, arm) }
           : { kind: "proceed" };
-      if (!invocation.namespaced && !project.spark) return { kind: "proceed" };
+      if (!project.spark) {
+        // The Spark versions of these commands would run against this project's Postgres stack.
+        const optIn = invocation.path.join(" ") === SPARK_OPT_IN_COMMAND;
+        return !invocation.namespaced || optIn || invocation.help
+          ? { kind: "proceed" }
+          : { kind: "notSpark", message: sparkProjectRequired(formOf([SPARK_OPT_IN_COMMAND])) };
+      }
       if (!wrongForm(invocation)) return { kind: "proceed" };
       if (invocation.namespaced || options.rootCommand === "redirect")
         return { kind: "redirect", message: sparkUsePointer(formOf(invocation.path)) };
-      const at = invocation.argv.indexOf(invocation.path[0] ?? "");
+      const at = invocation.commandIndex;
       return {
         kind: "proxy",
         argv: [...invocation.argv.slice(0, at), SPARK_NAMESPACE, ...invocation.argv.slice(at)],

@@ -462,6 +462,7 @@ SnippetsTomlEncodeError
 SparkApiError
 SparkBackendError
 SparkMigrationRefusedError
+SparkProjectRequiredError
 SparkShadowError
 SparkUnavailableError
 SparkWrongSurfaceError

@@ -80,7 +80,12 @@ const flagArityOf = (single: Param.Single<Param.ParamKind, unknown>): FlagArity 
 
 /** Every flag the command parses, hidden aliases included: parsing consumes their values too. */
 export function commandFlagsFor(command: Command.Command.Any): ReadonlyArray<CommandFlag> {
-  return commandInternals(command).config.flags.flatMap((param) => {
+  return flagsOf(commandInternals(command).config.flags);
+}
+
+/** The flags `params` declare, as `commandFlagsFor` describes a command's. */
+export function flagsOf(params: ReadonlyArray<Param.Any>): ReadonlyArray<CommandFlag> {
+  return params.flatMap((param) => {
     const single = unwrapToSingleParam(param);
     if (single === undefined) return [];
     return [

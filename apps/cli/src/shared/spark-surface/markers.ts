@@ -19,6 +19,7 @@ export const SPARK_MESSAGES = {
   usePointer: `${SPARK_POINTER_MARKER} Use \`{command}\`.`,
   addFlagPointer: `${SPARK_POINTER_MARKER} Add --spark: \`{command}\`.`,
   proxyNotice: `${SPARK_PROXY_NOTICE_MARKER}\`{command}\``,
+  projectRequired: "This project does not use Spark. Run `{command}` to create a Spark project.",
   sqlstate: `${SQLSTATE_MARKER}{code}: {message}`,
   sqlstateHint: "Hint: {hint}",
   flagHelpTitle: "FLAGS SPARK SUPPORTS",
@@ -43,6 +44,10 @@ export const sparkAddFlagPointer = (command: string) =>
 
 export const sparkProxyNotice = (command: string) => fill(SPARK_MESSAGES.proxyNotice, { command });
 
+/** A Spark command run on a project that has not opted in: `command` is the opt-in form. */
+export const sparkProjectRequired = (command: string) =>
+  fill(SPARK_MESSAGES.projectRequired, { command });
+
 /** A Spark SQL error as every surface prints it: `SQLSTATE <code>: <message>`, then the hint. */
 export const sqlstateText = (error: {
   readonly code: string;
@@ -55,3 +60,12 @@ export const sqlstateText = (error: {
       ? []
       : [fill(SPARK_MESSAGES.sqlstateHint, { hint: error.hint })]),
   ].join("\n");
+
+const SQLSTATE_TEXT = new RegExp(`${SQLSTATE_MARKER}[0-9A-Z]{5}: `, "u");
+
+/** Whether `text` carries a refusal, pointer, proxy notice or Spark SQL error marker. */
+export const hasSparkMarker = (text: string) =>
+  text.includes(SPARK_UNAVAILABLE_MARKER) ||
+  text.includes(SPARK_POINTER_MARKER) ||
+  text.includes(SPARK_PROXY_NOTICE_MARKER) ||
+  SQLSTATE_TEXT.test(text);
