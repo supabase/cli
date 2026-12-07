@@ -95,6 +95,11 @@ Try rerunning the command with --debug to troubleshoot the error.
   (API, database, shadow, pooler, Studio, mail UI, Functions inspector, and Analytics).
   A non-empty value other than `0` or `1` fails closed. `0`, unset, or empty keeps the
   established template.
+- The Spark `init`, and `init` with `--engine spark` or `--spark` where the build's Spark surface mounts
+  that variant, then rewrite `supabase/config.toml`: `[studio] enabled` becomes `false` and
+  `[experimental.spark] enabled = true` is appended. The Spark executable is not written; it comes from
+  `SUPABASE_EXPERIMENTAL_SPARK_EXECUTABLE`. These forms print `Finished <the Spark init form>.` and name it in
+  the `--force` suggestion. `--engine postgres` (the default) writes the established template.
 - The `--interactive` / `-i` flag enables IDE settings prompts (only effective in TTY).
 - The `--with-vscode-settings` and `--with-vscode-workspace` flags are hidden backward-compat aliases for the same VS Code helper and both write `.vscode/settings.json` and `.vscode/extensions.json`.
 - `.vscode/settings.json` includes `json.schemaDownload.trustedDomains` trusting `https://supabase.com/schemas/`, so VS Code loads the hosted config schema without an untrusted-location warning.

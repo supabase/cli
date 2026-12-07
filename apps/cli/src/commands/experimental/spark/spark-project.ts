@@ -54,8 +54,8 @@ export class SparkShadowError extends Data.TaggedError("SparkShadowError")<{
 
 /**
  * Whether the invoked project opted into Spark with `[experimental.spark] enabled` (or
- * `SUPABASE_EXPERIMENTAL_SPARK_ENABLED`), read before parse so the root swaps in the Spark
- * command tree. `--version` never selects it.
+ * `SUPABASE_EXPERIMENTAL_SPARK_ENABLED`), read once before parse by the Spark surface dispatch.
+ * `--version` never selects it.
  */
 export const resolveSparkEnabled = (input: {
   readonly args: ReadonlyArray<string>;

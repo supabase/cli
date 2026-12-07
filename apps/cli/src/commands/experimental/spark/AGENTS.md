@@ -5,14 +5,15 @@ changes inside this folder and `packages/stack/src/services/spark/`. Read
 [`apps/cli/AGENTS.md`](../../../../AGENTS.md) and the root [`AGENTS.md`](../../../../../../AGENTS.md) first; their rules
 apply here too.
 
-When `[experimental.spark] enabled` is set (or `SUPABASE_EXPERIMENTAL_SPARK_ENABLED`), `src/cli/root.ts` mounts
-`sparkCommands` from `spark.command.ts` instead of the mainline tree. Commands Spark does not support are absent, not
-stubbed, and never fall back to Postgres.
+When `[experimental.spark] enabled` is set (or `SUPABASE_EXPERIMENTAL_SPARK_ENABLED`), the build's Spark surface
+(`src/shared/spark-surface/`) arranges the root from the Postgres tree and the Spark tree, `sparkTreeCommands` in
+`src/cli/root.ts`, built from `sparkCommands` in `spark.command.ts`. A command Spark does not support is refused before
+parsing with exit 78, never run on Postgres.
 
 ## Layout
 
-- `spark.command.ts`: the tree `root.ts` mounts. With `resolveSparkEnabled` in `spark-project.ts`, which
-  `src/cli/main.ts` calls to choose the tree, it is the only code outside this folder may import.
+- `spark.command.ts`: the commands `root.ts` mounts. With `resolveSparkEnabled` in `spark-project.ts`, which the
+  surface dispatch calls before parsing, it is the only code outside this folder may import.
 - `<group>/<name>/`: one folder per subcommand, `<name>.command.ts` and `<name>.handler.ts`, like
   `experimental/compute/`.
 - Family helpers (`spark-api.ts`, `spark-project.ts`, `spark-shadow.ts`, `spark-stack.ts`, `spark-schema-files.ts`,
@@ -22,7 +23,10 @@ stubbed, and never fall back to Postgres.
 ## Adding a command
 
 1. Create `<group>/<name>/` with the command, handler and tests next to them.
-2. Add it to the tree in `spark.command.ts`.
+2. Add it to `sparkCommands` in `spark.command.ts` and `sparkTreeCommands` in `src/cli/root.ts`, list it with the
+   flags it supports in `SPARK_COMMANDS` (`src/shared/spark-surface/spark-commands.ts`), and regenerate
+   `arm-form.table.json` with `bun src/shared/spark-surface/export-arm-form-table.ts` from `apps/cli`. A message that
+   names a command uses `sparkCommandName`.
 3. Reach the project only through `SparkTarget` (`spark-target.ts`), with `withSparkTarget`: the local target calls
    the Spark server through the stack's API URL with the stack's service_role key (the `@supabase/stack/spark`
    client), a linked target the Management API (`spark-api.ts`). No other calls to Spark's admin routes.

@@ -9,9 +9,9 @@ a stack addressed with `--stack-id` when project configuration is missing or
 invalid.
 
 Target selection accepts the current project, `--stack <name>`, or
-`--stack-id <id or unique prefix>`. `--stack` and `--stack-id` are mutually exclusive. Explicit
-legacy `-o/--output` values are rejected; use `--output-format` instead, or
-`--env` in place of the `env` value.
+`--stack-id <id or unique prefix>`. `--stack` and `--stack-id` are mutually exclusive. `-o env`
+is `--env`, and `-o json` is `--env` printed as one JSON object with sorted keys. Other
+`-o/--output` values are rejected; use `--output-format` instead.
 
 Status reads the persisted stack identity and composition membership, then
 observes each service through the saved owner when that owner is reachable. It
@@ -57,7 +57,7 @@ or sleeping members, while `--env` requires a reachable owner and a running
 primary database. Stack identity, endpoints, and credentials are never
 telemetry properties.
 
-## Exporting environment variables (`--env`)
+## Exporting environment variables (`--env`, `-o env`, `-o json`)
 
 `--env` is the explicit environment-export operation. It requires a reachable
 owner and a running primary database, then derives `DB_URL` from the observed
@@ -82,7 +82,7 @@ required saved database JWT secret.
 
 `--override-name` renames an exported variable, accepting repeated flags or a
 comma-separated list of `EXPORTED_VARIABLE=VALID_ENV_NAME` entries. It requires
-`--env` and rejects an unknown source variable (the removed `INBUCKET_URL` names
+an environment export and rejects an unknown source variable (the removed `INBUCKET_URL` names
 `MAILPIT_URL` as its replacement), duplicate source, invalid target,
 malformed entry, or destination collision. Dotenv values that cannot be quoted
 without shell expansion fail with a pointer to `--output-format json`.
