@@ -191,6 +191,10 @@ describe("classifyPublishFailure", () => {
       "transient",
     ],
     ["\u001b[31mCannot publish over\u001b[39m previously staged version", "already-on-registry"],
+    [
+      "Failed to publish package @supabase/cli-darwin-arm64@3.0.0 (status 408 Request Timeout)",
+      "transient",
+    ],
     ["npm error code E404\nnpm error 404 Not Found - PUT https://registry.npmjs.org/x", "other"],
     ["npm error code E422\nnpm error 422 Unprocessable Entity - provenance", "other"],
   ] as const)("classifies %j as %s", (output, kind) => {
