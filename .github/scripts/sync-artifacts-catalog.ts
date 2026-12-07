@@ -12,6 +12,7 @@ import {
   parseSha256Sums,
   type SlimNativeTarget,
 } from "../../packages/stack/src/preparation/SlimRelease.ts";
+import { dockerfileImageFor } from "../../apps/cli/scripts/render-service-dockerfile.ts";
 import {
   DIGEST_PATTERN,
   InvalidPayloadError,
@@ -1084,11 +1085,17 @@ export interface CatalogRefreshResult {
 }
 
 /**
- * Waits, bounded, for `image` at its source registry. Only the source is checked: the ECR and
- * GHCR mirrors of a third-party image are backfilled by `mirror-template-images.yml` only after
- * the bump lands, and the CLI falls back to the source when a mirror lacks the tag.
+ * Waits, bounded, for the image the rendered Dockerfile pulls at its source registry, which for
+ * imgproxy is Docker Hub rather than the pin's GHCR `upstreamImage`. Only the source is checked:
+ * the ECR and GHCR mirrors of a third-party image are backfilled by `mirror-template-images.yml`
+ * only after the bump lands, and the CLI falls back to the source when a mirror lacks the tag.
  */
-async function waitForUpstreamImage(image: string, io: RevisionIo): Promise<void> {
+async function waitForUpstreamImage(
+  service: string,
+  upstreamImage: string,
+  io: RevisionIo,
+): Promise<void> {
+  const image = dockerfileImageFor(service, upstreamImage);
   const outcome = await boundedWait<true>(
     async () => {
       if (await io.upstreamImagePublished(image)) return { kind: "done", value: true };
@@ -1165,7 +1172,7 @@ export async function refreshCatalogPin(input: {
   );
   const pin: CatalogPin = { ...resolution.pin, upstreamImage };
   if (entry.kind === "new-line") {
-    await waitForUpstreamImage(upstreamImage, input.io);
+    await waitForUpstreamImage(input.service, upstreamImage, input.io);
     return {
       source:
         input.catalog.slice(0, entry.insertAt) +
@@ -1181,7 +1188,7 @@ export async function refreshCatalogPin(input: {
   }
   const written = writePin(input.catalog, entry, pin);
   if (!written.changed) return { source: input.catalog };
-  await waitForUpstreamImage(upstreamImage, input.io);
+  await waitForUpstreamImage(input.service, upstreamImage, input.io);
   return {
     source: written.source,
     update: {
