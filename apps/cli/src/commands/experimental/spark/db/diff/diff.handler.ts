@@ -18,6 +18,7 @@ import { locateInSchemaFiles } from "../../spark-schema-files.ts";
 import { acquireSparkShadows, loadSparkDump } from "../../spark-shadow.ts";
 import { projectPaths, reportRefusals } from "../../spark.shared.ts";
 import { migrationVersion, SparkTarget, withSparkTarget } from "../../spark-target.ts";
+import { sparkCommandName } from "../../../../../shared/spark-surface/arm-form.ts";
 
 /**
  * `supabase db diff`: plans `supabase/schemas` against the project's dump in a shadow Postgres
@@ -39,7 +40,7 @@ export const sparkDbDiff = Effect.fn("spark.db.diff")(function* (
       const paths = yield* projectPaths();
       if (!(yield* fs.exists(paths.schemas)))
         return yield* new SparkBackendError({
-          message: "no supabase/schemas directory: run `supabase db pull` first",
+          message: `no supabase/schemas directory: run \`${sparkCommandName("db pull")}\` first`,
         });
       const files = yield* LoadPgDeltaSqlFiles(fs, path, paths.schemas);
       const manifest = yield* ReadPgDeltaExportManifest(fs, path, paths.schemas);

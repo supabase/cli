@@ -7,6 +7,7 @@ import { Output } from "../../../../shared/output/output.service.ts";
 import { LinkedProjectCache } from "../../../../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import { getSparkProject } from "../spark-api.ts";
+import { sparkCommandName } from "../../../../shared/spark-surface/arm-form.ts";
 
 /** `supabase link`: checks the project exists, then records it in `supabase/.link.json`. */
 export const sparkLink = Effect.fn("spark.link")(function* (flags: {
@@ -34,6 +35,6 @@ export const sparkLink = Effect.fn("spark.link")(function* (flags: {
       active_branch: { ref, ...(project.name === undefined ? {} : { name: project.name }) },
       fetchedAt: DateTime.formatIso(yield* DateTime.now),
     });
-    yield* output.raw("Finished supabase link.\n");
+    yield* output.raw(`Finished ${sparkCommandName("link")}.\n`);
   }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)), Effect.ensuring(telemetryState.flush));
 });

@@ -12,6 +12,7 @@ import {
   ErrorActionabilityId,
 } from "../../../shared/telemetry/error-actionability.ts";
 import { StackApi, stackApiLayer } from "../../../command-internal/stack-api.ts";
+import { commandName } from "../../../shared/spark-surface/command-name.ts";
 import {
   recordStackRuntimeTelemetry,
   type StackRuntime,
@@ -112,6 +113,16 @@ export const validateStackTarget = (input: {
     : Effect.void;
 
 export const isStackId = Schema.is(StackId);
+/** How stack messages name the lifecycle commands: the Spark surface's form on a Spark project. */
+export const stackCommandNames = Effect.all({
+  start: commandName("start", "stack start"),
+  stop: commandName("stop", "stack stop"),
+  status: commandName("status"),
+  destroy: commandName("stack destroy"),
+});
+
+export type StackCommandNames = Effect.Success<typeof stackCommandNames>;
+
 const STACK_ID_PREFIX = /^[0-9a-f]{4,64}$/;
 
 const validateStackId = (id: string): Effect.Effect<string, StackTargetError> =>

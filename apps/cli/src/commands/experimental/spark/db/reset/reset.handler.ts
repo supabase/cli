@@ -10,6 +10,7 @@ import { TelemetryState } from "../../../../../telemetry/telemetry-state.service
 import { SparkBackendError } from "../../spark-project.ts";
 import { SparkStack } from "../../spark-stack.ts";
 import { projectPaths } from "../../spark.shared.ts";
+import { sparkCommandName } from "../../../../../shared/spark-surface/arm-form.ts";
 
 const sparkExecutable = Effect.fn("Spark.executable")(function* () {
   const settings = yield* CommandSettings;
@@ -80,6 +81,6 @@ export const sparkDbReset = Effect.gen(function* () {
     );
     yield* output.raw(reset.output, "stderr");
     if (reset.code !== 0) return yield* new SparkBackendError({ message: "spark db reset failed" });
-    yield* output.raw("Finished supabase db reset.\n");
+    yield* output.raw(`Finished ${sparkCommandName("db reset")}.\n`);
   }).pipe(Effect.ensuring(telemetryState.flush));
 }).pipe(Effect.withSpan("spark.db.reset"));

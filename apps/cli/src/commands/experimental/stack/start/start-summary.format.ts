@@ -11,7 +11,11 @@ export interface StatusEnvPointerInput {
 }
 
 /** The `supabase status --env ...` pointer `start` prints to reproduce this stack's selection. */
-export const statusEnvPointer = (input: StatusEnvPointerInput, platform: ShellPlatform): string => {
+export const statusEnvPointer = (
+  input: StatusEnvPointerInput,
+  platform: ShellPlatform,
+  status = "supabase status",
+): string => {
   const selector = [
     ...(input.explicitWorkdir ? ["--workdir", input.projectRoot] : []),
     ...(input.stack === undefined ? [] : ["--stack", input.stack]),
@@ -19,5 +23,5 @@ export const statusEnvPointer = (input: StatusEnvPointerInput, platform: ShellPl
   ]
     .map((argument) => ` ${shellQuoteArgument(argument, platform)}`)
     .join("");
-  return `supabase status --env${selector}`;
+  return `${status} --env${selector}`;
 };

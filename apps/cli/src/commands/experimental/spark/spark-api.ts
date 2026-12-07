@@ -12,6 +12,7 @@ import { CommandPlatformApi } from "../../../auth/command-platform-api.service.t
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { sqlstateText } from "../../../shared/spark-surface/markers.ts";
 import { SparkApiError } from "./spark-project.ts";
+import { sparkCommandName } from "../../../shared/spark-surface/arm-form.ts";
 
 /** The Management API's error body; a Spark SQL error also carries its SQLSTATE and hint. */
 const ErrorBody = Schema.Struct({
@@ -94,8 +95,7 @@ const rawRequest = Effect.fn("SparkApi.rawRequest")(function* (
     : yield* credentials.getAccessToken.pipe(Effect.mapError(apiFailure(what)));
   if (Option.isNone(token))
     return yield* new SparkApiError({
-      message:
-        "Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.",
+      message: `Access token not provided. Supply an access token by running \`${sparkCommandName("login")}\` or setting the SUPABASE_ACCESS_TOKEN environment variable.`,
     });
   const response = yield* client
     .execute(

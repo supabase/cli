@@ -9,6 +9,7 @@ import { withoutBaselineFiles } from "../../spark-schema-files.ts";
 import { acquireSparkShadows, loadSparkDump } from "../../spark-shadow.ts";
 import { projectPaths } from "../../spark.shared.ts";
 import { SparkTarget, withSparkTarget } from "../../spark-target.ts";
+import { sparkCommandName } from "../../../../../shared/spark-surface/arm-form.ts";
 
 /** `supabase db pull`: the project's dump, loaded into a shadow Postgres, exported to `supabase/schemas`. */
 export const sparkDbPull = Effect.fn("spark.db.pull")(function* (
@@ -44,7 +45,7 @@ export const sparkDbPull = Effect.fn("spark.db.pull")(function* (
         `Exported ${exported.files.length} file(s) to ${paths.schemas}\n`,
         "stderr",
       );
-      yield* output.raw("Finished supabase db pull.\n");
+      yield* output.raw(`Finished ${sparkCommandName("db pull")}.\n`);
     }),
   );
 });

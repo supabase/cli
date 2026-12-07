@@ -14,17 +14,18 @@ import {
   rejectStackOutput,
   StackTargetResolver,
   mapTargetError,
+  stackCommandNames,
   validateStackTarget,
 } from "../stack.shared.ts";
 import type { StackDestroyFlags } from "./destroy.command.ts";
 import { StackCommandDestroyError } from "./destroy.errors.ts";
 
-const destroyError = (id: string) => (cause: StackError) =>
+const destroyError = (destroy: string, id: string) => (cause: StackError) =>
   cause.reason === "runtime-unavailable"
     ? new StackCommandDestroyError({
         reason: "runtime",
         message: cause.message,
-        suggestion: `Start the container engine, then run "supabase stack destroy --stack-id ${id} --yes" again; nothing was removed.`,
+        suggestion: `Start the container engine, then run "${destroy} --stack-id ${id} --yes" again; nothing was removed.`,
         cause,
       })
     : new StackCommandDestroyError({
@@ -38,6 +39,7 @@ export const stackDestroy = Effect.fn("experimental.stack.destroy")(function* (
 ) {
   const telemetryState = yield* TelemetryState;
   const body = Effect.gen(function* () {
+    const names = yield* stackCommandNames;
     const output = yield* Output;
     const settings = yield* CommandSettings;
     const api = yield* StackApi;
@@ -147,7 +149,9 @@ export const stackDestroy = Effect.fn("experimental.stack.destroy")(function* (
       Effect.gen(function* () {
         const stack = Option.isSome(deleted)
           ? deleted.value
-          : yield* api.open({ ...locations, id }).pipe(Effect.mapError(destroyError(id)));
+          : yield* api
+              .open({ ...locations, id })
+              .pipe(Effect.mapError(destroyError(names.destroy, id)));
         const destroying = yield* output.task(`Destroying stack ${id}...`);
         yield* stack.destroy.pipe(
           Effect.onExit((exit) =>
@@ -157,7 +161,7 @@ export const stackDestroy = Effect.fn("experimental.stack.destroy")(function* (
                 ? destroying.cancel()
                 : destroying.fail(Option.getOrUndefined(Exit.findErrorOption(exit))?.message),
           ),
-          Effect.mapError(destroyError(id)),
+          Effect.mapError(destroyError(names.destroy, id)),
         );
         const uploads = stackUploadsDir(path, settings.supabaseHome, id);
         yield* fs.remove(uploads, { recursive: true, force: true }).pipe(
@@ -204,7 +208,7 @@ export const stackDestroy = Effect.fn("experimental.stack.destroy")(function* (
         });
       const manual =
         leftover.length === 0 ? undefined : leftover.map(({ error }) => error.suggestion).join(" ");
-      const retry = `"supabase stack destroy ${retryable.map(({ id }) => `--stack-id ${id}`).join(" ")} --yes"`;
+      const retry = `"${names.destroy} ${retryable.map(({ id }) => `--stack-id ${id}`).join(" ")} --yes"`;
       const runtime =
         retryable.length > 0 && retryable.every(({ error }) => error.reason === "runtime");
       const retrySuggestion = runtime

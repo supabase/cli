@@ -26,6 +26,8 @@ import {
   StackTargetResolver,
   mapTargetError,
   rejectStackOutput,
+  stackCommandNames,
+  type StackCommandNames,
   validateStackTarget,
 } from "../stack.shared.ts";
 import type { StackStatusFlags } from "./status.command.ts";
@@ -209,15 +211,15 @@ const readinessColor = (readiness: StackReport["readiness"]) => {
   }
 };
 
-const renderDrift = (drift: StackReport["config_drift"]): ReadonlyArray<string> =>
+const renderDrift = (
+  drift: StackReport["config_drift"],
+  names: StackCommandNames,
+): ReadonlyArray<string> =>
   drift.status === "changed"
     ? [
         yellow(drift.message, process.stdout),
         ...(drift.paths ?? []).map((path) => `  ${path}`),
-        gray(
-          "Run supabase stack stop, then supabase stack start to apply the changes.",
-          process.stdout,
-        ),
+        gray(`Run ${names.stop}, then ${names.start} to apply the changes.`, process.stdout),
       ]
     : [gray(drift.message, process.stdout)];
 
@@ -226,12 +228,13 @@ const render = (
   observed: ReadonlyArray<ObservedService>,
   members: ReadonlyArray<{ readonly id: string; readonly activation: string }>,
   credentials: StackCredentials | undefined,
+  names: StackCommandNames,
 ): string => {
   const activation = new Map(members.map((member) => [member.id, member.activation]));
   const header = `${bold(`Stack ${report.identity.name}`, process.stdout)} · ${readinessColor(report.readiness)} · ${report.runtime} · ${gray(report.identity.project_root, process.stdout)}`;
   const owner =
     report.owner === "unavailable"
-      ? [gray("The stack owner is not running. Run supabase stack start.", process.stdout)]
+      ? [gray(`The stack owner is not running. Run ${names.start}.`, process.stdout)]
       : [];
   const summary = renderStackSummary(
     observed.map(({ instance, observation, error }) => ({
@@ -242,7 +245,7 @@ const render = (
     })),
     credentials,
   );
-  return `${[header, ...owner].join("\n")}\n\n${summary}\n${renderDrift(report.config_drift).join("\n")}\n`;
+  return `${[header, ...owner].join("\n")}\n\n${summary}\n${renderDrift(report.config_drift, names).join("\n")}\n`;
 };
 
 const findTarget = Effect.fn("experimental.stack.status.findTarget")(function* (
@@ -263,7 +266,7 @@ const findTarget = Effect.fn("experimental.stack.status.findTarget")(function* (
     return yield* new StackCommandStatusError({
       reason: "not-found",
       message: "No managed stack exists for the selected project.",
-      suggestion: "Run supabase stack start first.",
+      suggestion: `Run ${(yield* stackCommandNames).start} first.`,
     });
   return {
     ...target,
@@ -354,6 +357,7 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
     const path = yield* Path.Path;
     const api = yield* StackApi;
     const outputFlag = yield* Effect.serviceOption(OutputFlag);
+    const names = yield* stackCommandNames;
     // `-o env` and `-o json` export the variables, as Postgres `status` does; other formats are refused.
     const envOutput = Option.flatten(outputFlag).pipe(
       Option.filter((format) => format === "env" || format === "json"),
@@ -414,7 +418,7 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
         return yield* new StackCommandStatusError({
           reason: "lifecycle",
           message: "The stack owner or primary database is unavailable for environment export.",
-          suggestion: "Run supabase stack start first.",
+          suggestion: `Run ${names.start} first.`,
         });
       if (
         databaseObservation.config.service !== "database" &&
@@ -423,14 +427,14 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
         return yield* new StackCommandStatusError({
           reason: "lifecycle",
           message: "The primary database configuration is unavailable for environment export.",
-          suggestion: "Run supabase stack start first.",
+          suggestion: `Run ${names.start} first.`,
         });
       const identity = yield* stack.credentials.get.pipe(Effect.mapError(mapStackError));
       if (identity === undefined)
         return yield* new StackCommandStatusError({
           reason: "lifecycle",
           message: "The stack's active credentials are unavailable for environment export.",
-          suggestion: "Run supabase stack start first.",
+          suggestion: `Run ${names.start} first.`,
         });
       const connections = stackConnections(members);
       const values = stackEnvValues(connections, identity, envNames);
@@ -464,7 +468,7 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
       connectionEnv(connections, credentials),
     );
     if (output.format === "text")
-      yield* output.raw(render(report, observed.observed, observed.members, credentials));
+      yield* output.raw(render(report, observed.observed, observed.members, credentials, names));
     else yield* output.success("", report);
   });
   return yield* body.pipe(Effect.ensuring(telemetryState.flush));

@@ -34,6 +34,7 @@ import {
 import { sqlstateText } from "../../../shared/spark-surface/markers.ts";
 import { SparkApiError, SparkBackendError } from "./spark-project.ts";
 import { isSparkRunning, openSpark } from "./spark-stack.ts";
+import { sparkCommandName } from "../../../shared/spark-surface/arm-form.ts";
 
 type SparkTargetError = SparkApiError | SparkBackendError;
 
@@ -92,8 +93,7 @@ const remoteSparkTarget = Effect.fn("SparkTarget.remote")(function* (ref: string
   });
 });
 
-const NOT_RUNNING =
-  "No local Spark stack is running for this project. Run `supabase start`, or select the linked project with --remote.";
+const NOT_RUNNING = `No local Spark stack is running for this project. Run \`${sparkCommandName("start")}\`, or select the linked project with --remote.`;
 
 const stackFailure = (cause: { readonly message: string }) =>
   new SparkBackendError({ message: cause.message, cause });

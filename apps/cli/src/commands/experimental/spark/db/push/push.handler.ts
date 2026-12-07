@@ -12,6 +12,7 @@ import { SparkBackendError, SparkMigrationRefusedError } from "../../spark-proje
 import { attributeDryRunStatuses } from "../../spark-schema-files.ts";
 import { localMigrations, projectPaths, reportRefusals } from "../../spark.shared.ts";
 import { SparkTarget, withSparkTarget } from "../../spark-target.ts";
+import { sparkCommandName } from "../../../../../shared/spark-surface/arm-form.ts";
 
 /** `supabase db push`: the pending migrations are dry-run together on Spark, then applied in order. */
 export const sparkDbPush = Effect.fn("spark.db.push")(function* (flags: TargetFlagValues) {
@@ -99,7 +100,7 @@ export const sparkDbPush = Effect.fn("spark.db.push")(function* (flags: TargetFl
             message: `Spark recorded nothing for ${migration.file}: it contains no statement Spark runs`,
           });
       }
-      yield* output.raw("Finished supabase db push.\n");
+      yield* output.raw(`Finished ${sparkCommandName("db push")}.\n`);
     }),
   );
 });

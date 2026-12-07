@@ -13,6 +13,7 @@ import {
   type StatusGroup,
 } from "../../../command-internal/status-pretty.ts";
 import { resolveOutputNames } from "../../../command-internal/status-values.ts";
+import { commandName } from "../../../shared/spark-surface/command-name.ts";
 import { endpointReports } from "./stack-endpoints.format.ts";
 
 type ServiceName = ServiceCreation["service"];
@@ -276,8 +277,11 @@ export const summaryCredentials = (
 ) =>
   read.pipe(
     Effect.catch((error) =>
-      warn(
-        `The stack keys could not be read: ${error.message}. Run supabase status --env to retry.`,
-      ).pipe(Effect.as(undefined)),
+      commandName("status").pipe(
+        Effect.flatMap((status) =>
+          warn(`The stack keys could not be read: ${error.message}. Run ${status} --env to retry.`),
+        ),
+        Effect.as(undefined),
+      ),
     ),
   );
