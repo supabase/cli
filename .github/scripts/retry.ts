@@ -69,8 +69,9 @@ async function tee(stream: ReadableStream<Uint8Array>, sink: NodeJS.WriteStream)
 function exitStatus(child: Bun.Subprocess): number {
   if (child.exitCode !== null) return child.exitCode;
   // A shell reports a command killed by a signal as 128 plus the signal number.
-  const signal = child.signalCode === null ? undefined : constants.signals[child.signalCode];
-  return signal === undefined ? 1 : 128 + signal;
+  const { signalCode } = child;
+  if (signalCode === null) return 1;
+  return 128 + (typeof signalCode === "number" ? signalCode : constants.signals[signalCode]);
 }
 
 async function runOnce(options: RetryOptions): Promise<{ code: number; outputs: string[] }> {
