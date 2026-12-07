@@ -109,7 +109,7 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
 }
 
 function orgSlugFromUpgradeUrl(upgradeUrl: string | undefined): string {
-  const match = /^[^?#]*\/org\/([^/?#]+)/.exec(upgradeUrl ?? "");
+  const match = /^[^?#]*?\/org\/([^/?#]+)/.exec(upgradeUrl ?? "");
   return match?.[1] ?? "";
 }
 

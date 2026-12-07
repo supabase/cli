@@ -1573,6 +1573,32 @@ describe("withCommandTelemetry", () => {
               fix_kind: "addon",
               groups: { project: "abcdefghijklmnopqrst" },
             });
+            expect(
+              captured.find((event) => event.event === "cli_command_executed")?.properties,
+            ).toMatchObject({ groups: { project: "abcdefghijklmnopqrst" } });
+          }),
+        ),
+      ),
+    );
+
+    it.live("reads the org slug from the first org route in the upgrade URL's path", () =>
+      runGated(
+        new BranchesCreateUnexpectedStatusError({
+          status: 402,
+          body: "{}",
+          message: "unexpected create branch status 402",
+          entitlement: {
+            feature: "branching_limit",
+            upgrade_url: "https://supabase.com/dashboard/org/org/billing",
+          },
+        }),
+      ).pipe(
+        Effect.tap((captured) =>
+          Effect.sync(() => {
+            expect(captured[0]?.properties).toMatchObject({
+              org_slug: "org",
+              fix_kind: "plan",
+            });
           }),
         ),
       ),
