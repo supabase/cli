@@ -50,6 +50,14 @@ describe("retry.ts", () => {
     expect(result.stderr).toContain("::warning::retry:");
   });
 
+  // The image-pull step calls it with no flags, where Bun swallows the `--` itself.
+  test("runs a command given after a bare `--`", async () => {
+    const command = flakyCommand(1, "pulled");
+    const result = await runRetry(["--", ...command.argv]);
+    expect(result.code).toBe(0);
+    expect(command.runs()).toBe(1);
+  });
+
   test("gives up after the last try with the command's exit code", async () => {
     const command = flakyCommand(99, "still down", 7);
     const result = await runRetry(["--attempts", "3", "--delay", "0", "--", ...command.argv]);
@@ -85,6 +93,9 @@ describe("retry.ts", () => {
   test("rejects a call without a command or with unbounded settings", async () => {
     for (const args of [
       ["--attempts", "3"],
+      ["", "true"],
+      ["--", ""],
+      ["-attempts", "3", "--", "true"],
       ["--attempts", "Infinity", "--", "true"],
       ["--delay", "Infinity", "--", "true"],
       ["--attempts", "11", "--delay", "0", "--", "true"],
