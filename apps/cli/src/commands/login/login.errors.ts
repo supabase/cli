@@ -10,6 +10,10 @@ export const LOGIN_MISSING_TOKEN_MESSAGE =
   `Cannot use automatic login flow inside non-TTY environments. ` +
   `Please provide --token flag or set the SUPABASE_ACCESS_TOKEN environment variable.`;
 
+export const LOGIN_MISSING_TOKEN_MACHINE_OUTPUT_MESSAGE =
+  `Cannot use automatic login flow with machine-readable output. ` +
+  `Please provide --token flag or set the SUPABASE_ACCESS_TOKEN environment variable.`;
+
 /**
  * Token-path save failure. Only ever constructed on the provided-token paths (`--token` /
  * `SUPABASE_ACCESS_TOKEN` / piped stdin); the browser flow saves via `credentials.saveAccessToken`
@@ -24,7 +28,7 @@ export class LoginSaveTokenError extends Data.TaggedError("LoginSaveTokenError")
   }
 }
 
-/** Non-TTY environment with no token supplied. */
+/** No token supplied where the browser flow cannot prompt: non-TTY stdin, or non-text output. */
 export class LoginMissingTokenError extends Data.TaggedError("LoginMissingTokenError")<{
   readonly message: string;
 }> {

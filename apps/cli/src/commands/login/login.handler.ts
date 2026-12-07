@@ -17,6 +17,7 @@ import { Stdin } from "../../shared/runtime/stdin.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
 import { suggestClaudePlugin } from "./login-claude-hint.ts";
 import {
+  LOGIN_MISSING_TOKEN_MACHINE_OUTPUT_MESSAGE,
   LOGIN_MISSING_TOKEN_MESSAGE,
   LoginMissingTokenError,
   LoginSaveTokenError,
@@ -84,6 +85,11 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
     const resolved = yield* resolveToken(flags);
     if (Option.isSome(resolved)) {
       return yield* tokenPath(resolved.value);
+    }
+    if (output.format !== "text") {
+      return yield* new LoginMissingTokenError({
+        message: LOGIN_MISSING_TOKEN_MACHINE_OUTPUT_MESSAGE,
+      });
     }
     return yield* browserLogin({ openBrowser: !flags.noBrowser, tokenName: flags.name });
   });

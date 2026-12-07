@@ -58,7 +58,6 @@ interface SetupOpts {
   readonly keygenFails?: boolean;
   readonly tokenName?: string;
   readonly saveFails?: boolean;
-  readonly promptTextFail?: boolean;
   readonly profileFlag?: string;
   readonly profileEnvValue?: Option.Option<string>;
   readonly homeDir?: string;
@@ -77,7 +76,7 @@ function flags(overrides: Partial<LoginFlags> = {}): LoginFlags {
 
 function setupLogin(opts: SetupOpts = {}) {
   const isTTY = opts.isTTY ?? false;
-  const out = mockOutput({ format: opts.format ?? "text", promptTextFail: opts.promptTextFail });
+  const out = mockOutput({ format: opts.format ?? "text" });
   const telemetry = mockTelemetryStateTracked();
   const credentials = mockCommandCredentialsTracked({ saveFails: opts.saveFails });
   const crypto = mockLoginCrypto({
@@ -397,14 +396,16 @@ describe("login integration", () => {
   });
 
   for (const format of ["json", "stream-json"] as const) {
-    it.effect(`${format}: browser flow emits a success result with token_name`, () => {
-      const { layer, out } = setupLogin({ format, isTTY: true, tokenName: "my-machine" });
+    it.effect(`${format}: fails in a TTY with no token before any prompt`, () => {
+      const { layer } = setupLogin({ format, isTTY: true });
       return Effect.gen(function* () {
-        yield* login(flags());
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.message).toBe("You are now logged in.");
-        expect(success?.data).toMatchObject({ token_name: "my-machine" });
-        expect(out.stdoutText).not.toContain("Happy coding!");
+        const exit = yield* Effect.exit(login(flags()));
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const causeText = Cause.pretty(exit.cause);
+          expect(causeText).toContain("LoginMissingTokenError");
+          expect(causeText).toContain("Cannot use automatic login flow with machine-readable");
+        }
       }).pipe(Effect.provide(layer));
     });
   }
@@ -524,16 +525,5 @@ describe("login integration", () => {
         expect(healed).toBe("supabase");
       }).pipe(Effect.provide(layer)),
     );
-  });
-
-  it.effect("browser flow in json mode fails cleanly at the prompt", () => {
-    const { layer } = setupLogin({ format: "json", isTTY: true, promptTextFail: true });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(login(flags()));
-      expect(Exit.isFailure(exit)).toBe(true);
-      if (Exit.isFailure(exit)) {
-        expect(Cause.pretty(exit.cause)).toContain("NonInteractiveError");
-      }
-    }).pipe(Effect.provide(layer));
   });
 });
