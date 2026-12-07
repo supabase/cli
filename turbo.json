@@ -23,6 +23,9 @@
     "vendor:effect:check": {
       "cache": false
     },
+    "policy:check": {
+      "cache": false
+    },
     "fmt:check": {
       "cache": false
     },

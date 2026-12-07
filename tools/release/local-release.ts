@@ -47,7 +47,7 @@ const PLATFORM_PACKAGES = [
 ] as const;
 
 type PlatformInfo = {
-  bunTarget: string;
+  bunTarget: Bun.Build.CompileTarget;
   platformPkg: string;
   ext: string;
 };

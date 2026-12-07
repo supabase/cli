@@ -52,6 +52,7 @@ import {
   type CliProcessSignal,
 } from "../../../shared/runtime/process-control.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
+import { RemoteJwksKidCollisionError } from "../../../shared/auth/jwks.ts";
 import { dockerfileServiceImage } from "../../../shared/services/dockerfile-images.ts";
 import { slimImagesEnabled } from "../../../shared/services/slim-images.ts";
 import { getRegistryImageUrl } from "../../../command-internal/docker-registry.ts";
@@ -3251,7 +3252,7 @@ describe("functions serve integration", () => {
     });
   });
 
-  it.live("fetches remote jwks for enabled third-party auth providers", () => {
+  it.live.each(["workos", "custom.idp"])("fetches remote jwks for an enabled %s", (provider) => {
     deployMockState.runHandler = (command, args) => {
       if (command !== "docker") {
         throw new Error(`unexpected process: ${command}`);
@@ -3309,7 +3310,7 @@ describe("functions serve integration", () => {
         [
           'project_id = "test-project"',
           "",
-          "[auth.third_party.workos]",
+          `[auth.third_party.${provider}]`,
           "enabled = true",
           'issuer_url = "https://issuer.example"',
           "",
@@ -3352,6 +3353,146 @@ describe("functions serve integration", () => {
       });
     });
   });
+
+  it.live("fails before starting the runtime when two issuers publish the same kid", () =>
+    Effect.gen(function* () {
+      deployMockState.runHandler = (command, args) => {
+        if (command === "docker" && args[0] === "container") {
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        throw new Error(`unexpected process: ${command} ${args.join(" ")}`);
+      };
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const issuer = new URL(url).origin;
+        const body = url.endsWith("/.well-known/openid-configuration")
+          ? { jwks_uri: `${issuer}/jwks.json` }
+          : { keys: [{ kty: "RSA", kid: "remote-key", n: issuer, e: "AQAB" }] };
+        return Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          fetchMock.mockRestore();
+        }),
+      );
+
+      yield* writeCliConfig(
+        [
+          'project_id = "test-project"',
+          "",
+          "[auth.third_party.workos]",
+          "enabled = true",
+          'issuer_url = "https://issuer.example"',
+          "",
+          "[auth.third_party.custom.keycloak]",
+          "enabled = true",
+          'issuer_url = "https://keycloak.example/realms/demo"',
+          "",
+        ].join("\n"),
+      );
+      yield* writeFunctionFile("hello", "index.ts", 'Deno.serve(() => new Response("hello"))\n');
+
+      const { layer } = setupServe({ fetch: fetchMock });
+      const error = yield* functionsServe(baseFlags()).pipe(Effect.provide(layer), Effect.flip);
+
+      expect(error).toBeInstanceOf(RemoteJwksKidCollisionError);
+      expect(error.message).toBe(
+        'Invalid config: auth.third_party.workos and auth.third_party.custom.keycloak both publish a signing key with kid "remote-key". Disable one of them.',
+      );
+      expect(deployMockState.runCalls.some((call) => call.args[0] === "create")).toBe(false);
+      expect(
+        deployMockState.runCalls.some(
+          (call) => call.args[0] === "container" && call.args[1] === "rm",
+        ),
+      ).toBe(false);
+    }),
+  );
+
+  it.live("keeps a named provider's keys and warns when a custom issuer's JWKS fetch fails", () =>
+    Effect.gen(function* () {
+      deployMockState.runHandler = (command, args) => {
+        if (command !== "docker") throw new Error(`unexpected process: ${command}`);
+        if (args[0] === "container") return { exitCode: 0, stdout: "", stderr: "" };
+        if (args[0] === "create" || args[0] === "cp" || args[0] === "start") {
+          return { exitCode: 0, stdout: "edge-runtime-id\n", stderr: "" };
+        }
+        if (args[0] === "exec") return { exitCode: 0, stdout: "", stderr: "" };
+        throw new Error(`unexpected docker args: ${args.join(" ")}`);
+      };
+      const childSpawner = mockDockerLogSpawner([{ exitCode: 1, stderr: "jwks logs failed" }]);
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (!url.startsWith("https://issuer.example/")) {
+          return Promise.reject(new Error("keycloak is down"));
+        }
+        const body = url.endsWith("/.well-known/openid-configuration")
+          ? { jwks_uri: "https://issuer.example/jwks.json" }
+          : { keys: [{ kty: "RSA", kid: "workos-key", n: "abc", e: "AQAB" }] };
+        return Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          fetchMock.mockRestore();
+        }),
+      );
+
+      yield* writeCliConfig(
+        [
+          'project_id = "test-project"',
+          "",
+          "[auth.third_party.workos]",
+          "enabled = true",
+          'issuer_url = "https://issuer.example"',
+          "",
+          "[auth.third_party.custom.keycloak]",
+          "enabled = true",
+          'issuer_url = "https://keycloak.example/realms/demo"',
+          "",
+        ].join("\n"),
+      );
+      yield* writeFunctionFile("hello", "index.ts", 'Deno.serve(() => new Response("hello"))\n');
+
+      const { layer, out } = setupServe({ childSpawner, fetch: fetchMock });
+      yield* functionsServe(baseFlags()).pipe(Effect.provide(layer), Effect.flip);
+
+      const dockerRun = deployMockState.runCalls.find(
+        (call) => call.command === "docker" && call.args[0] === "create",
+      );
+      if (dockerRun === undefined) throw new Error("expected docker create call");
+      const jwks = (yield* extractDockerEnvEntries(dockerRun)).find((entry) =>
+        entry.startsWith("SUPABASE_JWKS="),
+      );
+      if (jwks === undefined) throw new Error("missing SUPABASE_JWKS");
+      expect((yield* decodeJwks(jwks.slice("SUPABASE_JWKS=".length))).keys).toContainEqual(
+        expect.objectContaining({ kid: "workos-key" }),
+      );
+      expect(
+        out.rawChunks.filter(
+          ({ text }) =>
+            text === "Setting up Edge Functions runtime...\n" ||
+            text.startsWith("Unable to refresh third-party JWKS"),
+        ),
+      ).toEqual([
+        { stream: "stderr", text: "Setting up Edge Functions runtime...\n" },
+        {
+          stream: "stderr",
+          text: "Unable to refresh third-party JWKS: auth.third_party.custom.keycloak: Failed to fetch https://keycloak.example/realms/demo/.well-known/openid-configuration. Skipping that issuer's signing keys.\n",
+        },
+      ]);
+    }),
+  );
 
   it.live(
     "falls back to local jwks when remote jwks resolution fails for enabled third-party auth providers",

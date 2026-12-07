@@ -60,6 +60,12 @@ const config = {
     ),
     Flag.withDefault(false),
   ),
+  exitCode: Flag.Boolean("exit-code").pipe(
+    Flag.withDescription(
+      "Exit with status 2 when schema changes are found, without prompting, writing or applying a migration (errors keep exiting 1).",
+    ),
+    Flag.withDefault(false),
+  ),
 } as const;
 
 // `--no-cache` is a shared flag on the `declarative` group (read from the parent),
@@ -68,6 +74,13 @@ export type DbSchemaDeclarativeSyncFlags = CliCommand.Command.Config.Infer<typeo
   readonly noCache: boolean;
   readonly strictCoverage: boolean;
 };
+
+export const withDbSchemaDeclarativeSyncTelemetry = (merged: DbSchemaDeclarativeSyncFlags) =>
+  withCommandTelemetry({
+    flags: merged,
+    config: { ...config, ...dbSchemaDeclarativeSharedFlags },
+    exitCodeTwoIsResult: true,
+  });
 
 export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
   Command.withDescription(
@@ -84,6 +97,7 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
         "apply",
         "no-apply",
         "fail-on-destructive",
+        "exit-code",
         "no-cache",
         "strict-coverage",
         ...STACK_SELECTOR_FLAG_NAMES,
@@ -100,10 +114,7 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
         strictCoverage: shared.strictCoverage,
       };
       return yield* dbSchemaDeclarativeSync(merged).pipe(
-        withCommandTelemetry({
-          flags: merged,
-          config: { ...config, ...dbSchemaDeclarativeSharedFlags },
-        }),
+        withDbSchemaDeclarativeSyncTelemetry(merged),
         withJsonErrorHandling,
       );
     }),

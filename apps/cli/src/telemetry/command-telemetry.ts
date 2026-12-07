@@ -106,6 +106,8 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
   // every command's values, so this re-validates against the command's own narrower set. See
   // `output-formats.ts`.
   readonly outputFormats?: ReadonlyArray<string>;
+  /* Set by `--exit-code` commands: a process exit 2 on success means differences were found. */
+  readonly exitCodeTwoIsResult?: boolean;
 }
 
 function orgSlugFromUpgradeUrl(upgradeUrl: string | undefined): string {
@@ -535,18 +537,18 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
         // trigger so the machine payload on stdout stays intact. Treat a non-zero process exit
         // code as 1 even when the Effect succeeded; otherwise fall back to the Effect's own exit.
         //
-        // `config diff --exit-code` is the one exception: it sets exit code 2 to signal drift
-        // without failing the Effect (`diff.handler.ts`'s own 0/1/2 convention — 2 means "drift
-        // found", not "command failed"), so its real exit code is recorded truthfully instead of
-        // collapsing into the process-controlled failure bucket below.
+        // Commands that opt in with `exitCodeTwoIsResult` are the exception: `--exit-code` sets
+        // exit code 2 to signal drift without failing the Effect (0/1/2 convention — 2 means
+        // "drift found", not "command failed"), so its real exit code is recorded truthfully
+        // instead of collapsing into the process-controlled failure bucket below.
         const processExitCode = yield* processControl.getExitCode;
-        const isConfigDiffDriftSignal =
-          Exit.isSuccess(exit) && command === "config diff" && processExitCode === 2;
+        const isDriftSignal =
+          Exit.isSuccess(exit) && options?.exitCodeTwoIsResult === true && processExitCode === 2;
         // A closed stdout alone ends the command with exit 0, as `runCli` reports it.
         const failureCause = Exit.isFailure(exit)
           ? failureBesideClosedStdout(exit.cause)
           : undefined;
-        const recordedExitCode = isConfigDiffDriftSignal
+        const recordedExitCode = isDriftSignal
           ? 2
           : failureCause !== undefined || (processExitCode !== undefined && processExitCode !== 0)
             ? 1
