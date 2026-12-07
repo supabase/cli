@@ -373,4 +373,4 @@ package's test scripts.
 
 ## Effect Reference
 
-The installed `effect` package is the reference for Effect v4 APIs and patterns at the version the `pnpm-workspace.yaml` catalog pins. After `pnpm install`, start with `node_modules/effect/AGENTS.md`, which links runnable examples under `node_modules/effect/ai-docs/`; the TypeScript source is in `node_modules/effect/src/`. Each `@effect/*` package ships the same layout in its own `node_modules/@effect/<name>/`.
+The installed `effect` package is the reference for Effect v4 APIs and patterns at the version the `pnpm-workspace.yaml` catalog pins. After `pnpm install`, start with `node_modules/effect/AGENTS.md`, which links runnable examples under `node_modules/effect/ai-docs/`; the TypeScript source is in `node_modules/effect/src/`. Each `@effect/*` package ships the same layout. The root `node_modules/@effect/` holds only root dependencies; find the others under the workspace that uses them, for example `apps/cli/node_modules/@effect/sql-pg/`.
