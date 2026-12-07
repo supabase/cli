@@ -402,28 +402,7 @@ const inBatchCheckError = (
                 ...existing.map(renderFinding),
               ]),
         ];
-  const newWarnings = cleanFindings(check.warnings).filter(
-    (finding) => !beforeKeys.has(findingKey(finding)),
-  );
-  const unlisted = check.warningCount - check.warnings.length;
-  const unlistedNote =
-    unlisted > 0
-      ? ` ${plural(unlisted, "more warning")} ${unlisted === 1 ? "was" : "were"} not listed.`
-      : "";
-  const warnings =
-    newWarnings.length > 0
-      ? [
-          `Also found ${plural(newWarnings.length, "new warning")}:${unlistedNote}`,
-          ...newWarnings.map(renderFinding),
-        ]
-      : unlistedNote === ""
-        ? []
-        : [`Also found warnings:${unlistedNote}`];
-  return blockedError(
-    headline ?? "",
-    joinSections([...sections, ...warnings]),
-    allowSuggestion(errors),
-  );
+  return blockedError(headline ?? "", joinSections(sections), allowSuggestion(errors));
 };
 
 /** Wraps each heading and joins it with the findings, which already end with their own newline. */

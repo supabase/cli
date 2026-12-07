@@ -1,5 +1,6 @@
 import { BunServices } from "@effect/platform-bun";
 import { expect, layer } from "@effect/vitest";
+import { RULES } from "@supabase/pg-checks";
 import { vi } from "vitest";
 import { Cause, Context, Effect, Exit, FileSystem, Layer, Option, Path, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -263,6 +264,8 @@ const expectWrapped = (text: string) => {
 const unwrapped = (text: string) => stripAnsi(text).replace(/\s+/gu, " ");
 
 const RLS_ERROR = '[db.migrations.checks]\nrls_disabled_in_public = "error"\n';
+// Only error rules run inside the migration, so every rule is at error to give the 1 ms timeout work to cut.
+const ALL_ERROR = `[db.migrations.checks]\n${RULES.map((rule) => `${rule} = "error"`).join("\n")}\n`;
 
 layer(testDatabaseLayer, { timeout: 240_000, excludeTestServices: true })(
   "migration security checks",
@@ -507,7 +510,7 @@ layer(testDatabaseLayer, { timeout: 240_000, excludeTestServices: true })(
         }),
     );
 
-    it.effect("a blocked file lists only the warnings its run introduced", () =>
+    it.effect("a blocked file reports only its errors", () =>
       Effect.gen(function* () {
         const { workdir } = yield* makeProject({
           config: RLS_ERROR,
@@ -524,8 +527,7 @@ layer(testDatabaseLayer, { timeout: 240_000, excludeTestServices: true })(
 
         const message = unwrapped(blockedError(exit).message);
         expect(message).toContain("rls_disabled_in_public: public.blocked_w");
-        expect(message).toContain("Also found 1 new warning:");
-        expect(message).toContain("rls_enabled_no_policy: public.new_w");
+        expect(message).not.toContain("rls_enabled_no_policy");
         expect(message).not.toContain("public.old_w");
       }),
     );
@@ -580,7 +582,7 @@ layer(testDatabaseLayer, { timeout: 240_000, excludeTestServices: true })(
     it.effect("a check that times out rolls back the file", () =>
       Effect.gen(function* () {
         const { exit } = yield* runUp({
-          config: RLS_ERROR,
+          config: ALL_ERROR,
           migrations: { "20261001000014_slow.sql": "create table public.slow_t(id int);\n" },
           timeoutMs: 1,
         });
