@@ -1,5 +1,4 @@
 import { Option } from "effect";
-import computeBody from "./compute.md" with { type: "text" };
 import dbQueryBody from "./db-query.md" with { type: "text" };
 import functionsBody from "./functions.md" with { type: "text" };
 import migrationsBody from "./migrations.md" with { type: "text" };
@@ -20,14 +19,6 @@ export const topics = [
     title: "Supabase CLI: agent overview",
     summary: "Core rules, targeting, consent, and the topic index.",
     body: overviewBody,
-  },
-  {
-    slug: "compute",
-    title: "Compute: migrate Edge Functions, add functions, deploy",
-    summary:
-      "Experimental: build a compute from Edge Functions, set its secrets scope, and deploy.",
-    body: computeBody,
-    related: ["functions"],
   },
   {
     slug: "db-query",
