@@ -52,6 +52,8 @@ export interface ProjectInitOptions {
   readonly withIntellijSettings: boolean;
   /** Persist `experimental.stack` and omit default stack listener ports. */
   readonly experimentalStack?: boolean;
+  /** Write the Spark opt-in into `config.toml`. */
+  readonly spark?: boolean;
 }
 
 // Files/directories are pinned to 0644/0755 explicitly rather than relying
@@ -238,13 +240,15 @@ export const initProject = Effect.fnUntraced(function* (options: ProjectInitOpti
   }
 
   const projectId = sanitizeProjectId(path.basename(options.cwd)) || "supabase";
+  const config = renderCliConfigTemplate(
+    projectId,
+    options.useOrioledb,
+    options.experimentalStack === true,
+    options.spark === true,
+  );
 
   yield* fs.makeDirectory(supabaseDir, { recursive: true, mode: INIT_DIR_MODE });
-  yield* fs.writeFileString(
-    configTomlPath,
-    renderCliConfigTemplate(projectId, options.useOrioledb, options.experimentalStack === true),
-    { mode: INIT_FILE_MODE },
-  );
+  yield* fs.writeFileString(configTomlPath, config, { mode: INIT_FILE_MODE });
   for (const jsonConfigPath of jsonConfigPaths) {
     yield* fs.remove(jsonConfigPath, { force: true });
   }

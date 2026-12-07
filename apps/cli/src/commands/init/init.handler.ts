@@ -5,7 +5,6 @@ import { Output } from "../../shared/output/output.service.ts";
 import { resolveExperimentalFeature } from "../../shared/config/experimental-feature.ts";
 import { WorkdirFlag, resolveYes } from "../../command-internal/global-flags.ts";
 import { InitConfigExistsError } from "./init.errors.ts";
-import { writeSparkOptIn } from "./spark-opt-in.ts";
 import { sparkCommandName } from "../../shared/spark-surface/arm-form.ts";
 import type { InitFlags } from "./init.command.ts";
 
@@ -32,6 +31,7 @@ export const init = Effect.fn("init")(function* (flags: InitFlags, sparkOptIn = 
     withVscodeSettings: flags.withVscodeWorkspace || flags.withVscodeSettings,
     withIntellijSettings: flags.withIntellijSettings,
     experimentalStack,
+    spark: sparkOptIn,
   });
   yield* Effect.annotateCurrentSpan({
     "init.created": result.created,
@@ -56,6 +56,5 @@ export const init = Effect.fn("init")(function* (flags: InitFlags, sparkOptIn = 
     });
   }
 
-  if (sparkOptIn) yield* writeSparkOptIn(result.configPath);
   yield* output.raw(`Finished ${command}.\n`);
 });

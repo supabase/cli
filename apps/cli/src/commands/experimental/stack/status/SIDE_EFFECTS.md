@@ -9,9 +9,10 @@ a stack addressed with `--stack-id` when project configuration is missing or
 invalid.
 
 Target selection accepts the current project, `--stack <name>`, or
-`--stack-id <id or unique prefix>`. `--stack` and `--stack-id` are mutually exclusive. `-o env`
-is `--env`, and `-o json` is `--env` printed as one JSON object with sorted keys. Other
-`-o/--output` values are rejected; use `--output-format` instead.
+`--stack-id <id or unique prefix>`. `--stack` and `--stack-id` are mutually exclusive. On a
+Spark project, `-o env` is `--env`, and `-o json` is `--env` printed as one JSON object with
+sorted keys. Every other `-o/--output` value, and every value on any other project, is rejected;
+use `--output-format` instead, or `--env` in place of the `env` value.
 
 Status reads the persisted stack identity and composition membership, then
 observes each service through the saved owner when that owner is reachable. It
@@ -99,5 +100,7 @@ Exit status is `0` for a successful report, including a stopped stack or an
 absent or unreachable owner, and `130` if interrupted. It is `1` for flag
 validation, an unknown target, a typed stack failure, an invalid configuration,
 a lifecycle failure during `--env`, or a value that dotenv cannot represent
-losslessly. Standard command telemetry is flushed after successful and failed
+losslessly. On a Spark project, a stack whose owner is unavailable or whose
+primary database is not running fails every output form with `1` and
+`The stack is not running.`, as Postgres `status` does for a stopped stack. Standard command telemetry is flushed after successful and failed
 runs.

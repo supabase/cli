@@ -205,6 +205,17 @@ describe("project init templates", () => {
     expect(rendered).not.toMatch(/^port = 54327$/m);
   });
 
+  it.each([false, true])(
+    "opts the template into Spark with Studio off (experimental stack: %s)",
+    (experimentalStack) => {
+      const rendered = renderCliConfigTemplate("demo", false, experimentalStack, true);
+
+      expect(rendered).toMatch(/^\[studio\]\nenabled = false$/mu);
+      expect(rendered).not.toMatch(/^\[studio\]\nenabled = true$/mu);
+      expect(rendered.endsWith("\n[experimental.spark]\nenabled = true\n")).toBe(true);
+    },
+  );
+
   it.effect("matches the .gitignore scaffold", () =>
     Effect.gen(function* () {
       expect(INIT_GITIGNORE_TEMPLATE).toBe(yield* readVendoredTemplate("gitignore"));

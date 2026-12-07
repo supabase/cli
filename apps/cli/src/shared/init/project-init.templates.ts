@@ -531,14 +531,26 @@ function applyExperimentalStackInitTemplate(source: string): string {
   );
 }
 
+const STUDIO_ENABLED = /^\[studio\]\nenabled = true$/mu;
+
+/**
+ * The template opted into Spark: `[experimental.spark] enabled`, with the executable left to
+ * `SUPABASE_EXPERIMENTAL_SPARK_EXECUTABLE`, and Studio off, since it needs a Spark-aware build.
+ */
+function applySparkOptInTemplate(source: string): string {
+  return `${source.replace(STUDIO_ENABLED, "[studio]\nenabled = false")}\n[experimental.spark]\nenabled = true\n`;
+}
+
 export function renderCliConfigTemplate(
   projectId: string,
   useOrioledb: boolean,
   experimentalStack = false,
+  spark = false,
 ): string {
   const rendered = CONFIG_TEMPLATE_RAW.replace("__PROJECT_ID__", projectId).replace(
     "__ORIOLEDB_VERSION__",
     useOrioledb ? initOrioledbVersion() : "",
   );
-  return experimentalStack ? applyExperimentalStackInitTemplate(rendered) : rendered;
+  const stack = experimentalStack ? applyExperimentalStackInitTemplate(rendered) : rendered;
+  return spark ? applySparkOptInTemplate(stack) : stack;
 }

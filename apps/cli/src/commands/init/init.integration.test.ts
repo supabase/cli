@@ -567,4 +567,28 @@ describe("init", () => {
       ]);
     });
   });
+
+  it.effect("keeps a Spark project on Spark when --force fails on malformed IDE settings", () => {
+    const tempDir = tempRoot.current;
+
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { layer } = setup(tempDir);
+      yield* init({ ...BASE_INIT_FLAGS, interactive: false }, true).pipe(Effect.provide(layer));
+      const settingsPath = path.join(tempDir, ".vscode", "settings.json");
+      yield* fs.makeDirectory(path.dirname(settingsPath), { recursive: true });
+      yield* fs.writeFileString(settingsPath, `{ "a": }`);
+
+      const exit = yield* init(
+        { ...BASE_INIT_FLAGS, interactive: false, force: true, withVscodeSettings: true },
+        true,
+      ).pipe(Effect.provide(layer), Effect.exit);
+
+      expect(Predicate.isTagged(findFailure(exit), "InitParseSettingsError")).toBe(true);
+      const content = yield* readTextFile(tempDir, "supabase", "config.toml");
+      expect(content).toMatch(/^\[experimental\.spark\]\nenabled = true$/mu);
+      expect(content).toMatch(/^\[studio\]\nenabled = false$/mu);
+    }).pipe(Effect.provide(BunServices.layer));
+  });
 });

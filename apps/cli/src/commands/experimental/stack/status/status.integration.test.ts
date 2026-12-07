@@ -1,6 +1,17 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Redacted, Schema, Stream } from "effect";
+import {
+  Cause,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Redacted,
+  Runtime,
+  Schema,
+  Stream,
+} from "effect";
 import {
   type Observation,
   type PlannedInstance,
@@ -17,6 +28,7 @@ import {
 } from "../../../../../tests/helpers/command-mocks.ts";
 import { runtimeInfoLayer } from "../../../../shared/runtime/runtime-info.layer.ts";
 import { OutputFlag } from "../../../../command-internal/global-flags.ts";
+import { sparkProjectLayer } from "../../../../shared/spark-surface/command-name.ts";
 import { StackApi, StackTargetResolver } from "../stack.shared.ts";
 import type { StackStatusFlags } from "./status.command.ts";
 import { stackStatus } from "./status.handler.ts";
@@ -206,6 +218,8 @@ const runStatus = (input: {
   readonly reachable?: boolean;
   readonly outputFormat?: StatusOutputFormat;
   readonly output?: "env" | "json";
+  /** The project opted into Spark. */
+  readonly spark?: boolean;
   readonly config?: "missing" | "invalid" | "explicit" | "multiline-functions-env";
   readonly stackCredentials?: StackCredentials;
   readonly credentialsUnavailable?: boolean;
@@ -297,6 +311,7 @@ const runStatus = (input: {
       input.output === undefined
         ? Layer.empty
         : Layer.succeed(OutputFlag, Option.some(input.output)),
+      sparkProjectLayer({ spark: input.spark === true }),
     );
     if (input.config === "explicit" || input.config === "multiline-functions-env")
       yield* seedLock(root).pipe(Effect.provide(layer));
@@ -925,7 +940,7 @@ it.effect("the status JSON env map equals the status --env export for the same s
   }),
 );
 
-it.effect("-o env and -o json export the variables --env does", () =>
+it.effect("-o env and -o json export the variables --env does on a Spark project", () =>
   Effect.gen(function* () {
     const services = [
       makeService({
@@ -941,9 +956,9 @@ it.effect("-o env and -o json export the variables --env does", () =>
     ];
     const envFlag = yield* runStatus({ services, reachable: true, flags: flags({ env: true }) });
     yield* envFlag.effect;
-    const envOutput = yield* runStatus({ services, reachable: true, output: "env" });
+    const envOutput = yield* runStatus({ services, reachable: true, output: "env", spark: true });
     yield* envOutput.effect;
-    const jsonOutput = yield* runStatus({ services, reachable: true, output: "json" });
+    const jsonOutput = yield* runStatus({ services, reachable: true, output: "json", spark: true });
     yield* jsonOutput.effect;
 
     expect(envFlag.out.stdoutText).toContain("DB_URL=");
@@ -953,6 +968,48 @@ it.effect("-o env and -o json export the variables --env does", () =>
     )(jsonOutput.out.stdoutText);
     expect(values).toMatchObject({ DB_URL: expect.stringContaining("127.0.0.1:54322") });
     expect(Object.keys(values)).toEqual(Object.keys(values).toSorted());
+  }),
+);
+
+it.effect("rejects -o env and -o json on a project that is not on Spark", () =>
+  Effect.gen(function* () {
+    const services = [
+      makeService({ id: "database-id", creation: database, statusCalls: { value: 0 } }),
+    ];
+    for (const output of ["env", "json"] as const) {
+      const run = yield* runStatus({ services, reachable: true, output });
+      const error = yield* Effect.flip(run.effect);
+      expect(error.reason).toBe("flags");
+      expect(error.suggestion).not.toContain("-o env");
+    }
+  }),
+);
+
+it.effect("fails every output form with exit 1 when a Spark project's stack is stopped", () =>
+  Effect.gen(function* () {
+    const stopped = makeObservation("database-id", database, { lifecycle: "stopped" });
+    for (const input of [
+      { reachable: false },
+      { reachable: true, observation: stopped },
+      { reachable: true, observation: stopped, outputFormat: "json" as const },
+      { reachable: true, observation: stopped, output: "env" as const },
+      { reachable: true, observation: stopped, output: "json" as const },
+    ]) {
+      const { observation, ...rest } = input;
+      const services = [
+        makeService({
+          id: "database-id",
+          creation: database,
+          statusCalls: { value: 0 },
+          ...(observation === undefined ? {} : { observation }),
+        }),
+      ];
+      const run = yield* runStatus({ services, spark: true, ...rest });
+      const error = yield* Effect.flip(run.effect);
+      expect(error.reason).toBe("lifecycle");
+      expect(Runtime.getErrorExitCode(error)).toBe(1);
+      expect(run.out.stdoutText).toBe("");
+    }
   }),
 );
 

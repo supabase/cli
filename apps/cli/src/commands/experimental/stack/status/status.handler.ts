@@ -5,6 +5,7 @@ import type { StackCredentials, StackError } from "@supabase/stack/effect";
 import { Output } from "../../../../shared/output/output.service.ts";
 import { OutputFlag } from "../../../../command-internal/global-flags.ts";
 import { encodeSortedJson } from "../../../../command-internal/output.encoders.ts";
+import { SparkProject } from "../../../../shared/spark-surface/command-name.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import type { StackRuntime } from "../../../../command-internal/stack-runtime.ts";
@@ -358,9 +359,10 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
     const api = yield* StackApi;
     const outputFlag = yield* Effect.serviceOption(OutputFlag);
     const names = yield* stackCommandNames;
-    // `-o env` and `-o json` export the variables, as Postgres `status` does; other formats are refused.
+    const spark = Option.exists(yield* Effect.serviceOption(SparkProject), ({ spark }) => spark);
+    // On a Spark project, `-o env` and `-o json` export the variables as Postgres `status` does.
     const envOutput = Option.flatten(outputFlag).pipe(
-      Option.filter((format) => format === "env" || format === "json"),
+      Option.filter((format) => spark && (format === "env" || format === "json")),
     );
     const exportEnv = flags.env || Option.isSome(envOutput);
     yield* rejectStackOutput(Option.isSome(envOutput) ? Option.none() : outputFlag).pipe(
@@ -369,8 +371,9 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
           new StackCommandStatusError({
             reason: "flags",
             message: error.message,
-            suggestion:
-              "Use -o env, -o json, --output-format json, --output-format text, or --env.",
+            suggestion: spark
+              ? "Use -o env, -o json, --output-format json, --output-format text, or --env."
+              : "Use --output-format json, --output-format text, or --env.",
             cause: error,
           }),
       ),
@@ -402,19 +405,23 @@ export const stackStatus = Effect.fn("experimental.stack.status")(function* (
     const members = observed.observed.flatMap(({ instance, observation }) =>
       memberIds.has(instance.id) ? [{ service: instance.service, observation }] : [],
     );
+    const database = observed.observed.find(
+      ({ instance }) =>
+        memberIds.has(instance.id) &&
+        (instance.service === "database" || instance.service === "spark"),
+    );
+    const databaseObservation = database?.observation;
+    const databaseRunning =
+      target.owner !== "unavailable" && databaseObservation?.lifecycle === "running";
+    // A stopped Spark stack fails every form of `status`, with the exit code Postgres `status` uses.
+    if (spark && !exportEnv && !databaseRunning)
+      return yield* new StackCommandStatusError({
+        reason: "lifecycle",
+        message: "The stack is not running.",
+        suggestion: `Run ${names.start} first.`,
+      });
     if (exportEnv) {
-      const database = observed.observed.find(
-        ({ instance }) =>
-          memberIds.has(instance.id) &&
-          (instance.service === "database" || instance.service === "spark"),
-      );
-      const databaseObservation = database?.observation;
-      if (
-        target.owner === "unavailable" ||
-        database === undefined ||
-        databaseObservation === undefined ||
-        databaseObservation.lifecycle !== "running"
-      )
+      if (!databaseRunning || databaseObservation === undefined)
         return yield* new StackCommandStatusError({
           reason: "lifecycle",
           message: "The stack owner or primary database is unavailable for environment export.",
