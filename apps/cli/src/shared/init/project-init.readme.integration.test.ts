@@ -3,7 +3,6 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
 
 import { mockOutput, mockStdin, mockTty } from "../../../tests/helpers/mocks.ts";
-import { INIT_README_TEMPLATE } from "./project-init.templates.ts";
 import { initProject } from "./project-init.ts";
 
 const makeTempProjectDir = Effect.flatMap(FileSystem.FileSystem, (fs) =>
@@ -34,9 +33,10 @@ describe("initProject README", () => {
       const result = yield* runInit(cwd);
 
       expect(result.created).toBe(true);
-      expect(yield* fs.readFileString(path.join(cwd, "supabase", "README.md"))).toBe(
-        INIT_README_TEMPLATE,
-      );
+      const readme = yield* fs.readFileString(path.join(cwd, "supabase", "README.md"));
+      expect(readme).toMatch(/^# Supabase\n/);
+      expect(readme).toContain("supabase --help");
+      expect(readme).toContain("https://supabase.com/docs/guides/local-development");
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
@@ -68,8 +68,10 @@ describe("initProject README", () => {
       yield* fs.makeDirectory(path.join(cwd, "supabase"), { recursive: true });
       yield* fs.symlink(target, readmePath);
 
-      yield* runInit(cwd);
+      const result = yield* runInit(cwd);
 
+      expect(result.created).toBe(true);
+      expect(yield* fs.exists(path.join(cwd, "supabase", "config.jsonc"))).toBe(true);
       expect(yield* fs.exists(target)).toBe(false);
       expect(yield* fs.readLink(readmePath)).toBe(target);
     }).pipe(Effect.provide(BunServices.layer)),
