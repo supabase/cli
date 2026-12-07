@@ -10,16 +10,13 @@ import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { init } from "./init.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 
-const config = {
-  interactive: Flag.Boolean("interactive").pipe(
-    Flag.withDescription("Enables interactive mode to configure IDE settings."),
-    Flag.withAlias("i"),
-    Flag.withDefault(false),
-  ),
-  useOrioledb: Flag.Boolean("use-orioledb").pipe(
-    Flag.withDescription("Use OrioleDB storage engine for Postgres."),
-    Flag.withDefault(false),
-  ),
+const interactive = Flag.Boolean("interactive").pipe(
+  Flag.withDescription("Enables interactive mode to configure IDE settings."),
+  Flag.withAlias("i"),
+  Flag.withDefault(false),
+);
+
+const fileFlags = {
   force: Flag.Boolean("force").pipe(
     Flag.withDescription(
       "Write a fresh supabase/config.toml, replacing an existing config.toml and removing any config.json or config.jsonc.",
@@ -43,32 +40,88 @@ const config = {
   ),
 } as const;
 
+const sparkConfig = { interactive, ...fileFlags } as const;
+
+const config = {
+  interactive,
+  useOrioledb: Flag.Boolean("use-orioledb").pipe(
+    Flag.withDescription("Use OrioleDB storage engine for Postgres."),
+    Flag.withDefault(false),
+  ),
+  ...fileFlags,
+} as const;
+
 export type InitFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-export const initCommand = Command.make("init", config).pipe(
-  Command.withDescription("Initialize a local project."),
-  Command.withShortDescription("Initialize a local project"),
-  withPermissions({
-    operations: [],
-    noApiEffectFlags: [
-      "interactive",
-      "use-orioledb",
-      "force",
-      "with-vscode-workspace",
-      "with-vscode-settings",
-      "with-intellij-settings",
-    ],
-  }),
-  Command.withHandler((flags) =>
-    init(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  // `stdinLayer` satisfies `promptYesNo`'s `Stdin` requirement (via the
-  // shared `initProject` IDE prompts). The prompts are gated on a TTY stdin, so
-  // init never actually reads a piped line at runtime — the layer is here for
-  // the effect's type requirements only. `cliConfigProviderLayer` satisfies
-  // experimental-stack env reads so ConfigProvider does not leak to the root.
-  Command.provide(
-    Layer.mergeAll(commandRuntimeLayer(["init"]), stdinLayer, cliConfigProviderLayer),
-  ),
-  withTargetPolicy({ group: "local-only", consent: "none" }),
+const noApiEffectFlags = [
+  "interactive",
+  "force",
+  "with-vscode-workspace",
+  "with-vscode-settings",
+  "with-intellij-settings",
+];
+
+/** `init` with `config`; `sparkOptIn` reads from the parsed flags whether it writes the Spark opt-in. */
+const initWith = <const Config extends CliCommand.Command.Config>(
+  config: Config,
+  extraFlags: ReadonlyArray<string>,
+  toInit: (flags: CliCommand.Command.Config.Infer<Config>) => {
+    readonly flags: InitFlags;
+    readonly sparkOptIn: boolean;
+  },
+) =>
+  Command.make("init", config).pipe(
+    Command.withDescription("Initialize a local project."),
+    Command.withShortDescription("Initialize a local project"),
+    withPermissions({ operations: [], noApiEffectFlags: [...noApiEffectFlags, ...extraFlags] }),
+    Command.withHandler((parsed) => {
+      const { flags, sparkOptIn } = toInit(parsed);
+      return init(flags, sparkOptIn).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling);
+    }),
+    // `stdinLayer` satisfies `promptYesNo`'s `Stdin` requirement (via the
+    // shared `initProject` IDE prompts). The prompts are gated on a TTY stdin, so
+    // init never actually reads a piped line at runtime — the layer is here for
+    // the effect's type requirements only. `cliConfigProviderLayer` satisfies
+    // experimental-stack env reads so ConfigProvider does not leak to the root.
+    Command.provide(
+      Layer.mergeAll(commandRuntimeLayer(["init"]), stdinLayer, cliConfigProviderLayer),
+    ),
+    withTargetPolicy({ group: "local-only", consent: "none" }),
+  );
+
+export const initCommand = initWith(config, ["use-orioledb"], (flags) => ({
+  flags,
+  sparkOptIn: false,
+}));
+
+/** The `init` of a Spark project's tree: it always writes the Spark opt-in. */
+export const sparkInitCommand = initWith(sparkConfig, [], (flags) => ({
+  flags: { ...flags, useOrioledb: false },
+  sparkOptIn: true,
+}));
+
+/** `init` that writes the Spark opt-in with `--engine spark`. */
+export const initWithEngineCommand = initWith(
+  {
+    ...config,
+    engine: Flag.Literals("engine", ["postgres", "spark"]).pipe(
+      Flag.withDescription("Database engine of the new project."),
+      Flag.withDefault("postgres"),
+    ),
+  },
+  ["use-orioledb", "engine"],
+  ({ engine, ...flags }) => ({ flags, sparkOptIn: engine === "spark" }),
+);
+
+/** `init` that writes the Spark opt-in with `--spark`. */
+export const initWithSparkFlagCommand = initWith(
+  {
+    ...config,
+    spark: Flag.Boolean("spark").pipe(
+      Flag.withDescription("Create a Spark project."),
+      Flag.withDefault(false),
+    ),
+  },
+  ["use-orioledb", "spark"],
+  ({ spark, ...flags }) => ({ flags, sparkOptIn: spark }),
 );

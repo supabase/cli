@@ -7,6 +7,7 @@ import { GEN_TYPES_LANGUAGE_VALUE_FLAG_NAMES } from "../../commands/gen/types/ty
  */
 export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "db-url",
+  "engine",
   "password", // db push/pull/dump/remote (short -p)
   "sql-paths",
   "schema",

@@ -5,13 +5,16 @@ import { Output } from "../../shared/output/output.service.ts";
 import { resolveExperimentalFeature } from "../../shared/config/experimental-feature.ts";
 import { WorkdirFlag, resolveYes } from "../../command-internal/global-flags.ts";
 import { InitConfigExistsError } from "./init.errors.ts";
+import { writeSparkOptIn } from "./spark-opt-in.ts";
+import { sparkCommandName } from "../../shared/spark-surface/arm-form.ts";
 import type { InitFlags } from "./init.command.ts";
 
-export const init = Effect.fn("init")(function* (flags: InitFlags) {
+export const init = Effect.fn("init")(function* (flags: InitFlags, sparkOptIn = false) {
   const output = yield* Output;
   const path = yield* Path.Path;
   const runtimeInfo = yield* RuntimeInfo;
   const workdir = yield* WorkdirFlag;
+  const command = sparkOptIn ? sparkCommandName("init") : "supabase init";
 
   const experimentalStack = yield* resolveExperimentalFeature({
     feature: "stack",
@@ -35,6 +38,7 @@ export const init = Effect.fn("init")(function* (flags: InitFlags) {
     "init.force": flags.force,
     "init.use_orioledb": flags.useOrioledb,
     "init.experimental_stack": experimentalStack,
+    "init.spark": sparkOptIn,
   });
 
   if (!result.created) {
@@ -48,9 +52,10 @@ export const init = Effect.fn("init")(function* (flags: InitFlags) {
         : `failed to create config file: open supabase/${configFile}: file exists`;
     return yield* new InitConfigExistsError({
       message,
-      suggestion: "Run supabase init --force to overwrite existing config file.",
+      suggestion: `Run ${command} --force to overwrite existing config file.`,
     });
   }
 
-  yield* output.raw("Finished supabase init.\n");
+  if (sparkOptIn) yield* writeSparkOptIn(result.configPath);
+  yield* output.raw(`Finished ${command}.\n`);
 });
