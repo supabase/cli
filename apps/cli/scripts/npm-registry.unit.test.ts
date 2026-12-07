@@ -190,6 +190,7 @@ describe("classifyPublishFailure", () => {
       "the publish request failed: error sending request for url (https://registry.npmjs.org/x)",
       "transient",
     ],
+    ["\u001b[31mCannot publish over\u001b[39m previously staged version", "already-on-registry"],
     ["npm error code E404\nnpm error 404 Not Found - PUT https://registry.npmjs.org/x", "other"],
     ["npm error code E422\nnpm error 422 Unprocessable Entity - provenance", "other"],
   ] as const)("classifies %j as %s", (output, kind) => {

@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { Data, Effect, Ref, Schedule, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
@@ -25,7 +26,7 @@ export type PublishFailureKind = "already-on-registry" | "transient" | "other";
 
 /** Classifies `pnpm publish` output; pnpm wraps long errors across `│`-prefixed lines. */
 export const classifyPublishFailure = (output: string): PublishFailureKind => {
-  const text = output.replace(/[\s│]+/g, " ");
+  const text = stripVTControlCharacters(output).replace(/[\s│]+/g, " ");
   if (ALREADY_ON_REGISTRY.test(text)) return "already-on-registry";
   if (TRANSIENT_FAILURE.test(text)) return "transient";
   return "other";
