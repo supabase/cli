@@ -25,7 +25,8 @@ function load(slug: string, entry: FunctionEntry): Promise<Handler> {
     let captured: Handler | undefined;
 
     const intercept = (...args: unknown[]) => {
-      const handler = args.find((arg) => typeof arg === "function") ??
+      const handler =
+        args.find((arg) => typeof arg === "function") ??
         args
           .map((arg) => (arg as { handler?: unknown } | undefined)?.handler)
           .find((h) => typeof h === "function");
@@ -43,9 +44,7 @@ function load(slug: string, entry: FunctionEntry): Promise<Handler> {
     (Deno as { serve: unknown }).serve = intercept;
 
     try {
-      const module = await import(
-        new URL(`./${entry.entrypoint}`, import.meta.url).href
-      );
+      const module = await import(new URL(`./${entry.entrypoint}`, import.meta.url).href);
 
       const exported = module.default;
       if (!captured && typeof exported === "function") {
@@ -101,17 +100,14 @@ export default {
     if (entry.verify_jwt && req.method !== "OPTIONS") {
       const { error } = await verifyAuth(req, { auth: "user" });
       if (error) {
-        return Response.json(
-          { message: error.message },
-          { status: error.status },
-        );
+        return Response.json({ message: error.message }, { status: error.status });
       }
     }
 
     let handler: Handler;
     try {
       handler = await handlerFor(slug, entry);
-      console.info(`Serving request for: '${slug}'`)
+      console.info(`Serving request for: '${slug}'`);
     } catch (error) {
       console.error(`[functions] ${slug}:`, error);
       return Response.json(
