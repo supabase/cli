@@ -385,23 +385,39 @@ jobs:
           if [[ "$PRERELEASE" == true ]]; then
             args+=(--prerelease)
           fi
-          # GitHub can answer 5xx after creating the release, so each attempt re-checks for it first.
+          # GitHub can answer 5xx after creating the release, and it allows several drafts per tag, so
+          # create only after a lookup answers "release not found"; any other lookup error retries.
+          release_state() {
+            local err
+            if err=$(gh release view "${tag}" 2>&1 >/dev/null); then
+              echo exists
+            elif [[ "$err" == *"release not found"* ]]; then
+              echo missing
+            else
+              echo "::warning::gh release view failed: ${err}" >&2
+              echo unknown
+            fi
+          }
           for attempt in 1 2 3 4; do
-            if gh release view "${tag}" >/dev/null 2>&1; then
-              echo "Release ${tag} already exists; skipping."
-              exit 0
-            fi
-            if gh release create "${tag}" "${args[@]}"; then
-              exit 0
-            fi
-            echo "::warning::gh release create failed (attempt ${attempt}); checking again in $((attempt * 15))s."
+            case "$(release_state)" in
+              exists)
+                echo "Release ${tag} exists; skipping create."
+                exit 0
+                ;;
+              missing)
+                if gh release create "${tag}" "${args[@]}"; then
+                  exit 0
+                fi
+                ;;
+            esac
+            echo "::warning::creating release ${tag} did not finish (attempt ${attempt}); checking again in $((attempt * 15))s."
             sleep $((attempt * 15))
           done
-          if gh release view "${tag}" >/dev/null 2>&1; then
-            echo "Release ${tag} exists after the last failed create; continuing."
+          if [[ "$(release_state)" == exists ]]; then
+            echo "Release ${tag} exists after the last attempt; continuing."
             exit 0
           fi
-          echo "::error::gh release create failed after 4 attempts." >&2
+          echo "::error::could not create release ${tag} after 4 attempts." >&2
           exit 1
 
       # One asset at a time with per-asset retries; see apps/cli/scripts/upload-release-assets.ts.
