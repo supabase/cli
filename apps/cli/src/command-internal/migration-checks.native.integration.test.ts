@@ -353,6 +353,21 @@ layer(testDatabaseLayer, { timeout: 240_000, excludeTestServices: true })(
       }),
     );
 
+    it.effect("strips terminal control bytes from object names in the report", () =>
+      Effect.gen(function* () {
+        const { exit, output } = yield* runUp({
+          config: "",
+          migrations: {
+            "20261001000009_escape.sql": 'create table public."esc\u001b[31mt"(id int);\n',
+          },
+        });
+
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(output.stderrText).toContain("rls_disabled_in_public: public.esct");
+        expect(output.stderrText).not.toContain("esc\u001b");
+      }),
+    );
+
     it.effect("a blocked file still reports the warnings of the files committed before it", () =>
       Effect.gen(function* () {
         const { exit, stderr } = yield* runUp({

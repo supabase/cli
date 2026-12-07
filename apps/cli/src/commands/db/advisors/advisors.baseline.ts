@@ -15,6 +15,7 @@ import type { MigrationChecksPolicy } from "../../../command-internal/migration-
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { encodeSortedJson } from "../../../command-internal/output.encoders.ts";
 import { Output } from "../../../shared/output/output.service.ts";
+import { stripControlSequences } from "../../../shared/output/strip-control-sequences.ts";
 import {
   missingProjectConfigMessageEffect,
   relativeConfigPath,
@@ -233,7 +234,7 @@ export const writeBaseline = Effect.fn("db.advisors.baseline.write")(function* (
 
   const lines = MIGRATION_CHECK_RULES.flatMap((rule) => {
     const objects = added.filter((entry) => entry.rule === rule).map((entry) => entry.object);
-    return objects.length === 0 ? [] : [`  ${rule}: ${objects.join(", ")}`];
+    return objects.length === 0 ? [] : [`  ${rule}: ${stripControlSequences(objects.join(", "))}`];
   });
   const unwritten =
     unrepresentable === 0

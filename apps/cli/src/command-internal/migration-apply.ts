@@ -105,6 +105,13 @@ const leadingWord = (sql: string): string | undefined =>
     .split(/[\s;]+/u)[0]
     ?.toUpperCase();
 
+export const chainsTransaction = (sql: string): boolean =>
+  /\bAND\s+CHAIN\b/u.test(
+    trimLeadingSqlComments(sql)
+      .replace(/\/\*[\s\S]*?\*\/|--[^\n]*/gu, " ")
+      .toUpperCase(),
+  );
+
 const ROLE_REVERT_PATTERN =
   /^(?:RESET\s+ROLE|RESET\s+SESSION\s+AUTHORIZATION|SET\s+(?:SESSION\s+)?ROLE(?:\s+TO\s+|\s*=\s*|\s+)(?:NONE|DEFAULT)|SET\s+SESSION\s+AUTHORIZATION\s+DEFAULT|DISCARD\s+ALL)(?:\s|;|$)/u;
 
@@ -378,19 +385,20 @@ const formattedExecBatchDbError = (error: unknown): DbExecError | undefined => {
 type FileCheckMode = "none" | "in_batch" | "after_commit";
 
 /**
- * Check statements appended to a file's final batch, the error a failed check becomes, and the
- * notice that a file runs outside a single transaction, called before it can commit anything.
+ * Check statements appended to a file's final batch, the error a failed check becomes (`check` is
+ * undefined when the database error is not a recognized check result), and the notice that a file
+ * runs outside a single transaction, called once, after the file may have committed changes.
  */
 interface InBatchCheck<C> {
   readonly statements: ReadonlyArray<string>;
-  readonly onFailure: (check: CheckError) => C;
+  readonly onFailure: (check: CheckError | undefined, cause: string) => C;
   readonly onAfterCommit: () => void;
 }
 
 /** Carries a failed in-batch check past the statement-error formatting. */
 class InBatchCheckFailed<C> {
   constructor(
-    readonly kind: CheckError["kind"],
+    readonly kind: CheckError["kind"] | "failed",
     readonly error: C,
   ) {}
 }
@@ -479,7 +487,8 @@ const execMigrationBatch = <E, C = never>(
               .pipe(Effect.mapError((cause) => formatExecBatchError(cause, index, statement)));
             if (hasTransactionControl(statement)) {
               const word = leadingWord(statement);
-              inTransaction = word === "BEGIN" || word === "START";
+              // `AND CHAIN` opens a new transaction as the old one ends.
+              inTransaction = word === "BEGIN" || word === "START" || chainsTransaction(statement);
               if (word === "COMMIT" || word === "END") markCommitted();
             } else if (!inTransaction) {
               markCommitted();
@@ -625,12 +634,10 @@ const execMigrationBatch = <E, C = never>(
                   Option.liftThrowable(parseCheckError)(cause, { fromCheck: true }),
                   Option.fromNullishOr,
                 );
-                if (Option.isSome(check)) {
-                  return new InBatchCheckFailed(
-                    check.value.kind,
-                    inBatchCheck.onFailure(check.value),
-                  );
-                }
+                return new InBatchCheckFailed(
+                  Option.isSome(check) ? check.value.kind : "failed",
+                  inBatchCheck.onFailure(Option.getOrUndefined(check), errorMessage(cause)),
+                );
               }
               const globalIndex = base + raw - (injectedBefore[raw] ?? injected);
               return formatExecBatchError(
@@ -778,7 +785,7 @@ export const applyMigrations = <E>(
             ? undefined
             : {
                 statements: tracker.inBatch,
-                onFailure: (check) => tracker.inBatchFailure(file, check),
+                onFailure: (check, cause) => tracker.inBatchFailure(file, check, cause),
                 onAfterCommit: () => {
                   committedOutsideTransaction = true;
                   if (tracker.inBatch.length > 0) checkedAfterCommit.push(file);

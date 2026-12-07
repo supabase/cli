@@ -31,7 +31,7 @@ const config = {
   ),
   baseline: Flag.Boolean("baseline").pipe(
     Flag.withDescription(
-      "Add every current security check finding to [db.migrations.checks.exclude] in supabase/config.toml.",
+      "Add objects with current migration security check findings to [db.migrations.checks.exclude] in the project configuration.",
     ),
     Flag.withDefault(false),
   ),

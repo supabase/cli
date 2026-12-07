@@ -48,17 +48,19 @@ const Severity = Schema.Literals(SEVERITIES);
 
 // The `@supabase/pg-checks` exclusion grammar, narrowed so an unquoted part has no edge whitespace:
 // either part may be double-quoted (`""` escapes a quote), an unquoted schema ends at the first dot,
-// and an unquoted name may hold dots. `$sbc$` and `$sbcq$` would close the checks' quoted SQL.
+// and an unquoted name may hold dots. `$sbc$` and `$sbcq$` would close the checks' quoted SQL;
+// they load anyway (v3.5.0 accepted them, and `--skip-checks` must keep working) and the checks
+// reject them when prepared.
 const ObjectName = Schema.String.check(
   Schema.isPattern(
-    /^(?![\s\S]*\$sbcq?\$)(?:"(?:[^"]|"")+"|[^".\s](?:[^".]*[^".\s])?)\.(?:"(?:[^"]|"")+"|[^"\s](?:[^"]*[^"\s])?)$/u,
+    /^(?:"(?:[^"]|"")+"|[^".\s](?:[^".]*[^".\s])?)\.(?:"(?:[^"]|"")+"|[^"\s](?:[^"]*[^"\s])?)$/u,
   ),
 );
 
 // Entries v3.4.0 accepted: the first dot splits schema from name and either part may hold literal
 // quotes. They load, and are rewritten into the quoted form the checks parse.
 const LegacyObjectName = Schema.String.check(
-  Schema.isPattern(/^(?![\s\S]*\$sbcq?\$)(?!\s)[^.]*[^.\s]\.(?!\s)[\s\S]*\S(?![\s\S])/u),
+  Schema.isPattern(/^(?!\s)[^.]*[^.\s]\.(?!\s)[\s\S]*\S(?![\s\S])/u),
 );
 
 const isObjectName = (value: string): boolean => Schema.is(ObjectName)(value);

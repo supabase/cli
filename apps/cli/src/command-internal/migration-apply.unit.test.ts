@@ -14,6 +14,7 @@ import type { DbBatchStatement, DbSession } from "./db-connection.service.ts";
 import {
   applyMigrationFile,
   applySchemaFiles,
+  chainsTransaction,
   hasTransactionControl,
   isPipelineIncompatible,
   markError,
@@ -685,6 +686,15 @@ layer(BunServices.layer)("applyMigrationFile", (it) => {
       expect(error.message).toContain("select bad");
     }),
   );
+});
+
+describe("chainsTransaction", () => {
+  it("is true only for AND CHAIN, which starts a new transaction", () => {
+    expect(chainsTransaction("COMMIT AND CHAIN")).toBe(true);
+    expect(chainsTransaction("ROLLBACK /* x */ AND\n CHAIN")).toBe(true);
+    expect(chainsTransaction("COMMIT AND NO CHAIN")).toBe(false);
+    expect(chainsTransaction("COMMIT")).toBe(false);
+  });
 });
 
 describe("hasTransactionControl", () => {

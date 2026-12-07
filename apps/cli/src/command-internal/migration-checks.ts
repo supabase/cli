@@ -11,6 +11,7 @@ import {
 import { Cause, Context, Data, Effect, Option, type Ref } from "effect";
 
 import { Output } from "../shared/output/output.service.ts";
+import { stripControlSequences } from "../shared/output/strip-control-sequences.ts";
 import {
   actionability,
   type CliErrorActionabilityDeclaration,
@@ -157,6 +158,15 @@ const objectName = (finding: Finding): string =>
       ? finding.schema
       : `${finding.schema}.${finding.name}`;
 
+/**
+ * Database-controlled names and details can hold terminal control bytes; strips them (and folds
+ * stray line breaks) from human-readable output. Structured payloads keep the raw values.
+ */
+const printable = (text: string): string =>
+  stripControlSequences(text).replaceAll("\n", "\\n").replaceAll("\t", "\\t");
+
+const displayName = (finding: Finding): string => printable(objectName(finding));
+
 /** Finding text carries its markdown backticks escaped; shows them as plain backticks. */
 const unescapeBackticks = (text: string): string => text.replaceAll("\\`", "`");
 
@@ -199,10 +209,16 @@ const severityTag = (severity: Finding["severity"]): string => {
 const renderFix = (fix: Fix, index: number): ReadonlyArray<string> => [
   hang(
     index === 0 ? "    Fix: " : "    Or:  ",
-    fix.kind === "template" ? `${fix.label} (fill in the <placeholders>)` : fix.label,
+    stripControlSequences(
+      fix.kind === "template" ? `${fix.label} (fill in the <placeholders>)` : fix.label,
+    ),
   ),
-  ...(fix.sql === null ? [] : fix.sql.split("\n").map((line) => `      ${line}`)),
-  hang("      ", fix.why),
+  ...(fix.sql === null
+    ? []
+    : stripControlSequences(fix.sql)
+        .split("\n")
+        .map((line) => `      ${line}`)),
+  hang("      ", stripControlSequences(fix.why)),
 ];
 
 /**
@@ -212,9 +228,9 @@ const renderFix = (fix: Fix, index: number): ReadonlyArray<string> => [
 const findingRenderer = () => {
   const firstByRule = new Map<string, string>();
   return (finding: Finding): string => {
-    const type = finding.type === null ? "" : ` (${finding.type})`;
+    const type = finding.type === null ? "" : ` (${printable(finding.type)})`;
     const first = firstByRule.get(finding.rule);
-    if (first === undefined) firstByRule.set(finding.rule, objectName(finding));
+    if (first === undefined) firstByRule.set(finding.rule, displayName(finding));
     const docs =
       first !== undefined || finding.docs === null
         ? []
@@ -228,10 +244,10 @@ const findingRenderer = () => {
         ? finding.fixes.flatMap(renderFix)
         : finding.fixes.length === 0
           ? []
-          : [hang("    Fix: ", `same as ${first} above, applied to ${objectName(finding)}.`)];
+          : [hang("    Fix: ", `same as ${first} above, applied to ${displayName(finding)}.`)];
     const lines = [
-      `  ${severityTag(finding.severity)} ${finding.rule}: ${objectName(finding)}${type}`,
-      ...(finding.detail === "" ? [] : [hang("    ", finding.detail)]),
+      `  ${severityTag(finding.severity)} ${finding.rule}: ${displayName(finding)}${type}`,
+      ...(finding.detail === "" ? [] : [hang("    ", stripControlSequences(finding.detail))]),
       ...fixes,
       ...docs,
     ];
@@ -249,7 +265,7 @@ const findingKey = (finding: Finding): string =>
 /** How to let the blocked objects through without touching the database. */
 const allowSuggestion = (errors: ReadonlyArray<Finding>): string => {
   const rules = [...new Set(errors.map((finding) => finding.rule))];
-  const objects = [...new Set(errors.map(objectName))];
+  const objects = [...new Set(errors.map(displayName))];
   return (
     `To allow ${objects.length === 1 ? objects[0] : "these objects"}, set ${rules.join(", ")} to "warn" or "off" in [db.migrations.checks], ` +
     `add the object to [db.migrations.checks.exclude], or rerun with --skip-checks.`
@@ -340,7 +356,11 @@ interface MigrationChecksTracker {
   /** Statements to append inside each eligible file's transaction; empty when nothing blocks. */
   readonly inBatch: ReadonlyArray<string>;
   /** The error for a file whose in-transaction check failed; the file and its history row rolled back. */
-  readonly inBatchFailure: (file: string, check: CheckError) => MigrationChecksBlockedError;
+  readonly inBatchFailure: (
+    file: string,
+    check: CheckError | undefined,
+    cause: string,
+  ) => MigrationChecksBlockedError;
   /**
    * Reads findings after the run commits and reports new warnings and every error. Fails when
    * an error-level finding remains or files in `checkedAfterCommit` could not be verified; the
@@ -359,7 +379,7 @@ const skippedTracker = (outcome: "skipped" | "off"): MigrationChecksTracker => {
   const report: MigrationChecksReport = { outcome, findings: [], checkedAfterCommit: [] };
   return {
     inBatch: [],
-    inBatchFailure: (file, check) => inBatchCheckError(file, check, new Set(), new Set(), ""),
+    inBatchFailure: (file, check, cause) => inBatchCheckError(file, check, cause, new Set(), ""),
     afterCommit: () => Effect.succeed(report),
     endState: Effect.succeed(report),
   };
@@ -367,11 +387,18 @@ const skippedTracker = (outcome: "skipped" | "off"): MigrationChecksTracker => {
 
 const inBatchCheckError = (
   file: string,
-  check: CheckError,
+  check: CheckError | undefined,
+  cause: string,
   preexisting: ReadonlySet<string>,
-  beforeKeys: ReadonlySet<string>,
   targetFlags: string,
 ): MigrationChecksBlockedError => {
+  if (check === undefined) {
+    return new MigrationChecksBlockedError({
+      message: `Security checks on ${file} failed, so the migration was rolled back: ${cause}`,
+      suggestion: SKIP_CHECKS_SUGGESTION,
+      reason: "unchecked",
+    });
+  }
   if (check.kind === "timed_out") {
     return new MigrationChecksBlockedError({
       message: `${TIMED_OUT_CODE}: Security checks on ${file} timed out, so the migration was rolled back.`,
@@ -559,8 +586,8 @@ export const startMigrationChecks = Effect.fn("MigrationChecks.start")(function*
   );
   const tracker: MigrationChecksTracker = {
     inBatch,
-    inBatchFailure: (file, check) =>
-      inBatchCheckError(file, check, preexisting, beforeKeys, targetFlags),
+    inBatchFailure: (file, check, cause) =>
+      inBatchCheckError(file, check, cause, preexisting, targetFlags),
     afterCommit: Effect.fn("MigrationChecks.afterCommit")(function* (
       checkedAfterCommit: ReadonlyArray<string>,
       announce = false,
@@ -616,7 +643,7 @@ export const startMigrationChecks = Effect.fn("MigrationChecks.start")(function*
         return yield* blockedError(
           `Security checks found ${plural(errors.length, "error")} after applying migrations to the ${databaseKind} database. The database is left with every migration applied.`,
           joinSections([...errors, ...warnings].map(findingRenderer())),
-          `To proceed, fix the findings in a new migration, run ${baselineCommand(targetFlags)} to exclude the current ones, or rerun with --skip-checks. ${allowSuggestion(errors)}`,
+          `To proceed, fix the findings in a new migration, run ${baselineCommand(targetFlags)} to exclude the current ones. ${allowSuggestion(errors)}`,
         );
       }
       return yield* conclude(findings.value, []);

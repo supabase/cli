@@ -179,7 +179,6 @@ describe("db.migrations.checks TOML loading", () => {
     '"public."',
     '""',
     "42",
-    '"public.t$sbc$"',
   ])("rejects malformed exclusion entry %s and names its value and index", (entry) =>
     Effect.gen(function* () {
       const issues = yield* loadIssues(
@@ -193,6 +192,16 @@ describe("db.migrations.checks TOML loading", () => {
       ]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise),
   );
+
+  it("loads an entry holding a reserved delimiter, which v3.5.0 accepted, so --skip-checks works", () =>
+    Effect.gen(function* () {
+      const loaded = yield* loadToml(
+        `[db.migrations.checks.exclude]\nrls_disabled_in_public = ['public.t$sbc$']`,
+      );
+      expect(loaded.config.db.migrations.checks).toEqual({
+        exclude: { rls_disabled_in_public: ["public.t$sbc$"] },
+      });
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
 
   it("accepts an empty exclusion list", () =>
     Effect.gen(function* () {
