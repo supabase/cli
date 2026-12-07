@@ -260,14 +260,18 @@ const main = Effect.gen(function* () {
 
   const results = [...platformResults, umbrellaResult];
   const publishedCount = results.filter((r) => r === "published").length;
-  const skippedCount = results.filter((r) => r !== "published").length;
+  const skippedCount = results.filter((r) => r === "skipped").length;
+  const reconciledCount = results.filter((r) => r === "reconciled").length;
 
-  yield* Console.log(`\nPublished: ${publishedCount}, Skipped: ${skippedCount}.`);
+  yield* Console.log(
+    `\nPublished: ${publishedCount}, Skipped: ${skippedCount}, Reconciled: ${reconciledCount}.`,
+  );
 
   // All-skipped is ambiguous: it may mean a downstream-only retry (bytes already on npm) or that
   // today's commits silently didn't ship a new version. Warn loudly so a human can decide whether
-  // to re-cut via workflow_dispatch.
-  if (publishedCount === 0) {
+  // to re-cut via workflow_dispatch. Reconciled packages were uploaded by an earlier attempt of
+  // this release and matched this build, so they do not count as a stale version.
+  if (skippedCount === results.length) {
     yield* Console.warn(
       `\n[warn] No packages were published — every package was already on the registry at ${umbrellaVersion}.\n` +
         `       If today's commits were expected to ship, the version did not advance.\n` +
