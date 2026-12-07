@@ -108,7 +108,7 @@ describe("lock", () => {
     },
     { name: "a local schema copy", schemaUrl: "./supabase-lock.schema.json" },
     { name: "no $schema", schemaUrl: undefined },
-  ])("a lock naming $name still reads", ({ schemaUrl }) =>
+  ])("a lock naming $name reads, and writes back with the hosted URL", ({ schemaUrl }) =>
     inProject((projectRoot, lockFile) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -120,9 +120,13 @@ describe("lock", () => {
         );
 
         const read = Option.getOrThrow(yield* readLock(projectRoot));
+        yield* writeLock(projectRoot, read);
 
         expect(read.$schema).toBe(schemaUrl);
         expect(read.services).toEqual(rest.services);
+        expect(parse(yield* fs.readFileString(lockFile))).toMatchObject({
+          $schema: "https://supabase.com/schemas/supabase-lock/v1.json",
+        });
       }),
     ),
   );

@@ -79,7 +79,7 @@ const LinkedRemote = Schema.Struct({
 
 /** The `supabase/supabase.lock` v1 document: the pin every stack service runs. */
 export const Lock = Schema.Struct({
-  /** `lockfileVersion` decides the format, so any `$schema` reads; editors complete the hosted URL. */
+  /** `lockfileVersion` decides the format, so any string or no `$schema` reads; writes set the hosted URL. */
   $schema: Schema.optionalKey(
     Schema.String.annotate({
       description: "The JSON Schema this file is validated against; editors use it for completion.",
@@ -204,12 +204,12 @@ export const readLock = Effect.fn("Lock.read")(function* (projectRoot: string) {
   return Option.some(lock);
 });
 
-/** Atomically writes `supabase/supabase.lock` as sorted-key JSON, so equal locks are equal bytes. */
+/** Atomically writes `supabase/supabase.lock` as sorted-key JSON with the hosted `$schema`, so equal locks are equal bytes. */
 export const writeLock = Effect.fn("Lock.write")(function* (projectRoot: string, lock: Lock) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const file = lockPath(path, projectRoot);
-  const json = yield* encodeLock(lock).pipe(
+  const json = yield* encodeLock({ ...lock, $schema: LOCK_SCHEMA_URL }).pipe(
     Effect.mapError(
       (cause) =>
         new LockInvalidError({
