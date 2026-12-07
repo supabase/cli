@@ -1431,6 +1431,24 @@ describe("refreshCatalogPin waits for the upstream image", () => {
     expect(checked).toHaveLength(20);
     expect(waits).toHaveLength(19);
   });
+
+  test("an unchanged pin returns without checking the upstream image", async () => {
+    const pinned = await refreshCatalogPin({
+      catalog: fixture,
+      service: "analytics",
+      io: ioWithUpstream(() => true, [], []),
+    });
+    const checked: string[] = [];
+
+    const result = await refreshCatalogPin({
+      catalog: pinned.source,
+      service: "analytics",
+      io: ioWithUpstream(() => false, [], checked),
+    });
+
+    expect(result.update).toBeUndefined();
+    expect(checked).toEqual([]);
+  });
 });
 
 describe("refreshCatalogPin --release", () => {

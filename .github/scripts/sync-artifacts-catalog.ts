@@ -1163,9 +1163,9 @@ export async function refreshCatalogPin(input: {
     resolvedUpstream,
     input.io,
   );
-  await waitForUpstreamImage(upstreamImage, input.io);
   const pin: CatalogPin = { ...resolution.pin, upstreamImage };
   if (entry.kind === "new-line") {
+    await waitForUpstreamImage(upstreamImage, input.io);
     return {
       source:
         input.catalog.slice(0, entry.insertAt) +
@@ -1181,6 +1181,7 @@ export async function refreshCatalogPin(input: {
   }
   const written = writePin(input.catalog, entry, pin);
   if (!written.changed) return { source: input.catalog };
+  await waitForUpstreamImage(upstreamImage, input.io);
   return {
     source: written.source,
     update: {
