@@ -4,7 +4,7 @@ import { Effect, FileSystem, Option } from "effect";
 import { GlobalFlag } from "effect/cli";
 import { fileURLToPath } from "node:url";
 
-import { rootCommand } from "../../../cli/root.ts";
+import { rootCommandForFeatures } from "../../../cli/root.ts";
 import { unwrapParam } from "../../../command-internal/param-introspection.ts";
 import { commandInternals, userGlobalFlagParams } from "../../../docs/docs-introspection.ts";
 import { walkDocsCommands } from "../../../docs/docs-spec.ts";
@@ -33,6 +33,9 @@ const flagNames = (params: ReadonlyArray<Parameters<typeof unwrapParam>[0]>) =>
     if (single === undefined || single.hidden) return [];
     return [single.name, ...single.aliases];
   });
+
+// Compute is opt-in, so build the tree with it enabled to check the commands its topic names.
+const rootCommand = rootCommandForFeatures({ computeEnabled: true });
 
 const rootFlags = flagNames([...userGlobalFlagParams(rootCommand), GlobalFlag.Help.flag]);
 
