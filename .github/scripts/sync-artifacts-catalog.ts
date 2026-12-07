@@ -1268,7 +1268,9 @@ async function manifestDigest(reference: string): Promise<string | undefined> {
   if (exit === 0 && DIGEST_PATTERN.test(digest)) return digest;
   // Logged so a registry, auth or network error is distinguishable from a tag not pushed yet.
   const reason = proc.signalCode === null ? stderr.trim() : `timed out (${proc.signalCode})`;
-  console.log(`regctl manifest head ${reference} failed: ${normalizeText(reason) || `exit ${exit}`}`);
+  console.log(
+    `regctl manifest head ${reference} failed: ${normalizeText(reason) || `exit ${exit}`}`,
+  );
   return undefined;
 }
 
