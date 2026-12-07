@@ -19,8 +19,8 @@ import { loginCryptoLayer } from "../../command-internal/login-crypto.layer.ts";
 import { templateServiceLayer } from "./bootstrap.templates.ts";
 
 // `bootstrap` needs the full Management-API stack, the browser-login stack, and the GitHub
-// template service. `Layer.provide` doesn't share to siblings inside `Layer.mergeAll` (CLAUDE.md
-// invariant 5), so every sub-layer needing `CommandSettings`/`HttpClient`/`CommandCredentials` is
+// template service. `Layer.provide` doesn't share to siblings inside `Layer.mergeAll`, so
+// every sub-layer needing `CommandSettings`/`HttpClient`/`CommandCredentials` is
 // fed those explicitly; shared sub-layers are memoised by reference so the merge reuses one
 // instance of each. `DebugLogger` isn't provided by the root layer, so it's fed here too.
 const debugLogger = debugLoggerLayer;

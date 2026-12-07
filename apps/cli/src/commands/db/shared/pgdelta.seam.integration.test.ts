@@ -155,8 +155,8 @@ function setup(
   });
 
   // Every service `declarativeSeamLayer` needs must be provided directly into `seam`
-  // itself — the "provide doesn't share to siblings inside Layer.mergeAll" rule (legacy
-  // CLAUDE.md item 5) applies here too: `out.layer`/`mockRuntimeInfo()`/the global-flag
+  // itself — the "provide doesn't share to siblings inside Layer.mergeAll" rule
+  // applies here too: `out.layer`/`mockRuntimeInfo()`/the global-flag
   // `Layer.succeed`s below are ALSO listed as `layer`'s own top-level members (so the test
   // body itself can resolve `Output`/etc.), but that doesn't satisfy `seam`'s OWN identical
   // requirements as a sibling entry in the same merge.
