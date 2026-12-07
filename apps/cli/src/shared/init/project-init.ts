@@ -293,14 +293,18 @@ const ensureSupabaseGitignore = Effect.fnUntraced(function* (cwd: string) {
   yield* fs.writeFileString(gitignorePath, INIT_GITIGNORE_TEMPLATE, { mode: INIT_FILE_MODE });
 });
 
-const ensureSupabaseReadme = Effect.fnUntraced(function* (supabaseDir: string) {
+const ensureSupabaseReadme = Effect.fn("Init.ensureReadme")(function* (supabaseDir: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
   const readmePath = path.join(supabaseDir, "README.md");
-  yield* fs
+  const created = yield* fs
     .writeFileString(readmePath, INIT_README_TEMPLATE, { flag: "wx", mode: INIT_FILE_MODE })
-    .pipe(Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.void));
+    .pipe(
+      Effect.as(true),
+      Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.succeed(false)),
+    );
+  yield* Effect.annotateCurrentSpan("init.readme", created ? "created" : "kept");
 });
 
 /**
