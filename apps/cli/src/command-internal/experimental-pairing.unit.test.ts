@@ -151,4 +151,6 @@ it.effect(
       "Recognized experimental policies in the command scan",
     ).toBeGreaterThan(0);
   }),
+  // Type-checking the whole CLI project took just over the 5s default on a loaded CI runner.
+  30_000,
 );
