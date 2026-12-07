@@ -319,28 +319,38 @@ describe("live branch lifecycle helpers", () => {
     }),
   );
 
-  it.effect("fails a create rejected again after the spaced retry", () =>
-    Effect.gen(function* () {
-      let creates = 0;
-      const cli: BranchCli = (args) =>
-        Effect.gen(function* () {
-          if (args[1] === "create") {
-            creates += 1;
-            return result("", "status 400: the database system is shutting down", 1);
-          }
-          return result(yield* json([defaultBranch]));
-        });
-      const fiber = yield* Effect.exit(createLiveBranchEffect(cli, project, branch.name)).pipe(
-        Effect.forkChild({ startImmediately: true }),
-      );
-      yield* TestClock.adjust("9 seconds");
-      expect(creates).toBe(1);
-      yield* TestClock.adjust("1 second");
-      const exit = yield* Fiber.join(fiber);
-      if (!Exit.isFailure(exit)) throw new Error("expected create failure");
-      expect(String(exit.cause)).toContain("the database system is shutting down");
-      expect(creates).toBe(2);
-    }),
+  it.effect(
+    "clears a branch that surfaces during the retry pause, then fails a second rejection",
+    () =>
+      Effect.gen(function* () {
+        const calls: string[] = [];
+        let listed = false;
+        const cli: BranchCli = (args) =>
+          Effect.gen(function* () {
+            calls.push(args[1] ?? "");
+            if (args[1] === "create") {
+              return result("", "status 400: the database system is shutting down", 1);
+            }
+            if (args[1] === "delete") {
+              listed = false;
+              return result(yield* json(branch));
+            }
+            return result(yield* json(listed ? [defaultBranch, branch] : [defaultBranch]));
+          });
+        const fiber = yield* Effect.exit(createLiveBranchEffect(cli, project, branch.name)).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* TestClock.adjust("9 seconds");
+        expect(calls).toEqual(["create"]);
+        listed = true;
+        yield* TestClock.adjust("1 second");
+        const exit = yield* Fiber.join(fiber);
+        if (!Exit.isFailure(exit)) throw new Error("expected create failure");
+        expect(String(exit.cause)).toContain("the database system is shutting down");
+        expect(calls.filter((call) => call === "create")).toHaveLength(2);
+        expect(calls.indexOf("delete")).toBeGreaterThan(0);
+        expect(calls.lastIndexOf("create")).toBeGreaterThan(calls.indexOf("delete"));
+      }),
   );
 
   it.effect("keeps the restart rejection when cleanup before the retry fails", () =>

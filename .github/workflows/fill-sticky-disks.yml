@@ -66,7 +66,7 @@ jobs:
           # The inner script expands "$1" itself, so it stays single-quoted.
           # shellcheck disable=SC2016
           bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" -- \
-            bash -c 'node "$1" start || { node "$1" stop --no-backup; exit 1; }' start-with-retry "$cli"
+            bash -c 'node "$1" start && exit 0; status=$?; node "$1" stop --no-backup; exit "$status"' start-with-retry "$cli"
           # The nightly fill drops images of older versions; the next step pulls the catalog back.
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             docker image prune --all --force
@@ -75,9 +75,14 @@ jobs:
 
       - name: Pull stack package images
         run: |
-          set -o pipefail
-          pnpm --silent --filter @supabase/stack prepare:test-artifacts --images |
-            xargs --no-run-if-empty --max-procs 4 --max-args 1 \
+          images="$(pnpm --silent --filter @supabase/stack prepare:test-artifacts --images)"
+          # An empty list would pass without pulling anything back after the nightly prune.
+          if [ -z "$images" ]; then
+            echo "::error::The stack image catalog listed no images."
+            exit 1
+          fi
+          printf '%s\n' "$images" |
+            xargs --max-procs 4 --max-args 1 \
               bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" -- docker pull --quiet
 
       # Also runs after a failed step so leftover stack containers and volumes never persist.

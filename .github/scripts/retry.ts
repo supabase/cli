@@ -6,6 +6,9 @@
 // After failed try n it waits n × delay seconds. Output matching --fail-fast means the failure
 // repeats on every try, so it stops there. It exits with the last try's exit code.
 
+import { once } from "node:events";
+import { constants } from "node:os";
+
 export interface RetryOptions {
   readonly attempts: number;
   readonly delaySeconds: number;
@@ -40,46 +43,57 @@ export function parseRetryArgs(argv: readonly string[]): RetryOptions {
         throw new Error(USAGE);
     }
   }
-  if (!Number.isInteger(attempts) || attempts < 1 || !(delaySeconds >= 0)) throw new Error(USAGE);
+  // Bun.sleep takes at most a 32-bit millisecond count, so the longest wait must fit in it.
+  const valid =
+    Number.isSafeInteger(attempts) &&
+    attempts >= 1 &&
+    Number.isFinite(delaySeconds) &&
+    delaySeconds >= 0 &&
+    (attempts - 1) * delaySeconds * 1000 <= 2 ** 31 - 1;
+  if (!valid) throw new Error(USAGE);
   return { attempts, delaySeconds, failFast, command: argv.slice(separator + 1) };
 }
 
-async function tee(
-  stream: ReadableStream<Uint8Array>,
-  sink: NodeJS.WriteStream,
-  seen: string[],
-): Promise<void> {
+// Forwards a stream to the CI log and returns its full text. Each stream is kept apart so a
+// fail-fast match never straddles interleaved stdout and stderr chunks.
+async function tee(stream: ReadableStream<Uint8Array>, sink: NodeJS.WriteStream): Promise<string> {
   const decoder = new TextDecoder();
+  let text = "";
   for await (const chunk of stream) {
-    sink.write(chunk);
-    seen.push(decoder.decode(chunk, { stream: true }));
+    if (!sink.write(chunk)) await once(sink, "drain");
+    text += decoder.decode(chunk, { stream: true });
   }
+  return text + decoder.decode();
 }
 
-async function runOnce(options: RetryOptions): Promise<{ code: number; output: string }> {
+function exitStatus(child: Bun.Subprocess): number {
+  if (child.exitCode !== null) return child.exitCode;
+  // A shell reports a command killed by a signal as 128 plus the signal number.
+  const signal = child.signalCode === null ? undefined : constants.signals[child.signalCode];
+  return signal === undefined ? 1 : 128 + signal;
+}
+
+async function runOnce(options: RetryOptions): Promise<{ code: number; outputs: string[] }> {
   const [name = "", ...args] = options.command;
   // Bun.which applies PATHEXT, so `pnpm` resolves to pnpm.exe on Windows runners.
   const executable = Bun.which(name) ?? name;
   // Output is only captured when --fail-fast needs to read it; otherwise the command keeps the TTY.
   const io = options.failFast === undefined ? "inherit" : "pipe";
   const child = Bun.spawn([executable, ...args], { stdin: "inherit", stdout: io, stderr: io });
-  const seen: string[] = [];
-  if (child.stdout instanceof ReadableStream && child.stderr instanceof ReadableStream) {
-    await Promise.all([
-      tee(child.stdout, process.stdout, seen),
-      tee(child.stderr, process.stderr, seen),
-    ]);
-  }
+  const outputs =
+    child.stdout instanceof ReadableStream && child.stderr instanceof ReadableStream
+      ? await Promise.all([tee(child.stdout, process.stdout), tee(child.stderr, process.stderr)])
+      : [];
   await child.exited;
-  return { code: child.exitCode ?? 1, output: seen.join("") };
+  return { code: exitStatus(child), outputs };
 }
 
 export async function retry(options: RetryOptions): Promise<number> {
   const label = options.command.join(" ");
   for (let attempt = 1; ; attempt += 1) {
-    const { code, output } = await runOnce(options);
+    const { code, outputs } = await runOnce(options);
     if (code === 0) return 0;
-    if (options.failFast?.test(output)) {
+    if (outputs.some((output) => options.failFast?.test(output))) {
       console.error(`retry: "${label}" failed with a non-transient error; not retrying.`);
       return code;
     }
@@ -101,5 +115,6 @@ if (import.meta.main) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(2);
   }
-  process.exit(await retry(options));
+  // exitCode instead of exit() lets output still queued for the CI log finish writing.
+  process.exitCode = await retry(options);
 }
