@@ -23,12 +23,15 @@ function load(slug: string, entry: FunctionEntry): Promise<Handler> {
   const run = async (): Promise<Handler> => {
     const originalServe = Deno.serve;
     let captured: Handler | undefined;
+
     const intercept = (...args: unknown[]) => {
       const handler = args.find((arg) => typeof arg === "function") ??
         args
           .map((arg) => (arg as { handler?: unknown } | undefined)?.handler)
           .find((h) => typeof h === "function");
+
       captured = handler as Handler | undefined;
+
       return {
         finished: new Promise<void>(() => {}),
         shutdown: () => Promise.resolve(),
@@ -38,23 +41,27 @@ function load(slug: string, entry: FunctionEntry): Promise<Handler> {
       };
     };
     (Deno as { serve: unknown }).serve = intercept;
+
     try {
       const module = await import(
         new URL(`./${entry.entrypoint}`, import.meta.url).href
       );
+
       const exported = module.default;
-      if (captured === undefined && typeof exported === "function") {
+      if (!captured && typeof exported === "function") {
         captured = exported;
       }
-      if (captured === undefined && typeof exported?.fetch === "function") {
+      if (!captured && typeof exported?.fetch === "function") {
         captured = (request) => exported.fetch(request);
       }
     } finally {
       (Deno as { serve: unknown }).serve = originalServe;
     }
-    if (captured === undefined) {
+
+    if (!captured) {
       throw new Error(`function "${slug}" did not register a request handler`);
     }
+
     return captured;
   };
   const result = loading.then(run, run);
@@ -70,6 +77,7 @@ function handlerFor(slug: string, entry: FunctionEntry): Promise<Handler> {
     // A failed boot is retried on the next request instead of being cached.
     handler.catch(() => handlers.delete(slug));
   }
+
   return handler;
 }
 
@@ -103,6 +111,7 @@ export default {
     let handler: Handler;
     try {
       handler = await handlerFor(slug, entry);
+      console.info(`Serving request for: '${slug}'`)
     } catch (error) {
       console.error(`[functions] ${slug}:`, error);
       return Response.json(
