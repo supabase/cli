@@ -72,18 +72,23 @@ describe("retry.ts", () => {
     expect(result.stderr).toContain("ERR_PNPM_OUTDATED_LOCKFILE cannot install");
   });
 
-  test("returns a shell-style status for a command killed by a signal", async () => {
-    const kill = [process.execPath, "-e", 'process.kill(process.pid, "SIGTERM")'];
-    const result = await runRetry(["--attempts", "1", "--", ...kill]);
-    expect(result.code).toBe(143);
-  });
+  // Windows has no POSIX signals, so a self-sent SIGTERM is not reported as one there.
+  test.skipIf(process.platform === "win32")(
+    "returns a shell-style status for a command killed by a signal",
+    async () => {
+      const kill = [process.execPath, "-e", 'process.kill(process.pid, "SIGTERM")'];
+      const result = await runRetry(["--attempts", "1", "--", ...kill]);
+      expect(result.code).toBe(143);
+    },
+  );
 
   test("rejects a call without a command or with unbounded settings", async () => {
     for (const args of [
       ["--attempts", "3"],
       ["--attempts", "Infinity", "--", "true"],
       ["--delay", "Infinity", "--", "true"],
-      ["--attempts", "1000", "--delay", "100000", "--", "true"],
+      ["--attempts", "11", "--delay", "0", "--", "true"],
+      ["--attempts", "10", "--delay", "60", "--", "true"],
     ]) {
       const result = await runRetry(args);
       expect(result.code, args.join(" ")).toBe(2);

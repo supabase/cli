@@ -16,6 +16,10 @@ export interface RetryOptions {
   readonly command: readonly string[];
 }
 
+// Bounds that keep a misconfigured call from outliving the CI job's own timeout.
+const MAX_ATTEMPTS = 10;
+const MAX_TOTAL_WAIT_SECONDS = 30 * 60;
+
 const USAGE =
   "usage: retry.ts [--attempts N] [--delay SECONDS] [--fail-fast REGEX] -- command [args...]";
 
@@ -43,13 +47,15 @@ export function parseRetryArgs(argv: readonly string[]): RetryOptions {
         throw new Error(USAGE);
     }
   }
-  // Bun.sleep takes at most a 32-bit millisecond count, so the longest wait must fit in it.
+  // Waits grow linearly, so all of them together take delay × (1 + … + attempts - 1) seconds.
+  const totalWaitSeconds = (delaySeconds * attempts * (attempts - 1)) / 2;
   const valid =
-    Number.isSafeInteger(attempts) &&
+    Number.isInteger(attempts) &&
     attempts >= 1 &&
+    attempts <= MAX_ATTEMPTS &&
     Number.isFinite(delaySeconds) &&
     delaySeconds >= 0 &&
-    (attempts - 1) * delaySeconds * 1000 <= 2 ** 31 - 1;
+    totalWaitSeconds <= MAX_TOTAL_WAIT_SECONDS;
   if (!valid) throw new Error(USAGE);
   return { attempts, delaySeconds, failFast, command: argv.slice(separator + 1) };
 }

@@ -17,7 +17,7 @@ inputs:
   tools:
     description: >-
       Space-separated mise tools to install instead of every tool in
-      mise.toml.
+      mise.toml. Must include bun and pnpm, which install dependencies.
     required: false
     default: ""
   pnpm-store-cache:

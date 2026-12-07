@@ -63,10 +63,11 @@ jobs:
           cd "$project"
           node "$cli" init
           # Registry pulls hit transient EOF and deadline errors; a retry reuses the layers already pulled.
+          # A stack that failed to stop would make the next start fail on leftovers, so stop retrying.
           # The inner script expands "$1" itself, so it stays single-quoted.
           # shellcheck disable=SC2016
-          bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" -- \
-            bash -c 'node "$1" start && exit 0; status=$?; node "$1" stop --no-backup; exit "$status"' start-with-retry "$cli"
+          bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" --fail-fast "start-with-retry: stop failed" -- \
+            bash -c 'node "$1" start && exit 0; status=$?; node "$1" stop --no-backup || echo "start-with-retry: stop failed" >&2; exit "$status"' start-with-retry "$cli"
           # The nightly fill drops images of older versions; the next step pulls the catalog back.
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             docker image prune --all --force
