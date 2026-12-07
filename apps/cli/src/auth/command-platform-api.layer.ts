@@ -54,6 +54,7 @@ export const makeCommandPlatformApi = Effect.gen(function* () {
       message: MISSING_TOKEN_MESSAGE,
       profile: cliSettings.profile,
       dashboardUrl: cliSettings.dashboardUrl,
+      profileSource: cliSettings.profileSource,
     });
   }
   yield* debugLogger.debug(`Supabase CLI ${CLI_VERSION}`);
@@ -64,6 +65,7 @@ export const makeCommandPlatformApi = Effect.gen(function* () {
       message: MISSING_TOKEN_MESSAGE,
       profile: cliSettings.profile,
       dashboardUrl: cliSettings.dashboardUrl,
+      profileSource: cliSettings.profileSource,
     });
   }
 

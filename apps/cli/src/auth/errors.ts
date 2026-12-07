@@ -25,6 +25,7 @@ export class AccessTokenRequiredError extends Data.TaggedError("AccessTokenRequi
   readonly message: string;
   readonly profile?: string;
   readonly dashboardUrl?: string;
+  readonly profileSource?: "builtin" | "file";
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.authLogin;

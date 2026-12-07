@@ -2,7 +2,7 @@ import { Effect, Option, Predicate } from "effect";
 
 import { CommandSettings } from "../config/command-settings.service.ts";
 import { emitNudge } from "./nudge.ts";
-import { dashboardUrl, isBuiltinProfileName } from "./profile.ts";
+import { dashboardUrl } from "./profile.ts";
 
 const MISSING_LOGIN_TAGS: ReadonlySet<string> = new Set([
   "AccessTokenRequiredError",
@@ -14,7 +14,12 @@ const MISSING_LOGIN_TAGS: ReadonlySet<string> = new Set([
 
 const isTaggedMissingLogin = (
   u: unknown,
-): u is { readonly _tag: string; readonly profile?: unknown; readonly dashboardUrl?: unknown } =>
+): u is {
+  readonly _tag: string;
+  readonly profile?: unknown;
+  readonly dashboardUrl?: unknown;
+  readonly profileSource?: unknown;
+} =>
   Predicate.hasProperty(u, "_tag") && typeof u._tag === "string" && MISSING_LOGIN_TAGS.has(u._tag);
 
 const missingLoginError = (error: unknown) => {
@@ -48,7 +53,11 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
       : typeof stamped?.profile === "string"
         ? dashboardUrl(stamped.profile)
         : (settings?.dashboardUrl ?? dashboardUrl(profile));
-  const builtin = isBuiltinProfileName(profile) && dashboard === dashboardUrl(profile);
+  const source =
+    typeof stamped?.profileSource === "string"
+      ? stamped.profileSource
+      : (settings?.profileSource ?? "builtin");
+  const builtin = source === "builtin";
   const login = !builtin
     ? "`supabase login` with the same `--profile` as your command"
     : profile === "supabase"

@@ -36,6 +36,7 @@ const context = (opts: {
   readonly detectedTool?: string;
   readonly profile?: string;
   readonly dashboardUrl?: string;
+  readonly profileSource?: "builtin" | "file";
   readonly processControl?: ReturnType<typeof mockProcessControl>;
 }) =>
   Layer.mergeAll(
@@ -46,6 +47,7 @@ const context = (opts: {
       workdir: "/tmp",
       profile: opts.profile,
       dashboardUrl: opts.dashboardUrl,
+      profileSource: opts.profileSource,
     }),
     (opts.processControl ?? mockProcessControl()).layer,
   );
@@ -124,6 +126,7 @@ describe("agent sign-up hint in machine output", () => {
       message: MISSING_TOKEN,
       profile: "acme",
       dashboardUrl: "https://dash.acme.dev",
+      profileSource: "file",
     });
     return Effect.gen(function* () {
       yield* failWith(error);
@@ -201,23 +204,46 @@ describe("agent sign-up hint in machine output", () => {
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
   });
 
-  it.effect.each([{ name: "supabase-staging" }, { name: "supabase" }])(
-    "treats a profile file named $name as custom, not the built-in",
-    ({ name }) => {
+  it.effect.each([
+    { name: "supabase-staging", dashboardUrl: "https://supabase.green/dashboard" },
+    { name: "supabase", dashboardUrl: "https://supabase.com/dashboard" },
+    { name: "acme", dashboardUrl: "https://supabase.com/dashboard" },
+  ])(
+    "treats a profile file named $name as custom, even with a built-in dashboard",
+    ({ name, dashboardUrl }) => {
       const out = mockOutput({ format: "json" });
       const error = new AccessTokenRequiredError({
         message: MISSING_TOKEN,
         profile: name,
-        dashboardUrl: "https://dash.acme.dev",
+        dashboardUrl,
+        profileSource: "file",
       });
       return Effect.gen(function* () {
         yield* failWith(error);
         const [hint] = infoMessages(out);
-        expect(hint).toContain("sign up at https://dash.acme.dev/sign-up");
+        expect(hint).toContain(`sign up at ${dashboardUrl}/sign-up`);
         expect(hint).toContain("`supabase login` with the same `--profile` as your command");
+        expect(hint).not.toContain(`--profile ${name}`);
       }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
     },
   );
+
+  it.effect("uses the settings' profile source for an error that carries none", () => {
+    const out = mockOutput({ format: "json" });
+    return Effect.gen(function* () {
+      yield* failWith(new SsoAccessTokenError({ message: MISSING_TOKEN }));
+      expect(infoMessages(out)[0]).toContain(
+        "`supabase login` with the same `--profile` as your command",
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          out.layer,
+          context({ agent: "yes", profile: "supabase-staging", profileSource: "file" }),
+        ),
+      ),
+    );
+  });
 
   it.effect("links the default dashboard when no settings or profile are available", () => {
     const out = mockOutput({ format: "json" });

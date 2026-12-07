@@ -39,6 +39,7 @@ function mockCliSettings(opts: {
   profile?: string;
   projectHost?: string;
   dashboardUrl?: string;
+  profileSource?: "builtin" | "file";
   apiMaxRetries?: number;
 }) {
   return Layer.succeed(CommandSettings, {
@@ -51,6 +52,7 @@ function mockCliSettings(opts: {
     projectHost: opts.projectHost ?? "supabase.co",
     poolerHost: "supabase.com",
     dashboardUrl: opts.dashboardUrl ?? "https://supabase.com/dashboard",
+    profileSource: opts.profileSource ?? "builtin",
     accessToken:
       opts.accessToken === undefined ? Option.none() : Option.some(Redacted.make(opts.accessToken)),
     projectId: Option.none(),
@@ -268,7 +270,13 @@ describe("commandPlatformApiLayer", () => {
   it.effect("stamps the active profile and its dashboard on the missing-token error", () => {
     const http = captureRequests();
     const layer = commandPlatformApiLayer.pipe(
-      Layer.provide(mockCliSettings({ profile: "acme", dashboardUrl: "https://dash.acme.dev" })),
+      Layer.provide(
+        mockCliSettings({
+          profile: "acme",
+          dashboardUrl: "https://dash.acme.dev",
+          profileSource: "file",
+        }),
+      ),
       Layer.provide(mockCredentials(Option.none())),
       Layer.provide(http.layer),
       withBaseDeps(),
@@ -284,6 +292,7 @@ describe("commandPlatformApiLayer", () => {
         _tag: "AccessTokenRequiredError",
         profile: "acme",
         dashboardUrl: "https://dash.acme.dev",
+        profileSource: "file",
       });
     });
   });
