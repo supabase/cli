@@ -179,7 +179,7 @@ SUPABASE_ACCESS_TOKEN=sbp_... SUPABASE_STAGING_URL=https://api.supabase.green \
 ```
 
 See `apps/cli-e2e/.env.example` for replay/record env vars (copy to a gitignored
-`.env.local`). Live environment setup is documented in `apps/cli/AGENTS.md` and
+`.env.local`). Live environment setup is documented in
 `apps/cli/live.env.example`.
 
 After recording, replay must pass with no changes between the two commands.
