@@ -10,6 +10,7 @@ import { SsoAccessTokenError } from "../commands/sso/sso.errors.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import { withJsonErrorHandling } from "../shared/output/json-error-handling.ts";
 import { streamJsonOutputLayer } from "../shared/output/output.layer.ts";
+import { Output } from "../shared/output/output.service.ts";
 import { AiTool } from "../shared/telemetry/ai-tool.service.ts";
 import { DbAdvisorsNotLoggedInError } from "./advisors/advisors.errors.ts";
 import { emitAgentSignupHint } from "./agent-signup-hint.ts";
@@ -17,7 +18,8 @@ import { AgentFlag } from "./global-flags.ts";
 import { TargetRemoteAmbiguousError } from "./target/target.errors.ts";
 
 const MISSING_TOKEN = "Access token not provided.";
-const SIGN_UP = "Ask your human to sign up at https://supabase.com/dashboard/sign-up";
+const SIGN_UP =
+  "If your human has no Supabase account, ask them to sign up at https://supabase.com/dashboard/sign-up";
 const SECRET_ARGV = ["db", "push", "--db-password", "hunter2-secret"];
 
 class UnrelatedError extends Data.TaggedError("UnrelatedError")<{ readonly message: string }> {}
@@ -304,6 +306,21 @@ describe("agent sign-up hint in machine output", () => {
       expect(infoMessages(out)[0]).toContain(`${SIGN_UP}\n`);
       expect(out.failures).toEqual([expect.objectContaining({ message: MISSING_TOKEN })]);
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
+  it.effect("still reports the original error when writing the hint fails", () => {
+    const out = mockOutput({ format: "json" });
+    const failingInfo = Layer.effect(
+      Output,
+      Effect.gen(function* () {
+        const output = yield* Output;
+        return { ...output, info: () => Effect.die(new Error("stderr write failed")) };
+      }),
+    ).pipe(Layer.provide(out.layer));
+    return Effect.gen(function* () {
+      yield* failWith(tokenError());
+      expect(out.failures).toEqual([expect.objectContaining({ message: MISSING_TOKEN })]);
+    }).pipe(Effect.provide(Layer.merge(failingInfo, context({ agent: "yes" }))));
   });
 
   it.effect("links the default dashboard when no settings or profile are available", () => {

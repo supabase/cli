@@ -5,7 +5,8 @@ import { runSupabaseEffect, stripAnsi } from "../../tests/helpers/cli.ts";
 
 const NO_TOKEN = { SUPABASE_ACCESS_TOKEN: undefined };
 const MISSING_TOKEN = "Access token not provided";
-const SIGN_UP = "Ask your human to sign up at https://supabase.com/dashboard/sign-up";
+const SIGN_UP =
+  "If your human has no Supabase account, ask them to sign up at https://supabase.com/dashboard/sign-up";
 
 describe("agent sign-up hint when no one is logged in", () => {
   it.live("prints the hint before the token error for an agent, without echoing argv", () =>
@@ -41,7 +42,7 @@ describe("agent sign-up hint when no one is logged in", () => {
     Effect.gen(function* () {
       const { exitCode, stderr } = yield* runSupabaseEffect(
         ["projects", "list", "--agent", "no", "--output-format", "text"],
-        { env: NO_TOKEN },
+        { env: { ...NO_TOKEN, CLAUDECODE: "1" } },
       );
       expect(exitCode).toBe(1);
       expect(stripAnsi(stderr)).toContain(MISSING_TOKEN);

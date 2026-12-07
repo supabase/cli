@@ -71,9 +71,9 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
   yield* emitNudge(
     [
       "This needs a Supabase account. You can't sign up or log in for your human, so stop and:",
-      `  1. Ask your human to sign up at ${signUpUrl(dashboard)}`,
+      `  1. If your human has no Supabase account, ask them to sign up at ${signUpUrl(dashboard)}`,
       `  2. Ask them to run ${login} in their own terminal`,
       "  3. Re-run your command",
     ].join("\n"),
-  );
+  ).pipe(Effect.catchDefect(() => Effect.void));
 });
