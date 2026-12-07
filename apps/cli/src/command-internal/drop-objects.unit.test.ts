@@ -281,4 +281,24 @@ describe("drop SQL", () => {
       dropObjectsSql.indexOf("drop table if exists"),
     );
   });
+
+  it("drops each view, materialized view and sequence the tables loop skips in its own loop", () => {
+    for (const sql of [dropObjectsSql, dropObjectsEachSql]) {
+      /* pg_class.relkind is case sensitive: a sequence is 'S', never 's'. */
+      const kinds = [...sql.matchAll(/c\.relkind = '(.)'/gu)].map(([, kind]) => kind);
+      expect(kinds.filter((kind) => !/^[ritvmcfpSI]$/u.test(kind ?? ""))).toEqual([]);
+      expect(/c\.relkind not in \(([^)]*)\)/u.exec(sql)?.[1]).toBe("'c', 'S', 'v', 'm'");
+      const drops = sql.split("end loop;").flatMap((loop) => {
+        const kind = /c\.relkind = '(.)'/u.exec(loop)?.[1];
+        const command = /'drop ([a-z ]+) if exists/u.exec(loop)?.[1];
+        return kind === undefined || command === undefined ? [] : [[kind, command]];
+      });
+      /* Composite types ('c') go with the types loop. */
+      expect(drops).toEqual([
+        ["v", "view"],
+        ["m", "materialized view"],
+        ["S", "sequence"],
+      ]);
+    }
+  });
 });
