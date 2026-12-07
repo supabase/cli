@@ -58,7 +58,9 @@ interface ResultReadyContext {
  * Add a hook when a command needs to act at a distinct point in its lifecycle,
  * for example after result delivery or when the invocation ends.
  */
-interface ManagedHooks<A> {
+interface ManagedHooks<Flags, A, E> {
+  /** May reject parsed input before required services are acquired or a project is resolved. */
+  readonly onFlagsParsed?: (flags: Flags) => Effect.Effect<void, E>;
   /**
    * Runs once in every output mode after the handler returns and required cleanup succeeds.
    * Failure or interruption before that point skips the hook.
@@ -75,21 +77,13 @@ interface ManagedResult<S extends ResultSchema> {
 
 type ProjectRef = string | Option.Option<string> | { readonly projectRef: string };
 
-export interface ProjectResolutionLifecycle {
-  // Once preparation ends, a failed resolution still needs to flush telemetry.
-  readonly armTelemetryFlush: Effect.Effect<void>;
-}
-
 type Handler<Flags, Project extends ProjectRef, A, E, R, PE, PR> =
   | {
       readonly resolveProject?: never;
       readonly handler: (flags: Flags) => Effect.Effect<A, E, R>;
     }
   | {
-      readonly resolveProject: (
-        flags: Flags,
-        lifecycle: ProjectResolutionLifecycle,
-      ) => Effect.Effect<Project, PE, PR>;
+      readonly resolveProject: (flags: Flags) => Effect.Effect<Project, PE, PR>;
       readonly handler: (flags: Flags, project: NoInfer<Project>) => Effect.Effect<A, E, R>;
     };
 
@@ -104,7 +98,8 @@ type Declaration<
   PR,
 > = Handler<Flags, Project, A, E, R, PE, PR> & {
   readonly output: S;
-  readonly hooks?: ManagedHooks<NoInfer<A>>;
+  readonly config: Readonly<Record<string, Param.Any>>;
+  readonly hooks?: ManagedHooks<Flags, NoInfer<A>, E>;
 };
 
 type LegacyDeclaration<Flags, Project extends ProjectRef, E, R, PE, PR> = Handler<
@@ -203,34 +198,41 @@ const commandUX = (output: Output["Service"]): CommandUXShape => {
   };
 };
 
-const bestEffort = (effect: Effect.Effect<void>) => effect.pipe(Effect.ignoreCause);
+const bestEffort = <R>(effect: Effect.Effect<void, never, R>) => effect.pipe(Effect.ignoreCause);
+
+const flushTelemetry = bestEffort(TelemetryState.use((state) => state.flush));
 
 const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
   Effect.gen(function* () {
     const requiredScope = yield* Scope.fork(yield* Scope.Scope);
     // Acquire before instrumentation, as with Command.provide. Do not borrow a memoized scope
     // that could retain a required layer past the delivery boundary.
-    const services = yield* Layer.buildWithMemoMap(
-      required,
-      Layer.makeMemoMapUnsafe(),
-      requiredScope,
-    );
+    const onFlagsParsed = declaration.hooks?.onFlagsParsed;
+    const parsed =
+      onFlagsParsed && (yield* Effect.exit(Effect.suspend(() => onFlagsParsed(flags))));
+    // Replay a hook rejection inside normal delivery. Acquisition failures stay outside it.
+    const services =
+      parsed && Exit.isFailure(parsed)
+        ? Effect.failCause(parsed.cause)
+        : Effect.succeed(
+            yield* Layer.buildWithMemoMap(required, Layer.makeMemoMapUnsafe(), requiredScope),
+          );
     const output = yield* Output;
     const cache = yield* LinkedProjectCache;
-    const telemetry = yield* TelemetryState;
     const ux = commandUX(output);
-    let finalize = Effect.void;
+    let finalize: Effect.Effect<void, never, TelemetryState> = Effect.void;
     const start = <A, E, R>(
       handler: () => Effect.Effect<A, E, R>,
       project: Option.Option<string>,
     ) =>
       Effect.suspend(() => {
-        // Arm cleanup at handler entry, not while resolution is still interruptible.
-        finalize = (
-          Option.isSome(project)
-            ? bestEffort(Effect.suspend(() => cache.cache(project.value)))
-            : Effect.void
-        ).pipe(Effect.ensuring(bestEffort(Effect.suspend(() => telemetry.flush))));
+        const cacheRef = Option.isSome(project)
+          ? bestEffort(Effect.suspend(() => cache.cache(project.value)))
+          : Effect.void;
+        finalize =
+          declaration.owner === "handler"
+            ? cacheRef.pipe(Effect.ensuring(flushTelemetry))
+            : cacheRef;
         return handler();
       });
     const execute = <Project extends ProjectRef, A, E, R, PE, PR>(
@@ -240,11 +242,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         if (!declaration.resolveProject) {
           return yield* start(() => declaration.handler(flags), Option.none());
         }
-        const project = yield* declaration.resolveProject(flags, {
-          armTelemetryFlush: Effect.sync(() => {
-            finalize = bestEffort(Effect.suspend(() => telemetry.flush));
-          }),
-        });
+        const project = yield* declaration.resolveProject(flags);
         return yield* start(
           () => declaration.handler(flags, project),
           typeof project === "string"
@@ -253,17 +251,15 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
               ? project
               : Option.some(project.projectRef),
         );
-      }).pipe(Effect.provideService(CommandUX, ux), Effect.scoped, Effect.provideContext(services));
-    const registeredParams =
-      declaration.owner === "executor"
-        ? Option.getOrUndefined(yield* Effect.serviceOption(ManagedCommandParams))
-        : undefined;
+      }).pipe(Effect.provideService(CommandUX, ux), Effect.scoped, (operation) =>
+        Effect.flatMap(services, (context) => Effect.provideContext(operation, context)),
+      );
     const instrument = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
       operation.pipe(
         Effect.ensuring(Effect.suspend(() => finalize)),
         withCommandTelemetry({
           flags,
-          ...(registeredParams === undefined ? {} : { config: registeredParams }),
+          ...(declaration.owner === "executor" ? { config: declaration.config } : {}),
         }),
       );
 
@@ -338,7 +334,10 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         ),
       ),
     );
-  }).pipe(Effect.scoped);
+  }).pipe(
+    Effect.scoped,
+    Effect.ensuring(declaration.owner === "executor" ? flushTelemetry : Effect.void),
+  );
 
 export const commandExecutorLayer = Layer.succeed(CommandExecutor, { run });
 
@@ -346,24 +345,6 @@ interface ExecutionRuntime<LA, LE, LR, CA, CE, CR> {
   readonly required: Layer.Layer<LA, LE, LR>;
   readonly completion: Layer.Layer<CA, CE, CR>;
 }
-
-type ManagedParams = Readonly<Record<string, Param.Any>>;
-const ManagedCommandParams = Context.Service<ManagedParams>("supabase/ManagedCommandParams");
-
-export const makeManagedCommand = <const Name extends string, const Config extends ManagedParams>(
-  name: Name,
-  config: Config,
-) => Command.make(name, config).pipe(Command.annotate(ManagedCommandParams, config));
-
-export const withManagedDispatch =
-  <Input, E, R>(handler: (input: Input) => Effect.Effect<void, E, R>) =>
-  <Name extends string, C, CE, CR>(command: Command.Command<Name, Input, C, CE, CR>) => {
-    const registered = Command.withHandler(command, handler);
-    const params = Context.getOption(command.annotations, ManagedCommandParams);
-    return Option.isSome(params)
-      ? Command.provideSync(registered, ManagedCommandParams, params.value)
-      : registered;
-  };
 
 export const withManagedHandler = <
   Flags extends Record<string, unknown>,
@@ -386,7 +367,7 @@ export const withManagedHandler = <
   },
 ) =>
   flow(
-    withManagedDispatch((flags: Flags) =>
+    Command.withHandler((flags: Flags) =>
       CommandExecutor.use((executor) =>
         executor.run({ ...declaration, owner: "executor" }, flags, declaration.runtime.required),
       ),

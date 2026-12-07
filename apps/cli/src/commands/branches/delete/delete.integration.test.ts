@@ -272,7 +272,7 @@ describe("branches delete integration", () => {
     },
   );
 
-  it.effect("does not cache or flush when parent resolution fails", () => {
+  it.effect("flushes once without caching when parent resolution fails", () => {
     const { layer, api, out, telemetry, cache } = setupTracked();
     return Effect.gen(function* () {
       const exit = yield* Effect.exit(
@@ -287,7 +287,7 @@ describe("branches delete integration", () => {
       });
       expect(api.requests).toEqual([]);
       expect(cache.cacheCount).toBe(0);
-      expect(telemetry.flushCount).toBe(0);
+      expect(telemetry.flushCount).toBe(1);
       expect(out.failures).toEqual([]);
     }).pipe(Effect.provide(layer));
   });

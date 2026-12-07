@@ -12,10 +12,7 @@ import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
-import {
-  makeManagedCommand,
-  withManagedHandler,
-} from "../../../command-internal/command-executor.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { functionsDeploy, resolveDeployProject } from "./deploy.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
@@ -68,6 +65,7 @@ const config = {
 export type FunctionsDeployFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const deployExecution = {
+  config,
   resolveProject: resolveDeployProject,
   handler: functionsDeploy,
   output: Schema.Struct({
@@ -83,7 +81,7 @@ const dockerPath = [
   { flag: "use-docker", is: true },
 ] as const;
 
-export const functionsDeployCommand = makeManagedCommand("deploy", config).pipe(
+export const functionsDeployCommand = Command.make("deploy", config).pipe(
   withSidebar({ title: "Deploy a function" }),
   Command.withDescription("Deploy a Function to the linked Supabase project."),
   Command.withShortDescription("Deploy a Function to Supabase"),

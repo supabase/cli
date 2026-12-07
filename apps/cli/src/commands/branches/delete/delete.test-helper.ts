@@ -17,6 +17,7 @@ export const runBranchesDelete = (flags: BranchesDeleteFlags) =>
     executor.run(
       {
         owner: "executor",
+        config: {},
         output: BranchesDeleteResult,
         resolveProject: resolveBranchesDeleteProject,
         handler: branchesDelete,

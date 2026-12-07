@@ -5,19 +5,16 @@ import { aqua, bold, yellow } from "../../../command-internal/colors.ts";
 import { functionsLocalConfigLoader } from "../../../command-internal/functions-local-config.ts";
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
-import type { ProjectResolutionLifecycle } from "../../../command-internal/command-executor.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import type { FunctionsDownloadFlags } from "./download.command.ts";
 
 export const resolveDownloadProject = Effect.fn("functions.download.resolveProject")(function* (
   flags: FunctionsDownloadFlags,
-  lifecycle: ProjectResolutionLifecycle,
 ) {
   const { workdir } = yield* CommandSettings;
   const stdio = yield* Stdio.Stdio;
   const rawArgs = yield* stdio.args;
   const edgeRuntimeVersion = yield* resolveEdgeRuntimeVersionPin(workdir);
-  yield* lifecycle.armTelemetryFlush;
   yield* validateDownloadInputs(flags, rawArgs);
   const projectRef = yield* resolveProjectTarget(flags);
   return { projectRef, rawArgs, edgeRuntimeVersion };

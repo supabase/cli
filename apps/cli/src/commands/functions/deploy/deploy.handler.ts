@@ -5,10 +5,7 @@ import { aqua, bold, yellow } from "../../../command-internal/colors.ts";
 import { functionsLocalConfigLoader } from "../../../command-internal/functions-local-config.ts";
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
-import {
-  CommandUX,
-  type ProjectResolutionLifecycle,
-} from "../../../command-internal/command-executor.ts";
+import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { dashboardUrl } from "../../../command-internal/profile.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
@@ -16,13 +13,11 @@ import type { FunctionsDeployFlags } from "./deploy.command.ts";
 
 export const resolveDeployProject = Effect.fn("functions.deploy.resolveProject")(function* (
   flags: FunctionsDeployFlags,
-  lifecycle: ProjectResolutionLifecycle,
 ) {
   const { workdir } = yield* CommandSettings;
   const stdio = yield* Stdio.Stdio;
   const rawArgs = yield* stdio.args;
   const edgeRuntimeVersion = yield* resolveEdgeRuntimeVersionPin(workdir);
-  yield* lifecycle.armTelemetryFlush;
   const bundler = yield* validateDeployInputs(flags, rawArgs);
   const projectRef = yield* resolveProjectTarget(flags);
   return { projectRef, rawArgs, edgeRuntimeVersion, bundler };

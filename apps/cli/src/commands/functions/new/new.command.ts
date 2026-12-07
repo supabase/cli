@@ -5,10 +5,7 @@ import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
-import {
-  makeManagedCommand,
-  withManagedHandler,
-} from "../../../command-internal/command-executor.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { stdinLayer } from "../../../shared/runtime/stdin.layer.ts";
 import { commandSettingsLayer } from "../../../config/command-settings.layer.ts";
@@ -42,6 +39,7 @@ const functionsNewRuntimeLayer = Layer.mergeAll(
 );
 
 export const newExecution = {
+  config,
   handler: functionsNew,
   output: Schema.Struct({
     path: Schema.String,
@@ -51,7 +49,7 @@ export const newExecution = {
   }),
 };
 
-export const functionsNewCommand = makeManagedCommand("new", config).pipe(
+export const functionsNewCommand = Command.make("new", config).pipe(
   withSidebar({ title: "Create a function" }),
   Command.withDescription("Create a new Function locally."),
   Command.withShortDescription("Create a new Function locally"),

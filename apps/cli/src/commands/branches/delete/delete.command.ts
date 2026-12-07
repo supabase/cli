@@ -8,10 +8,7 @@ import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { branchPrompt } from "../branches.prompt.ts";
 import { branchRef } from "../../../command-internal/branch-ref.resolver.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import {
-  makeManagedCommand,
-  withManagedHandler,
-} from "../../../command-internal/command-executor.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { branchesDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
@@ -36,7 +33,7 @@ export const BranchesDeleteResult = Schema.Struct({
   message: Schema.Literal("Deleted preview branch"),
 });
 
-export const branchesDeleteCommand = makeManagedCommand("delete", config).pipe(
+export const branchesDeleteCommand = Command.make("delete", config).pipe(
   Command.withDescription("Delete a preview branch by its name or ID."),
   Command.withShortDescription("Delete a preview branch"),
   withPermissions(
@@ -50,6 +47,7 @@ export const branchesDeleteCommand = makeManagedCommand("delete", config).pipe(
     ),
   ),
   withManagedHandler({
+    config,
     output: BranchesDeleteResult,
     handler: branchesDelete,
     resolveProject: resolveBranchesDeleteProject,

@@ -7,10 +7,7 @@ import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import { type Effect, Schema } from "effect";
 import { aqua } from "../../../command-internal/colors.ts";
-import {
-  makeManagedCommand,
-  withManagedHandler,
-} from "../../../command-internal/command-executor.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { functionsDelete, resolveFunctionsDeleteProject } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
@@ -32,6 +29,7 @@ const resultSchema = Schema.Struct({
   message: Schema.Literal("Deleted Edge Function."),
 });
 export const deleteExecution = {
+  config,
   output: resultSchema,
   handler: functionsDelete,
   resolveProject: resolveFunctionsDeleteProject,
@@ -46,7 +44,7 @@ export const deleteExecution = {
   },
 };
 
-export const functionsDeleteCommand = makeManagedCommand("delete", config).pipe(
+export const functionsDeleteCommand = Command.make("delete", config).pipe(
   withSidebar({ title: "Delete a function" }),
   Command.withDescription(
     "Delete a Function from the linked Supabase project. This does NOT remove the Function locally.",
