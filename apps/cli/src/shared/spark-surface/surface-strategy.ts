@@ -5,7 +5,7 @@ import { flagStrategy } from "./surfaces/flag.ts";
 import { inplaceStrategy } from "./surfaces/inplace.ts";
 import { namespaceStrategy } from "./surfaces/namespace.ts";
 
-export const strategyFor = (surface: SparkSurface): SurfaceStrategy => {
+const strategyFor = (surface: SparkSurface): SurfaceStrategy => {
   switch (surface) {
     case "off":
       return offStrategy;

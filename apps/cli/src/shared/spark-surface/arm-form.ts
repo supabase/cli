@@ -21,7 +21,7 @@ import { SPARK_SURFACE, type SparkSurface } from "./surface.ts";
 export const ARMS = ["postgres", "inplace", "ns-full", "ns-partial", "ns-proxy", "flag"] as const;
 export type ArmId = (typeof ARMS)[number];
 
-export const armOf = (surface: SparkSurface): ArmId => (surface === "off" ? "postgres" : surface);
+const armOf = (surface: SparkSurface): ArmId => (surface === "off" ? "postgres" : surface);
 
 /** The subtree the namespace surfaces mount Spark commands under. */
 export const SPARK_NAMESPACE = "spark";

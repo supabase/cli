@@ -1,8 +1,8 @@
 import { Command } from "effect/cli";
 
-import { armForm, SPARK_NAMESPACE, type ArmId } from "../arm-form.ts";
-import { sparkProxyNotice, sparkUnavailableCommand, sparkUsePointer } from "../markers.ts";
-import { commandSet, SPARK_COMMANDS } from "../spark-commands.ts";
+import { armForm, SPARK_NAMESPACE, sparkRefusal, type ArmId } from "../arm-form.ts";
+import { sparkProxyNotice, sparkUsePointer } from "../markers.ts";
+import { commandSet } from "../spark-commands.ts";
 import type { Invocation, InterceptResult, SurfaceCommand, SurfaceStrategy } from "../strategy.ts";
 
 export interface NamespaceOptions {
@@ -33,12 +33,6 @@ export const namespaceStrategy = (options: NamespaceOptions): SurfaceStrategy =>
     options.agnostic === "subtree" || commandSet([command.name]) === "engine-specific";
   const staysAtRoot = (command: SurfaceCommand<unknown>) => !inSubtree(command);
 
-  const refusal = ({ path, namespaced }: Pick<Invocation, "path" | "namespaced">) =>
-    sparkUnavailableCommand(
-      ["supabase", ...(namespaced ? [SPARK_NAMESPACE] : []), ...path].join(" "),
-      SPARK_COMMANDS.map((entry) => formOf(entry.command.split(" "))),
-    );
-
   /** A supported command named in a form other than this arm's: the arm's form is not the invoked one. */
   const wrongForm = (invocation: Invocation) =>
     formOf(invocation.path) !==
@@ -54,7 +48,7 @@ export const namespaceStrategy = (options: NamespaceOptions): SurfaceStrategy =>
       if (invocation.set === undefined) return { kind: "proceed" };
       if (invocation.set === "unavailable")
         return invocation.namespaced || project.spark
-          ? { kind: "refuse", text: refusal(invocation) }
+          ? { kind: "refuse", text: sparkRefusal(invocation, arm) }
           : { kind: "proceed" };
       if (!invocation.namespaced && !project.spark) return { kind: "proceed" };
       if (!wrongForm(invocation)) return { kind: "proceed" };

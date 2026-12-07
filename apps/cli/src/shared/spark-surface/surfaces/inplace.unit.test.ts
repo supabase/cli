@@ -1,6 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Command } from "effect/cli";
-import { vi } from "vitest";
 
 import { acceptedForms, armForm, ARMS } from "../arm-form.ts";
 import {
@@ -12,8 +11,6 @@ import {
 import { SPARK_COMMANDS } from "../spark-commands.ts";
 import type { Invocation, ProjectInfo, SurfaceCommand, SurfaceTree } from "../strategy.ts";
 import { inplaceStrategy } from "./inplace.ts";
-
-vi.mock("../surface.ts", () => ({ SPARK_SURFACE: "inplace" }));
 
 const spark: ProjectInfo = { spark: true };
 const postgres: ProjectInfo = { spark: false };

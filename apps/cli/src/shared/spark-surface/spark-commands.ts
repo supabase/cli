@@ -84,9 +84,6 @@ export const commandSet = (path: ReadonlyArray<string>): CommandSet =>
   (sparkCommandFor(path) ?? SPARK_COMMANDS.find((entry) => startsWith(tokensOf(entry), path)))
     ?.set ?? "unavailable";
 
-export const isSparkUnavailable = (path: ReadonlyArray<string>): boolean =>
-  commandSet(path) === "unavailable";
-
 /** Of the command's own `flags`, the ones Spark does not support. */
 export const sparkUnsupportedFlags = (
   path: ReadonlyArray<string>,

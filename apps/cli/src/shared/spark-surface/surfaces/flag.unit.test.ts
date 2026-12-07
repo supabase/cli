@@ -1,6 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Runtime } from "effect";
-import { vi } from "vitest";
 
 import { armForm } from "../arm-form.ts";
 import currentTable from "../arm-form.table.json" with { type: "json" };
@@ -21,9 +20,6 @@ import {
 } from "../spark-commands.ts";
 import type { InterceptResult, Invocation } from "../strategy.ts";
 import { flagStrategy } from "./flag.ts";
-
-// `sparkRefusal` lists the forms of the build's own surface; this is the flag build.
-vi.mock("../surface.ts", () => ({ SPARK_SURFACE: "flag" }));
 
 const spark = { spark: true };
 const postgres = { spark: false };

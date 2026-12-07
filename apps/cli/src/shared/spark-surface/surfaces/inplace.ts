@@ -38,7 +38,7 @@ export const inplaceStrategy: SurfaceStrategy = {
       : command,
   intercept: (invocation, project) =>
     project.spark && invocation.set === "unavailable"
-      ? { kind: "refuse", text: sparkRefusal(invocation) }
+      ? { kind: "refuse", text: sparkRefusal(invocation, "inplace") }
       : { kind: "proceed" },
   helpSections: () => [],
 };
