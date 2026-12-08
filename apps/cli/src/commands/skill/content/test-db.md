@@ -15,6 +15,7 @@ Use `supabase test db` to run pgTAP database tests. Read the overview first (`su
 - Check that a path exists before running. On the default Docker backend, a mistyped directory is created empty at the resolved path and reports "no pgTAP tests found". With `SUPABASE_EXPERIMENTAL_STACK=1` it may instead fail with `pg_prove run failed: ...`.
 - `supabase test new "$TEST_NAME"` writes `supabase/tests/<name>_test.sql` from a template. The template plans one test and runs none, so it fails with "Bad plan" until you add assertions and set `plan(<n>)` to the real count.
 - Wrap each test in `BEGIN; ... ROLLBACK;`, as the template does, so its changes are not kept. Never add `COMMIT` to a test.
+- `--jobs <n>` runs up to `n` files at once against the same database, on up to `n` connections plus one for the CLI. Files overlap and can finish in any order, so use it only for independent files: no shared DDL, shared fixture rows, or setup file such as `000-setup-tests-hooks.sql` that other files rely on.
 
 ## Reading the output
 
