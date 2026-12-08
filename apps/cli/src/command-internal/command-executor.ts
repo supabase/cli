@@ -230,6 +230,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
     const cache = yield* LinkedProjectCache;
     const ux = commandUX(output);
     let finalize: Effect.Effect<void, never, TelemetryState> = Effect.void;
+    let beforeFailure: Effect.Effect<void> = Effect.void;
     let registeredProject: string | undefined;
     const register = (ref: string) =>
       Effect.sync(() => {
@@ -246,6 +247,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       project: Option.Option<string>,
     ) =>
       Effect.suspend(() => {
+        beforeFailure = Option.isSome(project) ? Effect.void : cacheRegisteredProject;
         const cacheRef = Option.isSome(project)
           ? cacheProject(project.value)
           : cacheRegisteredProject;
@@ -338,7 +340,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         Effect.gen(function* () {
           if (yield* Ref.get(attempted)) return;
           // In-handler registrations preserve legacy cache diagnostics before failure output.
-          yield* cacheRegisteredProject;
+          yield* beforeFailure;
           if (isMachine(output) && !Cause.hasDies(cause) && !Cause.hasInterrupts(cause)) {
             const typed = Cause.findErrorOption(cause);
             if (Option.isSome(typed)) {

@@ -511,49 +511,61 @@ it.effect.each([
   );
 });
 
-it.effect.each([false, true])("orders registered project completion (failure: %s)", (fails) => {
-  const out = mockOutput({ format: "json" });
-  const order: string[] = [];
-  const failure = new Error("operation failed");
-  const observe = (label: string) =>
-    Effect.sync(() => {
-      order.push(label);
+it.effect.each([
+  { fails: false, resolved: undefined, expected: ["result", "cache discovered", "flush"] },
+  { fails: true, resolved: undefined, expected: ["cache discovered", "error", "flush"] },
+  { fails: false, resolved: "declared", expected: ["result", "cache declared", "flush"] },
+  { fails: true, resolved: "declared", expected: ["error", "cache declared", "flush"] },
+])(
+  "orders project completion (failure: $fails, resolved: $resolved)",
+  ({ fails, resolved, expected }) => {
+    const out = mockOutput({ format: "json" });
+    const order: string[] = [];
+    const failure = new Error("operation failed");
+    const observe = (label: string) =>
+      Effect.sync(() => {
+        order.push(label);
+      });
+    const handler = Effect.gen(function* () {
+      const project = yield* CommandProject;
+      yield* project.register("discovered");
+      if (fails) return yield* Effect.fail(failure);
+      return { output: { value: "done" } };
     });
-  const handler = Effect.gen(function* () {
-    const project = yield* CommandProject;
-    yield* project.register("discovered");
-    if (fails) return yield* Effect.fail(failure);
-    return { output: { value: "done" } };
-  });
-  return Effect.gen(function* () {
-    const exit = yield* CommandExecutor.use((executor) =>
-      executor.run(
-        { owner: "executor", config: {}, handler: () => handler, output },
-        {},
-        Layer.empty,
-      ),
-    ).pipe(Effect.exit);
-    expect(Exit.isFailure(exit)).toBe(fails);
-    expect(order).toEqual(
-      fails ? ["cache discovered", "error", "flush"] : ["result", "cache discovered", "flush"],
-    );
-    expect(out.stderrText).toContain("cache warning\n");
-  }).pipe(
-    Effect.provideService(LinkedProjectCache, {
-      cache: (ref) =>
-        observe(`cache ${ref}`).pipe(
-          Effect.andThen(Output.use((writer) => writer.raw("cache warning\n", "stderr"))),
+    return Effect.gen(function* () {
+      const exit = yield* CommandExecutor.use((executor) =>
+        executor.run(
+          {
+            owner: "executor",
+            config: {},
+            resolveProject: () => Effect.succeed(Option.fromNullishOr(resolved)),
+            handler: () => handler,
+            output,
+          },
+          {},
+          Layer.empty,
         ),
-    }),
-    Effect.updateService(TelemetryState, (state) => ({ ...state, flush: observe("flush") })),
-    Effect.updateService(Output, (writer) => ({
-      ...writer,
-      result: (data) => observe("result").pipe(Effect.andThen(writer.result(data))),
-      fail: (error) => observe("error").pipe(Effect.andThen(writer.fail(error))),
-    })),
-    Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))),
-  );
-});
+      ).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(fails);
+      expect(order).toEqual(expected);
+      expect(out.stderrText).toContain("cache warning\n");
+    }).pipe(
+      Effect.provideService(LinkedProjectCache, {
+        cache: (ref) =>
+          observe(`cache ${ref}`).pipe(
+            Effect.andThen(Output.use((writer) => writer.raw("cache warning\n", "stderr"))),
+          ),
+      }),
+      Effect.updateService(TelemetryState, (state) => ({ ...state, flush: observe("flush") })),
+      Effect.updateService(Output, (writer) => ({
+        ...writer,
+        result: (data) => observe("result").pipe(Effect.andThen(writer.result(data))),
+        fail: (error) => observe("error").pipe(Effect.andThen(writer.fail(error))),
+      })),
+      Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))),
+    );
+  },
+);
 
 it.effect.each(["cache", "flush"] as const)(
   "delivers one result before optional %s fails",
