@@ -301,6 +301,7 @@ describe("config check units", () => {
         auth: { enabled: true, signing_keys_path: "./missing-keys.json" },
       });
       expect(message).toContain("failed to read signing keys");
+      expect(message).toContain("Run `supabase gen signing-key --append` to create it.");
     }),
   );
 });

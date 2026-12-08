@@ -1206,6 +1206,29 @@ describe("config validate integration", () => {
         }).pipe(Effect.provide(BunServices.layer)),
     );
 
+    it.effect.each([
+      ["a missing file", {}, "run `supabase gen signing-key --append` to create it"],
+      [
+        "an invalid file",
+        { "supabase/keys.json": "{" },
+        "point signing_keys_path at a JSON array of JWKs, relative to the supabase/ directory",
+      ],
+    ] as const)("points the signing keys help at the fix for %s", ([, files, help]) =>
+      Effect.gen(function* () {
+        const result = yield* validate(
+          {
+            ...tomlFile('project_id = "demo"\n[auth]\nsigning_keys_path = "./keys.json"\n'),
+            ...files,
+          },
+          { format: "json" },
+        );
+
+        expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
+          { key: "auth.signing_keys_path", help },
+        ]);
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
     it.effect("warns, not errors, on an unset signing_keys_path nothing needs", () =>
       Effect.gen(function* () {
         const result = yield* validate(

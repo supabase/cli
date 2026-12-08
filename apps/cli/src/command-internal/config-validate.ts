@@ -1,4 +1,5 @@
-import { Data, Effect, FileSystem, Path, type PlatformError } from "effect";
+import { ENV_CAPTURE_REGEX } from "@supabase/config/internal";
+import { Data, Effect, FileSystem, Path, Predicate, type PlatformError } from "effect";
 
 import { CliConfigValueError } from "../config/cli-config.errors.ts";
 import { parseBoolLiteral } from "../shared/config/config-bool.ts";
@@ -207,9 +208,22 @@ export function resolveSigningKeysPath(
     : path.join(workdir, "supabase", signingKeysPath);
 }
 
-/** `failed to read signing keys: ${msg(cause)}` */
-export function signingKeysReadErrorMessage(cause: unknown): string {
-  return `failed to read signing keys: ${messageOf(cause)}`;
+const CREATE_SIGNING_KEYS_COMMAND = "supabase gen signing-key --append";
+
+/** The help for a signing keys file that {@link canCreateSigningKeys} says the command creates. */
+export const CREATE_SIGNING_KEYS_HELP = `run \`${CREATE_SIGNING_KEYS_COMMAND}\` to create it`;
+
+/** Whether `gen signing-key --append` creates the file: it is missing and not an unresolved `env()`. */
+export const canCreateSigningKeys = (
+  signingKeysPath: string,
+  error: PlatformError.PlatformError,
+): boolean =>
+  Predicate.isTagged(error.reason, "NotFound") && !ENV_CAPTURE_REGEX.test(signingKeysPath);
+
+/** `failed to read signing keys: ${msg(cause)}`, naming the command that creates a missing file. */
+export function signingKeysReadErrorMessage(cause: unknown, creatable = false): string {
+  const message = `failed to read signing keys: ${messageOf(cause)}`;
+  return creatable ? `${message}. Run \`${CREATE_SIGNING_KEYS_COMMAND}\` to create it.` : message;
 }
 
 /** `failed to decode signing keys: ${msg(cause)}` */

@@ -4,6 +4,7 @@ import { Effect, Path, Schema } from "effect";
 import { getDocumentValue } from "../config/cli-config-document.ts";
 import type { CliConfigUnitIo } from "./config-check-core.ts";
 import {
+  canCreateSigningKeys,
   ConfigValidateError,
   resolveSigningKeysPath,
   signingKeysDecodeErrorMessage,
@@ -83,7 +84,13 @@ export const readSigningKeys = Effect.fnUntraced(function* (
   const contents = yield* io.readText(absolutePath).pipe(
     Effect.flatten,
     Effect.mapError(
-      (cause) => new ConfigValidateError(signingKeysReadErrorMessage(io.readFailureCause(cause))),
+      (cause) =>
+        new ConfigValidateError(
+          signingKeysReadErrorMessage(
+            io.readFailureCause(cause),
+            canCreateSigningKeys(signingKeysPath, cause),
+          ),
+        ),
     ),
   );
   const parsed = yield* Effect.try({

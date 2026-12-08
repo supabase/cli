@@ -581,10 +581,22 @@ describe("resolveLocalConfigValues", () => {
     it.live("throws an error when the signing keys file does not exist", () =>
       Effect.gen(function* () {
         const config = baseConfig({ auth: { signing_keys_path: "missing.json" } });
-        expect(
-          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)))
-            .message,
-        ).toContain("failed to read signing keys: ");
+        const { message } = yield* Effect.flip(
+          resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        );
+        expect(message).toContain("failed to read signing keys: ");
+        expect(message).toContain("Run `supabase gen signing-key --append` to create it.");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live("does not suggest generating a key for an unresolved env() keys path", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ auth: { signing_keys_path: "env(CLI_3471_UNSET_KEYS_PATH)" } });
+        const { message } = yield* Effect.flip(
+          resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        );
+        expect(message).toContain("failed to read signing keys: ");
+        expect(message).not.toContain("gen signing-key");
       }).pipe(Effect.provide(BunServices.layer)),
     );
 
