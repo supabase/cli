@@ -34,7 +34,7 @@ it.effect.each([
   {
     command: "deploy",
     args: ["hello", "-j", "2", "--import-map", "private.json"],
-    flags: { "import-map": "<redacted>" },
+    flags: { jobs: "<redacted>", "import-map": "<redacted>" },
     fingerprint: "error:unknown",
     errorMessage: "--jobs must be used together with --use-api",
   },
