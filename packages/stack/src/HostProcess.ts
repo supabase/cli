@@ -17,6 +17,7 @@ import {
   Stream,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -179,6 +180,16 @@ const causeCode = (cause: unknown): string | undefined => {
   return undefined;
 };
 
+/** Bun's fetch fails a response idle for minutes; an owner call is silent while its command runs. */
+const withoutIdleTimeout = <A, E, R>(response: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(Effect.serviceOption(FetchHttpClient.RequestInit), (init) => {
+    const noIdleTimeout: RequestInit & { readonly timeout: false } = {
+      ...Option.getOrUndefined(init),
+      timeout: false,
+    };
+    return Effect.provideService(response, FetchHttpClient.RequestInit, noIdleTimeout);
+  });
+
 /** An RPC client whose requests carry the owner secret; a rejected secret is a status failure. */
 export const ownerClient = (access: HostAccess) =>
   RpcClient.make(StackRpc).pipe(
@@ -193,6 +204,7 @@ export const ownerClient = (access: HostAccess) =>
                 client.pipe(
                   HttpClient.mapRequest(HttpClientRequest.bearerToken(access.secret)),
                   HttpClient.filterStatusOk,
+                  HttpClient.transform(withoutIdleTimeout),
                 ),
               ),
             ),

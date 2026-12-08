@@ -1,7 +1,7 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { FetchHttpClient } from "effect/http";
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Redacted } from "effect";
+import { Cause, Effect, Exit, Fiber, FileSystem, Layer, Option, Redacted, Schedule } from "effect";
 import { Analytics } from "../shared/telemetry/analytics.service.ts";
 import { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
 import { mockOutput, mockProcessControl, mockTty } from "../../tests/helpers/mocks.ts";
@@ -58,7 +58,7 @@ const flags = (path: string) => ({
 
 describe("managed test db pgTAP", { timeout: 180_000 }, () => {
   for (const runtime of runtimes) {
-    it.live(`${runtime} streams passing and failing pgTAP through test db`, () =>
+    it.live(`${runtime} streams pgTAP through test db and ends an interrupted run's backend`, () =>
       Effect.scoped(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
@@ -67,6 +67,7 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
           yield* fs.makeDirectory(tests);
           const passing = `${tests}/passing.sql`;
           const failing = `${tests}/failing.sql`;
+          const sleeping = `${root}/sleeping.sql`;
           yield* fs.writeFileString(
             passing,
             "SELECT plan(1); SELECT is(current_user::text, 'postgres', 'runs as postgres'); SELECT * FROM finish();\n",
@@ -74,6 +75,10 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
           yield* fs.writeFileString(
             failing,
             "SELECT plan(1); SELECT fail('managed pgTAP failure'); SELECT * FROM finish();\n",
+          );
+          yield* fs.writeFileString(
+            sleeping,
+            "SELECT plan(1); SELECT pg_sleep(123.4); SELECT pass('slept'); SELECT * FROM finish();\n",
           );
 
           const api = yield* StackApi;
@@ -191,6 +196,31 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
           expect(parallelOutput.stdoutText).toMatch(/^not ok 1 - managed pgTAP failure$/m);
           expect(parallelOutput.stdoutText).toContain("Result: FAIL");
           yield* assertPgtapDropped.pipe(Effect.provide(services));
+
+          const awaitSleepingBackends = (count: number, timeout: `${number} seconds`) =>
+            Effect.gen(function* () {
+              const dbConnection = yield* DbConnection;
+              const session = yield* dbConnection.connect(connection, {
+                isLocal: true,
+                dnsResolver: "native",
+              });
+              const result = yield* session.queryRaw(
+                "SELECT count(*)::int FROM pg_stat_activity WHERE query LIKE '%pg_sleep(123.4)%' AND pid <> pg_backend_pid()",
+              );
+              return result.rows[0]?.[0];
+            }).pipe(
+              Effect.scoped,
+              Effect.provide(services),
+              Effect.repeat({ schedule: Schedule.spaced("100 millis"), while: (n) => n !== count }),
+              Effect.timeout(timeout),
+            );
+          const interrupted = yield* testDb(flags(sleeping)).pipe(
+            Effect.provide(Layer.merge(services, mockOutput().layer)),
+            Effect.forkScoped,
+          );
+          yield* awaitSleepingBackends(1, "60 seconds");
+          yield* Fiber.interrupt(interrupted);
+          yield* awaitSleepingBackends(0, "15 seconds");
 
           if (runtime !== "native") return;
           const partialTap = "not ok 1 - managed tool failed after streaming\n";

@@ -16,6 +16,7 @@ import {
   Stream,
 } from "effect";
 import { Rpc, RpcClient, RpcGroup, RpcSerialization } from "effect/rpc";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClient from "effect/http/HttpClient";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- integration observes exact listener closure.
@@ -814,6 +815,52 @@ it.live("withdraws a command waiting for its prerequisite", () =>
       yield* Deferred.await(cancelled).pipe(Effect.timeout("5 seconds"));
       yield* Deferred.succeed(allow, undefined);
       expect((yield* client.status({ id: mail.id })).lifecycle).toBe("stopped");
+      yield* shutdownOwner(runtime.access, false);
+    }),
+  ).pipe(
+    Effect.provide(
+      Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+    ),
+  ),
+);
+
+it.live("sends owner calls with Bun's fetch idle timeout disabled", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { root, state, saved } = yield* disconnectFixture("stack-host-idle-timeout-");
+      const owner = yield* ownerFor({
+        saved,
+        state,
+        root: `${root}/data`,
+        cacheRoot: testArtifactCacheRoot,
+      });
+      const { runtime } = yield* inProcessRuntime(owner, state, root);
+      yield* Effect.addFinalizer(() => runtime.shutdown(false).pipe(Effect.ignore));
+      // Stands in for Bun's fetch, which fails a response that stays silent unless `timeout` is false.
+      const idleLimitedFetch = (input: string | URL | Request, init?: RequestInit) =>
+        init !== undefined && "timeout" in init && init.timeout === false
+          ? fetch(input, init)
+          : Promise.reject(new DOMException("The operation timed out.", "TimeoutError"));
+      const client = yield* ownerClient(runtime.access).pipe(
+        Effect.provide(
+          FetchHttpClient.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                FetchHttpClient.Fetch,
+                Object.assign(idleLimitedFetch, { preconnect: fetch.preconnect }),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      const mail = yield* client.createService({
+        service: "mail",
+        pin: selection.mail,
+        config: {},
+        endpoints: { http: { port: "auto" } },
+      });
+      expect(mail.creation.service).toBe("mail");
       yield* shutdownOwner(runtime.access, false);
     }),
   ).pipe(
