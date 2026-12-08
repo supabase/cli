@@ -49,8 +49,9 @@ interface CommandUXShape {
 
 export class CommandUX extends Context.Service<CommandUX, CommandUXShape>()("supabase/CommandUX") {}
 
-interface ResultReadyContext {
-  readonly ux: Pick<CommandUXShape, "writeStdoutLine">;
+/** In machine modes, hooks can write diagnostics to stderr; stdout is reserved for the result. */
+export interface ResultReadyContext {
+  readonly ux: Pick<CommandUXShape, "writeStdoutLine" | "writeStderrLine">;
 }
 
 /**
@@ -275,7 +276,10 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       const onResultReady = declaration.hooks?.onResultReady;
       if (onResultReady) {
         yield* onResultReady(result, {
-          ux: { writeStdoutLine: ux.writeStdoutLine },
+          ux: {
+            writeStdoutLine: ux.writeStdoutLine,
+            writeStderrLine: ux.writeStderrLine,
+          },
         });
       }
       if (isMachine(output)) {

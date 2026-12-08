@@ -146,7 +146,7 @@ begin${migrationsFirst}
     from pg_class c
     where
       c.relnamespace::regnamespace::name = 'public'
-      and c.relkind = 's'
+      and c.relkind = 'S'
   loop
     raise notice 'dropping sequence: %.%', rec.relnamespace::regnamespace::name, rec.relname;
     execute format('drop sequence if exists %I.%I cascade', rec.relnamespace::regnamespace::name, rec.relname);${commit}

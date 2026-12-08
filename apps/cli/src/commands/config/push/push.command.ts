@@ -71,7 +71,7 @@ export const configPushCommand = Command.make("push", config).pipe(
             context: "the config file's api settings differ from the remote's",
           },
           {
-            operationId: "v1-update-postgres-config",
+            operationId: "v1-patch-postgres-config",
             kind: "required",
             context: "the config file's db.settings differ from the remote's",
           },

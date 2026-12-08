@@ -95,7 +95,7 @@ surface from a parity check it never needed.
 
 ## See Also
 
-- [`apps/cli/AGENTS.md`](../../apps/cli/AGENTS.md)
+- `apps/cli/AGENTS.md` (since removed)
 - `apps/cli/docs/go-cli-porting-status.md` (since removed, CLI-2432)
 
 ## Addendum (2026-08-12): CLI-1970 outcome
