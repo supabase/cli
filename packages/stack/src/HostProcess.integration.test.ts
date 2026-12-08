@@ -583,9 +583,26 @@ it.live("terminates a detached child when readiness is interrupted", () =>
   ),
 );
 
+/** Sets the caller's FTL JIT variable for the test's scope, so the owner default is observable. */
+const withCallerFtlJit = (value: string | undefined) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const previous = process.env.BUN_JSC_useFTLJIT;
+      if (value === undefined) delete process.env.BUN_JSC_useFTLJIT;
+      else process.env.BUN_JSC_useFTLJIT = value;
+      return previous;
+    }),
+    (previous) =>
+      Effect.sync(() => {
+        if (previous === undefined) delete process.env.BUN_JSC_useFTLJIT;
+        else process.env.BUN_JSC_useFTLJIT = previous;
+      }),
+  );
+
 it.live("reports a structured owner startup error without the owner log tail", () =>
   Effect.scoped(
     Effect.gen(function* () {
+      yield* withCallerFtlJit(undefined);
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "host-process-failed-start-" });
       const state = yield* makeTestState(root);
@@ -611,18 +628,7 @@ it.live("reports a structured owner startup error without the owner log tail", (
 it.live("keeps a caller's own FTL JIT setting for the owner", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          const previous = process.env.BUN_JSC_useFTLJIT;
-          process.env.BUN_JSC_useFTLJIT = "1";
-          return previous;
-        }),
-        (previous) =>
-          Effect.sync(() => {
-            if (previous === undefined) delete process.env.BUN_JSC_useFTLJIT;
-            else process.env.BUN_JSC_useFTLJIT = previous;
-          }),
-      );
+      yield* withCallerFtlJit("1");
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "host-process-ftl-override-" });
       const state = yield* makeTestState(root);
