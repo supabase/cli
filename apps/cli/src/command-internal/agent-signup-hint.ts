@@ -1,4 +1,4 @@
-import { Effect, Option, Predicate } from "effect";
+import { Config, ConfigProvider, Effect, Option, Predicate } from "effect";
 
 import { CommandSettings } from "../config/command-settings.service.ts";
 import { emitNudge } from "./nudge.ts";
@@ -62,12 +62,17 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
     typeof stamped?.profileSource === "string"
       ? stamped.profileSource
       : (settings?.profileSource ?? "builtin");
-  const builtin = source === "builtin";
-  const login = !builtin
-    ? "`supabase login` with the same `--profile` as your command"
-    : profile === "supabase"
-      ? "`supabase login`"
-      : `\`supabase login --profile ${profile}\``;
+  // A set SUPABASE_PROFILE in the human's shell would redirect a bare `supabase login`.
+  const profileEnv = yield* Config.option(Config.String("SUPABASE_PROFILE"))
+    .parse(yield* ConfigProvider.ConfigProvider)
+    .pipe(Effect.orElseSucceed(() => Option.none<string>()));
+  const envNamesProfile = Option.isSome(profileEnv) && profileEnv.value.length > 0;
+  const login =
+    source !== "builtin"
+      ? "`supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`)"
+      : profile === "supabase" && !envNamesProfile
+        ? "`supabase login`"
+        : `\`supabase login --profile ${profile}\``;
   yield* emitNudge(
     [
       "This needs a Supabase account. You can't sign up or log in for your human, so stop and:",

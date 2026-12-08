@@ -1,5 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Data, Effect, Layer, Option, PlatformError, Schema, Sink, Stdio, Stream } from "effect";
+import {
+  ConfigProvider,
+  Data,
+  Effect,
+  Layer,
+  Option,
+  PlatformError,
+  Schema,
+  Sink,
+  Stdio,
+  Stream,
+} from "effect";
 
 import { mockCommandSettings } from "../../tests/helpers/command-mocks.ts";
 import { mockOutput, mockProcessControl } from "../../tests/helpers/mocks.ts";
@@ -22,11 +33,16 @@ const SIGN_UP =
   "If your human has no Supabase account, ask them to sign up at https://supabase.com/dashboard/sign-up";
 const SECRET_ARGV = ["db", "push", "--db-password", "hunter2-secret"];
 
-class UnrelatedError extends Data.TaggedError("UnrelatedError")<{ readonly message: string }> {}
+class UnrelatedError extends Data.TaggedError("UnrelatedError")<{
+  readonly message: string;
+}> {}
 
 const decodeEvent = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
-    Schema.Struct({ type: Schema.String, message: Schema.optional(Schema.String) }),
+    Schema.Struct({
+      type: Schema.String,
+      message: Schema.optional(Schema.String),
+    }),
   ),
 );
 
@@ -40,8 +56,10 @@ const context = (opts: {
   readonly dashboardUrl?: string;
   readonly profileSource?: "builtin" | "file";
   readonly processControl?: ReturnType<typeof mockProcessControl>;
+  readonly env?: Record<string, string>;
 }) =>
   Layer.mergeAll(
+    ConfigProvider.layer(ConfigProvider.fromEnvRecord(opts.env ?? {})),
     opts.agent === undefined ? Layer.empty : Layer.succeed(AgentFlag, opts.agent),
     Layer.succeed(AiTool, { name: Option.fromUndefinedOr(opts.detectedTool) }),
     Layer.succeed(CliArgs, { args: SECRET_ARGV }),
@@ -62,13 +80,22 @@ describe("agent sign-up hint in machine output", () => {
     { name: "AccessTokenRequiredError", error: tokenError() },
     {
       name: "DbAdvisorsNotLoggedInError",
-      error: new DbAdvisorsNotLoggedInError({ message: MISSING_TOKEN, suggestion: "" }),
+      error: new DbAdvisorsNotLoggedInError({
+        message: MISSING_TOKEN,
+        suggestion: "",
+      }),
     },
     {
       name: "DbQueryLoginRequiredError",
-      error: new DbQueryLoginRequiredError({ message: MISSING_TOKEN, suggestion: "" }),
+      error: new DbQueryLoginRequiredError({
+        message: MISSING_TOKEN,
+        suggestion: "",
+      }),
     },
-    { name: "SsoAccessTokenError", error: new SsoAccessTokenError({ message: MISSING_TOKEN }) },
+    {
+      name: "SsoAccessTokenError",
+      error: new SsoAccessTokenError({ message: MISSING_TOKEN }),
+    },
   ])("tells an agent to hand sign-up to its human on $name", ({ error }) => {
     const out = mockOutput({ format: "json" });
     return Effect.gen(function* () {
@@ -121,6 +148,41 @@ describe("agent sign-up hint in machine output", () => {
     );
   });
 
+  it.effect.each([
+    { name: "default", profile: "supabase", env: "supabase-staging" },
+    { name: "same as", profile: "supabase-staging", env: "supabase-staging" },
+  ])(
+    "names the built-in profile in the login line when SUPABASE_PROFILE is set ($name)",
+    ({ profile, env }) => {
+      const out = mockOutput({ format: "json" });
+      return Effect.gen(function* () {
+        yield* failWith(tokenError());
+        expect(infoMessages(out)[0]).toContain(
+          `run \`supabase login --profile ${profile}\` in their own terminal`,
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            out.layer,
+            context({ agent: "yes", profile, env: { SUPABASE_PROFILE: env } }),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect("keeps the bare login line when SUPABASE_PROFILE is empty", () => {
+    const out = mockOutput({ format: "json" });
+    return Effect.gen(function* () {
+      yield* failWith(tokenError());
+      expect(infoMessages(out)[0]).toContain("run `supabase login` in their own terminal");
+    }).pipe(
+      Effect.provide(
+        Layer.merge(out.layer, context({ agent: "yes", env: { SUPABASE_PROFILE: "" } })),
+      ),
+    );
+  });
+
   it.effect("links a custom profile's own dashboard without naming its file", () => {
     const out = mockOutput({ format: "json" });
     const error = new AccessTokenRequiredError({
@@ -133,7 +195,9 @@ describe("agent sign-up hint in machine output", () => {
       yield* failWith(error);
       const [hint] = infoMessages(out);
       expect(hint).toContain("sign up at https://dash.acme.dev/sign-up");
-      expect(hint).toContain("`supabase login` with the same `--profile` as your command");
+      expect(hint).toContain(
+        "`supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`)",
+      );
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
   });
 
@@ -206,7 +270,10 @@ describe("agent sign-up hint in machine output", () => {
   });
 
   it.effect.each([
-    { name: "supabase-staging", dashboardUrl: "https://supabase.green/dashboard" },
+    {
+      name: "supabase-staging",
+      dashboardUrl: "https://supabase.green/dashboard",
+    },
     { name: "supabase", dashboardUrl: "https://supabase.com/dashboard" },
     { name: "acme", dashboardUrl: "https://supabase.com/dashboard" },
   ])(
@@ -223,7 +290,9 @@ describe("agent sign-up hint in machine output", () => {
         yield* failWith(error);
         const [hint] = infoMessages(out);
         expect(hint).toContain(`sign up at ${dashboardUrl}/sign-up`);
-        expect(hint).toContain("`supabase login` with the same `--profile` as your command");
+        expect(hint).toContain(
+          "`supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`)",
+        );
         expect(hint).not.toContain(`--profile ${name}`);
       }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
     },
@@ -234,13 +303,17 @@ describe("agent sign-up hint in machine output", () => {
     return Effect.gen(function* () {
       yield* failWith(new SsoAccessTokenError({ message: MISSING_TOKEN }));
       expect(infoMessages(out)[0]).toContain(
-        "`supabase login` with the same `--profile` as your command",
+        "`supabase login` with the same profile as your command (`--profile` or `SUPABASE_PROFILE`)",
       );
     }).pipe(
       Effect.provide(
         Layer.merge(
           out.layer,
-          context({ agent: "yes", profile: "supabase-staging", profileSource: "file" }),
+          context({
+            agent: "yes",
+            profile: "supabase-staging",
+            profileSource: "file",
+          }),
         ),
       ),
     );
@@ -255,7 +328,10 @@ describe("agent sign-up hint in machine output", () => {
       dashboardUrl: "https://dash.acme.dev/dashboard/",
       signUp: "https://dash.acme.dev/dashboard/sign-up",
     },
-    { dashboardUrl: "https://dash.acme.dev", signUp: "https://dash.acme.dev/sign-up" },
+    {
+      dashboardUrl: "https://dash.acme.dev",
+      signUp: "https://dash.acme.dev/sign-up",
+    },
   ])("builds the sign-up link from $dashboardUrl", ({ dashboardUrl, signUp }) => {
     const out = mockOutput({ format: "json" });
     const error = new AccessTokenRequiredError({
@@ -314,7 +390,10 @@ describe("agent sign-up hint in machine output", () => {
       Output,
       Effect.gen(function* () {
         const output = yield* Output;
-        return { ...output, info: () => Effect.die(new Error("stderr write failed")) };
+        return {
+          ...output,
+          info: () => Effect.die(new Error("stderr write failed")),
+        };
       }),
     ).pipe(Layer.provide(out.layer));
     return Effect.gen(function* () {
@@ -335,7 +414,10 @@ describe("agent sign-up hint in machine output", () => {
 
   it.effect("finds a missing login wrapped as the cause of another error", () => {
     const out = mockOutput({ format: "json" });
-    const error = new TargetRemoteAmbiguousError({ message: "branch lookup", cause: tokenError() });
+    const error = new TargetRemoteAmbiguousError({
+      message: "branch lookup",
+      cause: tokenError(),
+    });
     return Effect.gen(function* () {
       yield* failWith(error);
       expect(infoMessages(out)[0]).toContain(SIGN_UP);
