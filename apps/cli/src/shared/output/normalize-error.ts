@@ -35,6 +35,19 @@ const UPGRADE_HINT_LEAD: Record<UpgradeFixKind, string> = {
 export const upgradeHint = (upgradeUrl: string): string =>
   `${UPGRADE_HINT_LEAD[fixKindFromUpgradeUrl(upgradeUrl)]} ${styleText("bold", upgradeUrl)}`;
 
+/** Tells an agent to pass the upgrade link on to the person, on a plan-gated error with no suggestion of its own. */
+export const withUpgradeSuggestion = <
+  E extends { readonly suggestion?: string; readonly entitlement?: PlanGateEntitlement },
+>(
+  err: E,
+): E =>
+  err.entitlement === undefined || err.suggestion !== undefined
+    ? err
+    : {
+        ...err,
+        suggestion: `Show the user this link so they can review plans and add-ons: ${err.entitlement.upgrade_url}`,
+      };
+
 type NormalizedCliError = {
   readonly code: string;
   readonly message: string;

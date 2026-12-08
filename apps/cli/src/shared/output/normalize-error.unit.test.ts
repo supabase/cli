@@ -14,6 +14,7 @@ import {
   normalizeCause,
   normalizeCliError,
   upgradeHint,
+  withUpgradeSuggestion,
 } from "./normalize-error.ts";
 
 const testRoot = Command.make("supabase").pipe(
@@ -28,6 +29,20 @@ describe("upgradeHint", () => {
     expect(upgradeHint(url)).toBe(
       `This feature needs a project add-on. Add-ons: ${styleText("bold", url)}`,
     );
+  });
+});
+
+describe("withUpgradeSuggestion", () => {
+  const entitlement = {
+    feature: "branching_limit",
+    upgrade_url:
+      "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
+  };
+
+  test("keeps a suggestion the error already carries", () => {
+    const err = { code: "E", message: "denied", entitlement, suggestion: "Use a smaller size." };
+
+    expect(withUpgradeSuggestion(err)).toBe(err);
   });
 });
 
