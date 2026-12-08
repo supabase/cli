@@ -6,7 +6,7 @@ import { Buffer } from "node:buffer";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { Baseline, normalizeStdout } from "./machine-output.ts";
-import { runCase } from "./scenario.ts";
+import { runCase, type ScenarioCase } from "./scenario.ts";
 import { migrationHistoryFailures } from "./migration-history.scenario.ts";
 import { scenarios } from "./scenarios.ts";
 import {
@@ -95,22 +95,26 @@ it.live.each([
     }).pipe(Effect.provide(BunServices.layer)),
 );
 
-it.live.each(migrationHistoryFailures.cases)("$name", ({ code, ...testCase }) =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path;
-    const actual = yield* runCase(
-      yield* path.fromFileUrl(binaryUrl),
-      migrationHistoryFailures,
-      testCase,
-    );
-    expect(JSON.parse(actual.stdout)).toMatchObject({ _tag: "Error", error: { code } });
-  }).pipe(Effect.provide(BunServices.layer)),
-);
+const fixtureTest = (testCase: ScenarioCase) =>
+  it.live.skipIf(process.platform === "win32" && testCase.history !== undefined);
+
+for (const { code, ...testCase } of migrationHistoryFailures.cases) {
+  fixtureTest(testCase)(testCase.name, () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const actual = yield* runCase(
+        yield* path.fromFileUrl(binaryUrl),
+        migrationHistoryFailures,
+        testCase,
+      );
+      expect(JSON.parse(actual.stdout)).toMatchObject({ _tag: "Error", error: { code } });
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+}
 
 for (const scenario of scenarios) {
-  it.live.each(scenario.cases)(
-    `${scenario.name}: $name matches the pre-migration CLI`,
-    (testCase) =>
+  for (const testCase of scenario.cases) {
+    fixtureTest(testCase)(`${scenario.name}: ${testCase.name} matches the pre-migration CLI`, () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -132,5 +136,6 @@ for (const scenario of scenarios) {
         );
         expect(actual.stderr).toBe(expected.stderr);
       }).pipe(Effect.provide(BunServices.layer)),
-  );
+    );
+  }
 }

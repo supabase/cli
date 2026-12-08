@@ -72,7 +72,7 @@ export const migrationSquashRuntime = {
     httpClient,
     debugLoggerLayer,
     stackApiLayer,
-    bundledPostgresClientLayer.pipe(Layer.provide(dockerRunLayer), Layer.provide(cliSettings)),
+    bundledPostgresClientLayer.pipe(Layer.provide(dockerRunLayer)),
     stackCatalogSetupLayer,
   ),
   completion: migrationDbCompletion(["migration", "squash"]),
