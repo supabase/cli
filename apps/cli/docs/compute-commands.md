@@ -108,7 +108,23 @@ supabase compute new api --experimental-migrate-from-functions --remote=<ref>
 ```
 
 The command first lists the project's functions and fails before writing anything if there are none.
-It then scaffolds the compute, downloads every function into
+
+### Choosing the functions
+
+A terminal is asked which functions to migrate, with a search bar and an "All functions" entry at the
+top. Without a terminal (piped input, JSON output) every function is migrated. Pass `--function <slug>`,
+repeated for several, to choose them directly, which suits one compute per function:
+
+```sh
+supabase compute new hello --experimental-migrate-from-functions --function hello
+supabase compute new api --experimental-migrate-from-functions --function hello --function webhook
+```
+
+`--function` values are always slugs and never mean "all", so a function deployed as `all` is selected
+as `--function all`. A slug the project has not deployed is an error, reported before anything is
+written. `--function` requires `--experimental-migrate-from-functions`.
+
+The command then scaffolds the compute, downloads each selected function into
 `supabase/compute/<name>/functions/<slug>/`, and records `[compute.<name>]` in the config. Functions
 are unbundled with Docker when it is running and on the server otherwise. If any step fails, what the
 command wrote is removed and the config is left as it was. The target directory must be empty or

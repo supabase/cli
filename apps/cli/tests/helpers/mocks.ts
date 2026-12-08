@@ -243,6 +243,7 @@ export function mockOutput(
     promptTextResponses?: ReadonlyArray<string>;
     promptSelectResponses?: ReadonlyArray<string>;
     promptSelectInterrupt?: boolean;
+    promptMultiSelectResponses?: ReadonlyArray<ReadonlyArray<string>>;
     promptPasswordResponses?: ReadonlyArray<string>;
     promptConfirmResponses?: ReadonlyArray<boolean>;
   } = {},
@@ -274,6 +275,11 @@ export function mockOutput(
         }
       | undefined;
   }> = [];
+  const promptMultiSelectCalls: Array<{
+    message: string;
+    options: ReadonlyArray<{ value: string; label: string; hint?: string }>;
+    behavior?: { searchable?: boolean; required?: boolean; placeholder?: string } | undefined;
+  }> = [];
   const promptTextCalls: Array<{
     message: string;
     opts?: {
@@ -284,6 +290,7 @@ export function mockOutput(
   }> = [];
   const promptTextResponses = [...(opts.promptTextResponses ?? [])];
   const promptSelectResponses = [...(opts.promptSelectResponses ?? [])];
+  const promptMultiSelectResponses = [...(opts.promptMultiSelectResponses ?? [])];
   const promptPasswordResponses = [...(opts.promptPasswordResponses ?? [])];
   const promptConfirmResponses = [...(opts.promptConfirmResponses ?? [])];
   return {
@@ -459,8 +466,12 @@ export function mockOutput(
           const response = promptSelectResponses.shift();
           return Effect.succeed(response ?? options[0]!.value);
         }),
-      promptMultiSelect: (_message, options) =>
-        Effect.succeed(options.map((option) => option.value)),
+      promptMultiSelect: (message, options, behavior) =>
+        Effect.suspend(() => {
+          promptMultiSelectCalls.push({ message, options, behavior });
+          const response = promptMultiSelectResponses.shift();
+          return Effect.succeed(response ?? options.map((option) => option.value));
+        }),
       raw: (text: string, stream: "stdout" | "stderr" = "stdout") =>
         Effect.sync(() => {
           rawChunks.push({ text, stream });
@@ -477,6 +488,7 @@ export function mockOutput(
     events,
     promptConfirmCalls,
     promptSelectCalls,
+    promptMultiSelectCalls,
     promptTextCalls,
     rawChunks,
     get stdoutText() {

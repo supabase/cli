@@ -86,6 +86,13 @@ const config = {
     ),
     Flag.withDefault(false),
   ),
+  function: Flag.String("function").pipe(
+    Flag.atLeast(0),
+    Flag.withMetavar("SLUG"),
+    Flag.withDescription(
+      "With `--experimental-migrate-from-functions`, migrate only this deployed function; repeat for several. The value is always a function slug, so a function deployed as `all` is selectable. Without it, a terminal asks which functions to migrate and other callers migrate them all.",
+    ),
+  ),
   source: Flag.String("source").pipe(
     Flag.withDescription(
       "Scaffold the compute here instead of the default compute directory, recorded as `source` in the project config file.",
@@ -135,6 +142,10 @@ export const computeNewCommand = Command.make("new", config).pipe(
       description: "Build a compute from the Edge Functions deployed to the linked project",
     },
     {
+      command: "supabase compute new hello --experimental-migrate-from-functions --function hello",
+      description: "Build a compute that serves only the `hello` function",
+    },
+    {
       command: "supabase compute new api --source packages/api",
       description: "Scaffold the compute outside the compute directory",
     },
@@ -150,6 +161,7 @@ export const computeNewCommand = Command.make("new", config).pipe(
           "secrets-scope",
           "secrets-scope:custom",
           "instances",
+          "function",
           "source",
         ],
       },
@@ -174,6 +186,15 @@ export const computeNewCommand = Command.make("new", config).pipe(
       ? Effect.fail(
           new CliError.ValidationError({
             message: "--secrets-scope and --secrets-scope:custom are mutually exclusive",
+          }),
+        )
+      : Effect.void,
+  ),
+  Command.validate(({ function: functions, experimentalMigrateFromFunctions }) =>
+    functions.length > 0 && !experimentalMigrateFromFunctions
+      ? Effect.fail(
+          new CliError.ValidationError({
+            message: "--function requires --experimental-migrate-from-functions",
           }),
         )
       : Effect.void,

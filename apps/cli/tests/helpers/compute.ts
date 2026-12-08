@@ -464,6 +464,7 @@ export interface ComputeSetupOptions {
   readonly linked?: boolean;
   readonly promptTextResponses?: ReadonlyArray<string>;
   readonly promptSelectResponses?: ReadonlyArray<string>;
+  readonly promptMultiSelectResponses?: ReadonlyArray<ReadonlyArray<string>>;
   readonly routes?: ComputeHttpRoutes;
   /**
    * The `-o`/`--output` flag, with every value the global flag accepts —
@@ -524,6 +525,9 @@ export function setupCompute(options: ComputeSetupOptions) {
     ...(options.promptSelectResponses === undefined
       ? {}
       : { promptSelectResponses: options.promptSelectResponses }),
+    ...(options.promptMultiSelectResponses === undefined
+      ? {}
+      : { promptMultiSelectResponses: options.promptMultiSelectResponses }),
   });
   const http = mockComputeHttp(options.routes ?? {});
   const telemetry = mockComputeTelemetryState();

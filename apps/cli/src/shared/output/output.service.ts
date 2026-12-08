@@ -36,6 +36,17 @@ interface OutputSelectBehavior {
   readonly silentCancel?: boolean;
 }
 
+interface OutputMultiSelectBehavior {
+  /** Adds a search bar that filters the options as the user types. */
+  readonly searchable?: boolean;
+  readonly placeholder?: string;
+  readonly maxItems?: number;
+  /** Refuses an empty selection. */
+  readonly required?: boolean;
+  /** Which stream the interactive picker renders to; see `OutputSelectBehavior.stream`. */
+  readonly stream?: "stdout" | "stderr";
+}
+
 /**
  * Output - User-facing CLI output boundary.
  *
@@ -78,6 +89,7 @@ interface OutputShape {
       readonly label: string;
       readonly hint?: string;
     }>,
+    behavior?: OutputMultiSelectBehavior,
   ) => Effect.Effect<ReadonlyArray<string>, NonInteractiveError>;
   readonly progress: (opts: { max: number }) => Effect.Effect<{
     readonly start: (msg: string) => Effect.Effect<void>;

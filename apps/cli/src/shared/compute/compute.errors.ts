@@ -322,6 +322,18 @@ export class ComputeMigrateRuntimeConflictError extends Data.TaggedError(
   }
 }
 
+/** `--function` named slugs the project has not deployed. */
+export class ComputeMigrateFunctionNotFoundError extends Data.TaggedError(
+  "ComputeMigrateFunctionNotFoundError",
+)<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
+
 /** The linked project has no Edge Functions, so there is nothing to migrate into a compute. */
 export class ComputeMigrateNoFunctionsError extends Data.TaggedError(
   "ComputeMigrateNoFunctionsError",

@@ -63,6 +63,8 @@ import { resolveProjectTarget } from "../../../../command-internal/target/resolv
 import {
   fetchFunctionsMetadata,
   migrateFunctionsInto,
+  promptFunctionSelection,
+  selectNamedFunctions,
   type MigratedFunctions,
 } from "./new.migrate.ts";
 import {
@@ -367,7 +369,14 @@ export const computeNew = Effect.fn("compute.new")(function* (flags: ComputeNewF
           yield* Ref.set(resolvedProjectRef, Option.some(projectRef));
           yield* Effect.annotateCurrentSpan("project.ref", projectRef);
           const api = yield* (yield* CommandPlatformApiFactory).make;
-          const metadata = yield* fetchFunctionsMetadata(api, projectRef);
+          const deployed = yield* fetchFunctionsMetadata(api, projectRef);
+          // `--function` names slugs, never "all": a function may be deployed as `all`.
+          const metadata =
+            flags.function.length > 0
+              ? yield* selectNamedFunctions(deployed, flags.function)
+              : canPrompt
+                ? yield* promptFunctionSelection(deployed)
+                : deployed;
           return { api, projectRef, metadata };
         })
       : undefined;

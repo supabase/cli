@@ -69,6 +69,7 @@ ComputeFollowNotSupportedError
 ComputeLogsQueryFailedError
 ComputeLogsRateLimitedError
 ComputeLogsUsageExceededError
+ComputeMigrateFunctionNotFoundError
 ComputeMigrateNoFunctionsError
 ComputeMigrateRuntimeConflictError
 ComputeNewWorkdirError

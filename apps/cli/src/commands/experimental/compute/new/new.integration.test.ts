@@ -17,6 +17,7 @@ import {
   InvalidComputeSourceError,
   MissingComputeNameError,
   ComputeDirectoryExistsError,
+  ComputeMigrateFunctionNotFoundError,
   ComputeMigrateNoFunctionsError,
   ComputeMigrateRuntimeConflictError,
 } from "../../../../shared/compute/compute.errors.ts";
@@ -62,6 +63,7 @@ function flags(overrides: Partial<ComputeNewFlags> = {}): ComputeNewFlags {
     remote: Option.none(),
     projectRef: Option.none(),
     experimentalMigrateFromFunctions: false,
+    function: [],
     ...overrides,
   };
 }
@@ -1327,6 +1329,116 @@ describe("compute new", () => {
           });
           expect(yield* repo.config).toContain(`[compute.api]\nruntime = "deno"`);
           expect(out.stdoutText).toContain("hello, webhook");
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    const threeFunctions = {
+      [`GET ${functionsRoute}`]: {
+        status: 200,
+        body: [remoteFunction("all"), remoteFunction("hello"), remoteFunction("webhook")],
+      },
+      [`GET ${functionsRoute}/all/body`]: bodyResponse("export const a = 1;"),
+      [`GET ${functionsRoute}/hello/body`]: bodyResponse("export const h = 1;"),
+      [`GET ${functionsRoute}/webhook/body`]: bodyResponse("export const w = 1;"),
+    };
+
+    const servedSlugs = (computeDir: string) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const manifest = yield* Schema.decodeEffect(
+          Schema.fromJsonString(
+            Schema.Struct({ functions: Schema.Record(Schema.String, Schema.Unknown) }),
+          ),
+        )(yield* fs.readFileString(path.join(computeDir, "functions.json")));
+        return Object.keys(manifest.functions);
+      });
+
+    it.effect("migrates only the functions named with --function, matching slugs literally", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const repo = yield* project();
+        const { layer, out } = setupCompute({ workdir: repo.dir, routes: threeFunctions });
+
+        return yield* Effect.gen(function* () {
+          yield* computeNew(
+            flags({ experimentalMigrateFromFunctions: true, function: ["all", "hello"] }),
+          );
+
+          const computeDir = path.join(repo.dir, "supabase", "compute", "api");
+          expect(yield* servedSlugs(computeDir)).toEqual(["all", "hello"]);
+          expect(yield* fs.exists(path.join(computeDir, "functions", "webhook"))).toBe(false);
+          expect(out.promptMultiSelectCalls).toEqual([]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("refuses a --function the project has not deployed, before writing anything", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const repo = yield* project();
+        const { layer } = setupCompute({ workdir: repo.dir, routes: threeFunctions });
+
+        return yield* Effect.gen(function* () {
+          const error = yield* computeNew(
+            flags({ experimentalMigrateFromFunctions: true, function: ["hello", "nope"] }),
+          ).pipe(Effect.flip);
+
+          expect(error).toBeInstanceOf(ComputeMigrateFunctionNotFoundError);
+          expect(yield* fs.exists(path.join(repo.dir, "supabase", "compute"))).toBe(false);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("offers a searchable picker and migrates the picked functions", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const repo = yield* project();
+        const { layer, out } = setupCompute({
+          workdir: repo.dir,
+          routes: threeFunctions,
+          promptMultiSelectResponses: [["webhook"]],
+        });
+
+        return yield* Effect.gen(function* () {
+          yield* computeNew(flags({ experimentalMigrateFromFunctions: true }));
+
+          const call = out.promptMultiSelectCalls[0];
+          expect(call?.behavior?.searchable).toBe(true);
+          expect(call?.options.map((option) => option.value)).toEqual([
+            "*",
+            "all",
+            "hello",
+            "webhook",
+          ]);
+          expect(yield* servedSlugs(path.join(repo.dir, "supabase", "compute", "api"))).toEqual([
+            "webhook",
+          ]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("migrates everything when the picker's all entry is chosen", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const repo = yield* project();
+        const { layer } = setupCompute({
+          workdir: repo.dir,
+          routes: threeFunctions,
+          promptMultiSelectResponses: [["*"]],
+        });
+
+        return yield* Effect.gen(function* () {
+          yield* computeNew(flags({ experimentalMigrateFromFunctions: true }));
+
+          expect(yield* servedSlugs(path.join(repo.dir, "supabase", "compute", "api"))).toEqual([
+            "all",
+            "hello",
+            "webhook",
+          ]);
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );

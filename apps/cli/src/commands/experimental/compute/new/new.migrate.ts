@@ -5,7 +5,10 @@ import { aqua, bold, yellow } from "../../../../command-internal/colors.ts";
 import { functionsLocalConfigLoader } from "../../../../command-internal/functions-local-config.ts";
 import { mapHttpError, sanitizeErrorBody } from "../../../../command-internal/http-errors.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
-import { ComputeMigrateNoFunctionsError } from "../../../../shared/compute/compute.errors.ts";
+import {
+  ComputeMigrateFunctionNotFoundError,
+  ComputeMigrateNoFunctionsError,
+} from "../../../../shared/compute/compute.errors.ts";
 import {
   buildFunctionsManifest,
   entrypointFor,
@@ -77,6 +80,56 @@ export const fetchFunctionsMetadata = Effect.fn("compute.new.migrate.fetchMetada
   return functions;
 });
 
+/** Picker value for every function; `*` is not a valid slug, so it never collides with a function named `all`. */
+const ALL_FUNCTIONS = "*";
+
+/**
+ * The functions named by `--function`, in the order given. Slugs are matched literally, so a
+ * function deployed as `all` is selectable like any other.
+ */
+export const selectNamedFunctions = Effect.fn("compute.new.migrate.selectNamed")(function* (
+  metadata: ReadonlyArray<RemoteFunctionMetadata>,
+  requested: ReadonlyArray<string>,
+) {
+  const bySlug = new Map(metadata.map((entry) => [entry.slug, entry] as const));
+  const unknown = [...new Set(requested)].filter((slug) => !bySlug.has(slug));
+  if (unknown.length > 0) {
+    return yield* new ComputeMigrateFunctionNotFoundError({
+      detail: `The project has no deployed function named ${unknown.join(", ")}.`,
+      suggestion: `Deployed functions: ${metadata.map((entry) => entry.slug).join(", ")}.`,
+    });
+  }
+  return [...new Set(requested)].flatMap((slug) => {
+    const entry = bySlug.get(slug);
+    return entry === undefined ? [] : [entry];
+  });
+});
+
+/** Asks which of `metadata` to migrate, with a search bar and an entry that selects them all. */
+export const promptFunctionSelection = Effect.fn("compute.new.migrate.promptSelection")(function* (
+  metadata: ReadonlyArray<RemoteFunctionMetadata>,
+) {
+  const output = yield* Output;
+  const sorted = metadata.toSorted((a, b) => a.slug.localeCompare(b.slug));
+  const picked = yield* output.promptMultiSelect(
+    "Which functions should this compute serve? Type to search.",
+    [
+      { value: ALL_FUNCTIONS, label: "All functions", hint: `${sorted.length} deployed` },
+      ...sorted.map((entry) => ({
+        value: entry.slug,
+        label: entry.slug,
+        hint: entry.verify_jwt === false ? "verify_jwt: off" : "verify_jwt: on",
+      })),
+    ],
+    { searchable: true, required: true, placeholder: "Search functions", stream: "stderr" },
+  );
+  if (picked.includes(ALL_FUNCTIONS)) {
+    return sorted;
+  }
+  const chosen = new Set(picked);
+  return sorted.filter((entry) => chosen.has(entry.slug));
+});
+
 export interface MigratedFunctions {
   /** Slugs written into `functions.json`, in manifest order. */
   readonly served: ReadonlyArray<string>;
@@ -92,7 +145,7 @@ export interface MigratedFunctions {
 const DISCOVERED_IMPORT_MAPS = ["deno.json", "deno.jsonc"] as const;
 
 /**
- * Downloads every function into `<destination>/functions/<slug>` and records what the gateway
+ * Downloads the selected functions into `<destination>/functions/<slug>` and records what the gateway
  * serves in `<destination>/functions.json`.
  */
 export const migrateFunctionsInto = Effect.fn("compute.new.migrate.download")(function* (input: {
@@ -113,7 +166,12 @@ export const migrateFunctionsInto = Effect.fn("compute.new.migrate.download")(fu
   yield* fs.makeDirectory(functionsDir, { recursive: true });
 
   const result = yield* downloadFunctions(
-    { functionName: Option.none(), useApi: false, useDocker: true },
+    {
+      functionName: Option.none(),
+      slugs: input.metadata.map((metadata) => metadata.slug),
+      useApi: false,
+      useDocker: true,
+    },
     {
       api: input.api,
       projectRoot: settings.workdir,

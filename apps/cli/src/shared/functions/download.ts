@@ -58,6 +58,8 @@ const DOCKER_ESZIP_DIR = "/root/eszips";
 
 export interface DownloadFunctionsOptions {
   readonly functionName: Option.Option<string>;
+  /** Restricts the download to these remote slugs instead of every function of the project. */
+  readonly slugs?: ReadonlyArray<string>;
   readonly useApi: boolean;
   readonly useDocker: boolean;
 }
@@ -1240,7 +1242,7 @@ export const downloadFunctions = Effect.fn("functions.download")(function* <
 
   const slugs = Option.isSome(flags.functionName)
     ? [flags.functionName.value]
-    : yield* listRemoteFunctionSlugs(dependencies.api, projectRef);
+    : (flags.slugs ?? (yield* listRemoteFunctionSlugs(dependencies.api, projectRef)));
 
   // The standalone `functionsDownload` handler emits the final summary;
   // this only computes and returns the result.
