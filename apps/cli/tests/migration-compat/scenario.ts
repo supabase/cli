@@ -1,14 +1,18 @@
 import { Data, Effect, FileSystem, Path, Stream } from "effect";
 import { Buffer } from "node:buffer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { normalizeStdout, type MachineOutput, type MachineFormat } from "./machine-output.ts";
+import { startPgMock, type PgMockHandle } from "../../../cli-e2e/src/server/pg-mock.ts";
+import {
+  normalizePgPort,
+  normalizeStdout,
+  type MachineOutput,
+  type MachineFormat,
+} from "./machine-output.ts";
 
 class ScenarioError extends Data.TaggedError("ScenarioError")<{
   readonly message: string;
   readonly cause?: unknown;
 }> {}
-
-import { startPgMock, type PgMockHandle } from "../../../cli-e2e/src/server/pg-mock.ts";
 
 interface Route {
   readonly body: unknown;
@@ -151,12 +155,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     });
     return {
       exitCode,
-      stdout: pg
-        ? comparableStdout.replaceAll(
-            `"host":"127.0.0.1","port":${pg.port}}`,
-            '"host":"127.0.0.1","port":0}',
-          )
-        : comparableStdout,
+      stdout: pg ? normalizePgPort(testCase.format, comparableStdout, pg.port) : comparableStdout,
       stderr: pg
         ? stderr.replaceAll(
             `Target: custom Postgres (127.0.0.1:${pg.port})`,

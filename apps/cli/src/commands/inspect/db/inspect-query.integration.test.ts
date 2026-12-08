@@ -256,7 +256,7 @@ const flags = (over: Partial<InspectConnectionFlags> = {}): InspectConnectionFla
 describe("inspect db query runner", () => {
   const workdir = useTempWorkdir("supabase-inspect-db-runner-");
 
-  it.effect("renders a glamour table in text mode (db-stats)", () => {
+  it.effect("returns db-stats table headers and projected cells", () => {
     const { layer, out, connection } = setup({ rows: [DB_STATS_ROW] });
     return Effect.gen(function* () {
       const { hookData } = yield* inspectDbDbStats(flags());
@@ -281,7 +281,7 @@ describe("inspect db query runner", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("renders an empty backtick-wrapped cell as two literal backticks (role-stats)", () => {
+  it.effect("projects an empty backtick-wrapped cell as two literal backticks (role-stats)", () => {
     const ROLE_ROW = {
       role_name: "postgres",
       active_connections: 3,
@@ -298,7 +298,7 @@ describe("inspect db query runner", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits raw rows in json mode", () => {
+  it.effect("returns raw rows without writing JSON", () => {
     const { layer, out } = setup({ format: "json", rows: [DB_STATS_ROW] });
     return Effect.gen(function* () {
       const { output } = yield* inspectDbDbStats(flags());
@@ -308,7 +308,7 @@ describe("inspect db query runner", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a result event in stream-json mode", () => {
+  it.effect("returns result data without emitting a stream-json event", () => {
     const { layer, out } = setup({ format: "stream-json", rows: [DB_STATS_ROW] });
     return Effect.gen(function* () {
       const { output } = yield* inspectDbDbStats(flags());
@@ -446,7 +446,7 @@ describe("inspect db query runner", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("renders the header and separator for an empty result set", () => {
+  it.effect("returns table headers and no cells for an empty result set", () => {
     const { layer, out } = setup({ rows: [] });
     return Effect.gen(function* () {
       const { hookData } = yield* inspectDbDbStats(flags());
@@ -455,7 +455,7 @@ describe("inspect db query runner", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits an empty rows array in json mode for no results", () => {
+  it.effect("returns an empty rows array for a JSON result with no matches", () => {
     const { layer, out } = setup({ format: "json", rows: [] });
     return Effect.gen(function* () {
       const { output } = yield* inspectDbDbStats(flags());

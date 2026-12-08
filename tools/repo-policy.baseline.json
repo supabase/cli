@@ -158,7 +158,6 @@
     "apps/cli/src/shared/init/project-init.templates.unit.test.ts": 1
   },
   "comment-ratio": {
-    "apps/cli-e2e/src/server/pg-mock.ts": 1,
     "apps/cli-e2e/src/server/placeholder.ts": 1,
     "apps/cli/scripts/bench-pack.ts": 1,
     "apps/cli/src/auth/errors.ts": 1,

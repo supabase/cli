@@ -5,6 +5,7 @@ import { runSupabaseEffect, withTempHome } from "../../../../tests/helpers/cli.t
 
 import { startPgMock } from "../../../../../cli-e2e/src/server/pg-mock.ts";
 import { renderGlamourTable } from "../../../output/glamour-table.ts";
+import { collationDriftTextFixture } from "./collation-drift/collation-drift.text-fixture.ts";
 import { dbStatsSpec } from "./db-stats/db-stats.query.ts";
 
 import textBaseline from "./inspect-db.text-baseline.json";
@@ -37,14 +38,7 @@ describe("supabase inspect db", () => {
               pg.setState(
                 leaf === "cache-hit"
                   ? { type: "error", error: { code: "42501", message: "fixture query denied" } }
-                  : {
-                      type: "fixture",
-                      fixture: {
-                        columns: ["server_version_num"],
-                        typeOids: [23],
-                        rows: [["150000"]],
-                      },
-                    },
+                  : collationDriftTextFixture,
               );
               const result = yield* runSupabaseEffect(
                 [
