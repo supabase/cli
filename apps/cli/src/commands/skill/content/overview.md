@@ -2,7 +2,7 @@ This guidance matches the installed CLI version. Run `supabase skill display <to
 
 ## Before you run commands
 
-- Run `supabase <command> --help` for exact flags. It is authoritative.
+- The commands and flags a topic shows are exact; use them directly. Run `supabase <command> --help` only for a command or flag the topic does not cover.
 - Replace `<...>` placeholders, such as `<ref>`, with real values before running a command.
 - For commands that return structured results, use `--output-format json` for parsing. It is already the default when an agent is detected. `stream-json` emits NDJSON for long-running commands. `skill display` prints markdown; with `--output-format json` it is in the `markdown` field.
 
