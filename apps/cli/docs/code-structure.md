@@ -45,10 +45,11 @@ Choose the handler by who writes the final result:
 - If the primary result is a byte stream, keep the existing handler. Neither declaration provides executor-owned streaming. Reading a stream internally does not prevent a command from returning a finite result.
 
 Register managed commands with `Command.make`. Every executor-owned declaration requires the same
-`config` the parser uses, including declarations passed directly to `executor.run`. This lets
-telemetry recognize declared choices and aliases. Annotate a flag with `OmitTelemetryAliases`
-only to preserve an existing telemetry contract that does not count its short forms; this does not
-change parsing or the long form's disclosure rules.
+`config` the parser uses, including declarations passed directly to `executor.run`. Telemetry uses
+this config for aliases and choice disclosure. Legacy-output declarations can pass `config` for
+aliases only. For handlers that call `withCommandTelemetry` directly, use `aliasConfig` when the
+parser declarations are needed for alias recognition but not value disclosure. Include any shared
+flags accepted by the command in that config.
 
 Both `withManagedHandler` and `withLegacyOutputHandler` accept an optional `resolveProject`.
 It receives the parsed flags and runs before the handler, with access to the required runtime

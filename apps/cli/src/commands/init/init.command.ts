@@ -68,7 +68,7 @@ export const initCommand = Command.make("init", config).pipe(
     ],
   }),
   Command.withHandler((flags) =>
-    init(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
+    init(flags).pipe(withCommandTelemetry({ flags, aliasConfig: config }), withJsonErrorHandling),
   ),
   // `stdinLayer` satisfies `promptYesNo`'s `Stdin` requirement (via the
   // shared `initProject` IDE prompts). The prompts are gated on a TTY stdin, so

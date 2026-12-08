@@ -1,5 +1,4 @@
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
-import { OmitTelemetryAliases } from "../../../telemetry/command-telemetry.ts";
 import { FlagDocumentation } from "../../../command-internal/flag-documentation.ts";
 import { Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -41,7 +40,6 @@ const config = {
   ),
   jobs: Flag.Int("jobs").pipe(
     Flag.withAlias("j"),
-    Flag.annotate(OmitTelemetryAliases, true),
     Flag.filter(
       (jobs) => jobs >= 0,
       (jobs) => `Expected --jobs to be non-negative, got ${jobs}`,

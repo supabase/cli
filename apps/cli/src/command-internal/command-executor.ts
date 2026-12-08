@@ -111,7 +111,12 @@ type LegacyDeclaration<Flags, Project extends ProjectRef, E, R, PE, PR> = Handle
   R,
   PE,
   PR
-> & { readonly output?: never; readonly hooks?: never };
+> & {
+  readonly output?: never;
+  readonly hooks?: never;
+  // Legacy commands recognize parser aliases without opting into choice disclosure.
+  readonly config?: Readonly<Record<string, Param.Any>>;
+};
 
 type ExecutionDeclaration<
   Flags,
@@ -260,7 +265,9 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         Effect.ensuring(Effect.suspend(() => finalize)),
         withCommandTelemetry({
           flags,
-          ...(declaration.owner === "executor" ? { config: declaration.config } : {}),
+          ...(declaration.owner === "executor"
+            ? { config: declaration.config }
+            : { aliasConfig: declaration.config }),
         }),
       );
 

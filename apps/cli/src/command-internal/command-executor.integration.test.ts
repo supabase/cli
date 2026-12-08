@@ -1,10 +1,10 @@
 import { expect, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stdio } from "effect";
 
-import { Argument, Command } from "effect/cli";
+import { Argument, Command, Flag } from "effect/cli";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
 import { Output } from "../shared/output/output.service.ts";
-import { mockOutput } from "../../tests/helpers/mocks.ts";
+import { mockContextualAnalytics, mockOutput } from "../../tests/helpers/mocks.ts";
 import {
   buildTestRuntime,
   mockCommandPlatformApi,
@@ -68,8 +68,13 @@ it.effect.each(["managed", "legacy"] as const)(
   "%s adapter passes parsed flags and the resolved project to the handler",
   (adapter) => {
     const out = mockOutput({ format: "text" });
+    const analytics = mockContextualAnalytics();
+    const args = ["child", "-m=safe"];
     const runtime = { required: Layer.empty, completion: commandRuntimeLayer(["test"]) };
-    const config = { ref: Argument.String("ref") };
+    const config = {
+      ref: Argument.String("ref"),
+      mode: Flag.Literals("mode", ["safe"]).pipe(Flag.withAlias("m")),
+    };
     const command = Command.make("test", config);
     const configured =
       adapter === "managed"
@@ -78,7 +83,8 @@ it.effect.each(["managed", "legacy"] as const)(
               config,
               output,
               runtime,
-              resolveProject: ({ ref }: { ref: string }) => Effect.succeed(`parent-${ref}`),
+              resolveProject: ({ ref }: Command.Command.Config.Infer<typeof config>) =>
+                Effect.succeed(`parent-${ref}`),
               handler: ({ ref }, project) =>
                 CommandUX.use((ux) =>
                   ux
@@ -89,8 +95,10 @@ it.effect.each(["managed", "legacy"] as const)(
           )
         : command.pipe(
             withLegacyOutputHandler({
+              config,
               runtime,
-              resolveProject: ({ ref }: { ref: string }) => Effect.succeedSome(`parent-${ref}`),
+              resolveProject: ({ ref }: Command.Command.Config.Infer<typeof config>) =>
+                Effect.succeedSome(`parent-${ref}`),
               handler: ({ ref }, project) =>
                 Output.use((writer) =>
                   writer.raw(`${ref}: ${Option.getOrThrow(project).toUpperCase()}\n`),
@@ -98,9 +106,23 @@ it.effect.each(["managed", "legacy"] as const)(
             }),
           );
     return Effect.gen(function* () {
-      yield* Command.runWith(configured, { version: "0.0.0-test" })(["child"]);
+      yield* Command.runWith(configured, { version: "0.0.0-test" })(args);
       expect(out.stdoutText).toBe("child: PARENT-CHILD\n");
-    }).pipe(Effect.provide(Layer.merge(commandExecutorLayer, collaborators(out))));
+      const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
+      expect(events).toHaveLength(1);
+      expect(events[0]?.properties.flags).toEqual({
+        mode: adapter === "managed" ? "safe" : "<redacted>",
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          commandExecutorLayer,
+          collaborators(out),
+          analytics.layer,
+          Stdio.layerTest({ args: Effect.succeed(args) }),
+        ),
+      ),
+    );
   },
 );
 
