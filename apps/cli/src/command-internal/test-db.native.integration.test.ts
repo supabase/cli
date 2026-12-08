@@ -219,8 +219,9 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
             Effect.forkScoped,
           );
           yield* awaitSleepingBackends(1, "60 seconds");
-          yield* Fiber.interrupt(interrupted);
+          const interrupting = yield* Effect.forkScoped(Fiber.interrupt(interrupted));
           yield* awaitSleepingBackends(0, "15 seconds");
+          yield* Fiber.join(interrupting);
 
           if (runtime !== "native") return;
           const partialTap = "not ok 1 - managed tool failed after streaming\n";
