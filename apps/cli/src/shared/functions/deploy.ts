@@ -2511,7 +2511,11 @@ export const validateDeployInputs = Effect.fnUntraced(function* (
 export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
   flags: FunctionsDeployFlags,
   dependencies: DeployFunctionsDependencies,
-  { useLocalBundler, explicitLocalBundler, jobs }: Effect.Success<ReturnType<typeof validateDeployInputs>>,
+  {
+    useLocalBundler,
+    explicitLocalBundler,
+    jobs,
+  }: Effect.Success<ReturnType<typeof validateDeployInputs>>,
 ) {
   const output = yield* Output;
   const path = yield* Path.Path;
