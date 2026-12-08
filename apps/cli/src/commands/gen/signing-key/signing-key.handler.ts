@@ -306,7 +306,9 @@ export const genSigningKey = Effect.fn("gen.signing-key")(function* (flags: GenS
         }),
       );
       if (!created) {
-        return yield* writeError(`${actualPath} already exists`);
+        return yield* writeError(
+          `${actualPath} already exists, run the command again if it is a valid keys file, or point signing_keys_path at an unused path`,
+        );
       }
     }
 

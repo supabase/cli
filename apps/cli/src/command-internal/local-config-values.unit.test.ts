@@ -600,6 +600,27 @@ describe("resolveLocalConfigValues", () => {
       }).pipe(Effect.provide(BunServices.layer)),
     );
 
+    it.live.skipIf(process.platform === "win32")(
+      "does not suggest generating a key for a dangling keys path link",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const supabaseDir = path.join(tempRoot.current, "supabase");
+          yield* fs.makeDirectory(supabaseDir, { recursive: true });
+          yield* fs.symlink(
+            path.join(supabaseDir, "nowhere.json"),
+            path.join(supabaseDir, "keys.json"),
+          );
+          const config = baseConfig({ auth: { signing_keys_path: "keys.json" } });
+          const { message } = yield* Effect.flip(
+            resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+          );
+          expect(message).toContain("failed to read signing keys: ");
+          expect(message).not.toContain("gen signing-key");
+        }).pipe(Effect.provide(BunServices.layer)),
+    );
+
     it.live("throws an error when the signing keys file is malformed JSON", () =>
       Effect.gen(function* () {
         const supabaseDir = yield* join(tempRoot.current, "supabase");

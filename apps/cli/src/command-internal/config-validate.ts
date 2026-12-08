@@ -213,12 +213,24 @@ const CREATE_SIGNING_KEYS_COMMAND = "supabase gen signing-key --append";
 /** The help for a signing keys file that {@link canCreateSigningKeys} says the command creates. */
 export const CREATE_SIGNING_KEYS_HELP = `run \`${CREATE_SIGNING_KEYS_COMMAND}\` to create it`;
 
-/** Whether `gen signing-key --append` creates the file: it is missing and not an unresolved `env()`. */
-export const canCreateSigningKeys = (
+/**
+ * Whether `gen signing-key --append` creates the file: it is missing, not an unresolved `env()`,
+ * and not a dangling link, which also reads as missing but is never written through.
+ */
+export const canCreateSigningKeys = Effect.fnUntraced(function* (
+  absolutePath: string,
   signingKeysPath: string,
   error: PlatformError.PlatformError,
-): boolean =>
-  Predicate.isTagged(error.reason, "NotFound") && !ENV_CAPTURE_REGEX.test(signingKeysPath);
+) {
+  if (!Predicate.isTagged(error.reason, "NotFound") || ENV_CAPTURE_REGEX.test(signingKeysPath)) {
+    return false;
+  }
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.readLink(absolutePath).pipe(
+    Effect.as(false),
+    Effect.orElseSucceed(() => true),
+  );
+});
 
 /** `failed to read signing keys: ${msg(cause)}`, naming the command that creates a missing file. */
 export function signingKeysReadErrorMessage(cause: unknown, creatable = false): string {

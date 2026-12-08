@@ -83,14 +83,14 @@ export const readSigningKeys = Effect.fnUntraced(function* (
   const absolutePath = resolveSigningKeysPath(path, workdir, signingKeysPath);
   const contents = yield* io.readText(absolutePath).pipe(
     Effect.flatten,
-    Effect.mapError(
-      (cause) =>
-        new ConfigValidateError(
-          signingKeysReadErrorMessage(
-            io.readFailureCause(cause),
-            canCreateSigningKeys(signingKeysPath, cause),
+    Effect.catchTag("PlatformError", (cause) =>
+      Effect.flatMap(canCreateSigningKeys(absolutePath, signingKeysPath, cause), (creatable) =>
+        Effect.fail(
+          new ConfigValidateError(
+            signingKeysReadErrorMessage(io.readFailureCause(cause), creatable),
           ),
         ),
+      ),
     ),
   );
   const parsed = yield* Effect.try({
