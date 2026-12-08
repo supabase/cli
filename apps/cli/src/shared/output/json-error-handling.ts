@@ -18,7 +18,7 @@ export const withJsonErrorHandling = <A, E, R>(
         const output = yield* Output;
         const processControl = yield* ProcessControl;
         if (isMissingLoginError(error) && (yield* agentDetected)) {
-          yield* ignoreStdoutClosed(emitAgentSignupHint({ error }));
+          yield* emitAgentSignupHint({ error });
         }
         if (output.format === "text") return yield* Effect.fail(error);
         // `Runtime.getErrorExitCode` defaults to 1 unless the error opts in via
