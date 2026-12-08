@@ -1,7 +1,12 @@
 import { BunPath } from "@effect/platform-bun";
 import { Effect, Path } from "effect";
 import { describe, expect, it } from "vitest";
-import { parseImportMap, scopesForFunction, withImportScopes } from "./functions-import-scopes.ts";
+import {
+  parseImportMap,
+  scopesForFunction,
+  withImportScopes,
+  withoutImportScopes,
+} from "./functions-import-scopes.ts";
 
 const posix = Effect.runSync(Effect.provide(Path.Path, BunPath.layerPosix));
 
@@ -107,5 +112,35 @@ describe("withImportScopes", () => {
     const template = `{"imports":{}}`;
 
     expect(withImportScopes(template, {})).toBe(template);
+  });
+});
+
+describe("withoutImportScopes", () => {
+  const config = JSON.stringify({
+    imports: { shared: "npm:shared@1" },
+    scopes: {
+      "./functions/a/": { lib: "npm:ms@1" },
+      "./functions/a-b/": { lib: "npm:ms@2" },
+      "./vendor/": { lib: "npm:ms@3" },
+    },
+  });
+
+  it("drops only the scopes under the named functions' directories", () => {
+    const result: unknown = JSON.parse(withoutImportScopes(config, ["a"]));
+
+    expect(result).toEqual({
+      imports: { shared: "npm:shared@1" },
+      scopes: { "./functions/a-b/": { lib: "npm:ms@2" }, "./vendor/": { lib: "npm:ms@3" } },
+    });
+  });
+
+  it("omits the scopes field once none are left", () => {
+    const only = JSON.stringify({ scopes: { "./functions/a/": { lib: "npm:ms@1" } } });
+
+    expect(JSON.parse(withoutImportScopes(only, ["a"]))).toEqual({});
+  });
+
+  it("returns the config untouched when no scope belongs to the functions", () => {
+    expect(withoutImportScopes(config, ["zzz"])).toBe(config);
   });
 });

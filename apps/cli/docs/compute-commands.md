@@ -125,6 +125,20 @@ supabase compute functions new api --function hello --function webhook
 as `--function all`. A slug the project has not deployed is an error, reported before anything is
 written.
 
+#### One compute per function
+
+`--each` creates a compute for every selected function, named after its slug, instead of one compute
+for all of them:
+
+```sh
+supabase compute functions new --each --function hello --function webhook
+```
+
+It takes no compute name. Every slug must be a valid compute name (lowercase letters, digits and
+`-`), and every name and directory is checked before anything is written. If a later compute fails,
+the ones already created stay and the command lists them. Deploy them together with
+`supabase compute push`.
+
 The command then scaffolds the compute, downloads each selected function into
 `supabase/compute/<name>/functions/<slug>/`, and records `[compute.<name>]` in the config. Functions
 are unbundled with Docker when it is running and on the server otherwise. If any step fails, what the
@@ -230,6 +244,33 @@ functions with no import map of their own.
   not update the root `deno.json`; edit the matching scope there as well.
 - A function's remote dependencies are not cached at build time, so its first request can be slow.
 
+### Pulling more functions
+
+`supabase compute functions pull <name>` downloads more deployed functions into a compute that
+`compute functions new` created. It takes the project from the linked project or `--remote`, offers
+the same picker, and accepts `--function <slug>`. The functions are added to `functions.json`, and
+their import scopes to `deno.json`.
+
+```sh
+supabase compute functions pull api --function checkout
+```
+
+A function the compute already holds is skipped with a warning, so edits you made are never
+replaced by accident. Pass `--force` to replace the local copy with the deployed version, discarding
+those edits. If a download fails, the directories that run created are removed and `functions.json`
+is left as it was.
+
+### Removing functions
+
+`supabase compute functions delete <name>` removes functions from a compute on disk: their
+directories, their `functions.json` entries and the import scopes generated for them. A terminal is
+asked which functions to remove and to confirm; scripts pass `--function <slug>` and `--yes`. It does
+not touch the deployed compute, which keeps serving the function until the next `compute push`.
+
+```sh
+supabase compute functions delete api --function checkout --yes
+```
+
 ### Adding a function
 
 `supabase functions new` writes to `supabase/functions/`, not into a compute, so add a function to a
@@ -256,7 +297,7 @@ migrated compute by hand:
 5. Run `supabase compute push <name>`, then call `<url>/<slug>`, with a user's access token when
    `verify_jwt` is true. `supabase compute status <name>` shows the URL.
 
-To remove a function, delete its directory and its `functions.json` entry, then push again.
+To remove a function, use `compute functions delete`, then push again.
 
 ### Troubleshooting
 

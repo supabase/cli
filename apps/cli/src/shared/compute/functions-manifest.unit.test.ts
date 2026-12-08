@@ -1,7 +1,15 @@
 import { BunPath } from "@effect/platform-bun";
 import { Effect, Path } from "effect";
 import { describe, expect, it } from "vitest";
-import { buildFunctionsManifest, entrypointFor, importMapFor } from "./functions-manifest.ts";
+import {
+  buildFunctionsManifest,
+  decodeFunctionsManifest,
+  encodeFunctionsManifest,
+  entrypointFor,
+  importMapFor,
+  mergeFunctionsManifest,
+  withoutFunctions,
+} from "./functions-manifest.ts";
 
 const posix = Effect.runSync(Effect.provide(Path.Path, BunPath.layerPosix));
 
@@ -85,5 +93,32 @@ describe("functions manifest", () => {
     it("has nothing to rebase when none is recorded", () => {
       expect(importMapFor(posix, remote("a", { import_map_path: null }))).toBeUndefined();
     });
+  });
+});
+
+describe("functions manifest editing", () => {
+  const manifest = buildFunctionsManifest([remote("b"), remote("d")]);
+
+  it("round-trips through the file format", () => {
+    expect(decodeFunctionsManifest(encodeFunctionsManifest(manifest))).toEqual(manifest);
+  });
+
+  it("reads nothing from a file that is not a manifest", () => {
+    expect(decodeFunctionsManifest("not json")).toBeUndefined();
+    expect(decodeFunctionsManifest(`{"functions":{"a":{}}}`)).toBeUndefined();
+  });
+
+  it("merges by slug with the added entry winning, kept sorted", () => {
+    const merged = mergeFunctionsManifest(
+      manifest,
+      buildFunctionsManifest([remote("a"), remote("d", { version: 9 })]),
+    );
+
+    expect(Object.keys(merged.functions)).toEqual(["a", "b", "d"]);
+    expect(merged.functions["d"]?.version).toBe(9);
+  });
+
+  it("removes only the named functions", () => {
+    expect(Object.keys(withoutFunctions(manifest, ["b"]).functions)).toEqual(["d"]);
   });
 });
