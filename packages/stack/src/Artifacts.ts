@@ -590,23 +590,23 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
   realtime: definition(
     "realtime",
     {
-      upstreamVersion: "v2.189.1",
+      upstreamVersion: "v2.190.0",
       revision: 0,
       image:
-        "ghcr.io/supabase/cli/realtime:v2.189.1-r0@sha256:619dca29ac4d44f933a8fff488f5b3915432c20742ec5ae5f459759311859a35",
-      upstreamImage: "supabase/realtime:v2.189.1",
+        "ghcr.io/supabase/cli/realtime:v2.190.0-r0@sha256:421fe9a486e215174244abcfd5f932dfc2d44c52cc298dd7e94a59309faf56f8",
+      upstreamImage: "supabase/realtime:v2.190.0",
       natives: {
         "darwin-arm64": {
-          archive: "77e8526f97f21762c6e4625e518209340f98cf1f5c8003314d44b20b184aefae",
-          manifest: "50ba53c8654ebfbde4874c19b171a481c13bc7d2fcedb722ff67dacb45d87ecb",
+          archive: "87c455e444c1436b114fb5dffa77f93d39586331d6b6db1511e8b4a42f6319ef",
+          manifest: "5f24e3f00e1a00ad9ef92432112f6538acfff7ddafb97dd9781085db9857b845",
         },
         "linux-amd64": {
-          archive: "50b8aa78f0a8419b8571113dda8c8162821fe2ebe567c2a98e90cb5e93438e01",
-          manifest: "1484086542b29b2bb01116435ee3c97107637aa4cf7920ad3f018582b14ec157",
+          archive: "ce616b8bd0073a89220e24aac67ea8acb87b25e75bd989b26d76863744b4fede",
+          manifest: "b37528ae431a5210831a343fba751dcb9d3964b59ea10ab8659524fdebf061e6",
         },
         "linux-arm64": {
-          archive: "3b57797e0bc3497d62686d9f699b6f7cd33ba6e56987e029d14147a31b679f56",
-          manifest: "049b3a59d4e59f94206772cf90ec68e0fa4f3d2a519ef832aaad8024909ca5ac",
+          archive: "47fc9afc92acdc3255e26ad3687e4732235d3727938520c20e35e139fdbb2b01",
+          manifest: "c881e3f2809934c35cee4cfd05ae9e96b8cbb30bb2dd1bbd7711c4fe364815e3",
         },
       },
     },
