@@ -45,7 +45,10 @@ const decodeSpec = (bytes: Buffer): LaunchSpec | undefined => {
   if (!isRecord(value) || typeof value.executable !== "string") return undefined;
   const { args, env, cwd, uid, gid, artifactLockPath, gracefulStopSignal, gracefulStopTimeoutMs } =
     value;
-  if (args !== undefined && !(Array.isArray(args) && args.every((a) => typeof a === "string")))
+  if (
+    args !== undefined &&
+    !(Array.isArray(args) && args.every((a): a is string => typeof a === "string"))
+  )
     return undefined;
   if (
     env !== undefined &&
@@ -75,12 +78,12 @@ const decodeSpec = (bytes: Buffer): LaunchSpec | undefined => {
     return undefined;
   return {
     executable: value.executable,
-    args: (args as ReadonlyArray<string> | undefined) ?? [],
-    cwd: cwd as string | undefined,
+    args: args ?? [],
+    cwd,
     env: env as Record<string, string> | undefined,
-    uid: uid as number | undefined,
-    gid: gid as number | undefined,
-    artifactLockPath: artifactLockPath as string | undefined,
+    uid,
+    gid,
+    artifactLockPath,
     ...(gracefulStopSignal === undefined ? {} : { gracefulStopSignal }),
     ...(gracefulStopTimeoutMs === undefined ? {} : { gracefulStopTimeoutMs }),
   };
