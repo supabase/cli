@@ -180,6 +180,18 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
           expect(failedOutput.stdoutText).toContain("not ok");
           yield* assertPgtapDropped.pipe(Effect.provide(services));
 
+          const parallelOutput = mockOutput();
+          const parallelExit = yield* Effect.exit(
+            testDb({ ...flags(tests), jobs: Option.some(2) }).pipe(
+              Effect.provide(Layer.merge(services, parallelOutput.layer)),
+            ),
+          );
+          expect(Exit.isFailure(parallelExit)).toBe(true);
+          expect(parallelOutput.stdoutText).toMatch(/^ok 1 - runs as postgres$/m);
+          expect(parallelOutput.stdoutText).toMatch(/^not ok 1 - managed pgTAP failure$/m);
+          expect(parallelOutput.stdoutText).toContain("Result: FAIL");
+          yield* assertPgtapDropped.pipe(Effect.provide(services));
+
           if (runtime !== "native") return;
           const partialTap = "not ok 1 - managed tool failed after streaming\n";
           const jsonOutput = mockOutput({ format: "json" });

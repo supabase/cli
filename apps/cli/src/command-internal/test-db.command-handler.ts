@@ -44,7 +44,7 @@ export const testDbConfig = {
       (jobs) => `Expected --jobs to be positive, got ${jobs}`,
     ),
     Flag.withDescription(
-      "Maximum number of test files to run in parallel. Not for files that share DDL or fixture rows, or need a setup file to run first.",
+      "Maximum number of test files to run in parallel. Use it only for independent test files. Files that change the same database objects, share fixture rows, or need a setup file to run first can fail when run in parallel.",
     ),
     Flag.annotate(FlagDocumentation, { defaultValue: "" }),
     Flag.optional,
