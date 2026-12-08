@@ -24,7 +24,7 @@ import { Output } from "../shared/output/output.service.ts";
 import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
 import type { TestDbFlags } from "./test-db.command-handler.ts";
 import { TestDbEnablePgtapError, TestDbNoTestsError, TestDbRunError } from "./test-db.errors.ts";
-import { buildPgProveArgs, pgProveMajor } from "./test-db.pg-prove-args.ts";
+import { buildPgProveArgs, pgProveMajor, pgProveOptions } from "./test-db.pg-prove-args.ts";
 import { currentStackBackend } from "./stack-backend.ts";
 import {
   rewriteDumpHostForToolContainer,
@@ -143,6 +143,7 @@ export const testDb = Effect.fn("test.db")(function* (flags: TestDbFlags) {
       cwd: runtimeInfo.cwd,
       workdir: cliSettings.workdir,
       debug,
+      jobs: flags.jobs,
     });
 
     const backend = yield* currentStackBackend;
@@ -300,7 +301,7 @@ export const testDb = Effect.fn("test.db")(function* (flags: TestDbFlags) {
               : path.extname(hostPath) !== ""
                 ? path.dirname(hostPath)
                 : hostPath;
-          const nativeArgs = ["pg_prove", "--ext", ".pg", "--ext", ".sql", "-r", ...args.hostPaths];
+          const nativeArgs = ["pg_prove", ...pgProveOptions(flags.jobs), ...args.hostPaths];
           if (debug) nativeArgs.push("--verbose");
           return yield* bundled.run({
             pin,

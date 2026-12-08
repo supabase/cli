@@ -48,6 +48,7 @@ const databaseCreation = {
 
 const flags = (path: string) => ({
   paths: [path],
+  jobs: Option.none<number>(),
   remote: Option.none(),
   dbUrl: Option.none<string>(),
   linked: false,
@@ -208,6 +209,7 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
               if (options?.stdout === undefined)
                 return Effect.die("Postgres command requires a stdout sink");
               const stdout = options.stdout;
+              expect("args" in options && options.args?.slice(5, 7)).toEqual(["-j", "2"]);
               return Effect.gen(function* () {
                 yield* stdout(new TextEncoder().encode(partialTap));
                 return yield* new StackError({
@@ -229,7 +231,7 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
                 },
               }),
           });
-          yield* runTestDbCommand(flags(failing)).pipe(
+          yield* runTestDbCommand({ ...flags(failing), jobs: Option.some(2) }).pipe(
             Effect.provide(
               Layer.mergeAll(
                 services,
