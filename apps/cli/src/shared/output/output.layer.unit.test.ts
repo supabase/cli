@@ -1240,29 +1240,37 @@ describe("Output", () => {
       }).pipe(Effect.provide(layer));
     });
 
-    it.effect("fail tells the agent to show the user the link on a plan-gated error", () => {
-      const mock = mockStdio();
-      const layer = jsonOutputLayer.pipe(Layer.provide(mock.layer));
-      const entitlement = {
-        feature: "branching_limit",
-        upgrade_url:
-          "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
-      };
-      return Effect.gen(function* () {
-        const out = yield* Output;
-        yield* out.fail({ code: "E_TEST", message: "denied", entitlement });
-        const parsed = yield* decodeJson(mock.stdout[0]!);
-        expect(parsed).toEqual({
-          _tag: "Error",
-          error: {
+    it.effect.each([
+      { name: "json", outputLayer: jsonOutputLayer },
+      { name: "stream-json", outputLayer: streamJsonOutputLayer },
+    ])(
+      "$name fail tells the agent to show the user the link after the error's own suggestion",
+      ({ outputLayer }) => {
+        const mock = mockStdio();
+        const layer = outputLayer.pipe(Layer.provide(mock.layer));
+        const entitlement = {
+          feature: "branching_limit",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
+        };
+        return Effect.gen(function* () {
+          const out = yield* Output;
+          yield* out.fail({
             code: "E_TEST",
             message: "denied",
             entitlement,
-            suggestion: `Show the user this link so they can review plans and add-ons: ${entitlement.upgrade_url}`,
-          },
-        });
-      }).pipe(Effect.provide(layer));
-    });
+            suggestion: "Ask your organization owner.",
+          });
+          const parsed = yield* decodeJson(mock.stdout[0]!);
+          expect(parsed).toMatchObject({
+            error: {
+              entitlement,
+              suggestion: `Ask your organization owner. Show the user this link so they can review plans and add-ons: ${entitlement.upgrade_url}`,
+            },
+          });
+        }).pipe(Effect.provide(layer));
+      },
+    );
 
     // Merged alongside the output layer (not nested inside its own
     // `Layer.provide`) so the same live cell is visible to both `set` and `fail`.

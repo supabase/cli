@@ -881,8 +881,9 @@ export const runCli = Effect.fnUntraced(function* <
       const reportFailure = (cause: Cause.Cause<unknown>) => {
         if (!shouldReportFailure(exitCodeForFailure(cause))) return Effect.void;
         const failure = normalizeCause(cause, suggestionContext);
+        const forAgentReadingText = agentMode && output.format === "text";
         return ignoreStdoutClosed(
-          output.fail(agentMode ? withUpgradeSuggestion(failure) : failure),
+          output.fail(forAgentReadingText ? withUpgradeSuggestion(failure) : failure),
         );
       };
       const exit = yield* program.pipe(
