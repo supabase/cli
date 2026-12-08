@@ -3,7 +3,10 @@ import { Effect } from "effect";
 
 import { runSupabaseEffect, stripAnsi } from "../../tests/helpers/cli.ts";
 
-const NO_TOKEN = { SUPABASE_ACCESS_TOKEN: undefined };
+const NO_TOKEN = {
+  SUPABASE_ACCESS_TOKEN: undefined,
+  SUPABASE_PROFILE: undefined,
+};
 const MISSING_TOKEN = "Access token not provided";
 const SIGN_UP =
   "If your human has no Supabase account, ask them to sign up at https://supabase.com/dashboard/sign-up";
@@ -50,6 +53,25 @@ describe("agent sign-up hint when no one is logged in", () => {
     }),
   );
 
+  it.live("keeps stdout one JSON error envelope and puts the hint on stderr", () =>
+    Effect.gen(function* () {
+      const { exitCode, stdout, stderr } = yield* runSupabaseEffect(
+        ["projects", "list", "--agent", "yes", "--output-format", "json"],
+        { env: NO_TOKEN },
+      );
+      expect(exitCode).toBe(1);
+      expect(JSON.parse(stdout)).toEqual(
+        expect.objectContaining({
+          error: expect.objectContaining({
+            code: "AccessTokenRequiredError",
+          }),
+        }),
+      );
+      expect(stdout).not.toContain("sign-up");
+      expect(stripAnsi(stderr)).toContain(SIGN_UP);
+    }),
+  );
+
   it.live("emits the hint as a stream-json log event before the error event", () =>
     Effect.gen(function* () {
       const { exitCode, stdout } = yield* runSupabaseEffect(
@@ -62,10 +84,15 @@ describe("agent sign-up hint when no one is logged in", () => {
         .map((line) => JSON.parse(line));
       expect(exitCode).toBe(1);
       expect(events).toEqual([
-        expect.objectContaining({ type: "log", message: expect.stringContaining(SIGN_UP) }),
+        expect.objectContaining({
+          type: "log",
+          message: expect.stringContaining(SIGN_UP),
+        }),
         expect.objectContaining({
           type: "error",
-          error: expect.objectContaining({ code: "AccessTokenRequiredError" }),
+          error: expect.objectContaining({
+            code: "AccessTokenRequiredError",
+          }),
         }),
       ]);
     }),
