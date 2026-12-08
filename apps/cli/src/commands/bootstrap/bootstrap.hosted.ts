@@ -42,6 +42,7 @@ import {
   type StarterTemplate,
   type HostedTemplateManifest,
 } from "./bootstrap.templates.ts";
+import { waitForProjectHealth } from "./bootstrap.health.ts";
 import { applyHostedMigrations } from "./bootstrap.migrations.ts";
 import type { BootstrapFlags } from "./bootstrap.command.ts";
 
@@ -63,6 +64,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
   options: {
     readonly readinessSchedule?: Schedule.Schedule<unknown>;
     readonly pollSchedule?: Schedule.Schedule<unknown>;
+    readonly projectReadinessSchedule?: Schedule.Schedule<unknown>;
   } = {},
 ) {
   const settings = yield* CommandSettings;
@@ -208,6 +210,8 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           Option.contains(selectedCompute.value, false)
         )
           return yield* invalid("The selected project configuration explicitly disables Compute.");
+        if (flags.newProject && projectRef !== undefined)
+          yield* waitForProjectHealth(projectRef, options.projectReadinessSchedule);
         let existing = projectRef === undefined ? [] : yield* listCompute(api, projectRef);
         const collision = existing.find((compute) => compute.name === manifest.compute);
         if (collision !== undefined && receipt?.acceptedSpec === undefined) {
@@ -340,6 +344,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           yield* fs.makeDirectory(path.dirname(receiptPath), { recursive: true });
           yield* fs.writeFileString(`${receiptPath}.tmp`, JSON.stringify(receipt));
           yield* fs.rename(`${receiptPath}.tmp`, receiptPath);
+          yield* waitForProjectHealth(projectRef, options.projectReadinessSchedule);
           existing = yield* listCompute(api, projectRef);
           if (existing.some((compute) => compute.name === manifest.compute))
             return yield* invalid(

@@ -1,5 +1,4 @@
 import { DateTime, Effect, Exit, FileSystem, Option, Path, Ref, Schedule, Schema } from "effect";
-import type * as HttpClientError from "effect/http/HttpClientError";
 
 import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
 import { CliConfigKeys } from "../../config/cli-config-keys.ts";
@@ -22,7 +21,6 @@ import { Tty } from "../../shared/runtime/tty.service.ts";
 import { aqua, bold } from "../../command-internal/colors.ts";
 import { ensureLogin } from "../../command-internal/ensure-login.ts";
 import { getProjectApiKeys } from "../../command-internal/get-api-keys.ts";
-import { sanitizeErrorBody } from "../../command-internal/http-errors.ts";
 import type { ConnectSuggestionContext } from "../../command-internal/connect-errors.ts";
 import { resolveLinkedConn } from "../../command-internal/db-config.layer.ts";
 import { pinSupabaseTls } from "../../command-internal/supabase-tls.ts";
@@ -51,7 +49,6 @@ import { initProject } from "../../shared/init/project-init.ts";
 import { buildDotEnv, marshalDotEnv } from "./bootstrap.dotenv.ts";
 import {
   BootstrapDotEnvParseError,
-  BootstrapHealthError,
   BootstrapInvalidTemplateError,
   BootstrapOverwriteDeclinedError,
   BootstrapWorkdirReadError,
@@ -68,6 +65,7 @@ import {
   TemplateService,
   HostedTemplateManifest,
 } from "./bootstrap.templates.ts";
+import { waitForProjectHealth } from "./bootstrap.health.ts";
 import { bootstrapHosted } from "./bootstrap.hosted.ts";
 import type { BootstrapFlags } from "./bootstrap.command.ts";
 
@@ -116,7 +114,9 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
             }),
         ),
       );
-      return yield* bootstrapHosted({ ...starter, hosted }, flags);
+      return yield* bootstrapHosted({ ...starter, hosted }, flags, {
+        projectReadinessSchedule: retrySchedule,
+      });
     }
 
     if (flags.newProject || Option.isSome(flags.remote) || Option.isSome(flags.projectRef)) {
@@ -333,35 +333,7 @@ const bootstrapLegacy = Effect.fn("bootstrap.legacy")(function* (
         });
       }
 
-      const healthNotify = yield* bootstrapRetryNotify;
-      yield* Effect.gen(function* () {
-        if (isText) yield* output.raw("Checking project health...\n", "stderr");
-        const services = yield* api.v1
-          .getServicesHealth({ ref: projectRef, services: ["db"] })
-          .pipe(
-            Effect.catchTags({
-              HttpClientError: mapHealthHttpError,
-              SchemaError: (cause) =>
-                Effect.fail(
-                  new BootstrapHealthError({ message: `Error status 0: ${cause}`, decode: true }),
-                ),
-              HttpBodyError: healthTransportError,
-              SupabaseApiInputError: healthTransportError,
-            }),
-          );
-        for (const service of services) {
-          if (!service.healthy) {
-            return yield* new BootstrapHealthError({
-              message: `Service not healthy: ${service.name} (${service.status})`,
-            });
-          }
-        }
-      }).pipe(
-        Effect.withTracerEnabled(false),
-        healthNotify,
-        Effect.retry(retry),
-        Effect.withSpan("bootstrap.waitHealthy"),
-      );
+      yield* waitForProjectHealth(projectRef, retrySchedule);
 
       // Uses a naive direct-host db config with no IPv6/pooler fallback, since `.env` is written
       // for reference only and, unlike the push connection below, is never used to actually connect.
@@ -489,21 +461,3 @@ const bootstrapLegacy = Effect.fn("bootstrap.legacy")(function* (
     ),
   );
 });
-
-const healthTransportError = (cause: unknown) =>
-  Effect.fail(new BootstrapHealthError({ message: `Error status 0: ${cause}`, transport: true }));
-
-// Non-200 branch: `Error status <status>: <body>`.
-const mapHealthHttpError = (
-  cause: HttpClientError.HttpClientError,
-): Effect.Effect<never, BootstrapHealthError> => {
-  if (cause.response === undefined) return healthTransportError(cause);
-  const status = cause.response.status;
-  return cause.response.text.pipe(
-    Effect.orElseSucceed(() => ""),
-    Effect.map(sanitizeErrorBody),
-    Effect.flatMap((body) =>
-      Effect.fail(new BootstrapHealthError({ message: `Error status ${status}: ${body}`, status })),
-    ),
-  );
-};

@@ -361,9 +361,14 @@ describe("hosted bootstrap", () => {
                 organization_id: "org-1",
                 organization_slug: "org-1",
                 region: "us-east-1",
-                status: "ACTIVE_HEALTHY",
+                status: "COMING_UP",
               },
             },
+            [`GET /v1/projects/${COMPUTE_PROJECT_REF}/health`]: [
+              { status: 404, body: { message: "Project is initializing" } },
+              { status: 200, body: [{ name: "db", healthy: false, status: "COMING_UP" }] },
+              { status: 200, body: [{ name: "db", healthy: true, status: "ACTIVE_HEALTHY" }] },
+            ],
             [`GET /v1/projects/${COMPUTE_PROJECT_REF}/api-keys`]: {
               status: 200,
               body: [{ name: "service_role", api_key: "fixture-service-role" }],
@@ -377,16 +382,20 @@ describe("hosted bootstrap", () => {
           "json",
         );
         const createFlags = flags({ newProject: true, remote: Option.none() });
-        yield* bootstrap(createFlags).pipe(Effect.provide(test.layer));
+        yield* bootstrap(createFlags, Schedule.recurs(2)).pipe(Effect.provide(test.layer));
         expect(test.opened).toEqual([]);
         expect(JSON.parse(test.out.stdoutText)).toMatchObject({
           template: "hosted-demo",
           project_ref: COMPUTE_PROJECT_REF,
           ready: true,
         });
+        const healthRoute = `GET /v1/projects/${COMPUTE_PROJECT_REF}/health`;
+        expect(test.http.routeKeys.filter((route) => route === healthRoute)).toHaveLength(3);
+        const healthyIndex = test.http.routeKeys.lastIndexOf(healthRoute);
+        expect(test.http.routeKeys.indexOf(`GET ${computeRoute()}`)).toBeGreaterThan(healthyIndex);
         const bucketIndex = test.http.routeKeys.indexOf("POST /storage/v1/bucket");
         const deployIndex = test.http.routeKeys.indexOf(`POST ${computeRoute("/web/deploy")}`);
-        expect(bucketIndex).toBeGreaterThan(-1);
+        expect(bucketIndex).toBeGreaterThan(healthyIndex);
         expect(deployIndex).toBeGreaterThan(bucketIndex);
         expect(
           JSON.parse(
@@ -396,7 +405,7 @@ describe("hosted bootstrap", () => {
             )?.body ?? "null",
           ),
         ).toMatchObject({ name: "uploads", public: false });
-        yield* bootstrap(createFlags).pipe(Effect.provide(test.layer));
+        yield* bootstrap(createFlags, Schedule.recurs(2)).pipe(Effect.provide(test.layer));
         expect(test.http.routeKeys.filter((route) => route === "POST /v1/projects")).toHaveLength(
           1,
         );
