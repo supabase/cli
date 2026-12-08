@@ -2,8 +2,8 @@ Use `supabase storage` to list, copy, move, and delete Storage objects. Read the
 
 ## Before you run anything
 
-- Every `storage` subcommand, reads included, needs `--experimental` (or `SUPABASE_EXPERIMENTAL=1`); `--help` does not mention it.
-- Storage commands act on the local stack unless `--remote` is passed. Local commands need the running stack, as in the overview.
+- Every `storage` subcommand, reads included, needs `--experimental` (or `SUPABASE_EXPERIMENTAL=1`).
+- Storage commands act on the local stack unless `--remote` is passed.
 - Each run prints `Target: ...` on stderr. Check it before you trust the result.
 
 ## Paths
@@ -29,16 +29,16 @@ Use `supabase storage` to list, copy, move, and delete Storage objects. Read the
 ## ls, mv, and rm
 
 - `ls` is read-only. Without `-r` it lists one level; with `-r` it returns full object paths.
-- `mv` works only inside one bucket. Moving across buckets fails with "Moving between buckets is unsupported". To move across buckets, download with `cp -r` from `ss:///<bucket>/` (a bare `ss:///<bucket>` also copies sibling buckets sharing the name prefix) into a new empty local directory, check the local tree, run `ls -r` on the target prefix (a recursive upload overwrites existing keys), upload with `cp -r`, then `ls -r` again to confirm every key, since nesting can change them. This does not keep metadata: `Cache-Control` resets to `max-age=3600` unless you pass `--cache-control`, the content type is re-detected, and custom metadata is dropped. Check what matters before asking the user to approve `rm` of the originals. At least one path must name an object, not a bare bucket.
-- `rm` of an object needs the full path. A bucket-only path, or a path ending in `/`, without `-r` fails with "You must specify -r flag to delete directories." `rm -r ss:///<bucket>` deletes every object in the bucket and then the bucket itself.
+- `mv` works only inside one bucket. Moving across buckets fails with "Moving between buckets is unsupported". To move across buckets, download with `cp -r` from the source prefix (for a whole bucket, `ss:///<bucket>/`; a bare `ss:///<bucket>` also copies sibling buckets sharing the name prefix) into a new empty local directory, check the local tree, run `ls -r` on the target prefix, upload with `cp -r`, then `ls -r` again to confirm every key, since nesting can change them. This does not keep metadata: `Cache-Control` resets to `max-age=3600` unless you pass `--cache-control`, the content type is re-detected, and custom metadata is dropped. Check what matters before asking the user to approve `rm` of the originals. At least one path must name an object, not a bare bucket.
+- `rm` of an object needs the full path. A bucket-only path, or a path ending in `/`, without `-r` fails with "You must specify -r flag to delete directories." `rm -r ss:///<bucket>`, with or without the trailing slash, deletes every object in the bucket and then the bucket itself.
 - Never run `rm -r` with no path. It deletes every object in every bucket, and the buckets.
-- `rm` of an object that does not exist, without `-r`, exits 0 and writes `Object not found: <path>` to stderr. Check `deleted` in the JSON result and stderr before you report success. With `-r`, a missing path fails.
+- `rm` of an object that does not exist, without `-r`, exits 0 and writes `Object not found: <path>` to stderr. Check `deleted` in the JSON result and stderr before you report success. With `-r`, a missing prefix fails; for a bucket, check `buckets_deleted`.
 
 ## Approval and read-only commands
 
 - No approval on any target: `ls`, and `cp` downloads, which only read from Storage.
 - Changes: `cp` uploads, `mv`, and `rm`. On a hosted target, resolve the ref and inspect the affected paths with `ls -r` first, using `ss:///<bucket>/` with the trailing slash, because `ss:///<bucket>` also matches other buckets that share the name prefix. Show the user the exact command, the ref, the object paths, and the count, and get approval before you run the change. Do not rely on the confirmation error: it does not list the objects, and it does not appear when `SUPABASE_YES` is set. After approval, run it with `--remote=<ref>` and `--yes` added.
-- `rm` is irreversible: there is no trash. Say so when you ask.
+- `rm` is irreversible: there is no trash.
 - Local `rm` needs the same approval before the first run: show the user the paths. Do not rely on the confirmation error: it does not appear when `SUPABASE_YES` is set in the shell or in `supabase/.env`. Otherwise, in a non-text output format (the agent default), it fails with "Deleting objects needs confirmation..."; after approval, re-run with `--yes` added. Local `cp` and `mv` need no approval.
 
 ## Gateway credentials
@@ -56,10 +56,10 @@ Use `supabase storage` to list, copy, move, and delete Storage objects. Read the
 - "Anon key not found.": the Management API returned neither key. Confirm the ref in `--remote=<ref>`, then ask the user to run `supabase login` or provide a token that can read the project's API keys in their own environment, or to set `SUPABASE_AUTH_SERVICE_ROLE_KEY` there.
 - `failed to execute http request: ...` on a local target: the Storage service is not reachable. Run `supabase status`. If a connection-refused error shows the stack is stopped, run `supabase start`. If the CLI says another process may be listening on the API port, run the `lsof` command it prints to find the owner; if it is not this project's stack, ask the user before stopping it or changing `api.port` in the config.
 - "Cannot find project ref. Have you run supabase link?": bare `--remote` on an unlinked checkout. Ask the user which project to use and pass `--remote=<ref>`.
-- `Bucket not found` on an upload: a recursive upload creates the bucket, so for one file run `cp -r ./<file> ss:///<bucket>`. `supabase seed buckets --experimental` also works, but it applies every `[storage.buckets.*]` entry: it overwrites existing bucket properties, uploads each `objects_path`, and prunes undeclared vector buckets (on hosted, analytics buckets too). Use it only if the user approves all of that.
+- `Bucket not found` on a single upload: re-run the same command with `-r` added; it creates the bucket and keeps the key. `supabase seed buckets --experimental` also works, but it applies every `[storage.buckets.*]` entry: it overwrites existing bucket properties, uploads each `objects_path` over matching objects, and prunes undeclared vector buckets (on hosted, analytics buckets too). Use it only if the user approves all of that.
 - `Object not found` on a download or move: run `ls` on the parent prefix to find the real name, then fix the path.
-- A failed or partial `cp -r` or `mv -r`: find what landed, then continue by kind. Upload: run `ls -r` on the destination and send the missing files with single-object `cp`, and compare the keys that existed before the run, since they may hold old content. Re-upload those only after the user agrees, with `rm` first because a single `cp` does not overwrite. Move: run `ls -r` on source and destination and finish the rest with per-object `mv`. Download: a failed run leaves truncated files, so list them with `find <dir>` and re-download to fresh paths, or delete them after the user agrees. Do not re-run a recursive upload unless the user agrees: it overwrites existing objects.
-- Experimental stack backend only: "No stack is registered for this project" means run `supabase start`. "Storage is disabled for this stack" means enable `storage.enabled` in the config, then apply it with `supabase stack stop` and `supabase stack start` (ask the user first), since `supabase start` returns early on a running stack. A gateway 502 or 503 means run the `supabase logs --service storage` and `supabase stack restart` suggestions as printed, with any `--stack` selector.
+- A failed or partial `cp -r` or `mv -r`: find what landed, then continue by kind. Upload: run `ls -r` on the destination and send the missing files with single-object `cp`, and compare the contents at keys that existed before the run, since they may hold old content. Re-upload those only after the user agrees, with `rm` first because a single `cp` does not overwrite. Move: run `ls -r` on source and destination and finish the rest with per-object `mv`. Download: a failed run leaves truncated files, so list them with `find <dir>` and re-download to fresh paths, or delete them after the user agrees. Do not re-run a recursive upload unless the user agrees: it overwrites existing objects.
+- Experimental stack backend only: "No stack is registered for this project" means run `supabase start`. "Storage is disabled for this stack" means enable `storage.enabled` in the config, then, after asking the user, stop and start that stack with its `--stack` selector and without `--exclude storage` (`supabase stack stop`, `supabase stack start`). A gateway 502 or 503 means run the `supabase logs --service storage` and `supabase stack restart` suggestions as printed, with any `--stack` selector.
 
 ## Reading results
 
