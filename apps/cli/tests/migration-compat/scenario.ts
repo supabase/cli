@@ -10,6 +10,7 @@ class ScenarioError extends Data.TaggedError("ScenarioError")<{
 
 interface Route {
   readonly body: unknown;
+  readonly multipart?: () => FormData;
   readonly status?: number;
   readonly required?: boolean;
 }
@@ -20,6 +21,7 @@ export interface ScenarioCase {
   readonly exitCode: number;
   readonly routes: Readonly<Record<string, Route>>;
   readonly args?: readonly string[];
+  readonly files?: Readonly<Record<string, string>>;
   readonly normalizeStdout?: (stdout: string, workdir: string, path: Path.Path) => string;
 }
 
@@ -52,6 +54,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
               return new Response(null, { status: 404 });
             }
             requests.push(key);
+            if (route.multipart) return new Response(route.multipart(), { status: route.status });
             return Response.json(route.body, { status: route.status });
           },
         }),
@@ -66,6 +69,14 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     );
     const workdir = scenario.argv.includes("<workdir>") ? join(home, "workspace") : home;
     if (workdir !== home) yield* fs.makeDirectory(workdir);
+    for (const [relative, contents] of Object.entries(testCase.files ?? {})) {
+      const file = path.resolve(workdir, relative);
+      if (!file.startsWith(workdir + path.sep)) {
+        return yield* new ScenarioError({ message: `Fixture outside workdir: ${relative}` });
+      }
+      yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+      yield* fs.writeFileString(file, contents);
+    }
     const command = ChildProcess.make(
       binary,
       [...scenario.argv, ...(testCase.args ?? [])].map((arg) => {

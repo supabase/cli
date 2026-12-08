@@ -35,6 +35,7 @@ const config = {
 export type SecretsSetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const secretsSetDeclaration = {
+  config,
   output: Schema.Struct({
     project_ref: Schema.String,
     count: Schema.Finite,

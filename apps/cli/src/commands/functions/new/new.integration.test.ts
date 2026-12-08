@@ -4,6 +4,7 @@ import { Effect, Exit, FileSystem, Layer, Path, Stdio } from "effect";
 
 import {
   mockCommandSettings,
+  mockLinkedProjectCacheLayer,
   mockTelemetryStateTracked,
   useTempWorkdir,
   withConfigEnv,
@@ -17,7 +18,10 @@ import {
 } from "../../../../tests/helpers/mocks.ts";
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
 import { YesFlag } from "../../../command-internal/global-flags.ts";
 import { CliConfigValueError } from "../../../config/cli-config.errors.ts";
 import { configValuesLayer } from "../../../../tests/helpers/config-values-layer.ts";
@@ -27,8 +31,13 @@ import {
   FunctionsNewWorkdirError,
   FunctionsNewWriteError,
 } from "./new.errors.ts";
-import { functionsNew } from "./new.handler.ts";
+import { newExecution, type FunctionsNewFlags } from "./new.command.ts";
 import { FUNCTIONS_NEW_DENO_JSON, FUNCTIONS_NEW_NPMRC } from "./new.templates.ts";
+
+const functionsNew = (flags: FunctionsNewFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ ...newExecution, owner: "executor" }, flags, Layer.empty),
+  );
 
 const tempRoot = useTempWorkdir("supabase-functions-new-int-");
 
@@ -57,8 +66,15 @@ function setup(options: SetupOptions = {}) {
     workdir,
     explicitWorkdir: options.explicitWorkdir ?? false,
   });
+  const analytics = mockContextualAnalytics();
   const layer = Layer.mergeAll(
     BunServices.layer,
+    commandExecutorLayer,
+    analytics.layer,
+    mockProcessControl().layer,
+    mockLinkedProjectCacheLayer,
+    Stdio.layerTest({ args: Effect.succeed(["functions", "new", "hello"]) }),
+    commandRuntimeLayer(["functions", "new"]).pipe(Layer.provide(BunCrypto.layer)),
     out.layer,
     telemetry.layer,
     cliSettings,
@@ -71,7 +87,7 @@ function setup(options: SetupOptions = {}) {
     Layer.succeed(YesFlag, options.yes ?? false),
     Layer.succeed(CliArgs, { args: [] }),
   );
-  return { layer, out, telemetry, workdir };
+  return { layer, out, telemetry, workdir, analytics };
 }
 
 describe("functions new integration", () => {
@@ -201,8 +217,7 @@ describe("functions new integration", () => {
   });
 
   it.effect("records the failing config key on the failed command event", () => {
-    const { layer, workdir } = setup();
-    const analytics = mockContextualAnalytics();
+    const { layer, workdir, analytics } = setup();
     return Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -212,10 +227,7 @@ describe("functions new integration", () => {
         "[inbucket]\nenabled = true\n",
       );
 
-      const exit = yield* functionsNew({ functionName: "hello", auth: "apikey" }).pipe(
-        withCommandTelemetry(),
-        Effect.exit,
-      );
+      const exit = yield* functionsNew({ functionName: "hello", auth: "apikey" }).pipe(Effect.exit);
 
       expect(Exit.isFailure(exit)).toBe(true);
       expect(analytics.captured).toHaveLength(1);
@@ -225,17 +237,7 @@ describe("functions new integration", () => {
         error_category: "invalid_config",
         config_key: "inbucket",
       });
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          layer,
-          analytics.layer,
-          mockProcessControl().layer,
-          Stdio.layerTest({ args: Effect.succeed(["functions", "new", "hello"]) }),
-          commandRuntimeLayer(["functions", "new"]).pipe(Layer.provide(BunCrypto.layer)),
-        ),
-      ),
-    );
+    }).pipe(Effect.provide(layer));
   });
 
   it.effect("warns and skips the config append when the function is already declared", () => {
@@ -383,13 +385,11 @@ describe("functions new integration", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       yield* functionsNew({ functionName: "json-fn", auth: "apikey" });
-      const success = out.messages.find((message) => message.type === "success");
-      expect(success?.data).toMatchObject({
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
         path: path.join("supabase", "functions", "json-fn"),
         function_name: "json-fn",
         auth: "apikey",
       });
-      expect(out.stdoutText).toBe("");
       expect(out.stderrText).not.toContain("Generate VS Code settings");
       expect(yield* fs.exists(path.join(workdir, ".vscode", "settings.json"))).toBe(false);
       expect(yield* fs.exists(path.join(workdir, ".idea", "deno.xml"))).toBe(false);
@@ -401,7 +401,7 @@ describe("functions new integration", () => {
     return Effect.gen(function* () {
       const path = yield* Path.Path;
       yield* functionsNew({ functionName: "stream-fn", auth: "user" });
-      const success = out.messages.find((message) => message.type === "success");
+      const success = out.events.find((event) => event.type === "result");
       expect(success?.data).toMatchObject({
         path: path.join("supabase", "functions", "stream-fn"),
         auth: "user",

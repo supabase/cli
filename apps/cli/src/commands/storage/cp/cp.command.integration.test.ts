@@ -74,7 +74,7 @@ function setup(
 describe("storage cp telemetry", () => {
   const tmp = useTempWorkdir();
 
-  it.effect("redacts long-form metadata and does not report storage shorthands", () => {
+  it.effect("counts clustered storage shorthands under canonical keys and redacts values", () => {
     const args = [
       "storage",
       "cp",
@@ -85,9 +85,8 @@ describe("storage cp telemetry", () => {
       "--experimental",
       "--remote",
       "--local",
-      "-r",
-      "-j",
-      "0x10",
+      "-rj=0x10",
+      "--recursive",
       "--content-type",
       "private-content-type",
     ];
@@ -103,7 +102,9 @@ describe("storage cp telemetry", () => {
       expect(events[0]?.properties.flags).toEqual({
         "content-type": "<redacted>",
         experimental: true,
+        jobs: "<redacted>",
         local: true,
+        recursive: true,
         remote: true,
         workdir: "<redacted>",
       });

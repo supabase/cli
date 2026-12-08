@@ -11,7 +11,7 @@ import {
   Scope,
   type Stdio,
 } from "effect";
-import { Command } from "effect/cli";
+import { Command, type Param } from "effect/cli";
 
 import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
 import { failureBesideClosedStdout, ignoreStdoutClosed } from "../shared/output/errors.ts";
@@ -59,7 +59,9 @@ export interface ResultReadyContext {
  * Add a hook when a command needs to act at a distinct point in its lifecycle,
  * for example after result delivery or when the invocation ends.
  */
-interface ManagedHooks<A> {
+interface ManagedHooks<Flags, A, E> {
+  /** May reject parsed input before required services are acquired or a project is resolved. */
+  readonly onFlagsParsed?: (flags: Flags) => Effect.Effect<void, E>;
   /**
    * Runs once in every output mode after the handler returns and required cleanup succeeds.
    * Failure or interruption before that point skips the hook.
@@ -74,7 +76,7 @@ interface ManagedResult<S extends ResultSchema> {
   readonly hookData?: unknown;
 }
 
-type ProjectRef = string | Option.Option<string>;
+type ProjectRef = string | Option.Option<string> | { readonly projectRef: string };
 
 type Handler<Flags, Project extends ProjectRef, A, E, R, PE, PR> =
   | {
@@ -97,7 +99,8 @@ type Declaration<
   PR,
 > = Handler<Flags, Project, A, E, R, PE, PR> & {
   readonly output: S;
-  readonly hooks?: ManagedHooks<NoInfer<A>>;
+  readonly config: Readonly<Record<string, Param.Any>>;
+  readonly hooks?: ManagedHooks<Flags, NoInfer<A>, E>;
 };
 
 type LegacyDeclaration<Flags, Project extends ProjectRef, E, R, PE, PR> = Handler<
@@ -108,7 +111,12 @@ type LegacyDeclaration<Flags, Project extends ProjectRef, E, R, PE, PR> = Handle
   R,
   PE,
   PR
-> & { readonly output?: never; readonly hooks?: never };
+> & {
+  readonly output?: never;
+  readonly hooks?: never;
+  // Legacy commands recognize parser aliases without opting into choice disclosure.
+  readonly config?: Readonly<Record<string, Param.Any>>;
+};
 
 type ExecutionDeclaration<
   Flags,
@@ -196,34 +204,41 @@ const commandUX = (output: Output["Service"]): CommandUXShape => {
   };
 };
 
-const bestEffort = (effect: Effect.Effect<void>) => effect.pipe(Effect.ignoreCause);
+const bestEffort = <R>(effect: Effect.Effect<void, never, R>) => effect.pipe(Effect.ignoreCause);
+
+const flushTelemetry = bestEffort(TelemetryState.use((state) => state.flush));
 
 const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
   Effect.gen(function* () {
     const requiredScope = yield* Scope.fork(yield* Scope.Scope);
     // Acquire before instrumentation, as with Command.provide. Do not borrow a memoized scope
     // that could retain a required layer past the delivery boundary.
-    const services = yield* Layer.buildWithMemoMap(
-      required,
-      Layer.makeMemoMapUnsafe(),
-      requiredScope,
-    );
+    const onFlagsParsed = declaration.hooks?.onFlagsParsed;
+    const parsed =
+      onFlagsParsed && (yield* Effect.exit(Effect.suspend(() => onFlagsParsed(flags))));
+    // Replay a hook rejection inside normal delivery. Acquisition failures stay outside it.
+    const services =
+      parsed && Exit.isFailure(parsed)
+        ? Effect.failCause(parsed.cause)
+        : Effect.succeed(
+            yield* Layer.buildWithMemoMap(required, Layer.makeMemoMapUnsafe(), requiredScope),
+          );
     const output = yield* Output;
     const cache = yield* LinkedProjectCache;
-    const telemetry = yield* TelemetryState;
     const ux = commandUX(output);
-    let finalize = Effect.void;
+    let finalize: Effect.Effect<void, never, TelemetryState> = Effect.void;
     const start = <A, E, R>(
       handler: () => Effect.Effect<A, E, R>,
       project: Option.Option<string>,
     ) =>
       Effect.suspend(() => {
-        // Arm cleanup at handler entry, not while resolution is still interruptible.
-        finalize = (
-          Option.isSome(project)
-            ? bestEffort(Effect.suspend(() => cache.cache(project.value)))
-            : Effect.void
-        ).pipe(Effect.ensuring(bestEffort(Effect.suspend(() => telemetry.flush))));
+        const cacheRef = Option.isSome(project)
+          ? bestEffort(Effect.suspend(() => cache.cache(project.value)))
+          : Effect.void;
+        finalize =
+          declaration.owner === "handler"
+            ? cacheRef.pipe(Effect.ensuring(flushTelemetry))
+            : cacheRef;
         return handler();
       });
     const execute = <Project extends ProjectRef, A, E, R, PE, PR>(
@@ -236,13 +251,24 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         const project = yield* declaration.resolveProject(flags);
         return yield* start(
           () => declaration.handler(flags, project),
-          typeof project === "string" ? Option.some(project) : project,
+          typeof project === "string"
+            ? Option.some(project)
+            : Option.isOption(project)
+              ? project
+              : Option.some(project.projectRef),
         );
-      }).pipe(Effect.provideService(CommandUX, ux), Effect.scoped, Effect.provideContext(services));
+      }).pipe(Effect.provideService(CommandUX, ux), Effect.scoped, (operation) =>
+        Effect.flatMap(services, (context) => Effect.provideContext(operation, context)),
+      );
     const instrument = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
       operation.pipe(
         Effect.ensuring(Effect.suspend(() => finalize)),
-        withCommandTelemetry({ flags }),
+        withCommandTelemetry({
+          flags,
+          ...(declaration.owner === "executor"
+            ? { config: declaration.config }
+            : { aliasConfig: declaration.config }),
+        }),
       );
 
     if (declaration.owner === "handler") {
@@ -319,7 +345,10 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         ),
       ),
     );
-  }).pipe(Effect.scoped);
+  }).pipe(
+    Effect.scoped,
+    Effect.ensuring(declaration.owner === "executor" ? flushTelemetry : Effect.void),
+  );
 
 export const commandExecutorLayer = Layer.succeed(CommandExecutor, { run });
 

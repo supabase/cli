@@ -45,8 +45,6 @@ export const storageLsCommand = Command.make("ls", config).pipe(
         withCommandTelemetry({
           flags,
           config,
-          // Keep short forms out of the event, so per-flag counts stay comparable.
-          omitAliasesFor: ["recursive"],
         }),
       );
     }).pipe(withJsonErrorHandling),

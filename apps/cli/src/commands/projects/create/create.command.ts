@@ -161,7 +161,6 @@ export const projectsCreateCommand = Command.make("create", config).pipe(
         flags,
         safeFlags: ["org-id"],
         config,
-        omitAliasesFor: ["interactive"],
       }),
       withJsonErrorHandling,
     ),

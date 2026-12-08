@@ -87,8 +87,7 @@ export const pullDbStep = Effect.fnUntraced(function* (context: PullStepContext)
 
 /**
  * `functions` step: downloads every Edge Function's source, matching the standalone `functions
- * download` command's `--use-api`/`--use-docker` defaults. `resolveProjectRef` just returns the
- * already-resolved ref.
+ * download` command's `--use-api`/`--use-docker` defaults.
  */
 export const pullFunctionsStep = Effect.fnUntraced(function* (context: PullStepContext) {
   const api = yield* CommandPlatformApi;
@@ -112,7 +111,7 @@ export const pullFunctionsStep = Effect.fnUntraced(function* (context: PullStepC
       styleEmphasis: (text) => bold(text),
       styleAqua: (text) => aqua(text),
       styleWarning: (text) => yellow(text),
-      resolveProjectRef: Effect.succeed(context.ref),
+      projectRef: context.ref,
     },
   );
   return { kind: "downloaded", result } satisfies PullFunctionsStepOutcome;
