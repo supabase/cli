@@ -1,6 +1,6 @@
 // Standalone launcher boundary: this process owns the host process-group and
-// invokes Effect only for bounded asynchronous lifecycle work.
-import { Config, ConfigProvider, Duration, Effect, Option, Schema } from "effect";
+// keeps Effect to its core runtime: Schema and Config add several MB to each supervisor.
+import { Duration, Effect } from "effect";
 import { Socket } from "node:net";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- FileSystem cannot adopt inherited fd3/fd4; Bun also requires synchronous fd4 reads at this process boundary.
 import { createReadStream, readFileSync, utimesSync, writeSync } from "node:fs";
@@ -29,46 +29,61 @@ interface LaunchSpec {
   readonly gracefulStopTimeoutMs?: number;
 }
 
-const LaunchSpecSchema = Schema.Struct({
-  executable: Schema.String,
-  args: Schema.optionalKey(Schema.Array(Schema.String)),
-  env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  cwd: Schema.optionalKey(Schema.String),
-  uid: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)))),
-  gid: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)))),
-  artifactLockPath: Schema.optionalKey(Schema.String),
-  gracefulStopSignal: Schema.optionalKey(Schema.Literals(["SIGTERM", "SIGINT"])),
-  gracefulStopTimeoutMs: Schema.optionalKey(
-    Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
-  ),
-});
-type DecodedLaunchSpec = Schema.Schema.Type<typeof LaunchSpecSchema>;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isNonNegativeInt = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
+/** Any shape mismatch in the launch payload is a rejected spec, not an error. */
 const decodeSpec = (bytes: Buffer): LaunchSpec | undefined => {
-  const decoded = Schema.decodeOption(Schema.fromJsonString(LaunchSpecSchema))(
-    bytes.toString("utf8"),
-  );
-  if (Option.isNone(decoded)) return undefined;
-  const value: DecodedLaunchSpec = decoded.value;
-  if ((value.gracefulStopSignal === undefined) !== (value.gracefulStopTimeoutMs === undefined))
+  let value: unknown;
+  try {
+    value = JSON.parse(bytes.toString("utf8"));
+  } catch {
     return undefined;
-  {
-    return {
-      executable: value.executable,
-      args: value.args ?? [],
-      cwd: value.cwd,
-      env: value.env,
-      uid: value.uid,
-      gid: value.gid,
-      artifactLockPath: value.artifactLockPath,
-      ...(value.gracefulStopSignal === undefined
-        ? {}
-        : { gracefulStopSignal: value.gracefulStopSignal }),
-      ...(value.gracefulStopTimeoutMs === undefined
-        ? {}
-        : { gracefulStopTimeoutMs: value.gracefulStopTimeoutMs }),
-    };
   }
+  if (!isRecord(value) || typeof value.executable !== "string") return undefined;
+  const { args, env, cwd, uid, gid, artifactLockPath, gracefulStopSignal, gracefulStopTimeoutMs } =
+    value;
+  if (args !== undefined && !(Array.isArray(args) && args.every((a) => typeof a === "string")))
+    return undefined;
+  if (
+    env !== undefined &&
+    !(isRecord(env) && Object.values(env).every((v) => typeof v === "string"))
+  )
+    return undefined;
+  if (cwd !== undefined && typeof cwd !== "string") return undefined;
+  if (uid !== undefined && !isNonNegativeInt(uid)) return undefined;
+  if (gid !== undefined && !isNonNegativeInt(gid)) return undefined;
+  if (artifactLockPath !== undefined && typeof artifactLockPath !== "string") return undefined;
+  if (
+    gracefulStopSignal !== undefined &&
+    gracefulStopSignal !== "SIGTERM" &&
+    gracefulStopSignal !== "SIGINT"
+  )
+    return undefined;
+  if (
+    gracefulStopTimeoutMs !== undefined &&
+    !(
+      typeof gracefulStopTimeoutMs === "number" &&
+      Number.isFinite(gracefulStopTimeoutMs) &&
+      gracefulStopTimeoutMs >= 0
+    )
+  )
+    return undefined;
+  if ((gracefulStopSignal === undefined) !== (gracefulStopTimeoutMs === undefined))
+    return undefined;
+  return {
+    executable: value.executable,
+    args: (args as ReadonlyArray<string> | undefined) ?? [],
+    cwd: cwd as string | undefined,
+    env: env as Record<string, string> | undefined,
+    uid: uid as number | undefined,
+    gid: gid as number | undefined,
+    artifactLockPath: artifactLockPath as string | undefined,
+    ...(gracefulStopSignal === undefined ? {} : { gracefulStopSignal }),
+    ...(gracefulStopTimeoutMs === undefined ? {} : { gracefulStopTimeoutMs }),
+  };
 };
 
 /**
@@ -113,15 +128,15 @@ const inheritedEnvironmentNames = [
   "LC_TIME",
 ] as const;
 
-const inheritedEnvironment = Effect.gen(function* () {
+const inheritedEnvironment = (): NodeJS.ProcessEnv => {
   const environment: NodeJS.ProcessEnv = {};
-  const provider = ConfigProvider.fromEnv();
   for (const name of inheritedEnvironmentNames) {
-    const value = yield* Config.option(Config.String(name)).parse(provider);
-    if (Option.isSome(value)) environment[name] = value.value;
+    const value = process.env[name];
+    // An empty value counts as unset, so an empty PATH cannot hide the default search path.
+    if (value !== undefined && value !== "") environment[name] = value;
   }
   return environment;
-});
+};
 
 /**
  * Runs the standalone native launcher entrypoint.
@@ -202,7 +217,7 @@ export const runNativeLauncher = (): void => {
     }
     ownerLossGraceful = true;
     // The fiber is process-scoped: the launcher exits on group termination, so
-    // no detached work can outlive its owner process.
+    // no detached work can outlive its owner process. Effect's clock chunks delays above 2^31 - 1 ms.
     Effect.runFork(
       Effect.sleep(Duration.millis(specGracefulStopTimeoutMs)).pipe(
         Effect.andThen(Effect.sync(() => terminateWorkloadGroup("SIGKILL"))),
@@ -307,7 +322,7 @@ export const runNativeLauncher = (): void => {
     };
     child = spawn(spec.executable, [...spec.args], {
       cwd: spec.cwd,
-      env: { ...Effect.runSync(inheritedEnvironment), ...spec.env },
+      env: { ...inheritedEnvironment(), ...spec.env },
       uid: spec.uid,
       gid: spec.gid,
       detached: true,
