@@ -76,8 +76,6 @@ const resolveRuntime = Effect.fnUntraced(function* (options: {
 
   const output = yield* Output;
   const classified = yield* classifyComputeDir(options.sourceDir);
-  // A guess the user should pin down: stderr, so it never lands inside a
-  // payload stdout is carrying.
   yield* output.raw(
     `No runtime configured for ${options.name}: guessed ${classified.runtime} (${classified.reason}). ` +
       `Set ${configSetting(options.config.format, `compute.${options.name}`, "runtime", `"${classified.runtime}"`)} in ${options.config.path}.\n`,
@@ -104,11 +102,6 @@ const resolveSize = Effect.fnUntraced(function* (options: {
   return recorded;
 });
 
-/**
- * `--instances` for one deploy, then the recorded count, then
- * {@link DEFAULT_COMPUTE_INSTANCES}. Never left unset, since every deploy sends
- * a complete spec and an omitted count would rescale the compute.
- */
 function resolveInstances(options: {
   readonly recorded: number | undefined;
   readonly override: Option.Option<number>;
@@ -116,14 +109,6 @@ function resolveInstances(options: {
   return Option.getOrElse(options.override, () => options.recorded ?? DEFAULT_COMPUTE_INSTANCES);
 }
 
-/**
- * `--exposure` for one deploy, then the recorded exposure, then
- * {@link DEFAULT_COMPUTE_EXPOSURE}. Never left unset, since an omitted exposure
- * would re-expose a compute made private. An unrecognized recorded value is
- * refused rather than coerced, and a diverging override is reported on
- * stderr, since it applies to this deploy only and the next bare `push` would
- * otherwise revert it.
- */
 const resolveExposure = Effect.fnUntraced(function* (options: {
   readonly config: ConfigFileRef;
   readonly name: string;
@@ -133,16 +118,12 @@ const resolveExposure = Effect.fnUntraced(function* (options: {
 }) {
   if (Option.isSome(options.override)) {
     const chosen = options.override.value;
-    // What a later bare `push` would resolve to, so a diverging override can be flagged.
     const withoutTheFlag =
       options.recorded === undefined
         ? DEFAULT_COMPUTE_EXPOSURE
         : parseComputeExposure(options.recorded);
     if (!options.configured || withoutTheFlag !== chosen) {
       const output = yield* Output;
-      // stderr, so it never lands inside a payload stdout is carrying — and
-      // unguarded by format, like the runtime nudge: a CI run is exactly where
-      // a one-deploy exposure quietly reverting matters most.
       const message = options.configured
         ? `--exposure ${chosen} applies to this deploy only: ${options.config.path} ${
             options.recorded === undefined
@@ -160,9 +141,6 @@ const resolveExposure = Effect.fnUntraced(function* (options: {
   const recorded = parseComputeExposure(options.recorded);
   if (recorded === undefined) {
     return yield* new UnknownComputeExposureError({
-      // A blank value gets its own sentence: `an unknown exposure ""` reads
-      // like a parser quirk, when what actually happened is that the key is
-      // there and says nothing.
       detail:
         options.recorded.trim() === ""
           ? `${options.config.path} records a blank exposure for "${options.name}".`
@@ -226,13 +204,6 @@ const resolveSecretsScope = Effect.fnUntraced(function* (options: {
   return recorded;
 });
 
-/**
- * What to do about a compute whose source directory is not there at all.
- *
- * `compute new` refuses any name already configured, so it isn't an answer
- * here — the compute's directory is missing, not its config entry. When the
- * entry pins an explicit `source`, the path itself may be the mistake.
- */
 function missingSourceSuggestion(input: {
   readonly name: string;
   readonly sourceDisplay: string;
@@ -248,13 +219,6 @@ function missingSourceSuggestion(input: {
   return `Create ${input.sourceDisplay} and add your compute's code, then run this command again.`;
 }
 
-/**
- * What to do about a source directory that exists but holds nothing to deploy.
- *
- * Doesn't point at `compute new`: it refuses any configured name and any
- * non-empty directory, so both callers here would get a second error instead
- * of a fix. The directory is already wired up; only the code is missing.
- */
 function addYourCode(sourceDisplay: string): string {
   return `Add your compute's code to ${sourceDisplay}, then run this command again.`;
 }
@@ -267,20 +231,16 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
   readonly project: ComputeProject;
   readonly name: string;
   readonly projectRef: string;
-  /**
-   * ` --remote=<ref>` when a flag selected the project, `""` when the link
-   * did — the follow-up hint below is copy-pasted verbatim, so it has to carry
-   * whatever the user typed to reach this project.
-   */
+
   readonly refSuffix: string;
   readonly instances: Option.Option<number>;
   readonly exposure: Option.Option<ComputeExposure>;
   readonly secretsScope: Option.Option<ComputeSecretsScope>;
-  /** `--no-wait`: return once the deploy is accepted instead of blocking on the build. */
+
   readonly noWait: boolean;
   readonly pollSchedule?: Schedule.Schedule<unknown>;
   readonly pollRetrySchedule?: Schedule.Schedule<unknown>;
-  /** Suppresses this step's human output when `-o` owns stdout. */
+
   readonly machineOutput: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -297,9 +257,6 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
     format: cliConfigFormatForPath(project.configPath),
     path: displayPath(path, project.projectRoot, project.configPath),
   };
-
-  // Checked before the runtime is resolved: without this, an unrecorded runtime
-  // would be classified and announced for a path that doesn't exist.
   {
     const sourceMissing = new ComputeSourceMissingError({
       detail: `There is no compute source at ${sourceDisplay}.`,
@@ -310,26 +267,15 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
         entry: compute.entry,
       }),
     });
-    // Only "no such path" means the compute was never scaffolded; every other
-    // reason (permission, I/O) propagates as itself rather than misdiagnosing it.
     const info = yield* fs
       .stat(compute.sourceDir)
       .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.fail(sourceMissing)));
-    // Something is there, it's just not a directory — reporting "no compute
-    // source" would be false, and the path is occupied besides.
     if (info.type !== "Directory") {
       return yield* new ComputeSourceMissingError({
         detail: `${sourceDisplay} is not a directory.`,
         suggestion: `Replace it with a directory holding your compute's code, then run this command again.`,
       });
     }
-    // An empty directory packages and deploys perfectly happily, producing an
-    // image with nothing in it — a success message for a compute that cannot
-    // serve anything. Refuse before uploading rather than after.
-    //
-    // Read errors propagate rather than reading as empty: a directory the CLI
-    // cannot open is not a directory with nothing in it, and the two want
-    // opposite things from the user.
     const contents = yield* fs.readDirectory(compute.sourceDir);
     if (contents.length === 0) {
       return yield* new ComputeSourceMissingError({
@@ -345,20 +291,12 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
     recorded: compute.entry?.runtime,
     sourceDir: compute.sourceDir,
   });
-
-  // Size: whatever `new --size` recorded, else the alpha envelope's own
-  // default. Never left unset, because a compute that is actually running always
-  // has some concrete size — and never silently coerced, because a size the CLI
-  // does not recognize is a config mistake worth naming.
   const size = yield* resolveSize({ config, name, recorded: compute.entry?.size });
 
   const instances = resolveInstances({
     recorded: compute.entry?.instances,
     override: input.instances,
   });
-
-  // Resolved before anything is packaged or uploaded, so an unrecognized
-  // exposure is refused while the refusal is still free.
   const exposure = yield* resolveExposure({
     config,
     name,
@@ -374,9 +312,6 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
     configured: compute.entry !== undefined,
     override: input.secretsScope,
   });
-
-  // Same reason, and the same place: a pattern the CLI cannot read is a config mistake, and
-  // finding it out mid-walk would mean reporting it after the packaging step announced itself.
   const exclude = yield* compileComputeExclude({ name, patterns: compute.entry?.exclude });
 
   yield* Effect.annotateCurrentSpan({
@@ -399,9 +334,6 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
       "compute.excluded_count": packaged.excludedCount,
       "compute.bundle_bytes": packaged.archive.length,
     });
-    // The excluded count rides along on the same line, and only when patterns are configured:
-    // an over-broad pattern is otherwise visible only as a file count nobody had a number to
-    // compare against, and by then the archive is already uploaded.
     const excludedNote = exclude.active
       ? `, excluded ${packaged.excludedCount} ${packaged.excludedCount === 1 ? "path" : "paths"}`
       : "";
@@ -411,13 +343,7 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
       )}${excludedNote}).\n`,
       "stderr",
     );
-
-    // The guard above only counts directory entries, so a tree of nothing but
-    // empty subdirectories still reaches here and packages to zero files — as
-    // does a directory whose every file the exclude patterns matched, which is
-    // the same outcome for a different reason and needs its own recovery.
     if (packaged.fileCount === 0) {
-      // Keyed on what the patterns removed, not on whether any are configured.
       const excludedSomething = packaged.excludedCount > 0;
       return yield* new ComputeSourceMissingError({
         detail: excludedSomething
@@ -440,8 +366,6 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
   }
 
   const spec: ComputeDeploySpec = {
-    // A plain Dockerfile build has no catalog runtime to name; the uploaded
-    // context carries its own Dockerfile and is built as-is.
     ...(runtime === "dockerfile" ? {} : { runtime }),
     size: apiSizeFor(size),
     exposure,
@@ -450,23 +374,11 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
   };
 
   const deploying = yield* output.task("Deploying compute...");
-  // The response to the deploy itself is the last thing this command can learn
-  // without waiting: the platform answers it only after accepting the spec and
-  // the uploaded context, and it carries the accepted spec back. Everything
-  // after this point is the server-side container build.
   const accepted = yield* deployCompute(api, projectRef, name, { spec, contextUploadId }).pipe(
     Effect.tapError(() => deploying.fail()),
   );
 
   yield* input.onAccepted?.(accepted) ?? Effect.void;
-
-  // Polled only when the deploy response left the build unresolved.
-  // `V2DeployAWorkerOutput` permits a terminal `active` or `failed` on the
-  // deploy itself, and that verdict is this deploy's — a fresh `GET` can only
-  // contradict it: `awaitComputeBuild` reads a post-deploy 404 as "still
-  // building", so an already-`failed` deploy could burn the whole poll budget
-  // and surface as a timeout, and a concurrent deployment could answer with a
-  // state that belongs to someone else's build.
   const settled =
     input.noWait || accepted.buildState !== "building"
       ? accepted
@@ -484,9 +396,6 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
     "compute.waited": !input.noWait && accepted.buildState === "building",
     "compute.build_state": settled.buildState,
   });
-
-  // Checked regardless of whether the build was waited on: the verdict can
-  // arrive on the deploy response as readily as on a poll.
   if (settled.buildState === "failed") {
     yield* deploying.clear;
     return yield* new ComputeBuildFailedError({
@@ -503,36 +412,19 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
     settled.spec.exposure === "public"
       ? computeUrl(projectRef, settings.projectHost, name)
       : undefined;
-
-  // Dropped while still building: `image_version` on the deploy response can
-  // echo a compute's previously serving image, not this deploy's, and a script
-  // reading it beside `build_state: "building"` would mistake it for the new
-  // one. Only reachable under `--no-wait` — the default polls until it settles.
   const imageVersion = settled.buildState === "building" ? undefined : settled.imageVersion;
 
   const settledSecretsScope =
     typeof settled.spec.secrets_scope === "string"
       ? (settled.spec.secrets_scope as string)
       : settled.spec.secrets_scope?.map(({ secret_name }) => secret_name);
-
-  // Suppressed when `-o` is in play: the payload owns stdout, and these lines
-  // would land in the middle of it.
   if (output.format === "text" && !input.machineOutput) {
-    // Declarative line first, then the details. `renderComputeDetails` drops
-    // empty-valued rows, so optional fields need no conditional spreads.
     yield* output.raw(`Deployed Compute ${aqua(name, process.stdout)} to project ${projectRef}\n`);
     yield* output.raw(
       renderComputeDetails([
-        // Labelled `State`, and placed first, the way `compute status` renders
-        // the same field: under `--no-wait` it is the one row that says the
-        // compute is not serving yet, so it should not be hunted for at the
-        // bottom of the block.
         ["State", settled.buildState],
         ["Runtime", runtime],
         ["Size", formatApiSize(settled.spec.size)],
-        // Empty under `--no-wait`: this deploy's image does not exist until the
-        // build produces one, and `renderComputeDetails` drops an
-        // empty-valued row.
         ["Image", imageVersion ?? ""],
         ["Access", settled.spec.exposure],
         ["Secrets Scope", formatSecretsScope(settledSecretsScope ?? "")],
@@ -540,10 +432,6 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
       ]),
     );
     if (settled.buildState === "building") {
-      // A success trailer, not an inline stderr line, so pushing several compute
-      // doesn't bury each hint under the next compute's output. One short
-      // sentence per line, since a single wrapped paragraph re-flowed
-      // unpredictably and buried the command mid-sentence.
       yield* emitSuccessTrailer(
         `\nYour build was submitted successfully.\n` +
           `Run ${aqua(`supabase compute status ${name}${input.refSuffix}`)} to check on it.\n`,
@@ -558,9 +446,6 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
     exposure: settled.spec.exposure,
     secrets_scope: settledSecretsScope,
     instances: settled.spec.instances,
-    // Omitted rather than present-and-undefined: `-o toml` hands this to
-    // smol-toml, which can't represent undefined and would throw after the
-    // deploy completed. Same reason `url` is spread below.
     ...(imageVersion === undefined ? {} : { image_version: imageVersion }),
     build_state: settled.buildState,
     ...(url === undefined ? {} : { url }),
