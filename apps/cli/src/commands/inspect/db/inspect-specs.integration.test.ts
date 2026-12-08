@@ -297,7 +297,10 @@ describe("inspect db specs (per-subcommand correctness)", () => {
     it.effect(`runs the ${testCase.spec.name} query and renders its cells`, () => {
       const ctx = setup([testCase.row]);
       return Effect.gen(function* () {
-        yield* runInspectQuery(testCase.spec, NO_TARGET, "native");
+        const result = yield* runInspectQuery(testCase.spec, NO_TARGET, "native");
+        const { headers, rows } = result.hookData.buildTable();
+        const rendered = [...headers, ...rows.flat()].join(" ");
+        expect(ctx.out.stdoutText).toBe("");
 
         expect(ctx.querySql).toBe(testCase.spec.sql);
 
@@ -315,13 +318,13 @@ describe("inspect db specs (per-subcommand correctness)", () => {
         }
 
         for (const header of testCase.spec.headers) {
-          expect(ctx.out.stdoutText).toContain(header);
+          expect(rendered).toContain(header);
         }
         for (const cell of testCase.expect) {
-          expect(ctx.out.stdoutText).toContain(cell);
+          expect(rendered).toContain(cell);
         }
         for (const missing of testCase.absent ?? []) {
-          expect(ctx.out.stdoutText).not.toContain(missing);
+          expect(rendered).not.toContain(missing);
         }
       }).pipe(Effect.provide(ctx.layer));
     });

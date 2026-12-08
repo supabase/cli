@@ -306,6 +306,7 @@ it.effect.each(["text", "json", "stream-json"] as const)(
     const out = mockOutput({ format });
     let hookCalls = 0;
     return Effect.gen(function* () {
+      let tablesBuilt = 0;
       const releaseStarted = yield* Deferred.make<void>();
       const allowRelease = yield* Deferred.make<void>();
       const hookStarted = yield* Deferred.make<void>();
@@ -341,6 +342,10 @@ it.effect.each(["text", "json", "stream-json"] as const)(
                   yield* Deferred.succeed(hookStarted, undefined);
                   yield* Deferred.await(allowHook);
                   yield* ux.writeStdoutLine(`Ready: ${value}`);
+                  yield* ux.table(() => {
+                    tablesBuilt++;
+                    return { headers: ["V"], rows: [[value]] };
+                  });
                 }),
             },
           },
@@ -362,9 +367,10 @@ it.effect.each(["text", "json", "stream-json"] as const)(
         yield* Deferred.succeed(allowHook, undefined);
         yield* Fiber.join(fiber);
         expect(hookCalls).toBe(1);
+        expect(tablesBuilt).toBe(format === "text" ? 1 : 0);
         expect(out.stdoutText).toBe(
           format === "text"
-            ? "prefix: Ready: result\n"
+            ? "prefix: Ready: result\n\n  \n   V      \n  --------\n   result \n\n"
             : format === "json"
               ? '{"value":"result"}\n'
               : "",

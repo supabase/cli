@@ -8,6 +8,8 @@ class ScenarioError extends Data.TaggedError("ScenarioError")<{
   readonly cause?: unknown;
 }> {}
 
+import { startPgMock, type PgMockHandle } from "../../../cli-e2e/src/server/pg-mock.ts";
+
 interface Route {
   readonly body: unknown;
   readonly multipart?: () => FormData;
@@ -20,6 +22,7 @@ export interface ScenarioCase {
   readonly format: MachineFormat;
   readonly exitCode: number;
   readonly routes: Readonly<Record<string, Route>>;
+  readonly pg?: ReturnType<PgMockHandle["getState"]>;
   readonly args?: readonly string[];
   readonly files?: Readonly<Record<string, string>>;
   readonly normalizeStdout?: (stdout: string, workdir: string, path: Path.Path) => string;
@@ -77,9 +80,17 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       yield* fs.makeDirectory(path.dirname(file), { recursive: true });
       yield* fs.writeFileString(file, contents);
     }
+    const pg =
+      testCase.pg &&
+      (yield* Effect.acquireRelease(Effect.sync(startPgMock), (mock) =>
+        Effect.sync(() => mock.stop()),
+      ));
+    if (pg && testCase.pg) pg.setState(testCase.pg);
     const command = ChildProcess.make(
       binary,
       [...scenario.argv, ...(testCase.args ?? [])].map((arg) => {
+        if (arg === "<pg>" && pg)
+          return `--remote=postgresql://postgres:fixture@127.0.0.1:${pg.port}/postgres?sslmode=disable`;
         if (arg === "<format>") return testCase.format;
         if (arg === "<workdir>") return workdir;
         return arg;
@@ -138,7 +149,22 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           cause,
         }),
     });
-    return { exitCode, stdout: comparableStdout, stderr, requests } satisfies MachineOutput;
+    return {
+      exitCode,
+      stdout: pg
+        ? comparableStdout.replaceAll(
+            `"host":"127.0.0.1","port":${pg.port}}`,
+            '"host":"127.0.0.1","port":0}',
+          )
+        : comparableStdout,
+      stderr: pg
+        ? stderr.replaceAll(
+            `Target: custom Postgres (127.0.0.1:${pg.port})`,
+            "Target: custom Postgres (127.0.0.1:0)",
+          )
+        : stderr,
+      requests,
+    } satisfies MachineOutput;
   },
   Effect.scoped,
   Effect.timeout("30 seconds"),

@@ -1,0 +1,15 @@
+{
+  "revision": "2db1eef5e8616822681544bdf8d8941a159b6a6c",
+  "cases": {
+    "collation-drift": {
+      "exitCode": 0,
+      "stdout": "\n  Database           : \n  Affected indexes   : 1\n  Drifted collations : \n\n  ⚠  These indexes were built under different sorting rules than the system\n     now provides. Postgres reports no error for this: queries may quietly\n     return missing rows, sort incorrectly, or let duplicates past a unique\n     constraint. amcheck can detect some ordering problems, but every listed\n     index must still be rebuilt.\n\n\n  \n     | Name | Table | Columns | Collation | Stored version | Current version | Key | Size \n  ---|------|-------|---------|-----------|----------------|-----------------|-----|------\n   ⚠ |      |       |         |           |                |                 |     |      \n\n\n  1. Diagnose the listed indexes (optional)\n     amcheck raises an error when it finds a mis-ordered index. A clean\n     result does not prove the index is safe, so it does not replace step 2.\n\n       CREATE EXTENSION IF NOT EXISTS amcheck;\n       SELECT bt_index_check(E''::regclass, heapallindexed => true);\n\n  2. Rebuild every listed index\n     Run each statement on its own, outside a transaction block. CONCURRENTLY\n     keeps the application online during the rebuild; exclusion-constraint\n     indexes cannot use it and block writes while they rebuild.\n\n       REINDEX INDEX CONCURRENTLY ;\n\n  3. Record the new collation version — only after every rebuild has finished\n     Refreshing first hides the problem without fixing it: it updates a label\n     and silences the warning while leaving the indexes mis-ordered. The list\n     above covers btree key columns only; also rebuild expression indexes and\n     any other index or constraint that uses these collations before\n     refreshing. The current role does not own ; after the rebuilds, ask its\n     owner (on hosted projects, Supabase support) to refresh the version.\n\n\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:<port>)\n"
+    },
+    "cache-hit": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Command \"cache-hit\" is deprecated, use \"db-stats\" instead.\nTarget: custom Postgres (127.0.0.1:<port>)\nERROR: fixture query denied (SQLSTATE 42501)\nTry rerunning the command with --debug to troubleshoot the error.\n"
+    }
+  }
+}

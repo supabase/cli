@@ -35,7 +35,6 @@ import {
   type StubbedRequest,
 } from "../../../../tests/helpers/permission-real-layers.ts";
 import { DnsResolverFlag, YesFlag } from "../../../command-internal/global-flags.ts";
-import { renderGlamourTable } from "../../../output/glamour-table.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { DbConfigLoadError } from "../../../command-internal/db-config.errors.ts";
 import type {
@@ -260,27 +259,25 @@ describe("inspect db query runner", () => {
   it.effect("renders a glamour table in text mode (db-stats)", () => {
     const { layer, out, connection } = setup({ rows: [DB_STATS_ROW] });
     return Effect.gen(function* () {
-      yield* inspectDbDbStats(flags());
+      const { hookData } = yield* inspectDbDbStats(flags());
       expect(connection.querySql).toBe(dbStatsSpec.sql);
       expect(connection.queryParams?.[1]).toBe("postgres");
       expect(Array.isArray(connection.queryParams?.[0])).toBe(true);
-      const expected = renderGlamourTable(dbStatsSpec.headers, [
-        dbStatsSpec.project(DB_STATS_ROW, { conn: LOCAL_CONN, isLocal: true }),
-      ]);
-      expect(out.stdoutText).toBe(expected);
-      expect(out.stdoutText).toContain("postgres");
-      expect(out.stdoutText).toContain("8192 kB");
-      expect(out.stdoutText).toContain("WAL Size");
+      const expected = [dbStatsSpec.project(DB_STATS_ROW, { conn: LOCAL_CONN, isLocal: true })];
+      expect(out.stdoutText).toBe("");
+      expect(hookData.buildTable()).toEqual({ headers: dbStatsSpec.headers, rows: expected });
     }).pipe(Effect.provide(layer));
   });
 
   it.effect("collapses statement whitespace and formats bool/int cells (locks)", () => {
     const { layer, out } = setup({ rows: [LOCKS_ROW] });
     return Effect.gen(function* () {
-      yield* inspectDbLocks(flags());
-      expect(out.stdoutText).toContain("SELECT * FROM users");
-      expect(out.stdoutText).toContain("true");
-      expect(out.stdoutText).toContain("1234");
+      const { hookData } = yield* inspectDbLocks(flags());
+      expect(out.stdoutText).toBe("");
+      const rendered = hookData.buildTable().rows.flat().join(" ");
+      expect(rendered).toContain("SELECT * FROM users");
+      expect(rendered).toContain("true");
+      expect(rendered).toContain("1234");
     }).pipe(Effect.provide(layer));
   });
 
@@ -293,25 +290,20 @@ describe("inspect db query runner", () => {
     };
     const { layer, out } = setup({ rows: [ROLE_ROW] });
     return Effect.gen(function* () {
-      yield* inspectDbRoleStats(flags());
+      const { hookData } = yield* inspectDbRoleStats(flags());
       const cells = roleStatsSpec.project(ROLE_ROW, { conn: LOCAL_CONN, isLocal: true });
       expect(cells[3]).toBe("``");
-      const expected = renderGlamourTable(roleStatsSpec.headers, [cells]);
-      expect(out.stdoutText).toBe(expected);
+      expect(hookData.buildTable()).toEqual({ headers: roleStatsSpec.headers, rows: [cells] });
+      expect(out.stdoutText).toBe("");
     }).pipe(Effect.provide(layer));
   });
 
   it.effect("emits raw rows in json mode", () => {
     const { layer, out } = setup({ format: "json", rows: [DB_STATS_ROW] });
     return Effect.gen(function* () {
-      yield* inspectDbDbStats(flags());
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          message: "inspect db db-stats",
-          data: { rows: [DB_STATS_ROW] },
-        }),
-      );
+      const { output } = yield* inspectDbDbStats(flags());
+      expect(output).toEqual({ message: "inspect db db-stats", rows: [DB_STATS_ROW] });
+      expect(out.messages).toEqual([]);
       expect(out.stdoutText).toBe("");
     }).pipe(Effect.provide(layer));
   });
@@ -319,10 +311,9 @@ describe("inspect db query runner", () => {
   it.effect("emits a result event in stream-json mode", () => {
     const { layer, out } = setup({ format: "stream-json", rows: [DB_STATS_ROW] });
     return Effect.gen(function* () {
-      yield* inspectDbDbStats(flags());
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({ type: "success", message: "inspect db db-stats" }),
-      );
+      const { output } = yield* inspectDbDbStats(flags());
+      expect(output).toEqual({ message: "inspect db db-stats", rows: [DB_STATS_ROW] });
+      expect(out.messages).toEqual([]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -458,20 +449,18 @@ describe("inspect db query runner", () => {
   it.effect("renders the header and separator for an empty result set", () => {
     const { layer, out } = setup({ rows: [] });
     return Effect.gen(function* () {
-      yield* inspectDbDbStats(flags());
-      const expected = renderGlamourTable(dbStatsSpec.headers, []);
-      expect(out.stdoutText).toBe(expected);
-      expect(out.stdoutText).toContain("Database Size");
+      const { hookData } = yield* inspectDbDbStats(flags());
+      expect(hookData.buildTable()).toEqual({ headers: dbStatsSpec.headers, rows: [] });
+      expect(out.stdoutText).toBe("");
     }).pipe(Effect.provide(layer));
   });
 
   it.effect("emits an empty rows array in json mode for no results", () => {
     const { layer, out } = setup({ format: "json", rows: [] });
     return Effect.gen(function* () {
-      yield* inspectDbDbStats(flags());
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({ type: "success", data: { rows: [] } }),
-      );
+      const { output } = yield* inspectDbDbStats(flags());
+      expect(output.rows).toEqual([]);
+      expect(out.messages).toEqual([]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -490,19 +479,19 @@ describe("inspect db query runner", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("flushes telemetry on completion", () => {
+  it.effect("leaves the success telemetry flush to the executor", () => {
     const { layer, telemetry } = setup({ rows: [DB_STATS_ROW] });
     return Effect.gen(function* () {
       yield* inspectDbDbStats(flags());
-      expect(telemetry.flushed).toBe(true);
+      expect(telemetry.flushed).toBe(false);
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("flushes telemetry even when the query fails", () => {
+  it.effect("leaves the failure telemetry flush to the executor", () => {
     const { layer, telemetry } = setup({ queryFails: true });
     return Effect.gen(function* () {
       yield* Effect.exit(inspectDbDbStats(flags()));
-      expect(telemetry.flushed).toBe(true);
+      expect(telemetry.flushed).toBe(false);
     }).pipe(Effect.provide(layer));
   });
 });
@@ -539,12 +528,13 @@ describe("inspect db through the real database-config resolver", () => {
       const requests: Array<StubbedRequest> = [];
       return Effect.gen(function* () {
         yield* stubManagementApi(requests, serveLinkedDatabase(VALID_REF));
-        yield* inspectDbDbStats(
+        const { hookData } = yield* inspectDbDbStats(
           flags({ remote: Option.some({ _tag: "Ref", ref: VALID_REF } as const) }),
         );
         expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
         expect(connection.connectCalls[0]?.cfg.host).toBe("aws-0-us-east-1.pooler.supabase.com");
-        expect(out.stdoutText).toContain("8192 kB");
+        expect(hookData.buildTable().rows.flat()).toContain("8192 kB");
+        expect(out.stdoutText).toBe("");
         expect(INSPECT_DB_LEAVES).toHaveLength(28);
         expect(INSPECT_DB_LEAVES).toEqual(expect.arrayContaining(REMOVED_INSPECT_DB_LEAVES));
         for (const command of RUNNER_INSPECT_DB_LEAVES) {

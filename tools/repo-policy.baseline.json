@@ -283,7 +283,6 @@
     "apps/cli/src/commands/gen/bearer-jwt/bearer-jwt.flags.ts": 1,
     "apps/cli/src/commands/gen/bearer-jwt/bearer-jwt.signing-key.ts": 1,
     "apps/cli/src/commands/inspect/db/inspect-query.ts": 1,
-    "apps/cli/src/commands/inspect/inspect.layers.ts": 1,
     "apps/cli/src/commands/inspect/report/report.queries.ts": 1,
     "apps/cli/src/commands/link/link.errors.ts": 1,
     "apps/cli/src/commands/login/login.errors.ts": 1,
