@@ -25,6 +25,7 @@ import type { InvalidOutputFormatError } from "./output-formats.ts";
 import { requireHostedMutationConsent } from "./hosted-consent/hosted-consent.ts";
 import type { RemovedSurfaceError } from "./removed-command.ts";
 import { withCommandTelemetry } from "../telemetry/command-telemetry.ts";
+import { CommandProject } from "./command-project.service.ts";
 import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 
@@ -51,7 +52,7 @@ export class CommandUX extends Context.Service<CommandUX, CommandUXShape>()("sup
 
 /** In machine modes, hooks can write diagnostics to stderr; stdout is reserved for the result. */
 export interface ResultReadyContext {
-  readonly ux: Pick<CommandUXShape, "writeStdoutLine" | "writeStderrLine">;
+  readonly ux: Pick<CommandUXShape, "writeStdout" | "writeStdoutLine" | "writeStderrLine">;
 }
 
 /**
@@ -160,7 +161,9 @@ interface CommandExecutorShape {
   ) => Effect.Effect<
     void,
     E | PE | LE | InvalidOutputFormatError | RemovedSurfaceError,
-    Exclude<Exclude<Exclude<R | PR, CommandUX>, Scope.Scope>, LA> | LR | ExecutionServices
+    | Exclude<Exclude<Exclude<Exclude<R | PR, CommandUX>, CommandProject>, Scope.Scope>, LA>
+    | LR
+    | ExecutionServices
   >;
 }
 
@@ -227,14 +230,25 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
     const cache = yield* LinkedProjectCache;
     const ux = commandUX(output);
     let finalize: Effect.Effect<void, never, TelemetryState> = Effect.void;
+    let registeredProject: string | undefined;
+    const register = (ref: string) =>
+      Effect.sync(() => {
+        registeredProject = ref;
+      });
+    const cacheProject = (ref: string) => bestEffort(Effect.suspend(() => cache.cache(ref)));
+    const cacheRegisteredProject = Effect.suspend(() => {
+      const ref = registeredProject;
+      registeredProject = undefined;
+      return ref === undefined ? Effect.void : cacheProject(ref);
+    }).pipe(Effect.uninterruptible);
     const start = <A, E, R>(
       handler: () => Effect.Effect<A, E, R>,
       project: Option.Option<string>,
     ) =>
       Effect.suspend(() => {
         const cacheRef = Option.isSome(project)
-          ? bestEffort(Effect.suspend(() => cache.cache(project.value)))
-          : Effect.void;
+          ? cacheProject(project.value)
+          : cacheRegisteredProject;
         finalize =
           declaration.owner === "handler"
             ? cacheRef.pipe(Effect.ensuring(flushTelemetry))
@@ -257,8 +271,12 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
               ? project
               : Option.some(project.projectRef),
         );
-      }).pipe(Effect.provideService(CommandUX, ux), Effect.scoped, (operation) =>
-        Effect.flatMap(services, (context) => Effect.provideContext(operation, context)),
+      }).pipe(
+        Effect.provideService(CommandUX, ux),
+        Effect.provideService(CommandProject, { register }),
+        Effect.scoped,
+        (operation) =>
+          Effect.flatMap(services, (context) => Effect.provideContext(operation, context)),
       );
     const instrument = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
       operation.pipe(
@@ -303,6 +321,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       if (onResultReady) {
         yield* onResultReady(result, {
           ux: {
+            writeStdout: ux.writeStdout,
             writeStdoutLine: ux.writeStdoutLine,
             writeStderrLine: ux.writeStderrLine,
           },
@@ -318,6 +337,8 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       Effect.tapCause((cause) =>
         Effect.gen(function* () {
           if (yield* Ref.get(attempted)) return;
+          // In-handler registrations preserve legacy cache diagnostics before failure output.
+          yield* cacheRegisteredProject;
           if (isMachine(output) && !Cause.hasDies(cause) && !Cause.hasInterrupts(cause)) {
             const typed = Cause.findErrorOption(cause);
             if (Option.isSome(typed)) {

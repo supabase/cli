@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stdio } from "effect";
 
+import { RecordTelemetryValue } from "../telemetry/command-telemetry.ts";
 import { Argument, Command, Flag } from "effect/cli";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
 import { Output } from "../shared/output/output.service.ts";
@@ -16,6 +17,7 @@ import { Analytics } from "../shared/telemetry/analytics.service.ts";
 import { EventCommandExecuted, PropExitCode } from "../shared/telemetry/event-catalog.ts";
 import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
+import { CommandProject } from "./command-project.service.ts";
 import {
   CommandExecutor,
   CommandUX,
@@ -120,6 +122,50 @@ it.effect.each(["managed", "legacy"] as const)(
           collaborators(out),
           analytics.layer,
           Stdio.layerTest({ args: Effect.succeed(args) }),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "records managed flag aliases, choices, and explicitly safe values without leaking free-form input",
+  () => {
+    const out = mockOutput({ format: "text" });
+    const analytics = mockContextualAnalytics();
+    const config = {
+      migrationVersion: Flag.String("version").pipe(
+        Flag.annotate(RecordTelemetryValue, true),
+        Flag.withAlias("v"),
+      ),
+      repairMode: Flag.Literals("status", ["applied", "reverted"]).pipe(Flag.withAlias("s")),
+      connectionPassword: Flag.String("password").pipe(Flag.withAlias("p")),
+    };
+    const command = Command.make("test", config).pipe(
+      withManagedHandler({
+        config,
+        output,
+        handler: () => Effect.succeed({ output: { value: "done" } }),
+        runtime: { required: Layer.empty, completion: commandRuntimeLayer(["test"]) },
+      }),
+    );
+    const password = "private-test-password";
+    const args = ["-v", "20240101000000", "-s", "applied", "-p", password];
+    return Effect.gen(function* () {
+      yield* Command.runWith(command, { version: "test" })(args);
+      const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
+      expect(events).toHaveLength(1);
+      expect(events[0]?.properties.flags).toEqual({
+        version: "20240101000000",
+        status: "applied",
+        password: "<redacted>",
+      });
+      expect(JSON.stringify(events[0])).not.toContain(password);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(commandExecutorLayer, collaborators(out)).pipe(
+          Layer.merge(analytics.layer),
+          Layer.merge(Stdio.layerTest({ args: Effect.succeed(args) })),
         ),
       ),
     );
@@ -461,6 +507,50 @@ it.effect.each([
         }),
       ),
     ),
+    Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))),
+  );
+});
+
+it.effect.each([false, true])("orders registered project completion (failure: %s)", (fails) => {
+  const out = mockOutput({ format: "json" });
+  const order: string[] = [];
+  const failure = new Error("operation failed");
+  const observe = (label: string) =>
+    Effect.sync(() => {
+      order.push(label);
+    });
+  const handler = Effect.gen(function* () {
+    const project = yield* CommandProject;
+    yield* project.register("discovered");
+    if (fails) return yield* Effect.fail(failure);
+    return { output: { value: "done" } };
+  });
+  return Effect.gen(function* () {
+    const exit = yield* CommandExecutor.use((executor) =>
+      executor.run(
+        { owner: "executor", config: {}, handler: () => handler, output },
+        {},
+        Layer.empty,
+      ),
+    ).pipe(Effect.exit);
+    expect(Exit.isFailure(exit)).toBe(fails);
+    expect(order).toEqual(
+      fails ? ["cache discovered", "error", "flush"] : ["result", "cache discovered", "flush"],
+    );
+    expect(out.stderrText).toContain("cache warning\n");
+  }).pipe(
+    Effect.provideService(LinkedProjectCache, {
+      cache: (ref) =>
+        observe(`cache ${ref}`).pipe(
+          Effect.andThen(Output.use((writer) => writer.raw("cache warning\n", "stderr"))),
+        ),
+    }),
+    Effect.updateService(TelemetryState, (state) => ({ ...state, flush: observe("flush") })),
+    Effect.updateService(Output, (writer) => ({
+      ...writer,
+      result: (data) => observe("result").pipe(Effect.andThen(writer.result(data))),
+      fail: (error) => observe("error").pipe(Effect.andThen(writer.fail(error))),
+    })),
     Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))),
   );
 });

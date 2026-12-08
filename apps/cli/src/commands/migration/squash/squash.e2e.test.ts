@@ -16,7 +16,7 @@ const makeWorkdir = Effect.fnUntraced(function* (prefix: string) {
 });
 
 describe("supabase migration squash", () => {
-  // Exercises the real migrationSquashRuntimeLayer end to end without touching
+  // Exercises the real migrationSquashRuntime end to end without touching
   // Docker/Postgres. This is a validation error, not a cancellation, so the usual
   // --debug hint still follows it.
   it.live(

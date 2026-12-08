@@ -1,6 +1,7 @@
 import { Data, Effect, FileSystem, Path, Stream } from "effect";
 import { Buffer } from "node:buffer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { historyDatabase } from "./history-database.ts";
 import { normalizeStdout, type MachineOutput, type MachineFormat } from "./machine-output.ts";
 
 class ScenarioError extends Data.TaggedError("ScenarioError")<{
@@ -22,6 +23,11 @@ export interface ScenarioCase {
   readonly routes: Readonly<Record<string, Route>>;
   readonly args?: readonly string[];
   readonly files?: Readonly<Record<string, string>>;
+  readonly history?: {
+    readonly seed: string;
+    readonly files: Readonly<Record<string, string>>;
+    readonly expected: string;
+  };
   readonly normalizeStdout?: (stdout: string, workdir: string, path: Path.Path) => string;
 }
 
@@ -77,9 +83,18 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       yield* fs.makeDirectory(path.dirname(file), { recursive: true });
       yield* fs.writeFileString(file, contents);
     }
+    const db = testCase.history ? yield* historyDatabase() : undefined;
+    if (db && testCase.history) {
+      yield* db.sql(testCase.history.seed);
+      const dir = join(workdir, "supabase", "migrations");
+      yield* fs.makeDirectory(dir, { recursive: true });
+      for (const [name, contents] of Object.entries(testCase.history.files))
+        yield* fs.writeFileString(join(dir, name), contents);
+    }
     const command = ChildProcess.make(
       binary,
       [...scenario.argv, ...(testCase.args ?? [])].map((arg) => {
+        if (db && arg === "<db>") return `--remote=${db.url}`;
         if (arg === "<format>") return testCase.format;
         if (arg === "<workdir>") return workdir;
         return arg;
@@ -114,8 +129,10 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     );
     yield* Effect.annotateCurrentSpan({ "process.exit_code": exitCode });
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
-    const stdout = decoder.decode(Buffer.concat(out));
-    const stderr = decoder.decode(Buffer.concat(err));
+    const normalizeFixture = (text: string) =>
+      db ? text.replaceAll(db.socket, "<socket>").replaceAll(workdir, "<workdir>") : text;
+    const stdout = normalizeFixture(decoder.decode(Buffer.concat(out)));
+    const stderr = normalizeFixture(decoder.decode(Buffer.concat(err)));
     const missing = Object.keys(testCase.routes).filter(
       (key) => testCase.routes[key]?.required && !requests.includes(key),
     );
@@ -126,6 +143,15 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           `missing requests: ${missing.join(", ") || "none"}; unexpected requests: ${[...unexpected].join(", ") || "none"}\n` +
           `stdout: ${stdout}\nstderr: ${stderr}`,
       });
+    }
+    if (db && testCase.history) {
+      const versions = (yield* db.sql(
+        "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version",
+      )).trim();
+      if (versions !== testCase.history.expected)
+        return yield* new ScenarioError({
+          message: `${testCase.name}: unexpected migration history: ${versions}`,
+        });
     }
     const comparableStdout = yield* Effect.try({
       try: () => {

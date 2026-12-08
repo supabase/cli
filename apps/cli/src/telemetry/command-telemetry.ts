@@ -1,4 +1,4 @@
-import { Cause, Clock, Effect, Exit, Option, Ref, Result, Stdio } from "effect";
+import { Cause, Clock, Context, Effect, Exit, Option, Ref, Result, Stdio } from "effect";
 import { Param } from "effect/cli";
 import type { Command } from "effect/cli/Command";
 import {
@@ -354,6 +354,10 @@ function flagDeclarations(config: Readonly<Record<string, Param.Any>>) {
   return declarations;
 }
 
+export const RecordTelemetryValue = Context.Service<never, boolean>(
+  "supabase/RecordTelemetryValue",
+);
+
 function* parserFlags(config: unknown): Generator<Param.Single<Param.ParamKind, unknown>> {
   if (Param.isParam(config)) {
     const single = unwrapToSingleParam(config);
@@ -486,6 +490,10 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
 ) {
   const safeFlagSet = new Set(options?.safeFlags ?? []);
   const declarations = options?.config === undefined ? undefined : flagDeclarations(options.config);
+  for (const flag of declarations?.values() ?? []) {
+    if (Context.getOption(flag.annotations, RecordTelemetryValue).pipe(Option.contains(true)))
+      safeFlagSet.add(flag.name);
+  }
   const aliases = new Map([
     ...GLOBAL_FLAG_ALIASES,
     ...flagAliases(options?.aliasConfig ?? options?.config ?? {}),
