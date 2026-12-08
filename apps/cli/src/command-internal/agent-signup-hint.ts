@@ -36,6 +36,8 @@ const hinted = new WeakSet<object>();
 const signUpUrl = (dashboard: string): string => {
   const url = URL.canParse(dashboard) ? new URL(dashboard) : new URL(dashboardUrl("supabase"));
   url.pathname = `${url.pathname.replace(/\/+$/, "")}/sign-up`;
+  url.username = "";
+  url.password = "";
   return url.href;
 };
 

@@ -201,6 +201,22 @@ describe("agent sign-up hint in machine output", () => {
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
   });
 
+  it.effect("drops credentials from a custom dashboard URL", () => {
+    const out = mockOutput({ format: "json" });
+    const error = new AccessTokenRequiredError({
+      message: MISSING_TOKEN,
+      profile: "acme",
+      dashboardUrl: "https://user:s3cret@dash.acme.dev/app",
+      profileSource: "file",
+    });
+    return Effect.gen(function* () {
+      yield* failWith(error);
+      const [hint] = infoMessages(out);
+      expect(hint).toContain("sign up at https://dash.acme.dev/app/sign-up\n");
+      expect(hint).not.toContain("s3cret");
+    }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
   it.effect("never echoes the command's arguments", () => {
     const out = mockOutput({ format: "json" });
     return Effect.gen(function* () {
