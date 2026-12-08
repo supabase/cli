@@ -1254,7 +1254,8 @@ describe("functions deploy", () => {
   it.effect("fails a 402 envelope on an API deploy as a plan-limit error", () => {
     const entitlement = {
       feature: "function.max_count",
-      upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+      upgrade_url:
+        "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
     };
     const { layer } = apiDeployHarness((request) =>
       Effect.succeed(
@@ -1262,7 +1263,11 @@ describe("functions deploy", () => {
           ? jsonResponse(request, 200, [])
           : jsonResponse(request, 402, {
               message: "Function limit reached for your plan",
-              error: { code: "entitlement_required", ...entitlement },
+              error: {
+                code: "entitlement_required",
+                ...entitlement,
+                upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+              },
             }),
       ),
     );
@@ -2248,11 +2253,16 @@ describe("functions deploy", () => {
 
     const gatedEntitlement = {
       feature: "function.max_count",
-      upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+      upgrade_url:
+        "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
     };
     const gatedBody = {
       message: "Function limit reached for your plan",
-      error: { code: "entitlement_required", ...gatedEntitlement },
+      error: {
+        code: "entitlement_required",
+        ...gatedEntitlement,
+        upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+      },
     };
 
     it.effect.each([
@@ -2915,11 +2925,16 @@ describe("functions deploy", () => {
 
     const entitlement = {
       feature: "function.max_count",
-      upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+      upgrade_url:
+        "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
     };
     const planGateBody = {
       message: "Function limit reached for your plan",
-      error: { code: "entitlement_required", ...entitlement },
+      error: {
+        code: "entitlement_required",
+        ...entitlement,
+        upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+      },
     };
     const remoteFunction = {
       id: "function-id",

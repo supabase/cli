@@ -102,6 +102,7 @@ export type StatusErrorFactory<E> = new (args: {
 
 const FEATURE_KEY_PATTERN = /^[\w.-]{1,128}$/;
 const MAX_UPGRADE_URL_LEN = 2048;
+const ORG_BILLING_PATH = /\/org\/[^/]+\/billing\/?$/;
 
 function readString(obj: unknown, key: string): string {
   if (typeof obj === "object" && obj !== null && key in obj) {
@@ -117,7 +118,11 @@ function normalizeUpgradeUrl(raw: string): string | undefined {
   const url = new URL(raw);
   const isWebUrl = url.protocol === "https:" || url.protocol === "http:";
   const hasCredentials = url.username !== "" || url.password !== "";
-  return isWebUrl && !hasCredentials ? url.href : undefined;
+  if (!isWebUrl || hasCredentials) return undefined;
+  // The dashboard's plan panel reports `source` as where the visit came from.
+  if (ORG_BILLING_PATH.test(url.pathname)) url.searchParams.set("panel", "subscriptionPlan");
+  url.searchParams.set("source", "cli");
+  return url.href;
 }
 
 /**

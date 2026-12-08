@@ -87,7 +87,24 @@ describe("mapHttpError plan-gate entitlement", () => {
       expect(error).toMatchObject({
         _tag: "TestStatusError",
         status: 402,
-        entitlement: { feature: "backups", upgrade_url: UPGRADE_URL },
+        entitlement: {
+          feature: "backups",
+          upgrade_url: `${UPGRADE_URL}?panel=subscriptionPlan&source=cli`,
+        },
+      });
+    }),
+  );
+
+  it.effect("marks an add-on link as coming from the CLI and keeps its panel", () =>
+    Effect.gen(function* () {
+      const addonsUrl =
+        "https://supabase.com/dashboard/project/abcdefghijklmnopqrst/settings/addons?panel=pitr";
+      const body = planGateBody({ feature: "pitr", upgrade_url: addonsUrl });
+
+      const error = yield* mapError(statusFailure(402, body)).pipe(Effect.flip);
+
+      expect(error).toMatchObject({
+        entitlement: { feature: "pitr", upgrade_url: `${addonsUrl}&source=cli` },
       });
     }),
   );
@@ -148,7 +165,10 @@ describe("mapHttpError plan-gate entitlement", () => {
       const error = yield* mapError(statusFailure(402, body)).pipe(Effect.flip);
 
       expect(error).toMatchObject({
-        entitlement: { feature: "backups", upgrade_url: `${UPGRADE_URL}?ref=%E2%80%AE%C2%9B` },
+        entitlement: {
+          feature: "backups",
+          upgrade_url: `${UPGRADE_URL}?ref=%E2%80%AE%C2%9B&panel=subscriptionPlan&source=cli`,
+        },
       });
     }),
   );

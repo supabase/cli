@@ -1002,7 +1002,8 @@ describe("sso add integration", () => {
       expect(error).toMatchObject({
         entitlement: {
           feature: "auth.saml_2",
-          upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
         },
       });
       expect(api.requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
