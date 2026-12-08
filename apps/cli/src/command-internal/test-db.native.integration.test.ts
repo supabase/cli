@@ -220,7 +220,7 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
             Effect.forkScoped,
           );
           const pid = yield* pollValue(
-            "SELECT pid FROM pg_stat_activity WHERE query LIKE '%pg_sleep(123.4)%' AND pid <> pg_backend_pid()",
+            "SELECT pid FROM pg_stat_activity WHERE state = 'active' AND wait_event = 'PgSleep'",
             (value) => value !== undefined,
             "60 seconds",
           );
