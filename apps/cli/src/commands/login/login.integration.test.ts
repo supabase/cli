@@ -397,7 +397,7 @@ describe("login integration", () => {
 
   for (const format of ["json", "stream-json"] as const) {
     it.effect(`${format}: fails in a TTY with no token before any prompt`, () => {
-      const { layer } = setupLogin({ format, isTTY: true });
+      const { layer, out } = setupLogin({ format, isTTY: true });
       return Effect.gen(function* () {
         const exit = yield* Effect.exit(login(flags()));
         expect(Exit.isFailure(exit)).toBe(true);
@@ -406,6 +406,7 @@ describe("login integration", () => {
           expect(causeText).toContain("LoginMissingTokenError");
           expect(causeText).toContain("Cannot use automatic login flow with machine-readable");
         }
+        expect(out.promptTextCalls).toEqual([]);
       }).pipe(Effect.provide(layer));
     });
   }
