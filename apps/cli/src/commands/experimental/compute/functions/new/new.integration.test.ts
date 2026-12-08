@@ -9,6 +9,7 @@ import {
 import {
   ComputeMigrateFunctionNotFoundError,
   ComputeMigrateNoFunctionsError,
+  InvalidComputeNameError,
 } from "../../../../../shared/compute/compute.errors.ts";
 import { computeFunctionsNew } from "./new.handler.ts";
 import type { ComputeFunctionsNewFlags } from "./new.command.ts";
@@ -23,6 +24,7 @@ verify_jwt = false
 function flags(overrides: Partial<ComputeFunctionsNewFlags> = {}): ComputeFunctionsNewFlags {
   return {
     name: Option.some("api"),
+    each: false,
     function: [],
     size: Option.none(),
     exposure: Option.none(),
@@ -182,6 +184,56 @@ describe("compute functions new", () => {
         expect(yield* servedSlugs(computeDir)).toEqual(["all", "hello"]);
         expect(yield* fs.exists(path.join(computeDir, "functions", "webhook"))).toBe(false);
         expect(out.promptMultiSelectCalls).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("creates one compute per function, named after its slug, with --each", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const repo = yield* project();
+      const { layer } = setupCompute({ workdir: repo.dir, routes: threeFunctions });
+
+      return yield* Effect.gen(function* () {
+        yield* computeFunctionsNew(
+          flags({ name: Option.none(), each: true, function: ["hello", "webhook"] }),
+        );
+
+        const compute = path.join(repo.dir, "supabase", "compute");
+        expect(yield* servedSlugs(path.join(compute, "hello"))).toEqual(["hello"]);
+        expect(yield* servedSlugs(path.join(compute, "webhook"))).toEqual(["webhook"]);
+        expect(yield* fs.exists(path.join(compute, "all"))).toBe(false);
+        const config = yield* repo.config;
+        expect(config).toContain("[compute.hello]");
+        expect(config).toContain("[compute.webhook]");
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("writes nothing with --each when a function cannot name a compute", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const repo = yield* project();
+      const { layer } = setupCompute({
+        workdir: repo.dir,
+        routes: {
+          [`GET ${functionsRoute}`]: {
+            status: 200,
+            body: [remoteFunction("hello"), remoteFunction("My_Function")],
+          },
+        },
+      });
+
+      return yield* Effect.gen(function* () {
+        const error = yield* computeFunctionsNew(flags({ name: Option.none(), each: true })).pipe(
+          Effect.flip,
+        );
+
+        expect(error).toBeInstanceOf(InvalidComputeNameError);
+        expect(yield* fs.exists(path.join(repo.dir, "supabase", "compute"))).toBe(false);
+        expect(yield* repo.config).toBe(CONFIG_WITH_COMMENTS);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );

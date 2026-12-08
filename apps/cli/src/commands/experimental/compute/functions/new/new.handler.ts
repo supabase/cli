@@ -33,6 +33,7 @@ import {
   parseComputeSize,
   validateComputeNameMessage,
   vcpuForSize,
+  type ComputeExposure,
   type ComputeSecretsScope,
   type ComputeSecretsScopeEnum,
   type ComputeSize,
@@ -42,8 +43,10 @@ import {
   FUNCTIONS_MANIFEST_FILE,
   FUNCTIONS_SUBDIR,
 } from "../../../../../shared/compute/functions-manifest.ts";
+import type { RemoteFunctionMetadata } from "../../../../../shared/compute/functions-manifest.ts";
 import {
   ComputeDirectoryExistsError,
+  InvalidComputeNameError,
   MissingComputeNameError,
 } from "../../../../../shared/compute/compute.errors.ts";
 import {
@@ -183,6 +186,26 @@ const destinationIsFree = Effect.fnUntraced(function* (target: string) {
   return entries.length === 0;
 });
 
+interface ComputeGroup {
+  readonly name: string;
+  readonly functions: ReadonlyArray<RemoteFunctionMetadata>;
+}
+
+type ComputePayload = {
+  readonly compute_name: string;
+  readonly runtime: string;
+  readonly size: ComputeSize;
+  readonly vcpu: number;
+  readonly exposure: ComputeExposure;
+  readonly secrets_scope: ComputeSecretsScope;
+  readonly instances: number;
+  readonly source: string;
+  readonly exclude: ReadonlyArray<string>;
+  readonly config_path: string;
+  readonly migrated_functions: ReadonlyArray<string>;
+  readonly skipped_functions: ReadonlyArray<string>;
+};
+
 export const computeFunctionsNew = Effect.fn("compute.functions.new")(function* (
   flags: ComputeFunctionsNewFlags,
 ) {
@@ -204,18 +227,12 @@ export const computeFunctionsNew = Effect.fn("compute.functions.new")(function* 
     const machineOutput = yield* computeMachineOutputRequested();
     const canPrompt = yield* canPromptFor(machineOutput);
 
-    const name = yield* resolveName({ explicit: flags.name, canPrompt, project });
-    yield* validateComputeName(name);
-
-    if (project.section.compute[name] !== undefined) {
-      const entryRef =
-        cliConfigFormatForPath(project.configPath) === "toml"
-          ? `[compute.${name}]`
-          : `compute.${name}`;
-      return yield* new ComputeAlreadyConfiguredError({
-        detail: `"${name}" is already configured in ${project.configPath}.`,
-        suggestion: `Edit ${entryRef} in ${project.configPath} yourself, or pick a different compute name.`,
-      });
+    // `--each` names every compute after its function, so there is no name to ask for.
+    const nameFromFlag = flags.each
+      ? undefined
+      : yield* resolveName({ explicit: flags.name, canPrompt, project });
+    if (nameFromFlag !== undefined) {
+      yield* validateComputeName(nameFromFlag);
     }
 
     // Fetched before any prompt about the compute itself, so an unreachable project, one with no
@@ -250,120 +267,198 @@ export const computeFunctionsNew = Effect.fn("compute.functions.new")(function* 
     const instances = recordedInstances(flags.instances);
     const exclude = COMPUTE_RUNTIME_EXCLUSIONS.deno;
 
-    const destination = yield* confineComputePath({
-      projectRoot: project.projectRoot,
-      target: path.join(project.computeDir, name),
-      subject: `The default directory for "${name}"`,
-      suggestion:
-        "supabase/compute, or a directory above it, is a symlink leading outside the project. Replace it with a real directory.",
-    });
+    // `--each` makes one compute per function, named after its slug.
+    const groups: ReadonlyArray<ComputeGroup> =
+      nameFromFlag === undefined
+        ? metadata.map((entry) => ({ name: entry.slug, functions: [entry] }))
+        : [{ name: nameFromFlag, functions: metadata }];
 
-    if (!(yield* destinationIsFree(destination))) {
-      const shown = cliSettings.explicitWorkdir
-        ? destination
-        : displayPath(path, project.projectRoot, destination);
-      return yield* new ComputeDirectoryExistsError({
-        detail: `${shown} already exists and is not empty.`,
-        suggestion: `Remove ${shown} yourself if you meant to replace it, or pick a different compute name.`,
+    // Every name and directory is checked before the first write, so a function whose slug cannot
+    // name a compute, or a compute that already exists, leaves nothing behind.
+    const destinations = new Map<string, string>();
+    for (const group of groups) {
+      yield* validateComputeName(group.name).pipe(
+        Effect.mapError((error) =>
+          flags.each
+            ? new InvalidComputeNameError({
+                detail: `The function "${group.name}" cannot name a compute. ${validateComputeNameMessage(group.name) ?? ""}`,
+                suggestion:
+                  "Leave it out of the selection with --function, or migrate it into a compute with a name of your choice.",
+              })
+            : error,
+        ),
+      );
+      if (project.section.compute[group.name] !== undefined) {
+        const entryRef =
+          cliConfigFormatForPath(project.configPath) === "toml"
+            ? `[compute.${group.name}]`
+            : `compute.${group.name}`;
+        return yield* new ComputeAlreadyConfiguredError({
+          detail: `"${group.name}" is already configured in ${project.configPath}.`,
+          suggestion: `Edit ${entryRef} in ${project.configPath} yourself, or pick a different compute name.`,
+        });
+      }
+      const destination = yield* confineComputePath({
+        projectRoot: project.projectRoot,
+        target: path.join(project.computeDir, group.name),
+        subject: `The default directory for "${group.name}"`,
+        suggestion:
+          "supabase/compute, or a directory above it, is a symlink leading outside the project. Replace it with a real directory.",
       });
+      if (!(yield* destinationIsFree(destination))) {
+        const shown = cliSettings.explicitWorkdir
+          ? destination
+          : displayPath(path, project.projectRoot, destination);
+        return yield* new ComputeDirectoryExistsError({
+          detail: `${shown} already exists and is not empty.`,
+          suggestion: `Remove ${shown} yourself if you meant to replace it, or pick a different compute name.`,
+        });
+      }
+      destinations.set(group.name, destination);
     }
 
-    const configWrite = yield* planComputeEntry({
-      configPath: project.configPath,
-      name,
-      existingCompute: project.section.compute,
-      patch: {
+    const starters = Object.entries(COMPUTE_TEMPLATE_STACKS["functions-gateway"]);
+    const created: Array<{ readonly name: string; readonly payload: ComputePayload }> = [];
+
+    const createCompute = Effect.fnUntraced(function* (group: ComputeGroup) {
+      const destination = destinations.get(group.name) ?? "";
+      // Planned against the config as earlier computes in this run have left it.
+      const current = yield* loadComputeProject;
+      const configWrite = yield* planComputeEntry({
+        configPath: current.configPath,
+        name: group.name,
+        existingCompute: current.section.compute,
+        patch: {
+          runtime: "deno",
+          size,
+          exposure,
+          secrets_scope: secretsScope,
+          ...(instances === undefined ? {} : { instances }),
+          ...(exclude.length === 0 ? {} : { exclude }),
+        },
+      });
+
+      yield* Effect.annotateCurrentSpan({
+        "compute.size": size,
+        "compute.exposure": exposure,
+        "compute.secrets_scope": secretsScope,
+        "compute.function_count": group.functions.length,
+      });
+      const destinationExisted = yield* fs.exists(destination);
+      const removeScaffold = Effect.gen(function* () {
+        for (const [filename] of starters) {
+          yield* fs.remove(path.join(destination, filename)).pipe(Effect.ignore);
+        }
+        yield* fs
+          .remove(path.join(destination, FUNCTIONS_SUBDIR), { recursive: true, force: true })
+          .pipe(Effect.ignore);
+        yield* fs
+          .remove(path.join(destination, FUNCTIONS_MANIFEST_FILE), { force: true })
+          .pipe(Effect.ignore);
+        if (!destinationExisted && (yield* destinationIsFree(destination))) {
+          yield* fs.remove(destination, { recursive: true }).pipe(Effect.ignore);
+        }
+      });
+
+      yield* fs.makeDirectory(destination, { recursive: true });
+
+      let migrated: MigratedFunctions | undefined;
+      yield* Effect.gen(function* () {
+        for (const [filename, contents] of starters) {
+          yield* fs.writeFileString(path.join(destination, filename), contents);
+        }
+        migrated = yield* migrateFunctionsInto({
+          api,
+          projectRef,
+          metadata: group.functions,
+          destination,
+        });
+        yield* configValues.writeThrough(commitComputeEntry(configWrite));
+      }).pipe(Effect.onError(() => removeScaffold));
+
+      const sourceDisplay = cliSettings.explicitWorkdir
+        ? destination
+        : displayPath(path, project.projectRoot, destination);
+      const payload: ComputePayload = {
+        compute_name: group.name,
         runtime: "deno",
         size,
+        vcpu: vcpuForSize(size),
         exposure,
         secrets_scope: secretsScope,
-        ...(instances === undefined ? {} : { instances }),
-        ...(exclude.length === 0 ? {} : { exclude }),
-      },
+        instances: instances ?? DEFAULT_COMPUTE_INSTANCES,
+        source: sourceDisplay,
+        exclude,
+        config_path: project.configPath,
+        migrated_functions: migrated?.served ?? [],
+        skipped_functions: migrated?.skipped ?? [],
+      };
+      created.push({ name: group.name, payload });
+      return { payload, migrated, sourceDisplay };
     });
 
-    // Everything below changes the user's disk.
-    const starters = Object.entries(COMPUTE_TEMPLATE_STACKS["functions-gateway"]);
-    yield* Effect.annotateCurrentSpan({
-      "compute.size": size,
-      "compute.exposure": exposure,
-      "compute.secrets_scope": secretsScope,
-      "compute.function_count": metadata.length,
-    });
-    const destinationExisted = yield* fs.exists(destination);
-    const removeScaffold = Effect.gen(function* () {
-      for (const [filename] of starters) {
-        yield* fs.remove(path.join(destination, filename)).pipe(Effect.ignore);
-      }
-      yield* fs
-        .remove(path.join(destination, FUNCTIONS_SUBDIR), { recursive: true, force: true })
-        .pipe(Effect.ignore);
-      yield* fs
-        .remove(path.join(destination, FUNCTIONS_MANIFEST_FILE), { force: true })
-        .pipe(Effect.ignore);
-      if (!destinationExisted && (yield* destinationIsFree(destination))) {
-        yield* fs.remove(destination, { recursive: true }).pipe(Effect.ignore);
-      }
-    });
+    const reports: Array<{
+      readonly payload: ComputePayload;
+      readonly migrated: MigratedFunctions | undefined;
+      readonly sourceDisplay: string;
+    }> = [];
+    // A compute that finished stays: each one is complete on its own, so a later failure only
+    // stops the rest.
+    for (const group of groups) {
+      reports.push(
+        yield* createCompute(group).pipe(
+          Effect.tapError(() =>
+            created.length === 0
+              ? Effect.void
+              : output.raw(
+                  `Created before the failure: ${created.map((entry) => entry.name).join(", ")}.\n`,
+                  "stderr",
+                ),
+          ),
+        ),
+      );
+    }
 
-    yield* fs.makeDirectory(destination, { recursive: true });
+    const payloads = reports.map((report) => report.payload);
+    const machinePayload =
+      nameFromFlag === undefined ? { computes: payloads } : (payloads[0] ?? { computes: [] });
 
-    let migrated: MigratedFunctions | undefined;
-    yield* Effect.gen(function* () {
-      for (const [filename, contents] of starters) {
-        yield* fs.writeFileString(path.join(destination, filename), contents);
-      }
-      migrated = yield* migrateFunctionsInto({ api, projectRef, metadata, destination });
-      yield* configValues.writeThrough(commitComputeEntry(configWrite));
-    }).pipe(Effect.onError(() => removeScaffold));
-
-    const sourceDisplay = cliSettings.explicitWorkdir
-      ? destination
-      : displayPath(path, project.projectRoot, destination);
-
-    const payload = {
-      compute_name: name,
-      runtime: "deno",
-      size,
-      vcpu: vcpuForSize(size),
-      exposure,
-      secrets_scope: secretsScope,
-      instances: instances ?? DEFAULT_COMPUTE_INSTANCES,
-      source: sourceDisplay,
-      exclude,
-      config_path: project.configPath,
-      migrated_functions: migrated?.served ?? [],
-      skipped_functions: migrated?.skipped ?? [],
-    };
-
-    if (yield* emitComputeMachineOutput(payload)) {
+    if (yield* emitComputeMachineOutput(machinePayload)) {
       return;
     }
 
     if (output.format !== "text") {
-      yield* output.success("", payload);
+      yield* output.success("", machinePayload);
       return;
     }
 
-    yield* output.raw(`Created new Compute at ${bold(sourceDisplay, process.stdout)}\n`);
-    yield* output.raw(
-      renderComputeDetails([
-        ["Runtime", "deno"],
-        ["Size", `${size} (${vcpuForSize(size)} vCPU)`],
-        ["Access", exposure],
-        ["Secrets Scope", formatSecretsScope(secretsScope)],
-        ["Instances", `${instances ?? DEFAULT_COMPUTE_INSTANCES} declared`],
-        ["Excluded", exclude.join(", ")],
-        ["Functions", migrated?.served.join(", ") ?? ""],
-      ]),
-    );
-    if (migrated !== undefined && migrated.unreadableImportMaps.length > 0) {
+    for (const { payload, migrated, sourceDisplay } of reports) {
+      yield* output.raw(`Created new Compute at ${bold(sourceDisplay, process.stdout)}\n`);
       yield* output.raw(
-        `Could not read the import map of ${migrated.unreadableImportMaps.join(", ")}; they resolve imports from ${bold(`${sourceDisplay}/deno.json`, process.stdout)}.\n`,
-        "stderr",
+        renderComputeDetails([
+          ["Runtime", "deno"],
+          ["Size", `${payload.size} (${payload.vcpu} vCPU)`],
+          ["Access", payload.exposure],
+          ["Secrets Scope", formatSecretsScope(secretsScope)],
+          ["Instances", `${payload.instances} declared`],
+          ["Excluded", exclude.join(", ")],
+          ["Functions", migrated?.served.join(", ") ?? ""],
+        ]),
       );
+      if (migrated !== undefined && migrated.unreadableImportMaps.length > 0) {
+        yield* output.raw(
+          `Could not read the import map of ${migrated.unreadableImportMaps.join(", ")}; they resolve imports from ${bold(`${sourceDisplay}/deno.json`, process.stdout)}.\n`,
+          "stderr",
+        );
+      }
     }
-    yield* emitSuccessTrailer(`Deploy it with ${aqua(`supabase compute push ${name}`)}.\n`);
+    const deployHint =
+      groups.length === 1
+        ? `supabase compute push ${groups[0]?.name ?? ""}`
+        : "supabase compute push";
+    yield* emitSuccessTrailer(
+      `Deploy ${groups.length === 1 ? "it" : "them"} with ${aqua(deployHint)}.\n`,
+    );
   }).pipe(
     Effect.ensuring(
       Ref.get(resolvedProjectRef).pipe(

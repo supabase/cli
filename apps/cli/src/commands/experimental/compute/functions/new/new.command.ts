@@ -37,6 +37,12 @@ const config = {
       "Migrate only this deployed function; repeat for several. The value is always a function slug, so a function deployed as `all` is selectable. Without it, a terminal asks which functions to migrate and other callers migrate them all.",
     ),
   ),
+  each: Flag.Boolean("each").pipe(
+    Flag.withDescription(
+      "Create one compute per selected function, each named after its function's slug, instead of one compute for all of them. Takes no compute name. Every name and directory is checked before anything is written.",
+    ),
+    Flag.withDefault(false),
+  ),
   size: Flag.Literals("size", COMPUTE_SIZES).pipe(
     Flag.withDescription(
       "Instance size to record in the project config file. Prompted when omitted.",
@@ -103,6 +109,10 @@ export const computeFunctionsNewCommand = Command.make("new", config).pipe(
       description: "Build a compute that serves only the `hello` function",
     },
     {
+      command: "supabase compute functions new --each --function hello --function webhook",
+      description: "Create a `hello` compute and a `webhook` compute, one function each",
+    },
+    {
       command: "supabase compute functions new api --function hello --function webhook",
       description: "Build a compute that serves the `hello` and `webhook` functions",
     },
@@ -117,6 +127,7 @@ export const computeFunctionsNewCommand = Command.make("new", config).pipe(
           "secrets-scope",
           "secrets-scope:custom",
           "instances",
+          "each",
           "function",
         ],
       },
@@ -133,6 +144,15 @@ export const computeFunctionsNewCommand = Command.make("new", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  Command.validate(({ each, name }) =>
+    each && Option.isSome(name)
+      ? Effect.fail(
+          new CliError.ValidationError({
+            message: "--each names every compute after its function, so it takes no compute name",
+          }),
+        )
+      : Effect.void,
+  ),
   Command.validate(({ secretsScope, secretsScopeCustom }) =>
     Option.isSome(secretsScope) && Option.isSome(secretsScopeCustom)
       ? Effect.fail(
