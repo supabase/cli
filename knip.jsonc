@@ -1,7 +1,5 @@
 {
   "$schema": "./node_modules/knip/schema.json",
-  // Vendored Effect source, kept for reference only.
-  "ignore": ["vendor/**"],
   // `jactionlint` comes from mise.
   "ignoreBinaries": ["jactionlint"],
   // Spawned through a node_modules/.bin path in tools/release/local-registry.ts and

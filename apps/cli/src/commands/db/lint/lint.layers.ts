@@ -21,7 +21,7 @@ import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts
  *
  * Mirrors `advisors.layers.ts`. Does not use `managementApiRuntimeLayer`, whose eager
  * `CommandPlatformApi` would resolve an access token at layer construction and fail
- * the auth-free `--local` path before the handler runs (CLAUDE.md invariant 5/7) — the
+ * the auth-free `--local` path before the handler runs — the
  * project-ref resolver instead gets the lazy `commandPlatformApiFactoryLayer`.
  *
  * Layers are memoised by reference, so `identityStitchLayer` is provided by the same

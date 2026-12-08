@@ -14,7 +14,7 @@ import type { PermissionVariant } from "../../../tests/helpers/permission-regist
 import { readTargetPolicy } from "../target/target-policy.ts";
 
 /**
- * Whole-command Go delegation, per `docs/go-cli-porting-status.md`. Flag-gated delegation
+ * Whole-command Go delegation. Flag-gated delegation
  * (`db diff --use-pg-schema`, `functions download --legacy-bundle`) stays mapped with a
  * `context` note instead.
  */

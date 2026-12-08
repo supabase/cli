@@ -11,8 +11,3 @@ self-hosted-runner:
     - blacksmith-8vcpu-ubuntu-2404
     - blacksmith-8vcpu-windows-2025
     - blacksmith-32vcpu-ubuntu-2404
-paths:
-  # Vendored Effect source, whose workflows run only in its own repository.
-  "vendor/**":
-    ignore:
-      - ".*"

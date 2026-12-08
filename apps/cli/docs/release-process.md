@@ -524,7 +524,7 @@ The matrix does not yet include `windows-11-arm` (gate 6) or an Alpine musl runn
 5. `upload-release-assets.ts verify` compares `gh release view --json assets` with the expected asset names. The job fails if any asset is missing or not `uploaded`, so a partial set is never published.
 6. `gh release edit v<version> --draft=false` finalises it (immutable from this point). Maintenance releases add `--latest=false` so `releases/latest` keeps pointing at the current major.
 
-A failed `publish` job can be re-run while the run's build-artifact cache exists (about a week); npm publish, the tag push, and the channel-note push skip work already done. Once the cache is evicted, the options are a `workflow_dispatch` on the tag, which rebuilds bytes that differ from npm and re-pushes the Homebrew/Scoop manifests, or deleting the draft.
+A failed `publish` job can be re-run while the run's build-artifact cache exists (about a week); npm publish, the tag push, and the channel-note push skip work already done. When npm rejects a re-publish because an earlier attempt's upload is still staged, `publish.ts` waits for it to become installable and requires its checksum to match this run's build. Once the cache is evicted, the options are a `workflow_dispatch` on the tag, which rebuilds bytes that differ from npm and re-pushes the Homebrew/Scoop manifests, or deleting the draft.
 
 ### Post-publish: Homebrew + Scoop
 

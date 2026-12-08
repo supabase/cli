@@ -141,7 +141,7 @@ jobs:
 
       - name: Setup QEMU for cross-platform Docker
         if: runner.os == 'Linux'
-        uses: docker/setup-qemu-action@1f40c72289eff860ee54a304f1438e3cff362e0a # v4.3.0
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Verify linux/arm64 emulation is registered
         if: runner.os == 'Linux'
@@ -267,7 +267,8 @@ jobs:
     # count as self-hosted from sigstore's POV, so this job must stay on a github-hosted runner
     # (it's short and not compute-bound, so the cost is negligible).
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Covers publish.ts's two installability waits (platforms, then a reconciled umbrella).
+    timeout-minutes: 90
     env:
       CHANNEL: ${{ inputs.channel }}
       NPM_TAG: ${{ inputs.npm_tag }}
@@ -279,21 +280,11 @@ jobs:
       contents: write
       id-token: write
     steps:
-      - name: Generate release repository token
-        id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          client-id: ${{ vars.GH_APP_CLIENT_ID }}
-          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-workflows: write
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: true
+          persist-credentials: false
           fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
 
       - name: Setup
         uses: ./.github/actions/setup
@@ -318,10 +309,27 @@ jobs:
       - name: Publish to npm
         run: bun apps/cli/scripts/publish.ts --tag "${NPM_TAG}"
 
+      # App tokens expire after an hour and publishing can take longer, so mint it right before
+      # the pushes that need it.
+      - name: Generate release repository token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.GH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Configure git for release pushes
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          basic=$(printf 'x-access-token:%s' "${APP_TOKEN}" | base64 -w0)
+          echo "::add-mask::${basic}"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ${basic}"
 
       # Pushes the tag as soon as npm has the bytes, before any downstream step that can fail —
       # otherwise a later failure leaves origin untagged for a version already live on npm, and
@@ -372,23 +380,19 @@ jobs:
           done
 
       # Created empty; the next step uploads the assets so each one can be retried on its own.
-      # Re-runs skip this step when the release already exists.
+      # Re-runs skip the create when the release already exists; see
+      # .github/scripts/create-draft-release.ts.
       - name: Create draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
-          tag="v${VERSION}"
-          if gh release view "${tag}" >/dev/null 2>&1; then
-            echo "Release ${tag} already exists; skipping."
-          else
-            args=(--draft --verify-tag --title "${tag}")
-            if [[ "$PRERELEASE" == true ]]; then
-              args+=(--prerelease)
-            fi
-            gh release create "${tag}" "${args[@]}"
+          args=(--tag "v${VERSION}")
+          if [[ "$PRERELEASE" == true ]]; then
+            args+=(--prerelease)
           fi
+          bun .github/scripts/create-draft-release.ts "${args[@]}"
 
       # One asset at a time with per-asset retries; see apps/cli/scripts/upload-release-assets.ts.
       - name: Upload release assets
@@ -424,7 +428,7 @@ jobs:
 
       - name: Sync stable release to Linear
         if: ${{ inputs.channel == 'stable' && env.LINEAR_CLI_STABLE_RELEASE_ACCESS_KEY != '' }}
-        uses: linear/linear-release-action@53ad0f863963e7f8e270fba18426bbb55ef55384 # v0
+        uses: linear/linear-release-action@cfd42077dccdc0c26a38589934e2aa11046f57b7 # v0
         with:
           access_key: ${{ env.LINEAR_CLI_STABLE_RELEASE_ACCESS_KEY }}
           version: v${{ inputs.version }}
@@ -435,7 +439,7 @@ jobs:
 
       - name: Sync beta release to Linear
         if: ${{ inputs.channel == 'beta' && env.LINEAR_CLI_BETA_RELEASE_ACCESS_KEY != '' }}
-        uses: linear/linear-release-action@53ad0f863963e7f8e270fba18426bbb55ef55384 # v0
+        uses: linear/linear-release-action@cfd42077dccdc0c26a38589934e2aa11046f57b7 # v0
         with:
           access_key: ${{ env.LINEAR_CLI_BETA_RELEASE_ACCESS_KEY }}
           version: v${{ inputs.version }}
@@ -510,7 +514,7 @@ jobs:
 
       - name: Generate Homebrew tap token
         id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GH_APP_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
@@ -571,7 +575,7 @@ jobs:
 
       - name: Generate Scoop bucket token
         id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GH_APP_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}

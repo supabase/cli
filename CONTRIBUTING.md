@@ -74,7 +74,7 @@ Install workspace dependencies:
 pnpm install
 ```
 
-This also installs a local `commit-msg` git hook (via husky) that validates your commit messages against `commitlint.config.js` — see [Pull Requests](AGENTS.md#pull-requests) for the allowed types and scopes.
+This also installs a local `commit-msg` git hook (via husky) that validates your commit messages against `commitlint.config.js` — see [`commitlint.config.js`](commitlint.config.js) for the allowed scopes.
 
 ## Workspace Layout
 
@@ -89,8 +89,7 @@ This also installs a local `commit-msg` git hook (via husky) that validates your
 |   |-- stack/                # Programmatic local Supabase stack runtime
 |   `-- cli-*/                # Platform-specific CLI binary packages
 |-- tools/                    # Repository tooling (release scripts, etc.)
-|-- docs/                     # ADRs, design notes, and implementation docs
-`-- vendor/effect/            # Effect v4 reference source
+`-- docs/                     # ADRs, design notes, and implementation docs
 ```
 
 ## Apps
@@ -121,11 +120,10 @@ This also installs a local `commit-msg` git hook (via husky) that validates your
 Root-level scripts:
 
 ```sh
-pnpm run build          # build CLI, config, and docs artifacts with Turbo
-pnpm run generate       # generate API, then documentation artifacts with Turbo
-pnpm run check:all      # run all checks across every project
-pnpm run fix:all        # run all fixers across every project
-pnpm run vendor:effect  # refresh vendor/effect to the catalog's effect version
+pnpm run build       # build CLI, config, and docs artifacts with Turbo
+pnpm run generate    # generate API, then documentation artifacts with Turbo
+pnpm run check:all   # run all checks across every project
+pnpm run fix:all     # run all fixers across every project
 ```
 
 ### Standard package scripts
@@ -373,6 +371,6 @@ package's test scripts.
 - [`docs/`](docs/) contains design notes for CLI output, telemetry, environment management, distribution, migration, and monorepo tooling.
 - [`apps/cli/docs/`](apps/cli/docs/) contains source material used to generate command documentation.
 
-## Vendored Effect Source
+## Effect Reference
 
-`vendor/effect/` contains the complete Effect v4 source at the version the `pnpm-workspace.yaml` catalog pins, used as the reference implementation for types, APIs, and patterns. It is committed, so no setup is needed. After changing the catalog's `effect` version, refresh it with `pnpm vendor:effect` and commit the result.
+The installed `effect` package is the reference for Effect v4 APIs and patterns at the version the `pnpm-workspace.yaml` catalog pins. After `pnpm install`, start with `node_modules/effect/AGENTS.md`, which links runnable examples under `node_modules/effect/ai-docs/`; the TypeScript source is in `node_modules/effect/src/`. Each `@effect/*` package ships the same layout. The root `node_modules/@effect/` holds only root dependencies; find the others under the workspace that uses them, for example `apps/cli/node_modules/@effect/sql-pg/`.

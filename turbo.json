@@ -20,7 +20,7 @@
     "lint:actions:check": {
       "cache": false
     },
-    "vendor:effect:check": {
+    "policy:check": {
       "cache": false
     },
     "fmt:check": {
