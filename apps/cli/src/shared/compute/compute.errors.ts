@@ -330,3 +330,39 @@ export class ComputeMigrateNoFunctionsError extends Data.TaggedError(
     return actionability.invalidInput;
   }
 }
+
+/** The named compute is not a gateway compute that `compute functions new` created. */
+export class ComputeFunctionsNotGatewayError extends Data.TaggedError(
+  "ComputeFunctionsNotGatewayError",
+)<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
+
+/** `compute functions delete` named functions the compute does not serve. */
+export class ComputeFunctionsNotServedError extends Data.TaggedError(
+  "ComputeFunctionsNotServedError",
+)<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
+
+/** A destructive functions command had no way to learn what to remove, or to confirm it. */
+export class ComputeFunctionsInputRequiredError extends Data.TaggedError(
+  "ComputeFunctionsInputRequiredError",
+)<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.provideFlags;
+  }
+}

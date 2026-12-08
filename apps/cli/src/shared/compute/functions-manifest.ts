@@ -1,4 +1,4 @@
-import { Schema, type Path } from "effect";
+import { Result, Schema, type Path } from "effect";
 
 /** The file name, at the compute root, that lists the functions the gateway serves. */
 export const FUNCTIONS_MANIFEST_FILE = "functions.json";
@@ -102,4 +102,36 @@ export function buildFunctionsManifest(
 
 export function encodeFunctionsManifest(manifest: FunctionsManifest): string {
   return `${JSON.stringify(manifest, null, 2)}\n`;
+}
+
+const decodeManifest = Schema.decodeUnknownResult(Schema.fromJsonString(FunctionsManifest));
+
+/** Reads a `functions.json`; `undefined` when `text` is not a manifest this CLI wrote. */
+export function decodeFunctionsManifest(text: string): FunctionsManifest | undefined {
+  const decoded = decodeManifest(text);
+  return Result.isFailure(decoded) ? undefined : decoded.success;
+}
+
+/** `existing` with `added` laid over it by slug, re-sorted so the file diffs cleanly. */
+export function mergeFunctionsManifest(
+  existing: FunctionsManifest,
+  added: FunctionsManifest,
+): FunctionsManifest {
+  const merged = { ...existing.functions, ...added.functions };
+  return {
+    functions: Object.fromEntries(Object.entries(merged).sort(([a], [b]) => a.localeCompare(b))),
+  };
+}
+
+/** `manifest` without `slugs`. */
+export function withoutFunctions(
+  manifest: FunctionsManifest,
+  slugs: ReadonlyArray<string>,
+): FunctionsManifest {
+  const removed = new Set(slugs);
+  return {
+    functions: Object.fromEntries(
+      Object.entries(manifest.functions).filter(([slug]) => !removed.has(slug)),
+    ),
+  };
 }

@@ -14,6 +14,8 @@ import {
   entrypointFor,
   importMapFor,
   encodeFunctionsManifest,
+  mergeFunctionsManifest,
+  type FunctionsManifest,
   FUNCTIONS_MANIFEST_FILE,
   FUNCTIONS_SUBDIR,
   type RemoteFunctionMetadata,
@@ -22,6 +24,7 @@ import {
   parseImportMap,
   scopesForFunction,
   withImportScopes,
+  withoutImportScopes,
   type ImportScopes,
 } from "../../../../../shared/compute/functions-import-scopes.ts";
 import { downloadFunctions } from "../../../../../shared/functions/download.ts";
@@ -126,17 +129,24 @@ export const selectNamedFunctions = Effect.fn("compute.new.migrate.selectNamed")
 /** Asks which of `metadata` to migrate, with a search bar and an entry that selects them all. */
 export const promptFunctionSelection = Effect.fn("compute.new.migrate.promptSelection")(function* (
   metadata: ReadonlyArray<RemoteFunctionMetadata>,
+  options: {
+    /** Slugs a compute already holds, flagged in the list. */
+    readonly local?: ReadonlySet<string>;
+    readonly message?: string;
+  } = {},
 ) {
   const output = yield* Output;
   const sorted = metadata.toSorted((a, b) => a.slug.localeCompare(b.slug));
   const picked = yield* output.promptMultiSelect(
-    "Which functions should this compute serve? Type to search.",
+    options.message ?? "Which functions should this compute serve? Type to search.",
     [
       { value: ALL_FUNCTIONS, label: "All functions", hint: `${sorted.length} deployed` },
       ...sorted.map((entry) => ({
         value: entry.slug,
         label: entry.slug,
-        hint: entry.verify_jwt === false ? "verify_jwt: off" : "verify_jwt: on",
+        hint: `${entry.verify_jwt === false ? "verify_jwt: off" : "verify_jwt: on"}${
+          options.local?.has(entry.slug) === true ? ", already in this compute" : ""
+        }`,
       })),
     ],
     { searchable: true, required: true, placeholder: "Search functions", stream: "stderr" },
@@ -171,6 +181,8 @@ export const migrateFunctionsInto = Effect.fn("compute.new.migrate.download")(fu
   readonly projectRef: string;
   readonly destination: string;
   readonly metadata: ReadonlyArray<RemoteFunctionMetadata>;
+  /** The compute's current `functions.json`, which the downloaded functions are merged into. */
+  readonly existing?: FunctionsManifest;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -251,14 +263,23 @@ export const migrateFunctionsInto = Effect.fn("compute.new.migrate.download")(fu
       scopedSlugs.push(slug);
     }
   }
-  const manifest = buildFunctionsManifest(served, importMaps);
+  const built = buildFunctionsManifest(served, importMaps);
+  const manifest =
+    input.existing === undefined ? built : mergeFunctionsManifest(input.existing, built);
 
-  if (scopedSlugs.length > 0) {
-    const denoJson = path.join(input.destination, "deno.json");
-    yield* fs.writeFileString(
-      denoJson,
-      withImportScopes(yield* fs.readFileString(denoJson), scopes),
-    );
+  // Scopes of a re-downloaded function are replaced, not merged, so mappings its new source
+  // dropped do not linger.
+  const denoJson = path.join(input.destination, "deno.json");
+  const currentConfig = yield* fs.readFileString(denoJson);
+  const nextConfig = withImportScopes(
+    withoutImportScopes(
+      currentConfig,
+      served.map((metadata) => metadata.slug),
+    ),
+    scopes,
+  );
+  if (nextConfig !== currentConfig) {
+    yield* fs.writeFileString(denoJson, nextConfig);
   }
 
   if (skipped.length > 0) {
@@ -275,7 +296,7 @@ export const migrateFunctionsInto = Effect.fn("compute.new.migrate.download")(fu
   );
 
   return {
-    served: Object.keys(manifest.functions),
+    served: served.map((metadata) => metadata.slug).toSorted((a, b) => a.localeCompare(b)),
     skipped,
     scopedSlugs,
     unreadableImportMaps,

@@ -100,3 +100,23 @@ export function withImportScopes(template: string, scopes: ImportScopes): string
   const existing = Predicate.isObject(base.success["scopes"]) ? base.success["scopes"] : {};
   return `${JSON.stringify({ ...base.success, scopes: { ...existing, ...scopes } }, null, 2)}\n`;
 }
+
+/**
+ * `config` (a compute's `deno.json`) without the scopes `scopesForFunction` produced for `slugs`,
+ * so a re-pulled function does not keep mappings its new source no longer has.
+ */
+export function withoutImportScopes(config: string, slugs: ReadonlyArray<string>): string {
+  const base = decodeConfig(config);
+  if (Result.isFailure(base) || !Predicate.isObject(base.success["scopes"])) {
+    return config;
+  }
+  const owned = slugs.map((slug) => `./${FUNCTIONS_SUBDIR}/${slug}/`);
+  const kept = Object.entries(base.success["scopes"]).filter(
+    ([prefix]) => !owned.some((own) => prefix.startsWith(own)),
+  );
+  if (kept.length === Object.keys(base.success["scopes"]).length) {
+    return config;
+  }
+  const rest = Object.fromEntries(Object.entries(base.success).filter(([key]) => key !== "scopes"));
+  return `${JSON.stringify(kept.length === 0 ? rest : { ...rest, scopes: Object.fromEntries(kept) }, null, 2)}\n`;
+}
