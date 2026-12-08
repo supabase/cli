@@ -62,7 +62,7 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
     typeof stamped?.profileSource === "string"
       ? stamped.profileSource
       : (settings?.profileSource ?? "builtin");
-  // A set SUPABASE_PROFILE in the human's shell would redirect a bare `supabase login`.
+  // With SUPABASE_PROFILE set, a bare `supabase login` logs in to that profile instead.
   const profileEnv = yield* Config.option(Config.String("SUPABASE_PROFILE"))
     .parse(yield* ConfigProvider.ConfigProvider)
     .pipe(Effect.orElseSucceed(() => Option.none<string>()));
