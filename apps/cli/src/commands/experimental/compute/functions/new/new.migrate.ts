@@ -1,14 +1,14 @@
 import { BunPath } from "@effect/platform-bun";
 import { operationDefinitions, type ApiClient } from "@supabase/api/effect";
-import { Effect, FileSystem, Option, Path, Result, Stdio } from "effect";
-import { aqua, bold, yellow } from "../../../../command-internal/colors.ts";
-import { functionsLocalConfigLoader } from "../../../../command-internal/functions-local-config.ts";
-import { mapHttpError, sanitizeErrorBody } from "../../../../command-internal/http-errors.ts";
-import { CommandSettings } from "../../../../config/command-settings.service.ts";
+import { Effect, FileSystem, Option, Path, Schema, Stdio } from "effect";
+import { aqua, bold, yellow } from "../../../../../command-internal/colors.ts";
+import { functionsLocalConfigLoader } from "../../../../../command-internal/functions-local-config.ts";
+import { sanitizeErrorBody } from "../../../../../command-internal/http-errors.ts";
+import { CommandSettings } from "../../../../../config/command-settings.service.ts";
 import {
   ComputeMigrateFunctionNotFoundError,
   ComputeMigrateNoFunctionsError,
-} from "../../../../shared/compute/compute.errors.ts";
+} from "../../../../../shared/compute/compute.errors.ts";
 import {
   buildFunctionsManifest,
   entrypointFor,
@@ -17,28 +17,33 @@ import {
   FUNCTIONS_MANIFEST_FILE,
   FUNCTIONS_SUBDIR,
   type RemoteFunctionMetadata,
-} from "../../../../shared/compute/functions-manifest.ts";
+} from "../../../../../shared/compute/functions-manifest.ts";
 import {
   parseImportMap,
   scopesForFunction,
   withImportScopes,
   type ImportScopes,
-} from "../../../../shared/compute/functions-import-scopes.ts";
-import { downloadFunctions } from "../../../../shared/functions/download.ts";
-import { resolveEdgeRuntimeVersionPin } from "../../../../shared/functions/functions.shared.ts";
-import { decodeFunctionsResponse } from "../../../functions/list/list.encoders.ts";
+} from "../../../../../shared/compute/functions-import-scopes.ts";
+import { downloadFunctions } from "../../../../../shared/functions/download.ts";
+import { resolveEdgeRuntimeVersionPin } from "../../../../../shared/functions/functions.shared.ts";
 import {
-  FunctionsListNetworkError,
-  FunctionsListUnexpectedStatusError,
-} from "../../../functions/list/list.errors.ts";
-import { Output } from "../../../../shared/output/output.service.ts";
+  FunctionsApiStatusError,
+  FunctionsApiTransportError,
+} from "../../../../../shared/functions/functions-api.errors.ts";
+import { Output } from "../../../../../shared/output/output.service.ts";
 
-const mapListError = mapHttpError({
-  networkError: FunctionsListNetworkError,
-  statusError: FunctionsListUnexpectedStatusError,
-  networkMessage: (cause) => `failed to list functions: ${cause}`,
-  statusMessage: (status, body) => `unexpected list functions status ${status}: ${body}`,
-});
+const RemoteFunctions = Schema.Array(
+  Schema.Struct({
+    slug: Schema.String,
+    name: Schema.String,
+    status: Schema.String,
+    version: Schema.Finite,
+    verify_jwt: Schema.optionalKey(Schema.Boolean),
+    entrypoint_path: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    import_map_path: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+);
+const decodeRemoteFunctions = Schema.decodeUnknownEffect(Schema.fromJsonString(RemoteFunctions));
 
 /**
  * The deployed functions of `projectRef` with the settings the gateway needs (`verify_jwt`,
@@ -50,25 +55,38 @@ export const fetchFunctionsMetadata = Effect.fn("compute.new.migrate.fetchMetada
 ) {
   const response = yield* api
     .executeRaw(operationDefinitions.v1ListAllFunctions, { ref: projectRef })
-    .pipe(Effect.catch(mapListError));
+    .pipe(
+      Effect.mapError(
+        (cause) =>
+          new FunctionsApiTransportError({ message: `failed to list functions: ${String(cause)}` }),
+      ),
+    );
   const body = yield* response.text.pipe(
     Effect.mapError(
-      (cause) => new FunctionsListNetworkError({ message: `failed to list functions: ${cause}` }),
+      (cause) =>
+        new FunctionsApiTransportError({ message: `failed to list functions: ${String(cause)}` }),
     ),
   );
   if (response.status !== 200) {
-    const sanitized = sanitizeErrorBody(body);
-    return yield* new FunctionsListUnexpectedStatusError({
+    return yield* new FunctionsApiStatusError({
       status: response.status,
-      body: sanitized,
-      message: `unexpected list functions status ${response.status}: ${sanitized}`,
+      message: `unexpected list functions status ${response.status}: ${sanitizeErrorBody(body)}`,
     });
   }
-  const decoded = decodeFunctionsResponse(body);
-  if (Result.isFailure(decoded)) {
-    return yield* new FunctionsListNetworkError({ message: decoded.failure, decode: true });
-  }
-  const functions: ReadonlyArray<RemoteFunctionMetadata> = decoded.success.functions;
+  const decoded = yield* decodeRemoteFunctions(body).pipe(
+    Effect.mapError(
+      (cause) =>
+        new FunctionsApiStatusError({
+          status: response.status,
+          message: `failed to read functions list: ${cause.message}`,
+          decode: true,
+        }),
+    ),
+  );
+  const functions: ReadonlyArray<RemoteFunctionMetadata> = decoded.map((entry) => ({
+    ...entry,
+    entrypoint_path: entry.entrypoint_path ?? undefined,
+  }));
   yield* Effect.annotateCurrentSpan("function.count", functions.length);
   if (functions.length === 0) {
     return yield* new ComputeMigrateNoFunctionsError({

@@ -98,13 +98,14 @@ source directory, so excluding a hoisted `node_modules` link resolves the escapi
 
 ## Migrating Edge Functions into a compute
 
-`supabase compute new <name> --experimental-migrate-from-functions` builds a compute from the Edge
-Functions already deployed to a project, so one instance serves all of them. The flag is
-experimental and may change. It takes the project from `--remote=<ref>` or the linked project, reads
-it without changing it, and always scaffolds the `deno` runtime; any other `--runtime` is an error.
+`supabase compute functions new <name>` builds a compute from the Edge Functions already deployed to
+a project, so one instance serves them. The command is experimental and may change. It takes the
+project from `--remote=<ref>` or the linked project, reads it without changing it, and always
+scaffolds the `deno` runtime. The compute is public unless `--exposure private` is passed, since
+functions are HTTP endpoints.
 
 ```sh
-supabase compute new api --experimental-migrate-from-functions --remote=<ref>
+supabase compute functions new api --remote=<ref>
 ```
 
 The command first lists the project's functions and fails before writing anything if there are none.
@@ -116,13 +117,13 @@ top. Without a terminal (piped input, JSON output) every function is migrated. P
 repeated for several, to choose them directly, which suits one compute per function:
 
 ```sh
-supabase compute new hello --experimental-migrate-from-functions --function hello
-supabase compute new api --experimental-migrate-from-functions --function hello --function webhook
+supabase compute functions new hello --function hello
+supabase compute functions new api --function hello --function webhook
 ```
 
 `--function` values are always slugs and never mean "all", so a function deployed as `all` is selected
 as `--function all`. A slug the project has not deployed is an error, reported before anything is
-written. `--function` requires `--experimental-migrate-from-functions`.
+written.
 
 The command then scaffolds the compute, downloads each selected function into
 `supabase/compute/<name>/functions/<slug>/`, and records `[compute.<name>]` in the config. Functions
@@ -134,8 +135,7 @@ The compute directory holds:
 
 | Path             | Purpose                                                                   |
 | ---------------- | ------------------------------------------------------------------------- |
-| `index.ts`       | The gateway that routes requests to the functions.                        |
-| `main.ts`        | Re-exports the gateway, the entry file the Deno runtime documents.        |
+| `main.ts`        | The gateway that routes requests to the functions.                        |
 | `functions.json` | The functions the gateway serves and each one's settings.                 |
 | `deno.json`      | Shared imports, plus a scope for each function's own imports (see below). |
 | `functions/`     | The downloaded source, one directory per function.                        |
@@ -195,7 +195,7 @@ their own secrets with `Deno.env.get("NAME")`.
 | `custom`   | A named list, set with `--secrets-scope:custom`. |
 
 For a migrated compute, use `all`, or `supabase` when none of its functions needs a secret of its
-own. `none` leaves the gateway unable to start. When migrating, the `compute new` prompt offers only
+own. `none` leaves the gateway unable to start. When migrating, the `compute functions new` prompt offers only
 `all` and `supabase`, and `--secrets-scope none` prints a warning. A custom list should include the
 `SUPABASE_*` names the gateway needs. `compute push --secrets-scope` overrides the recorded value for
 that deploy only.
@@ -206,7 +206,7 @@ The compute receives secrets the project already has. Set a function's own secre
 ### Per-function imports
 
 A function deployed with its own `deno.json`, `deno.jsonc` or `import_map.json` keeps its own
-imports. A single Deno process cannot switch import maps per function, so `compute new` merges each
+imports. A single Deno process cannot switch import maps per function, so `compute functions new` merges each
 function's `imports` into the compute's root `deno.json` under `scopes`, keyed
 `./functions/<slug>/`. Two functions can map the same name to different packages or versions.
 

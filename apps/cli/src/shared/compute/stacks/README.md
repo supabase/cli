@@ -19,6 +19,6 @@ A template is a starter that is not a runtime: it is not offered by `--runtime`,
 scaffolds it by name instead of a runtime's example. Each template directory is listed in
 `COMPUTE_TEMPLATES`, which the macro checks at build time like the runtimes above.
 
-| Template            | Scaffolded by                                       | Notes                                                                                                                                       |
-| ------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `functions-gateway` | `compute new --experimental-migrate-from-functions` | deno runtime; entry `index.ts` (re-exported by `main.ts`) serves every function listed in the `functions.json` the command writes beside it |
+| Template            | Scaffolded by           | Notes                                                                                                           |
+| ------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `functions-gateway` | `compute functions new` | deno runtime; entry `main.ts` serves every function listed in the `functions.json` the command writes beside it |

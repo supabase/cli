@@ -307,21 +307,6 @@ export class ComputeLogsRateLimitedError extends Data.TaggedError("ComputeLogsRa
   }
 }
 
-/**
- * `--experimental-migrate-from-functions` always scaffolds the Deno runtime, since the gateway it
- * writes is a Deno module; a different `--runtime` contradicts it.
- */
-export class ComputeMigrateRuntimeConflictError extends Data.TaggedError(
-  "ComputeMigrateRuntimeConflictError",
-)<{
-  readonly detail: string;
-  readonly suggestion: string;
-}> {
-  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
-    return actionability.provideFlags;
-  }
-}
-
 /** `--function` named slugs the project has not deployed. */
 export class ComputeMigrateFunctionNotFoundError extends Data.TaggedError(
   "ComputeMigrateFunctionNotFoundError",

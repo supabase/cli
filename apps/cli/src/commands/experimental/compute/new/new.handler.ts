@@ -1,8 +1,8 @@
 import { cliConfigFormatForPath } from "@supabase/config/internal";
-import { Effect, FileSystem, Option, Path, Ref } from "effect";
+import { Effect, FileSystem, Option, Path } from "effect";
 import { Output } from "../../../../shared/output/output.service.ts";
 import { emitSuccessTrailer } from "../../../../shared/cli/success-trailer.ts";
-import { aqua, bold, yellow } from "../../../../command-internal/colors.ts";
+import { aqua, bold } from "../../../../command-internal/colors.ts";
 import { validateWorkdirIsDirectory } from "../../../../command-internal/workdir-validation.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { CliConfigValues } from "../../../../config/cli-config-values.service.ts";
@@ -49,28 +49,10 @@ import {
   parseSecretsScopeCustom,
   formatSecretsScope,
 } from "../../../../shared/compute/compute-runtimes.ts";
-import {
-  COMPUTE_STACKS,
-  COMPUTE_TEMPLATE_STACKS,
-} from "../../../../shared/compute/compute-stacks.ts";
-import {
-  FUNCTIONS_MANIFEST_FILE,
-  FUNCTIONS_SUBDIR,
-} from "../../../../shared/compute/functions-manifest.ts";
-import { CommandPlatformApiFactory } from "../../../../auth/command-platform-api-factory.service.ts";
-import { LinkedProjectCache } from "../../../../telemetry/linked-project-cache.service.ts";
-import { resolveProjectTarget } from "../../../../command-internal/target/resolve-project-target.ts";
-import {
-  fetchFunctionsMetadata,
-  migrateFunctionsInto,
-  promptFunctionSelection,
-  selectNamedFunctions,
-  type MigratedFunctions,
-} from "./new.migrate.ts";
+import { COMPUTE_STACKS } from "../../../../shared/compute/compute-stacks.ts";
 import {
   MissingComputeNameError,
   ComputeDirectoryExistsError,
-  ComputeMigrateRuntimeConflictError,
 } from "../../../../shared/compute/compute.errors.ts";
 import { loadComputeProject, validateComputeName, type ComputeProject } from "../compute.shared.ts";
 import type { ComputeNewFlags } from "./new.command.ts";
@@ -231,8 +213,6 @@ const resolveSecretsScope = Effect.fnUntraced(function* (options: {
   readonly explicit: Option.Option<ComputeSecretsScope>;
   /** Whether there is a terminal to ask on — see `canPromptFor`. */
   readonly canPrompt: boolean;
-  /** A migrated compute needs the `SUPABASE_*` secrets, so only the scopes that include them are offered. */
-  readonly migrating: boolean;
 }) {
   if (Option.isSome(options.explicit)) {
     return options.explicit.value;
@@ -240,20 +220,16 @@ const resolveSecretsScope = Effect.fnUntraced(function* (options: {
 
   if (options.canPrompt) {
     const output = yield* Output;
-    const offered = options.migrating
-      ? COMPUTE_SECRETS_SCOPE_ENUM.filter((scope) => scope === "all" || scope === "supabase")
-      : COMPUTE_SECRETS_SCOPE_ENUM;
     const selected = yield* output.promptSelect(
-      options.migrating
-        ? "Which secrets should be available for this compute? Your functions need the SUPABASE_* ones."
-        : "Which secrets should be available for this compute?",
-      defaultFirst([...offered], DEFAULT_COMPUTE_SECRETS_SCOPE as ComputeSecretsScopeEnum).map(
-        (scope) => ({
-          value: scope,
-          label: scope,
-          hint: COMPUTE_SECRETS_SCOPE_DESCRIPTIONS[scope],
-        }),
-      ),
+      "Which secrets should be available for this compute?",
+      defaultFirst(
+        [...COMPUTE_SECRETS_SCOPE_ENUM],
+        DEFAULT_COMPUTE_SECRETS_SCOPE as ComputeSecretsScopeEnum,
+      ).map((scope) => ({
+        value: scope,
+        label: scope,
+        hint: COMPUTE_SECRETS_SCOPE_DESCRIPTIONS[scope],
+      })),
     );
 
     let selectedSecretsScope: string | string[] = selected;
@@ -317,9 +293,6 @@ export const computeNew = Effect.fn("compute.new")(function* (flags: ComputeNewF
   const runtimeInfo = yield* RuntimeInfo;
   const cliSettings = yield* CommandSettings;
   const configValues = yield* CliConfigValues;
-  const linkedProjectCache = yield* LinkedProjectCache;
-  const migrating = flags.experimentalMigrateFromFunctions;
-  const resolvedProjectRef = yield* Ref.make(Option.none<string>());
 
   // The telemetry state file is written on every invocation, success or failure.
   yield* Effect.gen(function* () {
@@ -353,53 +326,16 @@ export const computeNew = Effect.fn("compute.new")(function* (flags: ComputeNewF
       });
     }
 
-    // The gateway is a Deno module, so a migration has no runtime to choose.
-    if (migrating && Option.isSome(flags.runtime) && flags.runtime.value !== "deno") {
-      return yield* new ComputeMigrateRuntimeConflictError({
-        detail: `--experimental-migrate-from-functions scaffolds the deno runtime, not ${flags.runtime.value}.`,
-        suggestion: "Drop --runtime, or pass --runtime deno.",
-      });
-    }
-
-    // Fetched before any prompt or write, so an unreachable project or one with no functions
-    // leaves nothing behind.
-    const migration = migrating
-      ? yield* Effect.gen(function* () {
-          const projectRef = yield* resolveProjectTarget(flags);
-          yield* Ref.set(resolvedProjectRef, Option.some(projectRef));
-          yield* Effect.annotateCurrentSpan("project.ref", projectRef);
-          const api = yield* (yield* CommandPlatformApiFactory).make;
-          const deployed = yield* fetchFunctionsMetadata(api, projectRef);
-          // `--function` names slugs, never "all": a function may be deployed as `all`.
-          const metadata =
-            flags.function.length > 0
-              ? yield* selectNamedFunctions(deployed, flags.function)
-              : canPrompt
-                ? yield* promptFunctionSelection(deployed)
-                : deployed;
-          return { api, projectRef, metadata };
-        })
-      : undefined;
-
     // Resolved before anything is written, so cancelling any prompt leaves nothing
     // behind. With nowhere to ask, the defaults stand — only the name has no fallback.
-    const runtime = migrating
-      ? "deno"
-      : yield* resolveRuntime({ explicit: flags.runtime, canPrompt });
+    const runtime = yield* resolveRuntime({ explicit: flags.runtime, canPrompt });
     const size = yield* resolveSize({ explicit: flags.size, canPrompt });
     const exposure = yield* resolveExposure({ explicit: flags.exposure, canPrompt });
 
     const secretsScope = yield* resolveSecretsScope({
       explicit: flags.secretsScope.pipe(Option.orElse(() => flags.secretsScopeCustom)),
       canPrompt,
-      migrating,
     });
-    if (migrating && secretsScope === "none") {
-      yield* output.raw(
-        `${yellow("WARNING:")} secrets scope "none" hides the SUPABASE_* secrets the functions need. Use "all" or "supabase".\n`,
-        "stderr",
-      );
-    }
 
     const instances = recordedInstances(flags.instances);
     // Recorded in the project config because `compute push` has no built-in exclusions.
@@ -469,9 +405,7 @@ export const computeNew = Effect.fn("compute.new")(function* (flags: ComputeNewF
 
     // Everything below this line changes the user's disk, and nothing below it
     // can fail for a reason the plan above could have caught.
-    const starters = Object.entries(
-      migrating ? COMPUTE_TEMPLATE_STACKS["functions-gateway"] : COMPUTE_STACKS[runtime],
-    );
+    const starters = Object.entries(COMPUTE_STACKS[runtime]);
     yield* Effect.annotateCurrentSpan({
       "compute.runtime": runtime,
       "compute.size": size,
@@ -484,14 +418,6 @@ export const computeNew = Effect.fn("compute.new")(function* (flags: ComputeNewF
       for (const [filename] of starters) {
         yield* fs.remove(path.join(destination, filename)).pipe(Effect.ignore);
       }
-      if (migrating) {
-        yield* fs
-          .remove(path.join(destination, FUNCTIONS_SUBDIR), { recursive: true, force: true })
-          .pipe(Effect.ignore);
-        yield* fs
-          .remove(path.join(destination, FUNCTIONS_MANIFEST_FILE), { force: true })
-          .pipe(Effect.ignore);
-      }
       if (!destinationExisted && (yield* destinationIsFree(destination))) {
         yield* fs.remove(destination, { recursive: true }).pipe(Effect.ignore);
       }
@@ -499,14 +425,9 @@ export const computeNew = Effect.fn("compute.new")(function* (flags: ComputeNewF
 
     yield* fs.makeDirectory(destination, { recursive: true });
 
-    let migrated: MigratedFunctions | undefined;
     yield* Effect.gen(function* () {
       for (const [filename, contents] of starters) {
         yield* fs.writeFileString(path.join(destination, filename), contents);
-      }
-
-      if (migration !== undefined) {
-        migrated = yield* migrateFunctionsInto({ ...migration, destination });
       }
 
       yield* configValues.writeThrough(commitComputeEntry(configWrite));
@@ -534,12 +455,6 @@ export const computeNew = Effect.fn("compute.new")(function* (flags: ComputeNewF
       source: sourceDisplay,
       exclude,
       config_path: project.configPath,
-      ...(migrated === undefined
-        ? {}
-        : {
-            migrated_functions: migrated.served,
-            skipped_functions: migrated.skipped,
-          }),
     };
 
     // `-o` asks for a machine-readable stdout, so nothing human may be written
@@ -569,30 +484,11 @@ export const computeNew = Effect.fn("compute.new")(function* (flags: ComputeNewF
         // is running yet, so a bare count would read as a live tally.
         ["Instances", `${instances ?? DEFAULT_COMPUTE_INSTANCES} declared`],
         ["Excluded", exclude.join(", ")],
-        ["Functions", migrated?.served.join(", ") ?? ""],
       ]),
     );
-    if (migrated !== undefined && migrated.unreadableImportMaps.length > 0) {
-      yield* output.raw(
-        `Could not read the import map of ${migrated.unreadableImportMaps.join(", ")}; they resolve imports from ${bold(`${sourceDisplay}/deno.json`, process.stdout)}.\n`,
-        "stderr",
-      );
-    }
     // On the success trailer rather than inline, the way `bootstrap` emits its
     // "start your app" line: the shell prints trailers once at the end of the
     // run, so the next step is the last thing on screen.
     yield* emitSuccessTrailer(`Deploy it with ${aqua(`supabase compute push ${name}`)}.\n`);
-  }).pipe(
-    Effect.ensuring(
-      Ref.get(resolvedProjectRef).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.void,
-            onSome: (ref) => linkedProjectCache.cache(ref),
-          }),
-        ),
-      ),
-    ),
-    Effect.ensuring(telemetryState.flush),
-  );
+  }).pipe(Effect.ensuring(telemetryState.flush));
 });

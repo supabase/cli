@@ -71,7 +71,6 @@ ComputeLogsRateLimitedError
 ComputeLogsUsageExceededError
 ComputeMigrateFunctionNotFoundError
 ComputeMigrateNoFunctionsError
-ComputeMigrateRuntimeConflictError
 ComputeNewWorkdirError
 ComputeNotDeployedError
 ComputeProjectNotFoundError
