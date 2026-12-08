@@ -597,8 +597,43 @@ it.live("reports a structured owner startup error without the owner log tail", (
         register: savedStack(root, "failing"),
       }).pipe(Effect.flip);
       expect(failure.message).toContain("owner startup failed");
+      expect(failure.message).toContain("BUN_JSC_useFTLJIT=0");
       expect(failure.message).toContain("owner log:");
       expect(failure.message).not.toContain("failing-owner-diagnostic");
+    }),
+  ).pipe(
+    Effect.provide(
+      Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+    ),
+  ),
+);
+
+it.live("keeps a caller's own FTL JIT setting for the owner", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const previous = process.env.BUN_JSC_useFTLJIT;
+          process.env.BUN_JSC_useFTLJIT = "1";
+          return previous;
+        }),
+        (previous) =>
+          Effect.sync(() => {
+            if (previous === undefined) delete process.env.BUN_JSC_useFTLJIT;
+            else process.env.BUN_JSC_useFTLJIT = previous;
+          }),
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "host-process-ftl-override-" });
+      const state = yield* makeTestState(root);
+      const failure = yield* launchHost(state, {
+        stateRoot: root,
+        cacheRoot: root,
+        stackId: "stack",
+        entrypoint: fileURLToPath(new URL("../tests/failing-owner-fixture.ts", import.meta.url)),
+        register: savedStack(root, "failing"),
+      }).pipe(Effect.flip);
+      expect(failure.message).toContain("BUN_JSC_useFTLJIT=1");
     }),
   ).pipe(
     Effect.provide(

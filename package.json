@@ -55,44 +55,5 @@
       "version": "12.23.0",
       "onFail": "warn"
     }
-  },
-  "workspaces": {
-    "packages": [
-      ".",
-      "packages/*",
-      "apps/*",
-      "tools/*"
-    ],
-    "catalog": {
-      "@effect/platform-bun": "4.2.0",
-      "@effect/platform-node": "4.2.0",
-      "@effect/sql-pg": "4.2.0",
-      "@effect/tsgo": "0.73.7",
-      "@effect/vitest": "4.2.0",
-      "@supabase/supabase-js": "^2.119.2",
-      "@tsconfig/bun": "^1.0.12",
-      "@types/bun": "^1.4.5",
-      "@types/ws": "8.18.2",
-      "@vitest/coverage-v8": "^5.1.2",
-      "effect": "4.2.0",
-      "knip": "^6.49.0",
-      "oxfmt": "^0.80.0",
-      "oxlint": "1.95.0",
-      "semantic-release": "^26.0.1",
-      "tldts": "^7.6.3",
-      "tsrs": "7.1.0-beta.tsrs5",
-      "turbo": "2.11.13",
-      "vitest": "^5.1.2",
-      "ws": "8.23.1"
-    }
-  },
-  "overrides": {
-    "@launchql/protobufjs>@types/node": "24.10.4"
-  },
-  "patchedDependencies": {
-    "@effect/platform-node-shared@4.2.0": "patches/@effect__platform-node-shared@4.2.0.patch",
-    "@effect/vitest@4.2.0": "patches/@effect__vitest@4.2.0.patch",
-    "@libpg-query/parser@17.8.0": "patches/@libpg-query__parser@17.8.0.patch",
-    "effect@4.2.0": "patches/effect@4.2.0.patch"
   }
 }
