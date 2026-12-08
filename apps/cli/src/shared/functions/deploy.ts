@@ -50,6 +50,7 @@ import {
 import { slimImagesEnabled } from "../services/slim-images.ts";
 import {
   ConflictingFunctionDeployFlagsError,
+  FunctionDeployDockerNotRunningError,
   FunctionDeployError,
   FunctionImportMapSyntaxError,
   FunctionImportNotDirectoryError,
@@ -2467,9 +2468,9 @@ export const validateDeployInputs = Effect.fnUntraced(function* (
   rawArgs: ReadonlyArray<string>,
 ) {
   const commandPath = ["functions", "deploy"] as const;
-  // Presence-based (true for `--use-api=false`, not just bare `--use-api`) — used only for
-  // the mutual-exclusivity check below. Behavior branches (bundler routing, --jobs guard) key
-  // off the resolved `flags.useApi` value instead.
+  // Presence-based (true for `--use-api=false`, not just bare `--use-api`) — used for the
+  // mutual-exclusivity check below and to refuse the Docker-down API fallback. Bundler routing
+  // and the --jobs guard key off the resolved `flags.useApi` value instead.
   const explicitUseApi = hasExplicitLongFlag(rawArgs, commandPath, "use-api");
   const explicitUseDocker = hasExplicitLongFlag(rawArgs, commandPath, "use-docker");
   const explicitLegacyBundle = hasExplicitLongFlag(rawArgs, commandPath, "legacy-bundle");
@@ -2499,13 +2500,18 @@ export const validateDeployInputs = Effect.fnUntraced(function* (
     });
   }
 
-  return { useLocalBundler, jobs };
+  // An explicitly chosen local bundler must fail when Docker is down instead of silently
+  // falling back to the API.
+  const explicitLocalBundler =
+    explicitUseApi || explicitUseDocker || (explicitLegacyBundle && flags.legacyBundle);
+
+  return { useLocalBundler, explicitLocalBundler, jobs };
 });
 
 export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
   flags: FunctionsDeployFlags,
   dependencies: DeployFunctionsDependencies,
-  { useLocalBundler, jobs }: Effect.Success<ReturnType<typeof validateDeployInputs>>,
+  { useLocalBundler, explicitLocalBundler, jobs }: Effect.Success<ReturnType<typeof validateDeployInputs>>,
 ) {
   const output = yield* Output;
   const path = yield* Path.Path;
@@ -2580,6 +2586,18 @@ export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
     configPath: context.configPath,
   });
   const toDeploy = configs.filter((config) => config.enabled).map((config) => config.slug);
+  // Probed ahead of prune discovery and consent so an explicit local bundler fails before either.
+  // With nothing enabled there is nothing to bundle, so the fallback stays.
+  const dockerRunning =
+    useLocalBundler && toDeploy.length > 0 && explicitLocalBundler
+      ? yield* isDockerRunning()
+      : undefined;
+  if (dockerRunning === false) {
+    return yield* new FunctionDeployDockerNotRunningError({
+      message:
+        "Docker is not running. Start Docker to bundle Functions locally, or deploy with --use-api instead.",
+    });
+  }
   const toPrune = flags.prune
     ? yield* findPruneCandidates(projectRef, configs, dependencies.api, dependencies.apiMaxRetries)
     : [];
@@ -2605,7 +2623,7 @@ export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
   const styleWarning = dependencies.styleWarning ?? ((text: string) => text);
   const nothingToDeployMessage = useLocalBundler
     ? yield* Effect.gen(function* () {
-        if (!(yield* isDockerRunning())) {
+        if (!(dockerRunning ?? (yield* isDockerRunning()))) {
           yield* output.raw(`${styleWarning("WARNING:")} Docker is not running\n`, "stderr");
           return yield* deployWithApi;
         }

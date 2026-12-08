@@ -10,7 +10,7 @@ import { mockStdin } from "../../../../tests/helpers/mocks.ts";
 import { Stdin } from "../../../shared/runtime/stdin.service.ts";
 import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { requireHostedMutationConsent } from "../../../command-internal/hosted-consent/hosted-consent.ts";
-import { MigrationNewWriteError } from "./new.errors.ts";
+import { MigrationNewFileExistsError, MigrationNewWriteError } from "./new.errors.ts";
 import { migrationNew } from "./new.handler.ts";
 
 interface SetupOpts {
@@ -116,6 +116,32 @@ describe("migration new", () => {
         output: { path: yield* migrationPath(tmp.current, file), message: "Migration created" },
         hookData: { displayPath: (yield* Path.Path).join("supabase", "migrations", file) },
       });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("keeps an existing migration when a same-second run reuses its name", () => {
+    const original = "create table first_example (id bigint);\n";
+    const { layer, lines } = setup(tmp.current, {
+      isTTY: false,
+      piped: "create table second_example (id bigint);\n",
+    });
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const file = "20261130222349_add_example.sql";
+      yield* fs.makeDirectory(yield* migrationsDir(tmp.current), { recursive: true });
+      yield* fs.writeFileString(yield* migrationPath(tmp.current, file), original);
+      yield* TestClock.setTime(Date.UTC(2026, 10, 30, 22, 23, 49, 500));
+
+      const error = yield* migrationNew({ migrationName: "add_example" }).pipe(Effect.flip);
+
+      expect(error).toEqual(
+        new MigrationNewFileExistsError({
+          message: `migration file already exists: ${(yield* Path.Path).join("supabase", "migrations", file)}`,
+          suggestion: "Wait a second, then rerun the command.",
+        }),
+      );
+      expect(yield* readMigration(tmp.current, file)).toBe(original);
+      expect(lines).toEqual([]);
     }).pipe(Effect.provide(layer));
   });
 

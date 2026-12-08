@@ -5766,7 +5766,8 @@ content_path = "./supabase/templates/custom_notice.html"
               (s) =>
                 s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_storage_"),
             );
-            expect(storageCreate?.env["FILE_SIZE_LIMIT"]).toBe(String(5 * 1024 * 1024));
+            expect(storageCreate?.env["UPLOAD_FILE_SIZE_LIMIT"]).toBe(String(5 * 1024 * 1024));
+            expect(storageCreate?.env).not.toHaveProperty("FILE_SIZE_LIMIT");
 
             // Second of the three one-shot migrate jobs (realtime, storage, auth order).
             const migrateJobs = child.spawned.filter(
@@ -5775,6 +5776,33 @@ content_path = "./supabase/templates/custom_notice.html"
             expect(migrateJobs[1]?.env["UPLOAD_FILE_SIZE_LIMIT"]).toBe(String(5 * 1024 * 1024));
           }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
+    );
+  });
+
+  describe("bucket file_size_limit above storage.file_size_limit", () => {
+    it.effect("fails before any container work and names every offending bucket", () =>
+      Effect.gen(function* () {
+        const { layer, child } = yield* setup({
+          configContents:
+            'project_id = "demo"\n[storage]\nfile_size_limit = "50MiB"\n[storage.buckets.videos]\nfile_size_limit = "100MiB"\n[storage.buckets.photos]\nfile_size_limit = "1GiB"\n[storage.buckets.avatars]\nfile_size_limit = "1MiB"\n',
+        });
+
+        const exit = yield* Effect.exit(start(flags()).pipe(Effect.provide(layer)));
+
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const serialized = Cause.pretty(exit.cause);
+          expect(serialized).toContain("StartBucketFileSizeLimitError");
+          expect(serialized).toContain(
+            "storage.buckets.videos.file_size_limit (100MiB) exceeds storage.file_size_limit (50MiB).",
+          );
+          expect(serialized).toContain(
+            "storage.buckets.photos.file_size_limit (1GiB) exceeds storage.file_size_limit (50MiB).",
+          );
+          expect(serialized).not.toContain("storage.buckets.avatars");
+        }
+        expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -6151,7 +6179,7 @@ content_path = "./supabase/templates/custom_notice.html"
         }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
-    it.effect("fails on a malformed supabase/functions/.env with the legacy error code", () =>
+    it.effect("fails on a malformed supabase/functions/.env with a typed env-file error", () =>
       Effect.gen(function* () {
         const { layer, workdir } = yield* setup();
 
@@ -6162,7 +6190,7 @@ content_path = "./supabase/templates/custom_notice.html"
 
         expect(error.message).toContain("failed to parse environment file:");
         expect(error.message).not.toContain("secret-value");
-        expect(normalizeCliError(error).code).toBe("UnknownError");
+        expect(normalizeCliError(error).code).toBe("ServeEnvError");
       }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
