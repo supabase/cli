@@ -197,31 +197,41 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
           expect(parallelOutput.stdoutText).toContain("Result: FAIL");
           yield* assertPgtapDropped.pipe(Effect.provide(services));
 
-          const awaitSleepingBackends = (count: number, timeout: `${number} seconds`) =>
+          const pollValue = (
+            sql: string,
+            until: (value: unknown) => boolean,
+            timeout: `${number} seconds`,
+          ) =>
             Effect.gen(function* () {
               const dbConnection = yield* DbConnection;
               const session = yield* dbConnection.connect(connection, {
                 isLocal: true,
                 dnsResolver: "native",
               });
-              const result = yield* session.queryRaw(
-                "SELECT count(*)::int FROM pg_stat_activity WHERE query LIKE '%pg_sleep(123.4)%' AND pid <> pg_backend_pid()",
-              );
-              return result.rows[0]?.[0];
+              return (yield* session.queryRaw(sql)).rows[0]?.[0];
             }).pipe(
               Effect.scoped,
               Effect.provide(services),
-              Effect.repeat({ schedule: Schedule.spaced("100 millis"), while: (n) => n !== count }),
+              Effect.repeat({ schedule: Schedule.spaced("100 millis"), until }),
               Effect.timeout(timeout),
             );
           const interrupted = yield* testDb(flags(sleeping)).pipe(
             Effect.provide(Layer.merge(services, mockOutput().layer)),
             Effect.forkScoped,
           );
-          yield* awaitSleepingBackends(1, "60 seconds");
+          const pid = yield* pollValue(
+            "SELECT pid FROM pg_stat_activity WHERE query LIKE '%pg_sleep(123.4)%' AND pid <> pg_backend_pid()",
+            (value) => value !== undefined,
+            "60 seconds",
+          );
           const interrupting = yield* Effect.forkScoped(Fiber.interrupt(interrupted));
-          yield* awaitSleepingBackends(0, "15 seconds");
+          yield* pollValue(
+            `SELECT count(*)::int FROM pg_stat_activity WHERE pid = ${Number(pid)}`,
+            (count) => count === 0,
+            "15 seconds",
+          );
           yield* Fiber.join(interrupting);
+          expect(Exit.hasInterrupts(yield* Fiber.await(interrupted))).toBe(true);
 
           if (runtime !== "native") return;
           const partialTap = "not ok 1 - managed tool failed after streaming\n";
