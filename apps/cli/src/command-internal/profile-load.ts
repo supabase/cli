@@ -42,6 +42,7 @@ export interface LoadedProfile {
    */
   readonly poolerHost: string;
   readonly dashboardUrl: string;
+  readonly source: "builtin" | "file";
 }
 
 export function loadProfile(
@@ -61,6 +62,7 @@ export function loadProfile(
         projectHost: projectHost(folded),
         poolerHost: poolerHost(folded),
         dashboardUrl: dashboardUrl(folded),
+        source: "builtin" as const,
       };
     }
 
@@ -158,6 +160,7 @@ export function loadProfile(
       projectHost: values.get("project_host") ?? "",
       poolerHost: values.get("pooler_host") ?? "",
       dashboardUrl: values.get("dashboard_url") ?? "",
+      source: "file" as const,
     };
   }).pipe(Effect.withSpan("Profile.load"));
 }

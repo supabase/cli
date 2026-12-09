@@ -11,7 +11,7 @@ const program = Effect.gen(function* () {
   rmSync(`${stateRoot}/${stackId}/owner.log`, { force: true });
   const line = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
     type: "error",
-    message: "owner startup failed",
+    message: `owner startup failed (BUN_JSC_useFTLJIT=${process.env.BUN_JSC_useFTLJIT ?? "unset"})`,
   });
   try {
     writeSync(3, `${line}\n`);
