@@ -824,7 +824,7 @@ it.live("withdraws a command waiting for its prerequisite", () =>
   ),
 );
 
-it.live("sends owner calls with Bun's fetch idle timeout disabled", () =>
+it.live("disables Bun's fetch idle timeout only for streaming owner calls", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const { root, state, saved } = yield* disconnectFixture("stack-host-idle-timeout-");
@@ -836,18 +836,18 @@ it.live("sends owner calls with Bun's fetch idle timeout disabled", () =>
       });
       const { runtime } = yield* inProcessRuntime(owner, state, root);
       yield* Effect.addFinalizer(() => runtime.shutdown(false).pipe(Effect.ignore));
-      // Stands in for Bun's fetch, which fails a response that stays silent unless `timeout` is false.
-      const idleLimitedFetch = (input: string | URL | Request, init?: RequestInit) =>
-        init !== undefined && "timeout" in init && init.timeout === false
-          ? fetch(input, init)
-          : Promise.reject(new DOMException("The operation timed out.", "TimeoutError"));
+      const idleTimeoutDisabled: Array<boolean> = [];
+      const recordingFetch = (input: string | URL | Request, init?: RequestInit) => {
+        idleTimeoutDisabled.push(init !== undefined && "timeout" in init && init.timeout === false);
+        return fetch(input, init);
+      };
       const client = yield* ownerClient(runtime.access).pipe(
         Effect.provide(
           FetchHttpClient.layer.pipe(
             Layer.provide(
               Layer.succeed(
                 FetchHttpClient.Fetch,
-                Object.assign(idleLimitedFetch, { preconnect: fetch.preconnect }),
+                Object.assign(recordingFetch, { preconnect: fetch.preconnect }),
               ),
             ),
           ),
@@ -860,7 +860,9 @@ it.live("sends owner calls with Bun's fetch idle timeout disabled", () =>
         config: {},
         endpoints: { http: { port: "auto" } },
       });
-      expect(mail.creation.service).toBe("mail");
+      yield* client.followStatus({ id: mail.id }).pipe(Stream.take(1), Stream.runDrain);
+
+      expect(idleTimeoutDisabled).toEqual([false, true]);
       yield* shutdownOwner(runtime.access, false);
     }),
   ).pipe(
