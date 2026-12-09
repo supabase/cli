@@ -58,6 +58,9 @@ const Receipt = Schema.Struct({
 });
 type Receipt = typeof Receipt.Type;
 const invalid = (message: string) => new BootstrapInvalidTemplateError({ message });
+const rejectedCreate = (status: number) =>
+  [400, 401, 402, 403, 404, 409, 413, 415, 422, 429].includes(status);
+
 const SavedIdentity = Schema.Struct({
   url: Schema.String,
   hosted: HostedTemplateManifest,
@@ -192,6 +195,11 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       );
       const savedReceipt = yield* readReceipt(starter.name);
       const receiptPath = savedReceipt.path;
+      const pendingProjectPath = `${receiptPath}.pending-project`;
+      const projectRecovery = () =>
+        invalid(
+          `Project creation has an unknown outcome; run \`supabase projects list\` with the original account and profile. Have support confirm the original request has settled before continuing with an explicitly verified --remote target. Only after confirming no project was created, remove ${JSON.stringify(pendingProjectPath)} and retry; see the hosted starter recovery guide.`,
+        );
       let receipt = savedReceipt.receipt;
       if (
         options.reopenReceipt !== undefined &&
@@ -268,6 +276,8 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           "--new-project cannot resume a saved launch for an existing project or one without creation provenance. Use a separate workdir and a different project.",
         );
       yield* ensureLogin({ openBrowser: tty.stdinIsTty });
+      if (receipt === undefined && !explicit && (yield* fs.exists(pendingProjectPath)))
+        return yield* projectRecovery();
       let projectRef = receipt?.projectRef;
       if (explicit) {
         const selected = yield* resolveProjectTarget(flags);
@@ -476,11 +486,8 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       );
       let createdPassword: string | undefined;
       if (projectRef === undefined) {
-        const pendingPath = `${receiptPath}.pending-project`;
-        if (yield* fs.exists(pendingPath))
-          return yield* invalid(
-            "A previous project creation has an unknown outcome. Check your projects and contact support to reconcile this launch before retrying; bootstrap will not create another project.",
-          );
+        const pendingPath = pendingProjectPath;
+        if (yield* fs.exists(pendingPath)) return yield* projectRecovery();
         const password = yield* selectedConfig.get(CliConfigKeys.linkedDb.password);
         const created = yield* projectCreateCore({
           name: starter.name,
@@ -503,12 +510,19 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           emitResult: false,
           consent,
         }).pipe(
-          Effect.catchTag("ProjectsCreateUnexpectedStatusError", (error) =>
-            error.status >= 400 && error.status < 500
-              ? fs.remove(pendingPath, { force: true }).pipe(Effect.andThen(Effect.fail(error)))
-              : Effect.fail(error),
-          ),
+          Effect.catchTags({
+            ProjectsCreateUnexpectedStatusError: (error) =>
+              Effect.gen(function* () {
+                if (rejectedCreate(error.status)) {
+                  yield* fs.remove(pendingPath, { force: true });
+                  return yield* error;
+                }
+                return yield* projectRecovery();
+              }),
+            ProjectsCreateNetworkError: () => projectRecovery(),
+          }),
         );
+        if (!PROJECT_REF_PATTERN.test(created.ref)) return yield* projectRecovery();
         projectRef = created.ref;
         createdPassword = created.dbPassword;
         receipt = {
@@ -555,6 +569,18 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           apiKey: serviceRole,
           userAgent: settings.userAgent,
         });
+        const pendingBucketPath = `${receiptPath}.pending-bucket`;
+        const bucketRecovery = () =>
+          invalid(
+            `Storage bucket creation has an unknown outcome; inspect \`supabase storage ls ss:/// --experimental --remote=${projectRef}\` and have support confirm the original request has settled. Only after confirming no bucket was created, remove ${JSON.stringify(pendingBucketPath)} and retry. Preserve any created bucket and follow the hosted starter recovery guide to finish manually.`,
+          );
+        const pendingBucket = yield* fs
+          .readFileString(pendingBucketPath)
+          .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined));
+        if (pendingBucket !== undefined) {
+          if (!receipt.buckets.includes(pendingBucket)) return yield* bucketRecovery();
+          yield* fs.remove(pendingBucketPath);
+        }
         const buckets = yield* gateway.listBuckets;
         for (const bucket of manifest.storage) {
           if (
@@ -576,13 +602,33 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
               );
             continue;
           }
-          yield* gateway.createBucket(bucket.name, {
-            public: bucket.public ?? false,
-            fileSizeLimit: 0,
-            allowedMimeTypes: [],
-          });
+          if (receipt.buckets.includes(bucket.name))
+            return yield* invalid(
+              `Storage bucket ${bucket.name} recorded by this launch is missing. Restore the original bucket before retrying; bootstrap will not recreate an owned bucket automatically.`,
+            );
+          yield* fs.writeFileString(pendingBucketPath, bucket.name);
+          yield* gateway
+            .createBucket(bucket.name, {
+              public: bucket.public ?? false,
+              fileSizeLimit: 0,
+              allowedMimeTypes: [],
+            })
+            .pipe(
+              Effect.catchTags({
+                StorageGatewayStatusError: (error) =>
+                  Effect.gen(function* () {
+                    if (rejectedCreate(error.status)) {
+                      yield* fs.remove(pendingBucketPath);
+                      return yield* error;
+                    }
+                    return yield* bucketRecovery();
+                  }),
+                StorageGatewayNetworkError: () => bucketRecovery(),
+              }),
+            );
           receipt = { ...receipt, buckets: [...receipt.buckets, bucket.name] };
           yield* writeReceipt();
+          yield* fs.remove(pendingBucketPath);
         }
       }
       if (manifest.migrations === true && !receipt.deployed) {

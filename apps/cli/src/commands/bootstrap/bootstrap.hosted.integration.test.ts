@@ -1276,3 +1276,170 @@ describe("hosted bootstrap", () => {
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 });
+
+describe("hosted bootstrap uncertain creates", () => {
+  it.effect.each([400, 408, 500, 201])(
+    "keeps project intent only for uncertain HTTP %s",
+    (status) =>
+      Effect.gen(function* () {
+        const test = yield* fixture({
+          "GET /v1/organizations": {
+            status: 200,
+            body: [{ id: "org-1", slug: "org-1", name: "Fixture" }],
+          },
+          "POST /v1/projects": { status, body: { message: "project failure" } },
+        });
+        const createFlags = flags({ newProject: true, remote: Option.none() });
+        const error = yield* bootstrapHosted(STARTER, createFlags).pipe(
+          Effect.provide(test.layer),
+          Effect.flip,
+        );
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const receiptPath = path.join(
+          test.project.dir,
+          "supabase",
+          ".temp",
+          `bootstrap-${createHash("sha256").update(STARTER.name).digest("hex")}.json`,
+        );
+        expect(yield* fs.exists(`${receiptPath}.pending-project`)).toBe(status !== 400);
+        if (status !== 400) {
+          expect(error.message).toContain("supabase projects list");
+          const retry = yield* bootstrapHosted(STARTER, createFlags).pipe(
+            Effect.provide(test.layer),
+            Effect.flip,
+          );
+          expect(retry.message).toContain("original request has settled");
+          const linkedRetry = yield* bootstrapHosted(
+            STARTER,
+            flags({ remote: Option.none() }),
+          ).pipe(Effect.provide(test.layer), Effect.flip);
+          expect(linkedRetry.message).toContain("unknown outcome");
+          expect(test.http.routeKeys).not.toContain(`GET ${computeRoute()}`);
+          expect(test.http.routeKeys.filter((route) => route === "POST /v1/projects")).toHaveLength(
+            1,
+          );
+        }
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect.each([false, true])(
+    "blocks another bucket create after a lost response, including when listed: %s",
+    (listed) =>
+      Effect.gen(function* () {
+        const starter = {
+          ...STARTER,
+          hosted: { ...STARTER.hosted, storage: [{ name: "uploads" }] },
+        };
+        const test = yield* fixture(
+          {
+            [`GET ${computeRoute()}`]: { status: 200, body: { data: [] } },
+            [`GET /v1/projects/${COMPUTE_PROJECT_REF}/api-keys`]: {
+              status: 200,
+              body: [{ name: "service_role", api_key: "fixture-service-role" }],
+            },
+            "GET /storage/v1/bucket": [
+              { status: 200, body: [] },
+              {
+                status: 200,
+                body: listed ? [{ id: "uploads", name: "uploads", public: false }] : [],
+              },
+            ],
+            "POST /storage/v1/bucket": { status: 500, body: { message: "unknown outcome" } },
+          },
+          true,
+          starter,
+        );
+        const first = yield* bootstrapHosted(starter, flags()).pipe(
+          Effect.provide(test.layer),
+          Effect.flip,
+        );
+        expect(first.message).toContain("unknown outcome");
+        const retry = yield* bootstrapHosted(starter, flags()).pipe(
+          Effect.provide(test.layer),
+          Effect.flip,
+        );
+        expect(retry.message).toContain(
+          `supabase storage ls ss:/// --experimental --remote=${COMPUTE_PROJECT_REF}`,
+        );
+        expect(retry.message).toContain("hosted starter recovery guide");
+        expect(
+          test.http.routeKeys.filter((route) => route === "POST /storage/v1/bucket"),
+        ).toHaveLength(1);
+        expect(test.http.routeKeys).not.toContain(`POST ${computeRoute("/web/deploy")}`);
+        expect(
+          test.http.requests.some(
+            (request) => request.method === "DELETE" || request.method === "PUT",
+          ),
+        ).toBe(false);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const receiptPath = path.join(
+          test.project.dir,
+          "supabase",
+          ".temp",
+          `bootstrap-${createHash("sha256").update(STARTER.name).digest("hex")}.json`,
+        );
+        expect(yield* fs.readFileString(`${receiptPath}.pending-bucket`)).toBe("uploads");
+        expect(JSON.parse(yield* fs.readFileString(receiptPath)).buckets).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+});
+
+it.effect(
+  "recovers a definitively rejected bucket create while blocking a pre-request interruption",
+  () =>
+    Effect.gen(function* () {
+      const starter = { ...STARTER, hosted: { ...STARTER.hosted, storage: [{ name: "uploads" }] } };
+      const test = yield* fixture(
+        {
+          ...deploymentRoutes(),
+          [`GET ${computeRoute()}`]: { status: 200, body: { data: [] } },
+          [`GET /v1/projects/${COMPUTE_PROJECT_REF}/api-keys`]: {
+            status: 200,
+            body: [{ name: "service_role", api_key: "fixture-service-role" }],
+          },
+          "GET /storage/v1/bucket": { status: 200, body: [] },
+          "POST /storage/v1/bucket": [
+            { status: 403, body: { message: "denied" } },
+            { status: 200, body: { name: "uploads" } },
+          ],
+        },
+        true,
+        starter,
+      );
+      const first = yield* bootstrapHosted(starter, flags()).pipe(
+        Effect.provide(test.layer),
+        Effect.flip,
+      );
+      expect(first).toBeInstanceOf(StorageGatewayStatusError);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const receiptPath = path.join(
+        test.project.dir,
+        "supabase",
+        ".temp",
+        `bootstrap-${createHash("sha256").update(STARTER.name).digest("hex")}.json`,
+      );
+      const pendingPath = `${receiptPath}.pending-bucket`;
+      expect(yield* fs.exists(pendingPath)).toBe(false);
+      yield* fs.writeFileString(pendingPath, "uploads");
+      const retry = yield* bootstrapHosted(starter, flags()).pipe(
+        Effect.provide(test.layer),
+        Effect.flip,
+      );
+      expect(retry.message).toContain("unknown outcome");
+      expect(
+        test.http.routeKeys.filter((route) => route === "POST /storage/v1/bucket"),
+      ).toHaveLength(1);
+      yield* fs.remove(pendingPath);
+      yield* bootstrapHosted(starter, flags(), { pollSchedule: IMMEDIATE }).pipe(
+        Effect.provide(test.layer),
+      );
+      expect(
+        test.http.routeKeys.filter((route) => route === "POST /storage/v1/bucket"),
+      ).toHaveLength(2);
+      expect(yield* fs.exists(pendingPath)).toBe(false);
+      expect(JSON.parse(yield* fs.readFileString(receiptPath)).buckets).toEqual(["uploads"]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+);
