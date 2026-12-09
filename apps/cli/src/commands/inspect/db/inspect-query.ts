@@ -2,14 +2,12 @@ import { Effect, Option } from "effect";
 
 import { DnsResolverFlag } from "../../../command-internal/global-flags.ts";
 import { Output } from "../../../shared/output/output.service.ts";
-import { renderGlamourTable } from "../../../output/glamour-table.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import type { ResolvedDbConfig } from "../../../command-internal/db-config.types.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
 import { hostedMutationPreapproval } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import type { TargetFlagValuesWithDbUrl } from "../../../command-internal/target/target-flags.ts";
 import { resolveTarget } from "../../../command-internal/target/resolve-target.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 
 /** The target selector flags every `inspect db` subcommand inherits; see `targetFlags`. */
 export type InspectConnectionFlags = TargetFlagValuesWithDbUrl;
@@ -129,7 +127,6 @@ export const runInspectQuery = Effect.fn("Inspect.runQuery")(function* (
   flags: InspectConnectionFlags,
   dnsResolver: "native" | "https",
 ) {
-  const output = yield* Output;
   const dbConn = yield* DbConnection;
   const cfg = yield* resolveInspectConnection(flags, dnsResolver);
 
@@ -141,13 +138,15 @@ export const runInspectQuery = Effect.fn("Inspect.runQuery")(function* (
   );
   yield* Effect.annotateCurrentSpan({ "query.row_count": rows.length });
 
-  if (output.format === "text") {
-    const cells = rows.map((row) => spec.project(row, cfg));
-    yield* output.raw(renderGlamourTable(spec.headers, cells));
-    return;
-  }
-
-  yield* output.success(`inspect db ${spec.name}`, { rows });
+  return {
+    output: { rows, message: `inspect db ${spec.name}` },
+    hookData: {
+      buildTable: () => ({
+        headers: spec.headers,
+        rows: rows.map((row) => spec.project(row, cfg)),
+      }),
+    },
+  };
 });
 
 /**
@@ -160,8 +159,7 @@ export function inspectDeprecationNotice(alias: string, target: string): string 
 }
 
 /**
- * Builds an `inspect db <name>` handler from its spec, with its own `Effect.fn` trace span and
- * telemetry flush on completion — callers must not add a second `Effect.ensuring(flush)`.
+ * Runs the spec in a named span. The executor delivers the result and flushes telemetry.
  * `deprecation` (see {@link inspectDeprecationNotice}) is the stderr line emitted first.
  */
 export function makeInspectDbHandler(
@@ -171,13 +169,10 @@ export function makeInspectDbHandler(
 ) {
   return Effect.fn(traceName)(function* (flags: InspectConnectionFlags) {
     const dnsResolver = yield* DnsResolverFlag;
-    const telemetryState = yield* TelemetryState;
-    yield* Effect.gen(function* () {
-      if (deprecation !== undefined) {
-        const output = yield* Output;
-        yield* output.raw(deprecation, "stderr");
-      }
-      yield* runInspectQuery(spec, flags, dnsResolver);
-    }).pipe(Effect.ensuring(telemetryState.flush));
+    if (deprecation !== undefined) {
+      const output = yield* Output;
+      yield* output.raw(deprecation, "stderr");
+    }
+    return yield* runInspectQuery(spec, flags, dnsResolver);
   });
 }

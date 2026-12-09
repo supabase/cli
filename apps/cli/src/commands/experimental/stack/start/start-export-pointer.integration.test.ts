@@ -202,6 +202,7 @@ const runStatusEnv = (input: {
           projectHost: "supabase.co",
           poolerHost: "supabase.com",
           dashboardUrl: "https://supabase.com/dashboard",
+          profileSource: "builtin",
           accessToken: Option.none(),
           githubToken: Option.none(),
           projectId: Option.none(),

@@ -2,7 +2,13 @@ import { Data, Effect, FileSystem, Path, Stream } from "effect";
 import { Buffer } from "node:buffer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { historyDatabase } from "./history-database.ts";
-import { normalizeStdout, type MachineOutput, type MachineFormat } from "./machine-output.ts";
+import { startPgMock, type PgMockHandle } from "../../../cli-e2e/src/server/pg-mock.ts";
+import {
+  normalizePgPort,
+  normalizeStdout,
+  type MachineOutput,
+  type MachineFormat,
+} from "./machine-output.ts";
 
 class ScenarioError extends Data.TaggedError("ScenarioError")<{
   readonly message: string;
@@ -21,6 +27,7 @@ export interface ScenarioCase {
   readonly format: MachineFormat;
   readonly exitCode: number;
   readonly routes: Readonly<Record<string, Route>>;
+  readonly pg?: ReturnType<PgMockHandle["getState"]>;
   readonly args?: readonly string[];
   readonly files?: Readonly<Record<string, string>>;
   readonly shadowDatabase?: boolean;
@@ -98,10 +105,18 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
         return yield* new ScenarioError({ message: "Shadow database fixture requires Docker" });
       yield* fs.symlink(docker, join(home, "docker"));
     }
+    const pg =
+      testCase.pg &&
+      (yield* Effect.acquireRelease(Effect.sync(startPgMock), (mock) =>
+        Effect.sync(() => mock.stop()),
+      ));
+    if (pg && testCase.pg) pg.setState(testCase.pg);
     const command = ChildProcess.make(
       binary,
       [...scenario.argv, ...(testCase.args ?? [])].map((arg) => {
         if (db && arg === "<db>") return `--remote=${db.url}`;
+        if (arg === "<pg>" && pg)
+          return `--remote=postgresql://postgres:fixture@127.0.0.1:${pg.port}/postgres?sslmode=disable`;
         if (arg === "<format>") return testCase.format;
         if (arg === "<workdir>") return workdir;
         return arg;
@@ -180,8 +195,13 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       : stderr;
     return {
       exitCode,
-      stdout: comparableStdout,
-      stderr: comparableStderr,
+      stdout: pg ? normalizePgPort(testCase.format, comparableStdout, pg.port) : comparableStdout,
+      stderr: pg
+        ? comparableStderr.replaceAll(
+            `Target: custom Postgres (127.0.0.1:${pg.port})`,
+            "Target: custom Postgres (127.0.0.1:0)",
+          )
+        : comparableStderr,
       requests,
     } satisfies MachineOutput;
   },

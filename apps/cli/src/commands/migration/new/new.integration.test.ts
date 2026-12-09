@@ -48,6 +48,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
   const lines: string[] = [];
   const layer = Layer.mergeAll(
     Layer.succeed(CommandUX, {
+      table: () => Effect.die("Unexpected table"),
       requireHostedMutationConsent,
       task: (_message, operation) => operation,
       writeStderr: () => Effect.void,

@@ -13,6 +13,7 @@ import {
 } from "effect";
 import { Command, type Param } from "effect/cli";
 
+import { renderGlamourTable } from "../output/glamour-table.ts";
 import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
 import { failureBesideClosedStdout, ignoreStdoutClosed } from "../shared/output/errors.ts";
 import { withJsonErrorHandling } from "../shared/output/json-error-handling.ts";
@@ -29,7 +30,14 @@ import { CommandProject } from "./command-project.service.ts";
 import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 
+export interface TableData {
+  readonly headers: ReadonlyArray<string>;
+  readonly rows: ReadonlyArray<ReadonlyArray<string>>;
+}
+
 interface CommandUXShape {
+  /** Builds and writes a table only in text mode. */
+  readonly table: (build: () => TableData) => Effect.Effect<void>;
   readonly requireHostedMutationConsent: typeof requireHostedMutationConsent;
   readonly task: <A, E, R>(
     message: string,
@@ -52,7 +60,10 @@ export class CommandUX extends Context.Service<CommandUX, CommandUXShape>()("sup
 
 /** In machine modes, hooks can write diagnostics to stderr; stdout is reserved for the result. */
 export interface ResultReadyContext {
-  readonly ux: Pick<CommandUXShape, "writeStdout" | "writeStdoutLine" | "writeStderrLine">;
+  readonly ux: Pick<
+    CommandUXShape,
+    "writeStdout" | "writeStdoutLine" | "writeStderrLine" | "table"
+  >;
 }
 
 /**
@@ -200,6 +211,13 @@ const commandUX = (output: Output["Service"]): CommandUXShape => {
                 ),
               ),
           ),
+    table: (build) =>
+      isMachine(output)
+        ? Effect.void
+        : Effect.suspend(() => {
+            const { headers, rows } = build();
+            return output.raw(renderGlamourTable(headers, rows));
+          }),
     writeStdout,
     writeStdoutLine: (text) => writeStdout(`${text}\n`),
     writeStderr,
@@ -324,6 +342,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         yield* onResultReady(result, {
           ux: {
             writeStdout: ux.writeStdout,
+            table: ux.table,
             writeStdoutLine: ux.writeStdoutLine,
             writeStderrLine: ux.writeStderrLine,
           },

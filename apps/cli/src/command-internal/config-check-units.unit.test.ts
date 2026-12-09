@@ -301,6 +301,7 @@ describe("config check units", () => {
         auth: { enabled: true, signing_keys_path: "./missing-keys.json" },
       });
       expect(message).toContain("failed to read signing keys");
+      expect(message).toContain("Run `supabase gen signing-key --append` to create it.");
     }),
   );
 });
@@ -324,6 +325,7 @@ const recordingView = (
   workdir: inner.workdir,
   configPath: inner.configPath,
   hasDocument: inner.hasDocument,
+  appliedRemote: inner.appliedRemote,
 });
 
 const withinScope = (scope: Segments, read: Read): boolean =>
