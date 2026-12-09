@@ -48,7 +48,8 @@ const PROJECT_RESPONSE_SHAPE = shapeStruct([
   ["status", shapeString],
 ]);
 
-export interface ProjectCreateInput {
+export interface ProjectCreateInput<E = never, R = never> {
+  readonly beforeRequest?: Effect.Effect<void, E, R>;
   readonly name: string;
   readonly orgId: string;
   readonly dbPassword: string;
@@ -83,8 +84,8 @@ function printKeyValue(key: string, value: string): string {
  * validate required flags (the standalone command's own pre-run does that) and does not write the
  * linked-project cache (the caller owns that via `Effect.ensuring`).
  */
-export const projectCreateCore = Effect.fn("ProjectCreate.run")(function* (
-  input: ProjectCreateInput,
+export const projectCreateCore = Effect.fn("ProjectCreate.run")(function* <E = never, R = never>(
+  input: ProjectCreateInput<E, R>,
 ) {
   const output = yield* Output;
   const outputFlag = yield* OutputFlag;
@@ -145,6 +146,7 @@ export const projectCreateCore = Effect.fn("ProjectCreate.run")(function* (
 
   // `executeRaw` skips output decoding so the created project is emitted as the API returned it,
   // including fields the generated schema does not declare.
+  yield* input.beforeRequest ?? Effect.void;
   const response = yield* api.executeRaw(operationDefinitions.v1CreateAProject, body).pipe(
     Effect.tapError(() => creating?.fail() ?? Effect.void),
     Effect.mapError(

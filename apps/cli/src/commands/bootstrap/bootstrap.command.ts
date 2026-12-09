@@ -4,8 +4,9 @@ import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
-import { compose } from "../../command-internal/command-permissions/model.ts";
+import { compose, withContext } from "../../command-internal/command-permissions/model.ts";
 import { projectApiKeys } from "../../command-internal/get-api-keys.ts";
+import { dbConfigNamedProject } from "../../command-internal/db-config.layer.ts";
 import { linkServices } from "../../command-internal/link-services-core.ts";
 import { linkedProjectCache } from "../../telemetry/linked-project-cache.layer.ts";
 import { organizationPicker } from "../../command-internal/organization-picker.ts";
@@ -85,6 +86,7 @@ export const bootstrapCommand = Command.make("bootstrap", config).pipe(
         ],
         noApiEffectFlags: ["password", "new-project"],
       },
+      withContext(dbConfigNamedProject, "applying hosted template migrations"),
       organizationPicker,
       projectRefPicker,
       branchResolution,

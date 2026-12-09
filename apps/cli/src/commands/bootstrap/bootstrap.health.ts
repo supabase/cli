@@ -14,23 +14,30 @@ import {
 export const waitForProjectHealth = Effect.fn("bootstrap.waitHealthy")(function* (
   projectRef: string,
   schedule: Schedule.Schedule<unknown> = bootstrapBackoff,
+  requiredServices: readonly ("db" | "storage")[] = ["db"],
 ) {
   const api = yield* CommandPlatformApi;
   const output = yield* Output;
   const notify = yield* bootstrapRetryNotify;
   yield* Effect.gen(function* () {
     if (output.format === "text") yield* output.raw("Checking project health...\n", "stderr");
-    const services = yield* api.v1.getServicesHealth({ ref: projectRef, services: ["db"] }).pipe(
-      Effect.catchTags({
-        HttpClientError: mapHealthHttpError,
-        SchemaError: (cause) =>
-          Effect.fail(
-            new BootstrapHealthError({ message: `Error status 0: ${cause}`, decode: true }),
-          ),
-        HttpBodyError: healthTransportError,
-        SupabaseApiInputError: healthTransportError,
-      }),
-    );
+    const services = yield* api.v1
+      .getServicesHealth({ ref: projectRef, services: [...requiredServices] })
+      .pipe(
+        Effect.catchTags({
+          HttpClientError: mapHealthHttpError,
+          SchemaError: (cause) =>
+            Effect.fail(
+              new BootstrapHealthError({ message: `Error status 0: ${cause}`, decode: true }),
+            ),
+          HttpBodyError: healthTransportError,
+          SupabaseApiInputError: healthTransportError,
+        }),
+      );
+    if (requiredServices.some((name) => !services.some((service) => service.name === name)))
+      return yield* new BootstrapHealthError({
+        message: "Required project services are still starting.",
+      });
     for (const service of services) {
       if (!service.healthy)
         return yield* new BootstrapHealthError({
