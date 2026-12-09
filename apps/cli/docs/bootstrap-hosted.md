@@ -40,10 +40,17 @@ retrying or reopening a deployment: the CLI stores its project and application
 receipt under `supabase/.temp/` there. Keep this directory private.
 
 Running the same command after a successful deployment reopens the existing
-application. A failed deployment can be retried from the same directory. The CLI preserves
-completed provisioning steps and binds a partial retry to the downloaded source. The CLI
-refuses an application with the same name when it has no matching receipt, and
-refuses a receipt that belongs to a different project.
+application using its saved launch settings, even if the catalog entry changes. A partial
+launch can resume only while its manifest and downloaded source remain unchanged.
+Hosted source is temporary; the receipt directory does not contain source for `compute push`.
+If a project creation response is lost, bootstrap records the uncertain outcome and
+refuses to create another project automatically. Check the project's creation status
+before reconciling that launch. Interrupted or failed accepted Compute builds cannot
+be identified safely by the current API and require reconciliation. A bucket whose
+creation succeeded without a saved ownership receipt also requires reconciliation.
+Bootstrap refuses to adopt existing resources without proof of ownership.
+To launch corrected source, use a separate working directory and a different project.
+A fresh directory cannot adopt the original project's Compute deployment or buckets.
 
 Hosted templates add a `hosted` object to their catalog entry:
 
@@ -66,9 +73,13 @@ Hosted templates add a `hosted` object to their catalog entry:
 The downloaded template must contain a Supabase configuration with a matching
 Compute entry and its source directory. The Compute entry must explicitly select
 a secrets scope; prefer `secrets_scope = "none"` when the app needs no project
-secrets. Use a public HTTP application, a readiness path and an optional launch
-path on that application's origin. `launchPath` selects the page opened after the
-readiness check; it defaults to `/`. The deployed application owns user
+secrets. Downloaded configuration uses literal values; `env()` references are refused,
+and shell overrides and downloaded `.env` files are not applied to it. The CLI
+validates and packages the Compute source before changing hosted resources.
+Use a public HTTP application with an optional readiness path and launch path on
+that application's origin. Both paths are optional and default to `/`.
+`readinessPath` must return a successful HTTP response before bootstrap reports the
+application as ready. `launchPath` selects the page opened after deployment. The deployed application owns user
 authentication and authorization. The hosted path does not execute the
 catalog's `start` command. Ordinary templates without `hosted` retain the existing
 bootstrap workflow and local startup instructions.
