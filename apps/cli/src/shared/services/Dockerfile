@@ -34,7 +34,7 @@ FROM supabase/gotrue:v2.199.0 AS gotrue
 
 FROM supabase/realtime:v2.190.2 AS realtime
 
-FROM supabase/storage-api:v1.106.2 AS storage
+FROM supabase/storage-api:v1.106.3 AS storage
 
 FROM supabase/logflare:1.50.15 AS logflare
 # One-shot job images (not started as long-running containers); differ's alias
