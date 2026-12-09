@@ -25,7 +25,12 @@ import { DbConnection } from "../../command-internal/db-connection.service.ts";
 import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
 import { legacyProjectStateLayer } from "../../shared/config/legacy-project-state.layer.ts";
 import { commandTargetLayer } from "../../shared/output/command-target.layer.ts";
-import { DnsResolverFlag, DebugFlag, WorkdirFlag } from "../../command-internal/global-flags.ts";
+import {
+  AgentFlag,
+  DnsResolverFlag,
+  DebugFlag,
+  WorkdirFlag,
+} from "../../command-internal/global-flags.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
 import { Browser } from "../../shared/runtime/browser.service.ts";
 import {
@@ -973,6 +978,7 @@ describe("stateless hosted bootstrap", () => {
           status: 200,
           body: { data: [computeResource({ name: "web", ...resource })] },
         },
+        "GET /compute/v1/web/health": { status: 200 },
       });
       const error = yield* bootstrap(flags()).pipe(Effect.provide(test.layer), Effect.flip);
       expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
@@ -1181,3 +1187,58 @@ it.effect("does not report an existing app ready before HTTP readiness succeeds"
     expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
 );
+
+describe("hosted bootstrap agent text mode", () => {
+  it.effect("reports an existing app without prompting or opening a browser on a TTY", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(
+        {
+          [`GET ${computeRoute()}`]: {
+            status: 200,
+            body: { data: [computeResource({ name: "web" })] },
+          },
+          "GET /compute/v1/web/health": { status: 200 },
+        },
+        true,
+        STARTER,
+        true,
+        undefined,
+        { yes: false },
+      );
+      yield* bootstrap(flags()).pipe(
+        Effect.provide(Layer.mergeAll(test.layer, Layer.succeed(AgentFlag, "yes"))),
+      );
+      expect(test.out.promptConfirmCalls).toEqual([]);
+      expect(test.out.promptSelectCalls).toEqual([]);
+      expect(test.opened).toEqual([]);
+      expect(test.downloads).toEqual([]);
+      expect(test.http.routeKeys).toEqual([`GET ${computeRoute()}`, "GET /compute/v1/web/health"]);
+      expect(test.out.messages).toContainEqual(
+        expect.objectContaining({
+          type: "success",
+          message: expect.stringContaining("Existing hosted app ready"),
+        }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("requires an explicit target instead of showing the project picker on a TTY", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture({}, true, STARTER, true, undefined, {
+        linked: false,
+        yes: false,
+      });
+      const error = yield* bootstrap(flags({ remote: Option.none() })).pipe(
+        Effect.provide(Layer.mergeAll(test.layer, Layer.succeed(AgentFlag, "yes"))),
+        Effect.flip,
+      );
+      expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+      expect(error.message).toContain("--remote=<ref>");
+      expect(test.out.promptConfirmCalls).toEqual([]);
+      expect(test.out.promptSelectCalls).toEqual([]);
+      expect(test.http.requests).toEqual([]);
+      expect(test.opened).toEqual([]);
+      expect(test.downloads).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+});
