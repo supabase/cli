@@ -40,6 +40,8 @@
         "cygpath",
         // apps/cli/scripts/build.ts
         "nfpm",
+        // System PostgreSQL tools for the private-socket migration history fixture.
+        "pg_config",
         // apps/cli/scripts/build.ts
         "rcodesign",
         // apps/cli/tests/smoke-test-windows.ts

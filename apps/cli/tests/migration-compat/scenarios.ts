@@ -6,6 +6,12 @@ import {
   functionsDownloadRemoved,
   functionsNew,
 } from "./functions.scenario.ts";
+import {
+  migrationHistory,
+  migrationHistoryDatabase,
+  migrationHistoryRefusal,
+  migrationHistorySquash,
+} from "./migration-history.scenario.ts";
 import { inspectDbHostedRef } from "./inspect-db-hosted-ref.scenario.ts";
 import { inspectDb } from "./inspect-db.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
@@ -20,6 +26,10 @@ export const scenarios: readonly Scenario[] = [
   functionsDownload,
   functionsDownloadRemoved,
   functionsNew,
+  migrationHistory,
+  migrationHistoryDatabase,
+  migrationHistoryRefusal,
+  migrationHistorySquash,
   inspectDb,
   inspectDbHostedRef,
   migrationNew,
