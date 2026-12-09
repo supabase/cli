@@ -7,6 +7,7 @@ import {
   createWorkerServicePathResolver,
   packageJsonContainedFor,
   resolveFunctionConfig,
+  sourceTreeVersion,
   type FunctionFileSystem,
   FunctionFileSystemError,
 } from "./serve-main-resolver.ts";
@@ -20,12 +21,18 @@ const makeNodeFileSystem = (fs: FileSystem.FileSystem): FunctionFileSystem => ({
         isDirectory: info.isDirectory(),
         isFile: info.isFile(),
         isSymbolicLink: info.isSymbolicLink(),
+        size: info.size,
+        modifiedAtMs: info.mtimeMs,
       })),
     ),
   realPath: (path) =>
     fs.realPath(path).pipe(Effect.mapError((cause) => new FunctionFileSystemError({ cause }))),
   readDirectory: (path) =>
     fs.readDirectory(path).pipe(Effect.mapError((cause) => new FunctionFileSystemError({ cause }))),
+  readTextFile: (path) =>
+    fs
+      .readFileString(path)
+      .pipe(Effect.mapError((cause) => new FunctionFileSystemError({ cause }))),
 });
 describe("Edge Runtime worker service paths", () => {
   it("keeps stable identities for functions that share a source directory", () => {
@@ -48,6 +55,234 @@ describe("Edge Runtime worker service paths", () => {
       resolveWorkerPath("isolated", { ...alpha, entrypointPath: "/functions/isolated/index.ts" }),
     ).toBe("/functions/isolated");
   });
+});
+describe("Edge Runtime functions source version", () => {
+  it.live("changes with an edit anywhere a worker loads from, and with nothing else", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const project = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "stack-functions-version-" }),
+      );
+      const root = path.join(project, "supabase", "functions");
+      const entrypoint = path.join(root, "hello", "index.ts");
+      const importMap = path.join(project, "supabase", "import_map.json");
+      const projectConfig = path.join(project, "deno.json");
+      const linkedShared = path.join(project, "shared", "cors.ts");
+      const outside = yield* fs.makeTempDirectoryScoped({ prefix: "stack-functions-outside-" });
+      yield* fs.makeDirectory(path.dirname(entrypoint), { recursive: true });
+      yield* fs.makeDirectory(path.dirname(linkedShared), { recursive: true });
+      yield* fs.writeFileString(entrypoint, "export default 1");
+      yield* fs.writeFileString(importMap, "{}");
+      yield* fs.writeFileString(projectConfig, "{}");
+      yield* fs.writeFileString(linkedShared, "export const cors = {}");
+      yield* fs.writeFileString(path.join(outside, "big.ts"), "export {}");
+      yield* fs.symlink(path.dirname(linkedShared), path.join(root, "_shared"));
+      yield* fs.symlink(outside, path.join(root, "escaped"));
+      const version = sourceTreeVersion({
+        root,
+        filesRoot: project,
+        config: {
+          entrypointPath: entrypoint,
+          importMapPath: importMap,
+          importMapDiscoveredByRuntime: false,
+          staticFiles: [],
+          verifyJWT: false,
+        },
+        fs: makeNodeFileSystem(fs),
+      });
+      let previous = yield* version;
+      const changed = Effect.gen(function* () {
+        const next = yield* version;
+        const differs = next !== previous;
+        previous = next;
+        return differs;
+      });
+      expect(yield* changed).toBe(false);
+
+      /* Not source: an installed dependency, or a file a symlink outside the project points at. */
+      yield* fs.makeDirectory(path.join(root, "hello", "node_modules", "dep"), { recursive: true });
+      yield* fs.writeFileString(path.join(root, "hello", "node_modules", "dep", "index.js"), "1");
+      yield* fs.writeFileString(path.join(outside, "big.ts"), "export const big = 1");
+      expect(yield* changed).toBe(false);
+
+      /* Same byte length, later modification time: the edit a size check alone would miss. */
+      yield* fs.writeFileString(linkedShared, "export const cors = []");
+      yield* fs.utimes(linkedShared, 1_893_456_000, 1_893_456_000);
+      expect(yield* changed).toBe(true);
+      yield* fs.writeFileString(importMap, '{"imports":{}}');
+      expect(yield* changed).toBe(true);
+      yield* fs.writeFileString(projectConfig, '{"imports":{}}');
+      expect(yield* changed).toBe(true);
+      yield* fs.writeFileString(path.join(root, "hello", "extra.ts"), "export {}");
+      expect(yield* changed).toBe(true);
+
+      /* A local import map target outside the functions root, as a monorepo shares code. */
+      const library = path.join(project, "packages", "lib", "mod.ts");
+      yield* fs.makeDirectory(path.dirname(library), { recursive: true });
+      yield* fs.writeFileString(library, "export const lib = 1");
+      yield* fs.writeFileString(importMap, '{"imports":{"@lib/":"../packages/lib/"}}');
+      expect(yield* changed).toBe(true);
+      yield* fs.writeFileString(library, "export const lib = 2");
+      yield* fs.utimes(library, 1_893_456_100, 1_893_456_100);
+      expect(yield* changed).toBe(true);
+
+      /* Pointing `_shared` at another directory that is already hashed is an edit too. */
+      yield* fs.remove(path.join(root, "_shared"));
+      yield* fs.symlink(path.join(root, "hello"), path.join(root, "_shared"));
+      expect(yield* changed).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+describe("Edge Runtime functions source version outside the functions root", () => {
+  it.live("tracks an entrypoint outside the root, and fails on a directory it cannot list", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const project = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "stack-functions-version-outside-" }),
+      );
+      const entrypoint = path.join(project, "src", "hello", "index.ts");
+      yield* fs.makeDirectory(path.dirname(entrypoint), { recursive: true });
+      yield* fs.writeFileString(entrypoint, "export default 1");
+      const nodeFileSystem = makeNodeFileSystem(fs);
+      const locked = path.join(project, "src", "hello", "locked");
+      const versionWith = (fileSystem: FunctionFileSystem) =>
+        sourceTreeVersion({
+          root: path.join(project, "supabase", "functions"),
+          filesRoot: project,
+          config: {
+            entrypointPath: entrypoint,
+            importMapPath: "",
+            importMapDiscoveredByRuntime: false,
+            staticFiles: [],
+            verifyJWT: false,
+          },
+          fs: fileSystem,
+        });
+      const initial = yield* versionWith(nodeFileSystem);
+      yield* fs.writeFileString(entrypoint, "export default 2");
+      yield* fs.utimes(entrypoint, 1_893_456_000, 1_893_456_000);
+      expect(yield* versionWith(nodeFileSystem)).not.toBe(initial);
+
+      yield* fs.makeDirectory(locked);
+      const failure = yield* versionWith({
+        ...nodeFileSystem,
+        readDirectory: (directory) =>
+          directory === locked
+            ? Effect.fail(new FunctionFileSystemError({ cause: "EACCES" }))
+            : nodeFileSystem.readDirectory(directory),
+      }).pipe(Effect.flip);
+      expect(failure).toBeInstanceOf(FunctionFileSystemError);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+describe("Edge Runtime functions source version from Deno configs", () => {
+  it.live("follows only the maps Edge Runtime loads, including a referenced importMap", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const project = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "stack-functions-version-config-" }),
+      );
+      const root = path.join(project, "supabase", "functions");
+      const entrypoint = path.join(root, "hello", "index.ts");
+      const library = path.join(project, "lib", "mod.ts");
+      const build = path.join(project, "dist", "out.js");
+      const dependency = path.join(project, "node_modules", "dep", "index.js");
+      for (const file of [entrypoint, library, build, dependency]) {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fs.writeFileString(file, "export {}");
+      }
+      /* The function's own deno.json is the nearest config; the project one is shadowed. */
+      yield* fs.writeFileString(
+        path.join(root, "hello", "deno.json"),
+        `{"importMap":"file://localhost${path.join(project, "supabase", "import_map.json")}","imports":{"blocked":null}}`,
+      );
+      /* A plain import map cannot reference another one, so `other.json` is never read. */
+      yield* fs.writeFileString(
+        path.join(project, "supabase", "import_map.json"),
+        '{"imports":{"@lib/":"../lib/"},"importMap":"../other.json"}',
+      );
+      yield* fs.writeFileString(
+        path.join(project, "other.json"),
+        '{"imports":{"@dist/":"./dist/"}}',
+      );
+      yield* fs.writeFileString(path.join(project, "deno.json"), '{"imports":{"@/":"./"}}');
+      yield* fs.symlink(path.join(project, "node_modules", "dep"), path.join(root, "dep"));
+      const version = sourceTreeVersion({
+        root,
+        filesRoot: project,
+        config: {
+          entrypointPath: entrypoint,
+          importMapPath: "",
+          importMapDiscoveredByRuntime: false,
+          staticFiles: [],
+          verifyJWT: false,
+        },
+        fs: makeNodeFileSystem(fs),
+      });
+      const initial = yield* version;
+
+      /* Not loaded: a file only the shadowed project config maps, or one behind node_modules. */
+      yield* fs.writeFileString(build, "export const out = 1");
+      yield* fs.writeFileString(dependency, "export const dep = 1");
+      expect(yield* version).toBe(initial);
+
+      yield* fs.writeFileString(library, "export const lib = 1");
+      const edited = yield* version;
+      expect(edited).not.toBe(initial);
+
+      /* A referenced map that is a symlink: its target is hashed, its entries resolve from the link. */
+      const linkedMap = path.join(project, "maps", "deep", "real.json");
+      yield* fs.makeDirectory(path.dirname(linkedMap), { recursive: true });
+      yield* fs.writeFileString(linkedMap, '{"imports":{"@lib/":"../lib/"}}');
+      yield* fs.remove(path.join(project, "supabase", "import_map.json"));
+      yield* fs.symlink(linkedMap, path.join(project, "supabase", "import_map.json"));
+      const linked = yield* version;
+      yield* fs.writeFileString(linkedMap, '{"imports":{"@lib/":"../lib/","@x/":"../x/"}}');
+      const remapped = yield* version;
+      expect(remapped).not.toBe(linked);
+      yield* fs.writeFileString(library, "export const lib = 22");
+      expect(yield* version).not.toBe(remapped);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("reads a Deno config once when it is both the import map and the nearest config", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "stack-functions-version-read-once-" }),
+      );
+      const entrypoint = path.join(root, "hello", "index.ts");
+      const denoConfig = path.join(root, "hello", "deno.json");
+      yield* fs.makeDirectory(path.dirname(entrypoint), { recursive: true });
+      yield* fs.writeFileString(entrypoint, "export {}");
+      yield* fs.writeFileString(denoConfig, '{"imports":{"@shared/":"../_shared/"}}');
+      const reads: string[] = [];
+      const nodeFileSystem = makeNodeFileSystem(fs);
+      yield* sourceTreeVersion({
+        root,
+        filesRoot: root,
+        config: {
+          entrypointPath: entrypoint,
+          importMapPath: denoConfig,
+          importMapDiscoveredByRuntime: true,
+          staticFiles: [],
+          verifyJWT: false,
+        },
+        fs: {
+          ...nodeFileSystem,
+          readTextFile: (file) =>
+            Effect.sync(() => reads.push(file)).pipe(
+              Effect.andThen(nodeFileSystem.readTextFile(file)),
+            ),
+        },
+      });
+      expect(reads).toEqual([denoConfig]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });
 describe("Edge Runtime request-time function resolver", () => {
   it.live("resolves current filesystem paths for create/delete", () =>
