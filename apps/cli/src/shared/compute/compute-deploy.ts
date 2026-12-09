@@ -223,33 +223,18 @@ function addYourCode(sourceDisplay: string): string {
   return `Add your compute's code to ${sourceDisplay}, then run this command again.`;
 }
 
-export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
-  E = never,
-  R = never,
->(input: {
-  readonly onAccepted?: (record: ComputeRecord) => Effect.Effect<void, E, R>;
+export const prepareComputeDeployment = Effect.fn("compute.push.prepare")(function* (input: {
   readonly project: ComputeProject;
   readonly name: string;
-  readonly projectRef: string;
-
-  readonly refSuffix: string;
   readonly instances: Option.Option<number>;
   readonly exposure: Option.Option<ComputeExposure>;
   readonly secretsScope: Option.Option<ComputeSecretsScope>;
-
-  readonly noWait: boolean;
-  readonly pollSchedule?: Schedule.Schedule<unknown>;
-  readonly pollRetrySchedule?: Schedule.Schedule<unknown>;
-
-  readonly machineOutput: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const output = yield* Output;
-  const api = yield* CommandPlatformApi;
-  const settings = yield* CommandSettings;
 
-  const { project, name, projectRef } = input;
+  const { project, name } = input;
   const compute = yield* describeCompute(project, name);
 
   const sourceDisplay = displayPath(path, project.projectRoot, compute.sourceDir);
@@ -314,6 +299,57 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
   });
   const exclude = yield* compileComputeExclude({ name, patterns: compute.entry?.exclude });
 
+  const packaging = yield* output.task("Packaging compute...");
+  const packaged = yield* packageComputeDirectory(compute.sourceDir, exclude).pipe(
+    Effect.tapError(() => packaging.fail()),
+  );
+  yield* packaging.clear;
+  if (packaged.fileCount === 0) {
+    const excludedSomething = packaged.excludedCount > 0;
+    return yield* new ComputeSourceMissingError({
+      detail: excludedSomething
+        ? `Every file in ${sourceDisplay} is matched by ${settingRef(config, name, "exclude")}, so there is nothing to deploy.`
+        : `${sourceDisplay} holds no files to deploy, only empty directories.`,
+      suggestion: excludedSomething
+        ? `Narrow ${settingRef(config, name, "exclude")} in ${config.path} so the files the build needs are packaged.`
+        : addYourCode(sourceDisplay),
+    });
+  }
+
+  return { runtime, size, exposure, secretsScope, instances, packaged, sourceDisplay, exclude };
+});
+
+export type PreparedComputeDeployment = Effect.Success<ReturnType<typeof prepareComputeDeployment>>;
+
+export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
+  E = never,
+  R = never,
+>(input: {
+  readonly prepared?: PreparedComputeDeployment;
+  readonly recoverySuggestion?: string;
+  readonly onAccepted?: (record: ComputeRecord) => Effect.Effect<void, E, R>;
+  readonly project: ComputeProject;
+  readonly name: string;
+  readonly projectRef: string;
+
+  readonly refSuffix: string;
+  readonly instances: Option.Option<number>;
+  readonly exposure: Option.Option<ComputeExposure>;
+  readonly secretsScope: Option.Option<ComputeSecretsScope>;
+
+  readonly noWait: boolean;
+  readonly pollSchedule?: Schedule.Schedule<unknown>;
+  readonly pollRetrySchedule?: Schedule.Schedule<unknown>;
+
+  readonly machineOutput: boolean;
+}) {
+  const output = yield* Output;
+  const api = yield* CommandPlatformApi;
+  const settings = yield* CommandSettings;
+  const { name, projectRef } = input;
+  const { runtime, size, exposure, secretsScope, instances, packaged, sourceDisplay, exclude } =
+    input.prepared ?? (yield* prepareComputeDeployment(input));
+
   yield* Effect.annotateCurrentSpan({
     "compute.runtime": runtime,
     "compute.size": size,
@@ -324,11 +360,6 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
 
   let contextUploadId: string;
   {
-    const packaging = yield* output.task("Packaging compute...");
-    const packaged = yield* packageComputeDirectory(compute.sourceDir, exclude).pipe(
-      Effect.tapError(() => packaging.fail()),
-    );
-    yield* packaging.clear;
     yield* Effect.annotateCurrentSpan({
       "compute.file_count": packaged.fileCount,
       "compute.excluded_count": packaged.excludedCount,
@@ -343,18 +374,6 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
       )}${excludedNote}).\n`,
       "stderr",
     );
-    if (packaged.fileCount === 0) {
-      const excludedSomething = packaged.excludedCount > 0;
-      return yield* new ComputeSourceMissingError({
-        detail: excludedSomething
-          ? `Every file in ${sourceDisplay} is matched by ${settingRef(config, name, "exclude")}, so there is nothing to deploy.`
-          : `${sourceDisplay} holds no files to deploy, only empty directories.`,
-        suggestion: excludedSomething
-          ? `Narrow ${settingRef(config, name, "exclude")} in ${config.path} so the files the build needs are packaged.`
-          : addYourCode(sourceDisplay),
-      });
-    }
-
     const uploading = yield* output.task("Uploading build context...");
     const slot = yield* createComputeUpload(api, projectRef, name).pipe(
       Effect.tapError(() => uploading.fail()),
@@ -402,7 +421,9 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
       detail: `The build for "${name}" failed${
         settled.stateReason === undefined ? "" : `: ${settled.stateReason}`
       }.`,
-      suggestion: `Fix the issue, then re-run \`supabase compute push ${name}${input.refSuffix}\`.`,
+      suggestion:
+        input.recoverySuggestion ??
+        `Fix the issue, then re-run \`supabase compute push ${name}${input.refSuffix}\`.`,
     });
   }
 
