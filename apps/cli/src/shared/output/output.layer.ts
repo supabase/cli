@@ -515,14 +515,15 @@ export const textOutputLayer = Layer.effect(
           }
           return value;
         }),
-      promptPassword: (message: string) =>
+      promptPassword: (message: string, opts?: { readonly preserveWhitespace?: boolean }) =>
         Effect.gen(function* () {
           const value = yield* Effect.promise(() => password({ message }));
           if (isCancel(value)) {
             cancel("Operation cancelled.");
             return yield* Effect.interrupt;
           }
-          return typeof value === "string" ? value.trim() : "";
+          if (typeof value !== "string") return "";
+          return opts?.preserveWhitespace === true ? value : value.trim();
         }),
       promptConfirm: (message: string, opts?: { defaultValue?: boolean }) =>
         Effect.gen(function* () {

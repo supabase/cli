@@ -65,7 +65,7 @@ export const collectHostedInputs = Effect.fn("bootstrap.inputs.collect")(functio
     "stderr",
   );
   for (const name of missing) {
-    const value = yield* output.promptPassword(`Value for ${name}:`);
+    const value = yield* output.promptPassword(`Value for ${name}:`, { preserveWhitespace: true });
     yield* Schema.decodeEffect(SecretValue)(value).pipe(
       Effect.mapError(() =>
         invalid(`The value for ${name} must contain 1 to 24576 characters. No secrets were saved.`),

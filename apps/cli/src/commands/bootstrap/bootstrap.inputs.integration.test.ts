@@ -32,6 +32,7 @@ function fixture(
     format: options.format ?? "text",
   });
   const passwords: string[] = [];
+  const passwordOptions: Array<{ readonly preserveWhitespace?: boolean } | undefined> = [];
   const values = [...(options.values ?? [])];
   const output = Layer.effect(
     Output,
@@ -39,9 +40,10 @@ function fixture(
       const base = yield* Output;
       return {
         ...base,
-        promptPassword: (message: string) =>
+        promptPassword: (message: string, opts?: { readonly preserveWhitespace?: boolean }) =>
           Effect.sync(() => {
             passwords.push(message);
+            passwordOptions.push(opts);
             return values.shift() ?? "";
           }),
       };
@@ -55,7 +57,7 @@ function fixture(
     output,
     mockTty({ stdinIsTty: options.stdinIsTty ?? true }),
   );
-  return { ...compute, out, passwords, layer };
+  return { ...compute, out, passwords, passwordOptions, layer };
 }
 
 const collect = (
@@ -74,6 +76,7 @@ describe("hosted template inputs", () => {
         Effect.provide(f.layer),
       );
       expect(f.passwords).toEqual(["Value for TOKEN:"]);
+      expect(f.passwordOptions).toEqual([{ preserveWhitespace: true }]);
       expect(f.out.promptTextCalls).toEqual([]);
       expect(pending.map(({ name }) => name)).toEqual(["TOKEN"]);
       expect(Redacted.value(pending[0]!.value)).toBe("private-value");

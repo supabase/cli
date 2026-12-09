@@ -123,8 +123,8 @@ platform-provided `SUPABASE_` names do not prompt. Noninteractive, agent and mac
 output runs (`-o json`, `-o yaml`, `-o toml`) stop with the missing names and
 instructions to pre-seed them using
 `supabase secrets set --env-file <private-env-file> --remote=<project-ref> --yes`.
-Interactive entry trims surrounding whitespace and rejects empty values. Pre-seed
-values that must preserve surrounding whitespace instead.
+Interactive entry preserves the exact value, including surrounding whitespace,
+and rejects empty values.
 Never put credential values in the template. Bootstrap rechecks names before saving,
 but the secrets API can still overwrite a concurrent external write; preventing
 that race needs backend support. Avoid concurrent secret changes during install. Shell overrides, downloaded `.env` files and `env()`
