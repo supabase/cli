@@ -327,9 +327,7 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
 >(input: {
   readonly prepared?: PreparedComputeDeployment;
   readonly recoverySuggestion?: string;
-  readonly beforeDeploy?: (upload: {
-    readonly contextUploadId: string;
-  }) => Effect.Effect<void, E, R>;
+  readonly beforeDeploy?: () => Effect.Effect<void, E, R>;
   readonly onAccepted?: (record: ComputeRecord) => Effect.Effect<void, E, R>;
   readonly onSettled?: (record: ComputeRecord) => Effect.Effect<void, E, R>;
   readonly project: ComputeProject;
@@ -396,7 +394,7 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
     instances,
   };
 
-  yield* input.beforeDeploy?.({ contextUploadId }) ?? Effect.void;
+  yield* input.beforeDeploy?.() ?? Effect.void;
 
   const deploying = yield* output.task("Deploying compute...");
   const accepted = yield* deployCompute(api, projectRef, name, { spec, contextUploadId }).pipe(
