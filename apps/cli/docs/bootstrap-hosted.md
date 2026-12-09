@@ -56,7 +56,8 @@ reviewed template source if needed. Bootstrap checks the Compute name again afte
 upload, but another caller can still claim it before deployment. Prevent concurrent
 installs to the same name; fully closing that race needs backend support.
 
-For template authors, add an entry like this to the catalog's `samples` array:
+For template authors, add an entry like this to the `samples` array in
+[supabase-community/supabase-samples/samples.json](https://github.com/supabase-community/supabase-samples/blob/main/samples.json):
 
 ```json
 {
