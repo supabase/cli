@@ -223,6 +223,14 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
             "SELECT pid FROM pg_stat_activity WHERE state = 'active' AND wait_event = 'PgSleep'",
             (value) => value !== undefined,
             "60 seconds",
+          ).pipe(
+            Effect.raceFirst(
+              Fiber.join(interrupted).pipe(
+                Effect.andThen(
+                  Effect.die(new Error("test db finished before a sleeping backend appeared")),
+                ),
+              ),
+            ),
           );
           const interrupting = yield* Effect.forkScoped(Fiber.interrupt(interrupted));
           yield* pollValue(
