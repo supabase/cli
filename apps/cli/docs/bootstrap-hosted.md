@@ -1,114 +1,134 @@
 # Hosted starter templates
 
-A hosted starter deploys an application to experimental Supabase Compute. It does not
-need a local application checkout or a local container runtime. Hosted deployment is
-opt in through the hosted template you choose. An explicit Compute disable in your
-shell or project configuration blocks hosted bootstrap.
+A hosted starter deploys a public HTTP app to experimental Supabase Compute. It
+works from an empty directory without a local checkout or container runtime. The
+selected project must have Compute access. An explicit Compute disable blocks it.
 
 ```sh
 supabase bootstrap <template>
-```
-
-Choose an existing project or create one when prompted. For automation, select a
-project explicitly:
-
-```sh
 supabase bootstrap <template> --remote=<project-ref> --yes
+supabase bootstrap <template> --new-project
 ```
 
-To deploy to a branch of the linked project, pass its name with the same selector:
+The first command offers a project picker. A linked project is used when available.
+`--remote=feature-x` selects a branch of the linked project. Project creation needs
+an organization, region and database password; automation must provide the required
+values or the command stops before creating anything.
 
-```sh
-supabase bootstrap <template> --remote=feature-x --yes
-```
+Review the template and target before consenting: a new install can apply
+migrations, create Storage buckets and deploy public code. The CLI waits for the
+build and its HTTP readiness check. Interactive text runs then open the app in your
+browser; other runs print its URL.
 
-The CLI resolves the branch to its own project ref and saves that target in the
-launch receipt. Reopening the template uses the same branch project and preserves
-the checkout's existing link.
+Bootstrap keeps no install receipts, locks, pending files or saved launches. It
+does not change your checkout's link. Old bootstrap files are ignored and left
+untouched. Each run reads the current catalog and the selected project's Compute
+list, so you can use the same template in another project or open it from another
+directory.
 
-Use a project you own and review the template before confirming. The template can
-apply database migrations, create Storage buckets and deploy a public application.
-The CLI waits for the deployment and its HTTP readiness check before reporting the
-application URL. Interactive text runs open the ready application in your browser.
-Noninteractive runs print the result without opening a browser.
+If the manifest's Compute name already exists, bootstrap reports that app instead
+of installing again. It does not download source, request secrets, apply SQL,
+or change buckets. An active public app with a
+positive instance count can be opened after a separate prompt, which defaults to
+no. `--yes` accepts that prompt. Noninteractive and machine output runs report the
+existing app after checking HTTP readiness, without opening a browser. Declining
+the interactive open prompt skips that HTTP request. Building, failed, private, stopped or
+deleting apps require inspection with `supabase compute status`; bootstrap does
+not replace or repair them. Matching a name does not prove which template created
+an app.
 
-To create a project for the starter, use `--new-project` instead of `--remote`.
-Project creation still requires an organization, a region and a database password;
-provide the values requested by the CLI. A newly created project must also have
-access to experimental Compute; project creation alone does not grant that access. Keep the same working directory when
-retrying or reopening a deployment: the CLI stores its project and application
-receipt under `supabase/.temp/` there. Keep this directory private.
+You can combine templates in one project when their Compute names differ. Choose
+unique names for each app and coordinate migration versions and bucket names.
+Existing buckets are reused only when their public/private setting matches; a
+mismatch stops the install without changing the bucket. Migrations use the normal
+`supabase_migrations.schema_migrations` history: matching migrations are skipped,
+conflicting versions stop the install. Roles and seed files are not executed.
+Pre-seed the project with compatible buckets, migrations and secrets before running
+bootstrap when needed.
 
-Running the same command after a successful deployment reopens the existing
-application using its saved launch settings, even if the catalog entry changes.
-Reopening a named saved launch also works if its original sample was removed or the
-catalog is unavailable. A partial
-launch can resume only while its manifest and downloaded source remain unchanged.
-Hosted source is temporary; the receipt directory does not contain source for `compute push`.
-Before creating a project or Storage bucket, bootstrap saves a pending intent. A
-lost response or interruption leaves that intent in place and blocks another create,
-even if a list request does not yet show the resource. The APIs do not provide a
-request identity that bootstrap can use to prove whether an uncertain create succeeded.
+An error can leave resources already created. There is no rollback or automatic
+recovery record. After a lost project-create response, inspect `supabase projects
+list` and confirm the request has settled before creating another project. For a
+bucket or deploy failure, inspect Storage, migration history and `supabase compute
+list --remote=<project-ref>` before retrying. Do not retry an uncertain create just
+because a list is temporarily empty. Preserve existing resources and finish from
+reviewed template source if needed. Bootstrap checks the Compute name again after
+upload, but another caller can still claim it before deployment. Prevent concurrent
+installs to the same name; fully closing that race needs backend support.
 
-For an uncertain project create, run `supabase projects list` with the original
-account and profile. Have support confirm the original request has settled. If a
-project was created, keep it and use a separate workdir with
-`supabase bootstrap <template> --remote=<confirmed-project-ref>`; do not pass
-`--new-project` again. Only if the original request is confirmed to have created no
-project, remove the `.pending-project` intent file named in the error and retry.
-
-For an uncertain bucket create, run
-`supabase storage ls ss:/// --experimental --remote=<project-ref>` and check bucket
-visibility in the dashboard. Have support confirm the original request has settled.
-Only if no bucket was created, remove the `.pending-bucket` intent file named in the
-error and retry. A missing bucket in a list alone does not establish that the request
-failed. If the bucket was created, preserve it and download the original template
-source. Review and finish its Storage and migration setup manually, then inspect
-`supabase compute list --remote=<project-ref>`.
-Confirm the template's Compute name is unused before running
-`supabase compute push <compute-name> --remote=<project-ref>` from that source
-directory. If the name is taken, choose an unused name and update the reviewed
-source and configuration first. Bootstrap does not adopt the bucket by name or require
-deleting other resources to finish the application.
-
-Explicit create rejections clear their pending intent so the failure can be corrected
-and retried. Timeouts, server failures and unreadable success responses keep it.
-An interrupted Compute deploy request also leaves a pending intent; bootstrap will
-not resubmit it even if no Compute is listed yet. Interrupted or failed accepted
-Compute builds cannot be identified safely by the current API and require reconciliation. A bucket whose
-creation succeeded without a saved ownership receipt also requires reconciliation.
-Bootstrap refuses to adopt existing resources without proof of ownership.
-To launch corrected source, use a separate working directory and a different project.
-A fresh directory cannot adopt the original project's Compute deployment or buckets.
-
-Hosted templates add a `hosted` object to their catalog entry:
+For template authors, add an entry like this to the catalog's `samples` array:
 
 ```json
 {
   "name": "my-app",
-  "description": "A hosted application starter.",
+  "description": "A hosted HTTP starter.",
   "url": "https://github.com/example/starters/tree/main/my-app",
   "start": "",
   "hosted": {
-    "compute": "web",
-    "migrations": true,
-    "storage": [{ "name": "uploads", "public": false }],
+    "compute": "my-app",
     "readinessPath": "/health",
-    "launchPath": "/app"
+    "launchPath": "/"
   }
 }
 ```
 
-The downloaded template must contain a Supabase configuration with a matching
-Compute entry and its source directory. The Compute entry must explicitly select
-a secrets scope; prefer `secrets_scope = "none"` when the app needs no project
-secrets. Downloaded configuration uses literal values; `env()` references are refused,
-and shell overrides and downloaded `.env` files are not applied to it. The CLI
-validates and packages the Compute source before changing hosted resources.
-Use a public HTTP application with an optional readiness path and launch path on
-that application's origin. Both paths are optional and default to `/`.
-`readinessPath` must return a successful HTTP response before bootstrap reports the
-application as ready. `launchPath` selects the page opened after deployment. The deployed application owns user
-authentication and authorization. The hosted path does not execute the
-catalog's `start` command. Ordinary templates without `hosted` retain the existing
-bootstrap workflow and local startup instructions.
+Publish the source repository referenced by `url` with this layout:
+
+```text
+my-app/
+  supabase/
+    config.toml
+    compute/
+      my-app/
+        index.mjs
+```
+
+Use portable literal values in `supabase/config.toml`:
+
+```toml
+[compute.my-app]
+runtime = "node"
+size = "2gb"
+exposure = "public"
+secrets_scope = "none"
+```
+
+The service at `supabase/compute/my-app/index.mjs` can be:
+
+```js
+export default {
+  fetch(request) {
+    return new Response(new URL(request.url).pathname === "/health" ? "ready" : "Hello");
+  },
+};
+```
+
+For an app that uses Slack credentials, limit its secrets scope to the exact names
+it reads, for example:
+
+```toml
+[compute.my-app]
+runtime = "node"
+size = "2gb"
+exposure = "public"
+secrets_scope = ["MY_APP_SLACK_BOT_TOKEN", "MY_APP_SLACK_SIGNING_SECRET"]
+```
+
+Explicit custom names in the scope are required inputs. Interactive runs ask for
+missing values with hidden entry, then save them after consent. Values are stored
+as project secrets and injected only into the listed scope. Existing values are
+preserved; platform-provided `SUPABASE_` names do not prompt. Noninteractive runs
+stop with the missing names and instructions to pre-seed them using
+`supabase secrets set --env-file <private-env-file> --remote=<project-ref> --yes`.
+Never put credential values in the template. Bootstrap rechecks names before saving,
+but the secrets API can still overwrite a concurrent external write; preventing
+that race needs backend support. Avoid concurrent secret changes during install. Shell overrides, downloaded `.env` files and `env()`
+references are not used in downloaded config. The template's Compute entry must
+match `hosted.compute`; its source is validated before resource changes.
+
+Add `"migrations": true` to `hosted` to apply files under `supabase/migrations/`.
+Add `"storage": [{ "name": "my-app-uploads", "public": false }]` to request a
+private bucket. Both are optional. Readiness and launch paths default to `/` and
+must stay on the app's origin. The app owns authentication and authorization.
+The hosted path does not execute `start`; ordinary templates keep their existing
+local bootstrap behavior.
