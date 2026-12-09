@@ -1,9 +1,8 @@
 /**
- * Appends one `[section]` to a TOML file textually rather than through a parse-and-rewrite
- * round trip, since `saveProjectConfig` would discard the user's comments and formatting.
- * Append-only by design: locating an existing table correctly means handling multiline
- * strings and the three ways to quote a key, so callers ask the decoded config whether an
- * entry exists instead.
+ * Appends or removes one `[section]` in a TOML file textually rather than through a
+ * parse-and-rewrite round trip, since `saveProjectConfig` would discard the user's comments and
+ * formatting. Neither handles multiline strings or every way a key can be written, so callers
+ * ask the decoded config whether an entry exists, and re-parse what they are about to write.
  */
 
 /** A TOML bare key needs no quoting; anything else does. */
@@ -59,10 +58,10 @@ export function tomlKey(key: string): string {
 }
 
 /** A value a `[compute.<name>]` key can be written as. */
-export type TomlSectionValue = string | number | ReadonlyArray<string>;
+export type TomlSectionValue = string | number | boolean | ReadonlyArray<string>;
 
 /**
- * `key = "value"`, `key = value` for a number, or `key = ["a", "b"]` for a list — quoting a
+ * `key = "value"`, `key = value` for a number or boolean, or `key = ["a", "b"]` for a list — quoting a
  * count would write a TOML string, and the schema types `[compute.<name>] instances` as a
  * number, so a quoted count would stop `config.toml` from loading at all. Rendering doesn't
  * validate: {@link isRenderableTomlNumber} is the guard that keeps `1.5`/`-1` from reaching
@@ -73,7 +72,7 @@ export type TomlSectionValue = string | number | ReadonlyArray<string>;
  */
 function renderPair(key: string, value: TomlSectionValue): string {
   const rendered =
-    typeof value === "number"
+    typeof value === "number" || typeof value === "boolean"
       ? String(value)
       : typeof value === "string"
         ? quote(value)
@@ -101,4 +100,37 @@ export function appendTomlSection(
     return `${block}\n`;
   }
   return `${text.replace(/\n*$/, "")}\n\n${block}\n`;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+/**
+ * `text` without the `[table.<key>]` table and its `[table.<key>.*]` subtables, each removed up to
+ * the next table header. A key written any other way (a dotted key or an inline table under
+ * `[table]`) is left in place: the caller re-parses the result to find out whether the removal
+ * took.
+ */
+export function removeTomlTable(text: string, table: string, key: string): string {
+  const keyPattern = isBareKey(key)
+    ? `(?:${escapeRegExp(key)}|"${escapeRegExp(key)}"|'${escapeRegExp(key)}')`
+    : `(?:"${escapeRegExp(key)}"|'${escapeRegExp(key)}')`;
+  const target = new RegExp(
+    `^\\s*\\[\\s*${escapeRegExp(table)}\\s*\\.\\s*${keyPattern}\\s*[.\\]]`,
+    "u",
+  );
+  const header = /^\s*\[/u;
+
+  const kept: Array<string> = [];
+  let removing = false;
+  for (const line of text.split("\n")) {
+    if (header.test(line)) {
+      removing = target.test(line);
+    }
+    if (!removing) {
+      kept.push(line);
+    }
+  }
+  return kept.join("\n");
 }

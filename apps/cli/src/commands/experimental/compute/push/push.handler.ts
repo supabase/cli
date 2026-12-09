@@ -589,6 +589,12 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
     runtime,
   });
 
+  if (compute.entry?.verify_jwt === true) {
+    yield* output.warn(
+      `${settingRef(config, name, "verify_jwt")} is true, but compute does not verify JWTs yet: ${name} accepts requests without one.`,
+    );
+  }
+
   const recordedMain = yield* resolveMain({
     config,
     name,
