@@ -108,7 +108,22 @@ export const functionsNew = {
   name: "functions-new",
   argv: ["functions", "new", "--output-format", "<format>"],
   cases: formats.flatMap((format) => [
-    { name: `${format}/success`, format, args: ["hello"], exitCode: 0, routes: {} },
+    {
+      name: `${format}/success`,
+      format,
+      args: ["hello"],
+      exitCode: 0,
+      routes: {},
+      normalizeStdout: (stdout, _workdir, path) => {
+        const record = JSON.parse(stdout);
+        const result = format === "json" ? record : record.data;
+        const expected = path.join("supabase", "functions", "hello");
+        if (result.path !== expected)
+          throw new Error(`Expected function path ${expected}, got ${result.path}`);
+        result.path = "supabase/functions/hello";
+        return `${JSON.stringify(record)}\n`;
+      },
+    },
     { name: `${format}/invalid`, format, args: ["bad/name"], exitCode: 1, routes: {} },
   ]),
 } satisfies Scenario;
