@@ -426,6 +426,7 @@ export function mockCommandSettings(opts: {
   readonly projectHost?: string;
   readonly poolerHost?: string;
   readonly dashboardUrl?: string;
+  readonly profileSource?: "builtin" | "file";
   readonly accessToken?: Option.Option<Redacted.Redacted<string>>;
   readonly projectId?: Option.Option<string>;
   readonly userAgent?: string;
@@ -444,6 +445,7 @@ export function mockCommandSettings(opts: {
     projectHost: opts.projectHost ?? "supabase.co",
     poolerHost: opts.poolerHost ?? "supabase.com",
     dashboardUrl: opts.dashboardUrl ?? "https://supabase.com/dashboard",
+    profileSource: opts.profileSource ?? "builtin",
     accessToken: opts.accessToken ?? Option.some(Redacted.make(VALID_TOKEN)),
     projectId: opts.projectId ?? Option.some(VALID_REF),
     workdir: opts.workdir,

@@ -126,6 +126,7 @@ function setup(
           projectHost: "supabase.co",
           poolerHost: "supabase.com",
           dashboardUrl: "https://supabase.com/dashboard",
+          profileSource: "builtin",
           accessToken: Option.none(),
           projectId: Option.none(),
           workdir: opts.workdir ?? defaultWorkdir.current,
