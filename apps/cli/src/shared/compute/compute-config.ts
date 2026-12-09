@@ -34,6 +34,7 @@ export interface ComputeEntry {
   readonly secrets_scope?: string | ReadonlyArray<string>;
   readonly instances?: number;
   readonly source?: string;
+  readonly main?: string;
   readonly exclude?: ReadonlyArray<string>;
 }
 
@@ -147,6 +148,7 @@ export function readComputeSection(compute: unknown): ComputeSection {
         patternsOrUndefined(value["secrets_scope"]),
       instances: instanceCountOrUndefined(value["instances"]),
       source: stringOrUndefined(value["source"]),
+      main: recordedStringOrUndefined(value["main"]),
       exclude: patternsOrUndefined(value["exclude"]),
     };
   }

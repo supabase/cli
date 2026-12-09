@@ -312,6 +312,7 @@ InspectReportOutputFlagUnsupportedError
 InspectReportWriteError
 InvalidAccessTokenError
 InvalidComputeExcludeError
+InvalidComputeMainError
 InvalidComputeNameError
 InvalidComputeSourceError
 InvalidFunctionDeploySlugError
