@@ -40,6 +40,8 @@ const DISABLE_PGTAP = "drop extension if exists pgtap";
 // Compose pin: the config schema has no `[images]` override. Stack prove uses
 // catalog `pg_prove` instead. Re-verify `NO_TESTS_VERDICT` when bumping this tag.
 const PG_PROVE_IMAGE = "supabase/pg_prove:3.36";
+/** Ends the test backend when an interrupted run kills pg_prove; managed stacks are Postgres 15+. */
+const CLIENT_GONE_CHECK = "-c client_connection_check_interval=1000";
 /**
  * `pg_prove` exits 0 even when it finds nothing to run, so a typo'd path or a
  * misresolved bind can silently report success on zero tests. Detecting
@@ -272,7 +274,7 @@ export const testDb = Effect.fn("test.db")(function* (flags: TestDbFlags) {
           return yield* managedStack.stack.commands
             .run(postgres.pgProve({ pin: managedStack.pin }), {
               args: args.cmd.slice(1),
-              env: runEnv,
+              env: { ...runEnv, PGOPTIONS: CLIENT_GONE_CHECK },
               pgProve: {
                 mounts: args.mounts,
                 ...(hostWorkingDir === undefined ? {} : { cwd: hostWorkingDir }),

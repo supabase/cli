@@ -665,12 +665,14 @@ const trackedView = (
   reads: Reads,
   workdir: string,
   configPath: string,
+  remote: string | undefined,
 ): CountingCliConfigView => {
   const inner = untrackedCliConfigView({
     config,
     document: context.document,
     workdir,
     configPath,
+    appliedRemote: remote,
   });
   const record = (path: Segments, includeDescendants: boolean) => {
     reads.paths.push(path);
@@ -725,13 +727,14 @@ interface UnitRun {
 
 /** Runs every unit whose scope the context changed, deferring those that read an unknown value. */
 export const runUnitsInContext = Effect.fnUntraced(function* (input: {
+  readonly remote: string | undefined;
   readonly context: ContextResult;
   readonly config: CliConfig;
   readonly io: CliConfigUnitIo;
   readonly workdir: string;
   readonly configPath: string;
 }) {
-  const { context, config, io, workdir, configPath } = input;
+  const { remote, context, config, io, workdir, configPath } = input;
   const runs: Array<UnitRun> = [];
   for (const { units, rank } of UNIT_GROUPS) {
     for (const unit of units) {
@@ -739,7 +742,7 @@ export const runUnitsInContext = Effect.fnUntraced(function* (input: {
       const entries =
         unit.entries === undefined
           ? [undefined]
-          : unit.entries(trackedView(context, config, entryReads, workdir, configPath));
+          : unit.entries(trackedView(context, config, entryReads, workdir, configPath, remote));
       for (const entry of entries) {
         const scope = typeof unit.scope === "function" ? unit.scope(entry ?? "") : unit.scope;
         if (context.changed?.some((key) => related(key, scope)) === false) continue;
@@ -758,7 +761,7 @@ export const runUnitsInContext = Effect.fnUntraced(function* (input: {
             reads.waits.size === 0 ? io.readText(absPath) : Effect.succeed(Exit.succeed("")),
         };
         const findings = yield* unit.run(
-          trackedView(context, config, reads, workdir, configPath),
+          trackedView(context, config, reads, workdir, configPath, remote),
           guarded,
           entry,
         );
@@ -955,6 +958,7 @@ export const runConfigValidationWithStandIn = Effect.fn("ConfigValidate.run")(fu
       const { config } = result;
       if (config === undefined) continue;
       const runs = yield* runUnitsInContext({
+        remote,
         context: result,
         config,
         io,

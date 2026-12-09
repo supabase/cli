@@ -61,6 +61,17 @@ The executor attempts one telemetry flush when a managed run exits, including se
 interruption. Legacy-output runs flush only if the handler started. Both adapters cache a resolved
 ref before flushing. If resolution fails, neither starts the handler or caches a ref.
 
+For handlers that select a database target, choose from [the target resolvers](../src/command-internal/target/resolve-target.ts):
+
+- Use `resolveTarget` when the command needs no cache write or a later decision controls it. For example, `migration fetch` skips caching when the user declines an overwrite.
+- Use `resolveTargetAndRegisterLinkedProject` when resolving a linked target warrants a cache attempt even if the handler later fails, as in `migration repair`. The executor owns the write. Local targets, database URLs, and failed resolutions register nothing.
+
+For an in-handler registration, the executor caches the ref after delivering a successful
+result, or before reporting a failure that occurred before delivery. This keeps cache diagnostics
+in their original order without moving the final writer back into the handler. The executor
+attempts the cache at most once, including on interruption, and flushes telemetry at completion.
+This does not change the ordering for commands that use `resolveProject`.
+
 For final text that should appear only after required cleanup succeeds, use `hooks.onResultReady`
 with `ux.writeStdoutLine`, as in [`migration new`](../src/commands/migration/new/new.command.ts).
 The executor runs the hook before writing the machine result. Legacy handlers own their writes

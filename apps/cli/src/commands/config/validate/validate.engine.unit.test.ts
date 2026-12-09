@@ -1513,6 +1513,7 @@ describe("runUnitsInContext", () => {
       if (context.config === undefined) return yield* Effect.die("context did not decode");
 
       const runs = yield* runUnitsInContext({
+        remote: undefined,
         context,
         config: context.config,
         io,
@@ -1794,6 +1795,7 @@ describe("runUnitsInContext file reads", () => {
     const context = yield* contextOf(merged, groups);
     if (context.config === undefined) return yield* Effect.die("context did not decode");
     return yield* runUnitsInContext({
+      remote: undefined,
       context,
       config: context.config,
       io,
