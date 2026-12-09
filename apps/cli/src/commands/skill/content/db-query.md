@@ -2,7 +2,7 @@ Use `supabase db query` for ad-hoc reads and inspection. Read the overview first
 
 ## When to use it
 
-- Use `db query` to read data and inspect the schema.
+- Use `db query` to read data and inspect the schema. For slow or heavy queries, start with `supabase inspect db` (see "Diagnosing slow queries").
 - Do not use it for schema changes. Those go through migrations, starting with `supabase migration new <name>`. Run `supabase skill display migrations` first.
 - Never run DDL (`create`, `alter`, `drop`) through `db query --remote`.
 
@@ -33,6 +33,11 @@ Use `supabase db query` for ad-hoc reads and inspection. Read the overview first
 - Only after the user approves, drop `--read-only` and run the statement with the exact approved target (ref, branch, or URL) in `--remote=<target>` and `--yes` added. If the run succeeds, it is done; never repeat a hosted write.
 - If `SUPABASE_YES=1` is exported in the shell, the first run executes the write with no confirmation error. Ask the user before running any hosted write in that case.
 - A local target never asks for approval.
+
+## Diagnosing slow queries
+
+- Start with the `supabase inspect db` reports. They take the same targets as `db query` (local by default, `--remote`, `--remote=<ref|branch|url>`) and are read-only. `outliers` and `calls` list the most expensive and most frequent statements from `pg_stat_statements`, `table-stats` shows table sizes and row counts, and `index-stats` shows index usage, scan counts and unused indexes.
+- Then confirm one query's plan with `supabase db query --read-only "explain analyze <query>"`. A fix such as a new index is a schema change and goes through a migration.
 
 ## Reading results
 
