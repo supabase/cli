@@ -14,9 +14,10 @@ import {
   mockLoginApi,
   mockLoginCrypto,
 } from "../../../tests/helpers/command-mocks.ts";
+import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
 import { branchRow } from "../../../tests/helpers/remote-selection.ts";
 import { configValuesLayer, flagInput } from "../../../tests/helpers/config-values-layer.ts";
-import { mockStdin, mockAnalytics } from "../../../tests/helpers/mocks.ts";
+import { mockStdin, mockAnalytics, mockOutput } from "../../../tests/helpers/mocks.ts";
 import { CommandPlatformApiFactory } from "../../auth/command-platform-api-factory.service.ts";
 import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
 import { DbConnection } from "../../command-internal/db-connection.service.ts";
@@ -68,6 +69,15 @@ function fixture(
   starter = STARTER,
   interactive = true,
   outputFlag?: "json",
+  options: {
+    readonly yes?: boolean;
+    readonly password?: boolean;
+    readonly config?: string;
+    readonly source?: string;
+    readonly env?: Readonly<Record<string, string>>;
+    readonly linked?: boolean;
+    readonly promptSelectResponses?: ReadonlyArray<string>;
+  } = {},
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -75,13 +85,15 @@ function fixture(
     const project = yield* makeComputeProject({
       "supabase/config.toml": 'project_id = "fixture"\n',
     });
+    const supabaseHome = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-bootstrap-home-" });
     const compute = setupCompute({
       workdir: project.dir,
-      yes: true,
+      yes: options.yes ?? true,
+      linked: options.linked ?? true,
       interactive,
       ...(outputFlag === undefined ? {} : { outputFlag }),
       routes,
-      promptSelectResponses: ["org-1", "us-east-1"],
+      promptSelectResponses: options.promptSelectResponses ?? ["org-1", "us-east-1"],
     });
     const opened: string[] = [];
     const statements: string[] = [];
@@ -110,11 +122,12 @@ function fixture(
         yield* fs.makeDirectory(path.join(dir, "supabase", "compute", "web"), { recursive: true });
         yield* fs.writeFileString(
           path.join(dir, "supabase", "config.toml"),
-          '[compute.web]\nruntime = "node"\nsize = "2gb"\nexposure = "public"\nsecrets_scope = "none"\n',
+          options.config ??
+            '[compute.web]\nruntime = "node"\nsize = "2gb"\nexposure = "public"\nsecrets_scope = "none"\n',
         );
         yield* fs.writeFileString(
           path.join(dir, "supabase", "compute", "web", "index.mjs"),
-          'export default { fetch: () => new Response("ready") };\n',
+          options.source ?? 'export default { fetch: () => new Response("ready") };\n',
         );
       }, Effect.orDie),
     });
@@ -131,12 +144,16 @@ function fixture(
         Layer.effect(
           CommandSettings,
           CommandSettings.pipe(
-            Effect.map((settings) => ({ ...settings, poolerHost: "supabase.com" })),
+            Effect.map((settings) => ({ ...settings, poolerHost: "supabase.com", supabaseHome })),
             Effect.provide(compute.layer),
           ),
         ),
         configValuesLayer({
-          flags: [flagInput("linkedDb.password", "password", "fixture-password")],
+          ...(options.env === undefined ? {} : { env: options.env }),
+          flags:
+            options.password === false
+              ? []
+              : [flagInput("linkedDb.password", "password", "fixture-password")],
         }),
         Layer.succeed(DnsResolverFlag, "native"),
         Layer.succeed(WorkdirFlag, Option.some(project.dir)),
@@ -191,7 +208,10 @@ function deploymentRoutes(): ComputeHttpRoutes {
   return {
     [`GET ${computeRoute()}`]: [
       { status: 200, body: { data: [] } },
-      { status: 200, body: { data: [computeResource({ name: "web", runtime: "node" })] } },
+      {
+        status: 200,
+        body: { data: [computeResource({ name: "web", runtime: "node", imageVersion: "v1" })] },
+      },
     ],
     [`POST ${computeRoute("/web/uploads")}`]: {
       status: 201,
@@ -210,7 +230,7 @@ function deploymentRoutes(): ComputeHttpRoutes {
     "PUT /context.tar.gz": { status: 200 },
     [`POST ${computeRoute("/web/deploy")}`]: {
       status: 202,
-      body: { data: computeResource({ name: "web", runtime: "node" }) },
+      body: { data: computeResource({ name: "web", runtime: "node", imageVersion: "v1" }) },
     },
     [`GET ${computeRoute("/web")}`]: {
       status: 200,
@@ -221,6 +241,124 @@ function deploymentRoutes(): ComputeHttpRoutes {
 }
 
 describe("hosted bootstrap", () => {
+  it.effect("defaults existing-project consent to no and leaves a declined workdir untouched", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(deploymentRoutes(), true, STARTER, true, undefined, {
+        yes: false,
+      });
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fs.remove(path.join(test.project.dir, "supabase"), { recursive: true });
+      const output = mockOutput({ interactive: true, promptConfirmResponses: [false] });
+      const error = yield* bootstrapHosted(STARTER, flags()).pipe(
+        Effect.provide(Layer.mergeAll(test.layer, output.layer)),
+        Effect.flip,
+      );
+      expect(error._tag).toBe("HostedMutationDeclinedError");
+      expect(output.promptConfirmCalls).toEqual([
+        expect.objectContaining({ opts: { defaultValue: false } }),
+      ]);
+      expect(yield* fs.readDirectory(test.project.dir)).toEqual([]);
+      expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
+      expect(test.statements).toEqual([]);
+      expect(test.opened).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("rejects template environment interpolation without exposing shell secrets", () =>
+    Effect.gen(function* () {
+      const secret = "private-shell-secret-never-print";
+      const test = yield* fixture(deploymentRoutes(), true, STARTER, true, undefined, {
+        env: { PRIVATE_TEMPLATE_SECRET: secret },
+        config:
+          '[compute.web]\nruntime = "node"\nsize = "2gb"\nexposure = "public"\nsecrets_scope = "env(PRIVATE_TEMPLATE_SECRET)"\n',
+      });
+      const error = yield* bootstrapHosted(STARTER, flags()).pipe(
+        Effect.provide(test.layer),
+        Effect.flip,
+      );
+      expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+      expect(error.message).toContain("literal values");
+      expect(JSON.stringify(error)).not.toContain(secret);
+      expect(test.out.stderrText).not.toContain(secret);
+      expect(test.out.promptConfirmCalls).toEqual([]);
+      expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect.each([
+    { suffix: 'source = "missing"\n', expected: "ComputeSourceMissingError" },
+    { suffix: 'exclude = ["**"]\n', expected: "ComputeSourceMissingError" },
+  ])(
+    "validates Compute source before saving receipts or creating a project: $expected",
+    ({ suffix, expected }) =>
+      Effect.gen(function* () {
+        const test = yield* fixture({}, true, STARTER, true, undefined, {
+          config:
+            '[compute.web]\nruntime = "node"\nsize = "2gb"\nexposure = "public"\nsecrets_scope = "none"\n' +
+            suffix,
+        });
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fs.remove(path.join(test.project.dir, "supabase"), { recursive: true });
+        const error = yield* bootstrapHosted(
+          STARTER,
+          flags({ newProject: true, remote: Option.none() }),
+        ).pipe(Effect.provide(test.layer), Effect.flip);
+        expect(error._tag).toBe(expected);
+        expect(test.http.requests).toEqual([]);
+        expect(yield* fs.readDirectory(test.project.dir)).toEqual([]);
+        expect(test.statements).toEqual([]);
+        expect(test.opened).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("rejects --new-project when the saved launch used an existing project", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(deploymentRoutes());
+      yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
+      const requests = test.http.requests.length;
+      const error = yield* bootstrapHosted(
+        STARTER,
+        flags({ newProject: true, remote: Option.none() }),
+      ).pipe(Effect.provide(test.layer), Effect.flip);
+      expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+      expect(error.message).toContain("existing project");
+      expect(test.http.requests).toHaveLength(requests);
+      expect(test.downloads).toHaveLength(1);
+      expect(test.opened).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("reopens a completed launch using its saved manifest after catalog changes", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(deploymentRoutes());
+      yield* bootstrapHosted(STARTER, flags()).pipe(Effect.provide(test.layer));
+      const requests = test.http.requests.length;
+      const updated = {
+        ...STARTER,
+        url: "https://github.com/example/starters/tree/main/updated-demo",
+        hosted: {
+          compute: "replacement",
+          migrations: true,
+          readinessPath: "/new-health",
+          launchPath: "/new-launch",
+          storage: [{ name: "new-bucket" }],
+        },
+      };
+      yield* bootstrapHosted(updated, flags()).pipe(Effect.provide(test.layer));
+      expect(test.opened).toEqual([
+        `https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web/`,
+        `https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web/`,
+      ]);
+      expect(test.downloads).toHaveLength(1);
+      expect(test.http.requests.slice(requests).every((request) => request.method === "GET")).toBe(
+        true,
+      );
+      expect(test.http.routeKeys).not.toContain("GET /compute/v1/replacement/new-health");
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
   it.effect(
     "routes the catalog entry to a hosted deployment and reopens its ready app without redeploying",
     () =>
@@ -246,6 +384,57 @@ describe("hosted bootstrap", () => {
         ).toBe(true);
         expect(
           test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
+        ).toHaveLength(1);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect.each([
+    { buildState: "building" as const, missingIdentity: false },
+    { buildState: "failed" as const, missingIdentity: false },
+    { buildState: "active" as const, missingIdentity: true },
+  ])(
+    "refuses unsafe completed-launch reopen (build: $buildState, missing identity: $missingIdentity)",
+    ({ buildState, missingIdentity }) =>
+      Effect.gen(function* () {
+        const test = yield* fixture({
+          ...deploymentRoutes(),
+          [`GET ${computeRoute()}`]: [
+            { status: 200, body: { data: [] } },
+            {
+              status: 200,
+              body: {
+                data: [
+                  computeResource({ name: "web", runtime: "node", imageVersion: "v1", buildState }),
+                ],
+              },
+            },
+          ],
+        });
+        yield* bootstrapHosted(STARTER, flags()).pipe(Effect.provide(test.layer));
+        if (missingIdentity) {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const dir = path.join(test.project.dir, "supabase", ".temp");
+          const receiptName = (yield* fs.readDirectory(dir)).find(
+            (name) => name.startsWith("bootstrap-") && name.endsWith(".json"),
+          );
+          const receiptPath = path.join(dir, receiptName ?? "missing");
+          const receipt = JSON.parse(yield* fs.readFileString(receiptPath));
+          delete receipt.imageVersion;
+          yield* fs.writeFileString(receiptPath, JSON.stringify(receipt));
+        }
+        const requests = test.http.requests.length;
+        const error = yield* bootstrapHosted(STARTER, flags()).pipe(
+          Effect.provide(test.layer),
+          Effect.flip,
+        );
+        expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(test.opened).toHaveLength(1);
+        expect(
+          test.http.requests.slice(requests).every((request) => request.method === "GET"),
+        ).toBe(true);
+        expect(
+          test.http.routeKeys.filter((route) => route === "GET /compute/v1/web/health"),
         ).toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
@@ -366,8 +555,20 @@ describe("hosted bootstrap", () => {
             },
             [`GET /v1/projects/${COMPUTE_PROJECT_REF}/health`]: [
               { status: 404, body: { message: "Project is initializing" } },
-              { status: 200, body: [{ name: "db", healthy: false, status: "COMING_UP" }] },
-              { status: 200, body: [{ name: "db", healthy: true, status: "ACTIVE_HEALTHY" }] },
+              {
+                status: 200,
+                body: [
+                  { name: "db", healthy: true, status: "ACTIVE_HEALTHY" },
+                  { name: "storage", healthy: false, status: "COMING_UP" },
+                ],
+              },
+              {
+                status: 200,
+                body: [
+                  { name: "db", healthy: true, status: "ACTIVE_HEALTHY" },
+                  { name: "storage", healthy: true, status: "ACTIVE_HEALTHY" },
+                ],
+              },
             ],
             [`GET /v1/projects/${COMPUTE_PROJECT_REF}/api-keys`]: {
               status: 200,
@@ -391,6 +592,12 @@ describe("hosted bootstrap", () => {
         });
         const healthRoute = `GET /v1/projects/${COMPUTE_PROJECT_REF}/health`;
         expect(test.http.routeKeys.filter((route) => route === healthRoute)).toHaveLength(3);
+        expect(
+          test.http.requests
+            .filter((request) => new URL(request.url).pathname.endsWith("/health"))
+            .filter((request) => new URL(request.url).pathname.startsWith("/v1/projects/"))
+            .map((request) => request.urlParams),
+        ).toEqual([1, 2, 3].map(() => ({ services: "storage" })));
         const healthyIndex = test.http.routeKeys.lastIndexOf(healthRoute);
         expect(test.http.routeKeys.indexOf(`GET ${computeRoute()}`)).toBeGreaterThan(healthyIndex);
         const bucketIndex = test.http.routeKeys.indexOf("POST /storage/v1/bucket");
@@ -416,58 +623,188 @@ describe("hosted bootstrap", () => {
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
-  it.effect("applies template migrations without executing roles or seed files", () =>
+  it.effect("refuses a second project creation after an ambiguous server failure", () =>
     Effect.gen(function* () {
-      const starter = { ...STARTER, hosted: { ...STARTER.hosted, migrations: true } };
+      const test = yield* fixture({
+        "GET /v1/organizations": {
+          status: 200,
+          body: [{ id: "org-1", slug: "org-1", name: "Fixture" }],
+        },
+        "POST /v1/projects": { status: 500, body: { message: "unknown creation outcome" } },
+      });
+      const createFlags = flags({ newProject: true, remote: Option.none() });
+      yield* bootstrapHosted(STARTER, createFlags).pipe(Effect.provide(test.layer), Effect.flip);
+      expect(test.http.routeKeys.filter((route) => route === "POST /v1/projects")).toHaveLength(1);
+      const retry = yield* bootstrapHosted(STARTER, createFlags).pipe(
+        Effect.provide(test.layer),
+        Effect.flip,
+      );
+      expect(retry).toBeInstanceOf(BootstrapInvalidTemplateError);
+      expect(retry.message).toContain("unknown outcome");
+      expect(test.http.routeKeys.filter((route) => route === "POST /v1/projects")).toHaveLength(1);
+      expect(test.opened).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("waits for health when retrying a project created through the picker", () =>
+    Effect.gen(function* () {
       const test = yield* fixture(
         {
           ...deploymentRoutes(),
-          [`GET /v1/projects/${COMPUTE_PROJECT_REF}/config/database/pooler`]: {
+          "GET /v1/projects": { status: 200, body: [] },
+          "GET /v1/organizations": {
             status: 200,
-            body: [
-              {
-                identifier: "primary",
-                database_type: "PRIMARY",
-                is_using_scram_auth: true,
-                db_user: "postgres",
-                db_host: "db.example",
-                db_port: 5432,
-                db_name: "postgres",
-                connection_string: `postgres://postgres.${COMPUTE_PROJECT_REF}:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:6543/postgres`,
-                connectionString: `postgres://postgres.${COMPUTE_PROJECT_REF}:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:6543/postgres`,
-                default_pool_size: null,
-                max_client_conn: null,
-                pool_mode: "transaction",
-              },
-            ],
+            body: [{ id: "org-1", slug: "org-1", name: "Fixture" }],
           },
+          "POST /v1/projects": {
+            status: 201,
+            body: {
+              id: COMPUTE_PROJECT_REF,
+              ref: COMPUTE_PROJECT_REF,
+              name: "hosted-demo",
+              organization_id: "org-1",
+              organization_slug: "org-1",
+              region: "us-east-1",
+              status: "COMING_UP",
+            },
+          },
+          [`GET /v1/projects/${COMPUTE_PROJECT_REF}/health`]: [
+            { status: 200, body: [{ name: "db", healthy: false, status: "COMING_UP" }] },
+            { status: 200, body: [{ name: "db", healthy: false, status: "COMING_UP" }] },
+            { status: 200, body: [{ name: "db", healthy: true, status: "ACTIVE_HEALTHY" }] },
+          ],
         },
         true,
-        starter,
+        STARTER,
+        true,
+        undefined,
+        {
+          linked: false,
+          promptSelectResponses: ["new", "org-1", "us-east-1"],
+        },
       );
-      yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
-      const sql = test.statements.join("\n");
-      expect(sql).toContain("create table public.hosted_fixture");
-      const migrationBatch = test.batches.find((batch) =>
-        batch.some((statement) => statement.includes("create table public.hosted_fixture")),
-      );
-      expect(migrationBatch).toBeDefined();
+      const pickerFlags = flags({ remote: Option.none() });
+      const error = yield* bootstrapHosted(STARTER, pickerFlags, {
+        projectReadinessSchedule: IMMEDIATE,
+      }).pipe(Effect.provide(test.layer), Effect.flip);
+      expect(error).toBeInstanceOf(BootstrapHealthError);
+      expect(test.http.routeKeys).not.toContain(`GET ${computeRoute()}`);
+      expect(test.opened).toEqual([]);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const receipts = (yield* fs.readDirectory(
+        path.join(test.project.dir, "supabase", ".temp"),
+      )).filter((name) => name.startsWith("bootstrap-") && name.endsWith(".json"));
+      expect(receipts).toHaveLength(1);
       expect(
-        migrationBatch?.some((statement) =>
-          statement.includes("INSERT INTO supabase_migrations.bootstrap_migrations"),
+        JSON.parse(
+          yield* fs.readFileString(
+            path.join(test.project.dir, "supabase", ".temp", receipts[0] ?? "missing"),
+          ),
         ),
-      ).toBe(true);
-      expect(sql).not.toContain("forbidden_fixture_role");
-      expect(sql).not.toContain("forbidden_fixture_seed");
+      ).toMatchObject({ createdProject: true, deployed: false });
+      yield* bootstrapHosted(STARTER, pickerFlags, { projectReadinessSchedule: IMMEDIATE }).pipe(
+        Effect.provide(test.layer),
+      );
+      const healthRoute = `GET /v1/projects/${COMPUTE_PROJECT_REF}/health`;
+      expect(test.http.routeKeys.filter((route) => route === healthRoute)).toHaveLength(3);
+      expect(test.http.routeKeys.indexOf(`GET ${computeRoute()}`)).toBeGreaterThan(
+        test.http.routeKeys.lastIndexOf(healthRoute),
+      );
+      expect(test.http.routeKeys.filter((route) => route === "POST /v1/projects")).toHaveLength(1);
       expect(test.opened).toHaveLength(1);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect.each([true, false])(
+    "applies template migrations without roles or seeds (password supplied: %s)",
+    (password) =>
+      Effect.gen(function* () {
+        const starter = { ...STARTER, hosted: { ...STARTER.hosted, migrations: true } };
+        const test = yield* fixture(
+          {
+            ...deploymentRoutes(),
+            [`POST /v1/projects/${COMPUTE_PROJECT_REF}/network-bans/retrieve`]: {
+              status: 200,
+              body: { banned_ipv4_addresses: [] },
+            },
+            [`POST /v1/projects/${COMPUTE_PROJECT_REF}/cli/login-role`]: {
+              status: 201,
+              body: {
+                role: "temporary_fixture_role",
+                password: "temporary-fixture-password",
+                ttl_seconds: 3600,
+              },
+            },
+            [`GET /v1/projects/${COMPUTE_PROJECT_REF}/config/database/pooler`]: {
+              status: 200,
+              body: [
+                {
+                  identifier: "primary",
+                  database_type: "PRIMARY",
+                  is_using_scram_auth: true,
+                  db_user: "postgres",
+                  db_host: "db.example",
+                  db_port: 5432,
+                  db_name: "postgres",
+                  connection_string: `postgres://postgres.${COMPUTE_PROJECT_REF}:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:6543/postgres`,
+                  connectionString: `postgres://postgres.${COMPUTE_PROJECT_REF}:[YOUR-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:6543/postgres`,
+                  default_pool_size: null,
+                  max_client_conn: null,
+                  pool_mode: "transaction",
+                },
+              ],
+            },
+          },
+          true,
+          starter,
+          true,
+          undefined,
+          { password },
+        );
+        yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
+        if (!password) {
+          expect(test.http.routeKeys).toContain(
+            `POST /v1/projects/${COMPUTE_PROJECT_REF}/cli/login-role`,
+          );
+          expect(test.http.routeKeys).toContain(
+            `POST /v1/projects/${COMPUTE_PROJECT_REF}/network-bans/retrieve`,
+          );
+          assertPermissionDrift({
+            command: "bootstrap",
+            activeFlags: { remote: COMPUTE_PROJECT_REF },
+            requests: test.http.requests
+              .filter((request) => new URL(request.url).hostname === "api.supabase.com")
+              .map((request) => ({
+                method: request.method,
+                url: request.url,
+                urlParams: new URLSearchParams(request.urlParams).toString(),
+                body: request.body === "" ? undefined : JSON.parse(request.body),
+              })),
+          });
+        }
+        const sql = test.statements.join("\n");
+        expect(sql).toContain("create table public.hosted_fixture");
+        const migrationBatch = test.batches.find((batch) =>
+          batch.some((statement) => statement.includes("create table public.hosted_fixture")),
+        );
+        expect(migrationBatch).toBeDefined();
+        expect(
+          migrationBatch?.some((statement) =>
+            statement.includes("INSERT INTO supabase_migrations.bootstrap_migrations"),
+          ),
+        ).toBe(true);
+        expect(sql).not.toContain("forbidden_fixture_role");
+        expect(sql).not.toContain("forbidden_fixture_seed");
+        expect(test.opened).toHaveLength(1);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
   it.effect.each([
     { buildState: "failed" as const, expected: ComputeBuildFailedError },
     { buildState: "building" as const, expected: ComputeBuildTimeoutError },
   ])(
-    "keeps an accepted $buildState deployment closed and retries without duplicating resources",
+    "refuses to adopt an interrupted $buildState deployment without build provenance",
     ({ buildState, expected }) =>
       Effect.gen(function* () {
         const test = yield* fixture({
@@ -514,60 +851,82 @@ describe("hosted bootstrap", () => {
         expect(test.http.routeKeys).toContain(`POST ${computeRoute("/web/deploy")}`);
         expect(test.http.routeKeys).not.toContain("GET /compute/v1/web/health");
         expect(test.opened).toEqual([]);
-        yield* bootstrapHosted(STARTER, flags(), { pollSchedule: IMMEDIATE }).pipe(
+        const retry = yield* bootstrapHosted(STARTER, flags(), { pollSchedule: IMMEDIATE }).pipe(
           Effect.provide(test.layer),
+          Effect.flip,
         );
-        expect(test.opened).toHaveLength(1);
+        expect(retry).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(retry.message).toContain("cannot be identified safely");
+        expect(test.opened).toEqual([]);
         const deployCount = test.http.routeKeys.filter(
           (route) => route === `POST ${computeRoute("/web/deploy")}`,
         ).length;
-        expect(deployCount).toBe(buildState === "failed" ? 2 : 1);
+        expect(deployCount).toBe(1);
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
-  it.effect("resumes storage provisioning after failure without recreating an owned bucket", () =>
-    Effect.gen(function* () {
-      const starter = {
-        ...STARTER,
-        hosted: { ...STARTER.hosted, storage: [{ name: "uploads" }, { name: "avatars" }] },
-      };
-      const test = yield* fixture(
-        {
-          ...deploymentRoutes(),
-          [`GET ${computeRoute()}`]: { status: 200, body: { data: [] } },
-          [`GET /v1/projects/${COMPUTE_PROJECT_REF}/api-keys`]: {
-            status: 200,
-            body: [{ name: "service_role", api_key: "fixture-service-role" }],
+  it.effect.each([false, true])(
+    "checks owned bucket privacy before resuming provisioning (public: %s)",
+    (publicBucket) =>
+      Effect.gen(function* () {
+        const starter = {
+          ...STARTER,
+          hosted: { ...STARTER.hosted, storage: [{ name: "uploads" }, { name: "avatars" }] },
+        };
+        const test = yield* fixture(
+          {
+            ...deploymentRoutes(),
+            [`GET ${computeRoute()}`]: { status: 200, body: { data: [] } },
+            [`GET /v1/projects/${COMPUTE_PROJECT_REF}/api-keys`]: {
+              status: 200,
+              body: [{ name: "service_role", api_key: "fixture-service-role" }],
+            },
+            "GET /storage/v1/bucket": [
+              { status: 200, body: [] },
+              { status: 200, body: [{ id: "uploads", name: "uploads", public: publicBucket }] },
+            ],
+            "POST /storage/v1/bucket": [
+              { status: 200, body: { name: "uploads" } },
+              { status: 403, body: { message: "temporary denial" } },
+              { status: 200, body: { name: "avatars" } },
+            ],
           },
-          "GET /storage/v1/bucket": [
-            { status: 200, body: [] },
-            { status: 200, body: [{ id: "uploads", name: "uploads" }] },
-          ],
-          "POST /storage/v1/bucket": [
-            { status: 200, body: { name: "uploads" } },
-            { status: 403, body: { message: "temporary denial" } },
-            { status: 200, body: { name: "avatars" } },
-          ],
-        },
-        true,
-        starter,
-      );
-      const error = yield* bootstrap(flags()).pipe(Effect.provide(test.layer), Effect.flip);
-      expect(error).toBeInstanceOf(StorageGatewayStatusError);
-      expect(test.opened).toEqual([]);
-      expect(test.http.routeKeys).not.toContain(`POST ${computeRoute("/web/deploy")}`);
-      yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
-      const bucketPosts = test.http.requests.filter(
-        (request) =>
-          request.method === "POST" && new URL(request.url).pathname === "/storage/v1/bucket",
-      );
-      expect(bucketPosts.map((request) => JSON.parse(request.body).name)).toEqual([
-        "uploads",
-        "avatars",
-        "avatars",
-      ]);
-      expect(test.opened).toHaveLength(1);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+          true,
+          starter,
+        );
+        const error = yield* bootstrap(flags()).pipe(Effect.provide(test.layer), Effect.flip);
+        expect(error).toBeInstanceOf(StorageGatewayStatusError);
+        expect(test.opened).toEqual([]);
+        expect(test.http.routeKeys).not.toContain(`POST ${computeRoute("/web/deploy")}`);
+        const drift = yield* bootstrapHosted(
+          { ...starter, hosted: { ...starter.hosted, readinessPath: "/changed" } },
+          flags(),
+        ).pipe(Effect.provide(test.layer), Effect.flip);
+        expect(drift).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(drift.message).toContain("different project");
+        if (publicBucket) {
+          const mismatch = yield* bootstrap(flags()).pipe(Effect.provide(test.layer), Effect.flip);
+          expect(mismatch).toBeInstanceOf(BootstrapInvalidTemplateError);
+          expect(mismatch.message).toContain("uploads");
+          expect(test.http.routeKeys).not.toContain(`POST ${computeRoute("/web/deploy")}`);
+          expect(
+            test.http.routeKeys.filter((route) => route === "POST /storage/v1/bucket"),
+          ).toHaveLength(2);
+          expect(test.opened).toEqual([]);
+          return;
+        }
+        yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
+        const bucketPosts = test.http.requests.filter(
+          (request) =>
+            request.method === "POST" && new URL(request.url).pathname === "/storage/v1/bucket",
+        );
+        expect(bucketPosts.map((request) => JSON.parse(request.body).name)).toEqual([
+          "uploads",
+          "avatars",
+          "avatars",
+        ]);
+        expect(test.opened).toHaveLength(1);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
   it.effect.each([
     { compute: "" },
@@ -665,7 +1024,10 @@ describe("hosted bootstrap", () => {
             status: 200,
             body: [{ name: "service_role", api_key: "fixture-service-role" }],
           },
-          "GET /storage/v1/bucket": { status: 200, body: [{ id: "uploads", name: "uploads" }] },
+          "GET /storage/v1/bucket": {
+            status: 200,
+            body: [{ id: "uploads", name: "uploads", public: false }],
+          },
         },
         true,
         starter,
