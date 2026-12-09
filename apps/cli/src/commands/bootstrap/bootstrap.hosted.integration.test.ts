@@ -209,6 +209,7 @@ function deploymentRoutes(): ComputeHttpRoutes {
   return {
     [`GET ${computeRoute()}`]: [
       { status: 200, body: { data: [] } },
+      { status: 200, body: { data: [] } },
       {
         status: 200,
         body: { data: [computeResource({ name: "web", runtime: "node", imageVersion: "v1" })] },
@@ -568,6 +569,7 @@ describe("hosted bootstrap", () => {
         const test = yield* fixture({
           ...deploymentRoutes(),
           [`GET ${computeRoute()}`]: [
+            { status: 200, body: { data: [] } },
             { status: 200, body: { data: [] } },
             {
               status: 200,
@@ -986,6 +988,7 @@ describe("hosted bootstrap", () => {
           ...deploymentRoutes(),
           [`GET ${computeRoute()}`]: [
             { status: 200, body: { data: [] } },
+            { status: 200, body: { data: [] } },
             {
               status: 200,
               body: {
@@ -1031,7 +1034,7 @@ describe("hosted bootstrap", () => {
           Effect.flip,
         );
         expect(retry).toBeInstanceOf(BootstrapInvalidTemplateError);
-        expect(retry.message).toContain("cannot be identified safely");
+        expect(retry.message).toContain("unknown or interrupted outcome");
         expect(test.opened).toEqual([]);
         const deployCount = test.http.routeKeys.filter(
           (route) => route === `POST ${computeRoute("/web/deploy")}`,
@@ -1443,3 +1446,180 @@ it.effect(
       expect(JSON.parse(yield* fs.readFileString(receiptPath)).buckets).toEqual(["uploads"]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
 );
+
+describe("hosted Compute deployment intent", () => {
+  it.effect("refuses a name that appears during upload without recording a deploy intent", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture({
+        ...deploymentRoutes(),
+        [`GET ${computeRoute()}`]: [
+          { status: 200, body: { data: [] } },
+          { status: 200, body: { data: [computeResource({ name: "web", runtime: "node" })] } },
+        ],
+      });
+      const error = yield* bootstrapHosted(STARTER, flags()).pipe(
+        Effect.provide(test.layer),
+        Effect.flip,
+      );
+      expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+      expect(error.message).toContain("appeared during upload");
+      expect(test.http.routeKeys).toContain("PUT /context.tar.gz");
+      expect(test.http.routeKeys).not.toContain(`POST ${computeRoute("/web/deploy")}`);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const receiptPath = path.join(
+        test.project.dir,
+        "supabase",
+        ".temp",
+        `bootstrap-${createHash("sha256").update(STARTER.name).digest("hex")}.json`,
+      );
+      expect(JSON.parse(yield* fs.readFileString(receiptPath)).computeUploadId).toBeUndefined();
+      expect(test.opened).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect.each([false, true])(
+    "never resubmits a lost deploy response when reads are stale (visible: %s)",
+    (visible) =>
+      Effect.gen(function* () {
+        const test = yield* fixture({
+          ...deploymentRoutes(),
+          [`GET ${computeRoute()}`]: [
+            { status: 200, body: { data: [] } },
+            { status: 200, body: { data: [] } },
+            {
+              status: 200,
+              body: {
+                data: visible
+                  ? [computeResource({ name: "web", runtime: "node", imageVersion: "other" })]
+                  : [],
+              },
+            },
+          ],
+          [`POST ${computeRoute("/web/deploy")}`]: {
+            transportError: "response lost after acceptance",
+          },
+        });
+        yield* bootstrapHosted(STARTER, flags()).pipe(Effect.provide(test.layer), Effect.flip);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const receiptPath = path.join(
+          test.project.dir,
+          "supabase",
+          ".temp",
+          `bootstrap-${createHash("sha256").update(STARTER.name).digest("hex")}.json`,
+        );
+        const receipt = JSON.parse(yield* fs.readFileString(receiptPath));
+        expect(receipt).toMatchObject({
+          deployed: false,
+          computeUploadId: "cafe0000000000000000000000000000",
+        });
+        expect(receipt.acceptedSpec).toBeUndefined();
+        expect(JSON.stringify(receipt)).not.toContain("upload.example");
+        const requestCount = test.http.requests.length;
+        const retry = yield* bootstrapHosted(STARTER, flags()).pipe(
+          Effect.provide(test.layer),
+          Effect.flip,
+        );
+        expect(retry).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(retry.message).toContain("unknown or interrupted outcome");
+        expect(retry.message).toContain(`--remote=${COMPUTE_PROJECT_REF}`);
+        expect(
+          test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
+        ).toHaveLength(1);
+        expect(
+          test.http.requests.slice(requestCount).some((request) => request.method === "POST"),
+        ).toBe(false);
+        expect(test.opened).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect.each(["spec", "deleting"])(
+    "does not report success when the settled deployment changes (%s)",
+    (change) =>
+      Effect.gen(function* () {
+        const settled = computeResource({
+          name: "web",
+          runtime: "node",
+          imageVersion: "v1",
+          deleting: change === "deleting",
+        });
+        if (change === "spec") settled.attributes.spec.size = "large";
+        const test = yield* fixture({
+          ...deploymentRoutes(),
+          [`POST ${computeRoute("/web/deploy")}`]: {
+            status: 202,
+            body: {
+              data: computeResource({ name: "web", runtime: "node", buildState: "building" }),
+            },
+          },
+          [`GET ${computeRoute("/web")}`]: { status: 200, body: { data: settled } },
+        });
+        const error = yield* bootstrapHosted(STARTER, flags(), { pollSchedule: IMMEDIATE }).pipe(
+          Effect.provide(test.layer),
+          Effect.flip,
+        );
+        expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(test.opened).toEqual([]);
+        expect(test.http.routeKeys).not.toContain("GET /compute/v1/web/health");
+        expect(test.out.messages.some((message) => message.type === "success")).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+});
+
+describe("hosted Compute rejected deployment", () => {
+  it.effect.each([403, 404, 429])(
+    "permits retry after a definite deploy POST rejection (%s)",
+    (status) =>
+      Effect.gen(function* () {
+        const test = yield* fixture({
+          ...deploymentRoutes(),
+          [`GET ${computeRoute()}`]: { status: 200, body: { data: [] } },
+          [`POST ${computeRoute("/web/deploy")}`]: [
+            { status, body: { message: "request rejected before acceptance" } },
+            {
+              status: 202,
+              body: { data: computeResource({ name: "web", runtime: "node", imageVersion: "v1" }) },
+            },
+          ],
+        });
+        const error = yield* bootstrapHosted(STARTER, flags()).pipe(
+          Effect.provide(test.layer),
+          Effect.flip,
+        );
+        if (status === 404) expect(error._tag).toBe("ComputeUnavailableError");
+        else expect(error).toMatchObject({ _tag: "ComputeApiUnexpectedStatusError", status });
+        expect(test.opened).toEqual([]);
+        yield* bootstrapHosted(STARTER, flags()).pipe(Effect.provide(test.layer));
+        expect(
+          test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
+        ).toHaveLength(2);
+        expect(test.opened).toHaveLength(1);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+});
+
+describe("hosted Compute uncertain deployment responses", () => {
+  it.effect.each([202, 500])(
+    "preserves intent after an unreadable or uncertain deploy response (%s)",
+    (status) =>
+      Effect.gen(function* () {
+        const test = yield* fixture({
+          ...deploymentRoutes(),
+          [`GET ${computeRoute()}`]: { status: 200, body: { data: [] } },
+          [`POST ${computeRoute("/web/deploy")}`]: { status, body: { message: "unknown outcome" } },
+        });
+        yield* bootstrapHosted(STARTER, flags()).pipe(Effect.provide(test.layer), Effect.flip);
+        const retry = yield* bootstrapHosted(STARTER, flags()).pipe(
+          Effect.provide(test.layer),
+          Effect.flip,
+        );
+        expect(retry).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(retry.message).toContain("unknown or interrupted outcome");
+        expect(
+          test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
+        ).toHaveLength(1);
+        expect(test.opened).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+});

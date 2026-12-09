@@ -22,7 +22,11 @@ import { TargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { Browser } from "../../shared/runtime/browser.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
-import { listCompute, type ComputeRecord } from "../../shared/compute/compute-api.ts";
+import {
+  isComputeTargetUnavailable,
+  listCompute,
+  type ComputeRecord,
+} from "../../shared/compute/compute-api.ts";
 import { computeUrl } from "../../shared/compute/compute-url.ts";
 import { readComputeSection } from "../../shared/compute/compute-config.ts";
 import { computeRootDir } from "../../shared/compute/compute-paths.ts";
@@ -53,6 +57,7 @@ const Receipt = Schema.Struct({
   sourceHash: Schema.String,
   templateName: Schema.optionalKey(Schema.String),
   createdProject: Schema.optionalKey(Schema.Boolean),
+  computeUploadId: Schema.optionalKey(Schema.String),
   acceptedSpec: Schema.optionalKey(Schema.String),
   imageVersion: Schema.optionalKey(Schema.String),
 });
@@ -342,6 +347,14 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           projectRef,
           options.projectReadinessSchedule,
           bucketNames.length > 0 ? ["db", "storage"] : ["db"],
+        );
+      if (
+        receipt !== undefined &&
+        !receipt.deployed &&
+        (receipt.computeUploadId !== undefined || receipt.acceptedSpec !== undefined)
+      )
+        return yield* invalid(
+          `The previous Compute deployment has an unknown or interrupted outcome. Bootstrap will not resubmit it or adopt a build by name. Inspect it with \`supabase compute status ${manifest.compute} --remote=${receipt.projectRef}\` and have support reconcile the original request. Preserve this receipt; launch from a separate workdir into a different project if needed.`,
         );
       let existing = projectRef === undefined ? [] : yield* listCompute(api, projectRef);
       const collision = existing.find((compute) => compute.name === manifest.compute);
@@ -660,6 +673,8 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         });
       }
       if (!receipt.deployed || collision === undefined) {
+        const receiptBeforeDeploy = receipt;
+        let awaitingAcceptance = false;
         const deployed = yield* deployOneCompute({
           project,
           prepared,
@@ -674,13 +689,57 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           secretsScope: Option.none(),
           noWait: false,
           machineOutput: true,
+          beforeDeploy: ({ contextUploadId }) =>
+            Effect.gen(function* () {
+              const current = yield* listCompute(api, projectRef);
+              if (current.some((compute) => compute.name === manifest.compute))
+                return yield* invalid(
+                  `Compute ${manifest.compute} appeared during upload. Bootstrap cannot establish ownership; use a different project.`,
+                );
+              if (receipt !== undefined) receipt = { ...receipt, computeUploadId: contextUploadId };
+              yield* writeReceipt();
+              awaitingAcceptance = true;
+            }),
+          onSettled: (record) => {
+            if (
+              record.deleting === true ||
+              record.buildState !== "active" ||
+              receipt?.acceptedSpec !== computeSpecIdentity(record)
+            )
+              return invalid(
+                "The accepted Compute deployment is not the active build returned by the API. Reconcile this deployment before retrying.",
+              );
+            return Effect.void;
+          },
           onAccepted: (record) => {
+            awaitingAcceptance = false;
             if (receipt !== undefined)
               receipt = { ...receipt, acceptedSpec: computeSpecIdentity(record) };
-            return writeReceipt();
+            return writeReceipt().pipe(
+              Effect.flatMap(() =>
+                record.deleting === true
+                  ? invalid(
+                      "The accepted Compute deployment is deleting. Reconcile this deployment before retrying.",
+                    )
+                  : Effect.void,
+              ),
+            );
           },
           ...(options.pollSchedule === undefined ? {} : { pollSchedule: options.pollSchedule }),
-        });
+        }).pipe(
+          Effect.catchIf(
+            (error) =>
+              awaitingAcceptance &&
+              ((error._tag === "ComputeApiUnexpectedStatusError" && rejectedCreate(error.status)) ||
+                isComputeTargetUnavailable(error)),
+            (error) =>
+              Effect.gen(function* () {
+                receipt = receiptBeforeDeploy;
+                yield* writeReceipt();
+                return yield* error;
+              }),
+          ),
+        );
         if (deployed.image_version === undefined || deployed.image_version.length === 0)
           return yield* invalid(
             "The current Compute API did not identify the deployed image version. Reconcile this deployment before retrying; bootstrap cannot report a safely identifiable launch.",

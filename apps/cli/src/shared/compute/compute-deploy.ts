@@ -327,7 +327,11 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
 >(input: {
   readonly prepared?: PreparedComputeDeployment;
   readonly recoverySuggestion?: string;
+  readonly beforeDeploy?: (upload: {
+    readonly contextUploadId: string;
+  }) => Effect.Effect<void, E, R>;
   readonly onAccepted?: (record: ComputeRecord) => Effect.Effect<void, E, R>;
+  readonly onSettled?: (record: ComputeRecord) => Effect.Effect<void, E, R>;
   readonly project: ComputeProject;
   readonly name: string;
   readonly projectRef: string;
@@ -392,6 +396,8 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
     instances,
   };
 
+  yield* input.beforeDeploy?.({ contextUploadId }) ?? Effect.void;
+
   const deploying = yield* output.task("Deploying compute...");
   const accepted = yield* deployCompute(api, projectRef, name, { spec, contextUploadId }).pipe(
     Effect.tapError(() => deploying.fail()),
@@ -426,6 +432,8 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
         `Fix the issue, then re-run \`supabase compute push ${name}${input.refSuffix}\`.`,
     });
   }
+
+  yield* input.onSettled?.(settled) ?? Effect.void;
 
   yield* deploying.clear;
 
