@@ -23,6 +23,7 @@ export interface ScenarioCase {
   readonly routes: Readonly<Record<string, Route>>;
   readonly args?: readonly string[];
   readonly files?: Readonly<Record<string, string>>;
+  readonly shadowDatabase?: boolean;
   readonly history?: {
     readonly seed: string;
     readonly files: Readonly<Record<string, string>>;
@@ -90,6 +91,12 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       yield* fs.makeDirectory(dir, { recursive: true });
       for (const [name, contents] of Object.entries(testCase.history.files))
         yield* fs.writeFileString(join(dir, name), contents);
+    }
+    if (testCase.shadowDatabase) {
+      const docker = Bun.which("docker");
+      if (!docker)
+        return yield* new ScenarioError({ message: "Shadow database fixture requires Docker" });
+      yield* fs.symlink(docker, join(home, "docker"));
     }
     const command = ChildProcess.make(
       binary,
@@ -164,8 +171,21 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           cause,
         }),
     });
-    return { exitCode, stdout: comparableStdout, stderr, requests } satisfies MachineOutput;
+    // Docker emits pull progress only on cache misses, and layer IDs vary by architecture.
+    const comparableStderr = testCase.shadowDatabase
+      ? stderr.replace(
+          /^[^\s:]+: Pulling from supabase\/[^\n]+\n(?:[a-f0-9]+: [^\n]*\n)*Digest: sha256:[a-f0-9]+\nStatus: [^\n]+\npublic\.ecr\.aws\/supabase\/[^\n]+\n/gm,
+          "",
+        )
+      : stderr;
+    return {
+      exitCode,
+      stdout: comparableStdout,
+      stderr: comparableStderr,
+      requests,
+    } satisfies MachineOutput;
   },
   Effect.scoped,
-  Effect.timeout("30 seconds"),
+  (effect, _binary, _scenario, testCase) =>
+    Effect.timeout(effect, testCase.shadowDatabase ? "100 seconds" : "30 seconds"),
 );

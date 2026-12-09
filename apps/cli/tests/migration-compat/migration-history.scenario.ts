@@ -27,6 +27,25 @@ const paths = [
   },
 ] as const;
 
+export const migrationHistorySquash: Scenario = {
+  name: "migration-history-squash",
+  argv: ["--workdir", "<workdir>", "migration"],
+  cases: [
+    {
+      name: "squash/json/merge-two",
+      shadowDatabase: true,
+      files: {
+        "supabase/config.toml": 'project_id = "compat-squash-two"\n[db]\nshadow_port = 57439\n',
+      },
+      format: "json",
+      args: ["squash", "--yes", "<db>", "--output-format", "json"],
+      exitCode: 0,
+      routes: {},
+      history: { seed: setup + add(first) + add(second), files: pair, expected: second },
+    },
+  ],
+};
+
 export const migrationHistoryRefusal: Scenario = {
   name: "migration-history-refusal",
   argv: ["--workdir", "<workdir>", "migrations"],

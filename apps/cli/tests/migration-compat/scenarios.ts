@@ -10,6 +10,7 @@ import {
   migrationHistory,
   migrationHistoryDatabase,
   migrationHistoryRefusal,
+  migrationHistorySquash,
 } from "./migration-history.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
 import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
@@ -26,6 +27,7 @@ export const scenarios: readonly Scenario[] = [
   migrationHistory,
   migrationHistoryDatabase,
   migrationHistoryRefusal,
+  migrationHistorySquash,
   migrationNew,
   projectsList,
   projectsListRaw,

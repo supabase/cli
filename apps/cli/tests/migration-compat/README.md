@@ -7,6 +7,8 @@ The recorder owns the migration-history capture files byte for byte; the formatt
 Database-backed migration-history cases are skipped on Windows. On Unix they require `pg_config` on `PATH`, and
 `initdb`, `pg_isready`, `postgres`, and `psql` in its reported `--bindir`. Run as a non-root user.
 The fixture starts a temporary server on its own Unix socket and does not use an installed cluster.
+The two-migration squash case also needs Docker and an available shadow database port (`57439`).
+Only this case exposes the Docker CLI to the test process. Its baseline excludes Docker image pull progress.
 
 ## Add a command
 

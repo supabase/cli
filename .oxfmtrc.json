@@ -6,6 +6,7 @@
     "apps/cli/schemas/",
     "apps/cli/tests/migration-compat/migration-history-database.baseline.json",
     "apps/cli/tests/migration-compat/migration-history-refusal.baseline.json",
+    "apps/cli/tests/migration-compat/migration-history-squash.baseline.json",
     "apps/cli/tests/migration-compat/migration-history-target-failure.baseline.json",
     "**/testdata/"
   ]
