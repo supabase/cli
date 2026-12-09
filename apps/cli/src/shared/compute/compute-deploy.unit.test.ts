@@ -1,6 +1,6 @@
 import { BunServices } from "@effect/platform-bun";
 import { it } from "@effect/vitest";
-import { Effect, FileSystem, Option, Path } from "effect";
+import { Effect, FileSystem, Layer, Option, Path } from "effect";
 import { describe, expect } from "vitest";
 
 import { mockOutput } from "../../../tests/helpers/mocks.ts";
@@ -47,7 +47,7 @@ describe("Compute deployment preflight", () => {
         expect(prepared.packaged.fileCount).toBe(1);
         expect(prepared.runtime).toBe("node");
       }),
-    ).pipe(Effect.provide(mockOutput().layer), Effect.provide(BunServices.layer)),
+    ).pipe(Effect.provide(Layer.mergeAll(mockOutput().layer, BunServices.layer))),
   );
 
   it.effect.each([
@@ -60,6 +60,6 @@ describe("Compute deployment preflight", () => {
         const error = yield* prepare(options).pipe(Effect.flip);
         expect(error._tag).toBe(options.tag);
       }),
-    ).pipe(Effect.provide(mockOutput().layer), Effect.provide(BunServices.layer)),
+    ).pipe(Effect.provide(Layer.mergeAll(mockOutput().layer, BunServices.layer))),
   );
 });

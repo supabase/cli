@@ -92,7 +92,19 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
     );
   const filesystem = yield* FileSystem.FileSystem;
   const paths = yield* Path.Path;
-  const leaseRoot = yield* filesystem.realPath(settings.workdir);
+  let leaseRoot = paths.resolve(settings.workdir);
+  const missingSegments: string[] = [];
+  while (true) {
+    const canonical = yield* filesystem.realPath(leaseRoot).pipe(
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
+    );
+    if (canonical !== undefined) {
+      leaseRoot = paths.join(canonical, ...missingSegments.reverse());
+      break;
+    }
+    missingSegments.push(paths.basename(leaseRoot));
+    leaseRoot = paths.dirname(leaseRoot);
+  }
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -164,7 +176,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         `bootstrap-${createHash("sha256").update(starter.name).digest("hex")}.json`,
       );
       let receipt: Receipt | undefined = yield* fs.readFileString(receiptPath).pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Receipt))),
+        Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Receipt))),
         Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
       );
       if (receipt !== undefined && receipt.identity !== identity) {
@@ -172,7 +184,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           return yield* invalid(
             `The saved launch for ${starter.name} uses a different template manifest. Restore the original template to retry, or use a separate workdir and a different project.`,
           );
-        const saved = yield* Schema.decodeUnknownEffect(
+        const saved = yield* Schema.decodeEffect(
           Schema.fromJsonString(
             Schema.Struct({
               hosted: HostedTemplateManifest,
