@@ -86,6 +86,7 @@ export const applyHostedMigrations = Effect.fn("bootstrap.hosted.applyMigrations
         }
       }
       const operations: Array<DbBatchStatement> = [
+        { sql: "BEGIN" },
         { sql: "SET LOCAL lock_timeout = '4s'" },
         {
           sql: "LOCK TABLE supabase_migrations.schema_migrations IN SHARE ROW EXCLUSIVE MODE",
@@ -116,12 +117,13 @@ export const applyHostedMigrations = Effect.fn("bootstrap.hosted.applyMigrations
       if (session.restoreRoleSql !== undefined) {
         operations.push({ sql: session.restoreRoleSql });
       }
+      operations.push({ sql: "COMMIT" });
       yield* session
         .execBatch(operations)
         .pipe(
           Effect.mapError((error) =>
             invalid(
-              error._tag === "DbExecError" && error.statementIndex === 2 && error.code === "22012"
+              error._tag === "DbExecError" && error.statementIndex === 3 && error.code === "22012"
                 ? "Migration history changed during hosted bootstrap. Retry to reconcile the current history."
                 : error.message,
             ),
@@ -129,4 +131,5 @@ export const applyHostedMigrations = Effect.fn("bootstrap.hosted.applyMigrations
         );
     }
   },
+  Effect.scoped,
 );

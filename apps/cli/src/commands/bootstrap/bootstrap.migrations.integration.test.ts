@@ -99,11 +99,13 @@ describe("hosted migration history", () => {
       const test = yield* fixture();
       yield* test.apply;
       const batch = test.batches.find((batch) => batch.some((op) => op.sql === statements[0]))!;
-      expect(batch[1]?.sql).toContain("LOCK TABLE supabase_migrations.schema_migrations");
-      expect(batch[2]?.sql).toContain("IS NOT DISTINCT FROM");
-      expect(batch[2]?.params).toEqual([historyRow.version, null]);
-      expect(batch[3]?.params).toEqual([historyRow.version, historyRow.name, statements]);
-      expect(batch[4]?.sql).toBe(statements[0]);
+      expect(batch[0]?.sql).toBe("BEGIN");
+      expect(batch.at(-1)?.sql).toBe("COMMIT");
+      expect(batch[2]?.sql).toContain("LOCK TABLE supabase_migrations.schema_migrations");
+      expect(batch[3]?.sql).toContain("IS NOT DISTINCT FROM");
+      expect(batch[3]?.params).toEqual([historyRow.version, null]);
+      expect(batch[4]?.params).toEqual([historyRow.version, historyRow.name, statements]);
+      expect(batch[5]?.sql).toBe(statements[0]);
       expect(test.queries.every((query) => !query.sql.includes("bootstrap_migrations"))).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
