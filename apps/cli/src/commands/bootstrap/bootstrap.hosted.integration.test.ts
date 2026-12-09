@@ -901,9 +901,9 @@ describe("stateless hosted bootstrap", () => {
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
-  it.effect(
-    "opens from a different directory and ignores legacy receipts without modifying them",
-    () =>
+  it.effect.each([false, true])(
+    "opens from a different directory without local install state (legacy files: %s)",
+    (legacyFiles) =>
       Effect.gen(function* () {
         const original = yield* fixture(deploymentRoutes());
         yield* bootstrap(flags()).pipe(Effect.provide(original.layer));
@@ -924,7 +924,7 @@ describe("stateless hosted bootstrap", () => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const directory = path.join(test.project.dir, "supabase", ".temp");
-        yield* fs.makeDirectory(directory, { recursive: true });
+        yield* fs.remove(path.join(test.project.dir, "supabase"), { recursive: true });
         const receipt = `bootstrap-${createHash("sha256").update(STARTER.name).digest("hex")}.json`;
         const files = [
           receipt,
@@ -932,8 +932,11 @@ describe("stateless hosted bootstrap", () => {
           `${receipt}.pending-bucket`,
           `${receipt}.lock`,
         ];
-        for (const file of files)
-          yield* fs.writeFileString(path.join(directory, file), "legacy-data");
+        if (legacyFiles) {
+          yield* fs.makeDirectory(directory, { recursive: true });
+          for (const file of files)
+            yield* fs.writeFileString(path.join(directory, file), "legacy-data");
+        }
         yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
         expect(JSON.parse(test.out.stdoutText)).toMatchObject({
           existing: true,
@@ -949,9 +952,11 @@ describe("stateless hosted bootstrap", () => {
           `GET ${computeRoute()}`,
           "GET /compute/v1/web/health",
         ]);
-        expect((yield* fs.readDirectory(directory)).sort()).toEqual(files.sort());
-        for (const file of files)
-          expect(yield* fs.readFileString(path.join(directory, file))).toBe("legacy-data");
+        if (legacyFiles) {
+          expect((yield* fs.readDirectory(directory)).sort()).toEqual(files.sort());
+          for (const file of files)
+            expect(yield* fs.readFileString(path.join(directory, file))).toBe("legacy-data");
+        } else expect(yield* fs.readDirectory(test.project.dir)).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
@@ -975,6 +980,7 @@ describe("stateless hosted bootstrap", () => {
       expect(test.opened).toEqual([]);
       expect(test.statements).toEqual([]);
       expect(test.http.routeKeys).toEqual([`GET ${computeRoute()}`]);
+      expect(test.out.messages.some((message) => message.type === "success")).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
