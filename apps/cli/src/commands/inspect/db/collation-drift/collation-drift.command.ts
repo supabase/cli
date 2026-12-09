@@ -1,13 +1,14 @@
+import { withManagedHandler } from "../../../../command-internal/command-executor.ts";
 import { Command } from "effect/cli";
 import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { inspectDbCollationDrift } from "./collation-drift.handler.ts";
 import {
   INSPECT_DB_FLAGS,
   INSPECT_DB_PERMISSIONS,
-  inspectDbCommandHandler,
+  type InspectDbFlags,
+  inspectDbDeclaration,
   withInspectDbTargetPolicy,
 } from "../inspect-db-command.ts";
-import { inspectDbRuntimeLayer } from "../db.layers.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 
@@ -30,8 +31,10 @@ order they must be run. This command itself is read-only.`,
   ),
   Command.withShortDescription("Show indexes affected by collation version drift"),
   withPermissions(INSPECT_DB_PERMISSIONS),
-  Command.withHandler(inspectDbCommandHandler(inspectDbCollationDrift)),
-  Command.provide(inspectDbRuntimeLayer("collation-drift")),
+  withManagedHandler({
+    ...inspectDbDeclaration("collation-drift"),
+    handler: (flags: InspectDbFlags) => inspectDbCollationDrift(flags),
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(INSPECT_DB_FLAGS),
   withInspectDbTargetPolicy,
