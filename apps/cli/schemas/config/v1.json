@@ -4267,7 +4267,7 @@
               "properties": {
                 "runtime": {
                   "type": "string",
-                  "description": "Runtime the compute is built on: `dockerfile` to build the directory's own\nDockerfile, or one of the catalog runtimes (`node`, `deno`). Guessed from\nmarker files when unset.",
+                  "description": "Runtime the compute is built on: `dockerfile` to build the directory's own\nDockerfile, or one of the catalog runtimes (`node`, `deno`, `functions`).\nGuessed from marker files when unset.",
                   "examples": ["node"]
                 },
                 "size": {
@@ -9277,7 +9277,7 @@
                             "properties": {
                               "runtime": {
                                 "type": "string",
-                                "description": "Runtime the compute is built on: `dockerfile` to build the directory's own\nDockerfile, or one of the catalog runtimes (`node`, `deno`). Guessed from\nmarker files when unset.",
+                                "description": "Runtime the compute is built on: `dockerfile` to build the directory's own\nDockerfile, or one of the catalog runtimes (`node`, `deno`, `functions`).\nGuessed from marker files when unset.",
                                 "examples": ["node"]
                               },
                               "size": {

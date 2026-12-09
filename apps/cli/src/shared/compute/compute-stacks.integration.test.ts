@@ -60,6 +60,7 @@ it.effect("reports directories without offered runtimes", () =>
       const root = yield* stackFixture({
         deno: { "main.ts": "export default {};" },
         dockerfile: { Dockerfile: "FROM node:22-alpine\n" },
+        functions: { "index.ts": "export default {};" },
         node: { "index.mjs": "export default {};" },
         unknown: { "main.ts": "export default {};" },
       });
@@ -76,6 +77,7 @@ it.effect("reports an offered runtime with no starter files", () =>
       const root = yield* stackFixture({
         deno: { "main.ts": "export default {};" },
         dockerfile: { Dockerfile: "FROM node:22-alpine\n" },
+        functions: { "index.ts": "export default {};" },
         node: {},
       });
       const exit = yield* loadComputeStacks(root).pipe(Effect.exit);
