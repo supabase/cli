@@ -40,13 +40,42 @@ retrying or reopening a deployment: the CLI stores its project and application
 receipt under `supabase/.temp/` there. Keep this directory private.
 
 Running the same command after a successful deployment reopens the existing
-application using its saved launch settings, even if the catalog entry changes. A partial
+application using its saved launch settings, even if the catalog entry changes.
+Reopening a named saved launch also works if its original sample was removed or the
+catalog is unavailable. A partial
 launch can resume only while its manifest and downloaded source remain unchanged.
 Hosted source is temporary; the receipt directory does not contain source for `compute push`.
-If a project creation response is lost, bootstrap records the uncertain outcome and
-refuses to create another project automatically. Check the project's creation status
-before reconciling that launch. Interrupted or failed accepted Compute builds cannot
-be identified safely by the current API and require reconciliation. A bucket whose
+Before creating a project or Storage bucket, bootstrap saves a pending intent. A
+lost response or interruption leaves that intent in place and blocks another create,
+even if a list request does not yet show the resource. The APIs do not provide a
+request identity that bootstrap can use to prove whether an uncertain create succeeded.
+
+For an uncertain project create, run `supabase projects list` with the original
+account and profile. Have support confirm the original request has settled. If a
+project was created, keep it and use a separate workdir with
+`supabase bootstrap <template> --remote=<confirmed-project-ref>`; do not pass
+`--new-project` again. Only if the original request is confirmed to have created no
+project, remove the `.pending-project` intent file named in the error and retry.
+
+For an uncertain bucket create, run
+`supabase storage ls ss:/// --experimental --remote=<project-ref>` and check bucket
+visibility in the dashboard. Have support confirm the original request has settled.
+Only if no bucket was created, remove the `.pending-bucket` intent file named in the
+error and retry. A missing bucket in a list alone does not establish that the request
+failed. If the bucket was created, preserve it and download the original template
+source. Review and finish its Storage and migration setup manually, then inspect
+`supabase compute list --remote=<project-ref>`.
+Confirm the template's Compute name is unused before running
+`supabase compute push <compute-name> --remote=<project-ref>` from that source
+directory. If the name is taken, choose an unused name and update the reviewed
+source and configuration first. Bootstrap does not adopt the bucket by name or require
+deleting other resources to finish the application.
+
+Explicit create rejections clear their pending intent so the failure can be corrected
+and retried. Timeouts, server failures and unreadable success responses keep it.
+An interrupted Compute deploy request also leaves a pending intent; bootstrap will
+not resubmit it even if no Compute is listed yet. Interrupted or failed accepted
+Compute builds cannot be identified safely by the current API and require reconciliation. A bucket whose
 creation succeeded without a saved ownership receipt also requires reconciliation.
 Bootstrap refuses to adopt existing resources without proof of ownership.
 To launch corrected source, use a separate working directory and a different project.
