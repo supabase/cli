@@ -122,6 +122,16 @@ const computeEntry = Schema.Struct({
       tags,
     }),
   ),
+  verify_jwt: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: dedent`
+        Whether the Edge Function this compute was migrated from required a valid JWT.
+        Compute does not verify JWTs yet, so \`compute push\` warns while this is \`true\`.
+      `,
+      examples: [true],
+      tags,
+    }),
+  ),
 });
 
 /** `[compute]` — one `[compute.<name>]` table per Compute service, keyed by name. */

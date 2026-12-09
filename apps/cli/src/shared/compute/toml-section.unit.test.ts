@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { appendTomlSection, tomlKey } from "./toml-section.ts";
+import { appendTomlSection, removeTomlTable, tomlKey } from "./toml-section.ts";
 
 describe("appendTomlSection", () => {
   test("appends a new table to an existing file without disturbing it", () => {
@@ -100,5 +100,53 @@ describe("tomlKey", () => {
   test("quotes only what TOML requires quoting", () => {
     expect(tomlKey("my-compute_1")).toBe("my-compute_1");
     expect(tomlKey("my compute")).toBe('"my compute"');
+  });
+});
+
+describe("removeTomlTable", () => {
+  const config = `# my project
+project_id = "demo"
+
+[functions.hello]
+verify_jwt = false
+
+[functions.hello.env]
+KEY = "env(KEY)"
+
+[functions.other]
+verify_jwt = true
+`;
+
+  test("removes the table and its subtables, leaving the rest byte for byte", () => {
+    expect(removeTomlTable(config, "functions", "hello")).toBe(`# my project
+project_id = "demo"
+
+[functions.other]
+verify_jwt = true
+`);
+  });
+
+  test("removes the last table in the file", () => {
+    expect(removeTomlTable(config, "functions", "other")).toBe(`# my project
+project_id = "demo"
+
+[functions.hello]
+verify_jwt = false
+
+[functions.hello.env]
+KEY = "env(KEY)"
+`);
+  });
+
+  test("matches a quoted key and leaves a table whose name only starts with it", () => {
+    const quoted = `[functions."hello"]\nverify_jwt = false\n\n[functions.hello-world]\nverify_jwt = true\n`;
+    expect(removeTomlTable(quoted, "functions", "hello")).toBe(
+      "[functions.hello-world]\nverify_jwt = true\n",
+    );
+  });
+
+  test("leaves a key written as a dotted key in place", () => {
+    const dotted = `[functions]\nhello.verify_jwt = false\n`;
+    expect(removeTomlTable(dotted, "functions", "hello")).toBe(dotted);
   });
 });
