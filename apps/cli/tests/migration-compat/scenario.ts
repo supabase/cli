@@ -1,6 +1,7 @@
 import { Data, Effect, FileSystem, Path, Stream } from "effect";
 import { Buffer } from "node:buffer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { historyDatabase } from "./history-database.ts";
 import { startPgMock, type PgMockHandle } from "../../../cli-e2e/src/server/pg-mock.ts";
 import {
   normalizePgPort,
@@ -31,6 +32,12 @@ export interface ScenarioCase {
   readonly pg?: ReturnType<PgMockHandle["getState"]>;
   readonly args?: readonly string[];
   readonly files?: Readonly<Record<string, string>>;
+  readonly shadowDatabase?: boolean;
+  readonly history?: {
+    readonly seed: string;
+    readonly files: Readonly<Record<string, string>>;
+    readonly expected: string;
+  };
   readonly normalizeStdout?: (stdout: string, workdir: string, path: Path.Path) => string;
 }
 
@@ -88,6 +95,20 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       yield* fs.makeDirectory(path.dirname(file), { recursive: true });
       yield* fs.writeFileString(file, contents);
     }
+    const db = testCase.history ? yield* historyDatabase() : undefined;
+    if (db && testCase.history) {
+      yield* db.sql(testCase.history.seed);
+      const dir = join(workdir, "supabase", "migrations");
+      yield* fs.makeDirectory(dir, { recursive: true });
+      for (const [name, contents] of Object.entries(testCase.history.files))
+        yield* fs.writeFileString(join(dir, name), contents);
+    }
+    if (testCase.shadowDatabase) {
+      const docker = Bun.which("docker");
+      if (!docker)
+        return yield* new ScenarioError({ message: "Shadow database fixture requires Docker" });
+      yield* fs.symlink(docker, join(home, "docker"));
+    }
     const pg =
       testCase.pg &&
       (yield* Effect.acquireRelease(Effect.sync(startPgMock), (mock) =>
@@ -97,6 +118,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     const command = ChildProcess.make(
       binary,
       [...scenario.argv, ...(testCase.args ?? [])].map((arg) => {
+        if (db && arg === "<db>") return `--remote=${db.url}`;
         if (arg === "<pg>" && pg)
           return `--remote=postgresql://postgres:fixture@127.0.0.1:${pg.port}/postgres?sslmode=disable`;
         if (arg === "<format>") return testCase.format;
@@ -134,8 +156,10 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     );
     yield* Effect.annotateCurrentSpan({ "process.exit_code": exitCode });
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
-    const stdout = decoder.decode(Buffer.concat(out));
-    const stderr = decoder.decode(Buffer.concat(err));
+    const normalizeFixture = (text: string) =>
+      db ? text.replaceAll(db.socket, "<socket>").replaceAll(workdir, "<workdir>") : text;
+    const stdout = normalizeFixture(decoder.decode(Buffer.concat(out)));
+    const stderr = normalizeFixture(decoder.decode(Buffer.concat(err)));
     const missing = Object.keys(testCase.routes).filter(
       (key) => testCase.routes[key]?.required && !requests.includes(key),
     );
@@ -146,6 +170,15 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           `missing requests: ${missing.join(", ") || "none"}; unexpected requests: ${[...unexpected].join(", ") || "none"}\n` +
           `stdout: ${stdout}\nstderr: ${stderr}`,
       });
+    }
+    if (db && testCase.history) {
+      const versions = (yield* db.sql(
+        "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version",
+      )).trim();
+      if (versions !== testCase.history.expected)
+        return yield* new ScenarioError({
+          message: `${testCase.name}: unexpected migration history: ${versions}`,
+        });
     }
     const canonicalWorkdir = testCase.localStorage ? yield* fs.realPath(workdir) : workdir;
     const comparableStdout = yield* Effect.try({
@@ -159,6 +192,13 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           cause,
         }),
     });
+    // Docker emits pull progress only on cache misses, and layer IDs vary by architecture.
+    const comparableStderr = testCase.shadowDatabase
+      ? stderr.replace(
+          /^[^\s:]+: Pulling from supabase\/[^\n]+\n(?:[a-f0-9]+: [^\n]*\n)*Digest: sha256:[a-f0-9]+\nStatus: [^\n]+\npublic\.ecr\.aws\/supabase\/[^\n]+\n/gm,
+          "",
+        )
+      : stderr;
     return {
       exitCode,
       stdout: testCase.localStorage
@@ -167,19 +207,20 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           ? normalizePgPort(testCase.format, comparableStdout, pg.port)
           : comparableStdout,
       stderr: pg
-        ? stderr.replaceAll(
+        ? comparableStderr.replaceAll(
             `Target: custom Postgres (127.0.0.1:${pg.port})`,
             "Target: custom Postgres (127.0.0.1:0)",
           )
         : testCase.localStorage
-          ? stderr.replaceAll(
+          ? comparableStderr.replaceAll(
               `Target: local stack (127.0.0.1:${server.url.port})`,
               "Target: local stack (127.0.0.1:0)",
             )
-          : stderr,
+          : comparableStderr,
       requests,
     } satisfies MachineOutput;
   },
   Effect.scoped,
-  Effect.timeout("30 seconds"),
+  (effect, _binary, _scenario, testCase) =>
+    Effect.timeout(effect, testCase.shadowDatabase ? "100 seconds" : "30 seconds"),
 );

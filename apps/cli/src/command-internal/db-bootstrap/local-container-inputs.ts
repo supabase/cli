@@ -120,6 +120,7 @@ export const buildLocalDbContainerInputs = (
       workdir,
       document,
       resolvedConfig.hasConfigFile ? resolvedConfig.loaded.path : undefined,
+      resolvedConfig.loaded.appliedRemote,
     ).pipe(Effect.mapError((cause) => mapError(cause.message)));
 
     const bootstrapConfig = yield* resolveDbBootstrapConfig(

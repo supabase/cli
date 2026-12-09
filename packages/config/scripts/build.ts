@@ -142,12 +142,10 @@ const verifyTreeShaking = Effect.fnUntraced(function* () {
   const root = yield* packageRoot;
   const distIndexPath = yield* fs.realPath(path.join(root, "dist", "core", "index.js"));
   const distInternalPath = yield* fs.realPath(path.join(root, "dist", "internal", "index.js"));
-  // `mkdtemp` can return a path through a symlinked prefix (e.g. macOS's
-  // `/var` -> `/private/var`) that Bun's bundler resolves canonically; compute
-  // the relative specifier against that same canonical form, or `path.relative`
-  // produces a specifier with one too many `../` segments.
+  // Relative imports cannot cross Windows drives. Keep the probe on the same
+  // volume as dist and resolve symlinks before computing its import paths.
   const makeProbeDir = fs
-    .makeTempDirectory({ prefix: "supabase-config-tree-shake-" })
+    .makeTempDirectory({ directory: root, prefix: "supabase-config-tree-shake-" })
     .pipe(Effect.flatMap((dir) => fs.realPath(dir)));
 
   const probeInDirectory = Effect.fnUntraced(function* (probeDir: string) {
