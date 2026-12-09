@@ -41,25 +41,14 @@ export const logout = Effect.fn("logout")(function* () {
     // `NotLoggedInError` prints to stderr and exits 0 without sweeping project credentials;
     // `DeleteTokenError` propagates as exit 1.
     const notLoggedIn = yield* credentials.deleteAccessToken.pipe(
-      Effect.as(false),
-      Effect.catchTag("NotLoggedInError", (err) =>
-        Effect.gen(function* () {
-          if (output.format !== "text") {
-            // Emits the message as the structured result so consumers can distinguish the
-            // not-logged-in outcome from a real logout instead of an empty blob.
-            yield* output.success(err.message);
-          } else {
-            yield* output.raw(`${err.message}\n`, "stderr");
-          }
-          return true;
-        }),
-      ),
+      Effect.as(undefined),
+      Effect.catchTag("NotLoggedInError", (err) => Effect.succeed(err.message)),
     );
-    if (notLoggedIn) {
+    if (notLoggedIn !== undefined) {
       // Still forget the telemetry identity: a stale distinct_id can outlive
       // the token (e.g. the token file was removed manually).
       yield* telemetryState.resetIdentity;
-      return;
+      return { output: { message: notLoggedIn }, alreadyLoggedOut: true };
     }
 
     // Best-effort sweep of all stored project DB passwords.
@@ -69,13 +58,8 @@ export const logout = Effect.fn("logout")(function* () {
     // so post-logout events fall back to the anonymous device id.
     yield* telemetryState.resetIdentity;
 
-    if (output.format !== "text") {
-      yield* output.success(LOGGED_OUT_MSG);
-      return;
-    }
-    yield* output.raw(`${LOGGED_OUT_MSG}\n`, "stdout");
+    return { output: { message: LOGGED_OUT_MSG }, alreadyLoggedOut: false };
   });
 
-  // Persists telemetry state on success and failure alike.
-  return yield* body.pipe(Effect.ensuring(telemetryState.flush));
+  return yield* body;
 });

@@ -235,7 +235,7 @@ const runLink = (
   const out = mockOutput({ format });
   return withConfigEnv(env(world), link(linkFlags)).pipe(
     Effect.provide(layerFor(world, out)),
-    Effect.as(out),
+    Effect.map(({ output }) => Object.assign(out, { result: output })),
   );
 };
 
@@ -373,8 +373,7 @@ describe("link records hosted versions in the stack lock", () => {
       expect(services.storage.linked).toBeUndefined();
       expect(services.rest.resolution).toBe("resolved");
       expect(warnings(out).join("\n")).toContain("storage: the platform does not report");
-      const success = out.messages.find(({ type }) => type === "success");
-      expect(success?.data).toMatchObject({
+      expect(out.result).toMatchObject({
         project_ref: VALID_REF,
         lock: {
           file: "supabase/supabase.lock",

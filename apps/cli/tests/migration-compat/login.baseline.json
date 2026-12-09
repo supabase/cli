@@ -1,0 +1,54 @@
+{
+  "revision": "5814bc5272c7e8299f10418273f98dbc47f2dab7",
+  "argv": ["login", "--output-format", "<format>"],
+  "cases": {
+    "json-profile-write-failure": {
+      "exitCode": 1,
+      "stdout": "{\"message\":\"You are now logged in.\"}\n{\"_tag\":\"Error\",\"error\":{\"code\":\"ProfileSaveError\",\"message\":\"failed to save profile: BadResource: FileSystem.writeFile (<home>/profile)\"}}\n",
+      "stderr": "",
+      "requests": ["GET /v1/profile"]
+    },
+    "json-env-token": {
+      "exitCode": 0,
+      "stdout": "{\"message\":\"You are now logged in.\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/profile"]
+    },
+    "json-missing": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"LoginMissingTokenError\",\"message\":\"Cannot use automatic login flow inside non-TTY environments. Please provide --token flag or set the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json-invalid-flag": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"LoginSaveTokenError\",\"message\":\"cannot save provided token: Invalid access token format. Must be like `sbp_0102...1920`.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json-profile-write-failure": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"You are now logged in.\"},\"timestamp\":\"2026-12-09T17:09:11.033Z\"}\n{\"type\":\"error\",\"error\":{\"code\":\"ProfileSaveError\",\"message\":\"failed to save profile: BadResource: FileSystem.writeFile (<home>/profile)\"},\"timestamp\":\"2026-12-09T17:09:11.034Z\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/profile"]
+    },
+    "stream-json-env-token": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"You are now logged in.\"},\"timestamp\":\"2026-12-09T17:09:11.160Z\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/profile"]
+    },
+    "stream-json-missing": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"LoginMissingTokenError\",\"message\":\"Cannot use automatic login flow inside non-TTY environments. Please provide --token flag or set the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-09T17:09:11.285Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json-invalid-flag": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"LoginSaveTokenError\",\"message\":\"cannot save provided token: Invalid access token format. Must be like `sbp_0102...1920`.\"},\"timestamp\":\"2026-12-09T17:09:11.390Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}

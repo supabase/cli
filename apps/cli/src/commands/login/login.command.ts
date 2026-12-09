@@ -3,8 +3,8 @@ import { FlagDocumentation } from "../../command-internal/flag-documentation.ts"
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
-import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
-import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
+import { Layer } from "effect";
+import { withLegacyOutputHandler } from "../../command-internal/command-executor.ts";
 import { loginRuntimeLayer } from "./login.layers.ts";
 import { login } from "./login.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
@@ -40,10 +40,10 @@ export const loginCommand = Command.make("login", config).pipe(
   withPermissions(
     compose({ operations: [], noApiEffectFlags: ["token", "name", "no-browser"] }, loginProfile),
   ),
-  Command.withHandler((flags) =>
-    login(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(loginRuntimeLayer),
+  withLegacyOutputHandler({
+    handler: login,
+    runtime: { required: Layer.empty, completion: loginRuntimeLayer },
+  }),
   withTargetPolicy({
     group: "account",
     consent: "none",

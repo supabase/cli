@@ -40,7 +40,13 @@ import {
   unverifiedTargetBanner,
 } from "../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
-import { link } from "./link.handler.ts";
+import { linkExecution } from "./link.command.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
+const link = (input: LinkFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...linkExecution }, input, Layer.empty),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["link"])]));
 import type { LinkFlags } from "./link.command.ts";
 
 const HEALTHY_PROJECT = {
@@ -766,9 +772,9 @@ describe("link integration", () => {
       const { layer, out, workdir } = setup({ format: "json" });
       return Effect.gen(function* () {
         yield* link(flags());
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data).toMatchObject({ project_ref: VALID_REF });
-        expect(success?.data).not.toHaveProperty("branch");
+        const result = JSON.parse(out.stdoutText);
+        expect(result).toMatchObject({ project_ref: VALID_REF });
+        expect(result).not.toHaveProperty("branch");
         expect(out.stdoutText).not.toContain("Finished supabase link.");
         expect(yield* readTemp(workdir, "project-ref")).toBe(VALID_REF);
       }).pipe(Effect.provide(layer));
@@ -778,8 +784,9 @@ describe("link integration", () => {
       const { layer, out } = setup({ format: "stream-json" });
       return Effect.gen(function* () {
         yield* link(flags());
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data).toMatchObject({ project_ref: VALID_REF });
+        expect(out.events.find((e) => e.type === "result")?.data).toMatchObject({
+          project_ref: VALID_REF,
+        });
       }).pipe(Effect.provide(layer));
     });
   });
@@ -1452,8 +1459,7 @@ describe("link integration", () => {
             flags({ refOrBranch: Option.some("feature-branch"), projectRef: Option.none() }),
           );
           expect(yield* readTemp(workdir, "project-ref")).toBe(BRANCH_PROJECT_REF);
-          const success = out.messages.find((m) => m.type === "success");
-          expect(success?.data).toMatchObject({
+          expect(JSON.parse(out.stdoutText)).toMatchObject({
             project_ref: BRANCH_PROJECT_REF,
             branch: "feature-branch",
             parent_project_ref: PARENT_REF,
@@ -1495,8 +1501,7 @@ describe("link integration", () => {
         yield* link(
           flags({ refOrBranch: Option.some("feature-branch"), projectRef: Option.none() }),
         );
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data).toMatchObject({
+        expect(out.events.find((e) => e.type === "result")?.data).toMatchObject({
           project_ref: BRANCH_PROJECT_REF,
           branch: "feature-branch",
           parent_project_ref: PARENT_REF,

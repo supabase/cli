@@ -6,7 +6,6 @@ import { CliConfigValues } from "../../config/cli-config-values.service.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
 import { ProjectRefResolver, PROJECT_REF_PATTERN } from "../../config/project-ref.service.ts";
 import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { Analytics } from "../../shared/telemetry/analytics.service.ts";
 import { withAnalyticsContext } from "../../shared/telemetry/analytics-context.ts";
@@ -224,7 +223,6 @@ export const link = Effect.fn("link")(function* (flags: LinkFlags) {
   const configValues = yield* CliConfigValues;
   const resolver = yield* ProjectRefResolver;
   const linkedProjectCache = yield* LinkedProjectCache;
-  const telemetryState = yield* TelemetryState;
   const analytics = yield* Analytics;
   const legacyState = yield* LegacyProjectState;
   const stackState = (yield* currentProjectStateMode) === "stack";
@@ -236,7 +234,7 @@ export const link = Effect.fn("link")(function* (flags: LinkFlags) {
   // Persists the linked-project cache and telemetry state whether the link succeeds or fails.
   // `link` itself writes `linked-project.json` on success (below), so `cache` only fires for
   // the failure / 404 paths.
-  yield* Effect.gen(function* () {
+  return yield* Effect.gen(function* () {
     // An empty-string positional or flag value is treated as absent, matching the resolver's
     // own treatment of an empty `--project-ref`.
     const refArg = Option.filter(flags.refOrBranch, (value) => value.length > 0);
@@ -494,11 +492,8 @@ export const link = Effect.fn("link")(function* (flags: LinkFlags) {
       }
     }
 
-    // 6. PostRun: `Finished supabase link.` to stdout (text), structured success otherwise.
-    if (output.format === "text") {
-      yield* output.raw("Finished supabase link.\n");
-    } else {
-      yield* output.success("", {
+    return {
+      output: {
         project_ref: ref,
         ...(stackLock === undefined
           ? {}
@@ -522,14 +517,14 @@ export const link = Effect.fn("link")(function* (flags: LinkFlags) {
               parent_project_ref: branchResolution.value.parentRef,
             }
           : {}),
-      });
-    }
+        message: "",
+      },
+    };
   }).pipe(
     Effect.ensuring(
       Effect.flatMap(Ref.get(resolvedRef), (ref) =>
         ref === undefined ? Effect.void : linkedProjectCache.cache(ref),
       ),
     ),
-    Effect.ensuring(telemetryState.flush),
   );
 });

@@ -12,6 +12,8 @@ import {
   mockStdin,
   mockTty,
 } from "../../../tests/helpers/mocks.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import { ProfileFlag } from "../../command-internal/global-flags.ts";
 import { loginApiLayer } from "../../command-internal/login-api.layer.ts";
@@ -365,13 +367,22 @@ describe("login integration", () => {
     });
   });
 
-  it.effect("flushes telemetry state via ensuring", () => {
-    const { layer, telemetry } = setupLogin();
-    return Effect.gen(function* () {
-      yield* login(flags({ token: Option.some(VALID_TOKEN) }));
-      expect(telemetry.flushed).toBe(true);
-    }).pipe(Effect.provide(layer));
-  });
+  for (const saveFails of [false, true]) {
+    it.effect(`flushes telemetry once on token save ${saveFails ? "failure" : "success"}`, () => {
+      const { layer, telemetry } = setupLogin({ saveFails });
+      return Effect.gen(function* () {
+        const exit = yield* CommandExecutor.use((executor) =>
+          executor.run(
+            { owner: "handler", handler: login },
+            flags({ token: Option.some(VALID_TOKEN) }),
+            Layer.empty,
+          ),
+        ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["login"])]), Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(saveFails);
+        expect(telemetry.flushCount).toBe(1);
+      }).pipe(Effect.provide(layer));
+    });
+  }
 
   for (const format of ["json", "stream-json"] as const) {
     it.effect(`${format}: --token emits a single success result with no human banner`, () => {

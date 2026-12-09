@@ -108,6 +108,7 @@ type Declaration<
 > = Handler<Flags, Project, A, E, R, PE, PR> & {
   readonly output: S;
   readonly config: Readonly<Record<string, Param.Any>>;
+  readonly outputFormats?: ReadonlyArray<string>;
   readonly hooks?: ManagedHooks<Flags, NoInfer<A>, E>;
 };
 
@@ -141,7 +142,6 @@ type ExecutionDeclaration<
 
 type ExecutionServices =
   | Output
-  | LinkedProjectCache
   | TelemetryState
   | Analytics
   | CommandRuntime
@@ -239,7 +239,9 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
             yield* Layer.buildWithMemoMap(required, Layer.makeMemoMapUnsafe(), requiredScope),
           );
     const output = yield* Output;
-    const cache = yield* LinkedProjectCache;
+    const cache = declaration.resolveProject
+      ? Option.getOrUndefined(yield* Effect.serviceOption(LinkedProjectCache))
+      : undefined;
     const ux = commandUX(output);
     let finalize: Effect.Effect<void, never, TelemetryState> = Effect.void;
     const start = <A, E, R>(
@@ -247,9 +249,10 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       project: Option.Option<string>,
     ) =>
       Effect.suspend(() => {
-        const cacheRef = Option.isSome(project)
-          ? bestEffort(Effect.suspend(() => cache.cache(project.value)))
-          : Effect.void;
+        const cacheRef =
+          cache && Option.isSome(project)
+            ? bestEffort(Effect.suspend(() => cache.cache(project.value)))
+            : Effect.void;
         finalize =
           declaration.owner === "handler"
             ? cacheRef.pipe(Effect.ensuring(flushTelemetry))
@@ -281,7 +284,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         withCommandTelemetry({
           flags,
           ...(declaration.owner === "executor"
-            ? { config: declaration.config }
+            ? { config: declaration.config, outputFormats: declaration.outputFormats }
             : { aliasConfig: declaration.config }),
         }),
       );

@@ -39,13 +39,17 @@ export function normalizePgPort(format: MachineFormat, stdout: string, port: num
 
 const parseJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
-export function normalizeStdout(format: MachineFormat, stdout: string) {
+export function normalizeStdout(format: MachineFormat, stdout: string, jsonSequence = false) {
   if (format === "yaml" || format === "toml") return stdout;
   if (!stdout.endsWith("\n")) throw new Error("stdout must end with a newline");
   const body = stdout.slice(0, -1);
   if (format === "json") {
     if (body !== body.trimEnd()) throw new Error("JSON must be followed immediately by one LF");
-    parseJson(body);
+    if (jsonSequence) {
+      for (const line of body.split("\n")) parseJson(line);
+    } else {
+      parseJson(body);
+    }
     return stdout;
   }
   const lines = body.split("\n").map((line, index) => {

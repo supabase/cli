@@ -114,8 +114,8 @@ for (const scenario of scenarios) {
         const actual = yield* runCase(yield* path.fromFileUrl(binaryUrl), scenario, testCase);
         expect(actual.exitCode).toBe(expected.exitCode);
         expect(actual.requests).toEqual(expected.requests);
-        expect(normalizeStdout(testCase.format, actual.stdout)).toBe(
-          normalizeStdout(testCase.format, expected.stdout),
+        expect(normalizeStdout(testCase.format, actual.stdout, testCase.jsonSequence)).toBe(
+          normalizeStdout(testCase.format, expected.stdout, testCase.jsonSequence),
         );
         expect(actual.stderr).toBe(expected.stderr);
       }).pipe(Effect.provide(BunServices.layer)),

@@ -1,0 +1,80 @@
+{
+  "revision": "5814bc5272c7e8299f10418273f98dbc47f2dab7",
+  "argv": ["link", "--workdir", "<workdir>", "--output-format", "<format>", "--skip-pooler"],
+  "cases": {
+    "json-project": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nWARNING: The access token cannot read secret API keys (API Key Secrets: read), so the service version checks were skipped.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst/config/storage"
+      ]
+    },
+    "json-stack": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":true,\"services\":[{\"service\":\"database\",\"hosted\":\"15.1.0.117\",\"locked\":\"17.12.0.006-r0\",\"resolution\":\"unpublished\"},{\"service\":\"rest\",\"hosted\":null,\"locked\":\"v16.7-r0\",\"resolution\":\"unobserved\"},{\"service\":\"auth\",\"hosted\":null,\"locked\":\"v2.199.0-r0\",\"resolution\":\"unobserved\"},{\"service\":\"realtime\",\"hosted\":null,\"locked\":\"v2.190.2-r0\",\"resolution\":\"unobserved\"},{\"service\":\"storage\",\"hosted\":null,\"locked\":\"v1.106.5-r0\",\"resolution\":\"unobserved\"},{\"service\":\"imgproxy\",\"hosted\":null,\"locked\":\"v4.0.26-r0\",\"resolution\":\"unobserved\"},{\"service\":\"functions\",\"hosted\":null,\"locked\":\"v1.81.0-r0\",\"resolution\":\"unobserved\"},{\"service\":\"studio\",\"hosted\":null,\"locked\":\"2026.12.07-sha-9140cc7-r0\",\"resolution\":\"unobserved\"},{\"service\":\"pgmeta\",\"hosted\":null,\"locked\":\"v1.1.1-r0\",\"resolution\":\"unobserved\"},{\"service\":\"mail\",\"hosted\":null,\"locked\":\"v1.31.3-r0\",\"resolution\":\"unobserved\"},{\"service\":\"analytics\",\"hosted\":null,\"locked\":\"v1.50.15-r1\",\"resolution\":\"unobserved\"},{\"service\":\"pooler\",\"hosted\":null,\"locked\":\"v2.10.4-r0\",\"resolution\":\"unobserved\"}]},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nWARNING: The access token cannot read secret API keys (API Key Secrets: read), so the service version checks were skipped.\ndatabase: hosted Postgres 15.1.0.117 does not match db.major_version 17; using the bundled 17.12.0.006-r0\nrest: the hosted version could not be read (no API key to probe with); using the bundled v16.7-r0. supabase link or supabase stack update retries.\nauth: the hosted version could not be read (no API key to probe with); using the bundled v2.199.0-r0. supabase link or supabase stack update retries.\nstorage: the hosted version could not be read (no API key to probe with); using the bundled v1.106.5-r0. supabase link or supabase stack update retries.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json-branch": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"branch\":\"main\",\"parent_project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Resolved branch \"main\" of project abcdefghijklmnopqrst to project ref abcdefghijklmnopqrst.\nTarget: project abcdefghijklmnopqrst\nWARNING: The access token cannot read secret API keys (API Key Secrets: read), so the service version checks were skipped.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst/config/storage"
+      ]
+    },
+    "json-unauthorized": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"LinkProjectStatusError\",\"message\":\"Unexpected error retrieving remote project status: {\\\"message\\\":\\\"Unauthorized\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst", "GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "stream-json-project": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-09T17:23:22.274Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nWARNING: The access token cannot read secret API keys (API Key Secrets: read), so the service version checks were skipped.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst/config/storage"
+      ]
+    },
+    "stream-json-stack": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"log\",\"level\":\"warn\",\"message\":\"database: hosted Postgres 15.1.0.117 does not match db.major_version 17; using the bundled 17.12.0.006-r0\",\"timestamp\":\"2026-12-09T17:23:22.400Z\"}\n{\"type\":\"log\",\"level\":\"warn\",\"message\":\"rest: the hosted version could not be read (no API key to probe with); using the bundled v16.7-r0. supabase link or supabase stack update retries.\",\"timestamp\":\"2026-12-09T17:23:22.400Z\"}\n{\"type\":\"log\",\"level\":\"warn\",\"message\":\"auth: the hosted version could not be read (no API key to probe with); using the bundled v2.199.0-r0. supabase link or supabase stack update retries.\",\"timestamp\":\"2026-12-09T17:23:22.400Z\"}\n{\"type\":\"log\",\"level\":\"warn\",\"message\":\"storage: the hosted version could not be read (no API key to probe with); using the bundled v1.106.5-r0. supabase link or supabase stack update retries.\",\"timestamp\":\"2026-12-09T17:23:22.400Z\"}\n{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"lock\":{\"file\":\"supabase/supabase.lock\",\"written\":true,\"services\":[{\"service\":\"database\",\"hosted\":\"15.1.0.117\",\"locked\":\"17.12.0.006-r0\",\"resolution\":\"unpublished\"},{\"service\":\"rest\",\"hosted\":null,\"locked\":\"v16.7-r0\",\"resolution\":\"unobserved\"},{\"service\":\"auth\",\"hosted\":null,\"locked\":\"v2.199.0-r0\",\"resolution\":\"unobserved\"},{\"service\":\"realtime\",\"hosted\":null,\"locked\":\"v2.190.2-r0\",\"resolution\":\"unobserved\"},{\"service\":\"storage\",\"hosted\":null,\"locked\":\"v1.106.5-r0\",\"resolution\":\"unobserved\"},{\"service\":\"imgproxy\",\"hosted\":null,\"locked\":\"v4.0.26-r0\",\"resolution\":\"unobserved\"},{\"service\":\"functions\",\"hosted\":null,\"locked\":\"v1.81.0-r0\",\"resolution\":\"unobserved\"},{\"service\":\"studio\",\"hosted\":null,\"locked\":\"2026.12.07-sha-9140cc7-r0\",\"resolution\":\"unobserved\"},{\"service\":\"pgmeta\",\"hosted\":null,\"locked\":\"v1.1.1-r0\",\"resolution\":\"unobserved\"},{\"service\":\"mail\",\"hosted\":null,\"locked\":\"v1.31.3-r0\",\"resolution\":\"unobserved\"},{\"service\":\"analytics\",\"hosted\":null,\"locked\":\"v1.50.15-r1\",\"resolution\":\"unobserved\"},{\"service\":\"pooler\",\"hosted\":null,\"locked\":\"v2.10.4-r0\",\"resolution\":\"unobserved\"}]},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-09T17:23:22.400Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nWARNING: The access token cannot read secret API keys (API Key Secrets: read), so the service version checks were skipped.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json-branch": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"Resolved branch \\\"main\\\" of project abcdefghijklmnopqrst to project ref abcdefghijklmnopqrst.\",\"timestamp\":\"2026-12-09T17:23:22.510Z\"}\n{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"branch\":\"main\",\"parent_project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-09T17:23:22.515Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nWARNING: The access token cannot read secret API keys (API Key Secrets: read), so the service version checks were skipped.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst/config/storage"
+      ]
+    },
+    "stream-json-unauthorized": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"LinkProjectStatusError\",\"message\":\"Unexpected error retrieving remote project status: {\\\"message\\\":\\\"Unauthorized\\\"}\"},\"timestamp\":\"2026-12-09T17:23:22.625Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst", "GET /v1/projects/abcdefghijklmnopqrst"]
+    }
+  }
+}

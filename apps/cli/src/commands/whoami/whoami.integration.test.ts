@@ -21,8 +21,12 @@ import {
   WhoamiOutputFlagUnsupportedError,
   WhoamiUnexpectedStatusError,
 } from "./whoami.errors.ts";
-import { whoamiHandler } from "./whoami.command.ts";
-import { whoami } from "./whoami.handler.ts";
+import { whoamiExecution, type WhoamiFlags } from "./whoami.command.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+const whoami = (flags: WhoamiFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...whoamiExecution }, flags, Layer.empty),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["whoami"])]));
 
 type Profile = typeof V1GetProfileOutput.Type;
 
@@ -223,7 +227,7 @@ describe("whoami integration", () => {
     const run = (outputFlag: "table" | "csv") => {
       const { layer, api } = setup({ outputFlag });
       return Effect.gen(function* () {
-        const error = findError(yield* whoamiHandler({}).pipe(Effect.exit));
+        const error = findError(yield* whoami({}).pipe(Effect.exit));
         expect(error).toBeInstanceOf(WhoamiOutputFlagUnsupportedError);
         expect(error).not.toBeInstanceOf(InvalidOutputFormatError);
         expect(api.requests).toHaveLength(0);

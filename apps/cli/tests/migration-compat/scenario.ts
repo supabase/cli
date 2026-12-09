@@ -26,6 +26,9 @@ export interface ScenarioCase {
   readonly format: MachineFormat;
   readonly exitCode: number;
   readonly routes: Readonly<Record<string, Route>>;
+  readonly jsonSequence?: boolean;
+  readonly withoutAccessToken?: boolean;
+  readonly stack?: boolean;
   readonly pg?: ReturnType<PgMockHandle["getState"]>;
   readonly args?: readonly string[];
   readonly files?: Readonly<Record<string, string>>;
@@ -112,7 +115,11 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           XDG_DATA_HOME: home,
           SUPABASE_HOME: home,
           SUPABASE_PROFILE: profile,
-          SUPABASE_ACCESS_TOKEN: `sbp_${"a".repeat(40)}`,
+          ...(testCase.withoutAccessToken
+            ? {}
+            : { SUPABASE_ACCESS_TOKEN: `sbp_${"a".repeat(40)}` }),
+          SUPABASE_NO_KEYRING: "1",
+          ...(testCase.stack ? { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" } : {}),
           SUPABASE_NO_UPDATE_NOTIFIER: "1",
           DO_NOT_TRACK: "1",
           NO_COLOR: "1",
@@ -144,7 +151,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     }
     const comparableStdout = yield* Effect.try({
       try: () => {
-        normalizeStdout(testCase.format, stdout);
+        normalizeStdout(testCase.format, stdout, testCase.jsonSequence);
         return testCase.normalizeStdout?.(stdout, workdir, path) ?? stdout;
       },
       catch: (cause) =>
