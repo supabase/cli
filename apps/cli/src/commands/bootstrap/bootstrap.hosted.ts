@@ -22,11 +22,7 @@ import { TargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { Browser } from "../../shared/runtime/browser.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
-import {
-  listCompute,
-  awaitComputeBuild,
-  type ComputeRecord,
-} from "../../shared/compute/compute-api.ts";
+import { listCompute, type ComputeRecord } from "../../shared/compute/compute-api.ts";
 import { computeUrl } from "../../shared/compute/compute-url.ts";
 import { readComputeSection } from "../../shared/compute/compute-config.ts";
 import { computeRootDir } from "../../shared/compute/compute-paths.ts";
@@ -95,9 +91,9 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
   let leaseRoot = paths.resolve(settings.workdir);
   const missingSegments: string[] = [];
   while (true) {
-    const canonical = yield* filesystem.realPath(leaseRoot).pipe(
-      Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
-    );
+    const canonical = yield* filesystem
+      .realPath(leaseRoot)
+      .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined));
     if (canonical !== undefined) {
       leaseRoot = paths.join(canonical, ...missingSegments.reverse());
       break;
@@ -315,24 +311,10 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           return yield* invalid(
             "The deployed compute changed outside this launch. Bootstrap cannot reopen it safely.",
           );
-        if (!receipt.deployed && receipt.imageVersion === undefined)
+        if (!receipt.deployed)
           return yield* invalid(
             "The interrupted build cannot be identified safely by the current Compute API. Reconcile this deployment before retrying; bootstrap will not adopt a build by name.",
           );
-        const settled =
-          collision.buildState === "building"
-            ? yield* awaitComputeBuild(api, receipt.projectRef, manifest.compute, {
-                schedule: options.pollSchedule,
-              })
-            : collision;
-        if (!receipt.deployed && settled.buildState !== "failed") {
-          receipt = {
-            ...receipt,
-            deployed: true,
-            ...(settled.imageVersion === undefined ? {} : { imageVersion: settled.imageVersion }),
-          };
-          yield* writeReceipt();
-        }
       }
       const finish = Effect.fn("bootstrap.hosted.finish")(function* (projectRef: string) {
         const baseUrl = computeUrl(projectRef, settings.projectHost, manifest.compute);
