@@ -33,6 +33,7 @@ export interface ScenarioCase {
   readonly pg?: ReturnType<PgMockHandle["getState"]>;
   readonly args?: readonly string[];
   readonly files?: Readonly<Record<string, string>>;
+  readonly removedFiles?: readonly string[];
   readonly shadowDatabase?: boolean;
   readonly history?: {
     readonly seed: string;
@@ -86,6 +87,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
     );
     const workdir = scenario.argv.includes("<workdir>") ? join(home, "workspace") : home;
     if (workdir !== home) yield* fs.makeDirectory(workdir);
+    const seededFiles = new Map<string, string>();
     for (const [relative, contents] of Object.entries(testCase.files ?? {})) {
       const file = path.resolve(workdir, relative);
       if (!file.startsWith(workdir + path.sep)) {
@@ -93,6 +95,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       }
       yield* fs.makeDirectory(path.dirname(file), { recursive: true });
       yield* fs.writeFileString(file, contents);
+      seededFiles.set(relative, file);
     }
     const db = testCase.history ? yield* historyDatabase() : undefined;
     if (db && testCase.history) {
@@ -172,6 +175,14 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           `missing requests: ${missing.join(", ") || "none"}; unexpected requests: ${[...unexpected].join(", ") || "none"}\n` +
           `stdout: ${stdout}\nstderr: ${stderr}`,
       });
+    }
+    for (const relative of testCase.removedFiles ?? []) {
+      const file = seededFiles.get(relative);
+      if (file === undefined || (yield* fs.exists(file))) {
+        return yield* new ScenarioError({
+          message: `${scenario.name}/${testCase.name}: expected seeded file to be removed: ${relative}`,
+        });
+      }
     }
     if (db && testCase.history) {
       const versions = (yield* db.sql(

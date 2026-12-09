@@ -33,9 +33,10 @@ export const logout: Scenario = {
   argv: ["logout", "--output-format", "<format>"],
   cases: cases([
     {
-      name: "file-token",
+      name: "fallback-removed-already-logged-out",
       args: ["--yes"],
       files: { "access-token": `sbp_${"b".repeat(40)}` },
+      removedFiles: ["access-token"],
       withoutAccessToken: true,
       routes: {},
       exitCode: 0,

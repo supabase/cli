@@ -10,6 +10,8 @@ import { runCase, type ScenarioCase } from "./scenario.ts";
 import { migrationHistoryFailures } from "./migration-history.scenario.ts";
 import { scenarios } from "./scenarios.ts";
 import { login } from "./association.scenario.ts";
+import { link } from "./link.scenario.ts";
+import { normalizeLinkStackOutput } from "./link-stack-output.ts";
 import {
   functionsDelete,
   functionsDeploy,
@@ -135,6 +137,16 @@ for (const scenario of scenarios) {
           const actual = yield* runCase(yield* path.fromFileUrl(binaryUrl), scenario, testCase);
           expect(actual.exitCode).toBe(expected.exitCode);
           expect(actual.requests).toEqual(expected.requests);
+          if (scenario === link && testCase.stack) {
+            const compare = ({ stdout, stderr }: Pick<typeof actual, "stdout" | "stderr">) =>
+              normalizeLinkStackOutput(
+                testCase.format,
+                normalizeStdout(testCase.format, stdout),
+                stderr,
+              );
+            expect(compare(actual)).toEqual(compare(expected));
+            return;
+          }
           expect(actual.stderr).toBe(expected.stderr);
           if (scenario === login && testCase.name === `${testCase.format}-profile-write-failure`) {
             // See README.md's approved login difference. Drop only the premature success record.

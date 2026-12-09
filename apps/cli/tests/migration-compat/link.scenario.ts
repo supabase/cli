@@ -1,6 +1,7 @@
 import type { Scenario, ScenarioCase } from "./scenario.ts";
 
 const ref = "abcdefghijklmnopqrst";
+const branchRef = "branchprojectrefabcd";
 const project = {
   id: ref,
   ref,
@@ -52,19 +53,20 @@ export const link: Scenario = {
     {
       name: `${format}-branch`,
       format,
-      args: ["main"],
+      args: ["feature-branch"],
       files: { "supabase/.temp/project-ref": ref },
       exitCode: 0,
       routes: {
         [`${getProject}/branches`]: {
+          required: true,
           body: [
             {
               id: "11111111-2222-4333-8444-555555555555",
-              name: "main",
-              project_ref: ref,
+              name: "feature-branch",
+              project_ref: branchRef,
               parent_project_ref: ref,
-              is_default: true,
-              persistent: true,
+              is_default: false,
+              persistent: false,
               status: "MIGRATIONS_PASSED",
               created_at: "2026-05-27T01:02:03Z",
               updated_at: "2026-05-27T01:02:04Z",
@@ -72,9 +74,20 @@ export const link: Scenario = {
             },
           ],
         },
-        [getProject]: { body: project },
-        [`${getProject}/api-keys?reveal=true`]: { status: 403, body: { message: "Forbidden" } },
-        [`${getProject}/config/storage`]: { body: { migrationVersion: "2026-01-01-000000" } },
+        [`GET /v1/projects/${branchRef}`]: {
+          status: 404,
+          body: { message: "Not Found" },
+          required: true,
+        },
+        [`GET /v1/projects/${branchRef}/api-keys?reveal=true`]: {
+          status: 403,
+          body: { message: "Forbidden" },
+          required: true,
+        },
+        [`GET /v1/projects/${branchRef}/config/storage`]: {
+          body: { migrationVersion: "2026-01-01-000000" },
+          required: true,
+        },
       },
     },
     {

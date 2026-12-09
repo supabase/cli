@@ -231,9 +231,8 @@ export const link = Effect.fn("link")(function* (flags: LinkFlags) {
   // so the post-run cache fill below stays a no-op.
   const resolvedRef = yield* Ref.make<string | undefined>(undefined);
 
-  // Persists the linked-project cache and telemetry state whether the link succeeds or fails.
-  // `link` itself writes `linked-project.json` on success (below), so `cache` only fires for
-  // the failure / 404 paths.
+  // After ref resolution, invoke the cache fill on both success and failure.
+  // The successful legacy project path writes `linked-project.json` directly below.
   return yield* Effect.gen(function* () {
     // An empty-string positional or flag value is treated as absent, matching the resolver's
     // own treatment of an empty `--project-ref`.

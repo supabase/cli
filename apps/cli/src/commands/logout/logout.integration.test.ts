@@ -192,16 +192,22 @@ describe("logout integration", () => {
   });
 
   for (const format of ["json", "stream-json"] as const) {
-    it.effect(`${format} with --yes emits a single success result`, () => {
-      const { layer, out } = setupLogout({ format, yes: true });
-      return Effect.gen(function* () {
-        yield* logout();
-        const payload = format === "json" ? JSON.parse(out.stdoutText) : out.events[0]?.data;
-        expect(payload).toEqual({
-          message: "Access token deleted successfully. You are now logged out.",
-        });
-      }).pipe(Effect.provide(layer));
-    });
+    it.effect(
+      `${format} emits one success result when the credential mock deletes the token`,
+      () => {
+        const { layer, out, credentials } = setupLogout({ format, yes: true, deleteOutcome: "ok" });
+        return Effect.gen(function* () {
+          yield* logout();
+          const result = { message: "Access token deleted successfully. You are now logged out." };
+          expect(credentials.deletedAll).toBe(true);
+          if (format === "json") {
+            expect(JSON.parse(out.stdoutText)).toEqual(result);
+          } else {
+            expect(out.events).toEqual([expect.objectContaining({ type: "result", data: result })]);
+          }
+        }).pipe(Effect.provide(layer));
+      },
+    );
   }
 
   for (const format of ["json", "stream-json"] as const) {

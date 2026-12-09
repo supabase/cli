@@ -40,14 +40,14 @@ import {
   unverifiedTargetBanner,
 } from "../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
-import { linkExecution } from "./link.command.ts";
 import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
+import { linkExecution, type LinkFlags } from "./link.command.ts";
+
 const link = (input: LinkFlags) =>
   CommandExecutor.use((executor) =>
     executor.run({ owner: "executor", ...linkExecution }, input, Layer.empty),
   ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["link"])]));
-import type { LinkFlags } from "./link.command.ts";
 
 const HEALTHY_PROJECT = {
   id: VALID_REF,

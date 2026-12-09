@@ -24,13 +24,13 @@
     },
     "json-branch": {
       "exitCode": 0,
-      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"branch\":\"main\",\"parent_project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
-      "stderr": "Resolved branch \"main\" of project abcdefghijklmnopqrst to project ref abcdefghijklmnopqrst.\nTarget: project abcdefghijklmnopqrst\nWARNING: The access token cannot read secret API keys (API Key Secrets: read), so the service version checks were skipped.\n",
+      "stdout": "{\"project_ref\":\"branchprojectrefabcd\",\"branch\":\"feature-branch\",\"parent_project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"branchprojectrefabcd\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Resolved branch \"feature-branch\" of project abcdefghijklmnopqrst to project ref branchprojectrefabcd.\nTarget: project branchprojectrefabcd\nWARNING: The access token cannot read secret API keys (API Key Secrets: read), so the service version checks were skipped.\n",
       "requests": [
         "GET /v1/projects/abcdefghijklmnopqrst/branches",
-        "GET /v1/projects/abcdefghijklmnopqrst",
-        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
-        "GET /v1/projects/abcdefghijklmnopqrst/config/storage"
+        "GET /v1/projects/branchprojectrefabcd",
+        "GET /v1/projects/branchprojectrefabcd/api-keys?reveal=true",
+        "GET /v1/projects/branchprojectrefabcd/config/storage"
       ]
     },
     "json-unauthorized": {
@@ -61,13 +61,13 @@
     },
     "stream-json-branch": {
       "exitCode": 0,
-      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"Resolved branch \\\"main\\\" of project abcdefghijklmnopqrst to project ref abcdefghijklmnopqrst.\",\"timestamp\":\"2026-12-09T17:23:22.510Z\"}\n{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"branch\":\"main\",\"parent_project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-09T17:23:22.515Z\"}\n",
-      "stderr": "Target: project abcdefghijklmnopqrst\nWARNING: The access token cannot read secret API keys (API Key Secrets: read), so the service version checks were skipped.\n",
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"Resolved branch \\\"feature-branch\\\" of project abcdefghijklmnopqrst to project ref branchprojectrefabcd.\",\"timestamp\":\"2026-12-09T20:51:45.566Z\"}\n{\"type\":\"result\",\"data\":{\"project_ref\":\"branchprojectrefabcd\",\"branch\":\"feature-branch\",\"parent_project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"branchprojectrefabcd\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-09T20:51:45.577Z\"}\n",
+      "stderr": "Target: project branchprojectrefabcd\nWARNING: The access token cannot read secret API keys (API Key Secrets: read), so the service version checks were skipped.\n",
       "requests": [
         "GET /v1/projects/abcdefghijklmnopqrst/branches",
-        "GET /v1/projects/abcdefghijklmnopqrst",
-        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
-        "GET /v1/projects/abcdefghijklmnopqrst/config/storage"
+        "GET /v1/projects/branchprojectrefabcd",
+        "GET /v1/projects/branchprojectrefabcd/api-keys?reveal=true",
+        "GET /v1/projects/branchprojectrefabcd/config/storage"
       ]
     },
     "stream-json-unauthorized": {

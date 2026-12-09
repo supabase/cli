@@ -2,7 +2,7 @@
   "revision": "5814bc5272c7e8299f10418273f98dbc47f2dab7",
   "argv": ["logout", "--output-format", "<format>"],
   "cases": {
-    "json-file-token": {
+    "json-fallback-removed-already-logged-out": {
       "exitCode": 0,
       "stdout": "{\"message\":\"You were not logged in, nothing to do.\"}\n",
       "stderr": "Do you want to log out? This will remove the access token from your system. [y/N] y\n",
@@ -20,9 +20,9 @@
       "stderr": "",
       "requests": []
     },
-    "stream-json-file-token": {
+    "stream-json-fallback-removed-already-logged-out": {
       "exitCode": 0,
-      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"You were not logged in, nothing to do.\"},\"timestamp\":\"2026-12-09T17:00:24.563Z\"}\n",
+      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"You were not logged in, nothing to do.\"},\"timestamp\":\"2026-12-09T20:51:45.324Z\"}\n",
       "stderr": "Do you want to log out? This will remove the access token from your system. [y/N] y\n",
       "requests": []
     },
