@@ -98,8 +98,13 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       leaseRoot = paths.join(canonical, ...missingSegments.reverse());
       break;
     }
+    const parent = paths.dirname(leaseRoot);
+    if (parent === leaseRoot)
+      return yield* invalid(
+        "The working directory's filesystem root is unavailable. Choose a workdir on an accessible drive.",
+      );
     missingSegments.push(paths.basename(leaseRoot));
-    leaseRoot = paths.dirname(leaseRoot);
+    leaseRoot = parent;
   }
   return yield* Effect.scoped(
     Effect.gen(function* () {
