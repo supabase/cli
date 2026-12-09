@@ -24,7 +24,7 @@ catalog:
   "effect": "4.2.0"
   "knip": "^6.49.0"
   "oxfmt": "^0.81.0"
-  "oxlint": "1.96.0"
+  "oxlint": "1.95.0"
   "semantic-release": "^26.0.1"
   "tldts": "^7.6.4"
   "tsrs": "7.1.0-beta.tsrs5"
