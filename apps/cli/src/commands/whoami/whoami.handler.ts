@@ -1,18 +1,12 @@
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 
 import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
-import { OutputFlag } from "../../command-internal/global-flags.ts";
-import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
 import {
   AUTHENTICATION_FAILED_STATUS_MESSAGE,
   mapHttpError,
 } from "../../command-internal/http-errors.ts";
 import { Output } from "../../shared/output/output.service.ts";
-import {
-  WhoamiNetworkError,
-  WhoamiOutputFlagUnsupportedError,
-  WhoamiUnexpectedStatusError,
-} from "./whoami.errors.ts";
+import { WhoamiNetworkError, WhoamiUnexpectedStatusError } from "./whoami.errors.ts";
 import type { WhoamiFlags } from "./whoami.command.ts";
 
 const mapProfileError = mapHttpError({
@@ -27,14 +21,7 @@ const mapProfileError = mapHttpError({
 
 export const whoami = Effect.fn("whoami")(function* (_flags: WhoamiFlags) {
   const output = yield* Output;
-  const outputFlag = yield* OutputFlag;
   const api = yield* CommandPlatformApi;
-
-  if (Option.isSome(outputFlag)) {
-    return yield* new WhoamiOutputFlagUnsupportedError({
-      message: unsupportedOutputFlagMessage("whoami"),
-    });
-  }
 
   const fetching =
     output.format === "text" ? yield* output.task("Fetching user profile...") : undefined;

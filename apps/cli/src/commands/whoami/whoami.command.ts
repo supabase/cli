@@ -2,13 +2,15 @@ import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import type * as CliCommand from "effect/cli/Command";
 import { Command } from "effect/cli";
 
-import { GLOBAL_OUTPUT_FORMATS } from "../../command-internal/global-flags.ts";
+import { withOutputFlagPolicy } from "../../command-internal/output-flag-policy.ts";
+import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
 import { managementApiRuntime } from "../../command-internal/management-api-runtime.layer.ts";
 import { Schema } from "effect";
 import {
   type ResultReadyContext,
   withManagedHandler,
 } from "../../command-internal/command-executor.ts";
+import { WhoamiOutputFlagUnsupportedError } from "./whoami.errors.ts";
 import { renderWhoamiTable } from "./whoami.format.ts";
 import { whoami } from "./whoami.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
@@ -20,7 +22,6 @@ export type WhoamiFlags = CliCommand.Command.Config.Infer<typeof config>;
 export const whoamiExecution = {
   config,
   handler: whoami,
-  outputFormats: GLOBAL_OUTPUT_FORMATS,
   output: Schema.Struct({ id: Schema.String, email: Schema.String, username: Schema.String }),
   hooks: {
     onResultReady: (
@@ -46,5 +47,11 @@ export const whoamiCommand = Command.make("whoami", config).pipe(
   ]),
   withPermissions({ operations: [{ operationId: "v1-get-profile", kind: "required" }] }),
   withManagedHandler({ ...whoamiExecution, runtime: managementApiRuntime(["whoami"]) }),
+  withOutputFlagPolicy({
+    unsupported: () =>
+      new WhoamiOutputFlagUnsupportedError({
+        message: unsupportedOutputFlagMessage("whoami"),
+      }),
+  }),
   withTargetPolicy({ group: "account", consent: "none" }),
 );

@@ -22,6 +22,10 @@ import { Output } from "../shared/output/output.service.ts";
 import type { ProcessControl } from "../shared/runtime/process-control.service.ts";
 import type { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
 import type { Analytics } from "../shared/telemetry/analytics.service.ts";
+import {
+  rejectUnsupportedOutputFlag,
+  type UnsupportedOutputFlagError,
+} from "./output-flag-policy.ts";
 import type { InvalidOutputFormatError } from "./output-formats.ts";
 import { requireHostedMutationConsent } from "./hosted-consent/hosted-consent.ts";
 import type { RemovedSurfaceError } from "./removed-command.ts";
@@ -108,7 +112,6 @@ type Declaration<
 > = Handler<Flags, Project, A, E, R, PE, PR> & {
   readonly output: S;
   readonly config: Readonly<Record<string, Param.Any>>;
-  readonly outputFormats?: ReadonlyArray<string>;
   readonly hooks?: ManagedHooks<Flags, NoInfer<A>, E>;
 };
 
@@ -167,7 +170,7 @@ interface CommandExecutorShape {
     required: Layer.Layer<LA, LE, LR>,
   ) => Effect.Effect<
     void,
-    E | PE | LE | InvalidOutputFormatError | RemovedSurfaceError,
+    E | PE | LE | UnsupportedOutputFlagError | InvalidOutputFormatError | RemovedSurfaceError,
     Exclude<Exclude<Exclude<R | PR, CommandUX>, Scope.Scope>, LA> | LR | ExecutionServices
   >;
 }
@@ -263,6 +266,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       declaration: Handler<typeof flags, Project, A, E, R, PE, PR>,
     ) =>
       Effect.gen(function* () {
+        yield* rejectUnsupportedOutputFlag;
         if (!declaration.resolveProject) {
           return yield* start(() => declaration.handler(flags), Option.none());
         }
@@ -284,7 +288,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         withCommandTelemetry({
           flags,
           ...(declaration.owner === "executor"
-            ? { config: declaration.config, outputFormats: declaration.outputFormats }
+            ? { config: declaration.config }
             : { aliasConfig: declaration.config }),
         }),
       );

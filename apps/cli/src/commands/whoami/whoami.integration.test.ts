@@ -1,13 +1,14 @@
 import type { V1GetProfileOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { BunCrypto } from "@effect/platform-bun";
-import { Cause, Effect, Exit, Layer, Option, Schema, Stdio } from "effect";
+import { Cause, Context, Effect, Exit, Layer, Option, Schema, Stdio } from "effect";
+import { OutputFlagPolicy } from "../../command-internal/output-flag-policy.ts";
 
 import { GLOBAL_OUTPUT_FORMATS } from "../../command-internal/global-flags.ts";
 import { InvalidOutputFormatError } from "../../command-internal/output-formats.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { ErrorActionabilityId } from "../../shared/telemetry/error-actionability.ts";
-import { mockOutput } from "../../../tests/helpers/mocks.ts";
+import { mockContextualAnalytics, mockOutput } from "../../../tests/helpers/mocks.ts";
 import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
 import {
   buildTestRuntime,
@@ -21,12 +22,18 @@ import {
   WhoamiOutputFlagUnsupportedError,
   WhoamiUnexpectedStatusError,
 } from "./whoami.errors.ts";
-import { whoamiExecution, type WhoamiFlags } from "./whoami.command.ts";
+import { whoamiCommand, whoamiExecution, type WhoamiFlags } from "./whoami.command.ts";
 import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
 const whoami = (flags: WhoamiFlags) =>
   CommandExecutor.use((executor) =>
     executor.run({ owner: "executor", ...whoamiExecution }, flags, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["whoami"])]));
+  ).pipe(
+    Effect.provideService(
+      OutputFlagPolicy,
+      Option.getOrThrow(Context.getOption(whoamiCommand.annotations, OutputFlagPolicy)),
+    ),
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["whoami"])]),
+  );
 
 type Profile = typeof V1GetProfileOutput.Type;
 
@@ -54,14 +61,16 @@ function setup(opts: SetupOpts = {}) {
     network: opts.network,
   });
   const telemetry = opts.trackTelemetry ? mockTelemetryStateTracked() : undefined;
+  const analytics = mockContextualAnalytics();
   const layer = buildTestRuntime({
     out,
     api,
+    analytics,
     cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
     outputFlag: opts.outputFlag === undefined ? Option.none() : Option.some(opts.outputFlag),
     ...(telemetry === undefined ? {} : { telemetry: telemetry.layer }),
   });
-  return { layer, out, api, telemetry };
+  return { layer, out, api, telemetry, analytics };
 }
 
 function findError(exit: Exit.Exit<unknown, unknown>): unknown {
@@ -225,12 +234,18 @@ describe("whoami integration", () => {
 
   it.effect("routes -o table/csv through the command's unsupported-output error", () => {
     const run = (outputFlag: "table" | "csv") => {
-      const { layer, api } = setup({ outputFlag });
+      const { layer, api, analytics } = setup({ outputFlag });
       return Effect.gen(function* () {
         const error = findError(yield* whoami({}).pipe(Effect.exit));
         expect(error).toBeInstanceOf(WhoamiOutputFlagUnsupportedError);
         expect(error).not.toBeInstanceOf(InvalidOutputFormatError);
         expect(api.requests).toHaveLength(0);
+        expect(analytics.captured).toEqual([
+          expect.objectContaining({
+            event: "cli_command_executed",
+            properties: expect.objectContaining({ exit_code: 1 }),
+          }),
+        ]);
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
