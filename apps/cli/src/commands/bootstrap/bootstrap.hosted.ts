@@ -1,6 +1,8 @@
 import { Effect, FileSystem, Option, Path, Schedule } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { AccessTokenRequiredError } from "../../auth/errors.ts";
+import { resolveAccessToken } from "../../command-internal/resolve-token.ts";
 import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
 import { CliConfigKeys } from "../../config/cli-config-keys.ts";
 import { CliConfigValues } from "../../config/cli-config-values.service.ts";
@@ -126,7 +128,12 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       if (flags.newProject && explicit) {
         return yield* invalid("--new-project conflicts with a project selector.");
       }
-      yield* ensureLogin({ openBrowser: interactive });
+      if (interactive) yield* ensureLogin({ openBrowser: true });
+      else if (Option.isNone(yield* resolveAccessToken))
+        return yield* new AccessTokenRequiredError({
+          message:
+            "Hosted bootstrap requires an access token when it cannot prompt. Run `supabase login` first or set SUPABASE_ACCESS_TOKEN.",
+        });
       let projectRef: string | undefined;
       if (explicit) {
         const selected = yield* resolveProjectTarget(flags);
