@@ -75,6 +75,17 @@ export const bootstrapCommand = Command.make("bootstrap", config).pipe(
             kind: "required",
             context: "waiting for a hosted template build",
           },
+          {
+            operationId: "v1-list-all-secrets",
+            kind: "required",
+            context: "the hosted template declares custom names in compute.secrets_scope",
+          },
+          {
+            operationId: "v1-bulk-create-secrets",
+            kind: "required",
+            context:
+              "the hosted template requires missing project secrets and the user confirms provisioning",
+          },
           { operationId: "v1-create-a-project", kind: "required" },
           { operationId: "v1-get-services-health", kind: "required" },
           {
