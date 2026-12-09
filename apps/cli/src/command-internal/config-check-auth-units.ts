@@ -87,12 +87,13 @@ const SIGNING_KEYS_ISSUE = {
 const signingKeysHelp = (creatable: boolean) =>
   creatable ? CREATE_SIGNING_KEYS_HELP : SIGNING_KEYS_ISSUE.help;
 const isCreatable = (
+  view: CliConfigView,
   absolutePath: string,
   signingKeysPath: string,
   read: Result.Result<string, PlatformError.PlatformError>,
 ) =>
   Result.isFailure(read)
-    ? canCreateSigningKeys(absolutePath, signingKeysPath, read.failure)
+    ? canCreateSigningKeys(absolutePath, signingKeysPath, read.failure, view.appliedRemote)
     : Effect.succeed(false);
 
 export const authJwtSecret = syncUnit({
@@ -129,15 +130,21 @@ export const authSigningKeys: CliConfigCheckUnit = {
     const path = yield* Path.Path;
     const absolutePath = resolveSigningKeysPath(path, view.workdir, signingKeysPath);
     const read = yield* readText(io, absolutePath);
-    const creatable = yield* isCreatable(absolutePath, signingKeysPath, read);
+    const creatable = yield* isCreatable(view, absolutePath, signingKeysPath, read);
+    const error =
+      creatable && Result.isFailure(read)
+        ? new ConfigValidateError(
+            signingKeysReadErrorMessage(io.readFailureCause(read.failure), true),
+          )
+        : result.failure;
     return [
       finding(
         SIGNING_KEYS_PATH,
         "invalid_value",
-        result.failure.message,
+        error.message,
         SIGNING_KEYS_ISSUE.reason,
         signingKeysHelp(creatable),
-        result.failure,
+        error,
       ),
     ];
   }),
@@ -168,7 +175,7 @@ export const DB_SIGNING_KEYS_UNIT: CliConfigCheckUnit = {
     const path = yield* Path.Path;
     const absolutePath = resolveSigningKeysPath(path, view.workdir, signingKeysPath);
     const read = yield* readText(io, absolutePath);
-    const creatable = yield* isCreatable(absolutePath, signingKeysPath, read);
+    const creatable = yield* isCreatable(view, absolutePath, signingKeysPath, read);
     const fail = (message: string) => [
       finding(
         SIGNING_KEYS_PATH,

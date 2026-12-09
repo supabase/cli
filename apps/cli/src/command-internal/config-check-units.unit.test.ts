@@ -325,6 +325,7 @@ const recordingView = (
   workdir: inner.workdir,
   configPath: inner.configPath,
   hasDocument: inner.hasDocument,
+  appliedRemote: inner.appliedRemote,
 });
 
 const withinScope = (scope: Segments, read: Read): boolean =>

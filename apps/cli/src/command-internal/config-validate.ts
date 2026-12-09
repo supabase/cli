@@ -215,14 +215,20 @@ export const CREATE_SIGNING_KEYS_HELP = `run \`${CREATE_SIGNING_KEYS_COMMAND}\` 
 
 /**
  * Whether `gen signing-key --append` creates the file: it is missing, not an unresolved `env()`,
- * and not a dangling link, which also reads as missing but is never written through.
+ * not a dangling link, which also reads as missing but is never written through, and no
+ * `[remotes.<name>]` block is applied, since the command reads only the base config.
  */
 export const canCreateSigningKeys = Effect.fnUntraced(function* (
   absolutePath: string,
   signingKeysPath: string,
   error: PlatformError.PlatformError,
+  appliedRemote: string | undefined,
 ) {
-  if (!Predicate.isTagged(error.reason, "NotFound") || ENV_CAPTURE_REGEX.test(signingKeysPath)) {
+  if (
+    appliedRemote !== undefined ||
+    !Predicate.isTagged(error.reason, "NotFound") ||
+    ENV_CAPTURE_REGEX.test(signingKeysPath)
+  ) {
     return false;
   }
   const fs = yield* FileSystem.FileSystem;

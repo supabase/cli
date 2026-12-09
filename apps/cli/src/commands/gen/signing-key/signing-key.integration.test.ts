@@ -742,6 +742,7 @@ describe("gen signing-key integration", () => {
         const error = yield* Effect.flip(genSigningKey({ algorithm: "ES256", append: true }));
 
         expect(error).toBeInstanceOf(GenSigningKeyWriteError);
+        expect(error.message).toContain("rerun this command with --append to add a new key to it");
         expect(error.message).toContain("point signing_keys_path at an unused path");
         expect(yield* fs.exists(target)).toBe(false);
         expect(yield* fs.readLink(keysPath)).toBe(target);
