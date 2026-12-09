@@ -19,7 +19,7 @@ import { resolveExperimentalFeature } from "../../shared/config/experimental-fea
 import { TargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { Browser } from "../../shared/runtime/browser.service.ts";
-import { Tty } from "../../shared/runtime/tty.service.ts";
+import { canPrompt } from "../../command-internal/hosted-consent/hosted-consent.prompt.ts";
 import { listCompute, type ComputeRecord } from "../../shared/compute/compute-api.ts";
 import { computeUrl } from "../../shared/compute/compute-url.ts";
 import { readComputeSection } from "../../shared/compute/compute-config.ts";
@@ -28,7 +28,6 @@ import { validateComputeName } from "../../shared/compute/compute-project.ts";
 import { deployOneCompute, prepareComputeDeployment } from "../../shared/compute/compute-deploy.ts";
 import {
   emitComputeMachineOutput,
-  computeMachineOutputRequested,
   rejectComputeEnvOutput,
 } from "../../shared/compute/compute-output.ts";
 import { BootstrapHealthError, BootstrapInvalidTemplateError } from "./bootstrap.errors.ts";
@@ -87,7 +86,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       const path = yield* Path.Path;
       const api = yield* CommandPlatformApi;
       const output = yield* Output;
-      const tty = yield* Tty;
+      const interactive = yield* canPrompt;
       const browser = yield* Browser;
       const resolver = yield* ProjectRefResolver;
       const templates = yield* TemplateService;
@@ -127,7 +126,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       if (flags.newProject && explicit) {
         return yield* invalid("--new-project conflicts with a project selector.");
       }
-      yield* ensureLogin({ openBrowser: tty.stdinIsTty });
+      yield* ensureLogin({ openBrowser: interactive });
       let projectRef: string | undefined;
       if (explicit) {
         const selected = yield* resolveProjectTarget(flags);
@@ -136,7 +135,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       if (projectRef === undefined && !flags.newProject) {
         projectRef = Option.getOrUndefined(yield* resolver.resolveOptional(Option.none()));
         if (projectRef === undefined) {
-          if (!tty.stdinIsTty || !output.interactive)
+          if (!interactive)
             return yield* invalid(
               "Select a hosted project with --remote=<ref>, or pass --new-project.",
             );
@@ -211,13 +210,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           }),
           Effect.withSpan("bootstrap.hosted.awaitReady"),
         );
-        if (
-          tty.stdinIsTty &&
-          output.interactive &&
-          output.format === "text" &&
-          !(yield* computeMachineOutputRequested())
-        )
-          yield* browser.open(url);
+        if (interactive) yield* browser.open(url);
         const result = {
           template: starter.name,
           project_ref: projectRef,
@@ -247,12 +240,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           return yield* invalid(
             `${status} cannot be opened as an active public app. Inspect \`supabase compute status ${manifest.compute} --remote=${projectRef}\`${collision.stateReason === undefined ? "." : `: ${collision.stateReason}`}`,
           );
-        if (
-          tty.stdinIsTty &&
-          output.interactive &&
-          output.format === "text" &&
-          !(yield* computeMachineOutputRequested())
-        ) {
+        if (interactive) {
           yield* output.raw(`${status}.\n`, "stderr");
           const open = yield* promptYesNo(
             output,
