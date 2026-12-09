@@ -369,7 +369,7 @@ const COMPUTE_POLL_READ_RETRY = Schedule.spaced("2 seconds").pipe(
  * Verdicts about the route, the project or its enrolment, none of which a retry can change — so
  * these surface on the first read instead of holding the poll open for the full retry window.
  */
-export const isComputeTargetUnavailable = (error: unknown) =>
+const isComputeTargetUnavailable = (error: unknown) =>
   error instanceof ComputeRouteNotFoundError ||
   error instanceof ComputeUnavailableError ||
   error instanceof ComputeProjectNotFoundError;
