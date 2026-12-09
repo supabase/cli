@@ -58,6 +58,7 @@ export interface ComputeRecord {
   readonly name: string;
   readonly spec: {
     readonly runtime?: string;
+    readonly main?: string;
     readonly size: string;
     readonly exposure: string;
     readonly secrets_scope?: ComputeResourceData["attributes"]["spec"]["secrets_scope"];
@@ -92,6 +93,7 @@ type ComputeSecretsScope = (typeof COMPUTE_SECRETS_SCOPE)[number];
 /** The `spec` a deploy sends. Mirrors the API's own field names exactly. */
 export interface ComputeDeploySpec {
   readonly runtime?: string;
+  readonly main?: string;
   readonly size: string;
   readonly exposure: string;
   readonly secrets_scope?:
