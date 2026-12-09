@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Baseline, normalizeStdout } from "./machine-output.ts";
 import { runCase } from "./scenario.ts";
 import { scenarios } from "./scenarios.ts";
+import { login } from "./association.scenario.ts";
 import {
   functionsDelete,
   functionsDeploy,
@@ -96,7 +97,7 @@ it.live.each([
 
 for (const scenario of scenarios) {
   it.live.each(scenario.cases)(
-    `${scenario.name}: $name matches the pre-migration CLI`,
+    `${scenario.name}: $name verifies the historical output contract`,
     (testCase) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -114,10 +115,27 @@ for (const scenario of scenarios) {
         const actual = yield* runCase(yield* path.fromFileUrl(binaryUrl), scenario, testCase);
         expect(actual.exitCode).toBe(expected.exitCode);
         expect(actual.requests).toEqual(expected.requests);
-        expect(normalizeStdout(testCase.format, actual.stdout, testCase.jsonSequence)).toBe(
-          normalizeStdout(testCase.format, expected.stdout, testCase.jsonSequence),
-        );
         expect(actual.stderr).toBe(expected.stderr);
+        if (scenario === login && testCase.name === `${testCase.format}-profile-write-failure`) {
+          // See README.md's approved login difference. Drop only the premature success record.
+          const [success, error, end, extra] = normalizeStdout(
+            testCase.format,
+            expected.stdout,
+            testCase.jsonSequence,
+          ).split("\n");
+          const successCase = baseline.cases[`${testCase.format}-env-token`];
+          if (!successCase)
+            return expect.fail(`Missing login success baseline for ${testCase.format}`);
+          expect(`${success}\n`).toBe(normalizeStdout(testCase.format, successCase.stdout));
+          expect(error).toContain('"code":"ProfileSaveError"');
+          expect(end).toBe("");
+          expect(extra).toBeUndefined();
+          expect(normalizeStdout(testCase.format, actual.stdout)).toBe(`${error}\n`);
+        } else {
+          expect(normalizeStdout(testCase.format, actual.stdout, testCase.jsonSequence)).toBe(
+            normalizeStdout(testCase.format, expected.stdout, testCase.jsonSequence),
+          );
+        }
       }).pipe(Effect.provide(BunServices.layer)),
   );
 }

@@ -20,7 +20,9 @@ import { resolveAccessToken } from "./resolve-token.ts";
 // Initial probe plus 2 retries (3 total).
 const MAX_LOGIN_RETRIES = 2;
 
-export const LOGGED_IN_MSG = "You are now logged in. Happy coding!\n";
+export const LOGGED_IN_MSG = "You are now logged in. Happy coding!";
+export const LOGIN_SUCCESS_MESSAGE = "You are now logged in.";
+export const tokenCreatedMessage = (name: string) => `Token ${name} created successfully.`;
 
 /**
  * Fetches the gotrue id (best-effort), stitches or clears the telemetry identity, then always
@@ -60,8 +62,7 @@ export interface BrowserLoginOptions {
  * The interactive browser login flow, shared by `login` and `bootstrap`: generates an ECDH
  * keypair, surfaces the dashboard login link (optionally opening the browser), polls for the
  * verification code with a retry/notify cadence, decrypts and persists the token, then runs the
- * post-login telemetry and prints the success banners. Owns the single `cli_login_completed`
- * capture for this path.
+ * post-login telemetry. The caller owns final success presentation.
  */
 export const browserLogin = Effect.fn("Login.browser")(function* (opts: BrowserLoginOptions) {
   const output = yield* Output;
@@ -70,9 +71,7 @@ export const browserLogin = Effect.fn("Login.browser")(function* (opts: BrowserL
   const credentials = yield* CommandCredentials;
   const cliSettings = yield* CommandSettings;
   const browser = yield* Browser;
-  const tty = yield* Tty;
 
-  const claudeHint = suggestClaudePlugin({ stdoutIsTty: tty.stdoutIsTty });
   const apiHost = cliSettings.apiUrl;
 
   const { ecdh, publicKeyHex } = yield* crypto.generateKeyPair;
@@ -160,13 +159,7 @@ export const browserLogin = Effect.fn("Login.browser")(function* (opts: BrowserL
   yield* credentials.saveAccessToken(token);
   yield* postLoginTelemetry(token);
 
-  if (output.format !== "text") {
-    yield* output.success("You are now logged in.", { token_name: tokenName });
-    return;
-  }
-  yield* output.raw(`Token ${tokenName} created successfully.\n\n`, "stdout");
-  yield* output.raw(LOGGED_IN_MSG, "stdout");
-  if (claudeHint.length > 0) yield* output.raw(`${claudeHint}\n`, "stderr");
+  return tokenName;
 });
 
 /**
@@ -180,5 +173,19 @@ export const ensureLogin = Effect.fn("Login.ensure")(function* (opts: { openBrow
   if (Option.isSome(existing)) {
     return;
   }
-  yield* browserLogin({ openBrowser: opts.openBrowser, tokenName: Option.none() });
+  const output = yield* Output;
+  const tty = yield* Tty;
+  const claudeHint = suggestClaudePlugin({ stdoutIsTty: tty.stdoutIsTty });
+  const tokenName = yield* browserLogin({
+    openBrowser: opts.openBrowser,
+    tokenName: Option.none(),
+  });
+
+  if (output.format !== "text") {
+    yield* output.success(LOGIN_SUCCESS_MESSAGE, { token_name: tokenName });
+    return;
+  }
+  yield* output.raw(`${tokenCreatedMessage(tokenName)}\n\n`, "stdout");
+  yield* output.raw(`${LOGGED_IN_MSG}\n`, "stdout");
+  if (claudeHint.length > 0) yield* output.raw(`${claudeHint}\n`, "stderr");
 });

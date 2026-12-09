@@ -3,8 +3,16 @@ import { FlagDocumentation } from "../../command-internal/flag-documentation.ts"
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
-import { Layer } from "effect";
-import { withLegacyOutputHandler } from "../../command-internal/command-executor.ts";
+import { Effect, Layer, Schema } from "effect";
+import {
+  type ResultReadyContext,
+  withManagedHandler,
+} from "../../command-internal/command-executor.ts";
+import {
+  LOGIN_SUCCESS_MESSAGE,
+  LOGGED_IN_MSG,
+  tokenCreatedMessage,
+} from "../../command-internal/ensure-login.ts";
 import { loginRuntimeLayer } from "./login.layers.ts";
 import { login } from "./login.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
@@ -33,6 +41,30 @@ const config = {
 
 export type LoginFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+export const loginExecution = {
+  config,
+  output: Schema.Struct({
+    token_name: Schema.optionalKey(Schema.String),
+    message: Schema.Literal(LOGIN_SUCCESS_MESSAGE),
+  }),
+  handler: login,
+  hooks: {
+    onResultReady: (
+      { output, hookData }: Effect.Success<ReturnType<typeof login>>,
+      { ux }: ResultReadyContext,
+    ) =>
+      Effect.gen(function* () {
+        if (output.token_name !== undefined) {
+          yield* ux.writeStdoutLine(`${tokenCreatedMessage(output.token_name)}\n`);
+        }
+        yield* ux.writeStdoutLine(LOGGED_IN_MSG);
+        if (hookData.claudeHint.length > 0) {
+          yield* ux.writeStderrLine(hookData.claudeHint, { suppressInMachineMode: true });
+        }
+      }),
+  },
+};
+
 export const loginCommand = Command.make("login", config).pipe(
   withSidebar({ category: "general", title: "Log in to a Supabase account" }),
   Command.withDescription("Authenticate using an access token."),
@@ -40,8 +72,8 @@ export const loginCommand = Command.make("login", config).pipe(
   withPermissions(
     compose({ operations: [], noApiEffectFlags: ["token", "name", "no-browser"] }, loginProfile),
   ),
-  withLegacyOutputHandler({
-    handler: login,
+  withManagedHandler({
+    ...loginExecution,
     runtime: { required: Layer.empty, completion: loginRuntimeLayer },
   }),
   withTargetPolicy({
