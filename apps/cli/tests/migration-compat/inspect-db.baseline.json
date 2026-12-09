@@ -1,0 +1,906 @@
+{
+  "revision": "2db1eef5e8616822681544bdf8d8941a159b6a6c",
+  "argv": ["inspect", "db"],
+  "cases": {
+    "bloat/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db bloat\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "bloat/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db bloat\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "bloat/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "bloat/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db bloat\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:38.839Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "bloat/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db bloat\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:39.004Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "bloat/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:39.177Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "blocking/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db blocking\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "blocking/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db blocking\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "blocking/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "blocking/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db blocking\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:39.849Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "blocking/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db blocking\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:40.014Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "blocking/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:40.186Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "cache-hit/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db db-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"cache-hit\" is deprecated, use \"db-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "cache-hit/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db db-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"cache-hit\" is deprecated, use \"db-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "cache-hit/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Command \"cache-hit\" is deprecated, use \"db-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "cache-hit/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db db-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:40.859Z\"}\n",
+      "stderr": "Command \"cache-hit\" is deprecated, use \"db-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "cache-hit/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db db-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:41.022Z\"}\n",
+      "stderr": "Command \"cache-hit\" is deprecated, use \"db-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "cache-hit/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:41.197Z\"}\n",
+      "stderr": "Command \"cache-hit\" is deprecated, use \"db-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "calls/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db calls\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "calls/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db calls\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "calls/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "calls/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db calls\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:41.864Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "calls/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db calls\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:42.042Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "calls/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:42.217Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "collation-drift/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"report\":{\"command\":\"collation-drift\",\"severity\":\"ok\",\"blocks\":[{\"kind\":\"callout\",\"severity\":\"ok\",\"text\":\"No recorded collation version mismatch on btree index key columns. This compares version labels and does not verify index ordering or expression indexes. The database default collation is not checked before PostgreSQL 15; only named collations were. Re-run this check after a PostgreSQL upgrade or instance migration.\"}]},\"message\":\"inspect db collation-drift\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "collation-drift/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"report\":{\"command\":\"collation-drift\",\"severity\":\"warn\",\"blocks\":[{\"kind\":\"keyValue\",\"entries\":[{\"key\":\"Database\",\"value\":\"\"},{\"key\":\"Affected indexes\",\"value\":\"1\"},{\"key\":\"Drifted collations\",\"value\":\"\"}]},{\"kind\":\"callout\",\"severity\":\"warn\",\"text\":\"These indexes were built under different sorting rules than the system now provides. Postgres reports no error for this: queries may quietly return missing rows, sort incorrectly, or let duplicates past a unique constraint. amcheck can detect some ordering problems, but every listed index must still be rebuilt.\"},{\"kind\":\"table\",\"columns\":[{\"title\":\"Name\"},{\"title\":\"Table\"},{\"title\":\"Columns\"},{\"title\":\"Collation\"},{\"title\":\"Stored version\"},{\"title\":\"Current version\"},{\"title\":\"Key\"},{\"title\":\"Size\"}],\"rows\":[{\"cells\":[\"fixture\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],\"severity\":\"warn\"}]},{\"kind\":\"steps\",\"steps\":[{\"title\":\"Diagnose the listed indexes (optional)\",\"body\":\"amcheck raises an error when it finds a mis-ordered index. A clean result does not prove the index is safe, so it does not replace step 2.\",\"sql\":[\"CREATE EXTENSION IF NOT EXISTS amcheck;\",\"SELECT bt_index_check(E'fixture'::regclass, heapallindexed => true);\"]},{\"title\":\"Rebuild every listed index\",\"body\":\"Run each statement on its own, outside a transaction block. CONCURRENTLY keeps the application online during the rebuild; exclusion-constraint indexes cannot use it and block writes while they rebuild.\",\"sql\":[\"REINDEX INDEX CONCURRENTLY fixture;\"]},{\"title\":\"Record the new collation version — only after every rebuild has finished\",\"body\":\"Refreshing first hides the problem without fixing it: it updates a label and silences the warning while leaving the indexes mis-ordered. The list above covers btree key columns only; also rebuild expression indexes and any other index or constraint that uses these collations before refreshing. The current role does not own ; after the rebuilds, ask its owner (on hosted projects, Supabase support) to refresh the version.\",\"sql\":[]}]}]},\"message\":\"inspect db collation-drift\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "collation-drift/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "collation-drift/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"report\":{\"command\":\"collation-drift\",\"severity\":\"ok\",\"blocks\":[{\"kind\":\"callout\",\"severity\":\"ok\",\"text\":\"No recorded collation version mismatch on btree index key columns. This compares version labels and does not verify index ordering or expression indexes. The database default collation is not checked before PostgreSQL 15; only named collations were. Re-run this check after a PostgreSQL upgrade or instance migration.\"}]},\"message\":\"inspect db collation-drift\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:42.920Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "collation-drift/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"report\":{\"command\":\"collation-drift\",\"severity\":\"warn\",\"blocks\":[{\"kind\":\"keyValue\",\"entries\":[{\"key\":\"Database\",\"value\":\"\"},{\"key\":\"Affected indexes\",\"value\":\"1\"},{\"key\":\"Drifted collations\",\"value\":\"\"}]},{\"kind\":\"callout\",\"severity\":\"warn\",\"text\":\"These indexes were built under different sorting rules than the system now provides. Postgres reports no error for this: queries may quietly return missing rows, sort incorrectly, or let duplicates past a unique constraint. amcheck can detect some ordering problems, but every listed index must still be rebuilt.\"},{\"kind\":\"table\",\"columns\":[{\"title\":\"Name\"},{\"title\":\"Table\"},{\"title\":\"Columns\"},{\"title\":\"Collation\"},{\"title\":\"Stored version\"},{\"title\":\"Current version\"},{\"title\":\"Key\"},{\"title\":\"Size\"}],\"rows\":[{\"cells\":[\"fixture\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],\"severity\":\"warn\"}]},{\"kind\":\"steps\",\"steps\":[{\"title\":\"Diagnose the listed indexes (optional)\",\"body\":\"amcheck raises an error when it finds a mis-ordered index. A clean result does not prove the index is safe, so it does not replace step 2.\",\"sql\":[\"CREATE EXTENSION IF NOT EXISTS amcheck;\",\"SELECT bt_index_check(E'fixture'::regclass, heapallindexed => true);\"]},{\"title\":\"Rebuild every listed index\",\"body\":\"Run each statement on its own, outside a transaction block. CONCURRENTLY keeps the application online during the rebuild; exclusion-constraint indexes cannot use it and block writes while they rebuild.\",\"sql\":[\"REINDEX INDEX CONCURRENTLY fixture;\"]},{\"title\":\"Record the new collation version — only after every rebuild has finished\",\"body\":\"Refreshing first hides the problem without fixing it: it updates a label and silences the warning while leaving the indexes mis-ordered. The list above covers btree key columns only; also rebuild expression indexes and any other index or constraint that uses these collations before refreshing. The current role does not own ; after the rebuilds, ask its owner (on hosted projects, Supabase support) to refresh the version.\",\"sql\":[]}]}]},\"message\":\"inspect db collation-drift\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:43.111Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "collation-drift/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:43.313Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "db-stats/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db db-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "db-stats/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db db-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "db-stats/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "db-stats/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db db-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:44.013Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "db-stats/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db db-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:44.194Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "db-stats/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:44.365Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-sizes/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"index-sizes\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-sizes/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"index-sizes\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-sizes/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Command \"index-sizes\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-sizes/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:45.081Z\"}\n",
+      "stderr": "Command \"index-sizes\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-sizes/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:45.261Z\"}\n",
+      "stderr": "Command \"index-sizes\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-sizes/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:45.434Z\"}\n",
+      "stderr": "Command \"index-sizes\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-stats/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-stats/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-stats/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-stats/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:46.124Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-stats/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:46.293Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-stats/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:46.480Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-usage/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"index-usage\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-usage/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"index-usage\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-usage/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Command \"index-usage\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-usage/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:47.189Z\"}\n",
+      "stderr": "Command \"index-usage\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-usage/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:47.366Z\"}\n",
+      "stderr": "Command \"index-usage\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "index-usage/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:47.540Z\"}\n",
+      "stderr": "Command \"index-usage\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "locks/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db locks\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "locks/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db locks\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "locks/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "locks/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db locks\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:48.260Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "locks/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db locks\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:48.441Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "locks/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:48.633Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "long-running-queries/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db long-running-queries\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "long-running-queries/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db long-running-queries\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "long-running-queries/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "long-running-queries/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db long-running-queries\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:49.333Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "long-running-queries/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db long-running-queries\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:49.510Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "long-running-queries/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:49.683Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "outliers/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db outliers\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "outliers/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db outliers\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "outliers/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "outliers/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db outliers\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:50.395Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "outliers/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db outliers\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:50.568Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "outliers/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:50.739Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "replication-slots/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db replication-slots\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "replication-slots/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db replication-slots\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "replication-slots/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "replication-slots/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db replication-slots\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:51.415Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "replication-slots/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db replication-slots\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:51.606Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "replication-slots/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:51.783Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-configs/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db role-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"role-configs\" is deprecated, use \"role-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-configs/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db role-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"role-configs\" is deprecated, use \"role-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-configs/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Command \"role-configs\" is deprecated, use \"role-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-configs/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db role-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:52.476Z\"}\n",
+      "stderr": "Command \"role-configs\" is deprecated, use \"role-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-configs/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db role-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:52.655Z\"}\n",
+      "stderr": "Command \"role-configs\" is deprecated, use \"role-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-configs/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:52.833Z\"}\n",
+      "stderr": "Command \"role-configs\" is deprecated, use \"role-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-connections/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db role-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"role-connections\" is deprecated, use \"role-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-connections/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db role-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"role-connections\" is deprecated, use \"role-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-connections/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Command \"role-connections\" is deprecated, use \"role-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-connections/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db role-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:53.532Z\"}\n",
+      "stderr": "Command \"role-connections\" is deprecated, use \"role-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-connections/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db role-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:53.704Z\"}\n",
+      "stderr": "Command \"role-connections\" is deprecated, use \"role-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-connections/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:53.884Z\"}\n",
+      "stderr": "Command \"role-connections\" is deprecated, use \"role-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-stats/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db role-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-stats/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db role-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-stats/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-stats/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db role-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:54.604Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-stats/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db role-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:54.780Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "role-stats/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:54.952Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "seq-scans/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"seq-scans\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "seq-scans/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"seq-scans\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "seq-scans/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Command \"seq-scans\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "seq-scans/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:55.664Z\"}\n",
+      "stderr": "Command \"seq-scans\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "seq-scans/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:55.841Z\"}\n",
+      "stderr": "Command \"seq-scans\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "seq-scans/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:56.016Z\"}\n",
+      "stderr": "Command \"seq-scans\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-record-counts/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"table-record-counts\" is deprecated, use \"table-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-record-counts/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"table-record-counts\" is deprecated, use \"table-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-record-counts/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Command \"table-record-counts\" is deprecated, use \"table-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-record-counts/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:56.723Z\"}\n",
+      "stderr": "Command \"table-record-counts\" is deprecated, use \"table-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-record-counts/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:56.891Z\"}\n",
+      "stderr": "Command \"table-record-counts\" is deprecated, use \"table-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-record-counts/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:57.066Z\"}\n",
+      "stderr": "Command \"table-record-counts\" is deprecated, use \"table-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-sizes/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db table-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"table-sizes\" is deprecated, use \"table-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-sizes/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db table-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"table-sizes\" is deprecated, use \"table-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-sizes/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Command \"table-sizes\" is deprecated, use \"table-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-sizes/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db table-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:57.765Z\"}\n",
+      "stderr": "Command \"table-sizes\" is deprecated, use \"table-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-sizes/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db table-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:57.940Z\"}\n",
+      "stderr": "Command \"table-sizes\" is deprecated, use \"table-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-sizes/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:58.124Z\"}\n",
+      "stderr": "Command \"table-sizes\" is deprecated, use \"table-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-stats/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db table-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-stats/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db table-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-stats/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-stats/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db table-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:58.844Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-stats/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db table-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:59.004Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "table-stats/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:11:59.175Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "toast-sizes/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db toast-sizes\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "toast-sizes/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db toast-sizes\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "toast-sizes/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "toast-sizes/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db toast-sizes\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:11:59.878Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "toast-sizes/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db toast-sizes\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:12:00.056Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "toast-sizes/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:12:00.228Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "traffic-profile/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db traffic-profile\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "traffic-profile/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db traffic-profile\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "traffic-profile/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "traffic-profile/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db traffic-profile\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:12:00.933Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "traffic-profile/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db traffic-profile\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:12:01.110Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "traffic-profile/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:12:01.284Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "unused-indexes/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"unused-indexes\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "unused-indexes/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Command \"unused-indexes\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "unused-indexes/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Command \"unused-indexes\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "unused-indexes/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:12:01.947Z\"}\n",
+      "stderr": "Command \"unused-indexes\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "unused-indexes/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db index-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:12:02.117Z\"}\n",
+      "stderr": "Command \"unused-indexes\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "unused-indexes/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:12:02.288Z\"}\n",
+      "stderr": "Command \"unused-indexes\" is deprecated, use \"index-stats\" instead.\nTarget: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "vacuum-stats/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db vacuum-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "vacuum-stats/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db vacuum-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "vacuum-stats/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "vacuum-stats/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db vacuum-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:12:02.982Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "vacuum-stats/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db vacuum-stats\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:12:03.160Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "vacuum-stats/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:12:03.338Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "xid-age/json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[],\"message\":\"inspect db xid-age\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "xid-age/json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db xid-age\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "xid-age/json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"_tag\":\"Error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "xid-age/stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[],\"message\":\"inspect db xid-age\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:12:04.040Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "xid-age/stream-json/populated": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"rows\":[{\"name\":\"fixture\",\"server_version_num\":150000}],\"message\":\"inspect db xid-age\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-08T18:12:04.220Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    },
+    "xid-age/stream-json/failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbExecError\",\"message\":\"ERROR: fixture query denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-08T18:12:04.394Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
+      "requests": []
+    }
+  }
+}

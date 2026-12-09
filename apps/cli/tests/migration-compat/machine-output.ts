@@ -1,5 +1,7 @@
 import { DateTime, Option, Schema } from "effect";
 
+import { findNodeAtLocation, parseTree } from "jsonc-parser";
+
 export type MachineFormat = "json" | "stream-json" | "yaml" | "toml";
 
 export const MachineOutput = Schema.Struct({
@@ -15,6 +17,25 @@ export const Baseline = Schema.Struct({
   argv: Schema.Array(Schema.String),
   cases: Schema.Record(Schema.String, MachineOutput),
 });
+
+// Keep the original bytes everywhere except the ephemeral loopback target port.
+export function normalizePgPort(format: MachineFormat, stdout: string, port: number): string {
+  if (format !== "json" && format !== "stream-json") return stdout;
+  const normalize = (text: string) => {
+    const root = parseTree(text);
+    if (!root) return text;
+    const targetPath =
+      format === "stream-json" && findNodeAtLocation(root, ["type"])?.value === "result"
+        ? ["data", "target"]
+        : ["target"];
+    const target = findNodeAtLocation(root, targetPath);
+    if (!target || findNodeAtLocation(target, ["host"])?.value !== "127.0.0.1") return text;
+    const field = findNodeAtLocation(target, ["port"]);
+    if (!field || field.value !== port) return text;
+    return text.slice(0, field.offset) + "0" + text.slice(field.offset + field.length);
+  };
+  return format === "json" ? normalize(stdout) : stdout.split("\n").map(normalize).join("\n");
+}
 
 const parseJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
