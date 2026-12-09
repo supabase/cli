@@ -27,7 +27,7 @@ import { StackApi, stackApiLayer } from "./stack-api.ts";
  * `HttpClient` is exposed at the top level because the Storage gateway needs
  * it directly, not through the typed Management API client.
  */
-export function storageGatewayRuntimeLayer(subcommand: ReadonlyArray<string>) {
+export function storageGatewayRuntime(subcommand: ReadonlyArray<string>) {
   const cliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
   const httpClient = httpClientLayer.pipe(Layer.provide(debugLoggerLayer));
   const credentials = commandCredentialsLayer.pipe(
@@ -43,11 +43,14 @@ export function storageGatewayRuntimeLayer(subcommand: ReadonlyArray<string>) {
     Layer.provide(identityStitchLayer),
   );
 
-  const built = Layer.mergeAll(
-    cliSettings,
+  const required = Layer.mergeAll(
     platformApiFactory,
     httpClient,
     projectRefLayer.pipe(Layer.provide(platformApiFactory), Layer.provide(cliSettings)),
+    stackApiLayer,
+  );
+  const completion = Layer.mergeAll(
+    cliSettings,
     linkedProjectCacheLayer.pipe(
       Layer.provide(credentials),
       Layer.provide(cliSettings),
@@ -57,9 +60,13 @@ export function storageGatewayRuntimeLayer(subcommand: ReadonlyArray<string>) {
     telemetryStateLayer,
     identityStitchLayer,
     commandRuntimeLayer([...subcommand]),
-    // Backs `storage`/`seed buckets`'s stack-backend Storage endpoint resolution.
-    stackApiLayer,
   );
+  return { required, completion };
+}
+
+export function storageGatewayRuntimeLayer(subcommand: ReadonlyArray<string>) {
+  const { required, completion } = storageGatewayRuntime(subcommand);
+  const built = Layer.merge(required, completion);
 
   const _serviceCoverageCheck: Layer.Layer<
     StorageGatewayServices,

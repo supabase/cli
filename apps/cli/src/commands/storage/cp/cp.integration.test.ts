@@ -521,35 +521,43 @@ describe("storage cp", () => {
       ).pipe(Effect.exit);
       expect(Exit.isSuccess(exit)).toBe(true);
       const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data?.["uploaded"]).toMatchObject([{ to: "/private/readme.md" }]);
+      expect(success).toBeUndefined();
+      expect(Exit.isSuccess(exit) && exit.value.output.uploaded).toMatchObject([
+        { to: "/private/readme.md" },
+      ]);
       expect(yield* fs.exists(path.join(tmp.current, "readme.md"))).toBe(true);
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("targets the linked project's Storage host and flushes telemetry on upload", () => {
-    const { layer, requests, telemetry, linkedCache } = setupStorage(tmp.current, {
-      // No `--local`, so the linked path resolves the ref + service-role key.
-      yes: true,
-      routes: [{ method: "POST", match: OBJECT("private/readme.md"), body: {} }],
-    });
-    return Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      yield* fs.writeFileString(path.join(tmp.current, "readme.md"), "hello world");
-      const exit = yield* storageCp(
-        cpFlags({
-          src: path.join(tmp.current, "readme.md"),
-          dst: "ss:///private/readme.md",
-          remote: true,
-        }),
-      ).pipe(Effect.exit);
-      expect(Exit.isSuccess(exit)).toBe(true);
-      expect(requests.some((r) => r.url.startsWith(`https://${VALID_REF}.supabase.co`))).toBe(true);
-      expect(telemetry.flushed).toBe(true);
-      expect(linkedCache.cached).toBe(true);
-      expect(linkedCache.cachedRef).toBe(VALID_REF);
-    }).pipe(Effect.provide(layer));
-  });
+  it.effect(
+    "targets the linked project's Storage host without flushing telemetry on upload",
+    () => {
+      const { layer, requests, telemetry, linkedCache } = setupStorage(tmp.current, {
+        // No `--local`, so the linked path resolves the ref + service-role key.
+        yes: true,
+        routes: [{ method: "POST", match: OBJECT("private/readme.md"), body: {} }],
+      });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fs.writeFileString(path.join(tmp.current, "readme.md"), "hello world");
+        const exit = yield* storageCp(
+          cpFlags({
+            src: path.join(tmp.current, "readme.md"),
+            dst: "ss:///private/readme.md",
+            remote: true,
+          }),
+        ).pipe(Effect.exit);
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(requests.some((r) => r.url.startsWith(`https://${VALID_REF}.supabase.co`))).toBe(
+          true,
+        );
+        expect(telemetry.flushed).toBe(false);
+        expect(linkedCache.cached).toBe(true);
+        expect(linkedCache.cachedRef).toBe(VALID_REF);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.effect("downloads from the linked project without asking for consent", () => {
     const { layer, out } = setupStorage(tmp.current, {
@@ -640,7 +648,10 @@ describe("storage cp", () => {
       ).pipe(Effect.exit);
       expect(Exit.isSuccess(exit)).toBe(true);
       const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data?.["uploaded"]).toMatchObject([{ to: "/private/readme.md" }]);
+      expect(success).toBeUndefined();
+      expect(Exit.isSuccess(exit) && exit.value.output.uploaded).toMatchObject([
+        { to: "/private/readme.md" },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 

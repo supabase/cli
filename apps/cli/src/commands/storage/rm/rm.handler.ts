@@ -2,7 +2,6 @@ import { Effect, FileSystem, Option, Path, Ref } from "effect";
 
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { resolveYesWithProjectEnv } from "../../../command-internal/global-flags.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import { bold } from "../../../command-internal/colors.ts";
@@ -50,14 +49,13 @@ interface RmSummary {
 export const storageRm = Effect.fn("storage.rm")(function* (flags: StorageRmFlags) {
   const output = yield* Output;
   const cliSettings = yield* CommandSettings;
-  const telemetryState = yield* TelemetryState;
   const linkedProjectCache = yield* LinkedProjectCache;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
   const linkedRef = yield* Ref.make(Option.none<string>());
 
-  yield* Effect.gen(function* () {
+  return yield* Effect.gen(function* () {
     yield* assertStorageWorkdir(cliSettings.workdir);
 
     const { target, projectRef } = yield* resolveStorageTarget(flags);
@@ -100,7 +98,7 @@ export const storageRm = Effect.fn("storage.rm")(function* (flags: StorageRmFlag
 
     const summary: RmSummary = { deleted: [], buckets_deleted: [] };
 
-    yield* connectStorageGateway(
+    return yield* connectStorageGateway(
       { projectRef, config: loaded.config, userAgent: cliSettings.userAgent },
       (gateway) =>
         Effect.gen(function* () {
@@ -157,12 +155,7 @@ export const storageRm = Effect.fn("storage.rm")(function* (flags: StorageRmFlag
             "bucket.deleted_count": summary.buckets_deleted.length,
           });
 
-          if (output.format !== "text") {
-            yield* output.success("", {
-              deleted: summary.deleted,
-              buckets_deleted: summary.buckets_deleted,
-            });
-          }
+          return { output: { ...summary, message: "" as const } };
         }),
     );
   }).pipe(
@@ -176,7 +169,6 @@ export const storageRm = Effect.fn("storage.rm")(function* (flags: StorageRmFlag
         ),
       ),
     ),
-    Effect.ensuring(telemetryState.flush),
   );
 });
 

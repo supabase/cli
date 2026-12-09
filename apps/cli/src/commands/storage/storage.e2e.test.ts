@@ -45,6 +45,35 @@ describe("supabase storage", () => {
     E2E_TIMEOUT_MS,
   );
 
+  it.live.each([
+    { leaf: "ls", args: ["ss:///bucket"] },
+    { leaf: "cp", args: ["ss:///bucket/a", "ss:///bucket/b"] },
+    { leaf: "mv", args: ["ss:///bucket/a", "ss:///bucket/b"] },
+    { leaf: "rm", args: ["ss:///bucket/a"] },
+  ])(
+    "$leaf handles help and parser errors before checking experimental access",
+    ({ leaf, args }) =>
+      withStorageProject("supabase-storage-e2e-parse-", (projectDir) =>
+        Effect.gen(function* () {
+          const help = yield* runSupabaseEffect(["storage", leaf, "--help"], {
+            cwd: projectDir,
+          });
+          expect(help.exitCode).toBe(0);
+          expect(help.stdout).toContain(`supabase storage ${leaf}`);
+          expect(help.stderr).toBe("");
+
+          const bad = yield* runSupabaseEffect(["storage", leaf, ...args, "--not-a-storage-flag"], {
+            cwd: projectDir,
+          });
+          expect(bad.exitCode).toBe(1);
+          const output = `${bad.stdout}${bad.stderr}`;
+          expect(output).toContain("Unrecognized flag: --not-a-storage-flag");
+          expect(output).not.toContain("must set the --experimental flag");
+        }),
+      ),
+    E2E_TIMEOUT_MS,
+  );
+
   it.live(
     "rejects passing both --local and --remote",
     () =>

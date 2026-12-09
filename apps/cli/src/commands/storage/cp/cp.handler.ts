@@ -5,7 +5,6 @@ import type { PlatformError } from "effect/PlatformError";
 
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import { requireTargetMutationConsent } from "../../../command-internal/hosted-consent/hosted-consent.ts";
@@ -61,7 +60,6 @@ interface CpSummary {
 export const storageCp = Effect.fn("storage.cp")(function* (flags: StorageCpFlags) {
   const output = yield* Output;
   const cliSettings = yield* CommandSettings;
-  const telemetryState = yield* TelemetryState;
   const linkedProjectCache = yield* LinkedProjectCache;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -79,7 +77,7 @@ export const storageCp = Effect.fn("storage.cp")(function* (flags: StorageCpFlag
 
   const linkedRef = yield* Ref.make(Option.none<string>());
 
-  yield* Effect.gen(function* () {
+  return yield* Effect.gen(function* () {
     yield* assertStorageWorkdir(cliSettings.workdir);
 
     const { target, projectRef } = yield* resolveStorageTarget(flags);
@@ -107,7 +105,7 @@ export const storageCp = Effect.fn("storage.cp")(function* (flags: StorageCpFlag
 
     const summary: CpSummary = { uploaded: [], downloaded: [] };
 
-    yield* connectStorageGateway(
+    return yield* connectStorageGateway(
       { projectRef, config: loaded.config, userAgent: cliSettings.userAgent },
       (gateway) =>
         Effect.gen(function* () {
@@ -153,12 +151,7 @@ export const storageCp = Effect.fn("storage.cp")(function* (flags: StorageCpFlag
             return yield* new StorageUnsupportedOperationError();
           }
 
-          if (output.format !== "text") {
-            yield* output.success("", {
-              uploaded: summary.uploaded,
-              downloaded: summary.downloaded,
-            });
-          }
+          return { output: { ...summary, message: "" as const } };
         }),
     );
   }).pipe(
@@ -172,7 +165,6 @@ export const storageCp = Effect.fn("storage.cp")(function* (flags: StorageCpFlag
         ),
       ),
     ),
-    Effect.ensuring(telemetryState.flush),
   );
 });
 

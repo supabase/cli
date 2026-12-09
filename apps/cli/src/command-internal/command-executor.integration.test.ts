@@ -4,7 +4,8 @@ import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stdio } fr
 import { Argument, Command, Flag } from "effect/cli";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
 import { Output } from "../shared/output/output.service.ts";
-import { mockContextualAnalytics, mockOutput } from "../../tests/helpers/mocks.ts";
+import { mockContextualAnalytics, mockOutput, processEnvLayer } from "../../tests/helpers/mocks.ts";
+import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import {
   buildTestRuntime,
   mockCommandPlatformApi,
@@ -23,6 +24,8 @@ import {
   withLegacyOutputHandler,
   withManagedHandler,
 } from "./command-executor.ts";
+import { ExperimentalRequiredError, requiredExperimentalAccess } from "./experimental-gate.ts";
+import { GLOBAL_FLAGS } from "./global-flags.ts";
 
 const runtime = Layer.merge(commandExecutorLayer, commandRuntimeLayer(["test"]));
 const collaborators = (out: ReturnType<typeof mockOutput>) =>
@@ -164,6 +167,72 @@ it.effect.each(["managed", "legacy"] as const)(
           collaborators(mockOutput({ format: "text" })),
           cache.layer,
           telemetry.layer,
+        ),
+      ),
+    );
+  },
+);
+
+it.effect.each(["json", "text"] as const)(
+  "enforces experimental access before managed acquisition and accounting in %s",
+  (format) => {
+    const cache = mockLinkedProjectCacheTracked();
+    const telemetry = mockTelemetryStateTracked();
+    const out = mockOutput({ format });
+    const analytics = mockContextualAnalytics();
+    let acquisitions = 0;
+    let resolutions = 0;
+    let entries = 0;
+    const required = Layer.effectDiscard(
+      Effect.sync(() => {
+        acquisitions++;
+      }),
+    );
+    const command = Command.make("test").pipe(
+      withManagedHandler({
+        config: {},
+        output,
+        runtime: { required, completion: commandRuntimeLayer(["test"]) },
+        resolveProject: () =>
+          Effect.sync(() => {
+            resolutions++;
+            return "parent";
+          }),
+        handler: () =>
+          Effect.sync(() => {
+            entries++;
+            return { output: { value: "done" } };
+          }),
+      }),
+      requiredExperimentalAccess.enforce,
+      Command.withGlobalFlags(GLOBAL_FLAGS),
+    );
+    const run = Command.runWith(command, { version: "test" });
+    const invoke = (args: string[]) => run(args).pipe(Effect.provideService(CliArgs, { args }));
+    return Effect.gen(function* () {
+      expect(yield* Effect.flip(invoke([]))).toBeInstanceOf(ExperimentalRequiredError);
+      expect(out.messages).toEqual([]);
+      expect([
+        acquisitions,
+        resolutions,
+        entries,
+        cache.cacheCount,
+        telemetry.flushCount,
+        analytics.captured.length,
+      ]).toEqual([0, 0, 0, 0, 0, 0]);
+      yield* invoke(["--experimental"]);
+      expect([acquisitions, resolutions, entries, cache.cacheCount, telemetry.flushCount]).toEqual([
+        1, 1, 1, 1, 1,
+      ]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          commandExecutorLayer,
+          collaborators(out),
+          cache.layer,
+          telemetry.layer,
+          analytics.layer,
+          processEnvLayer({}),
         ),
       ),
     );

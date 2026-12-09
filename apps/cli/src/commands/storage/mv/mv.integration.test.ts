@@ -275,11 +275,12 @@ describe("storage mv", () => {
       ).pipe(Effect.provide(layer), Effect.exit);
       expect(Exit.isSuccess(exit)).toBe(true);
       const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data?.["message"]).toBe("Successfully moved");
+      expect(success).toBeUndefined();
+      expect(Exit.isSuccess(exit) && exit.value.output).toEqual({ message: "" });
     });
   });
 
-  it.effect("targets the linked project's Storage host and flushes telemetry", () => {
+  it.effect("targets the linked project's Storage host without flushing telemetry", () => {
     const { layer, requests, telemetry, linkedCache } = setupStorage(tmp.current, {
       // No `--local`, so the linked path resolves the ref + service-role key.
       yes: true,
@@ -291,7 +292,7 @@ describe("storage mv", () => {
       ).pipe(Effect.provide(layer), Effect.exit);
       expect(Exit.isSuccess(exit)).toBe(true);
       expect(requests.some((r) => r.url.startsWith(`https://${VALID_REF}.supabase.co`))).toBe(true);
-      expect(telemetry.flushed).toBe(true);
+      expect(telemetry.flushed).toBe(false);
       expect(linkedCache.cached).toBe(true);
       expect(linkedCache.cachedRef).toBe(VALID_REF);
     });
@@ -372,8 +373,8 @@ describe("storage mv", () => {
         ).pipe(Effect.provide(layer), Effect.exit);
         expect(Exit.isSuccess(exit)).toBe(true);
         const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data?.["message"]).toBe("");
-        expect(success?.data?.["moved"]).toBe(1);
+        expect(success).toBeUndefined();
+        expect(Exit.isSuccess(exit) && exit.value.output).toEqual({ message: "", moved: 1 });
       });
     },
   );
@@ -406,7 +407,7 @@ describe("storage mv", () => {
         (r) => r.url.includes(MOVE) && sourceKeyOf(r.body) === "abstract.pdf",
       );
       expect(perObject?.url.startsWith(`https://${VALID_REF}.supabase.co`)).toBe(true);
-      expect(telemetry.flushed).toBe(true);
+      expect(telemetry.flushed).toBe(false);
       expect(linkedCache.cached).toBe(true);
     });
   });

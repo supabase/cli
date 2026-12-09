@@ -3,7 +3,6 @@ import { Effect, Option, Path, Ref } from "effect";
 
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import { requireTargetMutationConsent } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import type { StorageGateway } from "../../../command-internal/storage-gateway.ts";
@@ -32,13 +31,12 @@ import type { StorageMvFlags } from "./mv.command.ts";
 export const storageMv = Effect.fn("storage.mv")(function* (flags: StorageMvFlags) {
   const output = yield* Output;
   const cliSettings = yield* CommandSettings;
-  const telemetryState = yield* TelemetryState;
   const linkedProjectCache = yield* LinkedProjectCache;
   const posixPath = yield* Effect.provide(Path.Path, BunPath.layerPosix);
 
   const linkedRef = yield* Ref.make(Option.none<string>());
 
-  yield* Effect.gen(function* () {
+  return yield* Effect.gen(function* () {
     yield* assertStorageWorkdir(cliSettings.workdir);
 
     const { target, projectRef } = yield* resolveStorageTarget(flags);
@@ -68,7 +66,7 @@ export const storageMv = Effect.fn("storage.mv")(function* (flags: StorageMvFlag
       details: flags.recursive ? ["Every object under the source path is moved."] : [],
     });
 
-    yield* connectStorageGateway(
+    return yield* connectStorageGateway(
       { projectRef, config: loaded.config, userAgent: cliSettings.userAgent },
       (gateway) =>
         Effect.gen(function* () {
@@ -84,10 +82,7 @@ export const storageMv = Effect.fn("storage.mv")(function* (flags: StorageMvFlag
 
           if (result.moved) {
             yield* output.raw(`${result.message}\n`, "stderr");
-            if (output.format !== "text") {
-              yield* output.success("", { message: result.message });
-            }
-            return;
+            return { output: { message: "" as const } };
           }
 
           // Recursive fallback on `not_found`.
@@ -98,9 +93,7 @@ export const storageMv = Effect.fn("storage.mv")(function* (flags: StorageMvFlag
             `${srcParsed}/`,
             dstParsed,
           );
-          if (output.format !== "text") {
-            yield* output.success("", { message: "", moved });
-          }
+          return { output: { message: "" as const, moved } };
         }),
     );
   }).pipe(
@@ -114,7 +107,6 @@ export const storageMv = Effect.fn("storage.mv")(function* (flags: StorageMvFlag
         ),
       ),
     ),
-    Effect.ensuring(telemetryState.flush),
   );
 });
 

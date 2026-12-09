@@ -31,6 +31,8 @@ const testRoot = Command.make("supabase").pipe(
   Command.withGlobalFlags(GLOBAL_FLAGS),
 );
 
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
+
 function setup(
   args: ReadonlyArray<string>,
   configDir = "/tmp/supabase-storage-cp-jobs-test/.supabase",
@@ -38,6 +40,7 @@ function setup(
   const out = mockOutput({ format: "text" });
   const analytics = mockContextualAnalytics();
   const layer = Layer.mergeAll(
+    commandExecutorLayer,
     BunServices.layer,
     BunCrypto.layer,
     CliOutput.layer(textCliOutputFormatter()),
