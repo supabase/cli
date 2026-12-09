@@ -31,6 +31,7 @@ import {
   DebugFlag,
   WorkdirFlag,
 } from "../../command-internal/global-flags.ts";
+import { Output } from "../../shared/output/output.service.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
 import { Browser } from "../../shared/runtime/browser.service.ts";
 import {
@@ -438,16 +439,16 @@ describe("hosted bootstrap", () => {
           true,
           starter,
           true,
-          "json",
         );
         const createFlags = flags({ newProject: true, remote: Option.none() });
         yield* bootstrap(createFlags, Schedule.recurs(2)).pipe(Effect.provide(test.layer));
-        expect(test.opened).toEqual([]);
-        expect(JSON.parse(test.out.stdoutText)).toMatchObject({
-          template: "hosted-demo",
-          project_ref: COMPUTE_PROJECT_REF,
-          ready: true,
-        });
+        expect(test.opened).toEqual([`https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web/`]);
+        expect(test.out.messages).toContainEqual(
+          expect.objectContaining({
+            type: "success",
+            message: expect.stringContaining("Hosted app ready"),
+          }),
+        );
         const healthRoute = `GET /v1/projects/${COMPUTE_PROJECT_REF}/health`;
         expect(test.http.routeKeys.filter((route) => route === healthRoute)).toHaveLength(3);
         expect(
@@ -1240,5 +1241,76 @@ describe("hosted bootstrap agent text mode", () => {
       expect(test.opened).toEqual([]);
       expect(test.downloads).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+});
+
+describe("hosted bootstrap noninteractive guards", () => {
+  it.effect("requires authentication without starting browser login or asking for a code", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture({}, true, STARTER, true);
+      const settings = yield* CommandSettings.pipe(Effect.provide(test.layer));
+      const login = mockLoginApi();
+      const error = yield* bootstrap(flags()).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            test.layer,
+            Layer.succeed(CommandSettings, { ...settings, accessToken: Option.none() }),
+            Layer.succeed(AgentFlag, "yes"),
+            mockCommandCredentialsLayer,
+            login.layer,
+          ),
+        ),
+        Effect.flip,
+      );
+      expect(error._tag).toBe("AccessTokenRequiredError");
+      expect(error.message).toContain("supabase login");
+      expect(error.message).toContain("SUPABASE_ACCESS_TOKEN");
+      expect(test.out.promptTextCalls).toEqual([]);
+      expect(test.out.promptConfirmCalls).toEqual([]);
+      expect(test.out.promptSelectCalls).toEqual([]);
+      expect(login.loginCallCount).toBe(0);
+      expect(test.http.requests).toEqual([]);
+      expect(test.opened).toEqual([]);
+      expect(test.downloads).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect.each(["agent", "json"] as const)(
+    "rejects --new-project --yes before asking for project settings in %s mode",
+    (mode) =>
+      Effect.gen(function* () {
+        const test = yield* fixture({}, true, STARTER, true, mode === "json" ? "json" : undefined);
+        const output = yield* Output.pipe(Effect.provide(test.layer));
+        const passwords: string[] = [];
+        const error = yield* bootstrap(flags({ remote: Option.none(), newProject: true })).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              test.layer,
+              Layer.succeed(AgentFlag, mode === "agent" ? "yes" : "no"),
+              Layer.succeed(Output, {
+                ...output,
+                promptPassword: (message) =>
+                  Effect.sync(() => {
+                    passwords.push(message);
+                    return "unused";
+                  }),
+              }),
+            ),
+          ),
+          Effect.flip,
+        );
+        expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(error.message).toContain("supabase projects create");
+        for (const flag of ["--org-id", "--region", "--db-password", "--remote=<ref>"])
+          expect(error.message).toContain(flag);
+        expect(test.out.promptTextCalls).toEqual([]);
+        expect(test.out.promptConfirmCalls).toEqual([]);
+        expect(test.out.promptSelectCalls).toEqual([]);
+        expect(passwords).toEqual([]);
+        expect(test.http.requests).toEqual([]);
+        expect(test.statements).toEqual([]);
+        expect(test.opened).toEqual([]);
+        expect(test.downloads).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 });
