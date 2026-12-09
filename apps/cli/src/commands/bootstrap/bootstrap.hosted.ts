@@ -128,6 +128,10 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       if (flags.newProject && explicit) {
         return yield* invalid("--new-project conflicts with a project selector.");
       }
+      if (flags.newProject && !interactive)
+        return yield* invalid(
+          `Hosted bootstrap cannot ask for new-project settings in this run. Create the project first with \`supabase projects create\` using explicit --org-id, --region and --db-password options, then run \`supabase bootstrap ${starter.name} --remote=<ref>\`.`,
+        );
       if (interactive) yield* ensureLogin({ openBrowser: true });
       else if (Option.isNone(yield* resolveAccessToken))
         return yield* new AccessTokenRequiredError({
