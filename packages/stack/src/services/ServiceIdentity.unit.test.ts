@@ -75,7 +75,7 @@ it.effect("sets the Node heap limit of pg-meta, Storage and Studio only when hea
     const databaseUrl = "postgresql://localhost/postgres";
     const envs = (heapMb?: number) => {
       const heap = heapMb === undefined ? {} : { heapMb };
-      return Effect.all([
+      return [
         Schema.decodeEffect(Pgmeta.Creation)({
           service: "pgmeta",
           pin: selection.pgmeta,
@@ -91,16 +91,18 @@ it.effect("sets the Node heap limit of pg-meta, Storage and Studio only when hea
           pin: selection.studio,
           config: { databaseUrl, ...heap },
         }).pipe(Effect.flatMap((creation) => Studio.makeSpec().env(creation, new Map(), false))),
-      ]);
+      ];
     };
 
-    for (const env of yield* envs(1024)) {
+    for (const env of yield* Effect.all(envs(1024))) {
       expect(env.NODE_OPTIONS).toBe("--max-old-space-size=1024 --max-semi-space-size=2");
     }
-    for (const env of yield* envs()) {
+    for (const env of yield* Effect.all(envs())) {
       expect(env).not.toHaveProperty("NODE_OPTIONS");
     }
-    expect(Exit.isFailure(yield* Effect.exit(envs(32)))).toBe(true);
+    for (const env of envs(32)) {
+      expect(Exit.isFailure(yield* Effect.exit(env))).toBe(true);
+    }
   }),
 );
 
