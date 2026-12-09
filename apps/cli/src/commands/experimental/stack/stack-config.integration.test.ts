@@ -218,6 +218,34 @@ max_rows = 250
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
+  it.effect("hands pg-meta, Storage and Studio their heap_mb only when set", () =>
+    Effect.gen(function* () {
+      const heaps = (name: string, sections: string) =>
+        Effect.gen(function* () {
+          const config = yield* load(yield* project(`project_id = "${name}"\n${sections}`));
+          const services = byService(yield* config.creations(name));
+          return (["pgmeta", "storage", "studio"] as const).map(
+            (service) => services.get(service)?.config,
+          );
+        });
+
+      expect(
+        yield* heaps(
+          "stack-config-heap",
+          [
+            "[experimental.stack]\nenabled = true",
+            "[experimental.stack.pgmeta]\nheap_mb = 1024",
+            "[experimental.stack.storage]\nheap_mb = 512",
+            "[experimental.stack.studio]\nheap_mb = 768\n",
+          ].join("\n"),
+        ),
+      ).toMatchObject([{ heapMb: 1024 }, { heapMb: 512 }, { heapMb: 768 }]);
+      for (const config of yield* heaps("stack-config-no-heap", "")) {
+        expect(config).not.toHaveProperty("heapMb");
+      }
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
   it.effect("leaves stack-opt-in init listeners automatic except disabled pooler", () =>
     Effect.gen(function* () {
       const root = yield* project(

@@ -140,6 +140,32 @@ enabled = false
     }),
   );
 
+  it.effect("applies an env-only heap limit next to the bare experimental.stack gate", () =>
+    Effect.gen(function* () {
+      const root = yield* project(
+        'project_id = "stack-config-env-heap"\n[experimental]\nstack = true\n',
+      );
+      const creations = yield* withEnvVar(
+        "SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB",
+        "512",
+        load(root).pipe(Effect.flatMap((config) => config.creations("stack-config-env-heap"))),
+      );
+      expect(service(creations, "pgmeta")?.config).toEqual({ heapMb: 512 });
+      expect(service(creations, "studio")?.config).not.toHaveProperty("heapMb");
+
+      const exit = yield* withEnvVar(
+        "SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB",
+        "10",
+        load(root),
+      ).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(String(exit.cause)).toContain("SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB");
+        expect(String(exit.cause)).toContain("between 64 and 65536 MiB");
+      }
+    }),
+  );
+
   it.effect("applies the OrioleDB environment override before checking the catalog", () =>
     Effect.gen(function* () {
       const root = yield* project('project_id = "stack-config-env-orioledb"\n');

@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Schema } from "effect";
+import * as Pgmeta from "./Pgmeta.ts";
 import * as Realtime from "./Realtime.ts";
 import type { ServiceEndpoint } from "./Recipe.ts";
 import * as Rest from "./Rest.ts";
@@ -66,6 +67,40 @@ it.effect("forwards the PostgREST pool size only when dbPool is set", () =>
     expect((yield* restEnv({ databaseUrl, dbPool: 10 })).PGRST_DB_POOL).toBe("10");
     expect(yield* restEnv({ databaseUrl })).not.toHaveProperty("PGRST_DB_POOL");
     expect(Exit.isFailure(yield* Effect.exit(restEnv({ databaseUrl, dbPool: 0 })))).toBe(true);
+  }),
+);
+
+it.effect("sets the Node heap limit of pg-meta, Storage and Studio only when heapMb is set", () =>
+  Effect.gen(function* () {
+    const databaseUrl = "postgresql://localhost/postgres";
+    const envs = (heapMb?: number) => {
+      const heap = heapMb === undefined ? {} : { heapMb };
+      return Effect.all([
+        Schema.decodeEffect(Pgmeta.Creation)({
+          service: "pgmeta",
+          pin: selection.pgmeta,
+          config: { databaseUrl, ...heap },
+        }).pipe(Effect.flatMap((creation) => Pgmeta.makeSpec().env(creation, new Map(), false))),
+        Schema.decodeEffect(Storage.Creation)({
+          service: "storage",
+          pin: selection.storage,
+          config: { databaseUrl, filePath: "/tmp/uploads", ...heap },
+        }).pipe(Effect.flatMap((creation) => Storage.makeSpec().env(creation, new Map(), false))),
+        Schema.decodeEffect(Studio.Creation)({
+          service: "studio",
+          pin: selection.studio,
+          config: { databaseUrl, ...heap },
+        }).pipe(Effect.flatMap((creation) => Studio.makeSpec().env(creation, new Map(), false))),
+      ]);
+    };
+
+    for (const env of yield* envs(1024)) {
+      expect(env.NODE_OPTIONS).toBe("--max-old-space-size=1024 --max-semi-space-size=2");
+    }
+    for (const env of yield* envs()) {
+      expect(env).not.toHaveProperty("NODE_OPTIONS");
+    }
+    expect(Exit.isFailure(yield* Effect.exit(envs(32)))).toBe(true);
   }),
 );
 

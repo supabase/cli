@@ -405,6 +405,15 @@ uploads live in `stacks/<stack-id>/uploads`, command scratch output (pgdelta deb
 bundling) in `tmp`, the release-check cache in `cli-latest`, and service versions come from
 `supabase/supabase.lock`. See [Supabase home](supabase-home.md).
 
+pg-meta, Storage and Studio run with the Node old-space limit their artifact sets: 96, 128 and
+192 MiB. Override it with `heap_mb` (MiB, 64 to 65536) under `[experimental.stack.pgmeta]`,
+`[experimental.stack.storage]` or `[experimental.stack.studio]`, or with
+`SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB`, `SUPABASE_EXPERIMENTAL_STACK_STORAGE_HEAP_MB` or
+`SUPABASE_EXPERIMENTAL_STACK_STUDIO_HEAP_MB`; a value below the default can make the service run out
+of memory. Run `supabase stack stop` and then `supabase stack start` to apply a change. A config
+file that holds these tables turns the stack on with an `[experimental.stack]` table
+(`enabled = true`), since the boolean `experimental.stack = true` cannot hold them.
+
 ## Service versions
 
 A stack runs the service versions pinned in `supabase/supabase.lock`, which `supabase start` writes
