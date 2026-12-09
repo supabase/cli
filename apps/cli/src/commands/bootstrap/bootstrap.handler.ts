@@ -66,7 +66,7 @@ import {
   HostedTemplateManifest,
 } from "./bootstrap.templates.ts";
 import { waitForProjectHealth } from "./bootstrap.health.ts";
-import { bootstrapHosted, savedHostedLaunch } from "./bootstrap.hosted.ts";
+import { bootstrapHosted } from "./bootstrap.hosted.ts";
 import type { BootstrapFlags } from "./bootstrap.command.ts";
 
 const SCRATCH_TEMPLATE: StarterTemplate = {
@@ -84,14 +84,6 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
   const templateService = yield* TemplateService;
   const telemetryState = yield* TelemetryState;
   return yield* Effect.gen(function* () {
-    if (Option.isSome(flags.template)) {
-      const saved = yield* savedHostedLaunch(flags.template.value);
-      if (saved !== undefined)
-        return yield* bootstrapHosted(saved.starter, flags, {
-          reopenReceipt: saved.receipt,
-          projectReadinessSchedule: retrySchedule,
-        });
-    }
     const samples = yield* templateService.listSamples;
     const allTemplates = [...samples, SCRATCH_TEMPLATE];
     let starter: StarterTemplate;
