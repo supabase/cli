@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schedule } from "effect";
@@ -40,7 +41,7 @@ import { StorageGatewayStatusError } from "../../command-internal/storage-gatewa
 import { BootstrapHealthError, BootstrapInvalidTemplateError } from "./bootstrap.errors.ts";
 import { bootstrap } from "./bootstrap.handler.ts";
 import { applyHostedMigrations } from "./bootstrap.migrations.ts";
-import { bootstrapHosted } from "./bootstrap.hosted.ts";
+import { bootstrapHosted, savedHostedLaunch } from "./bootstrap.hosted.ts";
 import type { BootstrapFlags } from "./bootstrap.command.ts";
 
 const IMMEDIATE = Schedule.recurs(1);
@@ -318,16 +319,183 @@ describe("hosted bootstrap", () => {
       const test = yield* fixture(deploymentRoutes());
       yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
       const requests = test.http.requests.length;
-      const error = yield* bootstrapHosted(
-        STARTER,
-        flags({ newProject: true, remote: Option.none() }),
-      ).pipe(Effect.provide(test.layer), Effect.flip);
+      const error = yield* bootstrap(flags({ newProject: true, remote: Option.none() })).pipe(
+        Effect.provide(test.layer),
+        Effect.flip,
+      );
       expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
       expect(error.message).toContain("existing project");
       expect(test.http.requests).toHaveLength(requests);
       expect(test.downloads).toHaveLength(1);
       expect(test.opened).toHaveLength(1);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect(
+    "preserves a legacy mixed-case pending project intent without creating another project",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const starter = { ...STARTER, name: "Hosted-Demo" };
+        const test = yield* fixture({}, true, starter);
+        const directory = path.join(test.project.dir, "supabase", ".temp");
+        yield* fs.makeDirectory(directory, { recursive: true });
+        const pending = path.join(
+          directory,
+          `bootstrap-${createHash("sha256").update(starter.name).digest("hex")}.json.pending-project`,
+        );
+        yield* fs.writeFileString(pending, JSON.stringify({ identity: "legacy request" }));
+        const error = yield* bootstrap(
+          flags({ template: Option.some(starter.name), remote: Option.none(), newProject: true }),
+        ).pipe(Effect.provide(test.layer), Effect.flip);
+        expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(error.message).toContain("unknown outcome");
+        expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
+        expect(test.opened).toEqual([]);
+        expect(yield* fs.readFileString(pending)).toContain("legacy request");
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("reopens a named saved launch case-insensitively without fetching the catalog", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(deploymentRoutes());
+      yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
+      let listed = false;
+      const templates = Layer.succeed(TemplateService, {
+        listSamples: Effect.sync(() => {
+          listed = true;
+        }).pipe(Effect.andThen(Effect.die("catalog unavailable"))),
+        download: () => Effect.die("saved launch must not download"),
+      });
+      const requests = test.http.requests.length;
+      yield* bootstrap(flags({ template: Option.some(STARTER.name.toUpperCase()) })).pipe(
+        Effect.provide(Layer.mergeAll(test.layer, templates)),
+      );
+      expect(listed).toBe(false);
+      const saved = yield* savedHostedLaunch(STARTER.name.toUpperCase()).pipe(
+        Effect.provide(test.layer),
+      );
+      expect(saved?.starter.name).toBe(STARTER.name);
+      expect(test.opened).toHaveLength(2);
+      expect(test.downloads).toHaveLength(1);
+      expect(test.http.requests.slice(requests).every((request) => request.method === "GET")).toBe(
+        true,
+      );
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect.each([
+    "url",
+    "profile",
+    "apiUrl",
+    "projectHost",
+    "compute",
+    "readinessPath",
+    "storage",
+    "acceptedSpec",
+    "imageVersion",
+  ] as const)("refuses an unsafe saved %s without downloading or mutating", (field) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const test = yield* fixture(deploymentRoutes());
+      yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
+      const file = path.join(
+        test.project.dir,
+        "supabase",
+        ".temp",
+        `bootstrap-${createHash("sha256").update(STARTER.name).digest("hex")}.json`,
+      );
+      const receipt = JSON.parse(yield* fs.readFileString(file));
+      const identity = JSON.parse(receipt.identity);
+      if (field === "acceptedSpec" || field === "imageVersion") delete receipt[field];
+      else if (field === "compute") identity.hosted.compute = "../web";
+      else if (field === "readinessPath") identity.hosted.readinessPath = "//attacker.example";
+      else if (field === "storage")
+        identity.hosted.storage = [{ name: "duplicate" }, { name: "duplicate" }];
+      else identity[field] = field === "url" ? "https://attacker.example/source" : "different";
+      receipt.identity = JSON.stringify(identity);
+      yield* fs.writeFileString(file, JSON.stringify(receipt));
+      const requests = test.http.requests.length;
+      const error = yield* bootstrap(flags()).pipe(Effect.provide(test.layer), Effect.flip);
+      expect(error).toBeDefined();
+      expect(test.http.requests.slice(requests).every((request) => request.method === "GET")).toBe(
+        true,
+      );
+      expect(test.downloads).toHaveLength(1);
+      expect(test.opened).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect.each(["missing", "incomplete", "changed"] as const)(
+    "refuses a saved launch that became %s before the lease",
+    (change) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const test = yield* fixture(deploymentRoutes());
+        yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
+        const saved = yield* savedHostedLaunch(STARTER.name).pipe(Effect.provide(test.layer));
+        expect(saved).toBeDefined();
+        if (saved === undefined) return;
+        const file = path.join(
+          test.project.dir,
+          "supabase",
+          ".temp",
+          `bootstrap-${createHash("sha256").update(STARTER.name).digest("hex")}.json`,
+        );
+        if (change === "missing") yield* fs.remove(file);
+        else {
+          const receipt = JSON.parse(yield* fs.readFileString(file));
+          if (change === "incomplete") receipt.deployed = false;
+          else receipt.imageVersion = "different";
+          yield* fs.writeFileString(file, JSON.stringify(receipt));
+        }
+        const requests = test.http.requests.length;
+        const error = yield* bootstrapHosted(saved.starter, flags(), {
+          reopenReceipt: saved.receipt,
+        }).pipe(Effect.provide(test.layer), Effect.flip);
+        expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(error.message).toContain("changed before");
+        expect(test.http.requests).toHaveLength(requests);
+        expect(test.downloads).toHaveLength(1);
+        expect(test.opened).toHaveLength(1);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect.each([undefined, ""])(
+    "does not report a launch without an image version (%s)",
+    (imageVersion) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const resource = computeResource({
+          name: "web",
+          runtime: "node",
+          ...(imageVersion === undefined ? {} : { imageVersion }),
+        });
+        const test = yield* fixture({
+          ...deploymentRoutes(),
+          [`POST ${computeRoute("/web/deploy")}`]: { status: 202, body: { data: resource } },
+          [`GET ${computeRoute("/web")}`]: { status: 200, body: { data: resource } },
+        });
+        const error = yield* bootstrap(flags()).pipe(Effect.provide(test.layer), Effect.flip);
+        expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(error.message).toContain("image version");
+        expect(test.opened).toEqual([]);
+        expect(test.http.routeKeys).not.toContain("GET /compute/v1/web/health");
+        expect(test.out.messages.some((message) => message.type === "success")).toBe(false);
+        const file = path.join(
+          test.project.dir,
+          "supabase",
+          ".temp",
+          `bootstrap-${createHash("sha256").update(STARTER.name).digest("hex")}.json`,
+        );
+        const receipt = JSON.parse(yield* fs.readFileString(file));
+        expect(receipt.deployed).toBe(false);
+        expect(receipt.acceptedSpec).toBeDefined();
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
   it.effect("reopens a completed launch using its saved manifest after catalog changes", () =>
@@ -389,12 +557,13 @@ describe("hosted bootstrap", () => {
   );
 
   it.effect.each([
-    { buildState: "building" as const, missingIdentity: false },
-    { buildState: "failed" as const, missingIdentity: false },
-    { buildState: "active" as const, missingIdentity: true },
+    { buildState: "building" as const, missingIdentity: false, deleting: false },
+    { buildState: "failed" as const, missingIdentity: false, deleting: false },
+    { buildState: "active" as const, missingIdentity: true, deleting: false },
+    { buildState: "active" as const, missingIdentity: false, deleting: true },
   ])(
-    "refuses unsafe completed-launch reopen (build: $buildState, missing identity: $missingIdentity)",
-    ({ buildState, missingIdentity }) =>
+    "refuses unsafe completed-launch reopen (build: $buildState, missing identity: $missingIdentity, deleting: $deleting)",
+    ({ buildState, missingIdentity, deleting }) =>
       Effect.gen(function* () {
         const test = yield* fixture({
           ...deploymentRoutes(),
@@ -404,7 +573,13 @@ describe("hosted bootstrap", () => {
               status: 200,
               body: {
                 data: [
-                  computeResource({ name: "web", runtime: "node", imageVersion: "v1", buildState }),
+                  computeResource({
+                    name: "web",
+                    runtime: "node",
+                    imageVersion: "v1",
+                    buildState,
+                    deleting,
+                  }),
                 ],
               },
             },

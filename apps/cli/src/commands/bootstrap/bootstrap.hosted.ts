@@ -51,17 +51,74 @@ const Receipt = Schema.Struct({
   buckets: Schema.Array(Schema.String),
   deployed: Schema.Boolean,
   sourceHash: Schema.String,
+  templateName: Schema.optionalKey(Schema.String),
   createdProject: Schema.optionalKey(Schema.Boolean),
   acceptedSpec: Schema.optionalKey(Schema.String),
   imageVersion: Schema.optionalKey(Schema.String),
 });
 type Receipt = typeof Receipt.Type;
 const invalid = (message: string) => new BootstrapInvalidTemplateError({ message });
+const SavedIdentity = Schema.Struct({
+  url: Schema.String,
+  hosted: HostedTemplateManifest,
+  profile: Schema.String,
+  apiUrl: Schema.String,
+  projectHost: Schema.String,
+});
+
+const receiptFile = (path: Path.Path, workdir: string, name: string) =>
+  path.join(
+    workdir,
+    "supabase",
+    ".temp",
+    `bootstrap-${createHash("sha256").update(name).digest("hex")}.json`,
+  );
+
+const readReceipt = Effect.fn("bootstrap.hosted.readReceipt")(function* (name: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const settings = yield* CommandSettings;
+  const canonicalPath = receiptFile(path, settings.workdir, name.toLowerCase());
+  const originalPath = receiptFile(path, settings.workdir, name);
+  for (const file of new Set([canonicalPath, originalPath])) {
+    const receipt = yield* fs.readFileString(file).pipe(
+      Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Receipt))),
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
+    );
+    if (receipt !== undefined) return { path: file, receipt };
+  }
+  const legacyPendingProject = yield* fs.exists(`${originalPath}.pending-project`);
+  return { path: legacyPendingProject ? originalPath : canonicalPath, receipt: undefined };
+});
+
+export const savedHostedLaunch = Effect.fn("bootstrap.hosted.readSavedLaunch")(function* (
+  name: string,
+) {
+  const { receipt } = yield* readReceipt(name);
+  if (receipt?.deployed !== true) return undefined;
+  if (
+    receipt.templateName !== undefined &&
+    receipt.templateName.toLowerCase() !== name.toLowerCase()
+  )
+    return yield* invalid("The saved launch template name differs from the requested template.");
+  const saved = yield* Schema.decodeEffect(Schema.fromJsonString(SavedIdentity))(receipt.identity);
+  return {
+    starter: {
+      name: receipt.templateName ?? name,
+      description: "Saved hosted launch",
+      start: "",
+      url: saved.url,
+      hosted: saved.hosted,
+    },
+    receipt: JSON.stringify(receipt),
+  };
+});
 
 export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
   starter: StarterTemplate & { readonly hosted: HostedTemplateManifest },
   flags: BootstrapFlags,
   options: {
+    readonly reopenReceipt?: string;
     readonly readinessSchedule?: Schedule.Schedule<unknown>;
     readonly pollSchedule?: Schedule.Schedule<unknown>;
     readonly projectReadinessSchedule?: Schedule.Schedule<unknown>;
@@ -133,10 +190,49 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           ),
         ),
       );
+      const savedReceipt = yield* readReceipt(starter.name);
+      const receiptPath = savedReceipt.path;
+      let receipt = savedReceipt.receipt;
+      if (
+        options.reopenReceipt !== undefined &&
+        (receipt?.deployed !== true || JSON.stringify(receipt) !== options.reopenReceipt)
+      )
+        return yield* invalid(
+          "The saved launch changed before it could be reopened. Retry the command.",
+        );
+      const identity = JSON.stringify({
+        url: starter.url,
+        hosted: starter.hosted,
+        profile: settings.profile,
+        apiUrl: settings.apiUrl,
+        projectHost: settings.projectHost,
+      });
       let manifest = starter.hosted;
+      let sourceUrl = starter.url;
+      if (receipt !== undefined) {
+        if (receipt.identity !== identity && !receipt.deployed)
+          return yield* invalid(
+            `The saved launch for ${starter.name} uses a different template manifest. Restore the original template to retry, or use a separate workdir and a different project.`,
+          );
+        const saved = yield* Schema.decodeEffect(Schema.fromJsonString(SavedIdentity))(
+          receipt.identity,
+        );
+        if (
+          saved.profile !== settings.profile ||
+          saved.apiUrl !== settings.apiUrl ||
+          saved.projectHost !== settings.projectHost
+        )
+          return yield* invalid(
+            "The saved launch uses a different account or API configuration. Restore that configuration to reopen it.",
+          );
+        if (receipt.deployed) {
+          manifest = saved.hosted;
+          sourceUrl = saved.url;
+        }
+      }
       yield* validateComputeName(manifest.compute);
-      let readinessPath = manifest.readinessPath ?? "/";
-      let launchPath = manifest.launchPath ?? "/";
+      const readinessPath = manifest.readinessPath ?? "/";
+      const launchPath = manifest.launchPath ?? "/";
       for (const [label, value] of [
         ["readinessPath", readinessPath],
         ["launchPath", launchPath],
@@ -147,13 +243,13 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           );
       }
       const templateUrl = yield* Effect.try({
-        try: () => new URL(starter.url),
+        try: () => new URL(sourceUrl),
         catch: () => invalid("Hosted templates require a valid GitHub source URL."),
       });
       if (!isGithubTemplateUrl(templateUrl)) {
         return yield* invalid("Hosted templates require an HTTPS GitHub tree source URL.");
       }
-      let bucketNames = (manifest.storage ?? []).map((bucket) => bucket.name);
+      const bucketNames = (manifest.storage ?? []).map((bucket) => bucket.name);
       if (
         new Set(bucketNames).size !== bucketNames.length ||
         bucketNames.some((name) => !/^[a-z0-9][a-z0-9._-]{0,62}$/.test(name))
@@ -163,54 +259,6 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         );
       }
       yield* rejectComputeEnvOutput();
-      const identity = JSON.stringify({
-        url: starter.url,
-        hosted: manifest,
-        profile: settings.profile,
-        apiUrl: settings.apiUrl,
-        projectHost: settings.projectHost,
-      });
-      const receiptPath = path.join(
-        settings.workdir,
-        "supabase",
-        ".temp",
-        `bootstrap-${createHash("sha256").update(starter.name).digest("hex")}.json`,
-      );
-      let receipt: Receipt | undefined = yield* fs.readFileString(receiptPath).pipe(
-        Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Receipt))),
-        Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
-      );
-      if (receipt !== undefined && receipt.identity !== identity) {
-        if (!receipt.deployed)
-          return yield* invalid(
-            `The saved launch for ${starter.name} uses a different template manifest. Restore the original template to retry, or use a separate workdir and a different project.`,
-          );
-        const saved = yield* Schema.decodeEffect(
-          Schema.fromJsonString(
-            Schema.Struct({
-              hosted: HostedTemplateManifest,
-              profile: Schema.String,
-              apiUrl: Schema.String,
-              projectHost: Schema.String,
-            }),
-          ),
-        )(receipt.identity);
-        if (
-          saved.profile !== settings.profile ||
-          saved.apiUrl !== settings.apiUrl ||
-          saved.projectHost !== settings.projectHost
-        )
-          return yield* invalid(
-            "The saved launch uses a different account or API configuration. Restore that configuration to reopen it.",
-          );
-        manifest = saved.hosted;
-        readinessPath = manifest.readinessPath ?? "/";
-        launchPath = manifest.launchPath ?? "/";
-        bucketNames = (manifest.storage ?? []).map((bucket) => bucket.name);
-        yield* validateComputeName(manifest.compute);
-        if (!isAppPath(readinessPath) || !isAppPath(launchPath))
-          return yield* invalid("The saved launch contains an invalid application path.");
-      }
       const explicit = Option.isSome(flags.remote) || Option.isSome(flags.projectRef);
       if (flags.newProject && explicit) {
         return yield* invalid("--new-project conflicts with a project selector.");
@@ -304,7 +352,10 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       if (receipt?.acceptedSpec !== undefined && collision !== undefined) {
         if (
           receipt.deployed &&
-          (collision.buildState !== "active" || receipt.imageVersion === undefined)
+          (collision.deleting === true ||
+            collision.buildState !== "active" ||
+            receipt.imageVersion === undefined ||
+            receipt.imageVersion.length === 0)
         )
           return yield* invalid(
             "The saved deployment is not an identifiable active build. Reconcile the Compute deployment before reopening it.",
@@ -363,7 +414,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         if (projectRef !== undefined) return yield* finish(projectRef);
       }
       const workdir = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-bootstrap-" });
-      yield* templates.download(starter.url, workdir);
+      yield* templates.download(sourceUrl, workdir);
       const resolved = yield* loadLiteralCliConfig(workdir).pipe(
         Effect.catchTag("CliConfigLoadError", (error) => invalid(error.message)),
       );
@@ -467,6 +518,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           deployed: false,
           sourceHash,
           createdProject: true,
+          templateName: starter.name,
         };
         yield* fs.makeDirectory(path.dirname(receiptPath), { recursive: true });
         yield* fs.writeFileString(`${receiptPath}.tmp`, JSON.stringify(receipt));
@@ -483,7 +535,14 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
             "The newly created project already contains the template's compute name.",
           );
       }
-      receipt ??= { identity, projectRef, buckets: [], deployed: false, sourceHash };
+      receipt ??= {
+        identity,
+        projectRef,
+        buckets: [],
+        deployed: false,
+        sourceHash,
+        templateName: starter.name,
+      };
       yield* writeReceipt();
       if (manifest.storage !== undefined && manifest.storage.length > 0) {
         const { serviceRole } = extractServiceKeys(yield* getProjectApiKeys(projectRef));
@@ -576,10 +635,14 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           },
           ...(options.pollSchedule === undefined ? {} : { pollSchedule: options.pollSchedule }),
         });
+        if (deployed.image_version === undefined || deployed.image_version.length === 0)
+          return yield* invalid(
+            "The current Compute API did not identify the deployed image version. Reconcile this deployment before retrying; bootstrap cannot report a safely identifiable launch.",
+          );
         receipt = {
           ...receipt,
           deployed: true,
-          ...(deployed.image_version === undefined ? {} : { imageVersion: deployed.image_version }),
+          imageVersion: deployed.image_version,
         };
         yield* writeReceipt();
       }
