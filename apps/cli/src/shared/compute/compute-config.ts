@@ -36,6 +36,7 @@ export interface ComputeEntry {
   readonly source?: string;
   readonly main?: string;
   readonly exclude?: ReadonlyArray<string>;
+  readonly legacy_source_tree_bundling?: boolean;
 }
 
 export interface ComputeSection {
@@ -150,6 +151,10 @@ export function readComputeSection(compute: unknown): ComputeSection {
       source: stringOrUndefined(value["source"]),
       main: recordedStringOrUndefined(value["main"]),
       exclude: patternsOrUndefined(value["exclude"]),
+      legacy_source_tree_bundling:
+        typeof value["legacy_source_tree_bundling"] === "boolean"
+          ? value["legacy_source_tree_bundling"]
+          : undefined,
     };
   }
 

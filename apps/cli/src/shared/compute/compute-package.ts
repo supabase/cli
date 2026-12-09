@@ -187,13 +187,31 @@ const collectEntries = (
     return { entries, excludedCount } satisfies CollectedEntries;
   });
 
+/**
+ * With `prefix`, the directory's entries are stored under that path instead of at the archive
+ * root, and `extraFiles` are added as regular files at the paths given.
+ */
 export const packageComputeDirectory = Effect.fn("Compute.package")(function* (
   dir: string,
   exclude: ComputeExcludeMatcher = NO_COMPUTE_EXCLUSIONS,
+  options: {
+    readonly prefix?: string;
+    readonly extraFiles?: ReadonlyArray<{ readonly path: string; readonly contents: Uint8Array }>;
+  } = {},
 ) {
   const path = yield* Path.Path;
   const collected = yield* collectEntries(path, dir, "", exclude);
+  const prefix = options.prefix ?? "";
+  const entries: Array<TarEntry> = collected.entries.map((entry) =>
+    prefix === "" ? entry : { ...entry, path: `${prefix}/${entry.path}` },
+  );
+  for (const file of options.extraFiles ?? []) {
+    entries.push({ path: file.path, contents: file.contents, mode: 0o644, mtime: 0 });
+  }
+  return yield* archiveEntries({ entries, excludedCount: collected.excludedCount });
+});
 
+const archiveEntries = Effect.fnUntraced(function* (collected: CollectedEntries) {
   const tar = yield* createTar(collected.entries);
   const archive = yield* Effect.try({
     try: () => gzipSync(tar),
