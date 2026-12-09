@@ -47,11 +47,11 @@
   },
   "dependencies": {
     "eciesjs": "^0.5.1",
-    "jose": "^6.2.18"
+    "jose": "^6.2.19"
   },
   "devDependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
-    "@anthropic-ai/sdk": "^1.14.0",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.333",
+    "@anthropic-ai/sdk": "^1.15.0",
     "@clack/prompts": "^1.9.0",
     "@effect/platform-bun": "catalog:",
     "@effect/sql-pg": "catalog:",
@@ -76,7 +76,7 @@
     "esbuild": "^0.28.2",
     "pg": "^8.23.1",
     "pg-copy-streams": "^7.0.0",
-    "posthog-node": "^6.2.0",
+    "posthog-node": "^6.2.1",
     "prettier": "3.10.1",
     "semantic-release": "catalog:",
     "smol-toml": "^1.9.1",
