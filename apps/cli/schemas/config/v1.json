@@ -4339,6 +4339,19 @@
                       "pattern": "^env\\((.*)\\)$"
                     }
                   ]
+                },
+                "legacy_source_tree_bundling": {
+                  "description": "For the `functions` runtime only: also upload the files the entry's imports reach\noutside `source`, up to the git root, found the way `supabase functions deploy`\nfinds them, including an import map that the `deno.json` in `source` points to.\nA compatibility mode for Edge Functions that share code outside their folder.",
+                  "examples": [true],
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^env\\((.*)\\)$"
+                    }
+                  ]
                 }
               },
               "additionalProperties": false
@@ -9348,6 +9361,19 @@
                                     "items": {
                                       "type": "string"
                                     }
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^env\\((.*)\\)$"
+                                  }
+                                ]
+                              },
+                              "legacy_source_tree_bundling": {
+                                "description": "For the `functions` runtime only: also upload the files the entry's imports reach\noutside `source`, up to the git root, found the way `supabase functions deploy`\nfinds them, including an import map that the `deno.json` in `source` points to.\nA compatibility mode for Edge Functions that share code outside their folder.",
+                                "examples": [true],
+                                "anyOf": [
+                                  {
+                                    "type": "boolean"
                                   },
                                   {
                                     "type": "string",

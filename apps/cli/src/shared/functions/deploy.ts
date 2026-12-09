@@ -1192,6 +1192,51 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
   return files;
 });
 
+interface LegacySourceTreeFile {
+  /** Forward-slash path relative to the project root. */
+  readonly path: string;
+  readonly contents: Uint8Array;
+}
+
+/**
+ * The files `functions deploy` would upload for one function with no static files: its import
+ * walk from the entry, bounded by the git root, plus its import map and local import-map
+ * targets. Only warnings reach `onWarning`; the per-file upload lines stay with deploy.
+ */
+export const collectLegacySourceTree = Effect.fn("functions.collectLegacySourceTree")(
+  function* (input: {
+    readonly name: string;
+    readonly projectRoot: string;
+    readonly entrypoint: string;
+    readonly importMap: string;
+    readonly onWarning: (text: string) => Effect.Effect<void>;
+  }) {
+    const path = yield* Path.Path;
+    const sourceRoot = yield* resolveFunctionsSourceRoot(input.projectRoot);
+    const config: ResolvedDeployFunctionConfig = {
+      slug: input.name,
+      enabled: true,
+      entrypoint: input.entrypoint,
+      importMap: input.importMap,
+      staticFiles: [],
+      env: {},
+    };
+    const files = yield* collectSourceDeployFiles(
+      sourceRoot,
+      input.projectRoot,
+      config,
+      createSourceMetadata(path, input.projectRoot, config),
+      (text) => (text.startsWith("WARN:") ? input.onWarning(text) : Effect.void),
+    );
+    const collected: Array<LegacySourceTreeFile> = [];
+    for (const file of files) {
+      const contents = yield* Effect.promise(() => file.arrayBuffer());
+      collected.push({ path: file.name, contents: new Uint8Array(contents) });
+    }
+    return collected;
+  },
+);
+
 /**
  * Server-recorded metadata paths are anchored at the workdir, with forward slashes regardless of
  * platform — see the note in `deployViaApi`.

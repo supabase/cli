@@ -274,7 +274,6 @@
     "apps/cli/src/commands/experimental/compute/delete/delete.handler.ts": 1,
     "apps/cli/src/commands/experimental/compute/list/list.handler.ts": 1,
     "apps/cli/src/commands/experimental/compute/new/new.handler.ts": 1,
-    "apps/cli/src/commands/experimental/compute/push/push.handler.ts": 1,
     "apps/cli/src/commands/feedback/add/add.handler.ts": 1,
     "apps/cli/src/commands/feedback/delete/delete.handler.ts": 1,
     "apps/cli/src/commands/feedback/feedback.layers.ts": 1,

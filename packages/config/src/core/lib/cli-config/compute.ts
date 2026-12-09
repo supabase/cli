@@ -110,6 +110,18 @@ const computeEntry = Schema.Struct({
       tags,
     }),
   ),
+  legacy_source_tree_bundling: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: dedent`
+        For the \`functions\` runtime only: also upload the files the entry's imports reach
+        outside \`source\`, up to the git root, found the way \`supabase functions deploy\`
+        finds them, including an import map that the \`deno.json\` in \`source\` points to.
+        A compatibility mode for Edge Functions that share code outside their folder.
+      `,
+      examples: [true],
+      tags,
+    }),
+  ),
 });
 
 /** `[compute]` — one `[compute.<name>]` table per Compute service, keyed by name. */
