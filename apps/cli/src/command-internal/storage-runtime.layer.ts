@@ -28,45 +28,32 @@ import { StackApi, stackApiLayer } from "./stack-api.ts";
  * it directly, not through the typed Management API client.
  */
 export function storageGatewayRuntime(subcommand: ReadonlyArray<string>) {
-  const cliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
-  const httpClient = httpClientLayer.pipe(Layer.provide(debugLoggerLayer));
-  const credentials = commandCredentialsLayer.pipe(
-    Layer.provide(cliSettings),
-    Layer.provide(debugLoggerLayer),
-  );
-  // Token resolution is deferred until `factory.make` is first called, on the
-  // hosted-target branch.
-  const platformApiFactory = commandPlatformApiFactoryLayer.pipe(
-    Layer.provide(credentials),
-    Layer.provide(cliSettings),
-    Layer.provide(debugLoggerLayer),
-    Layer.provide(identityStitchLayer),
-  );
-
-  const required = Layer.mergeAll(
-    platformApiFactory,
-    httpClient,
-    projectRefLayer.pipe(Layer.provide(platformApiFactory), Layer.provide(cliSettings)),
-    stackApiLayer,
+  // Build shared services in completion so the required scope can close before
+  // delivery without losing the stitcher used by the linked-project cache.
+  const settings = commandSettingsLayer.pipe(Layer.provideMerge(debugLoggerLayer));
+  const shared = Layer.merge(
+    commandCredentialsLayer.pipe(Layer.provideMerge(settings)),
+    identityStitchLayer,
   );
   const completion = Layer.mergeAll(
-    cliSettings,
-    linkedProjectCacheLayer.pipe(
-      Layer.provide(credentials),
-      Layer.provide(cliSettings),
-      Layer.provide(httpClient),
-      Layer.provide(identityStitchLayer),
-    ),
+    linkedProjectCacheLayer.pipe(Layer.provide(httpClientLayer), Layer.provideMerge(shared)),
     telemetryStateLayer,
-    identityStitchLayer,
     commandRuntimeLayer([...subcommand]),
+  );
+
+  // Token resolution is deferred until `factory.make` is first called, on the
+  // hosted-target branch.
+  const required = Layer.mergeAll(
+    projectRefLayer.pipe(Layer.provideMerge(commandPlatformApiFactoryLayer)),
+    httpClientLayer,
+    stackApiLayer,
   );
   return { required, completion };
 }
 
 export function storageGatewayRuntimeLayer(subcommand: ReadonlyArray<string>) {
   const { required, completion } = storageGatewayRuntime(subcommand);
-  const built = Layer.merge(required, completion);
+  const built = required.pipe(Layer.provideMerge(completion));
 
   const _serviceCoverageCheck: Layer.Layer<
     StorageGatewayServices,

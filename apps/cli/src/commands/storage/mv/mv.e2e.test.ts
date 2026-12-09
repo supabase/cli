@@ -1,11 +1,12 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
 import { expect, it } from "vitest";
 import { runSupabase } from "../../../../tests/helpers/cli.ts";
 import { useTempWorkdir } from "../../../../tests/helpers/command-mocks.ts";
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
 
 const tmp = useTempWorkdir("storage-mv-partial-");
 

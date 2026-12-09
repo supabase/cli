@@ -63,10 +63,13 @@ export const storage: Scenario = {
               body: status === 200 ? response : { error: "fixture" },
             },
           },
-          normalizeStdout: (stdout, workdir) =>
+          normalizeStdout: (stdout, workdir, path) =>
             stdout
-              .replaceAll(`${workdir}/input.txt`, "<workdir>/input.txt")
-              .replaceAll(`${workdir}/output.txt`, "<workdir>/output.txt"),
+              .replaceAll(JSON.stringify(path.join(workdir, "input.txt")), '"<workdir>/input.txt"')
+              .replaceAll(
+                JSON.stringify(path.join(workdir, "output.txt")),
+                '"<workdir>/output.txt"',
+              ),
         })),
       ),
     ),
