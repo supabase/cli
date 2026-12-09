@@ -1,7 +1,7 @@
 import { Effect, Redacted, Schema } from "effect";
 import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
+import { canPrompt } from "../../command-internal/hosted-consent/hosted-consent.prompt.ts";
 import { Output } from "../../shared/output/output.service.ts";
-import { Tty } from "../../shared/runtime/tty.service.ts";
 import { BootstrapInvalidTemplateError } from "./bootstrap.errors.ts";
 
 interface HostedInput {
@@ -55,9 +55,8 @@ export const collectHostedInputs = Effect.fn("bootstrap.inputs.collect")(functio
   const missing = customNames.filter((name) => !existing.has(name));
   if (missing.length === 0) return pending;
   const output = yield* Output;
-  const tty = yield* Tty;
   const target = options.projectRef === undefined ? "<project-ref>" : options.projectRef;
-  if (!tty.stdinIsTty || !output.interactive || output.format !== "text")
+  if (!(yield* canPrompt))
     return yield* invalid(
       `Missing hosted secrets: ${missing.join(", ")}. Preprovision these project secrets with \`supabase secrets set --env-file <private-env-file> --remote=${target}\`, then retry with --remote=${target}. For a new project, create it first with \`supabase projects create\`.`,
     );

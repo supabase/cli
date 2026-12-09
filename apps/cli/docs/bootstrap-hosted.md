@@ -116,10 +116,14 @@ secrets_scope = ["MY_APP_SLACK_BOT_TOKEN", "MY_APP_SLACK_SIGNING_SECRET"]
 
 Explicit custom names in the scope are required inputs. Interactive runs ask for
 missing values with hidden entry, then save them after consent. Values are stored
-as project secrets and injected only into the listed scope. Existing values are
-preserved; platform-provided `SUPABASE_` names do not prompt. Noninteractive runs
-stop with the missing names and instructions to pre-seed them using
+as project-wide secrets. This Compute receives the listed names; other project
+services may also access these secrets. Existing values are preserved;
+platform-provided `SUPABASE_` names do not prompt. Noninteractive, agent and machine
+output runs (`-o json`, `-o yaml`, `-o toml`) stop with the missing names and
+instructions to pre-seed them using
 `supabase secrets set --env-file <private-env-file> --remote=<project-ref> --yes`.
+Interactive entry trims surrounding whitespace and rejects empty values. Pre-seed
+values that must preserve surrounding whitespace instead.
 Never put credential values in the template. Bootstrap rechecks names before saving,
 but the secrets API can still overwrite a concurrent external write; preventing
 that race needs backend support. Avoid concurrent secret changes during install. Shell overrides, downloaded `.env` files and `env()`

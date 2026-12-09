@@ -1,11 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer, Option, Redacted } from "effect";
 import {
   COMPUTE_PROJECT_REF,
   setupCompute,
   type ComputeHttpRoutes,
 } from "../../../tests/helpers/compute.ts";
 import { mockOutput, mockTty } from "../../../tests/helpers/mocks.ts";
+import { AgentFlag, OutputFlag } from "../../command-internal/global-flags.ts";
+import { AiTool } from "../../shared/telemetry/ai-tool.service.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { collectHostedInputs, applyHostedInputs } from "./bootstrap.inputs.ts";
 
@@ -17,6 +19,9 @@ function fixture(
     readonly routes?: ComputeHttpRoutes;
     readonly interactive?: boolean;
     readonly format?: "text" | "json" | "stream-json";
+    readonly outputFlag?: "json" | "yaml" | "toml";
+    readonly agent?: "auto" | "yes" | "no";
+    readonly aiTool?: string;
     readonly stdinIsTty?: boolean;
     readonly values?: ReadonlyArray<string>;
   } = {},
@@ -44,6 +49,9 @@ function fixture(
   ).pipe(Layer.provide(out.layer));
   const layer = Layer.mergeAll(
     compute.http.layer,
+    Layer.succeed(AgentFlag, options.agent ?? "auto"),
+    Layer.succeed(AiTool, { name: Option.fromUndefinedOr(options.aiTool) }),
+    Layer.succeed(OutputFlag, Option.fromUndefinedOr(options.outputFlag)),
     output,
     mockTty({ stdinIsTty: options.stdinIsTty ?? true }),
   );
@@ -105,6 +113,11 @@ describe("hosted template inputs", () => {
     { stdinIsTty: false },
     { format: "json" as const },
     { format: "stream-json" as const },
+    { outputFlag: "json" as const },
+    { outputFlag: "yaml" as const },
+    { outputFlag: "toml" as const },
+    { agent: "yes" as const },
+    { aiTool: "codex" },
   ]) {
     it.effect(`names missing inputs without prompting in ${JSON.stringify(mode)}`, () =>
       Effect.gen(function* () {
@@ -124,6 +137,18 @@ describe("hosted template inputs", () => {
       }),
     );
   }
+
+  it.effect("keeps explicit agent=no interactive text entry available", () =>
+    Effect.gen(function* () {
+      const f = fixture({ agent: "no", aiTool: "codex", values: ["private-value"] });
+      const pending = yield* collectHostedInputs({
+        projectRef: undefined,
+        secretsScope: ["TOKEN"],
+      }).pipe(Effect.provide(f.layer));
+      expect(f.passwords).toEqual(["Value for TOKEN:"]);
+      expect(pending.map(({ name }) => name)).toEqual(["TOKEN"]);
+    }),
+  );
 
   it.effect("collects for a new project without a remote read", () =>
     Effect.gen(function* () {
