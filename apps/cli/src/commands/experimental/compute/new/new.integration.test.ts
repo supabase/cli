@@ -109,6 +109,22 @@ describe("compute new", () => {
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
+  it.effect("scaffolds an Edge Functions entry for the functions runtime", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const repo = yield* project();
+      const { layer } = setupCompute({ workdir: repo.dir });
+
+      return yield* Effect.gen(function* () {
+        yield* computeNew(flags({ name: Option.some("hello"), runtime: Option.some("functions") }));
+
+        const entry = path.join(repo.dir, "supabase", "compute", "hello", "index.ts");
+        expect(yield* fs.readFileString(entry)).toContain("export default {");
+        expect(yield* repo.config).toContain('[compute.hello]\nruntime = "functions"\n');
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
   it.effect("asks for the name when the command line carries none", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
@@ -388,7 +404,7 @@ describe("compute new", () => {
   // Written into config.toml rather than applied invisibly at push time, so the list is
   // visible and editable and `push` needs no built-in defaults of its own.
   describe("the chosen runtime's default exclude patterns", () => {
-    it.effect.each(["node", "deno", "dockerfile"] as const)(
+    it.effect.each(["node", "deno", "functions", "dockerfile"] as const)(
       "records the %s runtime's own list",
       (runtime) =>
         Effect.gen(function* () {
