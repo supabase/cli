@@ -111,6 +111,21 @@ const envOrigin = (
     : { path: [...key.segments], source: "environment", envVariables: [...names] };
 };
 
+const STACK_GATE = ["experimental", "stack"];
+
+/* Writes a resolved value, lifting a bare `experimental.stack = <bool>` gate to `{ enabled }` first so a nested override keeps it. */
+const writeResolved = (
+  draft: Record<string, unknown>,
+  segments: ReadonlyArray<string>,
+  value: unknown,
+): void => {
+  const gate = getDocumentValue(draft, STACK_GATE);
+  if (typeof gate === "boolean" && STACK_GATE.every((part, index) => segments[index] === part)) {
+    setDocumentValue(draft, STACK_GATE, { enabled: gate });
+  }
+  setDocumentValue(draft, segments, value);
+};
+
 /** The entry names a family has in `document`, static ones first. */
 export const cliConfigFamilyNames = (document: unknown, id: string): ReadonlyArray<string> => {
   const family = cliConfigRegistry.families.find((candidate) => candidate.id === id);
@@ -172,7 +187,7 @@ export const runCliConfigRegistryPass = (
     const configOrigin = configOnly ? undefined : envOrigin(key, raw, lookupEnv);
     const fileValue = fileWrite(key, sources);
     if (fileValue !== undefined) {
-      setDocumentValue(fileDraft, key.segments, fileValue);
+      writeResolved(fileDraft, key.segments, fileValue);
       resolved.file.push(key.segments);
       if (configOrigin !== undefined) envOrigins.file.push(configOrigin);
     }
@@ -185,13 +200,13 @@ export const runCliConfigRegistryPass = (
     const fromConfig = picked.success.origin.tier === "config" ? configOrigin : undefined;
     const declared = declaredWrite(key, picked.success, raw);
     if (declared !== undefined) {
-      setDocumentValue(declaredDraft, key.segments, declared);
+      writeResolved(declaredDraft, key.segments, declared);
       resolved.declared.push(key.segments);
       if (fromConfig !== undefined) envOrigins.declared.push(fromConfig);
     }
     const materialized = materializedWrite(key, picked.success, declared);
     if (materialized !== undefined) {
-      setDocumentValue(materializedDraft, key.segments, materialized);
+      writeResolved(materializedDraft, key.segments, materialized);
       resolved.materialized.push(key.segments);
       if (fromConfig !== undefined) envOrigins.materialized.push(fromConfig);
     }

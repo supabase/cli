@@ -145,11 +145,13 @@ enabled = false
       const root = yield* project(
         'project_id = "stack-config-env-heap"\n[experimental]\nstack = true\n',
       );
-      const creations = yield* withEnvVar(
+      const config = yield* withEnvVar(
         "SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB",
         "512",
-        load(root).pipe(Effect.flatMap((config) => config.creations("stack-config-env-heap"))),
+        load(root),
       );
+      expect(config.source.experimental.stack?.enabled).toBe(true);
+      const creations = yield* config.creations("stack-config-env-heap");
       expect(service(creations, "pgmeta")?.config).toEqual({ heapMb: 512 });
       expect(service(creations, "studio")?.config).not.toHaveProperty("heapMb");
 
