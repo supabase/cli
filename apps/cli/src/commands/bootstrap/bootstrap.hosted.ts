@@ -8,7 +8,7 @@ import { CliConfigKeys } from "../../config/cli-config-keys.ts";
 import { CliConfigValues } from "../../config/cli-config-values.service.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
 import { PROJECT_REF_PATTERN, ProjectRefResolver } from "../../config/project-ref.service.ts";
-import { DnsResolverFlag, resolveYes } from "../../command-internal/global-flags.ts";
+import { DnsResolverFlag } from "../../command-internal/global-flags.ts";
 import { ensureLogin } from "../../command-internal/ensure-login.ts";
 import { getProjectApiKeys } from "../../command-internal/get-api-keys.ts";
 import { extractServiceKeys } from "../../command-internal/tenant-keys.ts";
@@ -20,7 +20,6 @@ import { resolveLinkedConn } from "../../command-internal/db-config.layer.ts";
 import { resolveExperimentalFeature } from "../../shared/config/experimental-feature.ts";
 import { TargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { Output } from "../../shared/output/output.service.ts";
-import { Browser } from "../../shared/runtime/browser.service.ts";
 import { canPrompt } from "../../command-internal/hosted-consent/hosted-consent.prompt.ts";
 import { listCompute, type ComputeRecord } from "../../shared/compute/compute-api.ts";
 import { computeUrl } from "../../shared/compute/compute-url.ts";
@@ -45,7 +44,6 @@ import { applyHostedMigrations } from "./bootstrap.migrations.ts";
 import type { BootstrapFlags } from "./bootstrap.command.ts";
 
 import { collectHostedInputs, applyHostedInputs } from "./bootstrap.inputs.ts";
-import { promptYesNo } from "../../command-internal/prompt-yes-no.ts";
 const invalid = (message: string) => new BootstrapInvalidTemplateError({ message });
 const rejectedCreate = (status: number) =>
   [400, 401, 402, 403, 404, 409, 413, 415, 422, 429].includes(status);
@@ -89,7 +87,6 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       const api = yield* CommandPlatformApi;
       const output = yield* Output;
       const interactive = yield* canPrompt;
-      const browser = yield* Browser;
       const resolver = yield* ProjectRefResolver;
       const templates = yield* TemplateService;
       const http = yield* HttpClient.HttpClient;
@@ -198,10 +195,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         Option.contains(selectedCompute.value, false)
       )
         return yield* invalid("The selected project configuration explicitly disables Compute.");
-      const finish = Effect.fn("bootstrap.hosted.finish")(function* (
-        projectRef: string,
-        existing = false,
-      ) {
+      const finish = Effect.fn("bootstrap.hosted.finish")(function* (projectRef: string) {
         const baseUrl = computeUrl(projectRef, settings.projectHost, manifest.compute);
         const url = `${baseUrl}${launchPath}`;
         const readinessUrl = `${baseUrl}${readinessPath}`;
@@ -221,20 +215,15 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           }),
           Effect.withSpan("bootstrap.hosted.awaitReady"),
         );
-        if (interactive) yield* browser.open(url);
         const result = {
           template: starter.name,
           project_ref: projectRef,
           compute_name: manifest.compute,
           url,
           ready: true,
-          ...(existing ? { existing: true } : {}),
         };
         if (yield* emitComputeMachineOutput(result)) return;
-        if (output.format === "text")
-          yield* output.success(
-            `${existing ? "Existing hosted app ready" : "Hosted app ready"}: ${url}`,
-          );
+        if (output.format === "text") yield* output.success(`Hosted app ready: ${url}`);
         else yield* output.success("", result);
       });
       const existing = projectRef === undefined ? [] : yield* listCompute(api, projectRef);
@@ -245,23 +234,37 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           collision.buildState === "active" &&
           collision.spec.exposure === "public" &&
           collision.spec.instances > 0;
-        const url = `${computeUrl(projectRef, settings.projectHost, manifest.compute)}${launchPath}`;
-        const status = `Existing Compute ${manifest.compute} in project ${projectRef} (state: ${collision.buildState}, access: ${collision.spec.exposure}${collision.deleting === true ? ", deleting" : ""})`;
-        if (!eligible)
-          return yield* invalid(
-            `${status} cannot be opened as an active public app. Inspect \`supabase compute status ${manifest.compute} --remote=${projectRef}\`${collision.stateReason === undefined ? "." : `: ${collision.stateReason}`}`,
-          );
-        if (interactive) {
-          yield* output.raw(`${status}.\n`, "stderr");
-          const open = yield* promptYesNo(
-            output,
-            yield* resolveYes,
-            `Open the existing hosted app at ${url}?`,
-            false,
-          );
-          if (!open) return;
-        }
-        return yield* finish(projectRef, true);
+        const url = eligible
+          ? computeUrl(projectRef, settings.projectHost, manifest.compute)
+          : undefined;
+        const result = {
+          template: starter.name,
+          project_ref: projectRef,
+          compute_name: manifest.compute,
+          existing: true,
+          build_state: collision.buildState,
+          exposure: collision.spec.exposure,
+          declared_instances: collision.spec.instances,
+          deleting: collision.deleting ?? false,
+          ...(collision.stateReason === undefined ? {} : { state_reason: collision.stateReason }),
+          ...(url === undefined ? {} : { url }),
+        };
+        if (yield* emitComputeMachineOutput(result)) return;
+        if (output.format === "text") {
+          const state = collision.deleting === true ? "deleting" : collision.buildState;
+          const details = [
+            `state: ${state}`,
+            `access: ${collision.spec.exposure}`,
+            `declared instances: ${collision.spec.instances}${collision.spec.instances === 0 ? " (stopped)" : ""}`,
+          ];
+          const status = `Existing Compute ${manifest.compute} in project ${projectRef} (${details.join(", ")})`;
+          const next =
+            url === undefined
+              ? `Inspect with \`supabase compute status ${manifest.compute} --remote=${projectRef}\`.`
+              : url;
+          yield* output.success(`${status}. ${next}`);
+        } else yield* output.success("", result);
+        return;
       }
       const workdir = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-bootstrap-" });
       yield* templates.download(starter.url, workdir);

@@ -48,13 +48,14 @@ export const collectHostedInputs = Effect.fn("bootstrap.inputs.collect")(functio
   }
   const customNames = names.filter((name) => !name.startsWith("SUPABASE_"));
   if (customNames.length === 0) return pending;
+  const output = yield* Output;
+  yield* output.raw(`Required hosted secrets: ${customNames.join(", ")}.\n`, "stderr");
   const existing =
     options.projectRef === undefined
       ? new Set<string>()
       : yield* existingSecretNames(options.projectRef);
   const missing = customNames.filter((name) => !existing.has(name));
   if (missing.length === 0) return pending;
-  const output = yield* Output;
   const target = options.projectRef === undefined ? "<project-ref>" : options.projectRef;
   if (!(yield* canPrompt))
     return yield* invalid(
