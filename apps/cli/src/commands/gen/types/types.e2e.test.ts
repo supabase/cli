@@ -85,6 +85,15 @@ const writeOfflineProfile = Effect.fnUntraced(function* (projectDir: string) {
   return profilePath;
 });
 
+const writePythonProject = Effect.fnUntraced(function* (projectDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fs.writeFileString(
+    path.join(projectDir, "pyproject.toml"),
+    ["[project]", 'name = "typegen-e2e"', 'dependencies = ["supabase>=2,<3"]', ""].join("\n"),
+  );
+});
+
 const writeLocalConfig = Effect.fnUntraced(function* (
   projectDir: string,
   projectId: string,
@@ -335,6 +344,7 @@ describe("gen types e2e", () => {
           const project = yield* makeStackProject("supabase-typegen-local-e2e-");
           const projectId = `typegen${project.ports.dbPort}`;
           const profilePath = yield* writeOfflineProfile(project.dir);
+          yield* writePythonProject(project.dir);
           const env = tokenlessEnv(profilePath, project.dir);
           const localPostgres = { containerName: localDbContainerId(projectId) };
 
@@ -393,6 +403,7 @@ describe("gen types e2e", () => {
           }
           const remoteProjectRef = remote.projectRef.value;
           const remoteAccessToken = remote.accessToken.value;
+          yield* writePythonProject(project.dir);
 
           for (const lang of TYPEGEN_LANGS) {
             const result = yield* runSupabaseEffect(
