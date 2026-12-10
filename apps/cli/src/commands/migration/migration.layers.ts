@@ -4,6 +4,7 @@ import { httpClientLayer } from "../../auth/http-debug.layer.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { stdinLayer } from "../../shared/runtime/stdin.layer.ts";
 import { commandSettingsLayer } from "../../config/command-settings.layer.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
 import { dbConfigLayer } from "../../command-internal/db-config.layer.ts";
 import { dbConnectionLayer } from "../../command-internal/db-connection.sql-pg.layer.ts";
 import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
@@ -57,9 +58,12 @@ const migrationDbCompletion = (commandPath: ReadonlyArray<string>) =>
 export const migrationDbRuntimeLayer = (commandPath: ReadonlyArray<string>) =>
   Layer.merge(migrationDbCompletion(commandPath), stdinLayer);
 
+const migrationProjectCompletion = (commandPath: ReadonlyArray<string>) =>
+  commandProjectLayer.pipe(Layer.provideMerge(migrationDbCompletion(commandPath)));
+
 export const migrationDbRuntime = (commandPath: ReadonlyArray<string>) => ({
   required: stdinLayer,
-  completion: migrationDbCompletion(commandPath),
+  completion: migrationProjectCompletion(commandPath),
 });
 
 const httpClient = httpClientLayer.pipe(Layer.provide(debugLoggerLayer));
@@ -75,5 +79,5 @@ export const migrationSquashRuntime = {
     bundledPostgresClientLayer.pipe(Layer.provide(dockerRunLayer)),
     stackCatalogSetupLayer,
   ),
-  completion: migrationDbCompletion(["migration", "squash"]),
+  completion: migrationProjectCompletion(["migration", "squash"]),
 };

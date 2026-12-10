@@ -34,6 +34,7 @@ import { DbDumpRunError } from "../commands/db/dump/dump.errors.ts";
 import { DbConfigLoginRoleMissingPrivilegedRoleError } from "../command-internal/db-config.errors.ts";
 import { StdoutClosedError } from "../shared/output/errors.ts";
 import { IdentityStitch } from "../command-internal/identity-stitch.ts";
+import { OutputFlagPolicy } from "../command-internal/output-flag-policy.ts";
 import { RemovedSurfaceError } from "../command-internal/removed-command.ts";
 import { TargetPolicy, type TargetGroup } from "../command-internal/target/target-policy.ts";
 import { withCommandTelemetry } from "./command-telemetry.ts";
@@ -1717,11 +1718,12 @@ describe("withCommandTelemetry", () => {
     );
   });
 
-  it.live("accepts a command-specific -o value declared via outputFormats", () => {
+  it.live("accepts a command-specific -o value declared via legacy output policy", () => {
     const analytics = mockContextualAnalytics();
 
     return Effect.succeed("ok").pipe(
-      withCommandTelemetry({ flags: {}, outputFormats: QUERY_OUTPUT_FORMATS }),
+      withCommandTelemetry({ flags: {} }),
+      Effect.provideService(OutputFlagPolicy, { accepts: QUERY_OUTPUT_FORMATS }),
       Effect.provide(
         Layer.mergeAll(
           analytics.layer,
@@ -1770,7 +1772,8 @@ describe("withCommandTelemetry", () => {
     const analytics = mockContextualAnalytics();
 
     return Effect.succeed("must not run").pipe(
-      withCommandTelemetry({ flags: {}, outputFormats: QUERY_OUTPUT_FORMATS }),
+      withCommandTelemetry({ flags: {} }),
+      Effect.provideService(OutputFlagPolicy, { accepts: QUERY_OUTPUT_FORMATS }),
       Effect.provide(
         Layer.mergeAll(
           analytics.layer,
@@ -1787,6 +1790,7 @@ describe("withCommandTelemetry", () => {
           expect(error.message).toBe(
             'invalid argument "yaml" for "-o, --output" flag: must be one of [ json | table | csv ]',
           );
+          expect(analytics.captured).toEqual([]);
         }),
       ),
     );

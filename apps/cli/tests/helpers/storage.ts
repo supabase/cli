@@ -23,8 +23,10 @@ import type {
   StackCredentials,
 } from "@supabase/stack/effect";
 
-import { CommandProject } from "../../src/command-internal/command-project.service.ts";
-import { LinkedProjectCache } from "../../src/telemetry/linked-project-cache.service.ts";
+import {
+  CommandProject,
+  commandProjectLayer,
+} from "../../src/command-internal/command-project.service.ts";
 import { CliArgs } from "../../src/shared/cli/cli-args.service.ts";
 import { commandRuntimeLayer } from "../../src/shared/runtime/command-runtime.layer.ts";
 import { CommandPlatformApi } from "../../src/auth/command-platform-api.service.ts";
@@ -130,20 +132,15 @@ export const withStorageProjectCompletion =
   <F, A, E, R>(handler: (flags: F) => Effect.Effect<A, E, R>) =>
   (flags: F) =>
     Effect.gen(function* () {
-      const cache = yield* LinkedProjectCache;
-      let project: string | undefined;
+      const project = yield* CommandProject;
       return yield* handler(flags).pipe(
-        Effect.provideService(CommandProject, {
-          register: (ref) =>
-            Effect.sync(() => {
-              project = ref;
-            }),
-        }),
         Effect.ensuring(
-          Effect.suspend(() => (project === undefined ? Effect.void : cache.cache(project))),
+          Effect.flatMap(project.take, (ref) =>
+            ref === undefined ? Effect.void : project.cache(ref),
+          ),
         ),
       );
-    });
+    }).pipe(Effect.provide(commandProjectLayer));
 
 const STORAGE_STACK_ID = "e".repeat(64);
 export const STORAGE_TEST_JWT_SECRET = "storage-test-jwt-secret-with-at-least-32-chars";

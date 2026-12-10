@@ -20,6 +20,10 @@ import { secretsSet, secretsUnset } from "./secrets.scenario.ts";
 import { storage } from "./storage.scenario.ts";
 import type { Scenario } from "./scenario.ts";
 
+import { link } from "./link.scenario.ts";
+import { login, logout, unlink } from "./association.scenario.ts";
+import { whoami } from "./whoami.scenario.ts";
+
 export const scenarios: readonly Scenario[] = [
   branchesDelete,
   functionsDelete,
@@ -38,6 +42,11 @@ export const scenarios: readonly Scenario[] = [
   projectsListRaw,
   secretsSet,
   secretsUnset,
+  link,
+  login,
+  logout,
+  unlink,
+  whoami,
   storage,
   {
     name: "storage-gate",

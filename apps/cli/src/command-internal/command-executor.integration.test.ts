@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { expectTypeOf } from "vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Sink, Stdio } from "effect";
 
 import { RecordTelemetryValue } from "../telemetry/command-telemetry.ts";
@@ -18,7 +19,10 @@ import { Analytics } from "../shared/telemetry/analytics.service.ts";
 import { EventCommandExecuted, PropExitCode } from "../shared/telemetry/event-catalog.ts";
 import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
-import { CommandProject } from "./command-project.service.ts";
+import { CommandProject, commandProjectLayer } from "./command-project.service.ts";
+import { logoutCommand } from "../commands/logout/logout.command.ts";
+import type { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
+import type { ProcessControl } from "../shared/runtime/process-control.service.ts";
 import {
   CommandExecutor,
   CommandUX,
@@ -69,6 +73,79 @@ it("requires explicit and exclusive result ownership", () => {
     // @ts-expect-error Hook effects cannot ask for operation services.
     hooks: { onResultReady: () => Effect.asVoid(LinkedProjectCache) },
   });
+});
+
+it("requires project tracking services at the command boundary", () => {
+  const runtime = { required: Layer.empty, completion: Layer.empty };
+  const config = {};
+  const resolveProject = () => Effect.succeed("parent");
+  const handler = () => Effect.succeed({ output: { value: "done" } });
+  type Services =
+    | CommandExecutor
+    | Stdio.Stdio
+    | Output
+    | TelemetryState
+    | Analytics
+    | CommandRuntime
+    | ProcessControl;
+  const acceptsNoProjectServices = <E>(
+    command: Command.Command<"test", typeof config, typeof config, E, Services>,
+  ): void => {
+    expect(command.name).toBe("test");
+  };
+  const command = Command.make("test");
+
+  acceptsNoProjectServices(
+    // @ts-expect-error Managed declared tracking requires LinkedProjectCache.
+    command.pipe(withManagedHandler({ config, output, resolveProject, handler, runtime })),
+  );
+  acceptsNoProjectServices(
+    // @ts-expect-error Legacy declared tracking requires LinkedProjectCache.
+    command.pipe(withLegacyOutputHandler({ resolveProject, handler, runtime })),
+  );
+  const register = () =>
+    CommandProject.use((project) => project.register("parent")).pipe(Effect.andThen(handler()));
+  acceptsNoProjectServices(
+    // @ts-expect-error Late tracking requires CommandProject rather than an executor default.
+    command.pipe(withManagedHandler({ config, output, handler: register, runtime })),
+  );
+  acceptsNoProjectServices(
+    // @ts-expect-error Installing CommandProject without its cache still leaves an unmet requirement.
+    command.pipe(
+      withManagedHandler({
+        config,
+        output,
+        handler: register,
+        runtime: { ...runtime, completion: commandProjectLayer },
+      }),
+    ),
+  );
+
+  const cache = mockLinkedProjectCacheTracked().layer;
+  acceptsNoProjectServices(
+    command.pipe(
+      withManagedHandler({
+        config,
+        output,
+        resolveProject,
+        handler,
+        runtime: { ...runtime, completion: cache },
+      }),
+    ),
+  );
+  acceptsNoProjectServices(
+    command.pipe(
+      withManagedHandler({
+        config,
+        output,
+        handler: register,
+        runtime: { ...runtime, completion: commandProjectLayer.pipe(Layer.provide(cache)) },
+      }),
+    ),
+  );
+  expectTypeOf<
+    Extract<Command.Services<typeof logoutCommand>, LinkedProjectCache | CommandProject>
+  >().toBeNever();
 });
 
 it.effect.each(["managed", "legacy"] as const)(
@@ -672,6 +749,7 @@ it.effect.each([
       expect(order).toEqual(expected);
       expect(out.stderrText).toContain("cache warning\n");
     }).pipe(
+      Effect.provide(commandProjectLayer),
       Effect.provideService(LinkedProjectCache, {
         cache: (ref) =>
           observe(`cache ${ref}`).pipe(
@@ -688,6 +766,47 @@ it.effect.each([
     );
   },
 );
+
+it.effect("caches a registered ref once when the handler is interrupted", () => {
+  const out = mockOutput({ format: "json" });
+  const cache = mockLinkedProjectCacheTracked();
+  const telemetry = mockTelemetryStateTracked();
+  return Effect.gen(function* () {
+    const registered = yield* Deferred.make<void>();
+    const operation = CommandExecutor.use((executor) =>
+      executor.run(
+        {
+          owner: "executor",
+          config: {},
+          output,
+          handler: () =>
+            Effect.gen(function* () {
+              const project = yield* CommandProject;
+              yield* project.register("discovered");
+              yield* Deferred.succeed(registered, undefined);
+              return yield* Effect.never;
+            }),
+        },
+        {},
+        Layer.empty,
+      ),
+    );
+    const fiber = yield* Effect.forkChild(operation);
+    yield* Deferred.await(registered);
+    yield* Fiber.interrupt(fiber);
+    const exit = yield* Fiber.await(fiber);
+    expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+    expect(cache.cacheCount).toBe(1);
+    expect(cache.cachedRef).toBe("discovered");
+    expect(out.stdoutText).toBe("");
+    expect(telemetry.flushCount).toBe(1);
+  }).pipe(
+    Effect.provide([
+      commandProjectLayer.pipe(Layer.provide(cache.layer)),
+      runtime.pipe(Layer.provideMerge(collaborators(out)), Layer.merge(telemetry.layer)),
+    ]),
+  );
+});
 
 it.effect.each(["cache", "flush"] as const)(
   "delivers one result before optional %s fails",
