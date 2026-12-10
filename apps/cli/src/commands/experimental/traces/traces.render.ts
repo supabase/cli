@@ -53,9 +53,6 @@ function treePrefix(
 
 export interface TraceRenderInput {
   readonly traceId: string;
-  /** The endpoint's own `meta.partial`: untagged or sampled-out spans are never included, so the
-   * totals below describe only the returned spans, not necessarily the whole trace. */
-  readonly partial: boolean;
   readonly spans: ReadonlyArray<{
     readonly spanId: string;
     readonly parentSpanId: string | undefined;
@@ -117,13 +114,15 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
   const flattened = flattenSpanTree(buildSpanTree(records));
   const summary = summarizeTrace(flattened);
 
-  const partialNote = input.partial ? " (partial — untagged/sampled spans omitted)" : "";
+  // The endpoint's own `meta.partial` is always true today (untagged/sampled spans are never
+  // included), so the totals below always describe only the returned spans, not necessarily the
+  // whole trace. Revisit this note if the API ever starts reporting `partial: false`.
   const summaryLine =
     `Trace ${shortenTraceId(input.traceId)} — ${formatDuration(summary.durationMs)}, ` +
     `${summary.spanCount} span${summary.spanCount === 1 ? "" : "s"}, ` +
     `${summary.errorSpanIds.length} error${summary.errorSpanIds.length === 1 ? "" : "s"}, ` +
     `started ${summary.hasReliableStart ? DateTime.formatIso(DateTime.makeUnsafe(summary.startMs)) : UNKNOWN_START}` +
-    partialNote;
+    " (partial — untagged/sampled spans omitted)";
 
   if (flattened.length === 0) {
     return `${summaryLine}\n`;
