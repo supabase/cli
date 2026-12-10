@@ -331,8 +331,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/config
       '@supabase/pg-checks':
-        specifier: https://pkg.pr.new/supabase/pg-toolbelt/@supabase/pg-checks@644a68d9
-        version: https://pkg.pr.new/supabase/pg-toolbelt/@supabase/pg-checks@644a68d9
+        specifier: https://pkg.pr.new/supabase/pg-toolbelt/@supabase/pg-checks@c22f1be2
+        version: https://pkg.pr.new/supabase/pg-toolbelt/@supabase/pg-checks@c22f1be2
       '@supabase/pg-delta':
         specifier: 1.0.0-alpha.60
         version: 1.0.0-alpha.60(@supabase/pg-topo@1.0.0-alpha.8(supports-color@7.2.0))(supports-color@7.2.0)
@@ -2860,8 +2860,8 @@ packages:
     resolution: {integrity: sha512-DQ0aVH8wSQAccVqNoEkec62qCu2QRNyoGN53RqsVZ1k6F1zq4/v8scrlR6LNT2RJmT97apiTmORijPVhErCS2g==}
     engines: {node: '>=22.0.0'}
 
-  '@supabase/pg-checks@https://pkg.pr.new/supabase/pg-toolbelt/@supabase/pg-checks@644a68d9':
-    resolution: {integrity: sha512-q+o5wvQHXU328i5vDvJmj+FMgYzHNnnS8gR4RkmKhL8ahMZqbDL7XZgCTHpRDCSaMlkuyjzJUWH45NlhxToEwQ==, tarball: https://pkg.pr.new/supabase/pg-toolbelt/@supabase/pg-checks@644a68d9}
+  '@supabase/pg-checks@https://pkg.pr.new/supabase/pg-toolbelt/@supabase/pg-checks@c22f1be2':
+    resolution: {integrity: sha512-y55JuiT+h9kw0GLy6MerLl33Gsz0z8Lnp/hgs63lRHywT+tchEGuwNvsAjxaiF0z/jqrjf83SxcftFjWOsRpQg==, tarball: https://pkg.pr.new/supabase/pg-toolbelt/@supabase/pg-checks@c22f1be2}
     version: 0.0.0
 
   '@supabase/pg-delta@1.0.0-alpha.60':
@@ -8570,7 +8570,7 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@supabase/pg-checks@https://pkg.pr.new/supabase/pg-toolbelt/@supabase/pg-checks@644a68d9': {}
+  '@supabase/pg-checks@https://pkg.pr.new/supabase/pg-toolbelt/@supabase/pg-checks@c22f1be2': {}
 
   '@supabase/pg-delta@1.0.0-alpha.60(@supabase/pg-topo@1.0.0-alpha.8(supports-color@7.2.0))(supports-color@7.2.0)':
     dependencies:
