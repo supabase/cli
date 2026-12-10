@@ -103,7 +103,7 @@ minimumReleaseAgeExclude:
   - "@effect/sql-pg@4.2.0"
   - "@effect/vitest@4.2.0"
   - "@supabase/postgrest-typegen@0.10.0"
-  - "@supabase/typegen@0.6.0"
+  - "@supabase/typegen@0.6.1"
   - "effect@4.2.0"
   - "undici@8.14.0"
   - "ws@8.23.1"
