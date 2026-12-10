@@ -91,7 +91,9 @@ export const tracesGet = Effect.fn("Traces.get")(function* (flags: TracesFlags) 
   if (Option.isNone(flags.traceId)) {
     return yield* new TracesMissingTraceIdError();
   }
-  const traceId = flags.traceId.value;
+  // Lowercased before validating: some tools display trace ids in uppercase, and the endpoint's
+  // own format (32 lowercase hex characters) is otherwise case-sensitive for no real reason.
+  const traceId = flags.traceId.value.toLowerCase();
   if (!TRACE_ID_PATTERN.test(traceId)) {
     return yield* new TracesInvalidTraceIdError();
   }

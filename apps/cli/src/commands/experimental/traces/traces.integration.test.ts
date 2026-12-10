@@ -226,6 +226,16 @@ describe("traces integration", () => {
     });
   });
 
+  it.effect("lowercases an uppercase --trace-id before validating and requesting", () => {
+    const { layer, api } = setup();
+    return Effect.gen(function* () {
+      yield* tracesGet(flags({ traceId: Option.some(TRACE_ID.toUpperCase()) }));
+      expect(api.requests[0]?.url).toBe(
+        `https://api.supabase.com/v2/projects/${VALID_REF}/analytics/traces/${TRACE_ID}`,
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("hits the GET /v2/projects/{ref}/analytics/traces/{traceId} URL", () => {
     const { layer, api } = setup();
     return Effect.gen(function* () {
