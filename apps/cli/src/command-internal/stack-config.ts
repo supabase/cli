@@ -617,10 +617,12 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
         : stackArtifactSelection(validatedConfig.db).pipe(
             Effect.mapError((error) => new StackConfigError({ message: error.message })),
           );
+      const stackOptions = validatedConfig.experimental.stack;
+      const heapConfig = (heapMb: number | undefined) => (heapMb === undefined ? {} : { heapMb });
       const pgmetaCreation: ServiceCreationType = {
         service: "pgmeta",
         pin: selection.pgmeta,
-        config: {},
+        config: heapConfig(stackOptions?.pgmeta?.heap_mb),
         endpoints: { http: endpoint(undefined) },
       };
       const { template, notification } = validatedConfig.auth.email;
@@ -794,6 +796,7 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                       vectorEnabled: validatedConfig.storage.vector.enabled,
                       vectorMaxBuckets: validatedConfig.storage.vector.max_buckets,
                       vectorMaxIndexes: validatedConfig.storage.vector.max_indexes,
+                      ...heapConfig(stackOptions?.storage?.heap_mb),
                     },
                     endpoints: { http: endpoint(apiPort) },
                   } satisfies ServiceCreationType,
@@ -846,6 +849,7 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                       apiExtraSearchPath: validatedConfig.api.extra_search_path.join(","),
                       apiMaxRows: validatedConfig.api.max_rows,
                       cliVersion: CLI_VERSION,
+                      ...heapConfig(stackOptions?.studio?.heap_mb),
                       ...(jwtSecret === undefined ? {} : { jwtSecret: Redacted.value(jwtSecret) }),
                       ...(validatedConfig.studio.openai_api_key === undefined
                         ? {}

@@ -1,8 +1,4 @@
-import {
-  type ConfigFormat,
-  CliConfigSchema,
-  findCliProjectPaths,
-} from "@supabase/config/effect/io";
+import { type ConfigFormat, findCliProjectPaths } from "@supabase/config/effect/io";
 import { cliConfigFormatForPath, parseCliConfigDocument } from "@supabase/config/internal";
 import {
   Config,
@@ -42,10 +38,14 @@ export class ExperimentalFeatureFlagError extends Data.TaggedError("Experimental
   }
 }
 
+/* Only the gate: an invalid sibling option must reach config validation,
+   not switch the feature off. */
+const gateTable = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) });
+const legacyGate = Schema.optionalKey(Schema.Union([Schema.Boolean, gateTable]));
 const featureSchemas = {
-  stack: CliConfigSchema.fields.experimental.to.fields.stack,
-  compute: CliConfigSchema.fields.experimental.to.fields.compute,
-  warehouse: CliConfigSchema.fields.experimental.to.fields.warehouse,
+  stack: legacyGate,
+  compute: legacyGate,
+  warehouse: Schema.optionalKey(gateTable),
 } as const;
 
 const featureKeys = {
@@ -189,18 +189,10 @@ export const readExperimentalFeatureConfig = (input: {
       ),
     });
     const decoded = yield* Schema.decodeUnknownEffect(schema)(document);
-    const legacy = yield* Schema.decodeUnknownEffect(
-      Schema.Struct({
-        experimental: Schema.optionalKey(
-          Schema.Struct({ [input.feature]: Schema.optionalKey(Schema.Boolean) }),
-        ),
-      }),
-    )(document).pipe(Effect.orElseSucceed(() => undefined));
-    const legacyValue = legacy?.experimental?.[input.feature];
-    if (legacyValue !== undefined) {
-      yield* warnDeprecated(legacyConfigWarning(format, input.feature, legacyValue));
-    }
-    return decoded.experimental?.[input.feature]?.enabled;
+    const gate = decoded.experimental?.[input.feature];
+    if (typeof gate !== "boolean") return gate?.enabled;
+    yield* warnDeprecated(legacyConfigWarning(format, input.feature, gate));
+    return gate;
   }).pipe(Effect.orElseSucceed(() => undefined));
 
 /**
