@@ -2,6 +2,7 @@ import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node"
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import {
   Cause,
+  Data,
   Deferred,
   Effect,
   Exit,
@@ -10,6 +11,7 @@ import {
   Layer,
   Option,
   Redacted,
+  Ref,
   Scope,
   Stream,
 } from "effect";
@@ -41,6 +43,7 @@ import { assertOwnerExited, watchLeaseRelease } from "../tests/owner.ts";
 import { foreignRelease } from "../tests/release-owner-fixture.ts";
 import { engineStub } from "../tests/docker-fixture.ts";
 import { destroyTestStack } from "../tests/stack-cleanup.ts";
+import { failOnStall } from "../tests/stall-guard.ts";
 import { deriveStackId, resolveStackIdentity } from "./identity/Identity.ts";
 import { testArtifactCacheRoot } from "../tests/artifact-cache.ts";
 import { database15, selection } from "../tests/pins.ts";
@@ -230,54 +233,96 @@ it.live(
   { timeout: 30_000 },
 );
 
+/** Below the test's own timeout, so a stall fails with its phase instead of a bare timeout. */
+const IDLE_TCP_DEADLINE = "50 seconds";
+
+class IdleTcpStallError extends Data.TaggedError("IdleTcpStallError")<{
+  readonly phase: string;
+  readonly cause?: unknown;
+}> {
+  override get message() {
+    return `idle TCP stop test stalled in ${this.phase} after ${IDLE_TCP_DEADLINE}`;
+  }
+}
+
 it.live(
   "stops a running database promptly while a client holds an idle TCP connection",
   () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-stop-idle-tcp-" });
-        const options = {
-          projectRoot: root,
-          stateRoot: `${root}/state`,
-          cacheRoot: testArtifactCacheRoot,
-          runtime: "native",
-        } satisfies Parameters<typeof create>[0];
-        const stack = yield* create(options);
-        yield* Effect.addFinalizer(() => destroyTestStack(stack));
-        const database = yield* stack.services.create({
-          service: "database",
-          pin: selection.database,
-          config: {
-            databasePassword: Redacted.make("idle-tcp-password"),
-            jwtSecret: Redacted.make("idle-tcp-jwt-secret-at-least-thirty-two-characters"),
-            jwtExpiry: 3600,
-          },
-          endpoints: { sql: { port: "auto" } },
-        });
-        yield* database.start;
-        yield* database.ready;
-        const { databaseUrl } = yield* database.credentials({ from: "runtime" });
-        if (databaseUrl === undefined) return yield* Effect.die("database credentials missing");
-        const url = new URL(databaseUrl);
-        const client = yield* Effect.callback<Net.Socket, Error>((resume) => {
-          const connection = Net.createConnection({
-            host: url.hostname,
-            port: Number(url.port),
+    Effect.gen(function* () {
+      const phase = yield* Ref.make("setup");
+      const failure = yield* Ref.make<unknown>(undefined);
+      const enter = (name: string) => Ref.set(phase, name);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-stop-idle-tcp-" });
+          const options = {
+            projectRoot: root,
+            stateRoot: `${root}/state`,
+            cacheRoot: testArtifactCacheRoot,
+            runtime: "native",
+          } satisfies Parameters<typeof create>[0];
+          yield* enter("stack create");
+          const stack = yield* create(options);
+          yield* Effect.addFinalizer(() => destroyTestStack(stack));
+          yield* enter("database create");
+          const database = yield* stack.services.create({
+            service: "database",
+            pin: selection.database,
+            config: {
+              databasePassword: Redacted.make("idle-tcp-password"),
+              jwtSecret: Redacted.make("idle-tcp-jwt-secret-at-least-thirty-two-characters"),
+              jwtExpiry: 3600,
+            },
+            endpoints: { sql: { port: "auto" } },
           });
-          connection.once("connect", () => resume(Effect.succeed(connection)));
-          connection.once("error", (cause) => resume(Effect.fail(cause)));
-          return Effect.sync(() => connection.destroy());
-        });
+          yield* enter("database start (artifact preparation and launch)");
+          yield* database.start;
+          yield* enter("database ready");
+          yield* database.ready;
+          yield* enter("database credentials");
+          const { databaseUrl } = yield* database.credentials({ from: "runtime" });
+          if (databaseUrl === undefined) return yield* Effect.die("database credentials missing");
+          const url = new URL(databaseUrl);
+          yield* enter("client connect");
+          const client = yield* Effect.callback<Net.Socket, Error>((resume) => {
+            const connection = Net.createConnection({
+              host: url.hostname,
+              port: Number(url.port),
+            });
+            connection.once("connect", () => resume(Effect.succeed(connection)));
+            connection.once("error", (cause) => resume(Effect.fail(cause)));
+            return Effect.sync(() => connection.destroy());
+          });
 
-        // An idle client must not hold the stop open.
-        yield* stack.stop.pipe(Effect.timeout("5 seconds"));
+          // An idle client must not hold the stop open.
+          yield* enter("stack stop");
+          yield* stack.stop.pipe(Effect.timeout("5 seconds"));
 
-        client.destroy();
-        expect(yield* discover(options)).toHaveLength(1);
-        expect((yield* discover(options))[0]?.host).toBeUndefined();
-      }),
-    ).pipe(Effect.provide(layer)),
+          client.destroy();
+          yield* enter("discover");
+          expect(yield* discover(options)).toHaveLength(1);
+          expect((yield* discover(options))[0]?.host).toBeUndefined();
+        }).pipe(
+          Effect.onExit((exit) =>
+            Exit.isSuccess(exit)
+              ? enter("teardown")
+              : Ref.set(failure, Cause.squash(exit.cause)).pipe(
+                  Effect.andThen(Ref.update(phase, (last) => `teardown after ${last} failed`)),
+                ),
+          ),
+        ),
+      ).pipe(
+        failOnStall(
+          IDLE_TCP_DEADLINE,
+          Effect.all([Ref.get(phase), Ref.get(failure)]).pipe(
+            Effect.flatMap(([stalled, cause]) =>
+              Effect.fail(new IdleTcpStallError({ phase: stalled, cause })),
+            ),
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(layer)),
   { timeout: 60_000 },
 );
 
