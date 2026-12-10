@@ -22,7 +22,7 @@ catalog:
   "@types/ws": "8.18.2"
   "@vitest/coverage-v8": "^5.1.2"
   "effect": "4.2.0"
-  "knip": "^6.49.0"
+  "knip": "^6.50.0"
   "oxfmt": "^0.81.0"
   "oxlint": "1.95.0"
   "semantic-release": "^26.0.1"
