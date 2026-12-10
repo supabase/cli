@@ -51,12 +51,7 @@ const config = {
 export type LinkFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 const linkHandler = (flags: LinkFlags) =>
-  link(flags).pipe(
-    withCommandTelemetry({
-      flags,
-    }),
-    withJsonErrorHandling,
-  );
+  link(flags).pipe(withCommandTelemetry({ flags, aliasConfig: config }), withJsonErrorHandling);
 
 const warnPasswordIgnored = Effect.fnUntraced(function* (flags: LinkFlags) {
   if (Option.isNone(flags.password)) return;

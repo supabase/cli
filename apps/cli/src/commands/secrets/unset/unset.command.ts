@@ -45,6 +45,7 @@ const SecretsUnsetResult = Schema.Struct({
   message: Schema.String,
 });
 export const secretsUnsetDeclaration = {
+  config,
   handler: secretsUnset,
   resolveProject: resolveUnsetProject,
   output: SecretsUnsetResult,

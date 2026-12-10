@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
+import { CliOutput, Command } from "effect/cli";
 import { parseJsonc } from "@supabase/config/internal";
 import { orioledbVersions } from "@supabase/stack/internal/artifacts";
 import {
@@ -19,15 +20,26 @@ import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import {
   AgentFlag,
   ExperimentalFlag,
+  GLOBAL_FLAGS,
   WorkdirFlag,
   YesFlag,
 } from "../../command-internal/global-flags.ts";
 import { normalizeCause } from "../../shared/output/normalize-error.ts";
 import { textOutputLayer } from "../../shared/output/output.layer.ts";
 import { Output } from "../../shared/output/output.service.ts";
+import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
+import { EventCommandExecuted } from "../../shared/telemetry/event-catalog.ts";
 import { stripAnsi } from "../../../tests/helpers/ansi.ts";
-import { mockOutput, mockRuntimeInfo, mockStdin, mockTty } from "../../../tests/helpers/mocks.ts";
+import {
+  mockContextualAnalytics,
+  mockOutput,
+  mockProcessControl,
+  mockRuntimeInfo,
+  mockStdin,
+  mockTty,
+} from "../../../tests/helpers/mocks.ts";
 import { useTempWorkdir } from "../../../tests/helpers/command-mocks.ts";
+import { initCommand } from "./init.command.ts";
 import { init } from "./init.handler.ts";
 
 const tempRoot = useTempWorkdir("supabase-init-");
@@ -82,6 +94,31 @@ function setup(
     ),
   };
 }
+
+it.effect("records an explicit -i=false without recording init's unset defaults", () => {
+  const args = ["-i=false"];
+  const { layer, out } = setup(tempRoot.current);
+  const analytics = mockContextualAnalytics();
+  const command = initCommand.pipe(Command.withGlobalFlags(GLOBAL_FLAGS));
+  return Effect.gen(function* () {
+    yield* Command.runWith(command, { version: "test" })(args);
+    expect(out.stdoutText).toBe("Finished supabase init.\n");
+    const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.properties.flags).toEqual({ interactive: false });
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        layer,
+        BunCrypto.layer,
+        analytics.layer,
+        mockProcessControl().layer,
+        CliOutput.layer(textCliOutputFormatter()),
+        Stdio.layerTest({ args: Effect.succeed(args) }),
+      ),
+    ),
+  );
+});
 
 function findFailure(exit: Exit.Exit<unknown, unknown>): unknown {
   expect(Exit.isFailure(exit)).toBe(true);

@@ -45,7 +45,10 @@ export const backupsRestoreCommand = Command.make("restore", config).pipe(
     ),
   ),
   Command.withHandler((flags) =>
-    backupsRestore(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
+    backupsRestore(flags).pipe(
+      withCommandTelemetry({ flags, aliasConfig: config }),
+      withJsonErrorHandling,
+    ),
   ),
   Command.provide(managementApiRuntimeLayer(["backups", "restore"])),
   withTargetPolicy({ group: "hosted", consent: "no" }),

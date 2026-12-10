@@ -1,16 +1,21 @@
+import { Effect, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose, withCondition } from "../../../command-internal/command-permissions/model.ts";
 import { dbConfig } from "../../../command-internal/db-config.layer.ts";
+import { RecordTelemetryValue } from "../../../telemetry/command-telemetry.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
-import { migrationSquashRuntimeLayer } from "../migration.layers.ts";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../command-internal/command-executor.ts";
+import { aqua } from "../../../command-internal/colors.ts";
+import { migrationSquashRuntime } from "../migration.layers.ts";
 import { migrationSquash } from "./squash.handler.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
@@ -19,6 +24,7 @@ import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts"
 
 const config = {
   version: Flag.String("version").pipe(
+    Flag.annotate(RecordTelemetryValue, true),
     Flag.withDescription("Squash up to the specified version."),
     Flag.optional,
   ),
@@ -33,7 +39,42 @@ const config = {
 
 export type MigrationSquashFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+const MigrationSquashResult = Schema.Struct({
+  squashedInto: Schema.String,
+  removed: Schema.Array(Schema.String),
+  removeFailures: Schema.Array(Schema.Struct({ path: Schema.String, message: Schema.String })),
+  alreadyEarliest: Schema.Boolean,
+  isLocal: Schema.Boolean,
+  baselinedVersion: Schema.NullOr(Schema.String),
+  message: Schema.Literal("Migrations squashed"),
+});
+
+export const migrationSquashDeclaration = {
+  config,
+  output: MigrationSquashResult,
+  handler: migrationSquash,
+  hooks: {
+    onResultReady: (
+      { output }: Effect.Success<ReturnType<typeof migrationSquash>>,
+      { ux }: ResultReadyContext,
+    ) =>
+      ux
+        .writeStdoutLine(`Finished ${aqua("supabase migration squash")}.`)
+        .pipe(
+          Effect.andThen(
+            output.isLocal
+              ? ux.writeStderrLine(
+                  `Run ${aqua("supabase migration repair --status applied --remote")} to update your remote migration history table.`,
+                  { suppressInMachineMode: true },
+                )
+              : Effect.void,
+          ),
+        ),
+  },
+};
+
 export const migrationSquashCommand = Command.make("squash", config).pipe(
+  withManagedHandler({ ...migrationSquashDeclaration, runtime: migrationSquashRuntime }),
   Command.withDescription("Squash migrations to a single file."),
   Command.withShortDescription("Squash migrations to a single file"),
   Command.withExamples([
@@ -42,13 +83,6 @@ export const migrationSquashCommand = Command.make("squash", config).pipe(
       description: "Squash local migrations up to the specified version",
     },
   ]),
-  Command.withHandler((flags) =>
-    migrationSquash(flags).pipe(
-      withCommandTelemetry({ flags, config, safeFlags: ["version"] }),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(migrationSquashRuntimeLayer),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),

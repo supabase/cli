@@ -55,8 +55,11 @@ import { TargetPolicy } from "../../../command-internal/target/target-policy.ts"
 import { TargetPasswordConflictError } from "../../../command-internal/target/target.errors.ts";
 import { MigrationFileNotFoundError, MigrationInvalidVersionError } from "../migration.errors.ts";
 import { MigrationRepairUpdateError } from "./repair.errors.ts";
-import { migrationRepair, type MigrationRepairInput } from "./repair.handler.ts";
+import { testMigration } from "../migration.test-helper.ts";
+import { migrationRepairDeclaration, type MigrationRepairFlags } from "./repair.command.ts";
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
+
+const migrationRepair = testMigration("repair", migrationRepairDeclaration);
 
 const FLAG_REF = "flagflagflagflagflag";
 
@@ -211,7 +214,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
   };
 }
 
-const input = (over: Partial<MigrationRepairInput> = {}): MigrationRepairInput => ({
+const input = (over: Partial<MigrationRepairFlags> = {}): MigrationRepairFlags => ({
   versions: over.versions ?? [],
   status: over.status ?? "applied",
   dbUrl: over.dbUrl ?? Option.none(),
@@ -246,7 +249,7 @@ describe("migration repair", () => {
   });
 
   it.effect("resolves the DB target before parsing positional versions", () => {
-    const { layer } = setup(tmp.current, { failResolve: true });
+    const { layer, cache, telemetry } = setup(tmp.current, { failResolve: true });
     return Effect.gen(function* () {
       const error = yield* migrationRepair(
         input({
@@ -256,11 +259,13 @@ describe("migration repair", () => {
         }),
       ).pipe(Effect.flip);
       expect(error).toBeInstanceOf(ProjectRefNotLinkedError);
+      expect(cache.cacheCount).toBe(0);
+      expect(telemetry.flushCount).toBe(1);
     }).pipe(Effect.provide(layer));
   });
 
   it.effect("caches the linked project even when the consent is declined", () => {
-    const { layer, cache } = setup(tmp.current, { interactive: true, confirm: false });
+    const { layer, cache, telemetry } = setup(tmp.current, { interactive: true, confirm: false });
     return Effect.gen(function* () {
       yield* seedMigration(tmp.current, "20240101000000_init.sql", "create table a;\n");
       const error = yield* migrationRepair(
@@ -272,6 +277,8 @@ describe("migration repair", () => {
       ).pipe(Effect.flip);
       expect(error).toBeInstanceOf(HostedMutationDeclinedError);
       expect(cache.cachedRef).toBe(VALID_REF);
+      expect(cache.cacheCount).toBe(1);
+      expect(telemetry.flushCount).toBe(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -286,13 +293,20 @@ describe("migration repair", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("rejects a non-numeric version", () => {
-    const { layer } = setup(tmp.current);
+  it.effect("rejects a non-numeric version after resolving the linked target", () => {
+    const { layer, cache, telemetry } = setup(tmp.current);
     return Effect.gen(function* () {
       const error = yield* migrationRepair(
-        input({ versions: ["not-a-number"], status: "applied" }),
+        input({
+          versions: ["not-a-number"],
+          status: "applied",
+          remote: Option.some({ _tag: "Linked" }),
+        }),
       ).pipe(Effect.flip);
       expect(error).toBeInstanceOf(MigrationInvalidVersionError);
+      expect(cache.cachedRef).toBe(VALID_REF);
+      expect(cache.cacheCount).toBe(1);
+      expect(telemetry.flushCount).toBe(1);
       // Unlike db reset's bare message, migration repair keeps the "failed to parse <v>:" wrapper.
       expect(error.message).toBe("failed to parse not-a-number: invalid version number");
     }).pipe(Effect.provide(layer));
@@ -437,13 +451,12 @@ describe("migration repair", () => {
     const { layer, out } = setup(tmp.current, { format: "json" });
     return Effect.gen(function* () {
       yield* migrationRepair(input({ versions: ["20240101000000"], status: "reverted" }));
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          message: "Migration history repaired",
-          data: { versions: ["20240101000000"], status: "reverted", repairAll: false },
-        }),
-      );
+      expect(JSON.parse(out.stdoutText)).toEqual({
+        versions: ["20240101000000"],
+        status: "reverted",
+        repairAll: false,
+        message: "Migration history repaired",
+      });
     }).pipe(Effect.provide(layer));
   });
 

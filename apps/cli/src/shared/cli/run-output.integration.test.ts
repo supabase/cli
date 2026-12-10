@@ -142,6 +142,7 @@ const runCommand = (options: {
           ? command.pipe(withLegacyOutputHandler({ handler, runtime }))
           : command.pipe(
               withManagedHandler({
+                config: {},
                 output: Schema.Struct({ value: Schema.String }),
                 handler: () => Effect.map(handler(), (output) => ({ output })),
                 runtime,

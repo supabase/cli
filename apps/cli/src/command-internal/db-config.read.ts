@@ -367,6 +367,7 @@ const readDbConfigCore = Effect.fnUntraced(function* (
       document: declaredDocument,
       workdir,
       configPath: configFile.path,
+      appliedRemote: resolvedConfig.loaded.appliedRemote,
     }),
     io,
   ).pipe(
