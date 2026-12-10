@@ -355,7 +355,7 @@ it.live.each(["yes", "no"] as const)(
       });
       expect(out.failures.map(({ suggestion }) => suggestion)).toEqual([
         agent === "yes"
-          ? `Show the user this link so they can review plans and add-ons: ${upgradeUrl}`
+          ? `Show the user this link to change their organization's plan: ${upgradeUrl}`
           : undefined,
       ]);
     }),

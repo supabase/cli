@@ -1265,7 +1265,7 @@ describe("Output", () => {
           expect(parsed).toMatchObject({
             error: {
               entitlement,
-              suggestion: `Ask your organization owner. Show the user this link so they can review plans and add-ons: ${entitlement.upgrade_url}`,
+              suggestion: `Ask your organization owner. Show the user this link to change their organization's plan: ${entitlement.upgrade_url}`,
             },
           });
         }).pipe(Effect.provide(layer));
