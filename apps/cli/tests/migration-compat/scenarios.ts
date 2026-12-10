@@ -51,6 +51,7 @@ export const scenarios: readonly Scenario[] = [
         format,
         args,
         exitCode: 1,
+        localStorage: true,
         routes: {},
       })),
     ),

@@ -9,7 +9,7 @@ import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
 import { textCliOutputFormatter } from "../../../shared/output/text-formatter.ts";
 import { normalizeCause } from "../../../shared/output/normalize-error.ts";
 import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
-import { GLOBAL_FLAGS } from "../../../command-internal/global-flags.ts";
+import { ROOT_GLOBAL_FLAGS } from "../../../command-internal/global-flags.ts";
 import {
   mockContextualAnalytics,
   mockOutput,
@@ -33,7 +33,7 @@ import { EventCommandExecuted } from "../../../shared/telemetry/event-catalog.ts
 // `cp.integration.test.ts` can't exercise since it calls the handler directly.
 const testRoot = Command.make("supabase").pipe(
   Command.withSubcommands([storageCommand]),
-  Command.withGlobalFlags(GLOBAL_FLAGS),
+  Command.withGlobalFlags(ROOT_GLOBAL_FLAGS),
 );
 
 function setup(
@@ -41,7 +41,7 @@ function setup(
   homeDir = "/tmp/supabase-storage-cp-jobs-test",
   env: Readonly<Record<string, string>> = {},
 ) {
-  const out = mockOutput({ format: args.includes("--output=json") ? "json" : "text" });
+  const out = mockOutput({ format: args.includes("--output-format=json") ? "json" : "text" });
   const analytics = mockContextualAnalytics();
   const identity = makeTelemetryIdentity(undefined);
   const layer = Layer.mergeAll(
@@ -122,7 +122,7 @@ describe("storage cp telemetry", () => {
       "cp",
       "ss:///bucket/key",
       `${tmp.current}/output.txt`,
-      "--output=json",
+      "--output-format=json",
       "--remote",
       "--workdir",
       tmp.current,
