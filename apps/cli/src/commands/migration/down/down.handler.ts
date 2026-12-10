@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path } from "effect";
+import { Effect, FileSystem, Option, Path, Ref } from "effect";
 
 import { DnsResolverFlag } from "../../../command-internal/global-flags.ts";
 import { Output } from "../../../shared/output/output.service.ts";
@@ -13,6 +13,13 @@ import {
   requireTargetMutationConsent,
 } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import { migrateAndSeed } from "../../../command-internal/migrate-and-seed.ts";
+import {
+  MigrationChecksDeferral,
+  type MigrationChecksBlockedError,
+  MigrationChecksSkipped,
+  migrationChecksRun,
+  preflightMigrationChecks,
+} from "../../../command-internal/migration-checks.ts";
 import {
   listRemoteMigrations,
   withTargetFlags,
@@ -52,6 +59,9 @@ const runDown = Effect.fnUntraced(function* (flags: MigrationDownFlags) {
 
     const ref = Option.getOrUndefined(cfg.ref ?? Option.none());
     const toml = yield* readDbToml(fs, path, cliSettings.workdir, ref);
+    const targetFlags = flagsForTarget(target);
+    // Before the schemas are dropped, so a setting the checks reject cannot leave them empty.
+    yield* preflightMigrationChecks(migrationChecksRun(toml, flags.skipChecks, targetFlags));
 
     yield* Effect.scoped(
       Effect.gen(function* () {
@@ -87,7 +97,8 @@ const runDown = Effect.fnUntraced(function* (flags: MigrationDownFlags) {
         });
         yield* dropUserSchemas(session);
         yield* upsertVaultSecrets(session, toml.vault);
-        yield* migrateAndSeed(session, fs, path, cliSettings.workdir, version, {
+        const deferredChecks = yield* Ref.make(Option.none<MigrationChecksBlockedError>());
+        const checks = yield* migrateAndSeed(session, fs, path, cliSettings.workdir, version, {
           migrationsEnabled: toml.migrationsEnabled,
           seed: toml.seed,
           // `version` is always non-empty here, so `migrateAndSeed`'s empty-version
@@ -95,10 +106,22 @@ const runDown = Effect.fnUntraced(function* (flags: MigrationDownFlags) {
           experimental: false,
           pgDeltaEnabled: false,
           schemaPaths: [],
-        });
+          checks: toml,
+          checksTargetFlags: targetFlags,
+        }).pipe(
+          Effect.provideService(MigrationChecksSkipped, flags.skipChecks),
+          Effect.provideService(MigrationChecksDeferral, deferredChecks),
+        );
+        // Reported after seeding, as a local reset reports it once the services are back.
+        const blocked = yield* Ref.get(deferredChecks);
+        if (Option.isSome(blocked)) return yield* blocked.value;
 
         if (output.format !== "text") {
-          yield* output.success("Migrations reverted", { version, last: flags.last });
+          yield* output.success("Migrations reverted", {
+            version,
+            last: flags.last,
+            ...(Option.isSome(checks) ? { checks: checks.value } : {}),
+          });
         }
       }),
     );

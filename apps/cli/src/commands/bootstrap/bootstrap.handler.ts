@@ -411,7 +411,13 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
         toml,
         preapproved: Option.some(consent),
         emitStructuredResult: false,
-      }).pipe(pushNotify, Effect.retry(retry), Effect.withSpan("bootstrap.pushMigrations"));
+        skipChecks: false,
+      }).pipe(
+        pushNotify,
+        // A retry would skip the checks for the migrations the failed run already recorded.
+        Effect.retry({ ...retry, while: (error) => error._tag !== "MigrationChecksBlockedError" }),
+        Effect.withSpan("bootstrap.pushMigrations"),
+      );
 
       if (isText) {
         const suggestion = suggestAppStart(path, runtimeInfo.cwd, workdir, starter.start, aqua);

@@ -14,6 +14,7 @@ import type { DbBatchStatement, DbSession } from "./db-connection.service.ts";
 import {
   applyMigrationFile,
   applySchemaFiles,
+  chainsTransaction,
   hasTransactionControl,
   isPipelineIncompatible,
   markError,
@@ -687,10 +688,22 @@ layer(BunServices.layer)("applyMigrationFile", (it) => {
   );
 });
 
+describe("chainsTransaction", () => {
+  it("is true only for AND CHAIN, which starts a new transaction", () => {
+    expect(chainsTransaction("COMMIT AND CHAIN")).toBe(true);
+    expect(chainsTransaction("ROLLBACK /* x */ AND\n CHAIN")).toBe(true);
+    expect(chainsTransaction("COMMIT AND NO CHAIN")).toBe(false);
+    expect(chainsTransaction("COMMIT")).toBe(false);
+  });
+});
+
 describe("hasTransactionControl", () => {
   it("recognizes authored boundaries after comments without matching routine bodies", () => {
     expect(hasTransactionControl("-- authored\nBEGIN")).toBe(true);
     expect(hasTransactionControl("START TRANSACTION ISOLATION LEVEL SERIALIZABLE")).toBe(true);
+    expect(hasTransactionControl("BEGIN/* x */")).toBe(true);
+    expect(hasTransactionControl("COMMIT /* y */")).toBe(true);
+    expect(hasTransactionControl("ROLLBACK/* x */ TO sp")).toBe(false);
     expect(
       hasTransactionControl("CREATE FUNCTION f() RETURNS void AS $$ BEGIN END $$ LANGUAGE plpgsql"),
     ).toBe(false);
