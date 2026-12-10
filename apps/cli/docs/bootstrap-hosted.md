@@ -11,9 +11,11 @@ supabase bootstrap <template> --new-project
 ```
 
 The first command offers a project picker. A linked project is used when available.
-`--remote=feature-x` selects a branch of the linked project. Project creation needs
-an organization, region and database password; automation must provide the required
-values or the command stops before creating anything.
+`--remote=feature-x` selects a branch of the linked project. `--new-project` requires
+an interactive run. For automation, create the project
+first with `supabase projects create` using explicit `--org-id`, `--region`,
+`--db-password` and `--yes` options. Review the template and target, then run
+`supabase bootstrap <template> --remote=<project-ref> --yes` using its reference.
 
 Review the template and target before consenting: a new install can apply
 migrations, create Storage buckets and deploy public code. The CLI waits for the
@@ -125,6 +127,8 @@ platform-provided `SUPABASE_` names do not prompt. Noninteractive, agent and mac
 output runs (`-o json`, `-o yaml`, `-o toml`) stop with the missing names and
 instructions to pre-seed them using
 `supabase secrets set --env-file <private-env-file> --remote=<project-ref> --yes`.
+Review the target and secret names before running that command, then review the
+template and retry `supabase bootstrap <template> --remote=<project-ref> --yes`.
 Interactive entry preserves the exact value, including surrounding whitespace,
 and rejects empty values.
 Never put credential values in the template. Bootstrap rechecks names before saving,

@@ -141,8 +141,13 @@ describe("hosted template inputs", () => {
           Effect.provide(f.layer),
         );
         expect(result.message).toContain("TOKEN, OTHER");
-        expect(result.message).toContain("secrets set --env-file");
-        expect(result.message).toContain(`--remote=${COMPUTE_PROJECT_REF}`);
+        expect(result.message).toContain(
+          `supabase secrets set --env-file <private-env-file> --remote=${COMPUTE_PROJECT_REF} --yes`,
+        );
+        expect(result.message).toContain(
+          `retry bootstrap with --remote=${COMPUTE_PROJECT_REF} --yes`,
+        );
+        expect(result.message).toContain("reviewing the template");
         expect(f.passwords).toEqual([]);
         expect(f.http.requests.every(({ method }) => method === "GET")).toBe(true);
       }),
@@ -234,7 +239,15 @@ describe("hosted template inputs", () => {
         ]).pipe(Effect.flip, Effect.provide(f.layer));
         expect(JSON.stringify(result)).not.toContain("private-value");
         expect(result.message).toContain("secrets list");
-        if (method === "POST") expect(result.message).toContain("may have been applied");
+        if (method === "POST") {
+          expect(result.message).toContain("may have been applied");
+          expect(result.message).toContain(
+            `supabase secrets set --env-file <private-env-file> --remote=${COMPUTE_PROJECT_REF} --yes`,
+          );
+          expect(result.message).toContain(
+            `retry bootstrap with --remote=${COMPUTE_PROJECT_REF} --yes`,
+          );
+        }
       }
     }),
   );

@@ -127,7 +127,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       }
       if (flags.newProject && !interactive)
         return yield* invalid(
-          `Hosted bootstrap cannot ask for new-project settings in this run. Create the project first with \`supabase projects create\` using explicit --org-id, --region and --db-password options, then run \`supabase bootstrap ${starter.name} --remote=<ref>\`.`,
+          `Hosted bootstrap cannot ask for new-project settings in this run. Create the project first with \`supabase projects create\` using explicit --org-id, --region, --db-password and --yes options, then review the template and run \`supabase bootstrap ${starter.name} --remote=<ref> --yes\`.`,
         );
       if (interactive) yield* ensureLogin({ openBrowser: true });
       else if (Option.isNone(yield* resolveAccessToken))
@@ -145,7 +145,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         if (projectRef === undefined) {
           if (!interactive)
             return yield* invalid(
-              "Select a hosted project with --remote=<ref>, or pass --new-project.",
+              `Select an existing hosted project with \`supabase bootstrap ${starter.name} --remote=<ref> --yes\` after reviewing the template and target. If you need a new project, create it first with \`supabase projects create\` using explicit --org-id, --region, --db-password and --yes options, then use its reference with the same bootstrap command.`,
             );
           const projects = yield* api.v1.listAllProjects();
           const eligible = yield* Effect.filter(

@@ -1304,28 +1304,73 @@ describe("hosted bootstrap agent text mode", () => {
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
-  it.effect("requires an explicit target instead of showing the project picker on a TTY", () =>
-    Effect.gen(function* () {
-      const test = yield* fixture({}, true, STARTER, true, undefined, {
-        linked: false,
-        yes: false,
-      });
-      const error = yield* bootstrap(flags({ remote: Option.none() })).pipe(
-        Effect.provide(Layer.mergeAll(test.layer, Layer.succeed(AgentFlag, "yes"))),
-        Effect.flip,
-      );
-      expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
-      expect(error.message).toContain("--remote=<ref>");
-      expect(test.out.promptConfirmCalls).toEqual([]);
-      expect(test.out.promptSelectCalls).toEqual([]);
-      expect(test.http.requests).toEqual([]);
-      expect(test.opened).toEqual([]);
-      expect(test.downloads).toEqual([]);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  it.effect.each(["agent", "json", "noninteractive"] as const)(
+    "gives usable existing and new project recovery without a target in %s mode",
+    (mode) =>
+      Effect.gen(function* () {
+        const test = yield* fixture(
+          {},
+          true,
+          STARTER,
+          mode !== "noninteractive",
+          mode === "json" ? "json" : undefined,
+          {
+            linked: false,
+            yes: false,
+          },
+        );
+        const error = yield* bootstrap(flags({ remote: Option.none() })).pipe(
+          Effect.provide(
+            Layer.mergeAll(test.layer, Layer.succeed(AgentFlag, mode === "agent" ? "yes" : "no")),
+          ),
+          Effect.flip,
+        );
+        expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(error.message).toContain("supabase bootstrap hosted-demo --remote=<ref> --yes");
+        expect(error.message).toContain("supabase projects create");
+        for (const flag of ["--org-id", "--region", "--db-password", "--yes"])
+          expect(error.message).toContain(flag);
+        expect(error.message).not.toContain("--new-project");
+        expect(test.out.promptConfirmCalls).toEqual([]);
+        expect(test.out.promptSelectCalls).toEqual([]);
+        expect(test.http.requests).toEqual([]);
+        expect(test.opened).toEqual([]);
+        expect(test.downloads).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 });
 
 describe("hosted bootstrap noninteractive guards", () => {
+  it.effect("gives consent flags for missing-secret recovery without prior consent", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(
+        {
+          ...deploymentRoutes(),
+          [`GET /v1/projects/${COMPUTE_PROJECT_REF}/secrets`]: { status: 200, body: [] },
+        },
+        true,
+        STARTER,
+        false,
+        undefined,
+        {
+          yes: false,
+          config:
+            '[compute.web]\nruntime = "node"\nsize = "2gb"\nexposure = "public"\nsecrets_scope = ["TOKEN"]\n',
+        },
+      );
+      const error = yield* bootstrap(flags()).pipe(Effect.provide(test.layer), Effect.flip);
+      expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+      expect(error.message).toContain(
+        `supabase secrets set --env-file <private-env-file> --remote=${COMPUTE_PROJECT_REF} --yes`,
+      );
+      expect(error.message).toContain(`retry bootstrap with --remote=${COMPUTE_PROJECT_REF} --yes`);
+      expect(test.out.promptConfirmCalls).toEqual([]);
+      expect(test.http.requests.every(({ method }) => method === "GET")).toBe(true);
+      expect(test.statements).toEqual([]);
+      expect(test.opened).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
   it.effect("requires authentication without starting browser login or asking for a code", () =>
     Effect.gen(function* () {
       const test = yield* fixture({}, true, STARTER, true);
@@ -1382,7 +1427,8 @@ describe("hosted bootstrap noninteractive guards", () => {
         );
         expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
         expect(error.message).toContain("supabase projects create");
-        for (const flag of ["--org-id", "--region", "--db-password", "--remote=<ref>"])
+        expect(error.message).toContain("supabase bootstrap hosted-demo --remote=<ref> --yes");
+        for (const flag of ["--org-id", "--region", "--db-password", "--yes", "--remote=<ref>"])
           expect(error.message).toContain(flag);
         expect(test.out.promptTextCalls).toEqual([]);
         expect(test.out.promptConfirmCalls).toEqual([]);

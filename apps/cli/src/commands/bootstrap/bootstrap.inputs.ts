@@ -59,7 +59,7 @@ export const collectHostedInputs = Effect.fn("bootstrap.inputs.collect")(functio
   const target = options.projectRef === undefined ? "<project-ref>" : options.projectRef;
   if (!(yield* canPrompt))
     return yield* invalid(
-      `Missing hosted secrets: ${missing.join(", ")}. Preprovision these project secrets with \`supabase secrets set --env-file <private-env-file> --remote=${target}\`, then retry with --remote=${target}. For a new project, create it first with \`supabase projects create\`.`,
+      `Missing hosted secrets: ${missing.join(", ")}. Preprovision these project secrets with \`supabase secrets set --env-file <private-env-file> --remote=${target} --yes\` after reviewing the target and secret names, then retry bootstrap with --remote=${target} --yes after reviewing the template. For a new project, create it first with \`supabase projects create\`.`,
     );
   yield* output.raw(
     `After confirmation, ${missing.join(", ")} will be saved as project-wide Supabase secrets. This Compute receives its explicit secrets_scope names; other project services may also access these secrets. Existing values are reused.\n`,
@@ -97,7 +97,7 @@ export const applyHostedInputs = Effect.fn("bootstrap.inputs.apply")(function* (
       .pipe(
         Effect.mapError(() =>
           invalid(
-            `Could not save required project secrets. The request may have been applied. Check names with \`supabase secrets list --remote=${projectRef}\`, preprovision any missing secrets with \`supabase secrets set --env-file <private-env-file> --remote=${projectRef}\`, and retry. Existing secrets will be reused.`,
+            `Could not save required project secrets. The request may have been applied. Check names with \`supabase secrets list --remote=${projectRef}\`, preprovision any missing secrets with \`supabase secrets set --env-file <private-env-file> --remote=${projectRef} --yes\` after reviewing the target and secret names, and retry bootstrap with --remote=${projectRef} --yes after reviewing the template. Existing secrets will be reused.`,
           ),
         ),
       );
