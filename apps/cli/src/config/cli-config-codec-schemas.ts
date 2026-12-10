@@ -92,6 +92,8 @@ export const positiveIntSchemas = integerSchemas(
   1,
 );
 
+export const heapMbSchemas = integerSchemas(parseUintUpTo(65_536n, 64n), 65_536, 64);
+
 export const portSchemas = integerSchemas(parsePort, MAX_PORT);
 
 const parseFloatText = (raw: string) => {
