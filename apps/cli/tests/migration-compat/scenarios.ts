@@ -17,6 +17,7 @@ import { inspectDb } from "./inspect-db.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
 import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import { secretsSet, secretsUnset } from "./secrets.scenario.ts";
+import { storage } from "./storage.scenario.ts";
 import type { Scenario } from "./scenario.ts";
 
 export const scenarios: readonly Scenario[] = [
@@ -37,4 +38,22 @@ export const scenarios: readonly Scenario[] = [
   projectsListRaw,
   secretsSet,
   secretsUnset,
+  storage,
+  {
+    name: "storage-gate",
+    argv: ["--output-format", "<format>", "storage"],
+    cases: (["json", "stream-json"] as const).flatMap((format) =>
+      [
+        ["mv", "ss:///bucket/a", "ss:///bucket/b"],
+        ["ls", "ss:///bucket"],
+      ].map((args) => ({
+        name: `${args[0]}/${format}`,
+        format,
+        args,
+        exitCode: 1,
+        localStorage: true,
+        routes: {},
+      })),
+    ),
+  },
 ];

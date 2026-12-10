@@ -24,19 +24,36 @@ const declaration = Effect.fnUntraced(function* (checker: Checker, ref: ts.Node)
   return handle && (yield* Effect.promise(() => handle.resolve()));
 });
 
+const isPolicyDeclaration = (decl: ts.Node | undefined): boolean =>
+  decl !== undefined &&
+  ts.isVariableDeclaration(decl) &&
+  decl.initializer !== undefined &&
+  ts.isCallExpression(decl.initializer) &&
+  decl.initializer.expression.getText() === "defineExperimentalAccess";
+
 const policy = Effect.fnUntraced(function* (checker: Checker, member: ts.PropertyAccessExpression) {
   const decl = yield* declaration(checker, member.expression);
-  if (
-    decl &&
-    ts.isVariableDeclaration(decl) &&
-    decl.initializer &&
-    ts.isCallExpression(decl.initializer) &&
-    decl.initializer.expression.getText() === "defineExperimentalAccess"
-  ) {
-    return `${decl.getSourceFile().fileName.split("/src/").pop()}:${decl.name.getText()}`;
+  if (!decl || !ts.isVariableDeclaration(decl)) return undefined;
+  const key = `${decl.getSourceFile().fileName.split("/src/").pop()}:${decl.name.getText()}`;
+  if (isPolicyDeclaration(decl)) return key;
+  if (decl.initializer && ts.isObjectLiteralExpression(decl.initializer)) {
+    for (const prop of decl.initializer.properties) {
+      if (
+        ts.isSpreadAssignment(prop) &&
+        isPolicyDeclaration(yield* declaration(checker, prop.expression))
+      ) {
+        return key;
+      }
+    }
   }
   return undefined;
 });
+
+const handlerInstaller = (arg: ts.Node) =>
+  ts.isCallExpression(arg) &&
+  ["Command.withHandler", "withManagedHandler", "withLegacyOutputHandler"].includes(
+    arg.expression.getText(),
+  );
 
 const aliasedCheckPolicy = Effect.fnUntraced(function* (checker: Checker, ref: ts.Identifier) {
   const alias = yield* declaration(checker, ref);
@@ -88,7 +105,7 @@ const FLAG_CONDITIONAL_CHECKS = new Set([
 ]);
 
 it.effect(
-  "pairs each command's experimental annotations with checks in its own handler",
+  "pairs experimental annotations with checks and enforces gate placement after handler installation",
   Effect.fn("ExperimentalAccess.inspectPairing")(function* () {
     const config = fileURLToPath(new URL("../../tsconfig.json", import.meta.url));
     const api = yield* Effect.acquireRelease(
@@ -117,10 +134,29 @@ it.effect(
           continue;
         const annotated = new Set<string>();
         const checked = new Set<string>();
-        for (const arg of pipe.arguments) {
-          if (ts.isPropertyAccessExpression(arg) && arg.name.getText() === "annotate") {
-            const key = yield* policy(project.checker, arg);
-            if (key) annotated.add(key);
+        const installers = pipe.arguments.map(handlerInstaller);
+        for (const [index, arg] of pipe.arguments.entries()) {
+          if (ts.isPropertyAccessExpression(arg)) {
+            const member = arg.name.getText();
+            if (member === "annotate" || member === "enforce") {
+              const key = yield* policy(project.checker, arg);
+              if (key) {
+                annotated.add(key);
+                if (member === "enforce") {
+                  checked.add(key);
+                  if (!installers[index - 1]) {
+                    failures.push(
+                      `${file}: ${key}.enforce must immediately follow a handler installer`,
+                    );
+                  }
+                  if (installers.slice(index + 1).some(Boolean)) {
+                    failures.push(
+                      `${file}: handler installer after ${key}.enforce replaces its gate`,
+                    );
+                  }
+                }
+              }
+            }
           }
           if (
             ts.isCallExpression(arg) &&
