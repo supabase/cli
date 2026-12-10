@@ -1,0 +1,54 @@
+{
+  "revision": "5814bc5272c7e8299f10418273f98dbc47f2dab7",
+  "argv": ["whoami", "--output-format", "<format>"],
+  "cases": {
+    "json-legacy-output": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"WhoamiOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by whoami; use --output-format json|stream-json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json-missing-token-with-output": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json-profile": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"5a5c1690-8f6f-4b95-b76c-97b80a8868fc\",\"email\":\"person@example.com\",\"username\":\"person\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/profile"]
+    },
+    "json-unauthorized": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"WhoamiUnexpectedStatusError\",\"message\":\"Authentication failed: your access token is invalid or has expired. Run `supabase login` to re-authenticate.\"}}\n",
+      "stderr": "",
+      "requests": ["GET /v1/profile"]
+    },
+    "stream-json-legacy-output": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"WhoamiOutputFlagUnsupportedError\",\"message\":\"the -o/--output flag is not supported by whoami; use --output-format json|stream-json instead.\"},\"timestamp\":\"2026-12-09T17:19:05.993Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json-missing-token-with-output": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"AccessTokenRequiredError\",\"message\":\"Access token not provided. Supply an access token by running `supabase login` or setting the SUPABASE_ACCESS_TOKEN environment variable.\"},\"timestamp\":\"2026-12-09T17:19:06.088Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json-profile": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"5a5c1690-8f6f-4b95-b76c-97b80a8868fc\",\"email\":\"person@example.com\",\"username\":\"person\"},\"timestamp\":\"2026-12-09T17:19:06.193Z\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/profile"]
+    },
+    "stream-json-unauthorized": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"WhoamiUnexpectedStatusError\",\"message\":\"Authentication failed: your access token is invalid or has expired. Run `supabase login` to re-authenticate.\"},\"timestamp\":\"2026-12-09T17:19:06.294Z\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/profile"]
+    }
+  }
+}

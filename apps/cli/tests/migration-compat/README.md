@@ -42,3 +42,12 @@ not older repository layouts. The output's parent must exist and support hard li
 Subprocesses get a fresh home and working directory, fake credentials, disabled telemetry and
 update checks, a loopback profile, and no ambient credentials or proxy settings. Fixtures must
 stay local. This is not an OS sandbox for untrusted revisions or binaries.
+
+## Approved login difference (CLI-3401)
+
+The historical `login` capture stays unchanged. For `json-profile-write-failure` and
+`stream-json-profile-write-failure`, the verifier asserts that only the premature success record
+is removed. The exact `ProfileSaveError` record (with the same path and timestamp normalization),
+empty stderr, request sequence, and exit code 1 still match the capture. The credential was saved
+before profile persistence failed and is not rolled back. Every other login case compares
+against its capture without this adjustment.

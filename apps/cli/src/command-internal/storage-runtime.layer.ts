@@ -18,6 +18,7 @@ import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
 import { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
 import { StackApi, stackApiLayer } from "./stack-api.ts";
+import { commandProjectLayer } from "./command-project.service.ts";
 
 /**
  * Runtime layer for the commands that talk to the Storage gateway directly:
@@ -27,7 +28,7 @@ import { StackApi, stackApiLayer } from "./stack-api.ts";
  * `HttpClient` is exposed at the top level because the Storage gateway needs
  * it directly, not through the typed Management API client.
  */
-export function storageGatewayRuntime(subcommand: ReadonlyArray<string>) {
+function storageGatewayLayers(subcommand: ReadonlyArray<string>) {
   // Build shared services in completion so the required scope can close before
   // delivery without losing the stitcher used by the linked-project cache.
   const settings = commandSettingsLayer.pipe(Layer.provideMerge(debugLoggerLayer));
@@ -51,8 +52,16 @@ export function storageGatewayRuntime(subcommand: ReadonlyArray<string>) {
   return { required, completion };
 }
 
+export function storageGatewayRuntime(subcommand: ReadonlyArray<string>) {
+  const { required, completion } = storageGatewayLayers(subcommand);
+  return {
+    required,
+    completion: commandProjectLayer.pipe(Layer.provideMerge(completion)),
+  };
+}
+
 export function storageGatewayRuntimeLayer(subcommand: ReadonlyArray<string>) {
-  const { required, completion } = storageGatewayRuntime(subcommand);
+  const { required, completion } = storageGatewayLayers(subcommand);
   const built = required.pipe(Layer.provideMerge(completion));
 
   const _serviceCoverageCheck: Layer.Layer<
