@@ -1,8 +1,17 @@
+import {
+  withManagedHandler,
+  type V3ResultEncodeContext,
+} from "../../command-internal/command-executor.ts";
+import { encodeHtmlSafeJsonIndented } from "../../command-internal/html-safe-json.ts";
+import { renderLogsSources } from "./logs.display.ts";
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { OptionalSubcommand } from "../../shared/output/optional-subcommand-usage.ts";
-import { Layer } from "effect";
+import { Layer, Schema, type Effect } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
+import { withOutputFlagPolicy } from "../../command-internal/output-flag-policy.ts";
+import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
+import { LogsInputError } from "./logs.errors.ts";
 import { GLOBAL_OUTPUT_FORMATS } from "../../command-internal/global-flags.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose } from "../../command-internal/command-permissions/model.ts";
@@ -107,6 +116,21 @@ const sourcesConfig = {
 
 export type LogsSourcesFlags = CliCommand.Command.Config.Infer<typeof sourcesConfig>;
 
+export const logsSourcesDelivery = {
+  config: sourcesConfig,
+  handler: (flags: LogsSourcesFlags) => logsSources(flags),
+  output: Schema.Array(Schema.JsonObject),
+  hooks: {
+    onV3ResultEncode: (
+      { output: rows, hookData: { detail, width } }: Effect.Success<ReturnType<typeof logsSources>>,
+      { format }: V3ResultEncodeContext,
+    ) => {
+      if (format === "json") return encodeHtmlSafeJsonIndented(rows);
+      return format === "text" ? renderLogsSources(rows, detail, width) : undefined;
+    },
+  },
+};
+
 const readPermissions = (flags: ReadonlyArray<string>) =>
   compose(
     {
@@ -198,22 +222,19 @@ export const logsCommandFor = () =>
             branchResolution,
           ),
         ),
-        Command.withHandler((flags) =>
-          logsSources(flags).pipe(
-            withCommandTelemetry({
-              flags,
-              config: sourcesConfig,
-              outputFormats: GLOBAL_OUTPUT_FORMATS,
-            }),
-            withJsonErrorHandling,
-          ),
-        ),
-        Command.provide(stackTargetResolverLayer.pipe(Layer.provideMerge(stackApiLayer))),
-        Command.provide(
-          lazyManagementApiRuntimeLayer(["logs", "sources"]).pipe(
-            Layer.provide(identityStitchLayer),
-          ),
-        ),
+        withManagedHandler({
+          ...logsSourcesDelivery,
+          runtime: {
+            required: stackTargetResolverLayer.pipe(Layer.provideMerge(stackApiLayer)),
+            completion: lazyManagementApiRuntimeLayer(["logs", "sources"]).pipe(
+              Layer.provide(identityStitchLayer),
+            ),
+          },
+        }),
+        withOutputFlagPolicy({
+          unsupported: () =>
+            new LogsInputError({ message: unsupportedOutputFlagMessage("logs sources") }),
+        }),
         withTargetPolicy({
           group: "selectable",
           consent: "none",

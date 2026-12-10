@@ -15,6 +15,10 @@ import {
 import { inspectDbHostedRef } from "./inspect-db-hosted-ref.scenario.ts";
 import { inspectDb } from "./inspect-db.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
+import { logsSources } from "./logs-sources.scenario.ts";
+import { hostedInventory } from "./hosted-inventory.scenario.ts";
+import { inventoryVariants } from "./inventory-variants.scenario.ts";
+import { orgsList, orgsListRaw } from "./orgs-list.scenario.ts";
 import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import { secretsSet, secretsUnset } from "./secrets.scenario.ts";
 import { storage } from "./storage.scenario.ts";
@@ -38,6 +42,11 @@ export const scenarios: readonly Scenario[] = [
   inspectDb,
   inspectDbHostedRef,
   migrationNew,
+  orgsList,
+  orgsListRaw,
+  hostedInventory,
+  inventoryVariants,
+  logsSources,
   projectsList,
   projectsListRaw,
   secretsSet,

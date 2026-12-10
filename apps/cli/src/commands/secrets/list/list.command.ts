@@ -8,9 +8,25 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { V1ListAllSecretsOutput } from "@supabase/api/effect";
+import { Schema, type Effect } from "effect";
+import { encodeSortedJson } from "../../../command-internal/output.encoders.ts";
+import {
+  encodeStructYaml,
+  encodeStructToml,
+  shapePtr,
+  shapeSlice,
+  shapeString,
+  shapeStruct,
+  shapeTomlListWrapper,
+} from "../../../command-internal/struct-output.encoders.ts";
+import { renderSecretsListTable } from "../secrets.format.ts";
+import {
+  withManagedHandler,
+  type V3ResultEncodeContext,
+} from "../../../command-internal/command-executor.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { secretsList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 
@@ -19,6 +35,32 @@ const config = {
 } as const;
 
 export type SecretsListFlags = CliCommand.Command.Config.Infer<typeof config>;
+
+const secretShape = shapeStruct([
+  ["name", shapeString],
+  ["updated_at", shapePtr(shapeString)],
+  ["value", shapeString],
+]);
+const secretsShape = shapeSlice(secretShape);
+const secretsTomlShape = shapeTomlListWrapper("secrets", secretShape);
+
+export const secretsListDelivery = {
+  config,
+  handler: secretsList,
+  resolveProject: (flags: SecretsListFlags) => resolveProjectTarget(flags),
+  output: Schema.Struct({ secrets: V1ListAllSecretsOutput, message: Schema.Literal("") }),
+  hooks: {
+    onV3ResultEncode: (
+      { output: { secrets } }: Effect.Success<ReturnType<typeof secretsList>>,
+      { format, outputFlag }: V3ResultEncodeContext,
+    ) => {
+      if (outputFlag === "json") return encodeSortedJson(secrets);
+      if (outputFlag === "yaml") return encodeStructYaml(secrets, secretsShape);
+      if (outputFlag === "toml") return encodeStructToml({ secrets }, secretsTomlShape);
+      return format === "text" ? renderSecretsListTable(secrets) : undefined;
+    },
+  },
+};
 
 export const secretsListCommand = Command.make("list", config).pipe(
   withSidebar({ title: "List all secrets" }),
@@ -42,9 +84,9 @@ export const secretsListCommand = Command.make("list", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    secretsList(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["secrets", "list"])),
+  withManagedHandler({
+    ...secretsListDelivery,
+    runtime: managementApiRuntime(["secrets", "list"]),
+  }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
 );

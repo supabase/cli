@@ -26,7 +26,7 @@ import { Output } from "../../shared/output/output.service.ts";
 import { Stdin } from "../../shared/runtime/stdin.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
 import { encodeHtmlSafeJsonIndented } from "../../command-internal/html-safe-json.ts";
-import { renderLogsRows, renderLogsSources } from "./logs.display.ts";
+import { renderLogsRows } from "./logs.display.ts";
 import { hostedSources, severityServices } from "./logs.catalog.ts";
 import { logsWindow } from "./logs.format.ts";
 import { LogsInputError } from "./logs.errors.ts";
@@ -64,25 +64,16 @@ const logsResult = Effect.fnUntraced(function* (rows: ReadonlyArray<Schema.JsonO
     : output.result(rows);
 });
 
-const rejectLegacyOutput = Effect.fnUntraced(function* (leaf: "sources" | undefined) {
+const rejectLegacyOutput = Effect.gen(function* () {
   if (Option.isSome(yield* OutputFlag))
-    return yield* new LogsInputError({
-      message: unsupportedOutputFlagMessage(leaf === undefined ? "logs" : `logs ${leaf}`),
-    });
+    return yield* new LogsInputError({ message: unsupportedOutputFlagMessage("logs") });
 });
 
-const emitRows = Effect.fnUntraced(function* (
-  rows: ReadonlyArray<Schema.JsonObject>,
-  sourceDetail?: boolean,
-) {
+const emitRows = Effect.fnUntraced(function* (rows: ReadonlyArray<Schema.JsonObject>) {
   const output = yield* Output;
   if (output.format !== "text") return yield* logsResult(rows);
   const width = yield* logsWidth();
-  yield* output.raw(
-    sourceDetail === undefined
-      ? renderLogsRows(rows, width)
-      : renderLogsSources(rows, sourceDetail, width),
-  );
+  yield* output.raw(renderLogsRows(rows, width));
 });
 
 const sqlInput = Effect.fn("Logs.sqlInput")(function* (flags: LogsFlags) {
@@ -159,7 +150,7 @@ export const logs = Effect.fn("logs")(function* (input: LogsFlags & StackIdAlias
   const telemetry = yield* TelemetryState;
   return yield* Effect.gen(function* () {
     const flags = yield* withStackIdAlias(input);
-    yield* rejectLegacyOutput(undefined);
+    yield* rejectLegacyOutput;
     const hasSql = Option.isSome(flags.sql) || Option.isSome(flags.file);
     if (Option.isSome(flags.sql) && Option.isSome(flags.file))
       return yield* new LogsInputError({ message: "Provide SQL with --sql or --file, not both." });
@@ -265,129 +256,125 @@ export const logs = Effect.fn("logs")(function* (input: LogsFlags & StackIdAlias
 export const logsSources = Effect.fn("logs.sources")(function* (
   input: Omit<LogsSourcesFlags, "stackId"> & StackIdAlias,
 ) {
-  const telemetry = yield* TelemetryState;
-  return yield* Effect.gen(function* () {
-    const flags = yield* withStackIdAlias(input);
-    yield* rejectLegacyOutput("sources");
-    const target = yield* resolveTarget(flags);
-    if (target.kind === "linked") {
-      const availableCompute = yield* resolveLogsCompute();
-      if (Option.isSome(flags.stack))
-        return yield* new LogsInputError({ message: "--stack is a local selector." });
-      if (
-        Option.isSome(flags.service) &&
-        !hostedSources.some(
-          (entry) =>
-            entry.service === Option.getOrUndefined(flags.service) &&
-            (availableCompute || entry.service !== "compute"),
-        )
+  const flags = yield* withStackIdAlias(input);
+  const target = yield* resolveTarget(flags);
+  const width = yield* logsWidth();
+  const sources = (rows: ReadonlyArray<Schema.JsonObject>) => ({
+    output: rows,
+    hookData: { detail: Option.isSome(flags.service), width },
+  });
+  if (target.kind === "linked") {
+    const availableCompute = yield* resolveLogsCompute();
+    if (Option.isSome(flags.stack))
+      return yield* new LogsInputError({ message: "--stack is a local selector." });
+    if (
+      Option.isSome(flags.service) &&
+      !hostedSources.some(
+        (entry) =>
+          entry.service === Option.getOrUndefined(flags.service) &&
+          (availableCompute || entry.service !== "compute"),
       )
-        return yield* new LogsInputError({
-          message: "Unknown or disabled hosted service. Use logs sources --remote.",
-        });
-      return yield* emitRows(
-        hostedSources
-          .filter(
-            (entry) =>
-              (availableCompute || entry.service !== "compute") &&
-              (Option.isNone(flags.service) || entry.service === flags.service.value),
-          )
-          .map((entry) => ({
-            service: entry.service,
-            sql:
-              entry.service === "compute"
-                ? "logs WHERE log_attributes['subservice'] IN ('worker_guest_logs','worker_ingress_logs','worker_api_logs')"
-                : `logs WHERE source = '${entry.source}'`,
-            filters:
-              entry.service === "compute"
-                ? ["service", "resource", "kind", "level", "search", "since"]
-                : [
-                    "service",
-                    "search",
-                    "since",
-                    ...(severityServices.includes(entry.service) ? ["level"] : []),
-                    ...(["functions", "function-edge"].includes(entry.service) ? ["resource"] : []),
-                  ],
-            levels: severityServices.includes(entry.service)
-              ? entry.service === "compute" ||
-                entry.service === "edge" ||
-                entry.service === "function-edge"
-                ? ["error", "warn", "info"]
-                : ["error", "warn", "info", "debug", "log", "notice"]
-              : [],
-            severity: severityServices.includes(entry.service)
-              ? entry.service === "compute"
-                ? "Derived for requests/builds; app severity is unknown."
-                : "Derived from service fields; unknown stays unknown."
-              : null,
-            kinds: "kinds" in entry ? entry.kinds : [],
-          })),
-        Option.isSome(flags.service),
-      );
-    }
-    if ((yield* currentProjectStateMode) !== "stack")
+    )
       return yield* new LogsInputError({
-        message: `Local log discovery requires the experimental stack backend. ${yield* stackOptInAdvice()} Or use --remote for hosted sources.`,
+        message: "Unknown or disabled hosted service. Use logs sources --remote.",
       });
-    return yield* Effect.gen(function* () {
-      const resolver = yield* StackTargetResolver;
-      const settings = yield* CommandSettings;
-      const target = yield* resolver.resolve({
-        projectRoot: settings.workdir,
-        runtime: "auto",
-        ...(Option.isSome(flags.stack) ? { stack: flags.stack.value } : {}),
-      });
-      if (target.name !== undefined && target.definition === undefined) {
-        const { message, suggestion } = missingStackAdvice(target.name);
-        return yield* new LogsInputError({ message: `${message} ${suggestion}` });
-      }
-      const instances = target.definition?.instances ?? [];
-      const requested = Option.getOrUndefined(flags.service);
-      const gateway = target.definition !== undefined && hasGatewayLogs(target.definition);
-      if (
-        requested !== undefined &&
-        !instances.some(
-          ({ creation }) =>
-            creation.service === (requested === "postgres" ? "database" : requested),
-        ) &&
-        !(requested === "gateway" && gateway)
-      )
-        return yield* new LogsInputError({
-          message: "Unknown local service. Use logs sources.",
-        });
-      const rows = instances
+    return sources(
+      hostedSources
         .filter(
-          ({ creation }) =>
-            Option.isNone(flags.service) ||
-            creation.service ===
-              (flags.service.value === "postgres" ? "database" : flags.service.value),
+          (entry) =>
+            (availableCompute || entry.service !== "compute") &&
+            (Option.isNone(flags.service) || entry.service === flags.service.value),
         )
-        .map(({ id, creation }) => ({
-          service: creation.service === "database" ? "postgres" : creation.service,
-          resource: id,
-          sql: null,
-          filters: ["service", "resource", "since", "limit"],
-          kinds: ["stdout", "stderr", "launch", "lost"],
-          severity: null,
-        }));
-      yield* emitRows(
-        [
-          ...rows,
-          ...(gateway && (requested === undefined || requested === "gateway")
-            ? [
-                {
-                  service: gatewayLog.service,
-                  resource: gatewayLog.instanceId,
-                  sql: null,
-                  filters: ["service", "since", "limit"],
-                  kinds: ["stdout", "stderr", "launch", "lost"],
-                  severity: null,
-                },
-              ]
-            : []),
-        ],
-        Option.isSome(flags.service),
-      );
+        .map((entry) => ({
+          service: entry.service,
+          sql:
+            entry.service === "compute"
+              ? "logs WHERE log_attributes['subservice'] IN ('worker_guest_logs','worker_ingress_logs','worker_api_logs')"
+              : `logs WHERE source = '${entry.source}'`,
+          filters:
+            entry.service === "compute"
+              ? ["service", "resource", "kind", "level", "search", "since"]
+              : [
+                  "service",
+                  "search",
+                  "since",
+                  ...(severityServices.includes(entry.service) ? ["level"] : []),
+                  ...(["functions", "function-edge"].includes(entry.service) ? ["resource"] : []),
+                ],
+          levels: severityServices.includes(entry.service)
+            ? entry.service === "compute" ||
+              entry.service === "edge" ||
+              entry.service === "function-edge"
+              ? ["error", "warn", "info"]
+              : ["error", "warn", "info", "debug", "log", "notice"]
+            : [],
+          severity: severityServices.includes(entry.service)
+            ? entry.service === "compute"
+              ? "Derived for requests/builds; app severity is unknown."
+              : "Derived from service fields; unknown stays unknown."
+            : null,
+          kinds: "kinds" in entry ? entry.kinds : [],
+        })),
+    );
+  }
+  if ((yield* currentProjectStateMode) !== "stack")
+    return yield* new LogsInputError({
+      message: `Local log discovery requires the experimental stack backend. ${yield* stackOptInAdvice()} Or use --remote for hosted sources.`,
     });
-  }).pipe(Effect.ensuring(telemetry.flush));
+  return yield* Effect.gen(function* () {
+    const resolver = yield* StackTargetResolver;
+    const settings = yield* CommandSettings;
+    const target = yield* resolver.resolve({
+      projectRoot: settings.workdir,
+      runtime: "auto",
+      ...(Option.isSome(flags.stack) ? { stack: flags.stack.value } : {}),
+    });
+    if (target.name !== undefined && target.definition === undefined) {
+      const { message, suggestion } = missingStackAdvice(target.name);
+      return yield* new LogsInputError({ message: `${message} ${suggestion}` });
+    }
+    const instances = target.definition?.instances ?? [];
+    const requested = Option.getOrUndefined(flags.service);
+    const gateway = target.definition !== undefined && hasGatewayLogs(target.definition);
+    if (
+      requested !== undefined &&
+      !instances.some(
+        ({ creation }) => creation.service === (requested === "postgres" ? "database" : requested),
+      ) &&
+      !(requested === "gateway" && gateway)
+    )
+      return yield* new LogsInputError({
+        message: "Unknown local service. Use logs sources.",
+      });
+    const rows = instances
+      .filter(
+        ({ creation }) =>
+          Option.isNone(flags.service) ||
+          creation.service ===
+            (flags.service.value === "postgres" ? "database" : flags.service.value),
+      )
+      .map(({ id, creation }) => ({
+        service: creation.service === "database" ? "postgres" : creation.service,
+        resource: id,
+        sql: null,
+        filters: ["service", "resource", "since", "limit"],
+        kinds: ["stdout", "stderr", "launch", "lost"],
+        severity: null,
+      }));
+    return sources([
+      ...rows,
+      ...(gateway && (requested === undefined || requested === "gateway")
+        ? [
+            {
+              service: gatewayLog.service,
+              resource: gatewayLog.instanceId,
+              sql: null,
+              filters: ["service", "since", "limit"],
+              kinds: ["stdout", "stderr", "launch", "lost"],
+              severity: null,
+            },
+          ]
+        : []),
+    ]);
+  });
 });

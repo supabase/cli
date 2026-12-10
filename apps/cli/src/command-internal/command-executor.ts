@@ -12,6 +12,8 @@ import {
   type Stdio,
 } from "effect";
 import { Command, type Param } from "effect/cli";
+import { GLOBAL_OUTPUT_FORMATS, OutputFlag } from "./global-flags.ts";
+import type { OutputFormat } from "../shared/output/types.ts";
 
 import { renderGlamourTable } from "../output/glamour-table.ts";
 import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
@@ -86,6 +88,22 @@ interface ManagedHooks<Flags, A, E> {
    * The executor waits for the hook to succeed before encoding or writing a machine result.
    */
   readonly onResultReady?: (result: A, context: ResultReadyContext) => Effect.Effect<void>;
+  /**
+   * v3 compatibility only: returns the exact stdout a shipped command wrote where standard
+   * delivery would change the bytes, or undefined for standard delivery. Runs after
+   * onResultReady; the executor does the write. Removed in v4.
+   * New commands use standard delivery.
+   *
+   * @deprecated Only for commands that shipped in v3. `tools/repo-policy.ts` lists the callers.
+   */
+  readonly onV3ResultEncode?: (result: A, context: V3ResultEncodeContext) => string | undefined;
+}
+
+export interface V3ResultEncodeContext {
+  /** The resolved --output-format. */
+  readonly format: OutputFormat;
+  /** The -o/--output value, when the invocation passed one. */
+  readonly outputFlag: (typeof GLOBAL_OUTPUT_FORMATS)[number] | undefined;
 }
 
 type ResultSchema = Schema.Codec<unknown, unknown>;
@@ -367,7 +385,14 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
           },
         });
       }
-      if (isMachine(output)) {
+      const outputFlag = yield* Effect.serviceOption(OutputFlag);
+      const raw = declaration.hooks?.onV3ResultEncode?.(result, {
+        format: output.format,
+        outputFlag: Option.getOrUndefined(Option.flatten(outputFlag)),
+      });
+      if (raw !== undefined) {
+        yield* writeTerminal(() => output.raw(raw));
+      } else if (isMachine(output)) {
         const encoded = yield* Schema.encodeEffect(declaration.output)(result.output).pipe(
           Effect.orDie,
         );

@@ -1,11 +1,13 @@
 import { LogsClipboard } from "./logs.clipboard.ts";
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
   ConfigProvider,
+  Deferred,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Option,
   Queue,
@@ -13,6 +15,10 @@ import {
   Stream,
   Terminal,
 } from "effect";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
+import { mockTelemetryStateTracked } from "../../../tests/helpers/command-mocks.ts";
+import { logsSourcesDelivery, type LogsSourcesFlags } from "./logs.command.ts";
 import { DebugFlag, ProfileFlag, WorkdirFlag } from "../../command-internal/global-flags.ts";
 import { mockContextualAnalytics, mockTelemetryRuntime } from "../../../tests/helpers/mocks.ts";
 import { TestClock } from "effect/testing";
@@ -113,6 +119,18 @@ const prepare = Effect.fnUntraced(function* (
   );
   return { ...setup, layer };
 });
+
+const runSources = (flags: Omit<LogsSourcesFlags, "stackId">) =>
+  CommandExecutor.use((executor) =>
+    executor.run(
+      { owner: "executor", ...logsSourcesDelivery },
+      { ...flags, stackId: Option.none() },
+      Layer.empty,
+    ),
+  ).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["logs", "sources"])]),
+    Effect.provide(BunCrypto.layer),
+  );
 
 describe("unified logs", () => {
   it.effect.each([
@@ -498,6 +516,42 @@ describe("unified logs", () => {
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
+  it.effect("flushes once without writing rows when local discovery is interrupted", () =>
+    Effect.gen(function* () {
+      const repo = yield* makeComputeProject();
+      const setup = yield* prepare({ workdir: repo.dir, format: "json", routes: {} });
+      const started = yield* Deferred.make<void>();
+      const telemetry = mockTelemetryStateTracked();
+      const stub = Layer.succeed(StackTargetResolver, {
+        resolve: () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+      });
+      const flags: LogsSourcesFlags = {
+        ...tailFlags(),
+        remote: Option.none(),
+        service: Option.none(),
+        stackId: Option.none(),
+      };
+      const fiber = yield* CommandExecutor.use((executor) =>
+        executor.run({ owner: "executor", ...logsSourcesDelivery }, flags, stub),
+      ).pipe(
+        Effect.provide([
+          setup.layer,
+          commandExecutorLayer,
+          commandRuntimeLayer(["logs", "sources"]),
+          telemetry.layer,
+          projectStateModeLayer(Exit.succeed("stack")),
+        ]),
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(started);
+      yield* Fiber.interrupt(fiber);
+      const exit = yield* Fiber.await(fiber);
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+      expect(setup.out.stdoutText).toBe("");
+      expect(telemetry.flushCount).toBe(1);
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
   it.effect("keeps the hidden --stack-id as a deprecated alias of --stack", () =>
     Effect.gen(function* () {
       const repo = yield* makeComputeProject();
@@ -568,7 +622,7 @@ describe("unified logs", () => {
     Effect.gen(function* () {
       const repo = yield* makeComputeProject();
       const setup = yield* prepare({ workdir: repo.dir, format: "json", routes: {} });
-      yield* logsSources({ ...tailFlags(), service: Option.some("storage") }).pipe(
+      yield* runSources({ ...tailFlags(), service: Option.some("storage") }).pipe(
         Effect.provide(setup.layer),
       );
       const sources = decodeRows(setup.out.stdoutText);
@@ -584,13 +638,13 @@ describe("unified logs", () => {
         "supabase/config.toml": "[experimental.compute]\nenabled = true\n",
       });
       const overview = yield* prepare({ workdir: repo.dir, format: "text", routes: {} });
-      yield* logsSources({ ...tailFlags(), service: Option.none() }).pipe(
+      yield* runSources({ ...tailFlags(), service: Option.none() }).pipe(
         Effect.provide(overview.layer),
       );
       expect(overview.out.stdoutText).toContain("Use --service <service>");
       expect(overview.out.stdoutText).not.toContain("log_attributes");
       const detail = yield* prepare({ workdir: repo.dir, format: "text", routes: {} });
-      yield* logsSources({ ...tailFlags(), service: Option.some("compute") }).pipe(
+      yield* runSources({ ...tailFlags(), service: Option.some("compute") }).pipe(
         Effect.provide(detail.layer),
       );
       expect(detail.out.stdoutText).toContain("Service:\n  compute");

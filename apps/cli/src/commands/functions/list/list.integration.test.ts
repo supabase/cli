@@ -1,6 +1,12 @@
 import type { V1ListAllFunctionsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Schema } from "effect";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import {
@@ -22,8 +28,18 @@ import {
 import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts";
 import { ProjectRefResolver } from "../../../config/project-ref.service.ts";
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { functionsList } from "./list.handler.ts";
+import { functionsListDelivery, type FunctionsListFlags } from "./list.command.ts";
+
+const functionsList = (flags: FunctionsListFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...functionsListDelivery }, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([
+      commandProjectLayer,
+      commandExecutorLayer,
+      commandRuntimeLayer(["functions", "list"]),
+    ]),
+  );
 
 type Functions = typeof V1ListAllFunctionsOutput.Type;
 
@@ -71,6 +87,7 @@ interface SetupOpts {
   readonly response?: unknown;
   readonly status?: number;
   readonly network?: "fail";
+  readonly respond?: NonNullable<Parameters<typeof mockCommandPlatformApi>[0]>["handler"];
 }
 
 function setup(opts: SetupOpts = {}) {
@@ -100,6 +117,7 @@ function setupTracked(opts: SetupOpts = {}) {
       body: Object.hasOwn(opts, "response") ? opts.response : [SAMPLE_FUNCTION],
     },
     network: opts.network,
+    handler: opts.respond,
   });
   const cliSettings = mockCommandSettings({ workdir: tempRoot.current });
   const telemetry = mockTelemetryStateTracked();
@@ -110,11 +128,33 @@ function setupTracked(opts: SetupOpts = {}) {
     cliSettings,
     telemetry: telemetry.layer,
     linkedProjectCache: cache.layer,
+    outputFlag: Option.fromUndefinedOr(opts.outputFlag),
   });
   return { layer, out, api, telemetry, cache };
 }
 
 describe("functions list integration", () => {
+  it.effect("caches the registered ref and flushes once when the fetch is interrupted", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const { layer, out, telemetry, cache } = setupTracked({
+        format: "json",
+        respond: () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+      });
+      const fiber = yield* functionsList({ remote: Option.none(), projectRef: Option.none() }).pipe(
+        Effect.provide(layer),
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(started);
+      yield* Fiber.interrupt(fiber);
+      const exit = yield* Fiber.await(fiber);
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+      expect(out.stdoutText).toBe("");
+      expect(cache.cachedRef).toBe(VALID_REF);
+      expect(cache.cacheCount).toBe(1);
+      expect(telemetry.flushCount).toBe(1);
+    }),
+  );
   it.effect("renders a Glamour table with all 6 columns in text mode", () => {
     const { layer, out } = setup();
     return Effect.gen(function* () {
@@ -152,9 +192,10 @@ describe("functions list integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* functionsList({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((message) => message.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ functions: [SAMPLE_FUNCTION] });
+      expect(JSON.parse(out.stdoutText)).toEqual({
+        functions: [expect.objectContaining(SAMPLE_FUNCTION)],
+        message: "",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -162,7 +203,7 @@ describe("functions list integration", () => {
     const { layer, out } = setup({ format: "stream-json" });
     return Effect.gen(function* () {
       yield* functionsList({ remote: Option.none(), projectRef: Option.none() });
-      expect(out.messages.find((message) => message.type === "success")).toBeDefined();
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -540,13 +581,11 @@ describe("functions list integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a fail event when withJsonErrorHandling wraps a JSON-mode error", () => {
+  it.effect("emits a fail event once for a JSON-mode error", () => {
     const { layer, out } = setup({ format: "json", status: 503, response: [] });
     return Effect.gen(function* () {
-      yield* functionsList({ remote: Option.none(), projectRef: Option.none() }).pipe(
-        withJsonErrorHandling,
-      );
-      expect(out.messages.some((message) => message.type === "fail")).toBe(true);
+      yield* functionsList({ remote: Option.none(), projectRef: Option.none() }).pipe(Effect.exit);
+      expect(out.messages.filter((message) => message.type === "fail")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 });

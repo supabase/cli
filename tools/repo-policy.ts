@@ -37,6 +37,7 @@ const RULES = [
   "instruction-link",
   "instruction-budget",
   "config-context-reload",
+  "v3-result-encode-caller",
   "comment-section-banner",
   "doc-reference",
   "comment-filler-word",
@@ -195,6 +196,18 @@ const LINT_DISABLE = /\b(oxlint|eslint)-disable(-next-line|-line)?\b/;
 const LINT_DIRECTIVE = /(\/\/|\/\*)\s*(oxlint|eslint)-disable(-next-line|-line)?\b(.*)/;
 const RUNNER = /\b(npm|yarn) run\b|\bbun run (?![\w./-]*[./])/;
 const CONFIG_CONTEXT_LOAD = /\bloadResolvedConfigContext\(/g;
+const V3_RESULT_ENCODE = /\bonV3ResultEncode\b/;
+/** The executor that defines the hook, and the commands that shipped the bytes it preserves. */
+const V3_RESULT_ENCODE_CALLERS: ReadonlySet<string> = new Set([
+  "apps/cli/src/command-internal/command-executor.ts",
+  "apps/cli/src/commands/backups/list/list.command.ts",
+  "apps/cli/src/commands/branches/list/list.command.ts",
+  "apps/cli/src/commands/functions/list/list.command.ts",
+  "apps/cli/src/commands/logs/logs.command.ts",
+  "apps/cli/src/commands/orgs/list/list.command.ts",
+  "apps/cli/src/commands/projects/list/list.command.ts",
+  "apps/cli/src/commands/secrets/list/list.command.ts",
+]);
 const DOC_REFERENCE = /(?<![\w./*-])(?:\.{1,2}\/)*(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.md\b/g;
 
 /**
@@ -244,6 +257,19 @@ const sourceViolations = (
       file,
       message:
         "`loadResolvedConfigContext` is called more than once; load the config once and pass the result down.",
+    });
+  }
+  if (
+    file.startsWith("apps/cli/src/") &&
+    !file.endsWith(".test.ts") &&
+    !V3_RESULT_ENCODE_CALLERS.has(file) &&
+    V3_RESULT_ENCODE.test(codeOnly)
+  ) {
+    violations.push({
+      rule: "v3-result-encode-caller",
+      file,
+      message:
+        "`hooks.onV3ResultEncode` only preserves output that shipped in v3; use standard result delivery.",
     });
   }
   let comments = 0;

@@ -22,15 +22,10 @@ import {
 import { EventCommandExecuted } from "../../../shared/telemetry/event-catalog.ts";
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
-import { resolveProjectsListProject } from "./list.command.ts";
-import { projectsList } from "./list.handler.ts";
+import { projectsListDelivery } from "./list.command.ts";
 
 const runList = CommandExecutor.use((executor) =>
-  executor.run(
-    { owner: "handler", resolveProject: resolveProjectsListProject, handler: projectsList },
-    {},
-    Layer.empty,
-  ),
+  executor.run({ owner: "executor", ...projectsListDelivery }, {}, Layer.empty),
 ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["projects", "list"])]));
 
 type Projects = typeof V1ListAllProjectsOutput.Type;
@@ -251,10 +246,8 @@ describe("projects list integration", () => {
         yield* writeLinkedProjectCacheFile(tempRoot.current, PARENT_PROJECT.id);
         yield* runList;
         expect(cache.cachedRef).toBe(BRANCH_OWN_REF);
-        const success = out.messages.find((m) => m.type === "success");
-        const { projects } = yield* Schema.decodeUnknownEffect(LinkedProjectsPayload)(
-          success?.data,
-        );
+        const result: unknown = JSON.parse(out.stdoutText);
+        const { projects } = yield* Schema.decodeUnknownEffect(LinkedProjectsPayload)(result);
         expect(projects.find((p) => p.id === PARENT_PROJECT.id)?.linked).toBe(true);
         expect(projects.find((p) => p.id === SAMPLE_PROJECT.id)?.linked).toBe(false);
       }).pipe(Effect.provide(layer));
@@ -299,9 +292,9 @@ describe("projects list integration", () => {
     const { layer, out } = setup({ format: "json", response: [SAMPLE_PROJECT], linked: true });
     return Effect.gen(function* () {
       yield* runList;
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ projects: [{ linked: true }] });
+      const result: unknown = JSON.parse(out.stdoutText);
+      expect(result).toBeDefined();
+      expect(result).toMatchObject({ projects: [{ linked: true }] });
     }).pipe(Effect.provide(layer));
   });
 
@@ -309,7 +302,7 @@ describe("projects list integration", () => {
     const { layer, out } = setup({ format: "stream-json", response: [SAMPLE_PROJECT] });
     return Effect.gen(function* () {
       yield* runList;
-      expect(out.messages.find((m) => m.type === "success")).toBeDefined();
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -416,7 +409,8 @@ describe("projects list integration", () => {
         format: "json",
       });
       return Effect.gen(function* () {
-        yield* runList;
+        const exit = yield* Effect.exit(runList);
+        expect(Exit.isSuccess(exit)).toBe(status === 200);
         expect(cache.cacheCount).toBe(linked ? 1 : 0);
         expect(cache.cachedRef).toBe(linked ? VALID_REF : undefined);
         expect(telemetry.flushCount).toBe(1);

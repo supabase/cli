@@ -1,6 +1,11 @@
 import type { V1ListAllOrganizationsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Option } from "effect";
+import { Cause, Effect, Exit, Layer, Option } from "effect";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 
 import { mockOutput } from "../../../../tests/helpers/mocks.ts";
 import {
@@ -11,7 +16,13 @@ import {
   useTempWorkdir,
 } from "../../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
-import { orgsList } from "./list.handler.ts";
+import { orgsListDelivery } from "./list.command.ts";
+
+const runList = CommandExecutor.use((executor) =>
+  executor.run({ owner: "executor", ...orgsListDelivery }, {}, Layer.empty),
+).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["orgs", "list"])]));
+
+const orgsList = (_flags: Record<string, never>) => runList;
 
 type Organizations = typeof V1ListAllOrganizationsOutput.Type;
 
@@ -103,9 +114,9 @@ describe("orgs list integration", () => {
     const { layer, out } = setup({ format: "json", response: [SAMPLE_ORG] });
     return Effect.gen(function* () {
       yield* orgsList({});
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ organizations: [SAMPLE_ORG] });
+      const result: unknown = JSON.parse(out.stdoutText);
+      expect(result).toBeDefined();
+      expect(result).toMatchObject({ organizations: [SAMPLE_ORG] });
     }).pipe(Effect.provide(layer));
   });
 
@@ -113,7 +124,7 @@ describe("orgs list integration", () => {
     const { layer, out } = setup({ format: "stream-json", response: [SAMPLE_ORG] });
     return Effect.gen(function* () {
       yield* orgsList({});
-      expect(out.messages.find((m) => m.type === "success")).toBeDefined();
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -236,7 +247,7 @@ describe("orgs list integration", () => {
   it.effect("flushes telemetry state on success", () => {
     const { layer, telemetry } = setupTracked();
     return Effect.gen(function* () {
-      yield* orgsList({});
+      yield* runList;
       expect(telemetry.flushed).toBe(true);
     }).pipe(Effect.provide(layer));
   });
@@ -244,7 +255,7 @@ describe("orgs list integration", () => {
   it.effect("flushes telemetry state on failure", () => {
     const { layer, telemetry } = setupTracked({ status: 503 });
     return Effect.gen(function* () {
-      yield* Effect.exit(orgsList({}));
+      yield* Effect.exit(runList);
       expect(telemetry.flushed).toBe(true);
     }).pipe(Effect.provide(layer));
   });

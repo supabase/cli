@@ -6,6 +6,8 @@ import { RecordTelemetryValue } from "../telemetry/command-telemetry.ts";
 import { Argument, Command, Flag } from "effect/cli";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
 import { Output } from "../shared/output/output.service.ts";
+import { MachineErrorContext } from "../shared/output/machine-error-context.service.ts";
+import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
 import { mockContextualAnalytics, mockOutput, processEnvLayer } from "../../tests/helpers/mocks.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import {
@@ -539,9 +541,14 @@ it.effect.each(["interrupt", "defect"] as const)("clears a text task once on %s"
   );
 });
 
-it.effect.each(["text", "json", "stream-json"] as const)(
-  "awaits required release and the result-ready hook in %s",
-  (format) => {
+it.effect.each([
+  { format: "text", raw: false },
+  { format: "json", raw: false },
+  { format: "stream-json", raw: false },
+  { format: "stream-json", raw: true },
+] as const)(
+  "awaits required release and the result-ready hook in $format (raw: $raw)",
+  ({ format, raw }) => {
     const out = mockOutput({ format });
     let hookCalls = 0;
     return Effect.gen(function* () {
@@ -575,6 +582,7 @@ it.effect.each(["text", "json", "stream-json"] as const)(
                 }),
               ),
             hooks: {
+              onV3ResultEncode: () => (raw ? "exact bytes\n" : undefined),
               onResultReady: ({ hookData: { label: value } }, { ux }) =>
                 Effect.gen(function* () {
                   hookCalls++;
@@ -612,10 +620,12 @@ it.effect.each(["text", "json", "stream-json"] as const)(
             ? "prefix: Ready: result\n\n  \n   V      \n  --------\n   result \n\n"
             : format === "json"
               ? '{"value":"result"}\n'
-              : "",
+              : raw
+                ? "exact bytes\n"
+                : "",
         );
         expect(out.events).toEqual(
-          format === "stream-json"
+          format === "stream-json" && !raw
             ? [{ type: "result", data: { value: "result" }, timestamp: expect.any(String) }]
             : [],
         );
@@ -762,6 +772,98 @@ it.effect.each([
         result: (data) => observe("result").pipe(Effect.andThen(writer.result(data))),
         fail: (error) => observe("error").pipe(Effect.andThen(writer.fail(error))),
       })),
+      Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))),
+    );
+  },
+);
+
+it.effect.each(["text", "json", "stream-json"] as const)(
+  "fails without a second error when a v3 raw write stops partway in %s",
+  (format) => {
+    const out = mockOutput({ format });
+    const defect = new Error("stdout write failed");
+    let reports = 0;
+    let writerDefects = 0;
+    return Effect.gen(function* () {
+      const exit = yield* CommandExecutor.use((executor) =>
+        executor.run(
+          {
+            owner: "executor",
+            config: {},
+            output,
+            handler: () => Effect.succeed({ output: { value: "result" } }),
+            hooks: { onV3ResultEncode: () => "exact bytes\n" },
+          },
+          {},
+          Layer.empty,
+        ),
+      ).pipe(Effect.exit);
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(defect);
+      expect(out.stdoutText).toBe("exact");
+      expect(out.stderrText).toBe("");
+      expect(out.failures).toEqual([]);
+      expect(out.events).toEqual([]);
+      expect(reports).toBe(0);
+      expect(writerDefects).toBe(1);
+    }).pipe(
+      Effect.updateService(Output, (writer) => ({
+        ...writer,
+        raw: (text, stream) =>
+          writer.raw(text.slice(0, 5), stream).pipe(Effect.andThen(Effect.die(defect))),
+      })),
+      Effect.provideService(TerminalResponse, {
+        reportFailure: () =>
+          Effect.sync(() => {
+            reports++;
+          }),
+        markAttempt: Effect.void,
+        markWriterDefect: Effect.sync(() => {
+          writerDefects++;
+        }),
+      }),
+      Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))),
+    );
+  },
+);
+
+it.effect(
+  "preserves the failure cause and reports it once inside the command's error context",
+  () => {
+    const out = mockOutput({ format: "text" });
+    const failure = Object.assign(new Error("Forbidden"), { status: 403, body: "denied" });
+    const context = { target: { kind: "linked", project_ref: "abcdefghijklmnopqrst" } };
+    let reports = 0;
+    return Effect.gen(function* () {
+      const exit = yield* CommandExecutor.use((executor) =>
+        executor.run(
+          {
+            owner: "executor",
+            config: {},
+            output,
+            handler: () => Effect.fail(failure),
+          },
+          {},
+          Layer.empty,
+        ),
+      ).pipe(Effect.exit);
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(failure);
+      expect(reports).toBe(1);
+      expect(yield* MachineErrorContext.use((cell) => cell.get)).toEqual(context);
+    }).pipe(
+      Effect.provideService(TerminalResponse, {
+        reportFailure: (cause) =>
+          Effect.gen(function* () {
+            reports++;
+            expect(Cause.squash(cause)).toBe(failure);
+            expect(yield* MachineErrorContext.use((cell) => cell.get)).toEqual(context);
+          }),
+        markAttempt: Effect.void,
+        markWriterDefect: Effect.void,
+      }),
+      Effect.provideService(MachineErrorContext, {
+        get: Effect.succeed(context),
+        set: () => Effect.void,
+      }),
       Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))),
     );
   },

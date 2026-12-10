@@ -1,8 +1,12 @@
 import { type V1ListAllBackupsOutput, type V1ListAllProjectsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Option, Path, Schema } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
   VALID_REF,
@@ -15,7 +19,12 @@ import {
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
-import { backupsList } from "./list.handler.ts";
+import { backupsListDelivery, type BackupsListFlags } from "./list.command.ts";
+
+const backupsList = (flags: BackupsListFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...backupsListDelivery }, flags, Layer.empty),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["backups", "list"])]));
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -133,9 +142,9 @@ describe("backups list integration", () => {
     const { layer, out } = setup({ format: "json", response: PITR_RESPONSE });
     return Effect.gen(function* () {
       yield* backupsList({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ region: "ap-southeast-1", walg_enabled: true });
+      const result: unknown = JSON.parse(out.stdoutText);
+      expect(result).toBeDefined();
+      expect(result).toMatchObject({ region: "ap-southeast-1", walg_enabled: true });
     }).pipe(Effect.provide(layer));
   });
 
@@ -143,9 +152,10 @@ describe("backups list integration", () => {
     const { layer, out } = setup({ format: "stream-json", response: PITR_RESPONSE });
     return Effect.gen(function* () {
       yield* backupsList({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ region: "ap-southeast-1" });
+      const event = out.events.find((entry) => entry.type === "result");
+      const result = event?.data;
+      expect(result).toBeDefined();
+      expect(result).toMatchObject({ region: "ap-southeast-1" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -396,13 +406,11 @@ WalgEnabled = true
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a fail event when withJsonErrorHandling wraps a JSON-mode error", () => {
+  it.effect("emits a fail event once for a JSON-mode error", () => {
     const { layer, out } = setup({ format: "json", status: 503, response: PITR_RESPONSE });
     return Effect.gen(function* () {
-      yield* backupsList({ remote: Option.none(), projectRef: Option.none() }).pipe(
-        withJsonErrorHandling,
-      );
-      expect(out.messages.some((m) => m.type === "fail")).toBe(true);
+      yield* backupsList({ remote: Option.none(), projectRef: Option.none() }).pipe(Effect.exit);
+      expect(out.messages.filter((m) => m.type === "fail")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
