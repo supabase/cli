@@ -59,7 +59,7 @@ import {
 import type { StackLogsFlags } from "./logs.handler.ts";
 import { stackLogs } from "./logs.handler.ts";
 import { logs } from "../../../logs/logs.handler.ts";
-import { logsSourcesDelivery } from "../../../logs/logs.command.ts";
+import { logsSourcesDelivery } from "../../../logs/logs.sources.ts";
 import {
   CommandExecutor,
   commandExecutorLayer,

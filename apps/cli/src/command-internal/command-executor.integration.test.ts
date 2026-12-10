@@ -832,6 +832,8 @@ it.effect(
     const out = mockOutput({ format: "text" });
     const failure = Object.assign(new Error("Forbidden"), { status: 403, body: "denied" });
     const context = { target: { kind: "linked", project_ref: "abcdefghijklmnopqrst" } };
+    // A real cell, empty until the handler sets it, so the report must run after the handler.
+    let fields: Record<string, unknown> = {};
     let reports = 0;
     return Effect.gen(function* () {
       const exit = yield* CommandExecutor.use((executor) =>
@@ -840,7 +842,10 @@ it.effect(
             owner: "executor",
             config: {},
             output,
-            handler: () => Effect.fail(failure),
+            handler: () =>
+              MachineErrorContext.use((cell) => cell.set(context)).pipe(
+                Effect.andThen(Effect.fail(failure)),
+              ),
           },
           {},
           Layer.empty,
@@ -848,7 +853,7 @@ it.effect(
       ).pipe(Effect.exit);
       expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(failure);
       expect(reports).toBe(1);
-      expect(yield* MachineErrorContext.use((cell) => cell.get)).toEqual(context);
+      expect(fields).toEqual(context);
     }).pipe(
       Effect.provideService(TerminalResponse, {
         reportFailure: (cause) =>
@@ -861,8 +866,11 @@ it.effect(
         markWriterDefect: Effect.void,
       }),
       Effect.provideService(MachineErrorContext, {
-        get: Effect.succeed(context),
-        set: () => Effect.void,
+        get: Effect.sync(() => fields),
+        set: (added) =>
+          Effect.sync(() => {
+            fields = { ...fields, ...added };
+          }),
       }),
       Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))),
     );

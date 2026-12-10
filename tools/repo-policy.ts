@@ -203,7 +203,7 @@ const V3_RESULT_ENCODE_CALLERS: ReadonlySet<string> = new Set([
   "apps/cli/src/commands/backups/list/list.command.ts",
   "apps/cli/src/commands/branches/list/list.command.ts",
   "apps/cli/src/commands/functions/list/list.command.ts",
-  "apps/cli/src/commands/logs/logs.command.ts",
+  "apps/cli/src/commands/logs/logs.sources.ts",
   "apps/cli/src/commands/orgs/list/list.command.ts",
   "apps/cli/src/commands/projects/list/list.command.ts",
   "apps/cli/src/commands/secrets/list/list.command.ts",

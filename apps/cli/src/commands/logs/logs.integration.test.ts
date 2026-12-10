@@ -18,7 +18,7 @@ import {
 import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { mockTelemetryStateTracked } from "../../../tests/helpers/command-mocks.ts";
-import { logsSourcesDelivery, type LogsSourcesFlags } from "./logs.command.ts";
+import { logsSourcesDelivery, type LogsSourcesFlags } from "./logs.sources.ts";
 import { DebugFlag, ProfileFlag, WorkdirFlag } from "../../command-internal/global-flags.ts";
 import { mockContextualAnalytics, mockTelemetryRuntime } from "../../../tests/helpers/mocks.ts";
 import { TestClock } from "effect/testing";

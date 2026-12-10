@@ -26,7 +26,7 @@ export const functionsList = Effect.fn("functions.list")(function* (flags: Funct
   const output = yield* Output;
   const outputFlag = yield* OutputFlag;
   const api = yield* CommandPlatformApi;
-  // Resolve after the executor starts the handler so resolution failure still flushes telemetry.
+  // Register in the handler so the linked-project cache diagnostic precedes failure output.
   const project = yield* CommandProject;
   const ref = yield* resolveProjectTarget(flags).pipe(Effect.tap(project.register));
   yield* Effect.annotateCurrentSpan("project.ref", ref);

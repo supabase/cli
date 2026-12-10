@@ -34,7 +34,7 @@ import { browseLogs, useLogsBrowser } from "./logs.browser.ts";
 import { filteredLogsSql, makeRemoteLogsSession } from "./logs.remote-session.ts";
 import { makeLocalLogsSession } from "./logs.local-session.ts";
 import type { LogsFlags, LogsSession, StackIdAlias } from "./logs.session.ts";
-import type { LogsSourcesFlags } from "./logs.command.ts";
+import type { LogsSourcesFlags } from "./logs.sources.ts";
 
 const resolveLogsCompute = Effect.fn("Logs.resolveCompute")(function* () {
   const settings = yield* CommandSettings;
@@ -258,10 +258,10 @@ export const logsSources = Effect.fn("logs.sources")(function* (
 ) {
   const flags = yield* withStackIdAlias(input);
   const target = yield* resolveTarget(flags);
-  const width = yield* logsWidth();
-  const sources = (rows: ReadonlyArray<Schema.JsonObject>) => ({
-    output: rows,
-    hookData: { detail: Option.isSome(flags.service), width },
+  // Only the text renderer uses the width, so machine formats never read the terminal.
+  const sources = Effect.fnUntraced(function* (rows: ReadonlyArray<Schema.JsonObject>) {
+    const width = (yield* Output).format === "text" ? yield* logsWidth() : undefined;
+    return { output: rows, hookData: { detail: Option.isSome(flags.service), width } };
   });
   if (target.kind === "linked") {
     const availableCompute = yield* resolveLogsCompute();
@@ -278,7 +278,7 @@ export const logsSources = Effect.fn("logs.sources")(function* (
       return yield* new LogsInputError({
         message: "Unknown or disabled hosted service. Use logs sources --remote.",
       });
-    return sources(
+    return yield* sources(
       hostedSources
         .filter(
           (entry) =>
@@ -361,7 +361,7 @@ export const logsSources = Effect.fn("logs.sources")(function* (
         kinds: ["stdout", "stderr", "launch", "lost"],
         severity: null,
       }));
-    return sources([
+    return yield* sources([
       ...rows,
       ...(gateway && (requested === undefined || requested === "gateway")
         ? [
