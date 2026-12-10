@@ -285,15 +285,20 @@ it.live(
           if (databaseUrl === undefined) return yield* Effect.die("database credentials missing");
           const url = new URL(databaseUrl);
           yield* enter("client connect");
-          const client = yield* Effect.callback<Net.Socket, Error>((resume) => {
-            const connection = Net.createConnection({
-              host: url.hostname,
-              port: Number(url.port),
-            });
-            connection.once("connect", () => resume(Effect.succeed(connection)));
-            connection.once("error", (cause) => resume(Effect.fail(cause)));
-            return Effect.sync(() => connection.destroy());
-          });
+          // Released before the stack finalizer registered above, even when the stop fails.
+          const client = yield* Effect.acquireRelease(
+            Effect.callback<Net.Socket, Error>((resume) => {
+              const connection = Net.createConnection({
+                host: url.hostname,
+                port: Number(url.port),
+              });
+              connection.once("connect", () => resume(Effect.succeed(connection)));
+              connection.once("error", (cause) => resume(Effect.fail(cause)));
+              return Effect.sync(() => connection.destroy());
+            }),
+            (connection) => Effect.sync(() => connection.destroy()),
+            { interruptible: true },
+          );
 
           // An idle client must not hold the stop open.
           yield* enter("stack stop");
@@ -313,6 +318,8 @@ it.live(
           ),
         ),
       ).pipe(
+        // Provided inside the guard, so a stalled run's background cleanup keeps its HTTP agent.
+        Effect.provide(layer),
         failOnStall(
           IDLE_TCP_DEADLINE,
           Effect.all([Ref.get(phase), Ref.get(failure)]).pipe(
@@ -322,7 +329,7 @@ it.live(
           ),
         ),
       );
-    }).pipe(Effect.provide(layer)),
+    }),
   { timeout: 60_000 },
 );
 
