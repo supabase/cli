@@ -73,9 +73,18 @@ import { normalizeCliError } from "../../../shared/output/normalize-error.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
-import { functionsDeploy } from "./deploy.handler.ts";
-import type { FunctionsDeployFlags } from "./deploy.command.ts";
+import { deployExecution, type FunctionsDeployFlags } from "./deploy.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
+
+const functionsDeploy = (flags: FunctionsDeployFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...deployExecution }, flags, Layer.empty),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "deploy"])]));
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -1847,6 +1856,8 @@ describe("functions deploy", () => {
         promptConfirmResponses: opts.confirmResponses,
       });
       const api = mockCommandPlatformApi({ handler: opts.handler ?? pruneApiHandler });
+      const cache = mockLinkedProjectCacheTracked();
+      const telemetry = mockTelemetryStateTracked();
       const layer = Layer.mergeAll(
         cliConfigValuesTestLayer,
         buildTestRuntime({
@@ -1859,11 +1870,13 @@ describe("functions deploy", () => {
             stdoutIsTty: opts.interactive ?? false,
           }),
         }),
+        cache.layer,
+        telemetry.layer,
         Layer.succeed(YesFlag, opts.yes),
         Layer.succeed(TargetPolicy, { group: "hosted", consent: "no" }),
         Stdio.layerTest({ args: Effect.succeed(opts.yes ? [...pruneArgs, "--yes"] : pruneArgs) }),
       );
-      return { out, api, layer };
+      return { out, api, cache, telemetry, layer };
     };
 
     const mutations = (api: { readonly requests: ReadonlyArray<{ readonly method: string }> }) =>
@@ -1914,13 +1927,62 @@ describe("functions deploy", () => {
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
+    it.effect.each([
+      { status: 200, enabled: true },
+      { status: 500, enabled: true },
+      { status: 200, enabled: false },
+      { status: 500, enabled: false },
+    ])(
+      "prints the text upload outcome before pruning (enabled: $enabled, DELETE: $status)",
+      ({ status, enabled }) => {
+        const { out, api, layer } = setupPrune({
+          yes: true,
+          handler: (request, recorded) =>
+            request.method === "DELETE" && status === 500
+              ? Effect.succeed(jsonResponse(request, status, { message: "boom" }))
+              : pruneApiHandler(request, recorded),
+        });
+        return Effect.gen(function* () {
+          yield* writeCliConfig(
+            tempRoot.current,
+            `project_id = "test-project"\n[functions.hello-world]\nenabled = ${enabled}\n`,
+          );
+          yield* writeLocalFunction(tempRoot.current, "hello-world");
+
+          const exit = yield* Effect.exit(functionsDeploy({ ...baseFlags, prune: true }));
+
+          expect(Exit.isSuccess(exit)).toBe(status === 200);
+          expect(mutations(api).map(({ method }) => method)).toEqual(
+            enabled ? ["POST", "DELETE"] : ["DELETE"],
+          );
+          expect(
+            out.rawChunks
+              .map(({ text, stream }) => `${stream}: ${stripControlSequences(text.trimEnd())}`)
+              .filter((line) =>
+                /Deployed Functions|Dashboard:|All Functions are up to date|Deleting Function/.test(
+                  line,
+                ),
+              ),
+          ).toEqual([
+            ...(enabled
+              ? [
+                  `stdout: Deployed Functions on project ${VALID_REF}: hello-world`,
+                  `stdout: You can inspect your deployment in the Dashboard: https://supabase.com/dashboard/project/${VALID_REF}/functions`,
+                ]
+              : ["stderr: All Functions are up to date."]),
+            "stderr: Deleting Function: remote-only",
+          ]);
+        }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+      },
+    );
+
     it.effect("emits one json success envelope once the prune has finished", () => {
       let messagesWhenDeleting: number | undefined;
       const { out, layer } = setupPrune({
         yes: true,
         format: "json",
         handler: (request, recorded) => {
-          if (request.method === "DELETE") messagesWhenDeleting = out.messages.length;
+          if (request.method === "DELETE") messagesWhenDeleting = out.stdoutText.length;
           return pruneApiHandler(request, recorded);
         },
       });
@@ -1929,25 +1991,20 @@ describe("functions deploy", () => {
         yield* writeCliConfig(tempRoot.current);
         yield* writeLocalFunction(tempRoot.current, "hello-world");
 
-        yield* functionsDeploy({ ...baseFlags, prune: true }).pipe(withJsonErrorHandling);
+        yield* functionsDeploy({ ...baseFlags, prune: true });
 
         expect(messagesWhenDeleting).toBe(0);
-        expect(out.messages).toEqual([
-          {
-            type: "success",
-            message: "Deployed Functions.",
-            data: {
-              project_ref: VALID_REF,
-              functions: ["hello-world"],
-              dashboard_url: `https://supabase.com/dashboard/project/${VALID_REF}/functions`,
-            },
-          },
-        ]);
+        expect(yield* decodeJson(out.stdoutText)).toEqual({
+          project_ref: VALID_REF,
+          functions: ["hello-world"],
+          dashboard_url: `https://supabase.com/dashboard/project/${VALID_REF}/functions`,
+          message: "Deployed Functions.",
+        });
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
-    it.effect("emits only the failure envelope when the prune fails after a deploy", () => {
-      const { out, api, layer } = setupPrune({
+    it.effect("does not report JSON success when pruning fails after upload", () => {
+      const { out, api, cache, telemetry, layer } = setupPrune({
         yes: true,
         format: "json",
         handler: (request, recorded) =>
@@ -1960,11 +2017,19 @@ describe("functions deploy", () => {
         yield* writeCliConfig(tempRoot.current);
         yield* writeLocalFunction(tempRoot.current, "hello-world");
 
-        yield* functionsDeploy({ ...baseFlags, prune: true }).pipe(withJsonErrorHandling);
+        const error = yield* functionsDeploy({ ...baseFlags, prune: true }).pipe(Effect.flip);
 
-        expect(api.requests.some((request) => request.method === "POST")).toBe(true);
-        expect(out.messages.map((message) => message.type)).toEqual(["fail"]);
-        expect(out.failures[0]?.message).toContain("unexpected delete function status 500");
+        expect(error).toBeInstanceOf(FunctionsApiStatusError);
+        expect(mutations(api).map((request) => request.method)).toEqual(["POST", "DELETE"]);
+        expect(out.stdoutText).toBe("");
+        expect(cache.cachedRef).toBe(VALID_REF);
+        expect(cache.cacheCount).toBe(1);
+        expect(telemetry.flushCount).toBe(1);
+        expect(out.failures).toEqual([
+          expect.objectContaining({
+            message: expect.stringContaining("unexpected delete function status 500"),
+          }),
+        ]);
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
@@ -1974,7 +2039,7 @@ describe("functions deploy", () => {
         yes: true,
         format: "json",
         handler: (request, recorded) => {
-          if (request.method === "DELETE") messagesWhenDeleting = out.messages.length;
+          if (request.method === "DELETE") messagesWhenDeleting = out.stdoutText.length;
           return pruneApiHandler(request, recorded);
         },
       });
@@ -1988,12 +2053,12 @@ describe("functions deploy", () => {
         );
         yield* writeLocalFunction(tempRoot.current, "hello-world");
 
-        yield* functionsDeploy({ ...baseFlags, prune: true }).pipe(withJsonErrorHandling);
+        yield* functionsDeploy({ ...baseFlags, prune: true });
 
         expect(messagesWhenDeleting).toBe(0);
-        expect(out.messages.map((message) => [message.type, message.message])).toEqual([
-          ["success", "All Functions are up to date."],
-        ]);
+        expect(yield* decodeJson(out.stdoutText)).toMatchObject({
+          message: "All Functions are up to date.",
+        });
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
@@ -2347,36 +2412,58 @@ describe("functions deploy", () => {
     });
   });
 
-  it.effect("rejects the bundler mutex with the exact error text", () => {
-    const out = mockOutput({ format: "text" });
-    const api = mockCommandPlatformApi();
-    const layer = Layer.mergeAll(
-      cliConfigValuesTestLayer,
-      buildTestRuntime({
-        out,
-        api,
-        cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
-        runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
-      }),
-      approvedHostedMutation,
-      Stdio.layerTest({
-        args: Effect.succeed(["functions", "deploy", "hello-world", "--use-api", "--use-docker"]),
-      }),
-    );
-
-    return Effect.gen(function* () {
-      const error = yield* functionsDeploy({ ...baseFlags, useDocker: true }).pipe(Effect.flip);
-
-      expect(error).toBeInstanceOf(ConflictingFunctionDeployFlagsError);
-      if (!(error instanceof ConflictingFunctionDeployFlagsError)) {
-        throw new Error(`unexpected error: ${String(error)}`);
-      }
-      expect(error.message).toBe(
-        "if any flags in the group [use-api use-docker legacy-bundle] are set none of the others can be; [use-api use-docker] were all set",
+  it.effect(
+    "rejects conflicting bundlers before target resolution and still flushes telemetry",
+    () => {
+      const out = mockOutput({ format: "text" });
+      const api = mockCommandPlatformApi();
+      const cache = mockLinkedProjectCacheTracked();
+      const telemetry = mockTelemetryStateTracked();
+      const layer = Layer.mergeAll(
+        cliConfigValuesTestLayer,
+        buildTestRuntime({
+          out,
+          api,
+          cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+          runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
+        }),
+        approvedHostedMutation,
+        cache.layer,
+        telemetry.layer,
+        Stdio.layerTest({
+          args: Effect.succeed([
+            "functions",
+            "deploy",
+            "hello-world",
+            "--use-api",
+            "--use-docker",
+            `--remote=${VALID_REF}`,
+          ]),
+        }),
       );
-      expect(api.requests).toHaveLength(0);
-    }).pipe(Effect.provide(layer));
-  });
+
+      return Effect.gen(function* () {
+        const error = yield* functionsDeploy({
+          ...baseFlags,
+          useDocker: true,
+          remote: Option.some({ _tag: "Ref", ref: VALID_REF }),
+        }).pipe(Effect.flip);
+
+        expect(out.stderrText).not.toContain("Target:");
+        expect(cache.cacheCount).toBe(0);
+        expect(telemetry.flushCount).toBe(1);
+
+        expect(error).toBeInstanceOf(ConflictingFunctionDeployFlagsError);
+        if (!(error instanceof ConflictingFunctionDeployFlagsError)) {
+          throw new Error(`unexpected error: ${String(error)}`);
+        }
+        expect(error.message).toBe(
+          "if any flags in the group [use-api use-docker legacy-bundle] are set none of the others can be; [use-api use-docker] were all set",
+        );
+        expect(api.requests).toHaveLength(0);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   describe("--jobs validation", () => {
     function setupJobsTest(rawArgs: ReadonlyArray<string>) {
@@ -2652,17 +2739,16 @@ describe("functions deploy", () => {
           {
             api: platformApi,
             apiMaxRetries: Option.none(),
-            cwd: tempRoot.current,
             flagCwd: tempRoot.current,
             projectRoot: tempRoot.current,
             supabaseDir: path.join(tempRoot.current, "supabase"),
-            dashboardUrl: "https://supabase.com/dashboard",
             localConfigLoader: functionsLocalConfigLoader,
             rawArgs: ["functions", "deploy"],
             edgeRuntimeVersion: "1.69.12",
-            resolveProjectRef: Effect.succeed("abcdefghijklmnopqrst"),
+            projectRef: VALID_REF,
             styleEmphasis: (text) => `<sgr>${text}</sgr>`,
           },
+          { jobs: 1, useLocalBundler: false },
         );
       });
       return { out, layer, deployNoFunctions };
@@ -3604,17 +3690,16 @@ describe("functions deploy", () => {
           {
             api: platformApi,
             apiMaxRetries: Option.none(),
-            cwd: tempRoot.current,
             flagCwd: tempRoot.current,
             projectRoot: tempRoot.current,
             supabaseDir: path.join(tempRoot.current, "supabase"),
-            dashboardUrl: "https://supabase.com/dashboard",
             localConfigLoader: functionsLocalConfigLoader,
             rawArgs: ["functions", "deploy", "hello-world", "--use-api=false"],
             edgeRuntimeVersion: "1.69.12",
-            resolveProjectRef: Effect.succeed("abcdefghijklmnopqrst"),
+            projectRef: VALID_REF,
             styleWarning: (text) => `<warn>${text}</warn>`,
           },
+          { jobs: 1, useLocalBundler: true },
         );
 
         expect(out.stderrText).toContain("<warn>WARNING:</warn> Docker is not running\n");

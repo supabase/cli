@@ -22,7 +22,17 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { functionsDelete } from "./delete.handler.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+import { deleteExecution, type FunctionsDeleteFlags } from "./delete.command.ts";
+
+const functionsDelete = (flags: FunctionsDeleteFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...deleteExecution }, flags, Layer.empty),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "delete"])]));
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 

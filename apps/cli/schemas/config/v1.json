@@ -4418,6 +4418,69 @@
                       "pattern": "^env\\((.*)\\)$"
                     }
                   ]
+                },
+                "pgmeta": {
+                  "type": "object",
+                  "properties": {
+                    "heap_mb": {
+                      "description": "V8 old-space limit for the local pg-meta process, in MiB, passed as Node's `--max-old-space-size`. Left unset, the artifact's default of 96 MiB applies; a lower value can make pg-meta run out of memory. Applied by the new local stack backend only; stop and start the stack to apply a change.",
+                      "examples": [1024],
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 64,
+                          "maximum": 65536
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^env\\((.*)\\)$"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "storage": {
+                  "type": "object",
+                  "properties": {
+                    "heap_mb": {
+                      "description": "V8 old-space limit for the local Storage process, in MiB, passed as Node's `--max-old-space-size`. Left unset, the artifact's default of 128 MiB applies; a lower value can make Storage run out of memory. Applied by the new local stack backend only; stop and start the stack to apply a change.",
+                      "examples": [1024],
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 64,
+                          "maximum": 65536
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^env\\((.*)\\)$"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "studio": {
+                  "type": "object",
+                  "properties": {
+                    "heap_mb": {
+                      "description": "V8 old-space limit for the local Studio process, in MiB, passed as Node's `--max-old-space-size`. Left unset, the artifact's default of 192 MiB applies; a lower value can make Studio run out of memory. Applied by the new local stack backend only; stop and start the stack to apply a change.",
+                      "examples": [1024],
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 64,
+                          "maximum": 65536
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^env\\((.*)\\)$"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
                 }
               },
               "additionalProperties": false
@@ -4429,34 +4492,22 @@
           ]
         },
         "traces": {
-          "anyOf": [
-            {
-              "type": "boolean",
-              "description": "Deprecated: set `enabled` in the table form instead."
-            },
-            {
-              "type": "object",
-              "properties": {
-                "enabled": {
-                  "description": "Enable the experimental traces command family.",
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "string",
-                      "pattern": "^env\\((.*)\\)$"
-                    }
-                  ]
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "description": "Enable the experimental traces command family.",
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^env\\((.*)\\)$"
                 }
-              },
-              "additionalProperties": false
-            },
-            {
-              "type": "string",
-              "pattern": "^env\\((.*)\\)$"
+              ]
             }
-          ]
+          },
+          "additionalProperties": false
         },
         "orioledb_version": {
           "type": "string",
@@ -9458,6 +9509,69 @@
                                     "pattern": "^env\\((.*)\\)$"
                                   }
                                 ]
+                              },
+                              "pgmeta": {
+                                "type": "object",
+                                "properties": {
+                                  "heap_mb": {
+                                    "description": "V8 old-space limit for the local pg-meta process, in MiB, passed as Node's `--max-old-space-size`. Left unset, the artifact's default of 96 MiB applies; a lower value can make pg-meta run out of memory. Applied by the new local stack backend only; stop and start the stack to apply a change.",
+                                    "examples": [1024],
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 64,
+                                        "maximum": 65536
+                                      },
+                                      {
+                                        "type": "string",
+                                        "pattern": "^env\\((.*)\\)$"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              "storage": {
+                                "type": "object",
+                                "properties": {
+                                  "heap_mb": {
+                                    "description": "V8 old-space limit for the local Storage process, in MiB, passed as Node's `--max-old-space-size`. Left unset, the artifact's default of 128 MiB applies; a lower value can make Storage run out of memory. Applied by the new local stack backend only; stop and start the stack to apply a change.",
+                                    "examples": [1024],
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 64,
+                                        "maximum": 65536
+                                      },
+                                      {
+                                        "type": "string",
+                                        "pattern": "^env\\((.*)\\)$"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              "studio": {
+                                "type": "object",
+                                "properties": {
+                                  "heap_mb": {
+                                    "description": "V8 old-space limit for the local Studio process, in MiB, passed as Node's `--max-old-space-size`. Left unset, the artifact's default of 192 MiB applies; a lower value can make Studio run out of memory. Applied by the new local stack backend only; stop and start the stack to apply a change.",
+                                    "examples": [1024],
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 64,
+                                        "maximum": 65536
+                                      },
+                                      {
+                                        "type": "string",
+                                        "pattern": "^env\\((.*)\\)$"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "additionalProperties": false
                               }
                             },
                             "additionalProperties": false
@@ -9469,34 +9583,22 @@
                         ]
                       },
                       "traces": {
-                        "anyOf": [
-                          {
-                            "type": "boolean",
-                            "description": "Deprecated: set `enabled` in the table form instead."
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "enabled": {
-                                "description": "Enable the experimental traces command family.",
-                                "anyOf": [
-                                  {
-                                    "type": "boolean"
-                                  },
-                                  {
-                                    "type": "string",
-                                    "pattern": "^env\\((.*)\\)$"
-                                  }
-                                ]
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "description": "Enable the experimental traces command family.",
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^env\\((.*)\\)$"
                               }
-                            },
-                            "additionalProperties": false
-                          },
-                          {
-                            "type": "string",
-                            "pattern": "^env\\((.*)\\)$"
+                            ]
                           }
-                        ]
+                        },
+                        "additionalProperties": false
                       },
                       "orioledb_version": {
                         "type": "string",

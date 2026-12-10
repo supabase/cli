@@ -53,9 +53,12 @@ import { MigrationApplyError } from "../../../command-internal/migration-apply.t
 import { MigrationVaultError } from "../../../command-internal/vault.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { MigrationMissingLocalError, MigrationMissingRemoteError } from "./up.errors.ts";
-import { migrationUp } from "./up.handler.ts";
+import { testMigration } from "../migration.test-helper.ts";
+import { migrationUpDeclaration } from "./up.command.ts";
 import type { MigrationUpFlags } from "./up.command.ts";
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
+
+const migrationUp = testMigration("up", migrationUpDeclaration);
 
 const LIST_SQL = "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version";
 const READ_VAULT = "SELECT id, name FROM vault.secrets WHERE name = ANY($1)";
@@ -344,9 +347,7 @@ describe("migration up", () => {
         yield* seed(tmp.current, "20240101000000_a.sql");
         yield* migrationUp(flags({ remote: Option.some({ _tag: "Linked" }) }));
         expect(insertedVersions(queries)).toEqual([]);
-        expect(out.messages).toContainEqual(
-          expect.objectContaining({ type: "success", message: "Migrations applied" }),
-        );
+        expect(JSON.parse(out.stdoutText)).toMatchObject({ message: "Migrations applied" });
       }).pipe(Effect.provide(layer));
     },
   );
@@ -366,9 +367,7 @@ describe("migration up", () => {
     return Effect.gen(function* () {
       yield* seed(tmp.current, "20240101000000_a.sql");
       yield* migrationUp(flags());
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({ type: "success", message: "Migrations applied" }),
-      );
+      expect(JSON.parse(out.stdoutText)).toMatchObject({ message: "Migrations applied" });
     }).pipe(Effect.provide(layer));
   });
 

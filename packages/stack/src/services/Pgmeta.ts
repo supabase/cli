@@ -1,9 +1,12 @@
 import { Effect, Schema } from "effect";
 import { EndpointIntent, serviceCreation } from "./Recipe.ts";
-import { databaseConnection, requiredInput } from "./ServiceConfig.ts";
+import { databaseConnection, HeapMb, nodeHeapEnv, requiredInput } from "./ServiceConfig.ts";
 import { type ProcessRecipeSpec } from "./ProcessRecipe.ts";
 
-export const Config = Schema.Struct({ databaseUrl: Schema.optionalKey(Schema.String) });
+export const Config = Schema.Struct({
+  databaseUrl: Schema.optionalKey(Schema.String),
+  heapMb: Schema.optionalKey(HeapMb),
+});
 
 export interface Config extends Schema.Schema.Type<typeof Config> {}
 export const Endpoints = Schema.Struct({ http: Schema.optionalKey(EndpointIntent) });
@@ -38,6 +41,7 @@ export const makeSpec = (): ProcessRecipeSpec<Creation> => ({
         PG_META_DB_NAME: db.database,
         PG_META_DB_USER: db.username ?? "supabase_admin",
         PG_META_DB_PASSWORD: db.password ?? "postgres",
+        ...nodeHeapEnv(creation.config.heapMb),
       };
     }),
   args: () => Effect.succeed([]),

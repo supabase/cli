@@ -1,5 +1,6 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { styleText } from "node:util";
+import { createCliConfigDocumentText } from "@supabase/config/internal";
 import { Effect, FileSystem, Option, Path, Predicate, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
@@ -60,7 +61,7 @@ interface ResolvedSigningKeysConfig {
   readonly configured: Option.Option<{
     actualPath: string;
     displayPath: string;
-    existingKeys: ReadonlyArray<StoredSigningKeyJwk>;
+    existingKeys: Option.Option<ReadonlyArray<StoredSigningKeyJwk>>;
   }>;
 }
 
@@ -163,14 +164,24 @@ const loadSigningKeysConfig = Effect.fnUntraced(function* (cwd: string) {
     } satisfies ResolvedSigningKeysConfig;
   }
 
-  const { actualPath, displayPath } = paths.signingKeysPath.value;
+  const { actualPath, displayPath, isEnvReference } = paths.signingKeysPath.value;
+  const readError = (cause: unknown) =>
+    new GenSigningKeyReadError({ message: `failed to read signing keys: ${String(cause)}` });
   const existingKeys = paths.authEnabled
     ? yield* readSigningKeysFile(
         actualPath,
-        (message) => new GenSigningKeyReadError({ message }),
         (message) => new GenSigningKeyDecodeError({ message }),
+      ).pipe(
+        Effect.asSome,
+        Effect.catchReason(
+          "PlatformError",
+          "NotFound",
+          /* A missing file is created, unless the path is an env() reference left unresolved. */
+          (_, cause) => (isEnvReference ? Effect.fail(readError(cause)) : Effect.succeedNone),
+          (_, cause) => Effect.fail(readError(cause)),
+        ),
       )
-    : [{ ...DEFAULT_SIGNING_KEY }];
+    : Option.some([{ ...DEFAULT_SIGNING_KEY }]);
   return {
     configDisplayPath: paths.configDisplayPath,
     configFormat: paths.configFormat,
@@ -237,14 +248,18 @@ export const genSigningKey = Effect.fn("gen.signing-key")(function* (flags: GenS
         signingKeysConfig.configFormat === "json"
           ? '{ "auth": { "signing_keys_path": "./signing_keys.json" } }'
           : '[auth]\nsigning_keys_path = "./signing_keys.json"';
+      const appendCommand = `supabase gen signing-key --algorithm ${flags.algorithm} --append`;
       yield* emitSuccessTrailer(
-        `\nTo enable JWT signing keys in your local project:\n1. Save the generated key to ${emphasize(defaultPath)}\n2. Update your ${emphasize(signingKeysConfig.configDisplayPath)} with the new keys path\n\n${snippet}\n\n`,
+        `\nTo enable JWT signing keys in your local project:\n1. Set the keys path in your ${emphasize(signingKeysConfig.configDisplayPath)}\n\n${snippet}\n\n2. Run ${emphasize(appendCommand)} to create ${emphasize(defaultPath)}\n\nTo save this key by hand instead, wrap it in [ ] in that file.\n\n`,
       );
       return;
     }
 
-    const nextKeys = flags.append
-      ? [...configured.value.existingKeys, key]
+    const { existingKeys } = configured.value;
+    /* A missing file has nothing to overwrite, so it is created without the prompt. */
+    const append = flags.append || Option.isNone(existingKeys);
+    const nextKeys = append
+      ? [...Option.getOrElse(existingKeys, () => []), key]
       : yield* Effect.gen(function* () {
           // Fail closed instead of relying on `promptYesNo`'s default-true fallback: this
           // command has no structured json/stream-json output, so silently overwriting key
@@ -270,16 +285,32 @@ export const genSigningKey = Effect.fn("gen.signing-key")(function* (flags: GenS
     const nextKeysJson = yield* Schema.encodeEffect(signingKeysFileJson)(nextKeys).pipe(
       Effect.orDie,
     );
-    yield* fs
-      .writeFileString(configured.value.actualPath, `${nextKeysJson}\n`, { mode: 0o600 })
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new GenSigningKeyWriteError({
-              message: `failed to open signing key: ${String(cause)}`,
-            }),
-        ),
+    const { actualPath } = configured.value;
+    const contents = `${nextKeysJson}\n`;
+    const writeError = (cause: unknown) =>
+      new GenSigningKeyWriteError({ message: `failed to open signing key: ${String(cause)}` });
+    if (Option.isSome(existingKeys)) {
+      yield* fs
+        .writeFileString(actualPath, contents, { mode: 0o600 })
+        .pipe(Effect.mapError(writeError));
+    } else {
+      /* Publish the new file whole, never replacing one another run created after the read. */
+      const created = yield* Effect.uninterruptible(
+        fs
+          .makeDirectory(path.dirname(actualPath), { recursive: true })
+          .pipe(Effect.andThen(createCliConfigDocumentText(actualPath, contents, 0o600))),
+      ).pipe(
+        Effect.catchTags({
+          CliConfigWriteError: (error) => Effect.fail(writeError(error.cause)),
+          PlatformError: (error) => Effect.fail(writeError(error)),
+        }),
       );
+      if (!created) {
+        return yield* writeError(
+          `${actualPath} already exists, if it is a valid keys file rerun this command with --append to add a new key to it, or point signing_keys_path at an unused path`,
+        );
+      }
+    }
 
     yield* output.raw(
       `JWT signing key appended to: ${emphasize(configured.value.displayPath)} (now contains ${nextKeys.length} keys)\n`,

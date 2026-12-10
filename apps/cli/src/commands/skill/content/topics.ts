@@ -4,6 +4,7 @@ import functionsBody from "./functions.md" with { type: "text" };
 import localDevBody from "./local-dev.md" with { type: "text" };
 import migrationsBody from "./migrations.md" with { type: "text" };
 import overviewBody from "./overview.md" with { type: "text" };
+import storageBody from "./storage.md" with { type: "text" };
 import testDbBody from "./test-db.md" with { type: "text" };
 
 interface TopicDefinition {
@@ -47,6 +48,12 @@ export const topics = [
     summary: "Create, diff, apply, push, and repair migrations.",
     body: migrationsBody,
     related: ["db-query"],
+  },
+  {
+    slug: "storage",
+    title: "Managing Storage objects",
+    summary: "List, copy, move, and delete Storage objects.",
+    body: storageBody,
   },
   {
     slug: "test-db",

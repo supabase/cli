@@ -1,0 +1,30 @@
+{
+  "revision": "cf95fa8684b2356ac9e6def1fd70acde8b044f0d",
+  "argv": ["functions", "new", "--output-format", "<format>"],
+  "cases": {
+    "json/success": {
+      "exitCode": 0,
+      "stdout": "{\"path\":\"supabase/functions/hello\",\"function_name\":\"hello\",\"auth\":\"apikey\",\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"FunctionsNewInvalidSlugError\",\"message\":\"Invalid Function name. Must start with at least one letter, and only include alphanumeric characters, underscores, and hyphens. (^[A-Za-z][A-Za-z0-9_-]*$)\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/success": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"path\":\"supabase/functions/hello\",\"function_name\":\"hello\",\"auth\":\"apikey\",\"message\":\"\"},\"timestamp\":\"2026-12-04T21:23:01.307Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/invalid": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"FunctionsNewInvalidSlugError\",\"message\":\"Invalid Function name. Must start with at least one letter, and only include alphanumeric characters, underscores, and hyphens. (^[A-Za-z][A-Za-z0-9_-]*$)\"},\"timestamp\":\"2026-12-04T21:23:01.406Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}

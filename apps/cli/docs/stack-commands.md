@@ -405,6 +405,15 @@ uploads live in `stacks/<stack-id>/uploads`, command scratch output (pgdelta deb
 bundling) in `tmp`, the release-check cache in `cli-latest`, and service versions come from
 `supabase/supabase.lock`. See [Supabase home](supabase-home.md).
 
+pg-meta, Storage and Studio run with the Node old-space limit their artifact sets: 96, 128 and
+192 MiB. Override it with `heap_mb` (MiB, 64 to 65536) under `[experimental.stack.pgmeta]`,
+`[experimental.stack.storage]` or `[experimental.stack.studio]`, or with
+`SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB`, `SUPABASE_EXPERIMENTAL_STACK_STORAGE_HEAP_MB` or
+`SUPABASE_EXPERIMENTAL_STACK_STUDIO_HEAP_MB`; a value below the default can make the service run out
+of memory. Run `supabase stack stop` and then `supabase stack start` to apply a change. These tables
+do not turn the stack on: in a config file, set `enabled = true` in their parent
+`[experimental.stack]` table, since the boolean `experimental.stack = true` cannot hold them.
+
 ## Service versions
 
 A stack runs the service versions pinned in `supabase/supabase.lock`, which `supabase start` writes
@@ -443,7 +452,10 @@ start --frozen` fails instead of resolving when the lock is missing or stale; it
 targets another project or branch than the lock observed (run `supabase stack update`), and when
 this CLI bundles a newer revision of a locked version. A lock that is malformed, does not match the
 format, or comes from a newer CLI always fails the start. The lock's JSON Schema is published at
-`https://supabase.com/schemas/supabase-lock/v1.json`. A database with initialized data keeps
+`https://supabase.com/schemas/supabase-lock/v1.json`, and every write sets `$schema` to that URL. A
+lock whose `$schema` is any other string, or absent, still reads, and takes the URL on its next
+write. CLI v2.122.x rejects a lock with that URL, so upgrade every CLI that reads the lock, CI
+included, to v3.0.0 or later before committing a rewritten one. A database with initialized data keeps
 its build: any change other than a new `-rN` revision of the same build (a different upstream build,
 release line or major) is refused. The refusal offers to keep the data by pinning the recorded build with
 `local.services.database.version` in your config file, setting `db.major_version` back when the major differs and removing any

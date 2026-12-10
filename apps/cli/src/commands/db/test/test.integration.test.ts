@@ -48,6 +48,7 @@ import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
 import { commandTargetLayer } from "../../../shared/output/command-target.layer.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import { textCliOutputFormatter } from "../../../shared/output/text-formatter.ts";
+import { normalizeCause } from "../../../shared/output/normalize-error.ts";
 import {
   GLOBAL_FLAGS,
   AgentFlag,
@@ -265,6 +266,7 @@ function setup(opts: SetupOpts = {}) {
 
 const flags = (over: Partial<TestDbFlags> = {}): TestDbFlags => ({
   paths: [],
+  jobs: Option.none(),
   ...NO_TARGET,
   ...over,
 });
@@ -326,11 +328,11 @@ describe("db test (alias) integration", () => {
   });
 
   it.effect(
-    "dispatches through the real `dbTestCommand` and records `db test`, not `test db`, as the telemetry command",
+    "dispatches -j through the real `dbTestCommand`, records `db test` as the telemetry command, and rejects --jobs=0",
     () => {
       // `--remote --local` fail inside `testDb` (mutual exclusivity) before any DB/docker IO,
       // so this can dispatch through the real command tree without a real Postgres or Docker.
-      const args = ["db", "test", "--remote", "--local"];
+      const args = ["db", "test", "-j", "3", "--remote", "--local"];
       const analytics = mockContextualAnalytics();
       const out = mockOutput({ format: "text" });
       const layer = Layer.mergeAll(
@@ -377,6 +379,22 @@ describe("db test (alias) integration", () => {
         expect(analytics.captured).toHaveLength(1);
         expect(analytics.captured[0]?.event).toBe("cli_command_executed");
         expect(analytics.captured[0]?.properties.command).toBe("db test");
+        const rejected = yield* Effect.exit(
+          Command.runWith(root, { version: "0.0.0-test" })([
+            "db",
+            "test",
+            "--jobs=0",
+            "--remote",
+            "--local",
+          ]),
+        );
+        expect(Exit.isFailure(rejected)).toBe(true);
+        if (Exit.isFailure(rejected)) {
+          expect(normalizeCause(rejected.cause).message).toBe(
+            'Invalid value for flag --jobs: "0". Expected --jobs to be positive, got 0',
+          );
+        }
+        expect(analytics.captured).toHaveLength(1);
       }).pipe(Effect.provide(layer));
     },
   );
