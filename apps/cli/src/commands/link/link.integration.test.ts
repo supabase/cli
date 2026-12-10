@@ -41,13 +41,17 @@ import {
 } from "../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
 import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
+import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
 import { linkExecution, type LinkFlags } from "./link.command.ts";
 
 const link = (input: LinkFlags) =>
   CommandExecutor.use((executor) =>
     executor.run({ owner: "executor", ...linkExecution }, input, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["link"])]));
+  ).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["link"]), commandProjectLayer]),
+  );
 
 const HEALTHY_PROJECT = {
   id: VALID_REF,
@@ -247,6 +251,21 @@ function setup(opts: SetupOpts = {}) {
   const analytics = opts.analytics ?? mockAnalytics();
   const telemetry = mockTelemetryStateTracked();
   const linkedCache = mockLinkedProjectCacheTracked();
+  const atCache: Array<{ ref: string; stdout: string; result: boolean; failures: number }> = [];
+  const observedCache = Layer.effect(
+    LinkedProjectCache,
+    Effect.map(LinkedProjectCache, (cache) => ({
+      cache: (ref: string) =>
+        Effect.sync(() => {
+          atCache.push({
+            ref,
+            stdout: out.stdoutText,
+            result: out.events.some((event) => event.type === "result"),
+            failures: out.failures.length,
+          });
+        }).pipe(Effect.andThen(cache.cache(ref))),
+    })),
+  ).pipe(Layer.provide(linkedCache.layer));
   const apiMock = mockCommandPlatformApiService({
     v1: {
       getProject: stub(opts.project, HEALTHY_PROJECT),
@@ -267,12 +286,21 @@ function setup(opts: SetupOpts = {}) {
       cliSettings,
       analytics,
       telemetry: telemetry.layer,
-      linkedProjectCache: linkedCache.layer,
+      linkedProjectCache: observedCache,
       fileSystem: opts.fileSystem,
     }),
     cliConfigValuesTestLayer,
   );
-  return { layer, out, analytics, telemetry, linkedCache, apiMock, workdir: tempRoot.current };
+  return {
+    layer,
+    out,
+    analytics,
+    telemetry,
+    linkedCache,
+    atCache,
+    apiMock,
+    workdir: tempRoot.current,
+  };
 }
 
 const flags = (overrides: Partial<LinkFlags> = {}): LinkFlags => ({
@@ -759,12 +787,28 @@ describe("link integration", () => {
       }).pipe(Effect.provide(layer));
     });
 
-    it.effect("flushes telemetry and runs the linked-project cache via ensuring", () => {
-      const { layer, telemetry, linkedCache } = setup();
+    it.effect("delivers text success before one cache attempt and flushes telemetry", () => {
+      const { layer, telemetry, atCache } = setup();
       return Effect.gen(function* () {
         yield* link(flags());
-        expect(telemetry.flushed).toBe(true);
-        expect(linkedCache.cached).toBe(true);
+        expect(atCache).toEqual([
+          { ref: VALID_REF, stdout: "Finished supabase link.\n", result: false, failures: 0 },
+        ]);
+        expect(telemetry.flushCount).toBe(1);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("attempts the cache once before delivering a failure after ref resolution", () => {
+      const { layer, out, telemetry, atCache } = setup({
+        format: "stream-json",
+        project: { fail: statusCodeFailure(401) },
+      });
+      return Effect.gen(function* () {
+        const exit = yield* Effect.exit(link(flags()));
+        expect(Exit.isFailure(exit)).toBe(true);
+        expect(atCache).toEqual([{ ref: VALID_REF, stdout: "", result: false, failures: 0 }]);
+        expect(out.failures).toHaveLength(1);
+        expect(telemetry.flushCount).toBe(1);
       }).pipe(Effect.provide(layer));
     });
 
@@ -1491,10 +1535,11 @@ describe("link integration", () => {
       },
     );
 
-    it.effect("stream-json mode: emits branch + parent_project_ref in the success payload", () => {
-      const { layer, out, workdir } = setup({
+    it.effect("stream-json mode: delivers the branch result before caching the branch ref", () => {
+      const { layer, out, atCache, workdir } = setup({
         format: "stream-json",
         branches: { ok: [LINK_BRANCH] },
+        project: { fail: statusCodeFailure(404) },
       });
       return Effect.gen(function* () {
         yield* writeLinkedParentRef(workdir, PARENT_REF);
@@ -1506,6 +1551,9 @@ describe("link integration", () => {
           branch: "feature-branch",
           parent_project_ref: PARENT_REF,
         });
+        expect(atCache).toEqual([
+          { ref: BRANCH_PROJECT_REF, stdout: out.stdoutText, result: true, failures: 0 },
+        ]);
       }).pipe(Effect.provide(layer));
     });
   });

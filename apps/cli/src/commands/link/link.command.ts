@@ -1,5 +1,5 @@
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -16,6 +16,7 @@ import {
   type ResultReadyContext,
   withManagedHandler,
 } from "../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
 import { managementApiRuntime } from "../../command-internal/management-api-runtime.layer.ts";
 import { link } from "./link.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
@@ -87,6 +88,8 @@ const warnPasswordIgnored = Effect.fnUntraced(function* (flags: LinkFlags) {
   yield* output.warn("link ignores --password; remove it from your scripts.");
 });
 
+const runtime = managementApiRuntime(["link"]);
+
 export const linkCommand = Command.make("link", config).pipe(
   withSidebar({ category: "general" }),
   Command.withDescription("Link to a Supabase project."),
@@ -137,7 +140,13 @@ export const linkCommand = Command.make("link", config).pipe(
       linkedProjectCache,
     ),
   ),
-  withManagedHandler({ ...linkExecution, runtime: managementApiRuntime(["link"]) }),
+  withManagedHandler({
+    ...linkExecution,
+    runtime: {
+      ...runtime,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
   Command.provide(cliConfigValuesLayer),
   // Outermost, so it runs before the management API runtime resolves the access token.
   Command.provideEffectDiscard((flags) => warnPasswordIgnored(flags)),

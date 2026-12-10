@@ -6,6 +6,7 @@ import { Effect, FileSystem } from "effect";
 import { type CompletionShell, generateCompletionScript } from "./completion-scripts.ts";
 
 const fixturesDir = fileURLToPath(new URL("./__fixtures__", import.meta.url));
+const pwsh = Bun.which("pwsh");
 
 const readFixture = (shell: CompletionShell, variant: "desc" | "nodesc") =>
   Effect.gen(function* () {
@@ -93,6 +94,45 @@ describe("generateCompletionScript", () => {
       const script = generateCompletionScript("powershell", { noDescriptions: false });
       expect(script).toContain("Register-ArgumentCompleter -CommandName 'supabase'");
     });
+
+    it.skipIf(pwsh === null)(
+      "completes short equals, long equals, and separate values in pwsh",
+      () => {
+        const script = generateCompletionScript("powershell", { noDescriptions: false });
+        const result = Bun.spawnSync([
+          pwsh ?? "pwsh",
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `${script}
+$ErrorActionPreference = 'Stop'
+function Get-PSReadLineKeyHandler { }
+function supabase {
+    switch ($args -join ' ') {
+        '__complete db query -o=j' { 'json' }
+        '__complete db query --output=j' { 'json' }
+        '__complete db query -o c' { 'csv' }
+        default { throw "Unexpected completion request: $args" }
+    }
+    ':4'
+}
+foreach ($line in @('supabase db query -o=j', 'supabase db query --output=j', 'supabase db query -o c')) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($line, [ref]$null, [ref]$null)
+    $command = $ast.EndBlock.Statements[0].PipelineElements[0]
+    $word = $command.CommandElements[-1].Extent.Text
+    (& \${__supabaseCompleterBlock} $word $command $line.Length).CompletionText
+}
+`,
+        ]);
+        expect(result.stderr.toString()).toBe("");
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout.toString().trimEnd().split(/\r?\n/)).toEqual([
+          "-o=json",
+          "--output=json",
+          "csv",
+        ]);
+      },
+    );
 
     it("calls back into __complete by default and never mentions __completeNoDesc", () => {
       const script = generateCompletionScript("powershell", { noDescriptions: false });

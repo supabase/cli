@@ -534,12 +534,17 @@ describe("respondToComplete", () => {
       { words: ["-o", "c"], names: ["csv"] },
       { words: ["--output=t"], names: ["table"] },
       { words: ["-o=j"], names: ["json"] },
-      { words: ["-oc"], names: ["-ocsv"] },
+      { words: ["-o=c"], names: ["csv"] },
       { words: ["--output", "y"], names: [] },
     ])("completes db query $words", ({ words, names }) => {
       const result = respondToComplete(rootCommand, ["__complete", "db", "query", ...words]);
       expect(result?.directive).toBe(CompletionDirective.NoFileComp);
       expect(result?.candidates.map((c) => c.name)).toEqual(names);
+    });
+
+    it("does not offer an attached short output value without equals", () => {
+      const result = respondToComplete(rootCommand, ["__complete", "db", "query", "-oc"]);
+      expect(result?.candidates).toEqual([]);
     });
 
     it.each([["-o", ""], ["--output=j"]])("does not suggest whoami values for %s", (...words) => {

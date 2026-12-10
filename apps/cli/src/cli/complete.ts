@@ -824,13 +824,12 @@ function flagValueCompletion(
   matchedPath: ReadonlyArray<string>,
   flag: FlagDescriptor | undefined,
   prefix: string,
-  attachedShortPrefix = "",
 ): CompletionResult {
   if (flag?.outputFlagValues !== undefined) {
     return {
       candidates: flag.outputFlagValues
         .filter((value) => value.startsWith(prefix))
-        .map((value) => ({ name: `${attachedShortPrefix}${value}`, description: undefined })),
+        .map((name) => ({ name, description: undefined })),
       directive: CompletionDirective.NoFileComp,
     };
   }
@@ -928,17 +927,16 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
   // again for the rest of the request.
   const hasFlagTerminator = hasUnconsumedFlagTerminator(trimmedArgs, inScopeFlags);
 
-  // A value attached to a short flag without `=` replaces the entire shell word.
-  if (!hasFlagTerminator && toCompleteIsFlag && !toComplete.startsWith("--")) {
+  // Short equals forms return only the value; shell adapters restore the flag when needed.
+  if (
+    !hasFlagTerminator &&
+    toCompleteIsFlag &&
+    toCompleteEqualsIndex !== -1 &&
+    !toComplete.startsWith("--")
+  ) {
     const cluster = resolveShortFlagCluster(toComplete, inScopeFlags);
     if (cluster?.flag.outputFlagValues !== undefined && cluster.attachedValue !== undefined) {
-      const prefix = cluster.attachedValue;
-      return flagValueCompletion(
-        matchedPath,
-        cluster.flag,
-        prefix,
-        toCompleteEqualsIndex === -1 ? toComplete.slice(0, toComplete.length - prefix.length) : "",
-      );
+      return flagValueCompletion(matchedPath, cluster.flag, cluster.attachedValue);
     }
   }
 

@@ -31,7 +31,10 @@ import { cliConfigValuesTestLayer } from "../../../tests/helpers/config-values-l
 import { projectStateModeLayer } from "../../shared/config/project-state-mode.ts";
 import { ExperimentalFlag } from "../../command-internal/global-flags.ts";
 import { stackUpdate } from "../experimental/stack/update/update.handler.ts";
-import { link } from "./link.handler.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { link as linkHandler } from "./link.handler.ts";
+
+const link = (flags: LinkFlags) => linkHandler(flags).pipe(Effect.provide(commandProjectLayer));
 import type { LinkFlags } from "./link.command.ts";
 
 const BRANCH_REF = "branchprojectrefabcd";
