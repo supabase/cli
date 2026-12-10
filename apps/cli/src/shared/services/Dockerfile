@@ -16,7 +16,7 @@ FROM library/kong:2.8.1 AS kong
 
 FROM axllent/mailpit:v1.31.3 AS mailpit
 
-FROM postgrest/postgrest:v16.7 AS postgrest
+FROM postgrest/postgrest:v16.8 AS postgrest
 
 FROM supabase/postgres-meta:v1.1.1 AS pgmeta
 
