@@ -95,6 +95,19 @@ describe("mapHttpError plan-gate entitlement", () => {
     }),
   );
 
+  it.effect("keeps the panel an org billing link already opens", () =>
+    Effect.gen(function* () {
+      const costControlUrl = `${UPGRADE_URL}?panel=costControl`;
+      const body = planGateBody({ feature: "backups", upgrade_url: costControlUrl });
+
+      const error = yield* mapError(statusFailure(402, body)).pipe(Effect.flip);
+
+      expect(error).toMatchObject({
+        entitlement: { feature: "backups", upgrade_url: `${costControlUrl}&source=cli` },
+      });
+    }),
+  );
+
   it.effect("marks an add-on link as coming from the CLI and keeps its panel", () =>
     Effect.gen(function* () {
       const addonsUrl =

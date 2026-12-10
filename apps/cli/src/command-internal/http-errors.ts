@@ -120,7 +120,10 @@ function normalizeUpgradeUrl(raw: string): string | undefined {
   const hasCredentials = url.username !== "" || url.password !== "";
   if (!isWebUrl || hasCredentials) return undefined;
   // The dashboard's plan panel reports `source` as where the visit came from.
-  if (ORG_BILLING_PATH.test(url.pathname)) url.searchParams.set("panel", "subscriptionPlan");
+  const opensNoPanel = !url.searchParams.has("panel");
+  if (ORG_BILLING_PATH.test(url.pathname) && opensNoPanel) {
+    url.searchParams.set("panel", "subscriptionPlan");
+  }
   url.searchParams.set("source", "cli");
   return url.href;
 }
