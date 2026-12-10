@@ -84,11 +84,8 @@ function findCycleBreakSpan(
   }
 }
 
-/**
- * Keeps the first occurrence of each span id. "At least once" ingestion can deliver the same span
- * more than once; without this, a later duplicate can overwrite `byId`'s entry for a span that an
- * earlier pass already marked as having a known parent, stranding it with an unresolvable parent.
- */
+/** Keeps the first occurrence of each span id — "at least once" ingestion can redeliver one, and a
+ * later duplicate can overwrite `byId`'s entry for a span an earlier pass already parented. */
 function dedupeBySpanId(spans: ReadonlyArray<TraceSpanRecord>): ReadonlyArray<TraceSpanRecord> {
   const seen = new Set<string>();
   const out: Array<TraceSpanRecord> = [];
