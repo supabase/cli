@@ -410,9 +410,9 @@ pg-meta, Storage and Studio run with the Node old-space limit their artifact set
 `[experimental.stack.storage]` or `[experimental.stack.studio]`, or with
 `SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB`, `SUPABASE_EXPERIMENTAL_STACK_STORAGE_HEAP_MB` or
 `SUPABASE_EXPERIMENTAL_STACK_STUDIO_HEAP_MB`; a value below the default can make the service run out
-of memory. Run `supabase stack stop` and then `supabase stack start` to apply a change. A config
-file that holds these tables turns the stack on with an `[experimental.stack]` table
-(`enabled = true`), since the boolean `experimental.stack = true` cannot hold them.
+of memory. Run `supabase stack stop` and then `supabase stack start` to apply a change. These tables
+do not turn the stack on: in a config file, set `enabled = true` in their parent
+`[experimental.stack]` table, since the boolean `experimental.stack = true` cannot hold them.
 
 ## Service versions
 

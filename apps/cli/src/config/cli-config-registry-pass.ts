@@ -113,15 +113,17 @@ const envOrigin = (
 
 const STACK_GATE = ["experimental", "stack"];
 
-/* Writes a resolved value, lifting a bare `experimental.stack = <bool>` gate to `{ enabled }` first so a nested override keeps it. */
+/* Writes a resolved value, lifting a bare `experimental.stack` gate (a boolean or `env()`) to `{ enabled }` first so a nested override keeps it. */
 const writeResolved = (
   draft: Record<string, unknown>,
   segments: ReadonlyArray<string>,
   value: unknown,
 ): void => {
-  const gate = getDocumentValue(draft, STACK_GATE);
-  if (typeof gate === "boolean" && STACK_GATE.every((part, index) => segments[index] === part)) {
-    setDocumentValue(draft, STACK_GATE, { enabled: gate });
+  if (STACK_GATE.every((part, index) => segments[index] === part)) {
+    const gate = getDocumentValue(draft, STACK_GATE);
+    if (gate !== undefined && !isDocumentRecord(gate)) {
+      setDocumentValue(draft, STACK_GATE, { enabled: gate });
+    }
   }
   setDocumentValue(draft, segments, value);
 };
@@ -187,7 +189,7 @@ export const runCliConfigRegistryPass = (
     const configOrigin = configOnly ? undefined : envOrigin(key, raw, lookupEnv);
     const fileValue = fileWrite(key, sources);
     if (fileValue !== undefined) {
-      writeResolved(fileDraft, key.segments, fileValue);
+      setDocumentValue(fileDraft, key.segments, fileValue);
       resolved.file.push(key.segments);
       if (configOrigin !== undefined) envOrigins.file.push(configOrigin);
     }
