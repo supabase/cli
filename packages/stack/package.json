@@ -33,8 +33,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-pg": "catalog:",
     "effect": "catalog:",
-    "jose": "^6.2.19",
-    "jsonc-parser": "^3.3.1"
+    "jose": "^6.2.19"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

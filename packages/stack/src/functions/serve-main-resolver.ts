@@ -1,5 +1,4 @@
 import { Data, Effect, Hash, Option, Schema } from "effect";
-import { type ParseError, getNodeValue, parseTree } from "jsonc-parser";
 import { dirname, join } from "./serve-main-deps.ts";
 
 interface FunctionOverride {
@@ -278,13 +277,20 @@ export const createWorkerServicePathResolver = (makeTempDirectory: () => string)
 
 const untrackedDirectories = new Set(["node_modules", ".git"]);
 const projectConfigNames = [...denoConfigNames, "deno.lock", "package.json"];
-const ImportMapDocument = Schema.Struct({
-  imports: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
-  scopes: Schema.optionalKey(
-    Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
-  ),
-  importMap: Schema.optionalKey(Schema.String),
-});
+const ImportMapDocument = Schema.fromJsonString(
+  Schema.Struct({
+    imports: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
+    scopes: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
+    ),
+    importMap: Schema.optionalKey(Schema.String),
+  }),
+);
+/* Deno configs allow comments; strings keep any `//` they hold, such as URLs. */
+const withoutComments = (text: string): string =>
+  text.replace(/"(?:[^"\\]|\\[\s\S]?)*(?:"|$)|\/\/[^\n\r]*|\/\*[\s\S]*?(?:\*\/|$)/gu, (match) =>
+    match.startsWith('"') ? match : " ",
+  );
 
 const localPath = (value: string): string => value.replace(/^file:\/\/(?:localhost(?=\/))?/u, "");
 
@@ -354,24 +360,13 @@ export const sourceTreeVersion = Effect.fn("Functions.sourceTreeVersion")(functi
       : undefined;
     if (!info?.isFile) continue;
     record(path, info);
-    /* Strict JSON first; JSONC only when that fails, as Deno reads its configs. */
-    const document = yield* options.fs.readTextFile(path).pipe(
-      Effect.flatMap((text) =>
-        Schema.decodeEffect(Schema.fromJsonString(ImportMapDocument))(text).pipe(
-          Effect.option,
-          Effect.flatMap((strict) => {
-            if (Option.isSome(strict)) return Effect.succeed(strict);
-            const errors: ParseError[] = [];
-            const tree = parseTree(text, errors, { allowTrailingComma: true });
-            return tree === undefined || errors.length > 0
-              ? Effect.succeedNone
-              : Schema.decodeUnknownEffect(ImportMapDocument)(getNodeValue(tree)).pipe(
-                  Effect.option,
-                );
-          }),
+    const document = yield* options.fs
+      .readTextFile(path)
+      .pipe(
+        Effect.flatMap((text) =>
+          Schema.decodeEffect(ImportMapDocument)(withoutComments(text)).pipe(Effect.option),
         ),
-      ),
-    );
+      );
     if (Option.isNone(document)) continue;
     const { imports = {}, scopes = {}, importMap } = document.value;
     /* Only the Deno config Edge Runtime discovers can reference another import map. */
