@@ -273,6 +273,65 @@ describe("hosted bootstrap", () => {
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
+  it.effect("discloses all custom secret names before value entry and consent", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(
+        {
+          ...deploymentRoutes(),
+          [`GET /v1/projects/${COMPUTE_PROJECT_REF}/secrets`]: {
+            status: 200,
+            body: [{ name: "EXISTING", value: "remote-digest" }],
+          },
+        },
+        true,
+        STARTER,
+        true,
+        undefined,
+        {
+          yes: false,
+          config:
+            '[compute.web]\nruntime = "node"\nsize = "2gb"\nexposure = "public"\nsecrets_scope = ["EXISTING", "TOKEN", "OTHER", "SUPABASE_URL"]\n',
+        },
+      );
+      const output = yield* Output.pipe(Effect.provide(test.layer));
+      const prompts: string[] = [];
+      const error = yield* bootstrap(flags()).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            test.layer,
+            Layer.succeed(Output, {
+              ...output,
+              promptPassword: (message) =>
+                Effect.sync(() => {
+                  prompts.push(message);
+                  expect(test.out.stderrText).toContain(
+                    "Required hosted secrets: EXISTING, TOKEN, OTHER.",
+                  );
+                  expect(test.http.requests.every(({ method }) => method === "GET")).toBe(true);
+                  return "private-value";
+                }),
+              promptConfirm: () =>
+                Effect.sync(() => {
+                  expect(test.out.stderrText).toContain(
+                    "Required hosted secrets: EXISTING, TOKEN, OTHER.",
+                  );
+                  expect(test.http.requests.every(({ method }) => method === "GET")).toBe(true);
+                  return false;
+                }),
+            }),
+          ),
+        ),
+        Effect.flip,
+      );
+      expect(error._tag).toBe("HostedMutationDeclinedError");
+      expect(prompts).toEqual(["Value for TOKEN:", "Value for OTHER:"]);
+      expect(test.out.stderrText).not.toContain("private-value");
+      expect(test.out.stderrText).not.toContain("remote-digest");
+      expect(test.statements).toEqual([]);
+      expect(test.opened).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
   it.effect("rejects template environment interpolation without exposing shell secrets", () =>
     Effect.gen(function* () {
       const secret = "private-shell-secret-never-print";
@@ -319,33 +378,31 @@ describe("hosted bootstrap", () => {
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
-  it.effect(
-    "routes the catalog entry to a hosted deployment and reopens its ready app without redeploying",
-    () =>
-      Effect.gen(function* () {
-        const test = yield* fixture(deploymentRoutes());
-        yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
-        expect(test.opened).toEqual([`https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web/`]);
-        expect(test.out.messages).toContainEqual(
-          expect.objectContaining({
-            type: "success",
-            message: expect.stringContaining("Hosted app ready"),
-          }),
-        );
-        expect(test.out.promptTextCalls).toEqual([]);
-        expect(test.downloads).toHaveLength(1);
-        expect(test.http.routeKeys).toContain("PUT /context.tar.gz");
-        const firstRequests = test.http.requests.length;
-        yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
-        expect(test.downloads).toHaveLength(1);
-        expect(test.opened).toHaveLength(2);
-        expect(
-          test.http.requests.slice(firstRequests).every((request) => request.method === "GET"),
-        ).toBe(true);
-        expect(
-          test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
-        ).toHaveLength(1);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  it.effect("deploys the catalog entry then reports its existing app without redeploying", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(deploymentRoutes());
+      yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
+      expect(test.opened).toEqual([]);
+      expect(test.out.messages).toContainEqual(
+        expect.objectContaining({
+          type: "success",
+          message: expect.stringContaining("Hosted app ready"),
+        }),
+      );
+      expect(test.out.promptTextCalls).toEqual([]);
+      expect(test.downloads).toHaveLength(1);
+      expect(test.http.routeKeys).toContain("PUT /context.tar.gz");
+      const firstRequests = test.http.requests.length;
+      yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
+      expect(test.downloads).toHaveLength(1);
+      expect(test.opened).toEqual([]);
+      expect(
+        test.http.requests.slice(firstRequests).every((request) => request.method === "GET"),
+      ).toBe(true);
+      expect(
+        test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
+      ).toHaveLength(1);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
   it.effect(
@@ -442,7 +499,7 @@ describe("hosted bootstrap", () => {
         );
         const createFlags = flags({ newProject: true, remote: Option.none() });
         yield* bootstrap(createFlags, Schedule.recurs(2)).pipe(Effect.provide(test.layer));
-        expect(test.opened).toEqual([`https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web/`]);
+        expect(test.opened).toEqual([]);
         expect(test.out.messages).toContainEqual(
           expect.objectContaining({
             type: "success",
@@ -472,6 +529,38 @@ describe("hosted bootstrap", () => {
           ),
         ).toMatchObject({ name: "uploads", public: false });
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("prints the launch path only for a newly deployed app", () =>
+    Effect.gen(function* () {
+      const starter = { ...STARTER, hosted: { ...STARTER.hosted, launchPath: "/welcome" } };
+      const test = yield* fixture(deploymentRoutes(), true, starter, false, "json");
+      yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
+      expect(JSON.parse(test.out.stdoutText)).toMatchObject({
+        url: `https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web/welcome`,
+        ready: true,
+      });
+      const existing = yield* fixture(
+        {
+          [`GET ${computeRoute()}`]: {
+            status: 200,
+            body: { data: [computeResource({ name: "web" })] },
+          },
+        },
+        true,
+        starter,
+        false,
+        "json",
+      );
+      yield* bootstrap(flags()).pipe(Effect.provide(existing.layer));
+      expect(JSON.parse(existing.out.stdoutText)).toMatchObject({
+        existing: true,
+        url: `https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web`,
+      });
+      expect(existing.http.routeKeys).toEqual([`GET ${computeRoute()}`]);
+      expect(test.opened).toEqual([]);
+      expect(existing.opened).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
   it.effect.each([true, false])(
@@ -555,7 +644,7 @@ describe("hosted bootstrap", () => {
         expect(sql).not.toContain("bootstrap_migrations");
         expect(sql).not.toContain("forbidden_fixture_role");
         expect(sql).not.toContain("forbidden_fixture_seed");
-        expect(test.opened).toHaveLength(1);
+        expect(test.opened).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
@@ -724,7 +813,7 @@ describe("hosted bootstrap", () => {
               ),
             ),
         ).toBe(true);
-        expect(test.opened).toEqual([`https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web/`]);
+        expect(test.opened).toEqual([]);
         yield* bootstrap(branchFlags).pipe(Effect.provide(test.layer));
         expect(
           test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
@@ -733,7 +822,7 @@ describe("hosted bootstrap", () => {
         expect(yield* fs.readFileString(path.join(temp, "linked-project.json"))).toBe(
           linkedMetadata,
         );
-        expect(test.opened).toHaveLength(2);
+        expect(test.opened).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 });
@@ -820,7 +909,7 @@ describe("hosted Compute rejected deployment", () => {
         expect(
           test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
         ).toHaveLength(2);
-        expect(test.opened).toHaveLength(1);
+        expect(test.opened).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 });
@@ -853,62 +942,50 @@ describe("stateless hosted bootstrap", () => {
       const path = yield* Path.Path;
       yield* fs.remove(path.join(test.project.dir, "supabase"), { recursive: true });
       yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
-      expect(test.opened).toHaveLength(1);
+      expect(test.opened).toEqual([]);
       expect(test.downloads).toHaveLength(1);
       expect(yield* fs.readDirectory(test.project.dir)).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
   it.effect.each([
-    { interactive: true, yes: false, accepted: false, opens: 0, prompts: 1 },
-    { interactive: true, yes: false, accepted: true, opens: 1, prompts: 1 },
-    { interactive: true, yes: true, accepted: false, opens: 1, prompts: 0 },
-    { interactive: false, yes: false, accepted: false, opens: 0, prompts: 0 },
-  ])(
-    "opens an existing app only with browser consent: %j",
-    ({ interactive, yes, accepted, opens, prompts }) =>
-      Effect.gen(function* () {
-        const starter = {
-          ...STARTER,
-          hosted: { ...STARTER.hosted, migrations: true, storage: [{ name: "uploads" }] },
-        };
-        const test = yield* fixture(
-          {
-            [`GET ${computeRoute()}`]: {
-              status: 200,
-              body: { data: [computeResource({ name: "web" })] },
-            },
-            "GET /compute/v1/web/health": { status: 200 },
+    { interactive: true, yes: false },
+    { interactive: true, yes: true },
+    { interactive: false, yes: false },
+  ])("reports an existing app without prompting or opening: %j", ({ interactive, yes }) =>
+    Effect.gen(function* () {
+      const test = yield* fixture(
+        {
+          [`GET ${computeRoute()}`]: {
+            status: 200,
+            body: { data: [computeResource({ name: "web" })] },
           },
-          true,
-          starter,
-          interactive,
-          undefined,
-          { yes, linked: false },
-        );
-        const output = mockOutput({ interactive, promptConfirmResponses: [accepted] });
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        yield* fs.remove(path.join(test.project.dir, "supabase"), { recursive: true });
-        yield* bootstrap(flags()).pipe(Effect.provide(Layer.mergeAll(test.layer, output.layer)));
-        expect(test.opened).toHaveLength(opens);
-        expect(output.promptConfirmCalls).toHaveLength(prompts);
-        if (prompts > 0)
-          expect(output.promptConfirmCalls).toEqual([
-            expect.objectContaining({ opts: { defaultValue: false } }),
-          ]);
-        expect(test.downloads).toEqual([]);
-        expect(test.statements).toEqual([]);
-        expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
-        expect(
-          test.http.routeKeys.filter((route) => route === "GET /compute/v1/web/health"),
-        ).toHaveLength(interactive && !yes && !accepted ? 0 : 1);
-        expect(yield* fs.readDirectory(test.project.dir)).toEqual([]);
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+        },
+        true,
+        STARTER,
+        interactive,
+        undefined,
+        { yes, linked: false },
+      );
+      yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
+      expect(test.opened).toEqual([]);
+      expect(test.out.promptConfirmCalls).toEqual([]);
+      expect(test.out.promptTextCalls).toEqual([]);
+      expect(test.downloads).toEqual([]);
+      expect(test.statements).toEqual([]);
+      expect(test.http.routeKeys).toEqual([`GET ${computeRoute()}`]);
+      expect(test.out.messages).toContainEqual(
+        expect.objectContaining({
+          message: expect.stringContaining(
+            `https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web`,
+          ),
+        }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
   it.effect.each([false, true])(
-    "opens from a different directory without local install state (legacy files: %s)",
+    "reports from a different directory without local install state (legacy files: %s)",
     (legacyFiles) =>
       Effect.gen(function* () {
         const original = yield* fixture(deploymentRoutes());
@@ -948,16 +1025,13 @@ describe("stateless hosted bootstrap", () => {
           existing: true,
           project_ref: COMPUTE_PROJECT_REF,
           compute_name: "web",
-          ready: true,
+          build_state: "active",
         });
         expect(test.project.dir).not.toBe(original.project.dir);
         expect(test.downloads).toEqual([]);
         expect(test.statements).toEqual([]);
         expect(test.opened).toEqual([]);
-        expect(test.http.routeKeys).toEqual([
-          `GET ${computeRoute()}`,
-          "GET /compute/v1/web/health",
-        ]);
+        expect(test.http.routeKeys).toEqual([`GET ${computeRoute()}`]);
         if (legacyFiles) {
           expect((yield* fs.readDirectory(directory)).sort()).toEqual(files.sort());
           for (const file of files)
@@ -966,29 +1040,70 @@ describe("stateless hosted bootstrap", () => {
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
-  it.effect.each([
-    { buildState: "building" as const },
-    { buildState: "failed" as const },
-    { exposure: "private" },
-    { deleting: true },
-    { instances: 0 },
-  ])("refuses an unsafe existing app without downloads or writes: %j", (resource) =>
-    Effect.gen(function* () {
-      const test = yield* fixture({
-        [`GET ${computeRoute()}`]: {
-          status: 200,
-          body: { data: [computeResource({ name: "web", ...resource })] },
-        },
-        "GET /compute/v1/web/health": { status: 200 },
-      });
-      const error = yield* bootstrap(flags()).pipe(Effect.provide(test.layer), Effect.flip);
-      expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
-      expect(test.downloads).toEqual([]);
-      expect(test.opened).toEqual([]);
-      expect(test.statements).toEqual([]);
-      expect(test.http.routeKeys).toEqual([`GET ${computeRoute()}`]);
-      expect(test.out.messages.some((message) => message.type === "success")).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  it.effect.each([undefined, "json"] as const)(
+    "reports every existing app state read-only (%s)",
+    (format) =>
+      Effect.gen(function* () {
+        for (const resource of [
+          { buildState: "active" as const },
+          { buildState: "building" as const },
+          { buildState: "failed" as const },
+          { exposure: "private" },
+          { deleting: true },
+          { instances: 0 },
+        ]) {
+          const test = yield* fixture(
+            {
+              [`GET ${computeRoute()}`]: {
+                status: 200,
+                body: { data: [computeResource({ name: "web", ...resource })] },
+              },
+            },
+            true,
+            STARTER,
+            true,
+            format,
+            { yes: false },
+          );
+          yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
+          const hasUrl =
+            (resource.buildState ?? "active") === "active" &&
+            resource.exposure !== "private" &&
+            !resource.deleting &&
+            resource.instances !== 0;
+          if (format === "json") {
+            const result = JSON.parse(test.out.stdoutText);
+            expect(result).toMatchObject({
+              existing: true,
+              build_state: resource.buildState ?? "active",
+              exposure: resource.exposure ?? "public",
+              declared_instances: resource.instances ?? 1,
+              deleting: resource.deleting ?? false,
+            });
+            expect(result).not.toHaveProperty("ready");
+            if (hasUrl)
+              expect(result.url).toBe(`https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web`);
+            else expect(result).not.toHaveProperty("url");
+          } else {
+            const messages = JSON.stringify(test.out.messages);
+            expect(messages).toContain(
+              resource.deleting ? "deleting" : (resource.buildState ?? "active"),
+            );
+            if (!hasUrl) expect(messages).toContain("supabase compute status web --remote=");
+            expect(
+              messages.includes(`https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web`),
+            ).toBe(hasUrl);
+            expect(messages).not.toContain("app ready");
+          }
+          expect(test.downloads).toEqual([]);
+          expect(test.opened).toEqual([]);
+          expect(test.statements).toEqual([]);
+          expect(test.out.promptConfirmCalls).toEqual([]);
+          expect(test.out.promptTextCalls).toEqual([]);
+          expect(test.out.promptSelectCalls).toEqual([]);
+          expect(test.http.routeKeys).toEqual([`GET ${computeRoute()}`]);
+        }
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
   it.effect("installs the same template into another project from the same directory", () =>
@@ -1001,10 +1116,7 @@ describe("stateless hosted bootstrap", () => {
       );
       expect(test.downloads).toHaveLength(2);
       expect(test.http.routeKeys).toContain(`POST /v2/projects/${otherRef}/compute/web/deploy`);
-      expect(test.opened).toEqual([
-        `https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web/`,
-        `https://${otherRef}.supabase.co/compute/v1/web/`,
-      ]);
+      expect(test.opened).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
@@ -1034,9 +1146,7 @@ describe("stateless hosted bootstrap", () => {
       expect(second.downloads).toHaveLength(1);
       expect(second.http.routeKeys).toContain(`POST ${computeRoute("/worker/deploy")}`);
       expect(second.http.routeKeys).not.toContain(`POST ${computeRoute("/web/deploy")}`);
-      expect(second.opened).toEqual([
-        `https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/worker/`,
-      ]);
+      expect(second.opened).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 });
@@ -1155,39 +1265,10 @@ describe("hosted bootstrap failures", () => {
           .every((request) => request.method === "GET"),
       ).toBe(true);
       expect(test.http.routeKeys).toContain(`POST ${computeRoute("/web/deploy")}`);
-      expect(test.opened).toHaveLength(1);
+      expect(test.opened).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 });
-
-it.effect("does not report an existing app ready before HTTP readiness succeeds", () =>
-  Effect.gen(function* () {
-    const test = yield* fixture(
-      {
-        [`GET ${computeRoute()}`]: {
-          status: 200,
-          body: { data: [computeResource({ name: "web" })] },
-        },
-        "GET /compute/v1/web/health": { status: 503 },
-      },
-      true,
-      STARTER,
-      false,
-      "json",
-    );
-    const error = yield* bootstrapHosted(STARTER, flags(), { readinessSchedule: IMMEDIATE }).pipe(
-      Effect.provide(test.layer),
-      Effect.flip,
-    );
-    expect(error).toBeInstanceOf(BootstrapHealthError);
-    expect(test.out.stdoutText).toBe("");
-    expect(test.out.messages.some((message) => message.type === "success")).toBe(false);
-    expect(test.downloads).toEqual([]);
-    expect(test.statements).toEqual([]);
-    expect(test.opened).toEqual([]);
-    expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
-  }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
-);
 
 describe("hosted bootstrap agent text mode", () => {
   it.effect("reports an existing app without prompting or opening a browser on a TTY", () =>
@@ -1213,11 +1294,11 @@ describe("hosted bootstrap agent text mode", () => {
       expect(test.out.promptSelectCalls).toEqual([]);
       expect(test.opened).toEqual([]);
       expect(test.downloads).toEqual([]);
-      expect(test.http.routeKeys).toEqual([`GET ${computeRoute()}`, "GET /compute/v1/web/health"]);
+      expect(test.http.routeKeys).toEqual([`GET ${computeRoute()}`]);
       expect(test.out.messages).toContainEqual(
         expect.objectContaining({
           type: "success",
-          message: expect.stringContaining("Existing hosted app ready"),
+          message: expect.stringContaining("active"),
         }),
       );
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),

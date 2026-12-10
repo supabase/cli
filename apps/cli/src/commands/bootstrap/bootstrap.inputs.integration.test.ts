@@ -32,6 +32,7 @@ function fixture(
     format: options.format ?? "text",
   });
   const passwords: string[] = [];
+  const beforePassword: string[] = [];
   const passwordOptions: Array<{ readonly preserveWhitespace?: boolean } | undefined> = [];
   const values = [...(options.values ?? [])];
   const output = Layer.effect(
@@ -42,6 +43,7 @@ function fixture(
         ...base,
         promptPassword: (message: string, opts?: { readonly preserveWhitespace?: boolean }) =>
           Effect.sync(() => {
+            beforePassword.push(out.stderrText);
             passwords.push(message);
             passwordOptions.push(opts);
             return values.shift() ?? "";
@@ -57,7 +59,7 @@ function fixture(
     output,
     mockTty({ stdinIsTty: options.stdinIsTty ?? true }),
   );
-  return { ...compute, out, passwords, passwordOptions, layer };
+  return { ...compute, out, passwords, passwordOptions, beforePassword, layer };
 }
 
 const collect = (
@@ -76,6 +78,9 @@ describe("hosted template inputs", () => {
         Effect.provide(f.layer),
       );
       expect(f.passwords).toEqual(["Value for TOKEN:"]);
+      expect(f.beforePassword).toEqual([
+        expect.stringContaining("Required hosted secrets: EXISTING, TOKEN."),
+      ]);
       expect(f.passwordOptions).toEqual([{ preserveWhitespace: true }]);
       expect(f.out.promptTextCalls).toEqual([]);
       expect(pending.map(({ name }) => name)).toEqual(["TOKEN"]);
@@ -98,6 +103,8 @@ describe("hosted template inputs", () => {
       yield* applyHostedInputs(COMPUTE_PROJECT_REF, pending).pipe(Effect.provide(f.layer));
       expect(f.passwords).toEqual([]);
       expect(f.http.routeKeys).toEqual([`GET ${secretRoute}`]);
+      expect(f.out.stderrText).toContain("Required hosted secrets: TOKEN.");
+      expect(f.out.stderrText).not.toContain("remote-digest");
     }),
   );
 
@@ -108,6 +115,7 @@ describe("hosted template inputs", () => {
         expect(yield* collect(scope).pipe(Effect.provide(f.layer))).toEqual([]);
       }
       expect(f.http.requests).toEqual([]);
+      expect(f.out.stderrText).not.toContain("Required hosted secrets");
     }),
   );
 

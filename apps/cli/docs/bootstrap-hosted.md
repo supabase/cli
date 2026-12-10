@@ -17,25 +17,25 @@ values or the command stops before creating anything.
 
 Review the template and target before consenting: a new install can apply
 migrations, create Storage buckets and deploy public code. The CLI waits for the
-build and its HTTP readiness check. Interactive text runs then open the app in your
-browser; other runs print its URL.
+build and its HTTP readiness check. It prints the app URL when the app is ready, without opening a browser or asking
+whether to open it.
 
 Bootstrap keeps no install receipts, locks, pending files or saved launches. It
 does not change your checkout's link. Old bootstrap files are ignored and left
 untouched. Each run reads the current catalog and the selected project's Compute
-list, so you can use the same template in another project or open it from another
+list, so you can use the same template in another project or check its status from another
 directory.
 
-If the manifest's Compute name already exists, bootstrap reports that app instead
-of installing again. It does not download source, request secrets, apply SQL,
-or change buckets. An active public app with a
-positive instance count can be opened after a separate prompt, which defaults to
-no. `--yes` accepts that prompt. Noninteractive and machine output runs report the
-existing app after checking HTTP readiness, without opening a browser. Declining
-the interactive open prompt skips that HTTP request. Building, failed, private, stopped or
-deleting apps require inspection with `supabase compute status`; bootstrap does
-not replace or repair them. Matching a name does not prove which template created
-an app.
+If the manifest's Compute name already exists, bootstrap reports its current
+state without installing again. It does not download source, request secrets,
+apply SQL, change buckets, probe HTTP readiness, or open a browser. It prints a URL
+for an active public app with a positive instance count that is not being deleted.
+Building, failed, private, stopped and deleting apps are also reported without
+changes; use `supabase compute status` to inspect them. Structured output includes
+`existing`, `build_state`, `exposure`, `declared_instances` and `deleting`, with `url` only when
+available. Existing apps use the Compute base URL; only a new deployment uses
+the template launch path. It does not claim that an existing app passed a readiness check.
+Matching a name does not prove which template created an app.
 
 You can combine templates in one project when their Compute names differ. Choose
 unique names for each app and coordinate migration versions and bucket names.
@@ -115,7 +115,9 @@ exposure = "public"
 secrets_scope = ["MY_APP_SLACK_BOT_TOKEN", "MY_APP_SLACK_SIGNING_SECRET"]
 ```
 
-Explicit custom names in the scope are required inputs. Interactive runs ask for
+Explicit custom names in the scope are required inputs. The CLI lists all required
+custom names, including pre-seeded ones, before asking for values or consent and
+before making changes. It never prints their values. Interactive runs ask for
 missing values with hidden entry, then save them after consent. Values are stored
 as project-wide secrets. This Compute receives the listed names; other project
 services may also access these secrets. Existing values are preserved;
