@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildSpanTree,
   flattenSpanTree,
-  summarizeSpanTree,
   summarizeTrace,
   type TraceSpanRecord,
 } from "./traces.tree.ts";
@@ -140,6 +139,21 @@ describe("buildSpanTree", () => {
     expect(flattenedIds.sort()).toEqual(["a", "b", "child"]);
   });
 
+  it("dedupes a repeated span id instead of crashing, keeping the first occurrence", () => {
+    // "At least once" ingestion can redeliver a span. The second "b" here claims an unknown
+    // parent ("zz"); keeping it instead of the first occurrence (parent "a", part of the a/b
+    // cycle) used to strand "b" with no resolvable parent and crash `findCycleBreakSpan`.
+    const tree = buildSpanTree([
+      span({ spanId: "a", parentSpanId: "b", startMs: 0 }),
+      span({ spanId: "b", parentSpanId: "a", startMs: 1 }),
+      span({ spanId: "b", parentSpanId: "zz", startMs: 2 }),
+    ]);
+
+    const flattened = flattenSpanTree(tree);
+    expect(flattened.map(({ span: s }) => s.spanId).sort()).toEqual(["a", "b"]);
+    expect(summarizeTrace(flattened).spanCount).toBe(2);
+  });
+
   it("treats a self-parenting span as a root", () => {
     const tree = buildSpanTree([span({ spanId: "self", parentSpanId: "self", startMs: 0 })]);
 
@@ -189,10 +203,9 @@ describe("buildSpanTree", () => {
     expect(flattened.map(({ span: s }) => s.spanId)).toEqual(spans.map((s) => s.spanId));
     expect(flattened.map(({ depth }) => depth)).toEqual(spans.map((_, i) => i));
 
-    const summary = summarizeSpanTree(tree);
+    const summary = summarizeTrace(flattened);
     expect(summary.spanCount).toBe(10_000);
     expect(summary.slowestNonRootSpanId).toBe("span-9999");
-    expect(summarizeTrace(flattened)).toEqual(summary);
   });
 });
 

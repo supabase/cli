@@ -85,15 +85,32 @@ function findCycleBreakSpan(
 }
 
 /**
+ * Keeps the first occurrence of each span id. "At least once" ingestion can deliver the same span
+ * more than once; without this, a later duplicate can overwrite `byId`'s entry for a span that an
+ * earlier pass already marked as having a known parent, stranding it with an unresolvable parent.
+ */
+function dedupeBySpanId(spans: ReadonlyArray<TraceSpanRecord>): ReadonlyArray<TraceSpanRecord> {
+  const seen = new Set<string>();
+  const out: Array<TraceSpanRecord> = [];
+  for (const span of spans) {
+    if (seen.has(span.spanId)) continue;
+    seen.add(span.spanId);
+    out.push(span);
+  }
+  return out;
+}
+
+/**
  * Builds a span tree from a flat list. A span whose parent is missing, self-referential, or part
  * of a cycle becomes an additional root instead of being dropped — the response can't be trusted
  * to describe a clean tree.
  */
 export function buildSpanTree(spans: ReadonlyArray<TraceSpanRecord>): ReadonlyArray<TraceSpanNode> {
-  const byId = new Map(spans.map((span) => [span.spanId, span] as const));
+  const dedupedSpans = dedupeBySpanId(spans);
+  const byId = new Map(dedupedSpans.map((span) => [span.spanId, span] as const));
   const childrenOf = new Map<string, Array<TraceSpanRecord>>();
   const hasKnownParent = new Set<string>();
-  for (const span of spans) {
+  for (const span of dedupedSpans) {
     if (
       span.parentSpanId !== undefined &&
       span.parentSpanId !== span.spanId &&
@@ -107,12 +124,14 @@ export function buildSpanTree(spans: ReadonlyArray<TraceSpanRecord>): ReadonlyAr
   }
 
   const visited = new Set<string>();
-  const declaredRoots = spans.filter((span) => !hasKnownParent.has(span.spanId)).sort(byStart);
+  const declaredRoots = dedupedSpans
+    .filter((span) => !hasKnownParent.has(span.spanId))
+    .sort(byStart);
   const roots = declaredRoots.map((span) => buildNodeIterative(span, childrenOf, visited));
   // A span cut off by a pure cycle never gets visited above; surface it instead of dropping it.
   // Re-check `visited` per span, since building one stranded root can visit the rest of its cycle.
   const strandedRoots: Array<TraceSpanNode> = [];
-  for (const span of spans.filter((s) => !visited.has(s.spanId)).sort(byStart)) {
+  for (const span of dedupedSpans.filter((s) => !visited.has(s.spanId)).sort(byStart)) {
     if (visited.has(span.spanId)) continue;
     // Picks one member of this span's cycle as the synthetic root, so a span that merely sorted
     // earlier than its valid ancestor keeps its real parent instead of becoming its own root.
@@ -233,79 +252,6 @@ export function summarizeTrace(flattened: ReadonlyArray<FlattenedSpan>): TraceSu
   const resolvedEndNs = endNs ?? resolvedStartNs;
   return {
     spanCount: flattened.length,
-    startMs: Number(resolvedStartNs / 1_000_000n),
-    startNs: resolvedStartNs,
-    hasReliableStart: startNs !== undefined,
-    durationMs: Number(resolvedEndNs - resolvedStartNs) / 1_000_000,
-    errorSpanIds,
-    firstErrorSpanId,
-    slowestNonRootSpanId,
-  };
-}
-
-interface PendingSummarySpan {
-  readonly node: TraceSpanNode;
-  readonly depth: number;
-}
-
-/**
- * Summarizes a span tree directly, in the same pre-order `flattenSpanTree` uses, without building
- * flattened-span display ancestry (`isLastChild`/`ancestorHasMoreSiblings`) that only the text
- * renderer needs. Stack-based for the same reason as `buildSpanTree`/`flattenSpanTree`.
- */
-export function summarizeSpanTree(nodes: ReadonlyArray<TraceSpanNode>): TraceSummary {
-  let spanCount = 0;
-  let startNs: bigint | undefined;
-  let endNs: bigint | undefined;
-  const errorSpanIds: Array<string> = [];
-  let firstErrorSpanId: string | undefined;
-  let firstErrorStartNs: bigint | undefined;
-  let firstErrorHasReliableStart = false;
-  let slowestNonRootSpanId: string | undefined;
-  let slowestDurationNs: bigint | undefined;
-
-  const stack: Array<PendingSummarySpan> = [];
-  const pushSiblings = (siblings: ReadonlyArray<TraceSpanNode>, depth: number) => {
-    for (let index = siblings.length - 1; index >= 0; index--) {
-      stack.push({ node: siblings[index]!, depth });
-    }
-  };
-
-  pushSiblings(nodes, 0);
-  while (stack.length > 0) {
-    const { node, depth } = stack.pop()!;
-    const { span } = node;
-    spanCount++;
-    if (span.hasReliableStart) {
-      if (startNs === undefined || span.startNs < startNs) startNs = span.startNs;
-      const spanEndNs = span.startNs + span.durationNs;
-      if (endNs === undefined || spanEndNs > endNs) endNs = spanEndNs;
-    }
-    if (span.isError) {
-      errorSpanIds.push(span.spanId);
-      if (
-        firstErrorSpanId === undefined ||
-        (span.hasReliableStart &&
-          (!firstErrorHasReliableStart || span.startNs < firstErrorStartNs!))
-      ) {
-        firstErrorSpanId = span.spanId;
-        if (span.hasReliableStart) {
-          firstErrorStartNs = span.startNs;
-          firstErrorHasReliableStart = true;
-        }
-      }
-    }
-    if (depth > 0 && (slowestDurationNs === undefined || span.durationNs > slowestDurationNs)) {
-      slowestDurationNs = span.durationNs;
-      slowestNonRootSpanId = span.spanId;
-    }
-    pushSiblings(node.children, depth + 1);
-  }
-
-  const resolvedStartNs = startNs ?? 0n;
-  const resolvedEndNs = endNs ?? resolvedStartNs;
-  return {
-    spanCount,
     startMs: Number(resolvedStartNs / 1_000_000n),
     startNs: resolvedStartNs,
     hasReliableStart: startNs !== undefined,
