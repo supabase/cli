@@ -15,11 +15,13 @@ import {
   SubscriptionRef,
 } from "effect";
 import {
+  blockingService,
   blockingStage,
   initialState,
   hasDemand,
   LifecycleEvent,
   makeGraph,
+  phaseName,
   reduce,
   type LifecycleCommand,
   type LifecycleGraph,
@@ -219,6 +221,32 @@ interface Applied {
   readonly commands: ReadonlyArray<LifecycleCommand>;
 }
 
+interface PhaseEntry {
+  readonly phase: string;
+  readonly since: number;
+}
+
+/** Keeps each service's phase entry time, restarting it only when its phase name changes. */
+const phaseEntries = (
+  current: ReadonlyMap<string, PhaseEntry>,
+  state: LifecycleState,
+  now: number,
+): ReadonlyMap<string, PhaseEntry> => {
+  let changed = current.size !== state.services.size;
+  const next = new Map<string, PhaseEntry>();
+  for (const id of state.services.keys()) {
+    const phase = phaseName(state, id);
+    if (phase === undefined) continue;
+    const previous = current.get(id);
+    if (previous?.phase === phase) next.set(id, previous);
+    else {
+      changed = true;
+      next.set(id, { phase, since: now });
+    }
+  }
+  return changed ? next : current;
+};
+
 const graphError = (operation: OrchestratorOperation, message: string, cause?: unknown) =>
   new OrchestratorError({ operation, message, ...(cause === undefined ? {} : { cause }) });
 
@@ -399,6 +427,8 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
   // The one lifecycle gate: every reducer step for this owner's graph is applied under it.
   const gate = yield* Semaphore.make(1);
   const lifecycle = yield* SubscriptionRef.make(initialState(makeGraph([])));
+  // When each service entered its current phase, so a budget error can say how long it stalled.
+  const phaseSince = yield* Ref.make<ReadonlyMap<string, PhaseEntry>>(new Map());
   const registry = yield* Ref.make<ReadonlyMap<string, Entry>>(new Map());
   const composition = yield* Ref.make<CompositionConfig>({ members: [], dependencies: [] });
   const waiters = yield* Ref.make<ReadonlyMap<number, Waiter>>(new Map());
@@ -466,6 +496,7 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
     const resolvesWaiter = (command: LifecycleCommand) =>
       command._tag === "AdmitConnection" || command._tag === "FailConnection";
     for (const command of commands) if (!resolvesWaiter(command)) yield* execute(command, after);
+    yield* Ref.update(phaseSince, (current) => phaseEntries(current, after, now));
     yield* SubscriptionRef.set(lifecycle, after);
     for (const command of commands) if (resolvesWaiter(command)) yield* execute(command, after);
     return { before, after, commands } satisfies Applied;
@@ -617,13 +648,28 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
     readonly requireReady: boolean;
   }
 
-  /** The wake budget's failure, naming what the waiter was still blocked on. */
+  /**
+   * The wake budget's failure, naming what the waiter was still blocked on and, once queued, the
+   * blocking service's kind, phase and how long it has been in that phase.
+   */
   const budgetExceeded = Effect.fnUntraced(function* (id: string, reached: Ref.Ref<boolean>) {
     const state = yield* SubscriptionRef.get(lifecycle);
     const queued = yield* Ref.get(reached);
+    const operation =
+      queued && state.services.get(id)?.phase._tag === "Running" ? "readiness" : "wake";
+    const prefix = `${id} wake budget exceeded while waiting for`;
+    if (!queued) return yield* new ServiceError({ operation, message: `${prefix} admission` });
+    const blocker = blockingService(state, id);
+    const entry = (yield* Ref.get(phaseSince)).get(blocker);
+    const kind = (yield* Ref.get(registry)).get(blocker)?.service ?? "unregistered";
+    const now = yield* Clock.currentTimeMillis;
+    const detail =
+      entry === undefined
+        ? `${kind}, no phase recorded`
+        : `${kind}, ${entry.phase} for ${((now - entry.since) / 1000).toFixed(1)}s`;
     return yield* new ServiceError({
-      operation: queued && state.services.get(id)?.phase._tag === "Running" ? "readiness" : "wake",
-      message: `${id} wake budget exceeded while waiting for ${queued ? blockingStage(state, id) : "admission"}`,
+      operation,
+      message: `${prefix} ${blockingStage(state, id)} (${detail})`,
     });
   });
 

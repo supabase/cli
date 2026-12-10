@@ -1153,7 +1153,7 @@ describe("wake and idle sleep", () => {
 
           const expired = yield* Fiber.join(early);
           expect(expired.message).toBe(
-            "api wake budget exceeded while waiting for api to finish preparing",
+            "api wake budget exceeded while waiting for api to finish preparing (api, preparing for 120.0s)",
           );
           expect((yield* api.status).lifecycle).toBe("starting");
 
