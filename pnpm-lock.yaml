@@ -620,6 +620,9 @@ importers:
       jose:
         specifier: ^6.2.19
         version: 6.2.19
+      jsonc-parser:
+        specifier: ^3.3.1
+        version: 3.3.1
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'

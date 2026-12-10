@@ -1,4 +1,5 @@
 import { Data, Effect, Hash, Option, Schema } from "effect";
+import { type ParseError, getNodeValue, parseTree } from "jsonc-parser";
 import { dirname, join } from "./serve-main-deps.ts";
 
 interface FunctionOverride {
@@ -277,25 +278,23 @@ export const createWorkerServicePathResolver = (makeTempDirectory: () => string)
 
 const untrackedDirectories = new Set(["node_modules", ".git"]);
 const projectConfigNames = [...denoConfigNames, "deno.lock", "package.json"];
-const ImportMapDocument = Schema.fromJsonString(
-  Schema.Struct({
-    imports: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
-    scopes: Schema.optionalKey(
-      Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
-    ),
-    importMap: Schema.optionalKey(Schema.String),
-  }),
-);
+const ImportMapDocument = Schema.Struct({
+  imports: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
+  scopes: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
+  ),
+  importMap: Schema.optionalKey(Schema.String),
+});
 
 const localPath = (value: string): string => value.replace(/^file:\/\/(?:localhost(?=\/))?/u, "");
 
 /**
  * Hashes the path, size and modification time of every file a function's worker can load: the
  * functions root, the function's own directory, the Deno and npm configs from the function's
- * directory up to `filesRoot`, and the local paths that its import map and nearest Deno config map
- * to. Symlinks are followed while they stay inside `filesRoot`; `node_modules` is skipped. Fails when
- * a directory or an import map cannot be read, so a caller never mistakes an unreadable tree for an
- * unchanged one.
+ * directory up to `filesRoot`, the local paths that its import map and nearest Deno config map
+ * to, and its static files. Symlinks are followed while they stay inside `filesRoot`;
+ * `node_modules` is skipped. Fails when a directory or an import map cannot be read, so a caller
+ * never mistakes an unreadable tree for an unchanged one.
  */
 export const sourceTreeVersion = Effect.fn("Functions.sourceTreeVersion")(function* (options: {
   readonly root: string;
@@ -355,12 +354,24 @@ export const sourceTreeVersion = Effect.fn("Functions.sourceTreeVersion")(functi
       : undefined;
     if (!info?.isFile) continue;
     record(path, info);
-    /* A Deno config with comments is not plain JSON, so its mappings cannot be followed. */
-    const document = yield* options.fs
-      .readTextFile(path)
-      .pipe(
-        Effect.flatMap((text) => Schema.decodeEffect(ImportMapDocument)(text).pipe(Effect.option)),
-      );
+    /* Strict JSON first; JSONC only when that fails, as Deno reads its configs. */
+    const document = yield* options.fs.readTextFile(path).pipe(
+      Effect.flatMap((text) =>
+        Schema.decodeEffect(Schema.fromJsonString(ImportMapDocument))(text).pipe(
+          Effect.option,
+          Effect.flatMap((strict) => {
+            if (Option.isSome(strict)) return Effect.succeed(strict);
+            const errors: ParseError[] = [];
+            const tree = parseTree(text, errors, { allowTrailingComma: true });
+            return tree === undefined || errors.length > 0
+              ? Effect.succeedNone
+              : Schema.decodeUnknownEffect(ImportMapDocument)(getNodeValue(tree)).pipe(
+                  Effect.option,
+                );
+          }),
+        ),
+      ),
+    );
     if (Option.isNone(document)) continue;
     const { imports = {}, scopes = {}, importMap } = document.value;
     /* Only the Deno config Edge Runtime discovers can reference another import map. */
@@ -376,6 +387,18 @@ export const sourceTreeVersion = Effect.fn("Functions.sourceTreeVersion")(functi
       if (targetInfo?.isDirectory) pending.push(target);
       else if (targetInfo !== undefined) record(target, targetInfo);
     }
+  }
+
+  /* Static files are bundled into the worker when it boots. */
+  for (const pattern of options.config.staticFiles) {
+    const wildcardIndex = pattern.search(globPattern);
+    const path =
+      wildcardIndex < 0
+        ? pattern
+        : pattern.slice(0, Math.max(0, pattern.lastIndexOf("/", wildcardIndex)));
+    const info = path.length === 0 ? undefined : yield* optionalInfo(options.fs, path);
+    if (info?.isDirectory) pending.push(path);
+    else if (info?.isFile) record(path, info);
   }
 
   const walked = new Set<string>();

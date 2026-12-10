@@ -134,6 +134,50 @@ describe("Edge Runtime functions source version", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
+describe("Edge Runtime functions source version with static files", () => {
+  it.live("changes when a static file outside the functions root is edited or added", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const project = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "stack-functions-version-static-" }),
+      );
+      const root = path.join(project, "supabase", "functions");
+      const entrypoint = path.join(root, "hello", "index.ts");
+      const page = path.join(project, "templates", "page.html");
+      const logo = path.join(project, "assets", "logo.svg");
+      for (const file of [entrypoint, page, logo]) {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fs.writeFileString(file, "1");
+      }
+      const version = sourceTreeVersion({
+        root,
+        filesRoot: project,
+        config: {
+          entrypointPath: entrypoint,
+          importMapPath: "",
+          importMapDiscoveredByRuntime: false,
+          staticFiles: [path.join(project, "templates", "*.html"), logo],
+          verifyJWT: false,
+        },
+        fs: makeNodeFileSystem(fs),
+      });
+      let previous = yield* version;
+      const changed = Effect.gen(function* () {
+        const next = yield* version;
+        const differs = next !== previous;
+        previous = next;
+        return differs;
+      });
+      yield* fs.writeFileString(page, "22");
+      expect(yield* changed).toBe(true);
+      yield* fs.writeFileString(path.join(project, "templates", "other.html"), "1");
+      expect(yield* changed).toBe(true);
+      yield* fs.writeFileString(logo, "22");
+      expect(yield* changed).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
 describe("Edge Runtime functions source version outside the functions root", () => {
   it.live("tracks an entrypoint outside the root, and fails on a directory it cannot list", () =>
     Effect.gen(function* () {
@@ -245,6 +289,42 @@ describe("Edge Runtime functions source version from Deno configs", () => {
       expect(remapped).not.toBe(linked);
       yield* fs.writeFileString(library, "export const lib = 22");
       expect(yield* version).not.toBe(remapped);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("follows a commented Deno config with trailing commas", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const project = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "stack-functions-version-jsonc-" }),
+      );
+      const root = path.join(project, "supabase", "functions");
+      const entrypoint = path.join(root, "hello", "index.ts");
+      const library = path.join(project, "lib", "mod.ts");
+      for (const file of [entrypoint, library]) {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fs.writeFileString(file, "export {}");
+      }
+      yield* fs.writeFileString(
+        path.join(root, "hello", "deno.jsonc"),
+        '// shared code\n{"imports":{"@lib/":"../../../lib/",},}',
+      );
+      const version = sourceTreeVersion({
+        root,
+        filesRoot: project,
+        config: {
+          entrypointPath: entrypoint,
+          importMapPath: "",
+          importMapDiscoveredByRuntime: false,
+          staticFiles: [],
+          verifyJWT: false,
+        },
+        fs: makeNodeFileSystem(fs),
+      });
+      const initial = yield* version;
+      yield* fs.writeFileString(library, "export const lib = 1");
+      expect(yield* version).not.toBe(initial);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
