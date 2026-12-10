@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stdio } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Sink, Stdio } from "effect";
 
 import { RecordTelemetryValue } from "../telemetry/command-telemetry.ts";
 import { Argument, Command, Flag } from "effect/cli";
@@ -27,7 +27,9 @@ import {
   withManagedHandler,
 } from "./command-executor.ts";
 import { ExperimentalRequiredError, requiredExperimentalAccess } from "./experimental-gate.ts";
-import { GLOBAL_FLAGS } from "./global-flags.ts";
+import { AgentFlag, GLOBAL_FLAGS } from "./global-flags.ts";
+import { AccessTokenRequiredError } from "../auth/errors.ts";
+import { jsonOutputLayer, streamJsonOutputLayer } from "../shared/output/output.layer.ts";
 
 const runtime = Layer.merge(commandExecutorLayer, commandRuntimeLayer(["test"]));
 const collaborators = (out: ReturnType<typeof mockOutput>) =>
@@ -377,6 +379,51 @@ const run = <E, R>(handler: () => Effect.Effect<{ output: typeof output.Type }, 
   CommandExecutor.use((executor) =>
     executor.run({ owner: "executor", config: {}, output, handler }, {}, Layer.empty),
   );
+
+it.effect.each(["json", "stream-json"] as const)(
+  "emits the agent signup hint before the managed %s error",
+  (format) => {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const capture = (chunks: string[]) =>
+      Sink.forEach((chunk: string | Uint8Array) =>
+        Effect.sync(() => {
+          chunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+        }),
+      );
+    const stdio = Stdio.layerTest({ stdout: () => capture(stdout), stderr: () => capture(stderr) });
+    const writer = format === "json" ? jsonOutputLayer : streamJsonOutputLayer;
+    const error = new AccessTokenRequiredError({ message: "Access token not provided." });
+    const normalized = { code: "AccessTokenRequiredError", message: error.message };
+    const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+    const hint = expect.stringContaining("https://supabase.com/dashboard/sign-up");
+
+    return Effect.gen(function* () {
+      expect(yield* Effect.flip(run(() => Effect.fail(error)))).toBe(error);
+      const lines = stdout.join("").trimEnd().split("\n");
+      const records = yield* Effect.forEach(lines, (line) => decode(line));
+      if (format === "json") {
+        expect(records).toEqual([{ _tag: "Error", error: normalized }]);
+        expect(stderr.join("")).toEqual(hint);
+      } else {
+        expect(records).toEqual([
+          { type: "log", level: "info", message: hint, timestamp: expect.any(String) },
+          { type: "error", error: normalized, timestamp: expect.any(String) },
+        ]);
+        expect(stderr).toEqual([]);
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          runtime.pipe(Layer.provideMerge(collaborators(mockOutput({ format })))),
+          writer.pipe(Layer.provideMerge(stdio)),
+          Layer.succeed(AgentFlag, "yes"),
+          processEnvLayer({}),
+        ),
+      ),
+    );
+  },
+);
 
 it.effect.each(["interrupt", "defect"] as const)("clears a text task once on %s", (outcome) => {
   const out = mockOutput({ format: "text" });

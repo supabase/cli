@@ -22,6 +22,8 @@ import { Output } from "../shared/output/output.service.ts";
 import type { ProcessControl } from "../shared/runtime/process-control.service.ts";
 import type { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
 import type { Analytics } from "../shared/telemetry/analytics.service.ts";
+import { agentDetected } from "./agent-mode.ts";
+import { emitAgentSignupHint, isMissingLoginError } from "./agent-signup-hint.ts";
 import type { InvalidOutputFormatError } from "./output-formats.ts";
 import { requireHostedMutationConsent } from "./hosted-consent/hosted-consent.ts";
 import type { RemovedSurfaceError } from "./removed-command.ts";
@@ -363,8 +365,12 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
           if (isMachine(output) && !Cause.hasDies(cause) && !Cause.hasInterrupts(cause)) {
             const typed = Cause.findErrorOption(cause);
             if (Option.isSome(typed)) {
+              const error = typed.value;
+              if (isMissingLoginError(error) && (yield* agentDetected)) {
+                yield* emitAgentSignupHint({ error });
+              }
               return yield* ignoreStdoutClosed(
-                writeTerminal(() => output.fail(normalizeCliError(typed.value))),
+                writeTerminal(() => output.fail(normalizeCliError(error))),
               );
             }
           }
