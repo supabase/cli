@@ -1,11 +1,10 @@
 import type { CliConfig } from "@supabase/config";
 import { BunPath } from "@effect/platform-bun";
-import { Effect, FileSystem, Option, Path, Ref, Result, Stream } from "effect";
+import { Effect, FileSystem, Option, Path, Result, Stream } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
 import { CommandSettings } from "../../../config/command-settings.service.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
+import { resolveTargetAndRegisterLinkedProject } from "../../../command-internal/target/resolve-target.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import { requireTargetMutationConsent } from "../../../command-internal/hosted-consent/hosted-consent.ts";
@@ -33,7 +32,6 @@ import {
   assertStorageWorkdir,
   connectStorageGateway,
   loadStorageConfig,
-  resolveStorageTarget,
 } from "../storage.frame.ts";
 import { StorageConfigError } from "../../../command-internal/storage-credentials.errors.ts";
 import {
@@ -61,8 +59,6 @@ interface CpSummary {
 export const storageCp = Effect.fn("storage.cp")(function* (flags: StorageCpFlags) {
   const output = yield* Output;
   const cliSettings = yield* CommandSettings;
-  const telemetryState = yield* TelemetryState;
-  const linkedProjectCache = yield* LinkedProjectCache;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const posixPath = yield* Effect.provide(Path.Path, BunPath.layerPosix);
@@ -77,102 +73,78 @@ export const storageCp = Effect.fn("storage.cp")(function* (flags: StorageCpFlag
   // An empty Cache-Control resets to the storage-js default.
   const cacheControl = cacheControlRaw.length === 0 ? "max-age=3600" : cacheControlRaw;
 
-  const linkedRef = yield* Ref.make(Option.none<string>());
+  yield* assertStorageWorkdir(cliSettings.workdir);
+  const target = yield* resolveTargetAndRegisterLinkedProject(flags);
+  const projectRef = target.kind === "linked" ? target.ref : "";
+  const loaded = yield* loadStorageConfig(cliSettings, projectRef);
+  if (loaded.appliedRemote !== undefined) {
+    yield* output.raw(`Loading config override: [remotes.${loaded.appliedRemote}]\n`, "stderr");
+  }
 
-  yield* Effect.gen(function* () {
-    yield* assertStorageWorkdir(cliSettings.workdir);
+  // Parses both URLs leniently (not the strict storage-URL parser) before building the
+  // client, so an invalid URL fails without an api-keys lookup.
+  const srcUrl = yield* parseCpUrl(flags.src, "src");
+  const dstUrl = yield* parseCpUrl(flags.dst, "dst");
+  const srcIsStorage = srcUrl.scheme === STORAGE_SCHEME;
+  const dstIsStorage = dstUrl.scheme === STORAGE_SCHEME;
 
-    const { target, projectRef } = yield* resolveStorageTarget(flags);
-    if (projectRef !== "") {
-      yield* Ref.set(linkedRef, Option.some(projectRef));
-    }
-    const loaded = yield* loadStorageConfig(cliSettings, projectRef);
-    if (loaded.appliedRemote !== undefined) {
-      yield* output.raw(`Loading config override: [remotes.${loaded.appliedRemote}]\n`, "stderr");
-    }
+  if (srcUrl.scheme === "" && dstIsStorage) {
+    yield* requireTargetMutationConsent(target, {
+      action: `Upload ${flags.src} to ${flags.dst}`,
+      details: flags.recursive ? ["Existing objects under the destination are overwritten."] : [],
+    });
+  }
 
-    // Parses both URLs leniently (not the strict storage-URL parser) before building the
-    // client, so an invalid URL fails without an api-keys lookup.
-    const srcUrl = yield* parseCpUrl(flags.src, "src");
-    const dstUrl = yield* parseCpUrl(flags.dst, "dst");
-    const srcIsStorage = srcUrl.scheme === STORAGE_SCHEME;
-    const dstIsStorage = dstUrl.scheme === STORAGE_SCHEME;
+  const summary: CpSummary = { uploaded: [], downloaded: [] };
 
-    if (srcUrl.scheme === "" && dstIsStorage) {
-      yield* requireTargetMutationConsent(target, {
-        action: `Upload ${flags.src} to ${flags.dst}`,
-        details: flags.recursive ? ["Existing objects under the destination are overwritten."] : [],
-      });
-    }
-
-    const summary: CpSummary = { uploaded: [], downloaded: [] };
-
-    yield* connectStorageGateway(
-      { projectRef, config: loaded.config, userAgent: cliSettings.userAgent },
-      (gateway) =>
-        Effect.gen(function* () {
-          if (srcIsStorage && dstUrl.scheme === "") {
-            const localPath = absLocal(path, runtimeInfo.cwd, flags.dst);
-            if (flags.recursive) {
-              yield* downloadAll(
-                gateway,
-                output,
-                fs,
-                path,
-                posixPath,
-                srcUrl.path,
-                localPath,
-                jobs,
-                summary,
-              );
-            } else {
-              yield* downloadSingle(gateway, fs, srcUrl.path, localPath, summary);
-            }
-          } else if (srcUrl.scheme === "" && dstIsStorage) {
-            const localPath = absLocal(path, runtimeInfo.cwd, flags.src);
-            const uploadCtx = {
+  return yield* connectStorageGateway(
+    { projectRef, config: loaded.config, userAgent: cliSettings.userAgent },
+    (gateway) =>
+      Effect.gen(function* () {
+        if (srcIsStorage && dstUrl.scheme === "") {
+          const localPath = absLocal(path, runtimeInfo.cwd, flags.dst);
+          if (flags.recursive) {
+            yield* downloadAll(
               gateway,
               output,
               fs,
               path,
               posixPath,
-              contentTypeFlag,
-              cacheControl,
-              config: loaded.config,
-              document: loaded.document,
+              srcUrl.path,
+              localPath,
+              jobs,
               summary,
-            };
-            if (flags.recursive) {
-              yield* uploadAll(uploadCtx, dstUrl.path, localPath, jobs);
-            } else {
-              yield* uploadSingle(uploadCtx, dstUrl.path, localPath);
-            }
-          } else if (srcIsStorage && dstIsStorage) {
-            return yield* new StorageCopyBetweenBucketsError();
+            );
           } else {
-            return yield* new StorageUnsupportedOperationError();
+            yield* downloadSingle(gateway, fs, srcUrl.path, localPath, summary);
           }
+        } else if (srcUrl.scheme === "" && dstIsStorage) {
+          const localPath = absLocal(path, runtimeInfo.cwd, flags.src);
+          const uploadCtx = {
+            gateway,
+            output,
+            fs,
+            path,
+            posixPath,
+            contentTypeFlag,
+            cacheControl,
+            config: loaded.config,
+            document: loaded.document,
+            summary,
+          };
+          if (flags.recursive) {
+            yield* uploadAll(uploadCtx, dstUrl.path, localPath, jobs);
+          } else {
+            yield* uploadSingle(uploadCtx, dstUrl.path, localPath);
+          }
+        } else if (srcIsStorage && dstIsStorage) {
+          return yield* new StorageCopyBetweenBucketsError();
+        } else {
+          return yield* new StorageUnsupportedOperationError();
+        }
 
-          if (output.format !== "text") {
-            yield* output.success("", {
-              uploaded: summary.uploaded,
-              downloaded: summary.downloaded,
-            });
-          }
-        }),
-    );
-  }).pipe(
-    Effect.ensuring(
-      Ref.get(linkedRef).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.void,
-            onSome: (ref) => linkedProjectCache.cache(ref),
-          }),
-        ),
-      ),
-    ),
-    Effect.ensuring(telemetryState.flush),
+        return { output: { ...summary, message: "" as const } };
+      }),
   );
 });
 

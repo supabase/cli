@@ -13,6 +13,7 @@ import {
   commaListCodec,
   globListCodec,
   boolCodec,
+  heapMbCodec,
   literalCodec,
   positiveIntCodec,
   stringCodec,
@@ -52,6 +53,9 @@ export const CLI_CONFIG_CODEC_OVERRIDES: Readonly<Record<string, CliConfigCodec<
   "db.migrations.schema_paths": globListCodec,
   "edge_runtime.policy": literalCodec(["per_worker", "oneshot"]),
   "api.db_pool": positiveIntCodec,
+  "experimental.stack.pgmeta.heap_mb": heapMbCodec,
+  "experimental.stack.storage.heap_mb": heapMbCodec,
+  "experimental.stack.studio.heap_mb": heapMbCodec,
   "storage.file_size_limit": {
     ...stringCodec,
     fromConfig: (value) => Option.getOrUndefined(decodeStorageFileSizeLimit(value)),
@@ -189,6 +193,12 @@ export const CLI_CONFIG_SECTION_ENV_EXEMPT: Readonly<Record<string, string>> = {
     "enabled defaults to true without the section, so the env rollback must apply while it is absent",
   "experimental.stack":
     "the feature is switched on by env alone, so the env override must apply while the section is absent",
+  "experimental.stack.pgmeta":
+    "the heap override applies from env alone, so it must apply while the section is absent",
+  "experimental.stack.storage":
+    "the heap override applies from env alone, so it must apply while the section is absent",
+  "experimental.stack.studio":
+    "the heap override applies from env alone, so it must apply while the section is absent",
   "experimental.compute":
     "the feature is switched on by env alone, so the env override must apply while the section is absent",
   "experimental.warehouse":

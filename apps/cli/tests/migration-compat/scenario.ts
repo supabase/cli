@@ -17,6 +17,7 @@ class ScenarioError extends Data.TaggedError("ScenarioError")<{
 
 interface Route {
   readonly body: unknown;
+  readonly nextResponse?: { readonly body: unknown; readonly status: number };
   readonly multipart?: () => FormData;
   readonly status?: number;
   readonly required?: boolean;
@@ -30,6 +31,7 @@ export interface ScenarioCase {
   readonly jsonSequence?: boolean;
   readonly withoutAccessToken?: boolean;
   readonly stack?: boolean;
+  readonly localStorage?: boolean;
   readonly pg?: ReturnType<PgMockHandle["getState"]>;
   readonly args?: readonly string[];
   readonly files?: Readonly<Record<string, string>>;
@@ -71,7 +73,9 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
               unexpected.add(key);
               return new Response(null, { status: 404 });
             }
+            const next = requests.includes(key) ? route.nextResponse : undefined;
             requests.push(key);
+            if (next) return Response.json(next.body, { status: next.status });
             if (route.multipart) return new Response(route.multipart(), { status: route.status });
             return Response.json(route.body, { status: route.status });
           },
@@ -139,6 +143,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           XDG_CACHE_HOME: home,
           XDG_DATA_HOME: home,
           SUPABASE_HOME: home,
+          ...(testCase.localStorage ? { SUPABASE_API_EXTERNAL_URL: origin } : {}),
           SUPABASE_PROFILE: profile,
           ...(testCase.withoutAccessToken
             ? {}
@@ -193,10 +198,11 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
           message: `${testCase.name}: unexpected migration history: ${versions}`,
         });
     }
+    const canonicalWorkdir = testCase.localStorage ? yield* fs.realPath(workdir) : workdir;
     const comparableStdout = yield* Effect.try({
       try: () => {
         normalizeStdout(testCase.format, stdout, testCase.jsonSequence);
-        return testCase.normalizeStdout?.(stdout, workdir, path) ?? stdout;
+        return testCase.normalizeStdout?.(stdout, canonicalWorkdir, path) ?? stdout;
       },
       catch: (cause) =>
         new ScenarioError({
@@ -213,13 +219,22 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
       : stderr;
     return {
       exitCode,
-      stdout: pg ? normalizePgPort(testCase.format, comparableStdout, pg.port) : comparableStdout,
+      stdout: testCase.localStorage
+        ? normalizePgPort(testCase.format, comparableStdout, Number(server.url.port))
+        : pg
+          ? normalizePgPort(testCase.format, comparableStdout, pg.port)
+          : comparableStdout,
       stderr: pg
         ? comparableStderr.replaceAll(
             `Target: custom Postgres (127.0.0.1:${pg.port})`,
             "Target: custom Postgres (127.0.0.1:0)",
           )
-        : comparableStderr,
+        : testCase.localStorage
+          ? comparableStderr.replaceAll(
+              `Target: local stack (127.0.0.1:${server.url.port})`,
+              "Target: local stack (127.0.0.1:0)",
+            )
+          : comparableStderr,
       requests,
     } satisfies MachineOutput;
   },
