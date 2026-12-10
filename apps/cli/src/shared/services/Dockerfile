@@ -32,7 +32,7 @@ FROM supabase/supavisor:2.10.4 AS supavisor
 
 FROM supabase/gotrue:v2.199.0 AS gotrue
 
-FROM supabase/realtime:v2.190.7 AS realtime
+FROM supabase/realtime:v2.190.8 AS realtime
 
 FROM supabase/storage-api:v1.109.0 AS storage
 
