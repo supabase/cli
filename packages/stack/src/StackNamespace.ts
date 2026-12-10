@@ -12,10 +12,13 @@ export { resolveStackDataRoot, stackDataRootLabel, stackLogsRoot } from "./names
 export { publish } from "./namespace/Publication.ts";
 export {
   ApiTls,
+  effectiveListenAddress,
+  ListenAddress,
   SavedStack,
   StackCredentials,
   StackKeysInput,
   StackLifetime,
+  withListenAddress,
 } from "./namespace/Registry.ts";
 
 export interface Interface extends Registry.Interface, Lease.Interface {

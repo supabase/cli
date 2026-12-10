@@ -121,7 +121,8 @@ export type {
   SupabaseCompositionOptions,
 } from "./composition/Supabase.ts";
 export { StackIdSchema as StackId } from "./identity/StackId.ts";
-export type { SavedStack } from "./StackNamespace.ts";
+export type { ListenAddress, SavedStack } from "./StackNamespace.ts";
+export { effectiveListenAddress } from "./StackNamespace.ts";
 export type { StackCredentials, StackKeysInput };
 export type { EndpointPortChange, Observation } from "./Rpc.ts";
 export type { LogPosition, LogRecord, StackLogRecord };
@@ -155,6 +156,12 @@ export interface CreateOptions extends StackLocations {
    * interrupted launch leaves no registration behind. Session stacks always do this.
    */
   readonly startOwner?: boolean;
+  /**
+   * The address a native stack's owner listeners bind: `127.0.0.1` (the default) or every
+   * interface with `0.0.0.0`. Container engines always bind every interface, so `127.0.0.1` for
+   * them fails; `0.0.0.0` changes nothing.
+   */
+  readonly listenAddress?: StackNamespace.ListenAddress;
 }
 /** Opens a previously registered stack. */
 export interface OpenOptions extends StackLocations {
@@ -166,7 +173,22 @@ export interface OpenOptions extends StackLocations {
    * spawned owner acts on this; an already-running owner is unaffected.
    */
   readonly requestedCreations?: ReadonlyArray<CatalogServiceCreationInput>;
+  /**
+   * The listen address a spawned owner saves and binds before it opens any listener, replacing
+   * the saved one; without it the saved address applies, as on a restart. Opening a running owner
+   * with a different address fails: stop the stack first. See {@link CreateOptions.listenAddress}.
+   */
+  readonly listenAddress?: StackNamespace.ListenAddress;
 }
+
+/** A container engine's owner always binds every interface, which a loopback-only request cannot get. */
+const loopbackOnEngine = (
+  runtime: SavedStack["runtime"],
+  requested: StackNamespace.ListenAddress | undefined,
+) => runtime !== "native" && requested === "127.0.0.1";
+
+const engineListenAddressMessage =
+  "Listening on 127.0.0.1 only is not supported for Docker or Podman stacks, which always listen on every interface";
 
 /** No owner serves the stack: nothing holds its lease, or a sweeper is cleaning it up. */
 const ownerAbsent = hasReason("not-running", "sweeping");
@@ -310,6 +332,10 @@ export interface Stack {
   };
   readonly credentials: {
     readonly get: Effect.Effect<StackCredentials | undefined, StackError>;
+  };
+  /** The address the owner's listeners bind: `0.0.0.0` once a native stack listens on every interface. */
+  readonly listenAddress: {
+    readonly get: Effect.Effect<StackNamespace.ListenAddress, StackError>;
   };
   /** The certificate the API port serves HTTPS with since the last start, for host clients. */
   readonly apiTls: {
@@ -959,6 +985,9 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
         Effect.mapError((cause) => failure("credentials", cause)),
       ),
     },
+    listenAddress: {
+      get: savedDefinition.pipe(Effect.map(StackNamespace.effectiveListenAddress)),
+    },
     apiTls: {
       get: state.read(saved.id).pipe(
         Effect.map((current) =>
@@ -1026,16 +1055,21 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
 export const create = Effect.fn("Stack.create")(
   function* (options: CreateOptions) {
     const state = yield* stateFor(options.stateRoot);
+    if (loopbackOnEngine(options.runtime, options.listenAddress))
+      return yield* failure("create", engineListenAddressMessage, "configuration");
     const identity = yield* resolveStackIdentity(options);
     const id = yield* deriveStackId(identity);
-    const saved: SavedStack = {
-      id,
-      identity,
-      lifetime: options.lifetime ?? "detached",
-      runtime: options.runtime,
-      instances: [],
-      composition: { members: [], dependencies: [] },
-    };
+    const saved = StackNamespace.withListenAddress(
+      {
+        id,
+        identity,
+        lifetime: options.lifetime ?? "detached",
+        runtime: options.runtime,
+        instances: [],
+        composition: { members: [], dependencies: [] },
+      },
+      options.listenAddress ?? "127.0.0.1",
+    );
     const locations = { stateRoot: options.stateRoot, cacheRoot: options.cacheRoot };
     const existing = yield* state.read(id);
     // A session stack whose owner is gone is disposable, so its identity is free again.
@@ -1078,6 +1112,8 @@ export const open = Effect.fn("Stack.open")(
     const state = yield* stateFor(options.stateRoot);
     const saved = yield* state.read(options.id);
     if (saved === undefined) return yield* failure("open", "Stack does not exist", "state");
+    if (loopbackOnEngine(saved.runtime, options.listenAddress))
+      return yield* failure("open", engineListenAddressMessage, "configuration");
     const locations = { stateRoot: options.stateRoot, cacheRoot: options.cacheRoot };
     const access = !options.startOwner
       ? undefined
@@ -1089,7 +1125,23 @@ export const open = Effect.fn("Stack.open")(
             ...(options.requestedCreations === undefined
               ? {}
               : { requestedCreations: options.requestedCreations }),
+            ...(options.listenAddress === undefined
+              ? {}
+              : { listenAddress: options.listenAddress }),
           });
+    // A spawned owner saved the requested address before it listened, so a different one saved
+    // now belongs to the running owner this start attached to.
+    if (access !== undefined && options.listenAddress !== undefined) {
+      const effective = StackNamespace.effectiveListenAddress(
+        (yield* state.read(saved.id)) ?? saved,
+      );
+      if (effective !== options.listenAddress)
+        return yield* failure(
+          "open",
+          `The stack is running and listening on ${effective}; stop it before starting it on ${options.listenAddress}`,
+          "configuration",
+        );
+    }
     return yield* makeHandle(state, saved, locations, { access });
   },
   Effect.mapError((cause) => failure("open", cause)),

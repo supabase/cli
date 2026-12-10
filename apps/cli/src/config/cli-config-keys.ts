@@ -9,7 +9,7 @@ import {
   CLI_CONFIG_FAMILIES,
   CLI_CONFIG_FLAGS,
   CLI_CONFIG_LINKED_KEYS,
-  CLI_CONFIG_NO_ENV_SECTIONS,
+  CLI_CONFIG_NO_ENV_TABLES,
   CLI_CONFIG_NORMALIZERS,
   CLI_CONFIG_SCHEMA_EXCLUDED,
   envRequiresSectionFor,
@@ -169,9 +169,11 @@ export const cliConfigSchemaKeyDefs = (root: SchemaAST.Objects): ReadonlyArray<C
     // A refined leaf such as `Schema.Finite` carries its annotations on its last check.
     const annotations = SchemaAST.resolve(leaf.node);
     const configured = annotations?.["default"];
-    const noEnv = leaf.segments[0] !== undefined && leaf.segments[0] in CLI_CONFIG_NO_ENV_SECTIONS;
+    const noEnv = Object.keys(CLI_CONFIG_NO_ENV_TABLES).some((table) =>
+      path.startsWith(`${table}.`),
+    );
     const envNamePaths = CLI_CONFIG_ENV_NAME_PATHS[path];
-    // Every leaf of a no-env section sits under an optional table, so one with no default is absent.
+    // Every leaf of a no-env table sits under an optional table, so one with no default is absent.
     const optional = leaf.optional || (noEnv && configured === undefined);
     return [
       {

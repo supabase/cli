@@ -262,7 +262,7 @@ const resolveNativeRuntimeRootForRecovery = Effect.fn(
 /**
  * The socket directory of one native database instance: a function of its data root and id alone,
  * so launch and recovery agree on it with nothing persisted. PostgreSQL limits a Unix socket path
- * (this directory plus `/.s.PGSQL.5432`) to 103 bytes, which bounds the runtime root base.
+ * (this directory plus `/.s.PGSQL.<port>`) to 103 bytes, which bounds the runtime root base.
  */
 export const nativeSocketDirectoryPath = (
   digest: Digest.Digest["Service"],

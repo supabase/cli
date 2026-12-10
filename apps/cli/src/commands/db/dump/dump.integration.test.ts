@@ -178,6 +178,7 @@ const managedDumpStackApi = (runtime: "native" | "docker") => {
       get: () => Effect.succeed(database),
       list: Effect.succeed([database]),
     },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
     apiTls: { get: Effect.undefined },
     credentials: { get: Effect.die("unused") },
     composition: {

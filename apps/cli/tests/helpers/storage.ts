@@ -281,6 +281,7 @@ export function buildStorageStackApi(
         id === database.id ? Effect.succeed(database) : Effect.succeed(storage),
       list: Effect.succeed(storageEnabled ? [database, storage] : [database]),
     },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
     apiTls: {
       get: Effect.succeed(
         options.apiTlsCert === undefined ? undefined : { cert: options.apiTlsCert },

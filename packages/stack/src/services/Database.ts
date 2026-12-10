@@ -1,10 +1,13 @@
 import { withAttemptCount } from "../internal/attempts.ts";
+import { reserveNativePort, type PortError } from "../Ports.ts";
 import { PgClient } from "@effect/sql-pg";
 import {
   Config,
   Context,
   Data,
   Effect,
+  Exit,
+  Fiber,
   FileSystem,
   Layer,
   Option,
@@ -121,8 +124,15 @@ export const DatabaseConfig = Schema.Struct({
   ),
 });
 
-// Health reconciles role passwords as supabase_admin, including after a configured password change.
-const NATIVE_HBA_RULES = "local all supabase_admin trust\nlocal all all scram-sha-256\n";
+// Health reconciles role passwords as supabase_admin over the socket, including after a configured
+// password change and before any TCP password is valid, so only the socket trusts that role. The
+// private loopback listener behind the SQL endpoint requires a password for every role.
+const NATIVE_HBA_RULES = [
+  "local all supabase_admin trust",
+  "local all all scram-sha-256",
+  "host all all 127.0.0.1/32 scram-sha-256",
+  "",
+].join("\n");
 
 export interface DatabaseConfig extends Schema.Schema.Type<typeof DatabaseConfig> {}
 
@@ -150,9 +160,17 @@ export interface DatabaseCreation extends Schema.Schema.Type<typeof DatabaseCrea
 
 export type DatabaseRuntime = "native" | "docker" | "podman";
 
-export type BackendEndpoint =
-  | { readonly kind: "unix"; readonly path: string; readonly port: 5432 }
-  | { readonly kind: "tcp"; readonly host: "127.0.0.1"; readonly port: number };
+export interface BackendEndpoint {
+  readonly kind: "tcp";
+  readonly host: "127.0.0.1";
+  readonly port: number;
+}
+
+/** Where health logs in: the loopback endpoint, or the socket directory for native PostgreSQL. */
+interface HealthEndpoint {
+  readonly host: string;
+  readonly port: number;
+}
 
 export class DatabaseError extends Data.TaggedError("DatabaseError")<{
   readonly operation: string;
@@ -172,6 +190,11 @@ export interface DatabaseOptions {
   readonly helpers?: DockerHelperRegistry;
   /** Shares one host-gateway probe across this host's container runtimes. */
   readonly hostGateway?: HostGateway;
+  /** Claims the native private port across this user's stacks until the ambient scope closes. */
+  readonly claimNativePort: (
+    key: string,
+    port: number,
+  ) => Effect.Effect<boolean, PortError, Scope.Scope>;
   /** The engine endpoint and identity the owner resolved once at startup; absent when native. */
   readonly engineTarget?: EngineTarget;
 }
@@ -282,7 +305,7 @@ export const reconcileContainerPassword = Effect.fn("Database.reconcileContainer
 
 /** Idempotent readiness reconciliation, so a session also re-runs it as its probe. */
 const health = Effect.fn("Database.health")(function* (
-  endpoint: BackendEndpoint,
+  endpoint: HealthEndpoint,
   config: DatabaseConfig,
   reconcile: Effect.Effect<void, ServiceError>,
   context: {
@@ -293,12 +316,11 @@ const health = Effect.fn("Database.health")(function* (
     readonly markInitialized?: Effect.Effect<void, ServiceError>;
   },
 ) {
-  const host = endpoint.kind === "unix" ? endpoint.path : endpoint.host;
   const probe = Effect.scoped(
     Effect.gen(function* () {
       const layer = yield* Layer.build(
         PgClient.layer({
-          host,
+          host: endpoint.host,
           port: endpoint.port,
           database: "postgres",
           username: "supabase_admin",
@@ -321,7 +343,7 @@ const health = Effect.fn("Database.health")(function* (
         Effect.gen(function* () {
           const layer = yield* Layer.build(
             PgClient.layer({
-              host,
+              host: endpoint.host,
               port: endpoint.port,
               database: "postgres",
               username: "supabase_admin",
@@ -335,7 +357,7 @@ const health = Effect.fn("Database.health")(function* (
           const openInternal = Effect.gen(function* () {
             const internalLayer = yield* Layer.build(
               PgClient.layer({
-                host,
+                host: endpoint.host,
                 port: endpoint.port,
                 database: "_supabase",
                 username: "supabase_admin",
@@ -391,6 +413,10 @@ const health = Effect.fn("Database.health")(function* (
 });
 
 const publishLogs = publishProcessLogs;
+
+const nativePortAttempts = 3;
+/** PostgreSQL's report that its loopback port was taken between reservation and bind. */
+const nativeBindFailure = /could not bind IPv4 address|address already in use/iu;
 
 const runtimeFromContainer = (process: ContainerProcess, discard: boolean): RuntimeSession =>
   runtimeSessionFromContainer(process, describePostgresExit, { discard });
@@ -492,10 +518,14 @@ const nativeProcess = (
   paths: {
     readonly dataPath: string;
     readonly socketPath: string;
+    /** Names both the loopback TCP listener and the socket file (`.s.PGSQL.<port>`). */
+    readonly port: number;
     readonly hbaPath: string;
     readonly rootKeyPath: string;
     readonly configPath: string | undefined;
   },
+  /** Frees the port's placeholder listener right before PostgreSQL binds it. */
+  releasePort: Effect.Effect<void>,
   settings: ReadonlyArray<string>,
   scope: Scope.Closeable,
   stackId: string,
@@ -515,9 +545,9 @@ const nativeProcess = (
       "-D",
       paths.dataPath,
       "-p",
-      "5432",
+      String(paths.port),
       "-c",
-      "listen_addresses=",
+      "listen_addresses=127.0.0.1",
       "-c",
       `unix_socket_directories=${paths.socketPath}`,
       "-c",
@@ -552,6 +582,7 @@ const nativeProcess = (
                 ),
             }),
           );
+    yield* releasePort;
     return yield* spawnNativeProcess(
       { ...spec, args: [...spec.args, ...preload] },
       defaultNativeProcessLauncher(),
@@ -980,7 +1011,8 @@ export const makeDatabase = (
             yield* fs
               .writeFileString(hbaPath, NATIVE_HBA_RULES, { mode: 0o600 })
               .pipe(Effect.mapError((cause) => errorFor("launch", cause)));
-            /* pg_cron's default TCP jobs can't reach this socket-only server; shadows keep that mode. */
+            /* Shadows keep pg_cron's default TCP mode, whose jobs reach the loopback listener but
+               fail its password check; its background workers need no connection. */
             const configPath =
               config.stopGraceSeconds === 0 ? undefined : path.join(socketPath, "postgresql.conf");
             if (configPath !== undefined) {
@@ -1030,32 +1062,96 @@ export const makeDatabase = (
                   environmentHome: environment.values.HOME,
                 }),
               );
-            const process = yield* nativeProcess(
-              artifact,
-              config,
-              { dataPath, socketPath, hbaPath, rootKeyPath, configPath },
-              settings,
-              launchScope,
-              String(options.stackId),
-              options.instanceId,
-              spawner,
-              stepDownUser,
-              environment,
-              yield* nativeTrustStore.pipe(
-                Effect.provideService(FileSystem.FileSystem, fs),
-                Effect.provideService(Path.Path, path),
-              ),
-              fs,
+            // The SQL endpoint's relay forwards to this loopback port. Each attempt's claim lives
+            // as long as its process, and the placeholder listener holds the port until
+            // PostgreSQL binds it; another process taking it in that window fails the bind, so
+            // the next attempt advances past it.
+            const portKey = `${options.instanceId}:${context.id}:postgres`;
+            const nativeTrust = yield* nativeTrustStore.pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(Path.Path, path),
             );
-            const selectedEndpoint: BackendEndpoint = {
-              kind: "unix",
-              path: socketPath,
-              port: 5432,
-            };
-            yield* Ref.set(endpoint, selectedEndpoint);
-            const stderrTail = yield* Ref.make("");
-            const stderrDrained = yield* publishLogs(process, publish, context.scope, stderrTail);
-            const setup = health(selectedEndpoint, config, Effect.void, {
+            const startPostgres = Effect.fn("Database.startNative")(function* (
+              excluded: ReadonlySet<number>,
+            ) {
+              const attemptScope = yield* Scope.fork(launchScope, "sequential");
+              const claimScope = yield* Scope.fork(attemptScope, "sequential");
+              const portScope = yield* Scope.fork(attemptScope, "sequential");
+              const reservation = yield* reserveNativePort(portKey, {
+                excluded,
+                claim: (port) => options.claimNativePort(portKey, port),
+                claimScope,
+              }).pipe(
+                Scope.provide(portScope),
+                Effect.mapError((cause) => errorFor("launch", cause)),
+              );
+              const native = yield* nativeProcess(
+                artifact,
+                config,
+                { dataPath, socketPath, port: reservation.port, hbaPath, rootKeyPath, configPath },
+                Scope.close(portScope, Exit.void),
+                settings,
+                attemptScope,
+                String(options.stackId),
+                options.instanceId,
+                spawner,
+                stepDownUser,
+                environment,
+                nativeTrust,
+                fs,
+              );
+              const stderrTail = yield* Ref.make("");
+              const stderrDrained = yield* publishLogs(native, publish, context.scope, stderrTail);
+              return {
+                native,
+                port: reservation.port,
+                scope: attemptScope,
+                stderrTail,
+                stderrDrained,
+              };
+            });
+            // PostgreSQL creates its socket file once the TCP listener is bound, so an exit
+            // before it appears with a bind error means the port was lost.
+            const lostPort = Effect.fn("Database.lostPort")(function* (
+              attempt: Effect.Success<ReturnType<typeof startPostgres>>,
+            ) {
+              const exitedFirst = yield* Effect.race(
+                Effect.exit(attempt.native.exitCode).pipe(Effect.as(true)),
+                fs.exists(path.join(socketPath, `.s.PGSQL.${attempt.port}`)).pipe(
+                  Effect.repeat({
+                    schedule: Schedule.spaced("25 millis"),
+                    until: (found) => found,
+                  }),
+                  Effect.as(false),
+                  Effect.orElseSucceed(() => false),
+                ),
+              ).pipe(
+                Effect.timeoutOrElse({
+                  duration: "10 seconds",
+                  orElse: () => Effect.succeed(false),
+                }),
+              );
+              if (!exitedFirst) return false;
+              yield* Fiber.await(attempt.stderrDrained).pipe(Effect.timeoutOption("1 second"));
+              return nativeBindFailure.test(yield* Ref.get(attempt.stderrTail));
+            });
+            let excluded: ReadonlySet<number> = new Set();
+            let started = yield* startPostgres(excluded);
+            for (
+              let attempt = 1;
+              attempt < nativePortAttempts && (yield* lostPort(started));
+              attempt++
+            ) {
+              excluded = new Set([...excluded, started.port]);
+              yield* Scope.close(started.scope, Exit.void);
+              started = yield* startPostgres(excluded);
+            }
+            const { native: process, port, stderrTail, stderrDrained } = started;
+            // Health logs in over the socket, where only supabase_admin is trusted; everything else
+            // reaches the database through the password-protected loopback endpoint.
+            const loopback: BackendEndpoint = { kind: "tcp", host: "127.0.0.1", port };
+            yield* Ref.set(endpoint, loopback);
+            const setup = health({ host: socketPath, port }, config, Effect.void, {
               fs,
               instanceRoot,
               version: config.pin.upstreamVersion,

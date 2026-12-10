@@ -2204,6 +2204,7 @@ describe("db start stack backend", () => {
               : Effect.fail(new StackError({ operation: "get", message: `unknown ${id}` })),
         list: Effect.sync(() => registered),
       },
+      listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
       apiTls: { get: Effect.undefined },
       credentials: {
         get: Effect.succeed({

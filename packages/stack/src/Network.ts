@@ -134,6 +134,7 @@ const makeNetwork = (options: {
   readonly state: StackNamespace.Interface;
   readonly platform?: NodeJS.Platform;
   readonly onAccess?: HttpAccessSink;
+  readonly listenAddress?: StackNamespace.ListenAddress;
 }) =>
   Effect.gen(function* () {
     const ports = yield* makePorts(options.state).pipe(
@@ -161,7 +162,8 @@ const makeNetwork = (options: {
        `pendingJoins` until the next reopen or shared bind opens it again. */
     const lostApi = yield* Ref.make<number | "auto" | undefined>(undefined);
 
-    const listenHost = options.runtime === "native" ? "127.0.0.1" : "0.0.0.0";
+    const listenHost =
+      options.runtime === "native" ? (options.listenAddress ?? "127.0.0.1") : "0.0.0.0";
     const hostAddress = "127.0.0.1";
     const runtimeAddress = options.runtime === "native" ? "127.0.0.1" : DOCKER_HOST_ALIAS;
 
@@ -564,6 +566,11 @@ export const layer = (options: {
   readonly runtime: NetworkRuntime;
   /** Receives the shared API listener's completed requests. */
   readonly onAccess?: HttpAccessSink;
+  /**
+   * The address every owner listener of a native stack binds, for as long as this network lives;
+   * loopback by default. Container engines always bind every interface.
+   */
+  readonly listenAddress?: StackNamespace.ListenAddress;
 }) =>
   Layer.effect(
     Service,

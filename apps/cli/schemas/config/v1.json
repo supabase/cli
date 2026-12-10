@@ -4607,6 +4607,20 @@
     "local": {
       "type": "object",
       "properties": {
+        "listen_address": {
+          "description": "Address the native local stack binds to; the Docker and Podman runtimes always listen on every interface and reject `127.0.0.1`. Defaults to `127.0.0.1` (this machine only). `0.0.0.0` exposes every stack port (API, Studio, Postgres with its password) to anything that can reach this machine, so use it only on trusted networks.",
+          "examples": ["127.0.0.1", "0.0.0.0"],
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["127.0.0.1", "0.0.0.0"]
+            },
+            {
+              "type": "string",
+              "pattern": "^env\\((.*)\\)$"
+            }
+          ]
+        },
         "services": {
           "type": "object",
           "properties": {

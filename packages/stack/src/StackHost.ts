@@ -82,6 +82,11 @@ export interface StackHostOptions {
    * endpoints' ports through its normal binding.
    */
   readonly requestedCreations?: ReadonlyArray<ServiceCreationInput>;
+  /**
+   * Saves this listen address over a native stack's saved one before the owner opens any
+   * listener, while this process alone holds the lease. Without one the saved address applies.
+   */
+  readonly listenAddress?: StackNamespace.ListenAddress;
   readonly release?: string;
   readonly onReady?: (access: HostAccess) => Effect.Effect<void, StackHostError>;
 }
@@ -481,7 +486,24 @@ export const runStackHost = Effect.fn("StackHost.run")(
           );
         const draining = yield* Deferred.make<void>();
         const started = yield* Effect.gen(function* () {
-          const registered = yield* state.read(id);
+          // Selected before the first endpoint claim, so no listener opens with a stale address.
+          const requestedAddress = options.listenAddress;
+          const registered = yield* state
+            .withLock(
+              Effect.gen(function* () {
+                const current = yield* state.read(id);
+                if (
+                  current === undefined ||
+                  requestedAddress === undefined ||
+                  StackNamespace.effectiveListenAddress(current) === requestedAddress
+                )
+                  return current;
+                const selected = StackNamespace.withListenAddress(current, requestedAddress);
+                yield* state.save(selected);
+                return selected;
+              }),
+            )
+            .pipe(Effect.mapError((cause) => hostError("startup", cause)));
           if (registered === undefined)
             return yield* hostError("startup", "Stack is not registered");
           // A concurrent launcher that loses the lease race never reaches this, and attaches to

@@ -13,6 +13,7 @@ import {
   StackApi,
   StackTargetResolver,
 } from "../../../../command-internal/stack-target.ts";
+import { warnWideListenAddress } from "../../../../command-internal/stack-listen-address.ts";
 import { StackCommandRestartError } from "./restart.errors.ts";
 import type { StackRestartFlags } from "./restart.command.ts";
 
@@ -94,6 +95,11 @@ export const stackRestart = Effect.fn("experimental.stack.restart")(function* (
           `  ${service.service}: ${service.lifecycle}, health ${service.health ?? "unavailable"}\n`,
         );
     } else yield* output.success("", { id: stack.id, services });
+    // `target.id` is set, so the target carries the saved runtime.
+    if (target.runtime !== undefined)
+      yield* warnWideListenAddress(stack, target.runtime, output.warn).pipe(
+        Effect.mapError(runtimeError),
+      );
     return services;
   }).pipe(Effect.ensuring(telemetry.flush));
 });

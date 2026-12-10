@@ -188,6 +188,7 @@ const makeStack = (
     get: (_id) => Effect.die("unused"),
     list: Effect.succeed([...services]),
   },
+  listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
   apiTls: { get: Effect.undefined },
   credentials: {
     get: credentialsUnavailable
