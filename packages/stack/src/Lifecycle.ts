@@ -399,19 +399,23 @@ export const blockingService = (state: LifecycleState, id: string): string => {
 };
 
 /**
- * A short name for a service's phase, `undefined` when the service is unknown. A new launch
- * stage or a readiness change counts as a new phase.
+ * A service's phase as a short name plus its launch generation, `undefined` when the service is
+ * unknown. A new launch stage, a readiness change or a new generation counts as a new phase.
  */
-export const phaseName = (state: LifecycleState, id: string): string | undefined => {
+export const phaseOf = (
+  state: LifecycleState,
+  id: string,
+): { readonly name: string; readonly generation: number | undefined } | undefined => {
   const phase = state.services.get(id)?.phase;
   if (phase === undefined) return undefined;
-  return Phase.$match(phase, {
+  const name = Phase.$match(phase, {
     Stopped: () => "stopped",
     Starting: (p) => p.stage,
     Running: (p) => (p.ready ? "ready" : "health check"),
     Stopping: () => "stopping",
     Failed: () => "failed",
   });
+  return { name, generation: generationOf(phase) };
 };
 
 /** Names what a pending waiter is still blocked on, for a budget-expiry error. */

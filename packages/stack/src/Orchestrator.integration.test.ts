@@ -40,6 +40,8 @@ const makeInstance = (
     readonly probe?: Effect.Effect<void, ServiceError>;
     readonly bind?: Effect.Effect<void, ServiceError>;
     readonly prepare?: Effect.Effect<void, ServiceError>;
+    /** The service kind; defaults to the id. */
+    readonly service?: string;
     readonly launch?: Effect.Effect<void, ServiceError>;
     readonly stop?: Effect.Effect<void, ServiceError>;
     readonly removeData?: Effect.Effect<void, ServiceError>;
@@ -106,7 +108,7 @@ const makeInstance = (
           );
     const instance: RegisteredInstance = {
       id,
-      service: id,
+      service: options.service ?? id,
       core,
       launch: (generation, inputs, candidate) =>
         configFor(inputs, candidate).pipe(
@@ -1160,6 +1162,59 @@ describe("wake and idle sleep", () => {
           yield* Deferred.succeed(continuePreparation, undefined);
           yield* Fiber.join(late);
           expect(yield* Ref.get(api.starts)).toHaveLength(1);
+        }),
+      ).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.live(
+    "names a stalled prerequisite's kind and its current attempt's age when a dependent's budget expires",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const orchestrator = yield* makeTestOrchestrator();
+          const attempts = yield* Ref.make(0);
+          const firstAttempt = yield* Deferred.make<void>();
+          const failFirst = yield* Deferred.make<void>();
+          const retrying = yield* Deferred.make<void>();
+          // The first attempt fails at 60s; its immediate retry then stays in `preparing`.
+          yield* makeInstance(orchestrator, "prerequisite", {
+            service: "imgproxy",
+            prepare: Ref.updateAndGet(attempts, (count) => count + 1).pipe(
+              Effect.flatMap((attempt) =>
+                attempt === 1
+                  ? Deferred.succeed(firstAttempt, undefined).pipe(
+                      Effect.andThen(Deferred.await(failFirst)),
+                      Effect.andThen(Effect.fail(failure("first attempt failed"))),
+                    )
+                  : Deferred.succeed(retrying, undefined).pipe(Effect.andThen(Effect.never)),
+              ),
+            ),
+          });
+          yield* makeInstance(orchestrator, "dependent", { service: "storage" });
+          yield* orchestrator.configure({
+            members: [
+              { id: "prerequisite", activation: "lazy" },
+              { id: "dependent", activation: "lazy" },
+            ],
+            dependencies: [{ from: "prerequisite", to: "dependent" }],
+          });
+          yield* orchestrator.startComposition;
+
+          const waiter = yield* Effect.scoped(orchestrator.acquire("dependent")).pipe(
+            Effect.flip,
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(firstAttempt);
+          yield* TestClock.adjust("60 seconds");
+          yield* Deferred.succeed(failFirst, undefined);
+          yield* Deferred.await(retrying);
+          yield* TestClock.adjust("60 seconds");
+
+          const expired = yield* Fiber.join(waiter);
+          expect(expired.message).toBe(
+            "dependent wake budget exceeded while waiting for prerequisite prerequisite (imgproxy, preparing for 60.0s)",
+          );
+          expect(yield* Ref.get(attempts)).toBe(2);
         }),
       ).pipe(Effect.provide(TestClock.layer())),
   );

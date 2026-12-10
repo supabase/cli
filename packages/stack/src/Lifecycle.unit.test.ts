@@ -5,7 +5,7 @@ import {
   initialState,
   LifecycleEvent,
   makeGraph,
-  phaseName,
+  phaseOf,
   reduce,
   type LifecycleCommand as Command,
   type LifecycleState,
@@ -347,7 +347,7 @@ describe("Lifecycle reducer", () => {
     expect(blocked.state.services.get("c")?.waiters.size).toBe(1);
     expect(blockingStage(blocked.state, "c")).toBe("prerequisite a");
     expect(blockingService(blocked.state, "c")).toBe("a");
-    expect(phaseName(blocked.state, "a")).toBe("health check");
+    expect(phaseOf(blocked.state, "a")).toEqual({ name: "health check", generation: 1 });
   });
 
   describe("explicit start and restart demand", () => {
@@ -1224,7 +1224,7 @@ describe("Lifecycle reducer", () => {
 
       expect(blockingStage(state, "api")).toBe("api to finish launching");
       expect(blockingService(state, "api")).toBe("api");
-      expect(phaseName(state, "api")).toBe("launching");
+      expect(phaseOf(state, "api")).toEqual({ name: "launching", generation });
     });
 
     it("ignores a stage change tagged with a stale generation", () => {
