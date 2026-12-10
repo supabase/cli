@@ -13,7 +13,7 @@ import {
   StackApi,
   StackTargetResolver,
 } from "../../../../command-internal/stack-target.ts";
-import { warnWideListenAddress } from "../../../../command-internal/stack-listen-address.ts";
+import { wideListenAddressWarning } from "../../../../command-internal/stack-listen-address.ts";
 import { StackCommandRestartError } from "./restart.errors.ts";
 import type { StackRestartFlags } from "./restart.command.ts";
 
@@ -88,6 +88,13 @@ export const stackRestart = Effect.fn("experimental.stack.restart")(function* (
       wake_enabled: wakeEnabled,
     }));
     yield* Effect.annotateCurrentSpan({ "stack.service_count": services.length });
+    // `target.id` is set, so the target carries the saved runtime.
+    const warning =
+      target.runtime === undefined
+        ? undefined
+        : yield* wideListenAddressWarning(stack, target.runtime).pipe(
+            Effect.mapError(runtimeError),
+          );
     if (output.format === "text") {
       yield* output.raw(`Stack ${stack.id} restarted using its saved configuration.\n`);
       for (const service of services)
@@ -95,11 +102,7 @@ export const stackRestart = Effect.fn("experimental.stack.restart")(function* (
           `  ${service.service}: ${service.lifecycle}, health ${service.health ?? "unavailable"}\n`,
         );
     } else yield* output.success("", { id: stack.id, services });
-    // `target.id` is set, so the target carries the saved runtime.
-    if (target.runtime !== undefined)
-      yield* warnWideListenAddress(stack, target.runtime, output.warn).pipe(
-        Effect.mapError(runtimeError),
-      );
+    if (warning !== undefined) yield* output.warn(warning);
     return services;
   }).pipe(Effect.ensuring(telemetry.flush));
 });

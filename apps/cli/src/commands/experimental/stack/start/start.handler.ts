@@ -16,7 +16,7 @@ import { gray } from "../../../../command-internal/colors.ts";
 import { currentShellPlatform } from "../../../../command-internal/shell-quote.ts";
 import { withProjectFunctionsConfig } from "../../../../command-internal/stack-functions-env.ts";
 import { statusEnvPointer } from "./start-summary.format.ts";
-import { warnWideListenAddress } from "../../../../command-internal/stack-listen-address.ts";
+import { wideListenAddressWarning } from "../../../../command-internal/stack-listen-address.ts";
 import {
   automaticRuntimeNotice,
   containerEngineName,
@@ -850,13 +850,13 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
         );
       });
     const reportReady = (report: Effect.Success<ReturnType<typeof startReport>>, message: string) =>
-      printReady(report, message).pipe(
-        Effect.andThen(
-          warnWideListenAddress(stack, selectedRuntime, output.warn).pipe(
-            Effect.mapError(stackError),
-          ),
-        ),
-      );
+      Effect.gen(function* () {
+        const warning = yield* wideListenAddressWarning(stack, selectedRuntime).pipe(
+          Effect.mapError(stackError),
+        );
+        yield* printReady(report, message);
+        if (warning !== undefined) yield* output.warn(warning);
+      });
     const named = describeStackSelector(selected);
     const selectedFlags = named === undefined ? "" : ` ${named.flags}`;
     const runtimeNotice =

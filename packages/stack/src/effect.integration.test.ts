@@ -2381,7 +2381,7 @@ it.live(
       expect(yield* stack.listenAddress.get).toBe("0.0.0.0");
       expect((yield* discover(options))[0]?.definition).not.toHaveProperty("listenAddress");
       const reopened = yield* Effect.flip(
-        open({ ...options, id: stack.id, listenAddress: "127.0.0.1" }),
+        open({ ...options, id: stack.id, startOwner: true, listenAddress: "127.0.0.1" }),
       );
       expect(reopened.kind).toBe("configuration");
     }).pipe(Effect.scoped, Effect.provide(layer)),

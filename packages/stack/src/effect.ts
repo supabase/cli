@@ -164,22 +164,28 @@ export interface CreateOptions extends StackLocations {
   readonly listenAddress?: StackNamespace.ListenAddress;
 }
 /** Opens a previously registered stack. */
-export interface OpenOptions extends StackLocations {
+export type OpenOptions = StackLocations & {
   readonly id: string;
-  readonly startOwner?: boolean;
   /**
    * Endpoint intents a spawned owner re-plans against the saved state before it binds the saved
    * endpoints, applying a changed endpoint's port instead of keeping the saved one. Only a freshly
    * spawned owner acts on this; an already-running owner is unaffected.
    */
   readonly requestedCreations?: ReadonlyArray<CatalogServiceCreationInput>;
-  /**
-   * The listen address a spawned owner saves and binds before it opens any listener, replacing
-   * the saved one; without it the saved address applies, as on a restart. Opening a running owner
-   * with a different address fails: stop the stack first. See {@link CreateOptions.listenAddress}.
-   */
-  readonly listenAddress?: StackNamespace.ListenAddress;
-}
+} & (
+    | { readonly startOwner?: false; readonly listenAddress?: never }
+    | {
+        readonly startOwner: true;
+        /**
+         * The listen address a spawned owner saves and binds before it opens any listener,
+         * replacing the saved one; without it the saved address applies, as on a restart. Opening a
+         * running owner with a different address fails: stop the stack first. Only an owner started
+         * by this open checks it, so it requires `startOwner`. See
+         * {@link CreateOptions.listenAddress}.
+         */
+        readonly listenAddress?: StackNamespace.ListenAddress;
+      }
+  );
 
 /** A container engine's owner always binds every interface, which a loopback-only request cannot get. */
 const loopbackOnEngine = (
