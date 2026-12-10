@@ -41,7 +41,7 @@ function setup(
   homeDir = "/tmp/supabase-storage-cp-jobs-test",
   env: Readonly<Record<string, string>> = {},
 ) {
-  const out = mockOutput({ format: "text" });
+  const out = mockOutput({ format: args.includes("--output=json") ? "json" : "text" });
   const analytics = mockContextualAnalytics();
   const identity = makeTelemetryIdentity(undefined);
   const layer = Layer.mergeAll(
@@ -73,7 +73,7 @@ function setup(
       }),
     ),
   );
-  return { layer, analytics, identity };
+  return { layer, analytics, identity, out };
 }
 
 describe("storage cp telemetry", () => {
@@ -122,12 +122,13 @@ describe("storage cp telemetry", () => {
       "cp",
       "ss:///bucket/key",
       `${tmp.current}/output.txt`,
+      "--output=json",
       "--remote",
       "--workdir",
       tmp.current,
       "--experimental",
     ];
-    const { layer, identity } = setup(args, tmp.current, {
+    const { layer, identity, out } = setup(args, tmp.current, {
       SUPABASE_ACCESS_TOKEN: `sbp_${"a".repeat(40)}`,
     });
     const projectUrl = `https://api.supabase.com/v1/projects/${VALID_REF}`;
@@ -140,6 +141,7 @@ describe("storage cp telemetry", () => {
       yield* fs.makeDirectory(temp, { recursive: true });
       yield* fs.writeFileString(path.join(temp, "project-ref"), VALID_REF);
       const requests: string[] = [];
+      let receiptAtProjectLookup = "";
       yield* Effect.acquireRelease(
         Effect.sync(() =>
           vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -156,6 +158,7 @@ describe("storage cp telemetry", () => {
               }
               if (request.url === objectUrl) return new Response("fixture data");
               if (request.url === projectUrl) {
+                receiptAtProjectLookup = out.stdoutText;
                 return Response.json(
                   {
                     ref: VALID_REF,
@@ -188,6 +191,9 @@ describe("storage cp telemetry", () => {
       expect(yield* fs.readFileString(path.join(temp, "linked-project.json"))).toBe(
         `{"ref":"${VALID_REF}","name":"fixture","organization_id":"org-1","organization_slug":"acme"}`,
       );
+      expect(JSON.parse(receiptAtProjectLookup)).toMatchObject({
+        downloaded: [expect.objectContaining({ to: `${tmp.current}/output.txt` })],
+      });
       expect(identity.current()).toBe("key-lookup-user");
     }).pipe(
       Effect.provide(

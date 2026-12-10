@@ -18,6 +18,7 @@ import {
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import {
   setupStorage,
+  withStorageProjectCompletion,
   STORAGE_TEST_JWT_SECRET,
   storageConsentApi,
   storageConsentServices,
@@ -30,8 +31,9 @@ import {
   withEnvVar,
 } from "../../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
-import { storageRm } from "./rm.handler.ts";
+import { storageRm as handler } from "./rm.handler.ts";
 
+const storageRm = withStorageProjectCompletion(handler);
 const writeAncestorConfig = Effect.fnUntraced(function* (root: string, toml: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

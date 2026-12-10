@@ -11,6 +11,7 @@ import {
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import {
   setupStorage,
+  withStorageProjectCompletion,
   STORAGE_TEST_JWT_SECRET,
   storageConsentApi,
   storageConsentServices,
@@ -21,9 +22,10 @@ import { assertPermissionDrift } from "../../../../tests/helpers/permission-drif
 import { StackStorageCapabilityError } from "../../../command-internal/stack-storage.ts";
 import { generateLocalJwt } from "../../../command-internal/local-jwt.ts";
 import { StorageUnsupportedOperationError } from "../storage.errors.ts";
-import { storageCp } from "./cp.handler.ts";
+import { storageCp as handler } from "./cp.handler.ts";
 import type { StorageCpFlags } from "./cp.command.ts";
 
+const storageCp = withStorageProjectCompletion(handler);
 const BUCKET = "/storage/v1/bucket";
 const OBJECT = (p: string) => `/storage/v1/object/${p}`;
 const LIST = (bucket: string) => `/storage/v1/object/list/${bucket}`;

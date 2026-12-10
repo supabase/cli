@@ -57,6 +57,7 @@ describe("supabase storage", () => {
         Effect.gen(function* () {
           const help = yield* runSupabaseEffect(["storage", leaf, "--help"], {
             cwd: projectDir,
+            env: { SUPABASE_EXPERIMENTAL: undefined },
           });
           expect(help.exitCode).toBe(0);
           expect(help.stdout).toContain(`supabase storage ${leaf}`);
@@ -64,6 +65,7 @@ describe("supabase storage", () => {
 
           const bad = yield* runSupabaseEffect(["storage", leaf, ...args, "--not-a-storage-flag"], {
             cwd: projectDir,
+            env: { SUPABASE_EXPERIMENTAL: undefined },
           });
           expect(bad.exitCode).toBe(1);
           const output = `${bad.stdout}${bad.stderr}`;
@@ -101,7 +103,7 @@ describe("supabase storage", () => {
         Effect.gen(function* () {
           const { exitCode, stdout, stderr } = yield* runSupabaseEffect(
             ["storage", "ls", "ss:///"],
-            { cwd: projectDir },
+            { cwd: projectDir, env: { SUPABASE_EXPERIMENTAL: undefined } },
           );
           expect(exitCode).toBe(1);
           expect(`${stdout}${stderr}`).toContain(
