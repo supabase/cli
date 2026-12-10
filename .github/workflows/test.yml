@@ -8,6 +8,9 @@ name: Test
 # `run-ci.yml` calls this workflow for drafts and stacked PRs. Windows and macOS
 # jobs run on PRs into develop or next only for platform-sensitive paths, and
 # always in the merge queue, on PRs into main or v*.x, and under `run-ci`.
+# A develop -> main deploy PR whose head already passed the merge queue, with
+# main an ancestor of it, runs only `Check code quality`: the merge queue run
+# on that commit already ran every other job on the same tree.
 on:
   pull_request:
     types:
@@ -94,7 +97,9 @@ jobs:
         startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
-        github.event.pull_request.draft == false)
+        github.event.pull_request.draft == false) &&
+      needs.platform-changes.outputs.tested != 'true'
+    needs: platform-changes
     name: Run unit tests
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
@@ -119,7 +124,9 @@ jobs:
         startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
-        github.event.pull_request.draft == false)
+        github.event.pull_request.draft == false) &&
+      needs.platform-changes.outputs.tested != 'true'
+    needs: platform-changes
     name: Run integration tests (${{ matrix.name }})
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 15
@@ -179,6 +186,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.detect.outputs.run }}
+      tested: ${{ steps.detect.outputs.tested }}
     steps:
       # The merge queue and PRs into main or v*.x run every platform; only PRs
       # into develop or next defer Windows and macOS to the merge queue.
@@ -188,6 +196,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           FULL: ${{ inputs.full }}
           REPO: ${{ github.repository }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -199,6 +209,19 @@ jobs:
             |apps/cli/src/commands/(db/reset|experimental/stack/start|functions/new)/
             |apps/cli/tests/migration-compat/(functions\.scenario\.ts|functions-new\.baseline\.json|scenario\.ts|migration-compat\.e2e\.test\.ts))
         run: |
+          # A deploy PR merges exactly its head's tree when main is an ancestor of
+          # the head. If the merge queue's Test run passed on that head, every job
+          # but code quality would repeat it. Any lookup failure runs everything.
+          if [ "$EVENT" = "pull_request" ] && [ "$BASE_REF" = "main" ] && [ "$HEAD_REF" = "develop" ] && \
+            [ "$HEAD_REPO" = "$REPO" ] && [ "$FULL" != "true" ]; then
+            behind=$(gh api "repos/$REPO/compare/$BASE_SHA...$HEAD_SHA" --jq .behind_by || echo unknown)
+            passed=$(gh api "repos/$REPO/actions/workflows/test.yml/runs?event=merge_group&head_sha=$HEAD_SHA&status=success&per_page=1" --jq .total_count || echo 0)
+            if [ "$behind" = "0" ] && [ "$passed" -gt 0 ]; then
+              echo "$HEAD_SHA passed Test in the merge queue and contains main; skipping the jobs it already ran."
+              { echo "tested=true"; echo "run=false"; } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           if [ "$EVENT" != "pull_request" ] || [ "$FULL" = "true" ] || [ "$BASE_REF" = "main" ] || [[ "$BASE_REF" == v*.x ]]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -377,7 +400,9 @@ jobs:
         startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
-        github.event.pull_request.draft == false)
+        github.event.pull_request.draft == false) &&
+      needs.platform-changes.outputs.tested != 'true'
+    needs: platform-changes
     name: Run CLI end-to-end tests (${{ matrix.name }})
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 15
@@ -444,7 +469,9 @@ jobs:
         startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
-        github.event.pull_request.draft == false)
+        github.event.pull_request.draft == false) &&
+      needs.platform-changes.outputs.tested != 'true'
+    needs: platform-changes
     name: Run stack end-to-end tests (${{ matrix.runtime }}, ${{ matrix.suite }})
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 15
@@ -499,7 +526,9 @@ jobs:
         startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
-        github.event.pull_request.draft == false)
+        github.event.pull_request.draft == false) &&
+      needs.platform-changes.outputs.tested != 'true'
+    needs: platform-changes
     name: Run stack Podman integration tests
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 15
