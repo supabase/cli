@@ -654,6 +654,27 @@ describe("unified logs", () => {
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
+  it.effect("wraps text source details to the terminal width", () =>
+    Effect.gen(function* () {
+      const repo = yield* makeComputeProject({
+        "supabase/config.toml": "[experimental.compute]\nenabled = true\n",
+      });
+      const setup = yield* prepare({ workdir: repo.dir, format: "text", routes: {} });
+      yield* runSources({ ...tailFlags(), service: Option.some("compute") }).pipe(
+        Effect.provideService(Tty, {
+          stdinIsTty: false,
+          stdoutIsTty: true,
+          stdoutIsPipe: false,
+          stdoutColumns: 40,
+        }),
+        Effect.provide(setup.layer),
+      );
+      const lines = setup.out.stdoutText.split("\n");
+      expect(setup.out.stdoutText).toContain("Service:\n  compute");
+      expect(lines.every((line) => line.length <= 40)).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
   it.effect("reads stdin only for --file - and preserves unrelated piped input", () =>
     Effect.gen(function* () {
       const repo = yield* makeComputeProject();

@@ -306,6 +306,16 @@ describe("projects list integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("treats --output pretty as identical to text mode (table render)", () => {
+    const { layer, out } = setup({ outputFlag: "pretty", response: [SAMPLE_PROJECT] });
+    return Effect.gen(function* () {
+      yield* runList;
+      expect(out.stdoutText).toContain("REFERENCE ID");
+      expect(out.stdoutText).toContain("alpha");
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(0);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("emits indented --output json with `linked: true` and a trailing newline", () => {
     const { layer, out } = setup({ outputFlag: "json", response: [SAMPLE_PROJECT], linked: true });
     return Effect.gen(function* () {
