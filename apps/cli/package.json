@@ -45,10 +45,6 @@
     "test:smoke": "bun run tests/smoke-test.ts",
     "types:check": "tsrs --noEmit -p tsconfig.types.json"
   },
-  "dependencies": {
-    "eciesjs": "^0.5.1",
-    "jose": "^6.2.19"
-  },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.335",
     "@anthropic-ai/sdk": "^1.16.0",
@@ -72,8 +68,10 @@
     "@vercel/detect-agent": "^1.2.7",
     "@vitest/coverage-v8": "catalog:",
     "dotenv": "^18.0.10",
+    "eciesjs": "^0.5.1",
     "effect": "catalog:",
     "esbuild": "^0.28.2",
+    "jose": "^6.2.19",
     "jsonc-parser": "^3.3.1",
     "pg": "^8.23.1",
     "pg-copy-streams": "^7.0.0",
