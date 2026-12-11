@@ -42,12 +42,12 @@ function truncate(text: string, maxWidth: number): string {
 
 function treePrefix(
   isLastChild: boolean,
-  ancestorHasMoreSiblings: ReadonlyArray<boolean>,
+  depth: number,
+  continuation: string,
   glyphs: boolean,
 ): string {
-  if (ancestorHasMoreSiblings.length === 0) return "";
-  if (!glyphs) return "  ".repeat(ancestorHasMoreSiblings.length);
-  const continuation = ancestorHasMoreSiblings.map((hasMore) => (hasMore ? "│  " : "   ")).join("");
+  if (depth === 0) return "";
+  if (!glyphs) return "  ".repeat(depth);
   return `${continuation}${isLastChild ? "└─ " : "├─ "}`;
 }
 
@@ -128,8 +128,8 @@ export function renderTrace(input: TraceRenderInput, options: RenderTraceOptions
     return `${summaryLine}\n`;
   }
 
-  const spanCells = flattened.map(({ span, isLastChild, ancestorHasMoreSiblings }) => {
-    const prefix = treePrefix(isLastChild, ancestorHasMoreSiblings, options.interactive);
+  const spanCells = flattened.map(({ span, depth, isLastChild, continuation }) => {
+    const prefix = treePrefix(isLastChild, depth, continuation, options.interactive);
     const marker =
       span.spanId === summary.slowestNonRootSpanId
         ? options.interactive

@@ -150,14 +150,16 @@ interface FlattenedSpan {
   readonly span: TraceSpanRecord;
   readonly depth: number;
   readonly isLastChild: boolean;
-  readonly ancestorHasMoreSiblings: ReadonlyArray<boolean>;
+  /** Pre-joined ancestor glyphs ("│  "/"   " per ancestor). A string append per level, not an
+   * array spread, keeps a deep chain at O(depth) total rather than O(depth²). */
+  readonly continuation: string;
 }
 
 interface PendingSpan {
   readonly node: TraceSpanNode;
   readonly depth: number;
   readonly isLastChild: boolean;
-  readonly ancestorHasMoreSiblings: ReadonlyArray<boolean>;
+  readonly continuation: string;
 }
 
 /**
@@ -170,23 +172,23 @@ export function flattenSpanTree(nodes: ReadonlyArray<TraceSpanNode>): ReadonlyAr
   const pushSiblings = (
     siblings: ReadonlyArray<TraceSpanNode>,
     depth: number,
-    ancestorHasMoreSiblings: ReadonlyArray<boolean>,
+    continuation: string,
   ) => {
     for (let index = siblings.length - 1; index >= 0; index--) {
       stack.push({
         node: siblings[index]!,
         depth,
         isLastChild: index === siblings.length - 1,
-        ancestorHasMoreSiblings,
+        continuation,
       });
     }
   };
 
-  pushSiblings(nodes, 0, []);
+  pushSiblings(nodes, 0, "");
   while (stack.length > 0) {
-    const { node, depth, isLastChild, ancestorHasMoreSiblings } = stack.pop()!;
-    out.push({ span: node.span, depth, isLastChild, ancestorHasMoreSiblings });
-    pushSiblings(node.children, depth + 1, [...ancestorHasMoreSiblings, !isLastChild]);
+    const { node, depth, isLastChild, continuation } = stack.pop()!;
+    out.push({ span: node.span, depth, isLastChild, continuation });
+    pushSiblings(node.children, depth + 1, continuation + (isLastChild ? "   " : "│  "));
   }
   return out;
 }
