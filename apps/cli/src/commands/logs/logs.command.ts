@@ -1,8 +1,11 @@
+import { withManagedHandler } from "../../command-internal/command-executor.ts";
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { OptionalSubcommand } from "../../shared/output/optional-subcommand-usage.ts";
 import { Layer } from "effect";
 import { Command, Flag } from "effect/cli";
-import type * as CliCommand from "effect/cli/Command";
+import { withOutputFlagPolicy } from "../../command-internal/output-flag-policy.ts";
+import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
+import { LogsInputError } from "./logs.errors.ts";
 import { GLOBAL_OUTPUT_FORMATS } from "../../command-internal/global-flags.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose } from "../../command-internal/command-permissions/model.ts";
@@ -19,22 +22,9 @@ import { stdinLayer } from "../../shared/runtime/stdin.layer.ts";
 import { stackTargetResolverLayer, stackApiLayer } from "../../command-internal/stack-target.ts";
 import { logsTerminalLayer } from "./logs.browser.ts";
 import { logsClipboardLayer } from "./logs.clipboard.ts";
-import { logs, logsSources } from "./logs.handler.ts";
+import { logs } from "./logs.handler.ts";
+import { logsSourcesDelivery, sourcesConfig, stackFlags } from "./logs.sources.ts";
 
-const stackFlags = {
-  stack: Flag.String("stack").pipe(
-    Flag.withDescription(
-      "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack).",
-    ),
-    Flag.optional,
-  ),
-  // Hidden: the deprecated alias of --stack that `logs` shipped with; the handler prints the deprecation line.
-  stackId: Flag.String("stack-id").pipe(
-    Flag.withDescription("Deprecated: use --stack."),
-    Flag.withHidden,
-    Flag.optional,
-  ),
-};
 const config = {
   ...targetFlags({ subject: "log source", dbUrl: false }),
   ...stackFlags,
@@ -96,17 +86,6 @@ const config = {
     Flag.optional,
   ),
 };
-const sourcesConfig = {
-  ...targetFlags({ subject: "log source", dbUrl: false }),
-  ...stackFlags,
-  service: Flag.String("service").pipe(
-    Flag.withDescription("Describe one service."),
-    Flag.optional,
-  ),
-};
-
-export type LogsSourcesFlags = CliCommand.Command.Config.Infer<typeof sourcesConfig>;
-
 const readPermissions = (flags: ReadonlyArray<string>) =>
   compose(
     {
@@ -198,22 +177,19 @@ export const logsCommandFor = () =>
             branchResolution,
           ),
         ),
-        Command.withHandler((flags) =>
-          logsSources(flags).pipe(
-            withCommandTelemetry({
-              flags,
-              config: sourcesConfig,
-              outputFormats: GLOBAL_OUTPUT_FORMATS,
-            }),
-            withJsonErrorHandling,
-          ),
-        ),
-        Command.provide(stackTargetResolverLayer.pipe(Layer.provideMerge(stackApiLayer))),
-        Command.provide(
-          lazyManagementApiRuntimeLayer(["logs", "sources"]).pipe(
-            Layer.provide(identityStitchLayer),
-          ),
-        ),
+        withManagedHandler({
+          ...logsSourcesDelivery,
+          runtime: {
+            required: stackTargetResolverLayer.pipe(Layer.provideMerge(stackApiLayer)),
+            completion: lazyManagementApiRuntimeLayer(["logs", "sources"]).pipe(
+              Layer.provide(identityStitchLayer),
+            ),
+          },
+        }),
+        withOutputFlagPolicy({
+          unsupported: () =>
+            new LogsInputError({ message: unsupportedOutputFlagMessage("logs sources") }),
+        }),
         withTargetPolicy({
           group: "selectable",
           consent: "none",

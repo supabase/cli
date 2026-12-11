@@ -1,0 +1,492 @@
+{
+  "revision": "7cfd8db34b4fd7714f205ebb85a636c0d37b6332",
+  "argv": [],
+  "cases": {
+    "branches/populated/json": {
+      "exitCode": 0,
+      "stdout": "{\"branches\":[{\"id\":\"11111111-2222-4333-8444-555555555555\",\"name\":\"fixture\",\"project_ref\":\"aaaaaaaaaaaaaaaaaaaa\",\"parent_project_ref\":\"abcdefghijklmnopqrst\",\"is_default\":false,\"git_branch\":\"fixture\",\"persistent\":false,\"status\":\"MIGRATIONS_PASSED\",\"created_at\":\"2026-05-27T01:02:03Z\",\"updated_at\":\"2026-05-27T01:02:04Z\",\"with_data\":true}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/empty/json": {
+      "exitCode": 0,
+      "stdout": "{\"branches\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesListUnexpectedStatusError\",\"message\":\"unexpected list branch status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/env/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/populated/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"branches\":[{\"id\":\"11111111-2222-4333-8444-555555555555\",\"name\":\"fixture\",\"project_ref\":\"aaaaaaaaaaaaaaaaaaaa\",\"parent_project_ref\":\"abcdefghijklmnopqrst\",\"is_default\":false,\"git_branch\":\"fixture\",\"persistent\":false,\"status\":\"MIGRATIONS_PASSED\",\"created_at\":\"2026-05-27T01:02:03Z\",\"updated_at\":\"2026-05-27T01:02:04Z\",\"with_data\":true}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-10T17:35:48.485Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/empty/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"branches\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-10T17:35:48.590Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BranchesListUnexpectedStatusError\",\"message\":\"unexpected list branch status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-10T17:35:48.696Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/env/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-10T17:35:48.807Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/raw/populated/json": {
+      "exitCode": 0,
+      "stdout": "[\n  {\n    \"created_at\": \"2026-05-27T01:02:03Z\",\n    \"git_branch\": \"fixture\",\n    \"id\": \"11111111-2222-4333-8444-555555555555\",\n    \"is_default\": false,\n    \"name\": \"fixture\",\n    \"parent_project_ref\": \"abcdefghijklmnopqrst\",\n    \"persistent\": false,\n    \"project_ref\": \"aaaaaaaaaaaaaaaaaaaa\",\n    \"status\": \"MIGRATIONS_PASSED\",\n    \"updated_at\": \"2026-05-27T01:02:04Z\",\n    \"with_data\": true\n  }\n]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/raw/empty/json": {
+      "exitCode": 0,
+      "stdout": "[]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/raw/populated/yaml": {
+      "exitCode": 0,
+      "stdout": "- createdat: 2026-05-27T01:02:03Z\n  deletionscheduledat: null\n  gitbranch: fixture\n  id: 11111111-2222-4333-8444-555555555555\n  isdefault: false\n  latestcheckrunid: null\n  name: fixture\n  notifyurl: null\n  parentprojectref: abcdefghijklmnopqrst\n  persistent: false\n  prnumber: null\n  previewprojectstatus: null\n  projectref: aaaaaaaaaaaaaaaaaaaa\n  reviewrequestedat: null\n  status: MIGRATIONS_PASSED\n  updatedat: 2026-05-27T01:02:04Z\n  withdata: true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/raw/empty/yaml": {
+      "exitCode": 0,
+      "stdout": "[]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/raw/populated/toml": {
+      "exitCode": 0,
+      "stdout": "[[branches]]\n  CreatedAt = 2026-05-27T01:02:03Z\n  GitBranch = \"fixture\"\n  Id = \"11111111-2222-4333-8444-555555555555\"\n  IsDefault = false\n  Name = \"fixture\"\n  ParentProjectRef = \"abcdefghijklmnopqrst\"\n  Persistent = false\n  ProjectRef = \"aaaaaaaaaaaaaaaaaaaa\"\n  Status = \"MIGRATIONS_PASSED\"\n  UpdatedAt = 2026-05-27T01:02:04Z\n  WithData = true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "branches/raw/empty/toml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/populated/json": {
+      "exitCode": 0,
+      "stdout": "{\"functions\":[{\"id\":\"11111111-2222-4333-8444-555555555555\",\"slug\":\"hello\",\"name\":\"Hello\",\"status\":\"ACTIVE\",\"version\":2,\"created_at\":1687423025152,\"updated_at\":1687423025152,\"verify_jwt\":true,\"import_map\":false}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/empty/json": {
+      "exitCode": 0,
+      "stdout": "{\"functions\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"FunctionsListUnexpectedStatusError\",\"message\":\"unexpected list functions status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/env/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"FunctionsEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/populated/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"functions\":[{\"id\":\"11111111-2222-4333-8444-555555555555\",\"slug\":\"hello\",\"name\":\"Hello\",\"status\":\"ACTIVE\",\"version\":2,\"created_at\":1687423025152,\"updated_at\":1687423025152,\"verify_jwt\":true,\"import_map\":false}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-10T17:35:49.975Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/empty/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"functions\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-10T17:35:50.078Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"FunctionsListUnexpectedStatusError\",\"message\":\"unexpected list functions status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-10T17:35:50.185Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/env/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"FunctionsEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-10T17:35:50.293Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/raw/populated/json": {
+      "exitCode": 0,
+      "stdout": "[\n  {\n    \"created_at\": 1687423025152,\n    \"id\": \"11111111-2222-4333-8444-555555555555\",\n    \"import_map\": false,\n    \"name\": \"Hello\",\n    \"slug\": \"hello\",\n    \"status\": \"ACTIVE\",\n    \"updated_at\": 1687423025152,\n    \"verify_jwt\": true,\n    \"version\": 2\n  }\n]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/raw/empty/json": {
+      "exitCode": 0,
+      "stdout": "null\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/raw/populated/yaml": {
+      "exitCode": 0,
+      "stdout": "- createdat: 1687423025152\n  entrypointpath: null\n  ezbrsha256: null\n  id: 11111111-2222-4333-8444-555555555555\n  importmap: false\n  importmappath: null\n  name: Hello\n  slug: hello\n  status: ACTIVE\n  updatedat: 1687423025152\n  verifyjwt: true\n  version: 2\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/raw/empty/yaml": {
+      "exitCode": 0,
+      "stdout": "[]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/raw/populated/toml": {
+      "exitCode": 0,
+      "stdout": "[[functions]]\n  CreatedAt = 1687423025152\n  Id = \"11111111-2222-4333-8444-555555555555\"\n  ImportMap = false\n  Name = \"Hello\"\n  Slug = \"hello\"\n  Status = \"ACTIVE\"\n  UpdatedAt = 1687423025152\n  VerifyJwt = true\n  Version = 2\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/raw/empty/toml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/populated/json": {
+      "exitCode": 0,
+      "stdout": "{\"secrets\":[{\"name\":\"A\",\"value\":\"digest-a\"},{\"name\":\"Z\",\"value\":\"digest-z\"}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/empty/json": {
+      "exitCode": 0,
+      "stdout": "{\"secrets\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"SecretsListUnexpectedStatusError\",\"message\":\"unexpected list secrets status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/env/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SecretsEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/populated/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"secrets\":[{\"name\":\"A\",\"value\":\"digest-a\"},{\"name\":\"Z\",\"value\":\"digest-z\"}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-10T17:35:51.471Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/empty/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"secrets\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-10T17:35:51.576Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"SecretsListUnexpectedStatusError\",\"message\":\"unexpected list secrets status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-10T17:35:51.682Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/env/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SecretsEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-10T17:35:51.790Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/raw/populated/json": {
+      "exitCode": 0,
+      "stdout": "[\n  {\n    \"name\": \"A\",\n    \"value\": \"digest-a\"\n  },\n  {\n    \"name\": \"Z\",\n    \"value\": \"digest-z\"\n  }\n]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/raw/empty/json": {
+      "exitCode": 0,
+      "stdout": "[]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/raw/populated/yaml": {
+      "exitCode": 0,
+      "stdout": "- name: A\n  updatedat: null\n  value: digest-a\n- name: Z\n  updatedat: null\n  value: digest-z\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/raw/empty/yaml": {
+      "exitCode": 0,
+      "stdout": "[]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/raw/populated/toml": {
+      "exitCode": 0,
+      "stdout": "[[secrets]]\n  Name = \"A\"\n  Value = \"digest-a\"\n\n[[secrets]]\n  Name = \"Z\"\n  Value = \"digest-z\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "secrets/raw/empty/toml": {
+      "exitCode": 0,
+      "stdout": "secrets = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/secrets",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "backups/populated/json": {
+      "exitCode": 0,
+      "stdout": "{\"region\":\"us-east-1\",\"walg_enabled\":true,\"pitr_enabled\":true,\"backups\":[{\"id\":1,\"is_physical_backup\":true,\"status\":\"COMPLETED\",\"inserted_at\":\"2026-02-08T16:44:07Z\"}],\"physical_backup_data\":{},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "backups/empty/json": {
+      "exitCode": 0,
+      "stdout": "{\"region\":\"us-east-1\",\"walg_enabled\":true,\"pitr_enabled\":true,\"backups\":[],\"physical_backup_data\":{},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "backups/denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BackupListUnexpectedStatusError\",\"message\":\"unexpected list backup status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "backups/populated/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"region\":\"us-east-1\",\"walg_enabled\":true,\"pitr_enabled\":true,\"backups\":[{\"id\":1,\"is_physical_backup\":true,\"status\":\"COMPLETED\",\"inserted_at\":\"2026-02-08T16:44:07Z\"}],\"physical_backup_data\":{},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-10T17:35:52.854Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "backups/empty/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"region\":\"us-east-1\",\"walg_enabled\":true,\"pitr_enabled\":true,\"backups\":[],\"physical_backup_data\":{},\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-10T17:35:52.966Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "backups/denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BackupListUnexpectedStatusError\",\"message\":\"unexpected list backup status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-10T17:35:53.085Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "backups/raw/populated/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"backups\": [\n    {\n      \"id\": 1,\n      \"inserted_at\": \"2026-02-08T16:44:07Z\",\n      \"is_physical_backup\": true,\n      \"status\": \"COMPLETED\"\n    }\n  ],\n  \"physical_backup_data\": {},\n  \"pitr_enabled\": true,\n  \"region\": \"us-east-1\",\n  \"walg_enabled\": true\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "backups/raw/empty/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"backups\": null,\n  \"physical_backup_data\": {},\n  \"pitr_enabled\": true,\n  \"region\": \"us-east-1\",\n  \"walg_enabled\": true\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "backups/raw/populated/yaml": {
+      "exitCode": 0,
+      "stdout": "backups:\n    - id: 1\n      insertedat: \"2026-02-08T16:44:07Z\"\n      isphysicalbackup: true\n      status: COMPLETED\nphysicalbackupdata:\n    earliestphysicalbackupdateunix: null\n    latestphysicalbackupdateunix: null\npitrenabled: true\nregion: us-east-1\nwalgenabled: true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "backups/raw/empty/yaml": {
+      "exitCode": 0,
+      "stdout": "backups: []\nphysicalbackupdata:\n    earliestphysicalbackupdateunix: null\n    latestphysicalbackupdateunix: null\npitrenabled: true\nregion: us-east-1\nwalgenabled: true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "backups/raw/populated/toml": {
+      "exitCode": 0,
+      "stdout": "PitrEnabled = true\nRegion = \"us-east-1\"\nWalgEnabled = true\n\n[[Backups]]\n  Id = 1\n  InsertedAt = \"2026-02-08T16:44:07Z\"\n  IsPhysicalBackup = true\n  Status = \"COMPLETED\"\n\n[PhysicalBackupData]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "backups/raw/empty/toml": {
+      "exitCode": 0,
+      "stdout": "PitrEnabled = true\nRegion = \"us-east-1\"\nWalgEnabled = true\n\n[PhysicalBackupData]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

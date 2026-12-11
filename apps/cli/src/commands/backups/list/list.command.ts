@@ -6,10 +6,25 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { compose } from "../../../command-internal/command-permissions/model.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
-import { backupsList } from "./list.handler.ts";
+import { V1ListAllBackupsOutput } from "@supabase/api/effect";
+import { Schema, type Effect } from "effect";
+import { encodeEnv, encodeSortedJson } from "../../../command-internal/output.encoders.ts";
+import {
+  encodeStructYaml,
+  encodeStructToml,
+} from "../../../command-internal/struct-output.encoders.ts";
+import {
+  withManagedHandler,
+  type V3ResultEncodeContext,
+} from "../../../command-internal/command-executor.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
+import {
+  backupsList,
+  BACKUPS_RESPONSE_SHAPE,
+  renderPitrTable,
+  renderLogicalTable,
+} from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
@@ -19,6 +34,36 @@ const config = {
 } as const;
 
 export type BackupsListFlags = CliCommand.Command.Config.Infer<typeof config>;
+
+export const backupsListDelivery = {
+  config,
+  handler: backupsList,
+  resolveProject: (flags: BackupsListFlags) => resolveProjectTarget(flags),
+  output: V1ListAllBackupsOutput.mapFields((fields) => ({
+    ...fields,
+    message: Schema.Literal(""),
+  })),
+  hooks: {
+    onV3ResultEncode: (
+      {
+        output: { message: _message, ...response },
+      }: Effect.Success<ReturnType<typeof backupsList>>,
+      { format, outputFlag }: V3ResultEncodeContext,
+    ) => {
+      if (outputFlag === "json")
+        return encodeSortedJson(response, { nullForEmptyArrays: ["backups"] });
+      if (outputFlag === "yaml") return encodeStructYaml(response, BACKUPS_RESPONSE_SHAPE);
+      if (outputFlag === "toml")
+        return encodeStructToml(
+          { ...response, backups: response.backups.length ? response.backups : undefined },
+          BACKUPS_RESPONSE_SHAPE,
+        );
+      if (outputFlag === "env") return encodeEnv(response) + "\n";
+      if (format === "text")
+        return response.backups.length ? renderLogicalTable(response) : renderPitrTable(response);
+    },
+  },
+};
 
 export const backupsListCommand = Command.make("list", config).pipe(
   withSidebar({ title: "List available physical backups" }),
@@ -42,9 +87,9 @@ export const backupsListCommand = Command.make("list", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    backupsList(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["backups", "list"])),
+  withManagedHandler({
+    ...backupsListDelivery,
+    runtime: managementApiRuntime(["backups", "list"]),
+  }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
 );

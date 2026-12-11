@@ -12,6 +12,8 @@ import { scenarios } from "./scenarios.ts";
 import { login } from "./association.scenario.ts";
 import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
+import { hostedInventory } from "./hosted-inventory.scenario.ts";
+import { inventoryVariants } from "./inventory-variants.scenario.ts";
 import {
   functionsDelete,
   functionsDeploy,
@@ -147,7 +149,18 @@ for (const scenario of scenarios) {
             expect(compare(actual)).toEqual(compare(expected));
             return;
           }
-          expect(actual.stderr).toBe(expected.stderr);
+          if (
+            scenario === inventoryVariants &&
+            testCase.name === `logs/alias-before-legacy-output/${testCase.format}`
+          ) {
+            // The executor rejects -o before the handler can warn about --stack-id.
+            expect(expected.stderr).toBe(
+              "Flag --stack-id has been deprecated, use --stack instead.\n",
+            );
+            expect(actual.stderr).toBe("");
+          } else {
+            expect(actual.stderr).toBe(expected.stderr);
+          }
           if (scenario === login && testCase.name === `${testCase.format}-profile-write-failure`) {
             // See README.md's approved login difference. Drop only the premature success record.
             const [success, error, end, extra] = normalizeStdout(
@@ -163,6 +176,20 @@ for (const scenario of scenarios) {
             expect(end).toBe("");
             expect(extra).toBeUndefined();
             expect(normalizeStdout(testCase.format, actual.stdout)).toBe(`${error}\n`);
+          } else if (
+            scenario === hostedInventory &&
+            /^(branches|functions|secrets)\/env\/(json|stream-json)$/.test(testCase.name)
+          ) {
+            // Managed failure delivery adds target; all other envelope bytes stay unchanged.
+            const historical = normalizeStdout(testCase.format, expected.stdout);
+            const target = {
+              kind: "linked",
+              project_ref: "abcdefghijklmnopqrst",
+              environment: "unverified",
+            };
+            expect(normalizeStdout(testCase.format, actual.stdout)).toBe(
+              historical.replace(/^\{/, `{"target":${JSON.stringify(target)},`),
+            );
           } else {
             expect(normalizeStdout(testCase.format, actual.stdout, testCase.jsonSequence)).toBe(
               normalizeStdout(testCase.format, expected.stdout, testCase.jsonSequence),

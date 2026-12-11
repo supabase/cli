@@ -1,4 +1,6 @@
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 
 import { jsonResponse } from "../../../tests/helpers/command-mocks.ts";
 import { describeHostedTargetSelection } from "../../../tests/helpers/hosted-target-selection.ts";
@@ -7,7 +9,7 @@ import { branchesCreate } from "./create/create.handler.ts";
 import { runBranchesDelete } from "./delete/delete.test-helper.ts";
 import { branchesDisable } from "./disable/disable.handler.ts";
 import { branchesGet } from "./get/get.handler.ts";
-import { branchesList } from "./list/list.handler.ts";
+import { branchesListDelivery } from "./list/list.command.ts";
 import { branchesPause } from "./pause/pause.handler.ts";
 import { branchesUnpause } from "./unpause/unpause.handler.ts";
 import { branchesUpdate } from "./update/update.handler.ts";
@@ -61,7 +63,10 @@ const respondWithBranch = (lookupRef: string) => (request: Parameters<typeof jso
 describeHostedTargetSelection("branches list", {
   mode: "parent",
   respond: respondWithBranch(BRANCH_PROJECT_REF),
-  run: (flags) => branchesList(flags),
+  run: (flags) =>
+    CommandExecutor.use((executor) =>
+      executor.run({ owner: "executor", ...branchesListDelivery }, flags, Layer.empty),
+    ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["branches", "list"])])),
 });
 
 describeHostedTargetSelection("branches create", {

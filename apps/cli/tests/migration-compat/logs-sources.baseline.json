@@ -1,0 +1,78 @@
+{
+  "revision": "7cfd8db34b4fd7714f205ebb85a636c0d37b6332",
+  "argv": ["logs", "sources", "--output-format", "<format>"],
+  "cases": {
+    "catalog/json": {
+      "exitCode": 0,
+      "stdout": "[\n  {\n    \"service\": \"edge\",\n    \"sql\": \"logs WHERE source = 'edge_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\",\n      \"level\"\n    ],\n    \"levels\": [\n      \"error\",\n      \"warn\",\n      \"info\"\n    ],\n    \"severity\": \"Derived from service fields; unknown stays unknown.\",\n    \"kinds\": []\n  },\n  {\n    \"service\": \"postgres\",\n    \"sql\": \"logs WHERE source = 'postgres_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\",\n      \"level\"\n    ],\n    \"levels\": [\n      \"error\",\n      \"warn\",\n      \"info\",\n      \"debug\",\n      \"log\",\n      \"notice\"\n    ],\n    \"severity\": \"Derived from service fields; unknown stays unknown.\",\n    \"kinds\": []\n  },\n  {\n    \"service\": \"postgrest\",\n    \"sql\": \"logs WHERE source = 'postgrest_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\"\n    ],\n    \"levels\": [],\n    \"severity\": null,\n    \"kinds\": []\n  },\n  {\n    \"service\": \"auth\",\n    \"sql\": \"logs WHERE source = 'auth_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\",\n      \"level\"\n    ],\n    \"levels\": [\n      \"error\",\n      \"warn\",\n      \"info\",\n      \"debug\",\n      \"log\",\n      \"notice\"\n    ],\n    \"severity\": \"Derived from service fields; unknown stays unknown.\",\n    \"kinds\": []\n  },\n  {\n    \"service\": \"auth-audit\",\n    \"sql\": \"logs WHERE source = 'auth_audit_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\"\n    ],\n    \"levels\": [],\n    \"severity\": null,\n    \"kinds\": []\n  },\n  {\n    \"service\": \"storage\",\n    \"sql\": \"logs WHERE source = 'storage_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\"\n    ],\n    \"levels\": [],\n    \"severity\": null,\n    \"kinds\": []\n  },\n  {\n    \"service\": \"realtime\",\n    \"sql\": \"logs WHERE source = 'realtime_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\"\n    ],\n    \"levels\": [],\n    \"severity\": null,\n    \"kinds\": []\n  },\n  {\n    \"service\": \"functions\",\n    \"sql\": \"logs WHERE source = 'function_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\",\n      \"level\",\n      \"resource\"\n    ],\n    \"levels\": [\n      \"error\",\n      \"warn\",\n      \"info\",\n      \"debug\",\n      \"log\",\n      \"notice\"\n    ],\n    \"severity\": \"Derived from service fields; unknown stays unknown.\",\n    \"kinds\": []\n  },\n  {\n    \"service\": \"function-edge\",\n    \"sql\": \"logs WHERE source = 'function_edge_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\",\n      \"level\",\n      \"resource\"\n    ],\n    \"levels\": [\n      \"error\",\n      \"warn\",\n      \"info\"\n    ],\n    \"severity\": \"Derived from service fields; unknown stays unknown.\",\n    \"kinds\": []\n  },\n  {\n    \"service\": \"supavisor\",\n    \"sql\": \"logs WHERE source = 'supavisor_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\"\n    ],\n    \"levels\": [],\n    \"severity\": null,\n    \"kinds\": []\n  },\n  {\n    \"service\": \"pgbouncer\",\n    \"sql\": \"logs WHERE source = 'pgbouncer_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\"\n    ],\n    \"levels\": [],\n    \"severity\": null,\n    \"kinds\": []\n  },\n  {\n    \"service\": \"pg-upgrade\",\n    \"sql\": \"logs WHERE source = 'pg_upgrade_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\"\n    ],\n    \"levels\": [],\n    \"severity\": null,\n    \"kinds\": []\n  }\n]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "detail/json": {
+      "exitCode": 0,
+      "stdout": "[\n  {\n    \"service\": \"postgres\",\n    \"sql\": \"logs WHERE source = 'postgres_logs'\",\n    \"filters\": [\n      \"service\",\n      \"search\",\n      \"since\",\n      \"level\"\n    ],\n    \"levels\": [\n      \"error\",\n      \"warn\",\n      \"info\",\n      \"debug\",\n      \"log\",\n      \"notice\"\n    ],\n    \"severity\": \"Derived from service fields; unknown stays unknown.\",\n    \"kinds\": []\n  }\n]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "unknown/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"LogsInputError\",\"message\":\"Unknown or disabled hosted service. Use logs sources --remote.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "remote-stack/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"LogsInputError\",\"message\":\"--stack is a local selector.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "local-disabled/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"LogsInputError\",\"message\":\"Local log discovery requires the experimental stack backend. Run `supabase init` and set `experimental.stack.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1. Or use --remote for hosted sources.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy-output/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"LogsInputError\",\"message\":\"the -o/--output flag is not supported by logs sources; use --output-format json|stream-json instead.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "catalog/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":[{\"service\":\"edge\",\"sql\":\"logs WHERE source = 'edge_logs'\",\"filters\":[\"service\",\"search\",\"since\",\"level\"],\"levels\":[\"error\",\"warn\",\"info\"],\"severity\":\"Derived from service fields; unknown stays unknown.\",\"kinds\":[]},{\"service\":\"postgres\",\"sql\":\"logs WHERE source = 'postgres_logs'\",\"filters\":[\"service\",\"search\",\"since\",\"level\"],\"levels\":[\"error\",\"warn\",\"info\",\"debug\",\"log\",\"notice\"],\"severity\":\"Derived from service fields; unknown stays unknown.\",\"kinds\":[]},{\"service\":\"postgrest\",\"sql\":\"logs WHERE source = 'postgrest_logs'\",\"filters\":[\"service\",\"search\",\"since\"],\"levels\":[],\"severity\":null,\"kinds\":[]},{\"service\":\"auth\",\"sql\":\"logs WHERE source = 'auth_logs'\",\"filters\":[\"service\",\"search\",\"since\",\"level\"],\"levels\":[\"error\",\"warn\",\"info\",\"debug\",\"log\",\"notice\"],\"severity\":\"Derived from service fields; unknown stays unknown.\",\"kinds\":[]},{\"service\":\"auth-audit\",\"sql\":\"logs WHERE source = 'auth_audit_logs'\",\"filters\":[\"service\",\"search\",\"since\"],\"levels\":[],\"severity\":null,\"kinds\":[]},{\"service\":\"storage\",\"sql\":\"logs WHERE source = 'storage_logs'\",\"filters\":[\"service\",\"search\",\"since\"],\"levels\":[],\"severity\":null,\"kinds\":[]},{\"service\":\"realtime\",\"sql\":\"logs WHERE source = 'realtime_logs'\",\"filters\":[\"service\",\"search\",\"since\"],\"levels\":[],\"severity\":null,\"kinds\":[]},{\"service\":\"functions\",\"sql\":\"logs WHERE source = 'function_logs'\",\"filters\":[\"service\",\"search\",\"since\",\"level\",\"resource\"],\"levels\":[\"error\",\"warn\",\"info\",\"debug\",\"log\",\"notice\"],\"severity\":\"Derived from service fields; unknown stays unknown.\",\"kinds\":[]},{\"service\":\"function-edge\",\"sql\":\"logs WHERE source = 'function_edge_logs'\",\"filters\":[\"service\",\"search\",\"since\",\"level\",\"resource\"],\"levels\":[\"error\",\"warn\",\"info\"],\"severity\":\"Derived from service fields; unknown stays unknown.\",\"kinds\":[]},{\"service\":\"supavisor\",\"sql\":\"logs WHERE source = 'supavisor_logs'\",\"filters\":[\"service\",\"search\",\"since\"],\"levels\":[],\"severity\":null,\"kinds\":[]},{\"service\":\"pgbouncer\",\"sql\":\"logs WHERE source = 'pgbouncer_logs'\",\"filters\":[\"service\",\"search\",\"since\"],\"levels\":[],\"severity\":null,\"kinds\":[]},{\"service\":\"pg-upgrade\",\"sql\":\"logs WHERE source = 'pg_upgrade_logs'\",\"filters\":[\"service\",\"search\",\"since\"],\"levels\":[],\"severity\":null,\"kinds\":[]}],\"timestamp\":\"2026-12-10T17:32:29.941Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "detail/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":[{\"service\":\"postgres\",\"sql\":\"logs WHERE source = 'postgres_logs'\",\"filters\":[\"service\",\"search\",\"since\",\"level\"],\"levels\":[\"error\",\"warn\",\"info\",\"debug\",\"log\",\"notice\"],\"severity\":\"Derived from service fields; unknown stays unknown.\",\"kinds\":[]}],\"timestamp\":\"2026-12-10T17:32:30.054Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "unknown/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"LogsInputError\",\"message\":\"Unknown or disabled hosted service. Use logs sources --remote.\"},\"timestamp\":\"2026-12-10T17:32:30.163Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "remote-stack/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"LogsInputError\",\"message\":\"--stack is a local selector.\"},\"timestamp\":\"2026-12-10T17:32:30.273Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "local-disabled/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"LogsInputError\",\"message\":\"Local log discovery requires the experimental stack backend. Run `supabase init` and set `experimental.stack.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1. Or use --remote for hosted sources.\"},\"timestamp\":\"2026-12-10T17:32:30.379Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy-output/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"LogsInputError\",\"message\":\"the -o/--output flag is not supported by logs sources; use --output-format json|stream-json instead.\"},\"timestamp\":\"2026-12-10T17:32:30.478Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}

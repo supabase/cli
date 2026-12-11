@@ -27,8 +27,7 @@ import { mockOutput, mockRuntimeInfo } from "../../../tests/helpers/mocks.ts";
 import { DbExecError } from "../../command-internal/db-connection.errors.ts";
 import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { commandRuntimeLayer } from "../runtime/command-runtime.layer.ts";
-import { resolveProjectsListProject } from "../../commands/projects/list/list.command.ts";
-import { projectsList } from "../../commands/projects/list/list.handler.ts";
+import { projectsListDelivery } from "../../commands/projects/list/list.command.ts";
 import { withTraceExport, type TraceSettings } from "./trace-export.layer.ts";
 
 interface ExportedAttribute {
@@ -343,11 +342,7 @@ describe("withTraceExport around a command handler", () => {
       });
 
       yield* CommandExecutor.use((executor) =>
-        executor.run(
-          { owner: "handler", resolveProject: resolveProjectsListProject, handler: projectsList },
-          {},
-          Layer.empty,
-        ),
+        executor.run({ owner: "executor", ...projectsListDelivery }, {}, Layer.empty),
       ).pipe(
         Effect.provide([commandExecutorLayer, commandRuntimeLayer(["projects", "list"])]),
         Effect.provide(layer),

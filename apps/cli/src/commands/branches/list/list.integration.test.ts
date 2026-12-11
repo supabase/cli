@@ -1,6 +1,22 @@
 import type { V1ListAllBranchesOutput, V1ListAllProjectsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Option, Path, Schema } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+} from "effect";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
@@ -15,7 +31,12 @@ import {
 } from "../../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
-import { branchesList } from "./list.handler.ts";
+import { branchesListDelivery, type BranchesListFlags } from "./list.command.ts";
+
+const branchesList = (flags: BranchesListFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...branchesListDelivery }, flags, Layer.empty),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["branches", "list"])]));
 
 type Branches = typeof V1ListAllBranchesOutput.Type;
 
@@ -101,6 +122,7 @@ interface SetupOpts {
   readonly response?: Branches;
   readonly status?: number;
   readonly network?: "fail";
+  readonly respond?: NonNullable<Parameters<typeof mockCommandPlatformApi>[0]>["handler"];
   readonly projectId?: Option.Option<string>;
 }
 
@@ -128,6 +150,7 @@ function setupTracked(opts: SetupOpts = {}) {
   const api = mockCommandPlatformApi({
     response: { status: opts.status ?? 200, body: opts.response ?? [SAMPLE_BRANCH] },
     network: opts.network,
+    handler: opts.respond,
   });
   const cliSettings = mockCommandSettings({ workdir: tempRoot.current });
   const telemetry = mockTelemetryStateTracked();
@@ -138,11 +161,33 @@ function setupTracked(opts: SetupOpts = {}) {
     cliSettings,
     telemetry: telemetry.layer,
     linkedProjectCache: cache.layer,
+    outputFlag: Option.fromUndefinedOr(opts.outputFlag),
   });
   return { layer, out, api, telemetry, cache };
 }
 
 describe("branches list integration", () => {
+  it.effect("caches the resolved ref and flushes once when the fetch is interrupted", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const { layer, out, telemetry, cache } = setupTracked({
+        format: "json",
+        respond: () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+      });
+      const fiber = yield* branchesList({ remote: Option.none(), projectRef: Option.none() }).pipe(
+        Effect.provide(layer),
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(started);
+      yield* Fiber.interrupt(fiber);
+      const exit = yield* Fiber.await(fiber);
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+      expect(out.stdoutText).toBe("");
+      expect(cache.cachedRef).toBe(VALID_REF);
+      expect(cache.cacheCount).toBe(1);
+      expect(telemetry.flushCount).toBe(1);
+    }),
+  );
   it.effect("renders a Glamour table with all 8 columns in text mode", () => {
     const { layer, out } = setup({ response: [SAMPLE_BRANCH] });
     return Effect.gen(function* () {
@@ -182,9 +227,9 @@ describe("branches list integration", () => {
     const { layer, out } = setup({ format: "json", response: [SAMPLE_BRANCH] });
     return Effect.gen(function* () {
       yield* branchesList({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ branches: [SAMPLE_BRANCH] });
+      const result: unknown = JSON.parse(out.stdoutText);
+      expect(result).toBeDefined();
+      expect(result).toMatchObject({ branches: [SAMPLE_BRANCH] });
     }).pipe(Effect.provide(layer));
   });
 
@@ -192,7 +237,7 @@ describe("branches list integration", () => {
     const { layer, out } = setup({ format: "stream-json", response: [SAMPLE_BRANCH] });
     return Effect.gen(function* () {
       yield* branchesList({ remote: Option.none(), projectRef: Option.none() });
-      expect(out.messages.find((m) => m.type === "success")).toBeDefined();
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -609,13 +654,15 @@ describe("branches list integration", () => {
     };
 
     it.effect("marks the linked branch's NAME cell with (active) and no other row", () => {
-      const { layer, out, workdir } = setup({
+      const { layer, out, workdir, api } = setup({
         projectId: Option.none(),
         response: [SAMPLE_BRANCH, OTHER_BRANCH],
       });
       return Effect.gen(function* () {
         yield* writeProjectRefFile(workdir, SAMPLE_BRANCH.project_ref);
+        yield* writeLinkedProjectCacheFile(workdir, PARENT_REF);
         yield* branchesList({ remote: Option.none(), projectRef: Option.none() });
+        expect(api.requests.at(-1)?.url).toContain(`/v1/projects/${PARENT_REF}/branches`);
         expect(out.stdoutText).toContain("feat-1 (active)");
         expect(out.stdoutText).not.toContain("other (active)");
       }).pipe(Effect.provide(layer));
@@ -648,8 +695,8 @@ describe("branches list integration", () => {
         return Effect.gen(function* () {
           yield* writeProjectRefFile(workdir, SAMPLE_BRANCH.project_ref);
           yield* branchesList({ remote: Option.none(), projectRef: Option.none() });
-          const success = out.messages.find((m) => m.type === "success");
-          expect(success?.data).toEqual({ branches: [SAMPLE_BRANCH] });
+          const result: unknown = JSON.parse(out.stdoutText);
+          expect(result).toEqual({ branches: [SAMPLE_BRANCH], message: "" });
         }).pipe(Effect.provide(layer));
       },
     );

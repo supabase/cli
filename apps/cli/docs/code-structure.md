@@ -29,19 +29,21 @@ This split keeps the service contract readable on its own and prevents large imp
 
 For managed commands, the executor runs `hooks.onResultReady` and writes the machine result only after required cleanup succeeds. Messages written inside the handler can appear before cleanup. A command can adopt the shared lifecycle without changing what it writes to stdout or stderr.
 
-| Interface                                                       | Responsibility                                                                                                                                                 |
-| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Declaration (`withManagedHandler` or `withLegacyOutputHandler`) | Connect parsed inputs to the handler and choose who writes the final result. For managed output, declare the result schema in `output`.                        |
-| `handler`                                                       | Run the command's operation. A managed handler returns `{ output: data }`; a legacy-output handler writes its own result.                                      |
-| `CommandUX`                                                     | Show tasks, request hosted mutation consent, and write human-facing messages. Its stdout helpers emit text only in text mode.                                  |
-| `hooks.onFlagsParsed`                                           | Check parsed input before required services are built. Return `Effect.fail(error)` to skip project resolution and the handler and use normal failure delivery. |
-| `hooks.onResultReady`                                           | Present a managed result after required cleanup succeeds and before machine output is written. Use this for final text, not for encoding the result.           |
-| `CommandExecutor.run`                                           | Coordinate project resolution, handler execution, cleanup, and telemetry. For managed commands, encode and deliver the machine result and report failures.     |
+| Interface                                                       | Responsibility                                                                                                                                                                                                                               |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Declaration (`withManagedHandler` or `withLegacyOutputHandler`) | Connect parsed inputs to the handler and choose who writes the final result. For managed output, declare the result schema in `output`.                                                                                                      |
+| `handler`                                                       | Run the command's operation. A managed handler returns `{ output: data }`; a legacy-output handler writes its own result.                                                                                                                    |
+| `CommandUX`                                                     | Show tasks, request hosted mutation consent, and write human-facing messages. Its stdout helpers emit text only in text mode.                                                                                                                |
+| `hooks.onFlagsParsed`                                           | Check parsed input before required services are built. Return `Effect.fail(error)` to skip project resolution and the handler and use normal failure delivery.                                                                               |
+| `hooks.onResultReady`                                           | Present a managed result after required cleanup succeeds and before machine output is written. Use this for final text, not for encoding the result.                                                                                         |
+| `hooks.onV3ResultEncode`                                        | v3 compatibility only. Return the exact stdout a shipped command wrote where standard delivery would change the bytes, or `undefined` for standard delivery. The executor does the write. Removed in v4; new commands use standard delivery. |
+| `CommandExecutor.run`                                           | Coordinate project resolution, handler execution, cleanup, and telemetry. For managed commands, encode and deliver the machine result and report failures.                                                                                   |
 
 Choose the handler by who writes the final result:
 
 - Use `withManagedHandler` for a finite result. Declare `output: ResultSchema` and return `{ output: data }` from the handler, where `data` matches `ResultSchema`. The executor writes the machine result. See [`branches delete`](../src/commands/branches/delete/delete.command.ts).
-- Use `withLegacyOutputHandler` when adopting the shared lifecycle while preserving a command's existing output writer. See [`projects list`](../src/commands/projects/list/list.command.ts).
+- Use `withLegacyOutputHandler` when adopting the shared lifecycle while preserving a command's existing output writer.
+- To keep shipped v3 bytes under `withManagedHandler`, return them from `hooks.onV3ResultEncode`. See [`projects list`](../src/commands/projects/list/list.command.ts).
 - If the primary result is a byte stream, keep the existing handler. Neither declaration provides executor-owned streaming. Reading a stream internally does not prevent a command from returning a finite result.
 
 Register managed commands with `Command.make`. Every executor-owned declaration requires the same

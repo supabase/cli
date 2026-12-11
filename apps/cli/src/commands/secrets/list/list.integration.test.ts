@@ -1,8 +1,12 @@
 import { type V1ListAllProjectsOutput, type V1ListAllSecretsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Option, Schema } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
   VALID_REF,
@@ -15,7 +19,12 @@ import {
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
-import { secretsList } from "./list.handler.ts";
+import { secretsListDelivery, type SecretsListFlags } from "./list.command.ts";
+
+const secretsList = (flags: SecretsListFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...secretsListDelivery }, flags, Layer.empty),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["secrets", "list"])]));
 
 type SecretsResponse = typeof V1ListAllSecretsOutput.Type;
 
@@ -120,9 +129,9 @@ describe("secrets list integration", () => {
     const { layer, out } = setup({ format: "json", response: SAMPLE_SECRETS });
     return Effect.gen(function* () {
       yield* secretsList({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({
+      const result: unknown = JSON.parse(out.stdoutText);
+      expect(result).toBeDefined();
+      expect(result).toMatchObject({
         secrets: [
           { name: "BAR", value: "digest-bar" },
           { name: "FOO", value: "digest-foo" },
@@ -135,8 +144,7 @@ describe("secrets list integration", () => {
     const { layer, out } = setup({ format: "stream-json", response: SAMPLE_SECRETS });
     return Effect.gen(function* () {
       yield* secretsList({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -333,13 +341,11 @@ describe("secrets list integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("withJsonErrorHandling emits a fail event in JSON mode on 503", () => {
+  it.effect("emits one fail event in JSON mode on 503", () => {
     const { layer, out } = setup({ format: "json", status: 503, response: [] });
     return Effect.gen(function* () {
-      yield* secretsList({ remote: Option.none(), projectRef: Option.none() }).pipe(
-        withJsonErrorHandling,
-      );
-      expect(out.messages.some((m) => m.type === "fail")).toBe(true);
+      yield* secretsList({ remote: Option.none(), projectRef: Option.none() }).pipe(Effect.exit);
+      expect(out.messages.filter((m) => m.type === "fail")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
