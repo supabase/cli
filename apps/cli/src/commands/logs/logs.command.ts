@@ -142,12 +142,12 @@ const logsReadFlags = [
 
 export const logsCommandFor = () =>
   Command.make("logs", config).pipe(
-    withSidebar({ category: "logs", title: "Browse local or hosted logs" }),
+    withSidebar({ category: "logs" }),
     Command.annotate(OptionalSubcommand, true),
-    Command.withShortDescription("Browse local or hosted logs"),
     Command.withDescription(
       "Browse local or hosted logs. Arrows select, Enter details, C copies, L loads more logs, and q quits. Custom SQL uses L to rerun. Pipes and machine output read once. Explicit --output-format text disables the viewer. Use --output-format json|stream-json for structured output; -o/--output is unsupported.",
     ),
+    Command.withShortDescription("Browse local or hosted logs"),
     Command.withExamples([
       {
         command: "supabase logs --remote --service postgres --level error --since 30m",
@@ -188,11 +188,10 @@ export const logsCommandFor = () =>
     }),
     Command.withSubcommands([
       Command.make("sources", sourcesConfig).pipe(
-        withSidebar({ title: "List supported log sources and filters" }),
-        Command.withShortDescription("List supported log sources and filters"),
         Command.withDescription(
           "List supported sources and filters. Hosted entries describe capabilities and do not imply that rows exist. Local entries list retained stack instances. Use --output-format json|stream-json for structured output; -o/--output is unsupported.",
         ),
+        Command.withShortDescription("List supported log sources and filters"),
         withPermissions(
           compose(
             { operations: [], noApiEffectFlags: logsReadFlags },
