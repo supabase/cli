@@ -238,7 +238,6 @@ export function mockOutput(
     interactive?: boolean;
     confirmRelogin?: boolean;
     confirmLogout?: boolean;
-    promptTextFail?: boolean;
     promptConfirmFail?: boolean;
     promptTextResponses?: ReadonlyArray<string>;
     promptSelectResponses?: ReadonlyArray<string>;
@@ -400,35 +399,22 @@ export function mockOutput(
               progressEvents.push({ type: "stop", message: msg });
             }),
         })),
-      promptText: (() => {
-        let callCount = 0;
-        return (
-          message: string,
-          options?: {
-            defaultValue?: string;
-            initialValue?: string;
-            validate?: (v: string) => string | undefined;
-          },
-        ) => {
-          callCount++;
-          promptTextCalls.push({ message, opts: options });
-          // Runs the validate callback so both branches get coverage.
-          if (options?.validate) {
-            options.validate(""); // returns an error message
-            options.validate("123456"); // returns undefined
-          }
-          // Fails the verification prompt (2nd call), not the "Press Enter" prompt (1st call).
-          if (opts.promptTextFail && callCount > 1) {
-            return Effect.fail(
-              new NonInteractiveError({
-                detail: "Prompt cancelled",
-                suggestion: "Run in interactive mode",
-              }),
-            );
-          }
-          return Effect.succeed(promptTextResponses.shift() ?? "123456");
-        };
-      })(),
+      promptText: (
+        message: string,
+        options?: {
+          defaultValue?: string;
+          initialValue?: string;
+          validate?: (v: string) => string | undefined;
+        },
+      ) => {
+        promptTextCalls.push({ message, opts: options });
+        // Runs the validate callback so both branches get coverage.
+        if (options?.validate) {
+          options.validate(""); // returns an error message
+          options.validate("123456"); // returns undefined
+        }
+        return Effect.succeed(promptTextResponses.shift() ?? "123456");
+      },
       promptPassword: () => Effect.succeed(promptPasswordResponses.shift() ?? ""),
       promptConfirm: (message, promptOptions) =>
         Effect.sync(() => {

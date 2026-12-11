@@ -75,7 +75,6 @@ interface SetupOpts {
   readonly keygenFails?: boolean;
   readonly tokenName?: string;
   readonly saveFails?: boolean;
-  readonly promptTextFail?: boolean;
   readonly profileFlag?: string;
   readonly profileEnvValue?: Option.Option<string>;
   readonly homeDir?: string;
@@ -94,7 +93,7 @@ function flags(overrides: Partial<LoginFlags> = {}): LoginFlags {
 
 function setupLogin(opts: SetupOpts = {}) {
   const isTTY = opts.isTTY ?? false;
-  const out = mockOutput({ format: opts.format ?? "text", promptTextFail: opts.promptTextFail });
+  const out = mockOutput({ format: opts.format ?? "text" });
   const telemetry = mockTelemetryStateTracked();
   const credentials = mockCommandCredentialsTracked({ saveFails: opts.saveFails });
   const crypto = mockLoginCrypto({
@@ -406,6 +405,7 @@ describe("login integration", () => {
 
   for (const format of ["json", "stream-json", "text"] as const) {
     for (const browser of [false, true]) {
+      if (browser && format !== "text") continue;
       const flow = browser ? "browser" : "token";
       const input = browser ? flags() : flags({ token: Option.some(VALID_TOKEN) });
       const browserLink = `${openBrowserBanner}Here is your login link in case browser did not open ${loginUrl("my-machine")}\n\n`;
@@ -639,14 +639,19 @@ describe("login integration", () => {
     );
   });
 
-  it.effect("browser flow in json mode fails cleanly at the prompt", () => {
-    const { layer } = setupLogin({ format: "json", isTTY: true, promptTextFail: true });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(login(flags()));
-      expect(Exit.isFailure(exit)).toBe(true);
-      if (Exit.isFailure(exit)) {
-        expect(Cause.pretty(exit.cause)).toContain("NonInteractiveError");
-      }
-    }).pipe(Effect.provide(layer));
-  });
+  for (const format of ["json", "stream-json"] as const) {
+    it.effect(`${format}: fails in a TTY with no token before any prompt`, () => {
+      const { layer, out } = setupLogin({ format, isTTY: true });
+      return Effect.gen(function* () {
+        const exit = yield* Effect.exit(login(flags()));
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const causeText = Cause.pretty(exit.cause);
+          expect(causeText).toContain("LoginMissingTokenError");
+          expect(causeText).toContain("Cannot use automatic login flow with machine-readable");
+        }
+        expect(out.promptTextCalls).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    });
+  }
 });
