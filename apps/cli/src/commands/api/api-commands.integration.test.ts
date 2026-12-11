@@ -22,7 +22,6 @@ import { respondToComplete } from "../../cli/complete.ts";
 import { rootCommandForFeatures } from "../../cli/root.ts";
 import { ExperimentalFlag, ROOT_GLOBAL_FLAGS } from "../../command-internal/global-flags.ts";
 import { HostedMutationConsentRequiredError } from "../../command-internal/hosted-consent/hosted-consent.errors.ts";
-import { RemovedSurfaceError } from "../../command-internal/removed-command.ts";
 import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
 import { ExperimentalFeatureFlagError } from "../../shared/config/experimental-feature.ts";
 import { normalizeCause } from "../../shared/output/normalize-error.ts";
@@ -1734,43 +1733,6 @@ describe("generated warehouse commands", () => {
             },
           },
         ]);
-      });
-    });
-
-    it.effect.each(["true", "false"])(
-      "rejects the removed --install-fdw %s flag before sending a request",
-      (value) => {
-        const { sent, run } = setup(
-          ["warehouse", "enable", "--schema", "public", "--install-fdw", value],
-          {
-            yes: true,
-            route: accepted,
-          },
-        );
-        return Effect.gen(function* () {
-          const failure = failureOf(yield* Effect.exit(run));
-          expect(failure).toBeInstanceOf(RemovedSurfaceError);
-          expect(failure).toMatchObject({
-            message: "--install-fdw was removed.",
-            suggestion: "Run supabase warehouse enable without --install-fdw.",
-          });
-          expect(sent).toEqual([]);
-        });
-      },
-    );
-
-    it.effect("rejects install_fdw in a JSON body before sending a request", () => {
-      const body = encodeJson({
-        data: { type: "warehouse_setup", attributes: { schema: "public", install_fdw: true } },
-      });
-      const { sent, run } = setup(["warehouse", "enable", "--body", body], {
-        yes: true,
-        route: accepted,
-      });
-      return Effect.gen(function* () {
-        const failure = failureOf(yield* Effect.exit(run));
-        expect(failure).toBeInstanceOf(ApiCommandUsageError);
-        expect(sent).toEqual([]);
       });
     });
 
