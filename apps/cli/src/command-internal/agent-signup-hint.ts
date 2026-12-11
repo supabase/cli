@@ -1,6 +1,7 @@
 import { Config, ConfigProvider, Effect, Option, Predicate } from "effect";
 
 import { CommandSettings } from "../config/command-settings.service.ts";
+import { Tty } from "../shared/runtime/tty.service.ts";
 import {
   type RelayLoginArmValue,
   readRelayLoginArm,
@@ -38,12 +39,20 @@ export const isMissingLoginError = (error: unknown): boolean =>
 const hinted = new WeakSet<object>();
 const relayArms = new WeakMap<object, RelayLoginArmValue | undefined>();
 
+// `supabase login` prints the link only when stdin is not a terminal, so the hint must not
+// promise one to an agent whose stdin is.
+const readRelayArmForHint = Effect.gen(function* () {
+  const tty = yield* Effect.serviceOption(Tty);
+  if (Option.isSome(tty) && tty.value.stdinIsTty) return undefined;
+  return yield* readRelayLoginArm;
+});
+
 export const resolveRelayArmForHint = Effect.fnUntraced(function* (options: {
   readonly error: unknown;
 }) {
   const { error } = options;
   if (!Predicate.isObject(error) || relayArms.has(error)) return;
-  relayArms.set(error, yield* readRelayLoginArm);
+  relayArms.set(error, yield* readRelayArmForHint);
 });
 
 const signUpUrl = (dashboard: string): string => {
@@ -91,7 +100,7 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
   const arm =
     Predicate.isObject(error) && relayArms.has(error)
       ? relayArms.get(error)
-      : yield* readRelayLoginArm;
+      : yield* readRelayArmForHint;
   const relay = arm === "relay";
   yield* emitNudge(
     [
