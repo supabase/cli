@@ -12,3 +12,13 @@ project has one), so the secret-rotation loop is visible in responses.
 | `node`       | `{"runtime":"node","size":"2gb-1vcpu","exposure":"public","instances":1}` | catalog runtime; entry `index.mjs` exports `{ fetch }`                                     |
 | `deno`       | `{"runtime":"deno","size":"2gb-1vcpu","exposure":"public","instances":1}` | catalog runtime; entry `main.ts` exports `{ fetch }`                                       |
 | `dockerfile` | `{"size":"2gb-1vcpu","exposure":"public","instances":1}`                  | no `runtime`: the context carries its own Dockerfile; the app serves plain HTTP on `$PORT` |
+
+## Templates
+
+A template is a starter that is not a runtime: it is not offered by `--runtime`, and a command
+scaffolds it by name instead of a runtime's example. Each template directory is listed in
+`COMPUTE_TEMPLATES`, which the macro checks at build time like the runtimes above.
+
+| Template            | Scaffolded by           | Notes                                                                                                           |
+| ------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `functions-gateway` | `compute functions new` | deno runtime; entry `main.ts` serves every function listed in the `functions.json` the command writes beside it |

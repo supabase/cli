@@ -1,6 +1,7 @@
 import { Command } from "effect/cli";
 import { computeDeleteCommand } from "./delete/delete.command.ts";
 import { computeListCommand } from "./list/list.command.ts";
+import { computeFunctionsCommand } from "./functions/functions.command.ts";
 import { computeLogsCommand } from "./logs/logs.command.ts";
 import { computeNewCommand } from "./new/new.command.ts";
 import { computePushCommand } from "./push/push.command.ts";
@@ -18,5 +19,6 @@ export const computeCommand = Command.make("compute").pipe(
     computeStatusCommand,
     computeLogsCommand,
     computeDeleteCommand,
+    computeFunctionsCommand,
   ]),
 );
