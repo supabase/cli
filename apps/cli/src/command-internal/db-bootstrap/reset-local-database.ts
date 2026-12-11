@@ -432,7 +432,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
     yield* Effect.annotateCurrentSpan("storage.ready", storageReady);
     if (!storageReady) return;
     // Non-interactive: overwrite/prune confirmations never open a TTY prompt. In text mode
-    // each still prints its label and scans one stdin line (bounded) — a parsed y/n answer
+    // each still prints its label and scans one non-TTY line (bounded) — a parsed y/n answer
     // wins, otherwise its default applies (overwrite → yes, prune → no); machine formats take
     // the defaults silently. `resolvedConfig` reuses the config already resolved via
     // `buildLocalDbContainerInputs`'s full nested-env walk, so `seedBucketsRun` never

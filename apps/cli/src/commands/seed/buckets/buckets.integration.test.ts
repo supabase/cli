@@ -292,9 +292,13 @@ const setupSeedBuckets = Effect.fnUntraced(function* (
     recorder.layer,
     cliConfigValuesTestLayer,
     runtimeInfoLayer,
-    // Seed-bucket prompts model an interactive user answering via `confirm`.
-    mockTty({ stdinIsTty: true, stdoutIsTty: false }),
-    mockStdin(true, opts.pipedAnswers ? `${opts.pipedAnswers.join("\n")}\n` : undefined),
+    // Seed-bucket prompts model an interactive user answering via `confirm`, or a real pipe
+    // when `pipedAnswers` is set.
+    mockTty({ stdinIsTty: opts.pipedAnswers === undefined, stdoutIsTty: false }),
+    mockStdin(
+      opts.pipedAnswers === undefined,
+      opts.pipedAnswers ? `${opts.pipedAnswers.join("\n")}\n` : undefined,
+    ),
     Layer.succeed(CliArgs, { args: opts.args ?? ["seed", "buckets"] }),
     commandRuntimeLayer(["seed", "buckets"]).pipe(
       Layer.provide([BunServices.layer, BunCrypto.layer]),
@@ -540,8 +544,8 @@ describe("seed buckets", () => {
           ],
           pipedAnswers: ["n"],
         });
-        // interactive: false doesn't silently take the default — the prompt
-        // still prints its label, scans one line, and honors the parsed
+        // interactive: false on a pipe doesn't silently take the default — the
+        // prompt still prints its label, scans one line, and honors the parsed
         // answer, so the piped "n" skips the overwrite (default is yes).
         const exit = yield* seedBucketsRun({
           projectRef: "",

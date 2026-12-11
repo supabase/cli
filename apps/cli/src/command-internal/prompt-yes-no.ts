@@ -34,10 +34,10 @@ const unanswered = (value: boolean): YesNoOutcome => ({ value, answered: false }
  * Confirm-or-default prompt shared by command handlers and shell-agnostic code alike.
  * `yes` echoes an affirmative answer and returns `true` immediately; non-text output
  * uses the default silently unless the caller opts into machine-mode piped answers;
- * a real interactive text TTY prompts via clack; otherwise (including text callers with
- * `interactive: false`) it reads one line via the shared `Stdin` reader: a parsed answer
- * wins and an empty line takes the default. Any other line declines, except under
- * `interactive: false`, where it takes the default.
+ * a real interactive text TTY prompts via clack; text `interactive: false` on a TTY prints
+ * the label and takes the default without reading; otherwise (non-TTY stdin) it reads one line
+ * via the shared `Stdin` reader: a parsed answer wins and an empty line takes the default.
+ * Any other line declines, except under `interactive: false`, where it takes the default.
  */
 export const promptYesNoOutcome = Effect.fnUntraced(function* (
   output: typeof Output.Service,
@@ -59,9 +59,13 @@ export const promptYesNoOutcome = Effect.fnUntraced(function* (
   if (output.format !== "text" && (!interactive || tty.stdinIsTty)) {
     return unanswered(defaultValue);
   }
-  // Text `interactive: false` still prints the label and reads one line instead of
-  // silently returning the default — it uses the same non-TTY read path below.
-  if (!interactive || !tty.stdinIsTty) {
+  /* Text `interactive: false` on a TTY never reads: a typed-ahead line would answer it and a
+     background job would stop on SIGTTIN, so it echoes the label and takes the default. */
+  if (!interactive && tty.stdinIsTty) {
+    yield* output.raw(`${label} [${choices}] \n`, "stderr");
+    return unanswered(defaultValue);
+  }
+  if (!tty.stdinIsTty) {
     yield* output.raw(`${label} [${choices}] `, "stderr");
     const stdin = yield* Stdin;
     const line = yield* stdin.readLine(NON_TTY_TIMEOUT_MILLIS);

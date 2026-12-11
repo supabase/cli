@@ -2441,6 +2441,8 @@ describe("db reset", () => {
           toml: 'project_id = "test"\n[storage.buckets.images]\n',
           args: ["db", "reset"],
           isLocal: true,
+          /* A keystroke waiting on the TTY must not answer the non-interactive prompt. */
+          pipedStdin: "n\n",
           storageRoutes: [
             {
               method: "GET",

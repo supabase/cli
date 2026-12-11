@@ -204,3 +204,24 @@ describe("promptYesNo piped text answers", () => {
     }),
   );
 });
+
+describe("promptYesNo text interactive: false on a TTY", () => {
+  it.effect.each([true, false])("takes the default %j without reading stdin", (defaultValue) =>
+    Effect.gen(function* () {
+      const out = mockOutput();
+      const stdin = Layer.succeed(Stdin, {
+        isTTY: true,
+        readPipedBytes: Effect.die("unexpected whole-stream read"),
+        pipedBytesStream: Stream.empty,
+        readPipedText: Effect.die("unexpected whole-stream read"),
+        readLine: () => Effect.die("unexpected TTY line read"),
+      });
+      const outcome = yield* Effect.gen(function* () {
+        const output = yield* Output;
+        return yield* promptYesNoOutcome(output, false, "Confirm?", defaultValue, false);
+      }).pipe(Effect.provide(Layer.mergeAll(out.layer, stdin, mockTty({ stdinIsTty: true }))));
+      expect(outcome).toEqual({ value: defaultValue, answered: false });
+      expect(out.stderrText).toBe(defaultValue ? "Confirm? [Y/n] \n" : "Confirm? [y/N] \n");
+    }),
+  );
+});
