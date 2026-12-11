@@ -1,9 +1,9 @@
+import { type ConfigFormat, findCliProjectPaths } from "@supabase/config/effect/io";
 import {
-  type ConfigFormat,
-  CliConfigSchema,
-  findCliProjectPaths,
-} from "@supabase/config/effect/io";
-import { cliConfigFormatForPath, parseCliConfigDocument } from "@supabase/config/internal";
+  cliConfigFormatForPath,
+  ENV_CAPTURE_REGEX,
+  parseCliConfigDocument,
+} from "@supabase/config/internal";
 import {
   Config,
   Context,
@@ -20,6 +20,7 @@ import {
 import { pickCliConfigKey } from "../../config/cli-config-key.ts";
 import { CliConfigKeys } from "../../config/cli-config-keys.ts";
 import { resolveWorkdir } from "../../config/command-settings.layer.ts";
+import { loadCliProjectEnvFiles, readShellEnvironment } from "./cli-config-env.ts";
 import { yellow } from "../../command-internal/colors.ts";
 import {
   type ConfigFileRef,
@@ -42,10 +43,16 @@ export class ExperimentalFeatureFlagError extends Data.TaggedError("Experimental
   }
 }
 
+/* Only the gate: an invalid sibling option must reach config validation,
+   not switch the feature off. */
+const gateTable = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.String])),
+});
+const legacyGate = Schema.optionalKey(Schema.Union([Schema.Boolean, gateTable]));
 const featureSchemas = {
-  stack: CliConfigSchema.fields.experimental.to.fields.stack,
-  compute: CliConfigSchema.fields.experimental.to.fields.compute,
-  warehouse: CliConfigSchema.fields.experimental.to.fields.warehouse,
+  stack: legacyGate,
+  compute: legacyGate,
+  warehouse: Schema.optionalKey(gateTable),
 } as const;
 
 const featureKeys = {
@@ -170,6 +177,40 @@ export const readExperimentalShellOverrides = (
       : [];
   });
 
+/**
+ * Decodes `enabled = "env(NAME)"` the way the config loader does. A shell value skips the project
+ * `.env*` files, so a broken file cannot hide it; only an unset NAME triggers the file lookup.
+ */
+const resolveEnvReference = Effect.fnUntraced(function* (
+  feature: ExperimentalFeature,
+  workdir: string,
+  raw: string,
+) {
+  const name = ENV_CAPTURE_REGEX.exec(raw)?.[1];
+  if (name === undefined || name === "") return undefined;
+  const path = yield* Path.Path;
+  const shell = yield* readShellEnvironment({ names: [name] });
+  const files =
+    shell.get(name) === undefined ? yield* loadCliProjectEnvFiles(workdir, { shell }) : undefined;
+  const key = featureKeys[feature];
+  const picked = pickCliConfigKey(
+    key,
+    {
+      flags: () => undefined,
+      shell: shell.get,
+      projectEnv: (envName) => {
+        const value = files?.values[envName];
+        return value === undefined ? undefined : { value };
+      },
+      config: (segments) => ({ value: raw, origin: { path: segments, source: "local" } }),
+      dotenvPrivateKeys: [],
+      context: { workdir, projectRef: Option.none(), path, configAt: () => undefined },
+    },
+    { configOnly: true },
+  );
+  return Result.isSuccess(picked) ? Option.getOrUndefined(picked.success.value) : undefined;
+});
+
 /** Reads one experimental feature, treating unavailable or invalid configuration as unset. */
 export const readExperimentalFeatureConfig = (input: {
   readonly feature: ExperimentalFeature;
@@ -189,23 +230,20 @@ export const readExperimentalFeatureConfig = (input: {
       ),
     });
     const decoded = yield* Schema.decodeUnknownEffect(schema)(document);
-    const legacy = yield* Schema.decodeUnknownEffect(
-      Schema.Struct({
-        experimental: Schema.optionalKey(
-          Schema.Struct({ [input.feature]: Schema.optionalKey(Schema.Boolean) }),
-        ),
-      }),
-    )(document).pipe(Effect.orElseSucceed(() => undefined));
-    const legacyValue = legacy?.experimental?.[input.feature];
-    if (legacyValue !== undefined) {
-      yield* warnDeprecated(legacyConfigWarning(format, input.feature, legacyValue));
+    const gate = decoded.experimental?.[input.feature];
+    if (typeof gate === "boolean") {
+      yield* warnDeprecated(legacyConfigWarning(format, input.feature, gate));
+      return gate;
     }
-    return decoded.experimental?.[input.feature]?.enabled;
+    const enabled = gate?.enabled;
+    return typeof enabled === "string"
+      ? yield* resolveEnvReference(input.feature, project.workdir, enabled)
+      : enabled;
   }).pipe(Effect.orElseSucceed(() => undefined));
 
 /**
  * Resolves one experimental boolean: a shell boolean override, else the project
- * config. Remotes and project `.env*` files do not apply.
+ * config. Remotes do not apply, and project `.env*` files only feed `env()` references in the config.
  */
 export const resolveExperimentalFeature = <E, R>(input: {
   readonly feature: ExperimentalFeature;

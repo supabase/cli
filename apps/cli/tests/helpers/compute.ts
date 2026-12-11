@@ -393,6 +393,7 @@ const testCliConfigLayer = (workdir: string, explicitWorkdir: boolean) =>
         projectHost: "supabase.co",
         poolerHost: "pooler.supabase.com",
         dashboardUrl: "https://supabase.com/dashboard",
+        profileSource: "builtin",
         accessToken: Option.some(Redacted.make("sbp_test")),
         projectId: Option.none(),
         workdir,

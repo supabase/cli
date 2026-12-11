@@ -30,9 +30,12 @@ import { stackCatalogSetupLayer } from "../../../command-internal/stack-catalog-
 import { BundledPostgresClient } from "../../../command-internal/bundled-postgres-client.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { ProjectRefResolver } from "../../../config/project-ref.service.ts";
-import { migrationSquash } from "./squash.handler.ts";
+import { testMigration } from "../migration.test-helper.ts";
+import { migrationSquashDeclaration } from "./squash.command.ts";
 import type { MigrationSquashFlags } from "./squash.command.ts";
 import { destroyTestStack } from "../../../../tests/helpers/stack-cleanup.ts";
+
+const migrationSquash = testMigration("squash", migrationSquashDeclaration);
 
 const runtimes = ["native", "docker"] as const;
 const liveStackApi = stackApiLayer.pipe(Layer.provide(BunServices.layer));

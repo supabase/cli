@@ -9,6 +9,7 @@ import {
   FileSystem,
   Fiber,
   Layer,
+  Option,
   Path,
   PlatformError,
   Predicate,
@@ -32,7 +33,11 @@ import { jsonCliOutputFormatter } from "../output/json-formatter.ts";
 import { textCliOutputLayer } from "../output/text-cli-output.layer.ts";
 import { outputLayerFor } from "../output/output.layer.ts";
 import { failureBesideClosedStdout, ignoreStdoutClosed } from "../output/errors.ts";
-import { normalizeCause } from "../output/normalize-error.ts";
+import { normalizeCause, withUpgradeSuggestion } from "../output/normalize-error.ts";
+import {
+  emitAgentSignupHint,
+  isMissingLoginError,
+} from "../../command-internal/agent-signup-hint.ts";
 import type { OutputFormat } from "../output/types.ts";
 import { Output } from "../output/output.service.ts";
 import { cliSettingsLayer } from "../config/cli-settings.layer.ts";
@@ -878,10 +883,18 @@ export const runCli = Effect.fnUntraced(function* <
       const terminalResponse = yield* Ref.make<"pending" | "attempted" | "writer-defect">(
         "pending",
       );
-      const reportFailure = (cause: Cause.Cause<unknown>) =>
-        shouldReportFailure(exitCodeForFailure(cause))
-          ? ignoreStdoutClosed(output.fail(normalizeCause(cause, suggestionContext)))
-          : Effect.void;
+      const failureToReport = (cause: Cause.Cause<unknown>) => {
+        const failure = normalizeCause(cause, suggestionContext);
+        const agentReadsText = agentMode && output.format === "text";
+        return agentReadsText ? withUpgradeSuggestion(failure) : failure;
+      };
+      const reportFailure = (cause: Cause.Cause<unknown>) => {
+        if (!shouldReportFailure(exitCodeForFailure(cause))) return Effect.void;
+        const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+        const hint =
+          agentMode && isMissingLoginError(error) ? emitAgentSignupHint({ error }) : Effect.void;
+        return ignoreStdoutClosed(hint.pipe(Effect.andThen(output.fail(failureToReport(cause)))));
+      };
       const exit = yield* program.pipe(
         Effect.provideService(TerminalResponse, {
           reportFailure: (cause) => {

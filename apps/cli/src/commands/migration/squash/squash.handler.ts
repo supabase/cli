@@ -10,7 +10,7 @@ import {
 import { Output } from "../../../shared/output/output.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
-import { aqua, bold } from "../../../command-internal/colors.ts";
+import { bold } from "../../../command-internal/colors.ts";
 import {
   buildLocalDbContainerInputs,
   type LocalDbContainerInputs,
@@ -52,9 +52,7 @@ import {
   resolveMigrationFile,
 } from "../../../command-internal/migration-history.ts";
 import { parseMigrationVersion } from "../../../command-internal/migration-timestamp.format.ts";
-import { resolveTarget } from "../../../command-internal/target/resolve-target.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
+import { resolveTargetAndRegisterLinkedProject } from "../../../command-internal/target/resolve-target.ts";
 import { MigrationFileNotFoundError, MigrationInvalidVersionError } from "../migration.errors.ts";
 import type { MigrationSquashFlags } from "./squash.command.ts";
 import { SQUASH_SEPARATOR_COMMENT, squashLineByLineDiff } from "./squash.diff.ts";
@@ -429,7 +427,9 @@ const baselineMigrations = Effect.fn("MigrationSquash.baselineMigrations")(funct
   return resolvedVersion;
 });
 
-const runSquash = Effect.fnUntraced(function* (flags: MigrationSquashFlags) {
+export const migrationSquash = Effect.fn("migration.squash")(function* (
+  flags: MigrationSquashFlags,
+) {
   const output = yield* Output;
   const resolver = yield* DbConfigResolver;
   const cliSettings = yield* CommandSettings;
@@ -441,139 +441,98 @@ const runSquash = Effect.fnUntraced(function* (flags: MigrationSquashFlags) {
   const runtimeInfo = yield* RuntimeInfo;
   const networkIdFlag = yield* NetworkIdFlag;
 
-  const target = yield* resolveTarget(flags);
+  const target = yield* resolveTargetAndRegisterLinkedProject(flags);
   const linkedRef = target.kind === "linked" ? target.ref : undefined;
 
-  const squashFlow = Effect.gen(function* () {
-    const migrationsDir = path.join(cliSettings.workdir, "supabase", "migrations");
+  const migrationsDir = path.join(cliSettings.workdir, "supabase", "migrations");
 
-    // Reads the remote-merged config before resolving the connection (like `db diff --remote`);
-    // read unconditionally since the shadow is provisioned locally either way.
-    const toml = yield* readDbConfig(fs, path, cliSettings.workdir, linkedRef);
-    if (toml.appliedRemote !== undefined) {
-      yield* output.raw(`Loading config override: [remotes.${toml.appliedRemote}]\n`, "stderr");
+  // Reads the remote-merged config before resolving the connection (like `db diff --remote`);
+  // read unconditionally since the shadow is provisioned locally either way.
+  const toml = yield* readDbConfig(fs, path, cliSettings.workdir, linkedRef);
+  if (toml.appliedRemote !== undefined) {
+    yield* output.raw(`Loading config override: [remotes.${toml.appliedRemote}]\n`, "stderr");
+  }
+
+  // The shadow's container spec is always built before the connection resolves, so
+  // all config load/validation happens ahead of the actual connection resolution.
+  const localInputs = yield* buildLocalDbContainerInputs(
+    spawner,
+    cliSettings.workdir,
+    networkIdFlag,
+    runtimeInfo.platform,
+    debug,
+    linkedRef,
+  );
+
+  // The resolver owns --password/DB_PASSWORD/temp-login-role/IPv6 handling for a
+  // remote target, so squash needs no bespoke password prompt.
+  const cfg = yield* resolver.resolveConnection({
+    target,
+    dnsResolver,
+    password: flags.password,
+    hasPasswordFlag: true,
+    networkBanRemoval: yield* hostedMutationPreapproval,
+  });
+  yield* Effect.annotateCurrentSpan({ "db.conn_type": target.kind, "db.is_local": cfg.isLocal });
+
+  // Runs after connection resolution, so an invalid target surfaces first.
+  const version = Option.getOrElse(flags.version, () => "");
+  if (version.length > 0) {
+    if (parseMigrationVersion(version) === undefined) {
+      // Bare message; squash does not inherit repair's "failed to parse <v>:" prefix.
+      return yield* new MigrationInvalidVersionError({ message: "invalid version number" });
     }
-
-    // The shadow's container spec is always built before the connection resolves, so
-    // all config load/validation happens ahead of the actual connection resolution.
-    const localInputs = yield* buildLocalDbContainerInputs(
-      spawner,
-      cliSettings.workdir,
-      networkIdFlag,
-      runtimeInfo.platform,
-      debug,
-      linkedRef,
-    );
-
-    // The resolver owns --password/DB_PASSWORD/temp-login-role/IPv6 handling for a
-    // remote target, so squash needs no bespoke password prompt.
-    const cfg = yield* resolver.resolveConnection({
-      target,
-      dnsResolver,
-      password: flags.password,
-      hasPasswordFlag: true,
-      networkBanRemoval: yield* hostedMutationPreapproval,
-    });
-    yield* Effect.annotateCurrentSpan({ "db.conn_type": target.kind, "db.is_local": cfg.isLocal });
-
-    // Runs after connection resolution, so an invalid target surfaces first.
-    const version = Option.getOrElse(flags.version, () => "");
-    if (version.length > 0) {
-      if (parseMigrationVersion(version) === undefined) {
-        // Bare message; squash does not inherit repair's "failed to parse <v>:" prefix.
-        return yield* new MigrationInvalidVersionError({ message: "invalid version number" });
-      }
-      const versionFile = yield* resolveMigrationFile(fs, path, migrationsDir, version);
-      if (Option.isNone(versionFile)) {
-        return yield* new MigrationFileNotFoundError({
-          message: `glob supabase/migrations/${version}_*.sql: file does not exist`,
-        });
-      }
-    }
-
-    const migrations = yield* loadPartialMigrations(fs, path, migrationsDir, version);
-    yield* Effect.annotateCurrentSpan({ "migration.count": migrations.length });
-    const squashInto = migrations.at(-1);
-    if (squashInto === undefined) {
-      return yield* new MigrationSquashMissingVersionError({ message: "version not found" });
-    }
-
-    // The checkout rewrite precedes the remote history update, so both sit behind one consent.
-    yield* requireTargetMutationConsent(cfg, {
-      action: "Squash local migrations and update the remote migration history table",
-      details: [
-        migrations.length > 1
-          ? `Squash ${migrations.length} local migrations into ${path.relative(cliSettings.workdir, squashInto)} and remove the ${migrations.length - 1} merged ${migrations.length === 2 ? "file" : "files"}`
-          : `${path.relative(cliSettings.workdir, squashInto)} is already the earliest migration`,
-        "Reset the remote migration history table to the squashed migration",
-      ],
-    });
-
-    const squashResult = yield* squashToVersion(
-      spawner,
-      fs,
-      path,
-      cliSettings.workdir,
-      migrations,
-      squashInto,
-      localInputs,
-      toml,
-    );
-
-    // Local target: suggest migration repair instead of touching the remote history.
-    if (cfg.isLocal) {
-      if (output.format === "text") {
-        yield* output.raw(`Finished ${aqua("supabase migration squash")}.\n`);
-        yield* output.raw(
-          `Run ${aqua("supabase migration repair --status applied --remote")} to update your remote migration history table.\n`,
-          "stderr",
-        );
-      } else {
-        yield* output.success("Migrations squashed", {
-          squashedInto: squashResult.target,
-          removed: squashResult.removed,
-          removeFailures: squashResult.removeFailures,
-          alreadyEarliest: squashResult.alreadyEarliest,
-          isLocal: true,
-          baselinedVersion: null,
-        });
-      }
-      return;
-    }
-
-    const baselinedVersion = yield* baselineMigrations(
-      fs,
-      path,
-      migrationsDir,
-      cfg,
-      dnsResolver,
-      version,
-    );
-
-    if (output.format === "text") {
-      yield* output.raw(`Finished ${aqua("supabase migration squash")}.\n`);
-    } else {
-      yield* output.success("Migrations squashed", {
-        squashedInto: squashResult.target,
-        removed: squashResult.removed,
-        removeFailures: squashResult.removeFailures,
-        alreadyEarliest: squashResult.alreadyEarliest,
-        isLocal: false,
-        baselinedVersion,
+    const versionFile = yield* resolveMigrationFile(fs, path, migrationsDir, version);
+    if (Option.isNone(versionFile)) {
+      return yield* new MigrationFileNotFoundError({
+        message: `glob supabase/migrations/${version}_*.sql: file does not exist`,
       });
     }
+  }
+
+  const migrations = yield* loadPartialMigrations(fs, path, migrationsDir, version);
+  yield* Effect.annotateCurrentSpan({ "migration.count": migrations.length });
+  const squashInto = migrations.at(-1);
+  if (squashInto === undefined) {
+    return yield* new MigrationSquashMissingVersionError({ message: "version not found" });
+  }
+
+  // The checkout rewrite precedes the remote history update, so both sit behind one consent.
+  yield* requireTargetMutationConsent(cfg, {
+    action: "Squash local migrations and update the remote migration history table",
+    details: [
+      migrations.length > 1
+        ? `Squash ${migrations.length} local migrations into ${path.relative(cliSettings.workdir, squashInto)} and remove the ${migrations.length - 1} merged ${migrations.length === 2 ? "file" : "files"}`
+        : `${path.relative(cliSettings.workdir, squashInto)} is already the earliest migration`,
+      "Reset the remote migration history table to the squashed migration",
+    ],
   });
 
-  if (target.kind === "linked") {
-    const linkedProjectCache = yield* LinkedProjectCache;
-    return yield* squashFlow.pipe(Effect.ensuring(linkedProjectCache.cache(target.ref)));
-  }
-  return yield* squashFlow;
-});
+  const squashResult = yield* squashToVersion(
+    spawner,
+    fs,
+    path,
+    cliSettings.workdir,
+    migrations,
+    squashInto,
+    localInputs,
+    toml,
+  );
 
-export const migrationSquash = Effect.fn("migration.squash")(function* (
-  flags: MigrationSquashFlags,
-) {
-  const telemetryState = yield* TelemetryState;
-  yield* runSquash(flags).pipe(Effect.ensuring(telemetryState.flush));
+  // Local target: suggest migration repair instead of touching the remote history.
+  const baselinedVersion = cfg.isLocal
+    ? null
+    : yield* baselineMigrations(fs, path, migrationsDir, cfg, dnsResolver, version);
+
+  return {
+    output: {
+      squashedInto: squashResult.target,
+      removed: squashResult.removed,
+      removeFailures: squashResult.removeFailures,
+      alreadyEarliest: squashResult.alreadyEarliest,
+      isLocal: cfg.isLocal,
+      baselinedVersion,
+      message: "Migrations squashed" as const,
+    },
+  };
 });

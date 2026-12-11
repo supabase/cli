@@ -129,12 +129,14 @@ describe("inspect db collation-drift", () => {
       rows: [DRIFT_ROW],
     });
     return Effect.gen(function* () {
-      yield* inspectDbCollationDrift(flags);
+      const result = yield* inspectDbCollationDrift(flags);
+      const rendered = result.hookData.render();
+      expect(out.stdoutText).toBe("");
       expect(queries[1]).toContain("pg_database_collation_actual_version");
-      expect(out.stdoutText).toContain("public.users_email_key");
-      expect(out.stdoutText).toContain("bt_index_check");
-      expect(out.stdoutText).toContain("REINDEX INDEX CONCURRENTLY public.users_email_key;");
-      expect(out.stdoutText).toContain('ALTER DATABASE "postgres" REFRESH COLLATION VERSION;');
+      expect(rendered).toContain("public.users_email_key");
+      expect(rendered).toContain("bt_index_check");
+      expect(rendered).toContain("REINDEX INDEX CONCURRENTLY public.users_email_key;");
+      expect(rendered).toContain('ALTER DATABASE "postgres" REFRESH COLLATION VERSION;');
     }).pipe(Effect.provide(layer));
   });
 
@@ -144,10 +146,12 @@ describe("inspect db collation-drift", () => {
       rows: [],
     });
     return Effect.gen(function* () {
-      yield* inspectDbCollationDrift(flags);
+      const result = yield* inspectDbCollationDrift(flags);
+      const rendered = result.hookData.render();
+      expect(out.stdoutText).toBe("");
       expect(queries[1]).not.toContain("datcollversion");
-      expect(out.stdoutText).toContain("No recorded collation version mismatch");
-      expect(out.stdoutText.replace(/\s+/g, " ")).toContain("not checked before PostgreSQL 15");
+      expect(rendered).toContain("No recorded collation version mismatch");
+      expect(rendered.replace(/\s+/g, " ")).toContain("not checked before PostgreSQL 15");
     }).pipe(Effect.provide(layer));
   });
 
@@ -158,20 +162,13 @@ describe("inspect db collation-drift", () => {
       format: "json",
     });
     return Effect.gen(function* () {
-      yield* inspectDbCollationDrift(flags);
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          message: "inspect db collation-drift",
-          data: {
-            rows: [DRIFT_ROW],
-            report: expect.objectContaining({
-              command: "collation-drift",
-              severity: "critical",
-            }),
-          },
-        }),
-      );
+      const result = yield* inspectDbCollationDrift(flags);
+      expect(result.output).toMatchObject({
+        message: "inspect db collation-drift",
+        rows: [DRIFT_ROW],
+        report: { command: "collation-drift", severity: "critical" },
+      });
+      expect(out.messages).toEqual([]);
       expect(out.stdoutText).toBe("");
     }).pipe(Effect.provide(layer));
   });

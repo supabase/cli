@@ -53,9 +53,12 @@ import { MigrationApplyError } from "../../../command-internal/migration-apply.t
 import { MigrationVaultError } from "../../../command-internal/vault.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { MigrationMissingLocalError, MigrationMissingRemoteError } from "./up.errors.ts";
-import { migrationUp } from "./up.handler.ts";
+import { testMigration } from "../migration.test-helper.ts";
+import { migrationUpDeclaration } from "./up.command.ts";
 import type { MigrationUpFlags } from "./up.command.ts";
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
+
+const migrationUp = testMigration("up", migrationUpDeclaration);
 
 const LIST_SQL = "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version";
 const READ_VAULT = "SELECT id, name FROM vault.secrets WHERE name = ANY($1)";
@@ -344,9 +347,7 @@ describe("migration up", () => {
         yield* seed(tmp.current, "20240101000000_a.sql");
         yield* migrationUp(flags({ remote: Option.some({ _tag: "Linked" }) }));
         expect(insertedVersions(queries)).toEqual([]);
-        expect(out.messages).toContainEqual(
-          expect.objectContaining({ type: "success", message: "Migrations applied" }),
-        );
+        expect(JSON.parse(out.stdoutText)).toMatchObject({ message: "Migrations applied" });
       }).pipe(Effect.provide(layer));
     },
   );
@@ -366,18 +367,41 @@ describe("migration up", () => {
     return Effect.gen(function* () {
       yield* seed(tmp.current, "20240101000000_a.sql");
       yield* migrationUp(flags());
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({ type: "success", message: "Migrations applied" }),
-      );
+      expect(JSON.parse(out.stdoutText)).toMatchObject({ message: "Migrations applied" });
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("surfaces an apply failure", () => {
-    const { layer } = setup(tmp.current, { remote: [], failApply: true });
+  it.effect("caches only the linked invocation when alternating database targets", () => {
+    const { layer, cache, resolverCalls } = setup(tmp.current, {
+      remote: ["20240101000000"],
+    });
+    return Effect.gen(function* () {
+      yield* seed(tmp.current, "20240101000000_a.sql");
+      yield* migrationUp(flags({ local: true }));
+      expect(cache.cacheCount).toBe(0);
+      yield* migrationUp(flags({ remote: Option.some({ _tag: "Linked" }) }));
+      expect(cache.cacheCount).toBe(1);
+      expect(cache.cachedRef).toBe(VALID_REF);
+      yield* migrationUp(flags({ local: true }));
+      expect(cache.cacheCount).toBe(1);
+      expect(resolverCalls.map(({ target }) => target.kind)).toEqual(["local", "linked", "local"]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.each([false, true])("surfaces an apply failure (linked: %s)", (linked) => {
+    const { layer, cache, out } = setup(tmp.current, {
+      format: "json",
+      remote: [],
+      yes: true,
+      failApply: true,
+    });
     return Effect.gen(function* () {
       yield* seed(tmp.current, "20240101000000_a.sql", "create table boom;\n");
-      const error = yield* migrationUp(flags()).pipe(Effect.flip);
+      const error = yield* migrationUp(flags({ linked })).pipe(Effect.flip);
       expect(error).toBeInstanceOf(MigrationApplyError);
+      expect(out.failures).toHaveLength(1);
+      expect(cache.cacheCount).toBe(linked ? 1 : 0);
+      expect(cache.cachedRef).toBe(linked ? VALID_REF : undefined);
     }).pipe(Effect.provide(layer));
   });
 

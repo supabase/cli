@@ -39,9 +39,10 @@ const samplePair = (key: AnyCliConfigKey): readonly [Sample, Sample] => {
         { env: "false", typed: false },
       ];
     case "uint":
+      /* Inside every uint codec's bounds, the 64 MiB heap_mb floor included. */
       return [
-        { env: "7", typed: 7 },
-        { env: "8", typed: 8 },
+        { env: "96", typed: 96 },
+        { env: "128", typed: 128 },
       ];
     case "float":
       return [

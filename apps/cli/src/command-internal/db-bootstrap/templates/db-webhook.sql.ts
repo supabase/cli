@@ -129,98 +129,6 @@ GRANT supabase_functions_admin TO postgres;
 
 `;
 
-const WEBHOOK_PG_NET_POLICY_SQL = `-- Remove unused supabase_pg_net_admin role
-DO
-$$
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM pg_roles
-    WHERE rolname = 'supabase_pg_net_admin'
-  )
-  THEN
-    REASSIGN OWNED BY supabase_pg_net_admin TO supabase_admin;
-    DROP OWNED BY supabase_pg_net_admin;
-    DROP ROLE supabase_pg_net_admin;
-  END IF;
-END
-$$;
-
--- pg_net grants when extension is already enabled
-DO
-$$
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM pg_extension
-    WHERE extname = 'pg_net'
-  )
-  THEN
-    GRANT USAGE ON SCHEMA net TO supabase_functions_admin, postgres, anon, authenticated, service_role;
-
-    ALTER function net.http_get(url text, params jsonb, headers jsonb, timeout_milliseconds integer) SECURITY DEFINER;
-    ALTER function net.http_post(url text, body jsonb, params jsonb, headers jsonb, timeout_milliseconds integer) SECURITY DEFINER;
-
-    ALTER function net.http_get(url text, params jsonb, headers jsonb, timeout_milliseconds integer) SET search_path = net;
-    ALTER function net.http_post(url text, body jsonb, params jsonb, headers jsonb, timeout_milliseconds integer) SET search_path = net;
-
-    REVOKE ALL ON FUNCTION net.http_get(url text, params jsonb, headers jsonb, timeout_milliseconds integer) FROM PUBLIC;
-    REVOKE ALL ON FUNCTION net.http_post(url text, body jsonb, params jsonb, headers jsonb, timeout_milliseconds integer) FROM PUBLIC;
-
-    GRANT EXECUTE ON FUNCTION net.http_get(url text, params jsonb, headers jsonb, timeout_milliseconds integer) TO supabase_functions_admin, postgres, anon, authenticated, service_role;
-    GRANT EXECUTE ON FUNCTION net.http_post(url text, body jsonb, params jsonb, headers jsonb, timeout_milliseconds integer) TO supabase_functions_admin, postgres, anon, authenticated, service_role;
-  END IF;
-END
-$$;
-
--- Event trigger for pg_net
-CREATE OR REPLACE FUNCTION extensions.grant_pg_net_access()
-RETURNS event_trigger
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  IF EXISTS (
-    SELECT 1
-    FROM pg_event_trigger_ddl_commands() AS ev
-    JOIN pg_extension AS ext
-    ON ev.objid = ext.oid
-    WHERE ext.extname = 'pg_net'
-  )
-  THEN
-    GRANT USAGE ON SCHEMA net TO supabase_functions_admin, postgres, anon, authenticated, service_role;
-
-    ALTER function net.http_get(url text, params jsonb, headers jsonb, timeout_milliseconds integer) SECURITY DEFINER;
-    ALTER function net.http_post(url text, body jsonb, params jsonb, headers jsonb, timeout_milliseconds integer) SECURITY DEFINER;
-
-    ALTER function net.http_get(url text, params jsonb, headers jsonb, timeout_milliseconds integer) SET search_path = net;
-    ALTER function net.http_post(url text, body jsonb, params jsonb, headers jsonb, timeout_milliseconds integer) SET search_path = net;
-
-    REVOKE ALL ON FUNCTION net.http_get(url text, params jsonb, headers jsonb, timeout_milliseconds integer) FROM PUBLIC;
-    REVOKE ALL ON FUNCTION net.http_post(url text, body jsonb, params jsonb, headers jsonb, timeout_milliseconds integer) FROM PUBLIC;
-
-    GRANT EXECUTE ON FUNCTION net.http_get(url text, params jsonb, headers jsonb, timeout_milliseconds integer) TO supabase_functions_admin, postgres, anon, authenticated, service_role;
-    GRANT EXECUTE ON FUNCTION net.http_post(url text, body jsonb, params jsonb, headers jsonb, timeout_milliseconds integer) TO supabase_functions_admin, postgres, anon, authenticated, service_role;
-  END IF;
-END;
-$$;
-COMMENT ON FUNCTION extensions.grant_pg_net_access IS 'Grants access to pg_net';
-
-DO
-$$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1
-    FROM pg_event_trigger
-    WHERE evtname = 'issue_pg_net_access'
-  ) THEN
-    CREATE EVENT TRIGGER issue_pg_net_access ON ddl_command_end WHEN TAG IN ('CREATE EXTENSION')
-    EXECUTE PROCEDURE extensions.grant_pg_net_access();
-  END IF;
-END
-$$;
-
-`;
-
 const WEBHOOK_UPDATE_GRANTS_SQL = `INSERT INTO supabase_functions.migrations (version) VALUES ('20210809183423_update_grants');
 
 ALTER function supabase_functions.http_request() SECURITY DEFINER;
@@ -230,17 +138,11 @@ GRANT EXECUTE ON FUNCTION supabase_functions.http_request() TO postgres, anon, a
 
 `;
 
-/** Embedded byte-for-byte into the Postgres container's entrypoint heredoc. */
-export const START_DB_WEBHOOK_SQL = `BEGIN;
-
-${WEBHOOK_SCHEMA_SQL}${WEBHOOK_PG_NET_POLICY_SQL}${WEBHOOK_UPDATE_GRANTS_SQL}COMMIT;
-`;
-
 /**
- * {@link START_DB_WEBHOOK_SQL} without its pg_net policy, which replaces the image's
- * `extensions.grant_pg_net_access()` to pin pg_net's functions to SECURITY DEFINER.
+ * Embedded byte-for-byte into the Postgres container's entrypoint heredoc, and applied by the
+ * stack backend. pg_net's grants are left to the image's own `extensions.grant_pg_net_access()`.
  */
-export const STACK_DB_WEBHOOK_SQL = `BEGIN;
+export const START_DB_WEBHOOK_SQL = `BEGIN;
 
 ${WEBHOOK_SCHEMA_SQL}${WEBHOOK_UPDATE_GRANTS_SQL}COMMIT;
 `;

@@ -1,5 +1,5 @@
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
@@ -9,13 +9,10 @@ import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import { functionsDownload as functionsDownloadCalls } from "../../../shared/functions/download.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { removedFlag } from "../../../command-internal/removed-command.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
-import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
-import { functionsDownload } from "./download.handler.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { RemovedSurfaceError } from "../../../command-internal/removed-command.ts";
+import { functionsDownload, resolveDownloadProject } from "./download.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
@@ -36,7 +33,7 @@ const config = {
     Flag.withHidden,
   ),
   // Kept parsed (and hidden) only so using it produces an actionable removal error instead of
-  // an unknown-flag parse error; see `functionsDownloadLegacyBundleHandler`.
+  // an unknown-flag parse error.
   legacyBundle: Flag.Boolean("legacy-bundle").pipe(
     Flag.withDescription("Removed: use --use-api instead."),
     Flag.optional,
@@ -46,21 +43,28 @@ const config = {
 
 export type FunctionsDownloadFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-const functionsDownloadHandler = (flags: FunctionsDownloadFlags) =>
-  functionsDownload(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling);
-
-const COMMAND_PATH = ["functions", "download"];
-const managementApiLayer = managementApiRuntimeLayer(COMMAND_PATH);
-const removedFlagLayer = Layer.mergeAll(commandRuntimeLayer(COMMAND_PATH), telemetryStateLayer);
-
-// Rejected on a credential-free runtime: `managementApiRuntimeLayer` resolves the access token
-// eagerly, so building it first would fail with a login error before the removal message.
-const functionsDownloadLegacyBundleHandler = (flags: FunctionsDownloadFlags) => {
-  const slug = Option.getOrElse(flags.functionName, () => "<slug>");
-  return removedFlag(
-    "--legacy-bundle",
-    `Retry with \`supabase functions download --use-api ${slug}\` to unbundle server-side without Docker. If that also fails and the Function was deployed with a CLI older than 1.120.0, redeploy it with the current CLI.`,
-  ).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling, Effect.provide(removedFlagLayer));
+export const downloadExecution = {
+  config,
+  resolveProject: resolveDownloadProject,
+  handler: functionsDownload,
+  output: Schema.Struct({
+    function_slugs: Schema.Array(Schema.String),
+    project_ref: Schema.String,
+    message: Schema.String,
+  }),
+  hooks: {
+    onFlagsParsed: (flags: FunctionsDownloadFlags) => {
+      if (Option.isNone(flags.legacyBundle)) return Effect.void;
+      const slug = Option.getOrElse(flags.functionName, () => "<slug>");
+      return Effect.fail(
+        new RemovedSurfaceError({
+          message: "--legacy-bundle was removed.",
+          kind: "flag",
+          suggestion: `Retry with \`supabase functions download --use-api ${slug}\` to unbundle server-side without Docker. If that also fails and the Function was deployed with a CLI older than 1.120.0, redeploy it with the current CLI.`,
+        }),
+      );
+    },
+  },
 };
 
 export const functionsDownloadCommand = Command.make("download", config).pipe(
@@ -91,11 +95,10 @@ export const functionsDownloadCommand = Command.make("download", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    Option.isSome(flags.legacyBundle)
-      ? functionsDownloadLegacyBundleHandler(flags)
-      : functionsDownloadHandler(flags).pipe(Effect.provide(managementApiLayer)),
-  ),
+  withManagedHandler({
+    ...downloadExecution,
+    runtime: managementApiRuntime(["functions", "download"]),
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "none" }),

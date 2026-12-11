@@ -1,6 +1,6 @@
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { FlagDocumentation } from "../../../command-internal/flag-documentation.ts";
-import { Effect } from "effect";
+import { Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -8,10 +8,9 @@ import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose } from "../../../command-internal/command-permissions/model.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { requiredExperimentalAccess } from "../../../command-internal/experimental-gate.ts";
-import { storageGatewayRuntimeLayer } from "../../../command-internal/storage-runtime.layer.ts";
+import { storageGatewayRuntime } from "../../../command-internal/storage-runtime.layer.ts";
 import { storageInvalidJobsMessage } from "../storage.errors.ts";
 import { parseUintBase0 } from "../../../shared/config/parse-uint.ts";
 import { STORAGE_PERMISSIONS, storageTargetFlags } from "../storage.flags.ts";
@@ -92,23 +91,18 @@ export const storageCpCommand = Command.make("cp", config).pipe(
       noApiEffectFlags: ["cache-control", "content-type", "jobs"],
     }),
   ),
-  Command.withHandler((flags) =>
-    Effect.gen(function* () {
-      // A non-uint `--jobs` never reaches here: `Flag.mapTryCatch` rejects it at parse time.
-      yield* requiredExperimentalAccess.check;
-      return yield* storageCp(flags).pipe(
-        withCommandTelemetry({
-          flags,
-          config,
-          // Keep short forms out of the event, so per-flag counts stay comparable.
-          omitAliasesFor: ["recursive", "jobs"],
-        }),
-      );
-    }).pipe(withJsonErrorHandling),
-  ),
-  Command.provide(storageGatewayRuntimeLayer(["storage", "cp"])),
+  withManagedHandler({
+    config,
+    output: Schema.Struct({
+      uploaded: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String })),
+      downloaded: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String })),
+      message: Schema.Literal(""),
+    }),
+    handler: storageCp,
+    runtime: storageGatewayRuntime(["storage", "cp"]),
+  }),
+  requiredExperimentalAccess.enforce,
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
-  requiredExperimentalAccess.annotate,
   withTargetPolicy({ group: "selectable", consent: "no" }),
 );

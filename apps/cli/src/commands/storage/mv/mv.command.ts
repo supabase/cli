@@ -1,15 +1,14 @@
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
-import { Effect } from "effect";
+import { Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 import { requiredExperimentalAccess } from "../../../command-internal/experimental-gate.ts";
-import { storageGatewayRuntimeLayer } from "../../../command-internal/storage-runtime.layer.ts";
+import { storageGatewayRuntime } from "../../../command-internal/storage-runtime.layer.ts";
 import { STORAGE_PERMISSIONS, storageTargetFlags } from "../storage.flags.ts";
 import { storageMv } from "./mv.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
@@ -38,22 +37,14 @@ export const storageMvCommand = Command.make("mv", config).pipe(
     },
   ]),
   withPermissions(STORAGE_PERMISSIONS),
-  Command.withHandler((flags) =>
-    Effect.gen(function* () {
-      yield* requiredExperimentalAccess.check;
-      return yield* storageMv(flags).pipe(
-        withCommandTelemetry({
-          flags,
-          config,
-          // Keep short forms out of the event, so per-flag counts stay comparable.
-          omitAliasesFor: ["recursive"],
-        }),
-      );
-    }).pipe(withJsonErrorHandling),
-  ),
-  Command.provide(storageGatewayRuntimeLayer(["storage", "mv"])),
+  withManagedHandler({
+    config,
+    output: Schema.Struct({ message: Schema.Literal(""), moved: Schema.optionalKey(Schema.Int) }),
+    handler: storageMv,
+    runtime: storageGatewayRuntime(["storage", "mv"]),
+  }),
+  requiredExperimentalAccess.enforce,
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
-  requiredExperimentalAccess.annotate,
   withTargetPolicy({ group: "selectable", consent: "no" }),
 );

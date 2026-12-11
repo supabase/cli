@@ -11,6 +11,7 @@ import {
   globListSchemas,
   literalSchemas,
   floatSchemas,
+  heapMbSchemas,
   portSchemas,
   positiveIntSchemas,
   stringSchemas,
@@ -145,6 +146,12 @@ export const positiveIntCodec = codecFromSchemas({
   kind: "uint",
   expected: "a positive integer",
   schemas: positiveIntSchemas,
+});
+
+export const heapMbCodec = codecFromSchemas({
+  kind: "uint",
+  expected: "a whole number between 64 and 65536 MiB",
+  schemas: heapMbSchemas,
 });
 
 export const portCodec = codecFromSchemas({

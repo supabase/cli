@@ -96,6 +96,15 @@ describe("config key registry", () => {
     );
     expect(CliConfigKeys.db.seed.enabled.env).toEqual(["SUPABASE_DB_SEED_ENABLED"]);
     expect(CliConfigKeys.db.seed.sqlPaths.path).toBe("db.seed.sql_paths");
+    expect(CliConfigKeys.experimental.stack.pgmeta.heapMb.env).toEqual([
+      "SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB",
+    ]);
+    expect(CliConfigKeys.experimental.stack.storage.heapMb.env).toEqual([
+      "SUPABASE_EXPERIMENTAL_STACK_STORAGE_HEAP_MB",
+    ]);
+    expect(CliConfigKeys.experimental.stack.studio.heapMb.env).toEqual([
+      "SUPABASE_EXPERIMENTAL_STACK_STUDIO_HEAP_MB",
+    ]);
   });
 
   it("never derives a name the CLI reads for something else", () => {

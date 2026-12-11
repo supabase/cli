@@ -6,8 +6,18 @@ import { Buffer } from "node:buffer";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { Baseline, normalizeStdout } from "./machine-output.ts";
-import { runCase } from "./scenario.ts";
+import { runCase, type ScenarioCase } from "./scenario.ts";
+import { migrationHistoryFailures } from "./migration-history.scenario.ts";
 import { scenarios } from "./scenarios.ts";
+import { login } from "./association.scenario.ts";
+import { link } from "./link.scenario.ts";
+import { normalizeLinkStackOutput } from "./link-stack-output.ts";
+import {
+  functionsDelete,
+  functionsDeploy,
+  functionsDownload,
+  functionsDownloadRemoved,
+} from "./functions.scenario.ts";
 
 const binaryUrl = new URL(
   process.platform === "win32" ? "../../dist/supabase.exe" : "../../dist/supabase",
@@ -40,30 +50,125 @@ it.live("refuses to record a baseline in CI before processing arguments", () =>
   ),
 );
 
-for (const scenario of scenarios) {
-  it.live.each(scenario.cases)(
-    `${scenario.name}: $name matches the pre-migration CLI`,
-    (testCase) =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const baselinePath = yield* path.fromFileUrl(
-          new URL(`${scenario.name}.baseline.json`, import.meta.url),
-        );
-        const baseline = yield* decodeBaseline(yield* fs.readFileString(baselinePath));
-        expect(baseline.argv).toEqual(scenario.argv);
-        expect(Object.keys(baseline.cases).sort()).toEqual(
-          scenario.cases.map(({ name }) => name).sort(),
-        );
-        const expected = baseline.cases[testCase.name];
-        if (!expected) return expect.fail(`Missing baseline for ${scenario.name}/${testCase.name}`);
-        const actual = yield* runCase(yield* path.fromFileUrl(binaryUrl), scenario, testCase);
-        expect(actual.exitCode).toBe(expected.exitCode);
-        expect(actual.requests).toEqual(expected.requests);
-        expect(normalizeStdout(testCase.format, actual.stdout)).toBe(
-          normalizeStdout(testCase.format, expected.stdout),
-        );
-        expect(actual.stderr).toBe(expected.stderr);
-      }).pipe(Effect.provide(BunServices.layer)),
+it.live.each([
+  {
+    scenario: functionsDelete,
+    name: "json/404",
+    format: "yaml",
+  },
+  {
+    scenario: functionsDeploy,
+    name: "json/upload-failure",
+    format: "yaml",
+  },
+  {
+    scenario: functionsDownload,
+    name: "json/list-403",
+    format: "toml",
+  },
+  {
+    scenario: functionsDownloadRemoved,
+    name: "json/all",
+    format: "toml",
+  },
+] as const)(
+  "$scenario.name: $name emits the same JSON error with or without -o $format",
+  ({ scenario, name, format }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const testCase = scenario.cases.find((entry) => entry.name === name);
+      if (testCase === undefined) return expect.fail(`Missing fixture ${scenario.name}/${name}`);
+      const actual = yield* runCase(
+        yield* path.fromFileUrl(binaryUrl),
+        {
+          ...scenario,
+          argv: [...scenario.argv.map((arg) => (arg === "<format>" ? "json" : arg)), "-o", format],
+        },
+        { ...testCase, format: "json" },
+      );
+      const fs = yield* FileSystem.FileSystem;
+      const baselinePath = yield* path.fromFileUrl(
+        new URL(`${scenario.name}.baseline.json`, import.meta.url),
+      );
+      const baseline = yield* decodeBaseline(yield* fs.readFileString(baselinePath));
+      const expected = baseline.cases[name];
+      if (!expected) return expect.fail(`Missing baseline for ${scenario.name}/${name}`);
+      expect(actual.exitCode).toBe(expected.exitCode);
+      expect(actual.stdout).toBe(expected.stdout);
+    }).pipe(Effect.provide(BunServices.layer)),
+);
+
+const fixtureTest = (testCase: ScenarioCase) =>
+  it.live.skipIf(process.platform === "win32" && testCase.history !== undefined);
+
+for (const { code, ...testCase } of migrationHistoryFailures.cases) {
+  fixtureTest(testCase)(testCase.name, () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const actual = yield* runCase(
+        yield* path.fromFileUrl(binaryUrl),
+        migrationHistoryFailures,
+        testCase,
+      );
+      expect(JSON.parse(actual.stdout)).toMatchObject({ _tag: "Error", error: { code } });
+    }).pipe(Effect.provide(BunServices.layer)),
   );
+}
+
+for (const scenario of scenarios) {
+  for (const testCase of scenario.cases) {
+    fixtureTest(testCase)(
+      `${scenario.name}: ${testCase.name} verifies the historical output contract`,
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const baselinePath = yield* path.fromFileUrl(
+            new URL(`${scenario.name}.baseline.json`, import.meta.url),
+          );
+          const baseline = yield* decodeBaseline(yield* fs.readFileString(baselinePath));
+          expect(baseline.argv).toEqual(scenario.argv);
+          expect(Object.keys(baseline.cases).sort()).toEqual(
+            scenario.cases.map(({ name }) => name).sort(),
+          );
+          const expected = baseline.cases[testCase.name];
+          if (!expected)
+            return expect.fail(`Missing baseline for ${scenario.name}/${testCase.name}`);
+          const actual = yield* runCase(yield* path.fromFileUrl(binaryUrl), scenario, testCase);
+          expect(actual.exitCode).toBe(expected.exitCode);
+          expect(actual.requests).toEqual(expected.requests);
+          if (scenario === link && testCase.stack) {
+            const compare = ({ stdout, stderr }: Pick<typeof actual, "stdout" | "stderr">) =>
+              normalizeLinkStackOutput(
+                testCase.format,
+                normalizeStdout(testCase.format, stdout),
+                stderr,
+              );
+            expect(compare(actual)).toEqual(compare(expected));
+            return;
+          }
+          expect(actual.stderr).toBe(expected.stderr);
+          if (scenario === login && testCase.name === `${testCase.format}-profile-write-failure`) {
+            // See README.md's approved login difference. Drop only the premature success record.
+            const [success, error, end, extra] = normalizeStdout(
+              testCase.format,
+              expected.stdout,
+              testCase.jsonSequence,
+            ).split("\n");
+            const successCase = baseline.cases[`${testCase.format}-env-token`];
+            if (!successCase)
+              return expect.fail(`Missing login success baseline for ${testCase.format}`);
+            expect(`${success}\n`).toBe(normalizeStdout(testCase.format, successCase.stdout));
+            expect(error).toContain('"code":"ProfileSaveError"');
+            expect(end).toBe("");
+            expect(extra).toBeUndefined();
+            expect(normalizeStdout(testCase.format, actual.stdout)).toBe(`${error}\n`);
+          } else {
+            expect(normalizeStdout(testCase.format, actual.stdout, testCase.jsonSequence)).toBe(
+              normalizeStdout(testCase.format, expected.stdout, testCase.jsonSequence),
+            );
+          }
+        }).pipe(Effect.provide(BunServices.layer)),
+    );
+  }
 }

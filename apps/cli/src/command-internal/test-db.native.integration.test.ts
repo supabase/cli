@@ -1,7 +1,7 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { FetchHttpClient } from "effect/http";
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Redacted } from "effect";
+import { Cause, Effect, Exit, Fiber, FileSystem, Layer, Option, Redacted, Schedule } from "effect";
 import { Analytics } from "../shared/telemetry/analytics.service.ts";
 import { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
 import { mockOutput, mockProcessControl, mockTty } from "../../tests/helpers/mocks.ts";
@@ -48,6 +48,7 @@ const databaseCreation = {
 
 const flags = (path: string) => ({
   paths: [path],
+  jobs: Option.none<number>(),
   remote: Option.none(),
   dbUrl: Option.none<string>(),
   linked: false,
@@ -57,7 +58,7 @@ const flags = (path: string) => ({
 
 describe("managed test db pgTAP", { timeout: 180_000 }, () => {
   for (const runtime of runtimes) {
-    it.live(`${runtime} streams passing and failing pgTAP through test db`, () =>
+    it.live(`${runtime} streams pgTAP through test db and ends an interrupted run's backend`, () =>
       Effect.scoped(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
@@ -66,6 +67,7 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
           yield* fs.makeDirectory(tests);
           const passing = `${tests}/passing.sql`;
           const failing = `${tests}/failing.sql`;
+          const sleeping = `${root}/sleeping.sql`;
           yield* fs.writeFileString(
             passing,
             "SELECT plan(1); SELECT is(current_user::text, 'postgres', 'runs as postgres'); SELECT * FROM finish();\n",
@@ -73,6 +75,10 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
           yield* fs.writeFileString(
             failing,
             "SELECT plan(1); SELECT fail('managed pgTAP failure'); SELECT * FROM finish();\n",
+          );
+          yield* fs.writeFileString(
+            sleeping,
+            "SELECT plan(1); SELECT pg_sleep(123.4); SELECT pass('slept'); SELECT * FROM finish();\n",
           );
 
           const api = yield* StackApi;
@@ -179,6 +185,62 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
           expect(failedOutput.stdoutText).toContain("not ok");
           yield* assertPgtapDropped.pipe(Effect.provide(services));
 
+          const parallelOutput = mockOutput();
+          const parallelExit = yield* Effect.exit(
+            testDb({ ...flags(tests), jobs: Option.some(2) }).pipe(
+              Effect.provide(Layer.merge(services, parallelOutput.layer)),
+            ),
+          );
+          expect(Exit.isFailure(parallelExit)).toBe(true);
+          expect(parallelOutput.stdoutText).toMatch(/^ok 1 - runs as postgres$/m);
+          expect(parallelOutput.stdoutText).toMatch(/^not ok 1 - managed pgTAP failure$/m);
+          expect(parallelOutput.stdoutText).toContain("Result: FAIL");
+          yield* assertPgtapDropped.pipe(Effect.provide(services));
+
+          const pollValue = (
+            sql: string,
+            until: (value: unknown) => boolean,
+            timeout: `${number} seconds`,
+          ) =>
+            Effect.gen(function* () {
+              const dbConnection = yield* DbConnection;
+              const session = yield* dbConnection.connect(connection, {
+                isLocal: true,
+                dnsResolver: "native",
+              });
+              return (yield* session.queryRaw(sql)).rows[0]?.[0];
+            }).pipe(
+              Effect.scoped,
+              Effect.provide(services),
+              Effect.repeat({ schedule: Schedule.spaced("100 millis"), until }),
+              Effect.timeout(timeout),
+            );
+          const interrupted = yield* testDb(flags(sleeping)).pipe(
+            Effect.provide(Layer.merge(services, mockOutput().layer)),
+            Effect.forkScoped,
+          );
+          const pid = yield* pollValue(
+            "SELECT pid FROM pg_stat_activity WHERE state = 'active' AND wait_event = 'PgSleep'",
+            (value) => value !== undefined,
+            "60 seconds",
+          ).pipe(
+            Effect.raceFirst(
+              Fiber.join(interrupted).pipe(
+                Effect.andThen(
+                  Effect.die(new Error("test db finished before a sleeping backend appeared")),
+                ),
+              ),
+            ),
+          );
+          const interrupting = yield* Effect.forkScoped(Fiber.interrupt(interrupted));
+          yield* pollValue(
+            `SELECT count(*)::int FROM pg_stat_activity WHERE pid = ${Number(pid)}`,
+            (count) => count === 0,
+            "15 seconds",
+          );
+          yield* Fiber.join(interrupting);
+          expect(Exit.hasInterrupts(yield* Fiber.await(interrupted))).toBe(true);
+
           if (runtime !== "native") return;
           const partialTap = "not ok 1 - managed tool failed after streaming\n";
           const jsonOutput = mockOutput({ format: "json" });
@@ -208,6 +270,7 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
               if (options?.stdout === undefined)
                 return Effect.die("Postgres command requires a stdout sink");
               const stdout = options.stdout;
+              expect("args" in options && options.args?.slice(5, 7)).toEqual(["-j", "2"]);
               return Effect.gen(function* () {
                 yield* stdout(new TextEncoder().encode(partialTap));
                 return yield* new StackError({
@@ -229,7 +292,7 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
                 },
               }),
           });
-          yield* runTestDbCommand(flags(failing)).pipe(
+          yield* runTestDbCommand({ ...flags(failing), jobs: Option.some(2) }).pipe(
             Effect.provide(
               Layer.mergeAll(
                 services,

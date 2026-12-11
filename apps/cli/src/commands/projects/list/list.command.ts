@@ -44,6 +44,7 @@ export const projectsListCommand = Command.make("list", config).pipe(
     ),
   ),
   withLegacyOutputHandler({
+    config,
     handler: projectsList,
     resolveProject: resolveProjectsListProject,
     runtime: managementApiRuntime(["projects", "list"]),

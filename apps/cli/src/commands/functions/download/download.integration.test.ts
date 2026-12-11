@@ -56,8 +56,17 @@ import { functionsLocalConfigLoader } from "../../../command-internal/functions-
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
 import { ConflictingFunctionDownloadFlagsError } from "../../../shared/functions/download.errors.ts";
 import { FunctionsApiStatusError } from "../../../shared/functions/functions-api.errors.ts";
-import type { FunctionsDownloadFlags } from "./download.command.ts";
-import { functionsDownload } from "./download.handler.ts";
+import { downloadExecution, type FunctionsDownloadFlags } from "./download.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+
+const functionsDownload = (flags: FunctionsDownloadFlags, required = Layer.empty) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...downloadExecution }, flags, required),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "download"])]));
 
 const PROJECT_ID = "abcdefghijklmnopqrst";
 
@@ -763,14 +772,12 @@ describe("functions download", () => {
             (spawned) => spawned.command === "docker" && spawned.args[0] === "run",
           ),
         ).toBe(true);
-        expect(out.stdoutText).toBe("");
         expect(out.stderrText).toContain("unbundle: wrote index.ts\n");
-        expect(out.messages).toContainEqual(
-          expect.objectContaining({
-            type: "success",
-            data: { function_slugs: ["hello-world"], project_ref: PROJECT_ID },
-          }),
-        );
+        expect(yield* decodeJson(out.stdoutText)).toEqual({
+          function_slugs: ["hello-world"],
+          project_ref: PROJECT_ID,
+          message: "Downloaded Edge Function source.",
+        });
       }).pipe(Effect.provide(layer));
     },
   );
@@ -827,15 +834,11 @@ describe("functions download", () => {
             spawned.args[1] === "inspect",
         ),
       ).toHaveLength(1);
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          data: {
-            function_slugs: ["hello-world", "goodbye-world"],
-            project_ref: PROJECT_ID,
-          },
-        }),
-      );
+      expect(yield* decodeJson(out.stdoutText)).toEqual({
+        function_slugs: ["hello-world", "goodbye-world"],
+        project_ref: PROJECT_ID,
+        message: "Downloaded Edge Function source.",
+      });
       expect(api.requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
         `GET https://api.supabase.com/v1/projects/${PROJECT_ID}/functions`,
         `GET https://api.supabase.com/v1/projects/${PROJECT_ID}/functions/hello-world/body`,
@@ -1745,6 +1748,44 @@ describe("functions download", () => {
     },
   );
 
+  it.live("prints the empty-project summary even when required cleanup fails", () => {
+    const out = mockOutput({ format: "text" });
+    const api = mockCommandPlatformApi({
+      handler: (request) => Effect.succeed(jsonResponse(request, 200, [])),
+    });
+    const required = Layer.effectDiscard(Effect.addFinalizer(() => Effect.die("cleanup failed")));
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(
+        functionsDownload(
+          {
+            ...baseFlags,
+            functionName: Option.none(),
+            useApi: true,
+            useDocker: false,
+          },
+          required,
+        ),
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(out.stderrText).toContain(`No functions found in project  ${PROJECT_ID}\n`);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          cliConfigValuesTestLayer,
+          buildTestRuntime({
+            out,
+            api,
+            cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+          }),
+          Stdio.layerTest({
+            args: Effect.succeed(["functions", "download", "--use-api", `--remote=${PROJECT_ID}`]),
+          }),
+          mockChildProcessSpawner({ exitCode: 0 }).layer,
+        ),
+      ),
+    );
+  });
+
   it.live("reports no functions found when the project is empty in machine mode", () => {
     const out = mockOutput({ format: "json" });
     const api = mockCommandPlatformApi({
@@ -1783,13 +1824,11 @@ describe("functions download", () => {
         useDocker: true,
       });
 
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          message: "No functions found.",
-          data: { function_slugs: [], project_ref: "abcdefghijklmnopqrst" },
-        }),
-      );
+      expect(yield* decodeJson(out.stdoutText)).toEqual({
+        function_slugs: [],
+        project_ref: PROJECT_ID,
+        message: "No functions found.",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -1871,9 +1910,8 @@ describe("functions download", () => {
       }).pipe(Effect.exit);
 
       expect(Exit.isFailure(exit)).toBe(true);
-      expect(out.messages).not.toContainEqual(
-        expect.objectContaining({ type: "success", message: "No functions found." }),
-      );
+      expect(out.stdoutText).toBe("");
+      expect(out.failures).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -1884,6 +1922,8 @@ describe("functions download", () => {
       // via `writtenSoFar`, since `pull.aggregate.ts`'s `hasWrittenSoFar`
       // needs it to avoid claiming `written: []` on a partial success.
       const out = mockOutput({ format: "text" });
+      const cache = mockLinkedProjectCacheTracked();
+      const telemetry = mockTelemetryStateTracked();
       const api = mockCommandPlatformApi({
         handler: (request) =>
           request.url.endsWith("/functions")
@@ -1906,6 +1946,8 @@ describe("functions download", () => {
         Stdio.layerTest({
           args: Effect.succeed(["functions", "download", `--remote=${PROJECT_ID}`]),
         }),
+        cache.layer,
+        telemetry.layer,
       );
 
       return Effect.gen(function* () {
@@ -1918,6 +1960,13 @@ describe("functions download", () => {
           functionName: Option.none(),
         }).pipe(Effect.flip);
 
+        expect(out.stderrText).toContain(
+          `Downloaded Function hello-world from project ${PROJECT_ID}.`,
+        );
+        expect(out.stderrText).not.toContain("Successfully downloaded all functions");
+        expect(cache.cachedRef).toBe(PROJECT_ID);
+        expect(cache.cacheCount).toBe(1);
+        expect(telemetry.flushCount).toBe(1);
         expect(error).toBeInstanceOf(FunctionsApiStatusError);
         expect(error).toMatchObject({
           status: 500,
@@ -1963,37 +2012,55 @@ describe("functions download", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("rejects the bundler mutex with the exact error text", () => {
-    const out = mockOutput({ format: "text" });
-    const api = mockCommandPlatformApi();
-    const layer = Layer.mergeAll(
-      cliConfigValuesTestLayer,
-      buildTestRuntime({
-        out,
-        api,
-        cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
-      }),
-      Stdio.layerTest({
-        args: Effect.succeed(["functions", "download", "--use-api", "--use-docker"]),
-      }),
-    );
-
-    return Effect.gen(function* () {
-      const error = yield* functionsDownload({
-        ...baseFlags,
-        useApi: true,
-        useDocker: true,
-      }).pipe(Effect.flip);
-
-      expect(error).toBeInstanceOf(ConflictingFunctionDownloadFlagsError);
-      if (!(error instanceof ConflictingFunctionDownloadFlagsError)) {
-        throw new Error(`unexpected error: ${String(error)}`);
-      }
-      expect(error.message).toBe(
-        "if any flags in the group [use-api use-docker] are set none of the others can be; [use-api use-docker] were all set",
+  it.effect(
+    "rejects conflicting bundlers before target resolution and still flushes telemetry",
+    () => {
+      const out = mockOutput({ format: "text" });
+      const api = mockCommandPlatformApi();
+      const cache = mockLinkedProjectCacheTracked();
+      const telemetry = mockTelemetryStateTracked();
+      const layer = Layer.mergeAll(
+        cliConfigValuesTestLayer,
+        buildTestRuntime({
+          out,
+          api,
+          cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+        }),
+        cache.layer,
+        telemetry.layer,
+        Stdio.layerTest({
+          args: Effect.succeed([
+            "functions",
+            "download",
+            "--use-api",
+            "--use-docker",
+            `--remote=${PROJECT_ID}`,
+          ]),
+        }),
       );
-    }).pipe(Effect.provide(layer));
-  });
+
+      return Effect.gen(function* () {
+        const error = yield* functionsDownload({
+          ...baseFlags,
+          useApi: true,
+          useDocker: true,
+          remote: Option.some({ _tag: "Ref", ref: PROJECT_ID }),
+        }).pipe(Effect.flip);
+
+        expect(out.stderrText).not.toContain("Target:");
+        expect(cache.cacheCount).toBe(0);
+        expect(telemetry.flushCount).toBe(1);
+
+        expect(error).toBeInstanceOf(ConflictingFunctionDownloadFlagsError);
+        if (!(error instanceof ConflictingFunctionDownloadFlagsError)) {
+          throw new Error(`unexpected error: ${String(error)}`);
+        }
+        expect(error.message).toBe(
+          "if any flags in the group [use-api use-docker] are set none of the others can be; [use-api use-docker] were all set",
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   describe("Config.Validate / dotenv / env-override parity (CLI-1963)", () => {
     it.effect(
@@ -2402,7 +2469,7 @@ describe("functions download", () => {
             rawArgs: ["functions", "download", "hello-world", `--remote=${PROJECT_ID}`],
             localConfigLoader: functionsLocalConfigLoader,
             edgeRuntimeVersion: "1.69.12",
-            resolveProjectRef: Effect.succeed(PROJECT_ID),
+            projectRef: PROJECT_ID,
             styleWarning: (text) => `<warn>${text}</warn>`,
           },
         );
