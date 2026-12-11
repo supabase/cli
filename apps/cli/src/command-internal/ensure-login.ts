@@ -51,7 +51,6 @@ export const postLoginTelemetry = Effect.fn("Login.postTelemetry")(function* (to
   }
 });
 
-// Established behavior: the query string is concatenated without URL-encoding.
 export const cliLoginUrl = (options: {
   readonly profile: string;
   readonly sessionId: string;

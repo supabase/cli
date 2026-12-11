@@ -82,8 +82,6 @@ export const scopedPosthogClient = Effect.fnUntraced(function* (apiKey: string, 
         flushAt: 1,
         flushInterval: 0,
         requestTimeout: EXIT_DELAY_CAP_MS,
-        // A flag read is one try: a stuck agent waits at most this long, and the SDK's default
-        // retry stays off even if `makePosthogFetch` stops reporting failures as delivered.
         featureFlagsRequestTimeoutMs: FLAG_REQUEST_TIMEOUT_MS,
         featureFlagsRequestMaxRetries: 0,
         fetch: (url, options) =>

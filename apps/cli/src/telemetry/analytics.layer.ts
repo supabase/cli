@@ -303,7 +303,6 @@ export const analyticsLayerFor = (mode: ProjectStateMode) =>
           });
         });
 
-      // Once per process, and only for an agent outside CI.
       const readRelayLoginArm =
         isAgent && !runtime.isCi
           ? yield* Effect.cached(

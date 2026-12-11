@@ -38,11 +38,6 @@ export const isMissingLoginError = (error: unknown): boolean =>
 const hinted = new WeakSet<object>();
 const relayArms = new WeakMap<object, RelayLoginArmValue | undefined>();
 
-/**
- * Reads the relay login arm for a missing-login error while the analytics runtime is still open.
- * The root reporter prints the hint after that runtime has closed, so it uses the arm kept here.
- * Like the hint, this does not check agent mode: callers must.
- */
 export const resolveRelayArmForHint = Effect.fnUntraced(function* (options: {
   readonly error: unknown;
 }) {

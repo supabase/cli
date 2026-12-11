@@ -15,7 +15,6 @@ export class RelayLoginArm extends Context.Service<RelayLoginArm, RelayLoginArmS
   "supabase/telemetry/RelayLoginArm",
 ) {}
 
-/** Reads the arm where a runtime provides it; `undefined` keeps today's behavior. */
 export const readRelayLoginArm = Effect.serviceOption(RelayLoginArm).pipe(
   Effect.flatMap(
     Option.match({

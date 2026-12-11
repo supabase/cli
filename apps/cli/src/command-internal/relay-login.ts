@@ -32,11 +32,6 @@ const sessionsDir = Effect.gen(function* () {
   return path.join(settings.supabaseHome, SESSIONS_DIR);
 });
 
-/**
- * First half of a relay login, for an agent with no terminal: saves the key that decrypts the new
- * token under the session ID and returns the link for the person. A second `supabase login
- * --session <id> --code <code>` process reads the key back and finishes the login.
- */
 export const startRelayLogin = Effect.fn("Login.relayStart")(function* (options: {
   readonly tokenName: Option.Option<string>;
 }) {
@@ -94,10 +89,6 @@ export const startRelayLogin = Effect.fn("Login.relayStart")(function* (options:
   };
 });
 
-/**
- * Second half of a relay login. A missing or expired session, or a code the API rejects, fails
- * with advice to start over: this path never falls back to the terminal prompt.
- */
 export const finishRelayLogin = Effect.fn("Login.relayFinish")(function* (options: {
   readonly sessionId: string;
   readonly code: string;
