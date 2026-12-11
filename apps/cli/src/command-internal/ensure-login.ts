@@ -51,6 +51,15 @@ export const postLoginTelemetry = Effect.fn("Login.postTelemetry")(function* (to
   }
 });
 
+export const cliLoginUrl = (options: {
+  readonly profile: string;
+  readonly sessionId: string;
+  readonly tokenName: string;
+  readonly publicKeyHex: string;
+}): string =>
+  `${dashboardUrl(options.profile)}/cli/login` +
+  `?session_id=${options.sessionId}&token_name=${options.tokenName}&public_key=${options.publicKeyHex}`;
+
 export interface BrowserLoginOptions {
   /** When true, prompt + open the browser; when false, just print the login link. */
   readonly openBrowser: boolean;
@@ -80,10 +89,12 @@ export const browserLogin = Effect.fn("Login.browser")(function* (opts: BrowserL
     ? opts.tokenName.value
     : yield* crypto.defaultTokenName;
 
-  // Established behavior: the query string is concatenated without URL-encoding.
-  const loginUrl =
-    `${dashboardUrl(cliSettings.profile)}/cli/login` +
-    `?session_id=${sessionId}&token_name=${tokenName}&public_key=${publicKeyHex}`;
+  const loginUrl = cliLoginUrl({
+    profile: cliSettings.profile,
+    sessionId,
+    tokenName,
+    publicKeyHex,
+  });
 
   // The banners are human-facing text — suppressed in json / stream-json so
   // stdout stays payload-only. The prompts still run (and fail cleanly with

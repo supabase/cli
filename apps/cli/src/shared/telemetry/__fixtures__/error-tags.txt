@@ -349,6 +349,7 @@ LoginCryptoError
 LoginDecryptError
 LoginFailedError
 LoginMissingTokenError
+LoginRelaySessionError
 LoginSaveTokenError
 LoginVerificationError
 LogoutCancelledError

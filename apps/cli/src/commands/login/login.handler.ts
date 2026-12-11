@@ -8,15 +8,24 @@ import {
   browserLogin,
   postLoginTelemetry,
 } from "../../command-internal/ensure-login.ts";
+import { agentDetected } from "../../command-internal/agent-mode.ts";
+import {
+  RELAY_LINK_MESSAGE,
+  finishRelayLogin,
+  startRelayLogin,
+} from "../../command-internal/relay-login.ts";
+import { currentShellPlatform, shellQuoteArgument } from "../../command-internal/shell-quote.ts";
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import { lastExplicitLongFlagValue } from "../../shared/cli/flag-groups.ts";
 import { ProfileFlag } from "../../command-internal/global-flags.ts";
 import { Stdin } from "../../shared/runtime/stdin.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
+import { readRelayLoginArm } from "../../shared/telemetry/relay-login-arm.service.ts";
 import { suggestClaudePlugin } from "./login-claude-hint.ts";
 import {
   LOGIN_MISSING_TOKEN_MESSAGE,
   LoginMissingTokenError,
+  LoginRelaySessionError,
   LoginSaveTokenError,
 } from "./login.errors.ts";
 import type { LoginFlags } from "./login.command.ts";
@@ -54,22 +63,64 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
       ? Effect.void
       : saveProfileName(fs, path, path.join(commandSettings.supabaseHome, "profile"), profileToken);
 
-  // Token resolution priority: --token → SUPABASE_ACCESS_TOKEN → piped stdin (non-TTY only).
-  const resolved = yield* resolveToken(flags);
   let tokenName: string | undefined;
-  if (Option.isSome(resolved)) {
-    yield* credentials
-      .saveAccessToken(resolved.value)
-      .pipe(
-        Effect.catchTag("InvalidAccessTokenError", (cause) =>
-          Effect.fail(
-            new LoginSaveTokenError({ message: `cannot save provided token: ${cause.message}` }),
-          ),
-        ),
-      );
-    yield* postLoginTelemetry(resolved.value);
+  if (Option.isSome(flags.session) || Option.isSome(flags.code)) {
+    if (Option.isNone(flags.session) || Option.isNone(flags.code)) {
+      return yield* new LoginRelaySessionError({
+        message: "--session and --code must be used together.",
+      });
+    }
+    tokenName = yield* finishRelayLogin({
+      sessionId: flags.session.value,
+      code: flags.code.value,
+    });
   } else {
-    tokenName = yield* browserLogin({ openBrowser: !flags.noBrowser, tokenName: flags.name });
+    // The relay arm is read only on the no-terminal error, so a login that succeeds never
+    // requests it.
+    const resolved = yield* resolveToken(flags).pipe(
+      Effect.map((token) => ({ token })),
+      Effect.catchTag("LoginMissingTokenError", (error) =>
+        Effect.gen(function* () {
+          const inRelayArm = (yield* agentDetected) && (yield* readRelayLoginArm) === "relay";
+          if (!inRelayArm) return yield* error;
+          return {
+            link: yield* startRelayLogin({ tokenName: flags.name }).pipe(
+              Effect.catchTag("LoginRelaySessionError", () => Effect.fail(error)),
+            ),
+          };
+        }),
+      ),
+    );
+    if ("link" in resolved) {
+      const profileArg =
+        profileToken === undefined
+          ? ""
+          : ` --profile ${shellQuoteArgument(profileToken, currentShellPlatform())}`;
+      return {
+        output: {
+          message: RELAY_LINK_MESSAGE,
+          login_url: resolved.link.loginUrl,
+          session_id: resolved.link.sessionId,
+          next_command: `supabase login${profileArg} --session ${resolved.link.sessionId} --code <code>`,
+        },
+        hookData: { claudeHint },
+      } as const;
+    }
+    if (Option.isSome(resolved.token)) {
+      const token = resolved.token.value;
+      yield* credentials
+        .saveAccessToken(token)
+        .pipe(
+          Effect.catchTag("InvalidAccessTokenError", (cause) =>
+            Effect.fail(
+              new LoginSaveTokenError({ message: `cannot save provided token: ${cause.message}` }),
+            ),
+          ),
+        );
+      yield* postLoginTelemetry(token);
+    } else {
+      tokenName = yield* browserLogin({ openBrowser: !flags.noBrowser, tokenName: flags.name });
+    }
   }
 
   yield* persistProfileName;

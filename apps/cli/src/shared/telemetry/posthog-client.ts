@@ -10,6 +10,7 @@ import {
 import { PostHog, type PostHogOptions } from "posthog-node";
 
 const EXIT_DELAY_CAP_MS = 2_000;
+const FLAG_REQUEST_TIMEOUT_MS = 2_000;
 
 type PostHogFetch = NonNullable<PostHogOptions["fetch"]>;
 type PostHogFetchOptions = Parameters<PostHogFetch>[1];
@@ -81,6 +82,8 @@ export const scopedPosthogClient = Effect.fnUntraced(function* (apiKey: string, 
         flushAt: 1,
         flushInterval: 0,
         requestTimeout: EXIT_DELAY_CAP_MS,
+        featureFlagsRequestTimeoutMs: FLAG_REQUEST_TIMEOUT_MS,
+        featureFlagsRequestMaxRetries: 0,
         fetch: (url, options) =>
           posthogFetch(url, {
             ...options,

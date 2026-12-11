@@ -33,6 +33,14 @@ export class LoginMissingTokenError extends Data.TaggedError("LoginMissingTokenE
   }
 }
 
+export class LoginRelaySessionError extends Data.TaggedError("LoginRelaySessionError")<{
+  readonly message: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.authLogin;
+  }
+}
+
 /**
  * A single login-session poll/parse failure. Carries the underlying message so the retry
  * notifier can print `<err>\nRetry (n/2): `; also the value `verifyWithRetries` surfaces after
