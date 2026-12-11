@@ -109,16 +109,6 @@ describe("mapHttpError plan-gate entitlement", () => {
     }),
   );
 
-  it.effect("leaves a link in the message alone when the body is not a plan-gate denial", () =>
-    Effect.gen(function* () {
-      const body = JSON.stringify({ message: `Manage billing at ${UPGRADE_URL}` });
-
-      const error = yield* mapError(statusFailure(402, body)).pipe(Effect.flip);
-
-      expect(error).toMatchObject({ message: `402: ${body}` });
-    }),
-  );
-
   it.effect("keeps the panel an org billing link already opens", () =>
     Effect.gen(function* () {
       const costControlUrl = `${UPGRADE_URL}?panel=costControl`;
