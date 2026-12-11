@@ -55,6 +55,18 @@ handler runs. The rejection happens inside the instrumented region, so it still 
 earlier, such as on a missing credential in its runtime layer, or that shows help, reports that
 instead.
 
+A runtime layer is acquired before the handler, outside this wrapper. When acquisition fails,
+`recordFailureBeforeHandler` sends the command's `cli_command_executed` with the same context, so
+a run that stops at a missing access token still names its command and has its own
+`command_run_id`. The command executor does this for every command it runs, and
+`managementApiRuntimeLayer` for the commands that provide it themselves. `duration_ms` on that
+event does not include the acquisition, as on every other run. Flags are recorded by name with
+redacted values when the layer records the failure, because it has no parsed flags.
+
+This is a measurement break for failure series: older clients sent no event for these runs, so
+failure counts and rates rise even if nothing else changed, most of all for
+`tag:AccessTokenRequiredError`. Segment comparisons by whether the client includes this change.
+
 ## Event Model
 
 The primary analytics event is:

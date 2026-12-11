@@ -452,6 +452,107 @@ it.effect("records legacy output before a required layer release defect escapes"
   );
 });
 
+const missingToken = () => new AccessTokenRequiredError({ message: "Access token not provided." });
+
+const failingCommand = (options: {
+  readonly adapter: "managed" | "legacy";
+  readonly failsIn: "required layer" | "handler";
+  readonly failure: AccessTokenRequiredError;
+}) => {
+  const config = {
+    name: Flag.String("name").pipe(Flag.optional),
+    version: Flag.String("version").pipe(Flag.annotate(RecordTelemetryValue, true), Flag.optional),
+  };
+  const declaration = {
+    config,
+    runtime: {
+      required:
+        options.failsIn === "required layer"
+          ? Layer.effectDiscard(Effect.fail(options.failure))
+          : Layer.empty,
+      completion: commandRuntimeLayer(["projects", "list"]),
+    },
+  };
+  const command = Command.make("list", config);
+  return options.adapter === "managed"
+    ? command.pipe(
+        withManagedHandler({ ...declaration, output, handler: () => Effect.fail(options.failure) }),
+      )
+    : command.pipe(
+        withLegacyOutputHandler({ ...declaration, handler: () => Effect.fail(options.failure) }),
+      );
+};
+
+it.effect.each(
+  (["managed", "legacy"] as const).flatMap((adapter) =>
+    (["required layer", "handler"] as const).map((failsIn) => ({ adapter, failsIn })),
+  ),
+)("$adapter records a $failsIn failure once, as the command that ran", ({ adapter, failsIn }) => {
+  const out = mockOutput({ format: "text" });
+  const analytics = mockContextualAnalytics();
+  const failure = missingToken();
+  const args = ["--name", "private-name", "--version", "20240101000000"];
+  return Effect.gen(function* () {
+    const error = yield* Effect.flip(
+      Command.runWith(failingCommand({ adapter, failsIn, failure }), { version: "test" })(args),
+    );
+    expect(error).toBe(failure);
+    const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.properties).toMatchObject({
+      command: "projects list",
+      command_run_id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-/u),
+      flags: {
+        name: "<redacted>",
+        version: adapter === "managed" ? "20240101000000" : "<redacted>",
+      },
+      [PropExitCode]: 1,
+      error_fingerprint: "tag:AccessTokenRequiredError",
+    });
+    if (failsIn === "required layer") expect([out.messages, out.failures]).toEqual([[], []]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        commandExecutorLayer,
+        collaborators(out),
+        analytics.layer,
+        Stdio.layerTest({ args: Effect.succeed(args) }),
+      ),
+    ),
+  );
+});
+
+it.effect("records the required layer failure when the output flag would be rejected too", () => {
+  const analytics = mockContextualAnalytics();
+  const failure = missingToken();
+  const out = mockOutput({ format: "text" });
+  return Effect.gen(function* () {
+    const error = yield* Effect.flip(
+      Command.runWith(failingCommand({ adapter: "legacy", failsIn: "required layer", failure }), {
+        version: "test",
+      })([]),
+    );
+    expect(error).toBe(failure);
+    expect(analytics.captured.map(({ properties }) => properties.error_fingerprint)).toEqual([
+      "tag:AccessTokenRequiredError",
+    ]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        commandExecutorLayer,
+        buildTestRuntime({
+          out,
+          api: mockCommandPlatformApi({}),
+          cliSettings: mockCommandSettings({ workdir: "/unused" }),
+          // A `db query` format, outside the resource formats this command accepts.
+          outputFlag: Option.some("csv"),
+        }),
+        analytics.layer,
+      ),
+    ),
+  );
+});
+
 const run = <E, R>(handler: () => Effect.Effect<{ output: typeof output.Type }, E, R>) =>
   CommandExecutor.use((executor) =>
     executor.run({ owner: "executor", config: {}, output, handler }, {}, Layer.empty),

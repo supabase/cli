@@ -708,3 +708,17 @@ export function withCommandTelemetry<Flags extends Record<string, unknown>>(
     // without emitting a `cli_command_executed` event.
     Effect.andThen(validate, instrument(Effect.andThen(rejectRemovedGlobalFlags, self)));
 }
+
+/**
+ * Records a failure from before the handler ran, outside `withCommandTelemetry`, as the command's
+ * `cli_command_executed`. It never fails. Flag rejections are skipped: the event records `cause`.
+ */
+export const recordFailureBeforeHandler = <E, Flags extends Record<string, unknown> = never>(
+  cause: Cause.Cause<E>,
+  options?: CommandTelemetryOptions<Flags>,
+) =>
+  Effect.failCause(cause).pipe(
+    withCommandAnalyticsImplementation(options),
+    Effect.exit,
+    Effect.asVoid,
+  );
