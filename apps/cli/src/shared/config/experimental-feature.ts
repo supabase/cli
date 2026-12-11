@@ -46,12 +46,14 @@ const featureSchemas = {
   stack: legacyGate,
   compute: legacyGate,
   warehouse: Schema.optionalKey(gateTable),
+  traces: Schema.optionalKey(gateTable),
 } as const;
 
 const featureKeys = {
   stack: CliConfigKeys.experimental.stack.enabled,
   compute: CliConfigKeys.experimental.compute.enabled,
   warehouse: CliConfigKeys.experimental.warehouse.enabled,
+  traces: CliConfigKeys.experimental.traces.enabled,
 } as const;
 
 /** Name of an experimental command family; its gate key lives under `experimental.<feature>`. */

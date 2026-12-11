@@ -55,6 +55,7 @@ export const DOCUMENT_ONLY_LOCAL_PATHS = [
   ["experimental", "stack"],
   ["experimental", "compute"],
   ["experimental", "warehouse"],
+  ["experimental", "traces"],
   ["experimental", "orioledb_version"],
   ["experimental", "s3_host"],
   ["experimental", "s3_region"],

@@ -4491,6 +4491,24 @@
             }
           ]
         },
+        "traces": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "description": "Enable the experimental traces command family.",
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^env\\((.*)\\)$"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
         "orioledb_version": {
           "type": "string",
           "enum": [""],
@@ -9563,6 +9581,24 @@
                             "pattern": "^env\\((.*)\\)$"
                           }
                         ]
+                      },
+                      "traces": {
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "description": "Enable the experimental traces command family.",
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "string",
+                                "pattern": "^env\\((.*)\\)$"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
                       },
                       "orioledb_version": {
                         "type": "string",

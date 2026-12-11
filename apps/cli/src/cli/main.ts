@@ -9,6 +9,7 @@ import { defaultCompleteDeps, tryComplete } from "./complete.ts";
 import { resolveProjectStateSelection } from "../command-internal/stack-backend.ts";
 import { resolveApiCommandFeatures } from "../commands/api/api-command-features.ts";
 import { resolveComputeEnabled } from "../commands/experimental/compute/compute-backend.ts";
+import { resolveTracesEnabled } from "../commands/experimental/traces/traces-backend.ts";
 import {
   type ExperimentalFeature,
   readExperimentalShellOverrides,
@@ -33,13 +34,22 @@ const selection = Effect.gen(function* () {
     args,
     cwd: process.cwd(),
   });
+  const tracesEnabled = yield* resolveTracesEnabled({
+    args,
+    cwd: process.cwd(),
+  });
   const apiFeatures = yield* resolveApiCommandFeatures({
     args,
     cwd: process.cwd(),
   });
-  return { projectState, stackBackend, computeEnabled, apiFeatures };
+  return { projectState, stackBackend, computeEnabled, tracesEnabled, apiFeatures };
 });
-const legacyFeatures = { stackBackend: "legacy", computeEnabled: false, apiFeatures: [] } as const;
+const legacyFeatures = {
+  stackBackend: "legacy",
+  computeEnabled: false,
+  tracesEnabled: false,
+  apiFeatures: [],
+} as const;
 
 type SelectedFeatures = Parameters<typeof cliEntrypointForFeatures>[0];
 
@@ -58,6 +68,10 @@ const optInGates: Record<ExperimentalFeature, OptInGate> = {
   compute: {
     isOff: (features) => !features.computeEnabled,
     optIn: (features) => ({ ...features, computeEnabled: true }),
+  },
+  traces: {
+    isOff: (features) => !features.tracesEnabled,
+    optIn: (features) => ({ ...features, tracesEnabled: true }),
   },
   warehouse: {
     isOff: (features) => !features.apiFeatures?.includes("warehouse"),

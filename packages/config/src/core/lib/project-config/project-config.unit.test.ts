@@ -654,6 +654,7 @@ describe("fromConfigDocument — CLI-only field exclusion (CLI-2316)", () => {
         compute: true,
         warehouse: { enabled: true },
         stack: true,
+        traces: { enabled: true },
         orioledb_version: "",
         s3_host: "host",
         s3_region: "region",
