@@ -11,6 +11,7 @@ import {
 } from "../../command-internal/command-permissions/model.ts";
 import { parseDuration } from "../../command-internal/duration.ts";
 import { GLOBAL_OUTPUT_FORMATS, OutputFlag } from "../../command-internal/global-flags.ts";
+import { removedFlag } from "../../command-internal/removed-command.ts";
 import { requireHostedMutationConsent } from "../../command-internal/hosted-consent/hosted-consent.ts";
 import { unsupportedOutputFlagMessage } from "../../command-internal/output-formats.ts";
 import { identityStitchLayer } from "../../command-internal/identity-stitch.ts";
@@ -88,6 +89,9 @@ const flagLocation = (entry: ApiCommandEntry, flag: ApiCommandFlag): ApiFlagLoca
 /** The config of a generated command: target flags, runtime flags, one flag per API field and the positional. */
 const flagConfig = (entry: ApiCommandEntry, waitable: boolean) => ({
   ...projectTargetFlags(),
+  ...(entry.operationId === "v2-enable-warehouse"
+    ? { removedInstallFdw: Flag.Boolean("install-fdw").pipe(Flag.optional, Flag.withHidden) }
+    : {}),
   ...(entry.argument === undefined
     ? {}
     : {
@@ -191,6 +195,7 @@ interface ApiCommandFlags {
   readonly argument?: string;
   readonly body?: Option.Option<string>;
   readonly file?: Option.Option<string>;
+  readonly removedInstallFdw?: Option.Option<boolean>;
   readonly dryRun: boolean;
   readonly wait?: boolean;
   readonly timeout?: Option.Option<string>;
@@ -204,6 +209,12 @@ const handle = Effect.fn("api-command.run")(function* (
   flags: ApiCommandFlags,
 ) {
   yield* Effect.annotateCurrentSpan("operation.id", entry.operationId);
+  if (flags.removedInstallFdw && Option.isSome(flags.removedInstallFdw)) {
+    return yield* removedFlag(
+      "--install-fdw",
+      "Run supabase warehouse enable without --install-fdw.",
+    );
+  }
   const telemetryState = yield* TelemetryState;
   const cache = yield* LinkedProjectCache;
   const output = yield* Output;
@@ -335,6 +346,7 @@ const permissionsOf = (entry: ApiCommandEntry, resolved: ResolvedWait | undefine
         ]),
   ];
   const noApiEffectFlags = [
+    ...(entry.operationId === "v2-enable-warehouse" ? ["install-fdw"] : []),
     ...(entry.body === undefined ? [] : ["body", "file"]),
     ...(resolved === undefined ? [] : ["timeout"]),
     ...(polled === entry.operationId ? ["wait"] : []),
