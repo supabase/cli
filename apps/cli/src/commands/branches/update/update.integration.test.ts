@@ -323,7 +323,10 @@ describe("branches update integration", () => {
           }),
         );
         expect(error).toMatchObject({
-          entitlement: { feature: "branching_persistent", upgrade_url: upgradeUrl },
+          entitlement: {
+            feature: "branching_persistent",
+            upgrade_url: `${upgradeUrl}?panel=subscriptionPlan&source=cli`,
+          },
         });
         expect(sequence(api.requests)).toEqual([`PATCH ${API}/v1/branches/${BRANCH_REF}`]);
         assertPermissionDrift({

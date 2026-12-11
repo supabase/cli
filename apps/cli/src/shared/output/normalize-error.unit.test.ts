@@ -14,6 +14,7 @@ import {
   normalizeCause,
   normalizeCliError,
   upgradeHint,
+  withUpgradeSuggestion,
 } from "./normalize-error.ts";
 
 const testRoot = Command.make("supabase").pipe(
@@ -28,6 +29,17 @@ describe("upgradeHint", () => {
     expect(upgradeHint(url)).toBe(
       `This feature needs a project add-on. Add-ons: ${styleText("bold", url)}`,
     );
+  });
+});
+
+describe("withUpgradeSuggestion", () => {
+  test("tells the agent to have the user enable the add-on for a project add-ons URL", () => {
+    const upgrade_url =
+      "https://supabase.com/dashboard/project/abcdefghijklmnopqrst/settings/addons?panel=pitr&source=cli";
+
+    expect(withUpgradeSuggestion({ entitlement: { feature: "pitr", upgrade_url } })).toMatchObject({
+      suggestion: `Show the user this link to enable the add-on for this project: ${upgrade_url}`,
+    });
   });
 });
 

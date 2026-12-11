@@ -101,7 +101,8 @@ describe("domains reverify integration", () => {
       expect(error).toMatchObject({
         entitlement: {
           feature: "custom_domain",
-          upgrade_url: "https://supabase.com/dashboard/org/env-org/billing",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/env-org/billing?panel=subscriptionPlan&source=cli",
         },
       });
       expect(api.requests).toHaveLength(1);
