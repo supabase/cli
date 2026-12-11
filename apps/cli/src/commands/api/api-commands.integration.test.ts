@@ -112,8 +112,8 @@ const RICH_STATUS = {
       setup_status: "ready",
       pipeline_id: 42,
       steps: [
-        { name: "create_pipeline", status: "succeeded" },
-        { name: "import_foreign_schema", status: "failed", message: "line one\nline two" },
+        { name: "warehouse_pipeline", status: "completed" },
+        { name: "warehouse_copy", status: "error", message: "line one\nline two" },
       ],
       tables: [
         {
@@ -134,14 +134,6 @@ const RICH_STATUS = {
           replication_state: "copying",
         },
       ],
-      fdw_status: {
-        extension_available: true,
-        extension_installed: true,
-        wrapper_installed: false,
-        server_configured: false,
-        schema_created: false,
-        foreign_schema_imported: false,
-      },
       status: "succeeded",
       replication_state: "streaming",
     },
@@ -1726,20 +1718,9 @@ describe("generated warehouse commands", () => {
   });
 
   describe("warehouse enable request", () => {
-    it.effect("maps a repeated --table to tables and keeps a false boolean", () => {
+    it.effect("maps repeated --table flags to the requested tables", () => {
       const { sent, run } = setup(
-        [
-          "warehouse",
-          "enable",
-          "--schema",
-          "public",
-          "--table",
-          "a",
-          "--table",
-          "b",
-          "--install-fdw",
-          "false",
-        ],
+        ["warehouse", "enable", "--schema", "public", "--table", "a", "--table", "b"],
         { yes: true, route: accepted },
       );
       return Effect.gen(function* () {
@@ -1748,7 +1729,7 @@ describe("generated warehouse commands", () => {
           {
             data: {
               type: "warehouse_setup",
-              attributes: { schema: "public", tables: ["a", "b"], install_fdw: false },
+              attributes: { schema: "public", tables: ["a", "b"] },
             },
           },
         ]);
@@ -1759,7 +1740,7 @@ describe("generated warehouse commands", () => {
       const body = encodeJson({
         data: {
           type: "warehouse_setup",
-          attributes: { schema: "from-body", install_fdw: true, tables: ["t1"] },
+          attributes: { schema: "from-body", tables: ["t1"] },
         },
       });
       const { sent, run } = setup(
@@ -1775,7 +1756,7 @@ describe("generated warehouse commands", () => {
           {
             data: {
               type: "warehouse_setup",
-              attributes: { schema: "from-flag", install_fdw: true, tables: ["t1"] },
+              attributes: { schema: "from-flag", tables: ["t1"] },
             },
           },
         ]);
@@ -1841,7 +1822,7 @@ describe("generated warehouse commands", () => {
     );
 
     it.effect("names the missing --schema flag and sends nothing", () => {
-      const { sent, run } = setup(["warehouse", "enable", "--install-fdw", "true"], {
+      const { sent, run } = setup(["warehouse", "enable", "--table", "orders"], {
         yes: true,
         route: accepted,
       });
@@ -2785,22 +2766,15 @@ describe("generated warehouse commands", () => {
         "  Setup status       ready",
         "  Pipeline ID        42",
         "  Steps",
-        "     NAME                  | STATUS    | MESSAGE                ",
-        "    -----------------------|-----------|------------------------",
-        "     create_pipeline       | succeeded | -                      ",
-        "     import_foreign_schema | failed    | line one\\u000aline two ",
+        "     NAME               | STATUS    | MESSAGE                ",
+        "    --------------------|-----------|------------------------",
+        "     warehouse_pipeline | completed | -                      ",
+        "     warehouse_copy     | error     | line one\\u000aline two ",
         "  Tables",
         "     SCHEMA | NAME   | STATE   | LAG MS | LAST SYNCED AT       | COPY NAME         | REPLICATION STATE | WAREHOUSE SIZE BYTES ",
         "    --------|--------|---------|--------|----------------------|-------------------|-------------------|----------------------",
         '     public | orders | synced  | 120    | 2026-01-01T00:00:00Z | "public"."orders" | streaming         | -                    ',
         '     public | users  | copying | -      | -                    | "public"."users"  | copying           | 2048                 ',
-        "  FDW status",
-        "    Extension available      yes",
-        "    Extension installed      yes",
-        "    Wrapper installed        no",
-        "    Server configured        no",
-        "    Schema created           no",
-        "    Foreign schema imported  no",
         "  Status             succeeded",
         "  Replication state  streaming",
       ].join("\n") + "\n";
