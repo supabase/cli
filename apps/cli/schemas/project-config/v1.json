@@ -1860,6 +1860,11 @@
               "type": "boolean",
               "description": "For the `functions` runtime only: also upload the files the entry's imports reach\noutside `source`, up to the git root, found the way `supabase functions deploy`\nfinds them, including an import map that the `deno.json` in `source` points to.\nA compatibility mode for Edge Functions that share code outside their folder.",
               "examples": [true]
+            },
+            "verify_jwt": {
+              "type": "boolean",
+              "description": "Whether the Edge Function this compute was migrated from required a valid JWT.\nCompute does not verify JWTs yet, so `compute push` warns while this is `true`.",
+              "examples": [true]
             }
           },
           "additionalProperties": true

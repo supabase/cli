@@ -2325,6 +2325,52 @@ describe("compute push", () => {
     );
   });
 
+  describe("[compute.api] verify_jwt", () => {
+    const withVerifyJwt = (value: boolean) =>
+      `project_id = "demo"\n\n[compute.api]\nruntime = "functions"\nverify_jwt = ${value}\n`;
+
+    it.effect(
+      "warns that a compute recorded with verify_jwt = true accepts requests without one",
+      () =>
+        Effect.gen(function* () {
+          const repo = yield* project({
+            "supabase/config.toml": withVerifyJwt(true),
+            "supabase/compute/api/index.ts": "export default { fetch: () => new Response() };\n",
+          });
+          const { layer, out } = setupPush({ workdir: repo.dir, routes: routes() });
+
+          return yield* Effect.gen(function* () {
+            yield* push();
+
+            expect(out.messages).toContainEqual(
+              expect.objectContaining({
+                type: "warn",
+                message: expect.stringContaining(
+                  "compute does not verify JWTs yet: api accepts requests without one",
+                ),
+              }),
+            );
+          }).pipe(Effect.provide(layer));
+        }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("says nothing when verify_jwt = false", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": withVerifyJwt(false),
+          "supabase/compute/api/index.ts": "export default { fetch: () => new Response() };\n",
+        });
+        const { layer, out } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          yield* push();
+
+          expect(out.messages.filter((message) => message.type === "warn")).toEqual([]);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+  });
+
   describe("[compute.api] legacy_source_tree_bundling", () => {
     const functionsConfig = (extra = "legacy_source_tree_bundling = true\n") =>
       `project_id = "demo"\n\n[compute.api]\nruntime = "functions"\n${extra}`;
