@@ -494,6 +494,7 @@ Deno.serve({
         const noNpm = !(yield* shouldUsePackageJsonDiscovery(config));
         const servicePath = workerServicePath(functionName, config);
         /* A tree that cannot be read is not proven unchanged, so that request gets a fresh worker. */
+        /* After an edit the old key's worker is not retired, so it can keep its memory until its wall clock limit, if one is set. */
         const poolKey = REUSES_WORKERS
           ? yield* currentSourceVersion(config).pipe(
               Effect.map((version) => `${servicePath}#${version}`),

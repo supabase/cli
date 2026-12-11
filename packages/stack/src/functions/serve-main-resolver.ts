@@ -286,11 +286,16 @@ const ImportMapDocument = Schema.fromJsonString(
     importMap: Schema.optionalKey(Schema.String),
   }),
 );
-/* Deno configs allow comments; strings keep any `//` they hold, such as URLs. */
-const withoutComments = (text: string): string =>
-  text.replace(/"(?:[^"\\]|\\[\s\S]?)*(?:"|$)|\/\/[^\n\r]*|\/\*[\s\S]*?(?:\*\/|$)/gu, (match) =>
-    match.startsWith('"') ? match : " ",
-  );
+/* Deno configs allow comments, trailing commas and any whitespace; strings keep what they hold. */
+const asStrictJson = (text: string): string =>
+  text
+    .replace(
+      /"(?:[^"\\]|\\[\s\S]?)*(?:"|$)|\/\/[^\n\r]*|\/\*[\s\S]*?(?:\*\/|$)|[^\S \t\n\r]|\u0085/gu,
+      (match) => (match.startsWith('"') ? match : " "),
+    )
+    .replace(/"(?:[^"\\]|\\[\s\S]?)*(?:"|$)|,(?=\s*[\]}])/gu, (match) =>
+      match.startsWith('"') ? match : " ",
+    );
 
 const localPath = (value: string): string => value.replace(/^file:\/\/(?:localhost(?=\/))?/u, "");
 
@@ -364,7 +369,7 @@ export const sourceTreeVersion = Effect.fn("Functions.sourceTreeVersion")(functi
       .readTextFile(path)
       .pipe(
         Effect.flatMap((text) =>
-          Schema.decodeEffect(ImportMapDocument)(withoutComments(text)).pipe(Effect.option),
+          Schema.decodeEffect(ImportMapDocument)(asStrictJson(text)).pipe(Effect.option),
         ),
       );
     if (Option.isNone(document)) continue;

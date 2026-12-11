@@ -292,7 +292,7 @@ describe("Edge Runtime functions source version from Deno configs", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.live("follows a commented Deno config, keeping `//` inside strings", () =>
+  it.live("follows a commented Deno config with trailing commas, keeping `//` inside strings", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -308,7 +308,7 @@ describe("Edge Runtime functions source version from Deno configs", () => {
       }
       yield* fs.writeFileString(
         path.join(root, "hello", "deno.jsonc"),
-        '// shared code\n{"imports":{"@lib/":"../../../lib/","@x/":"https://x.test/"/* remote */}}',
+        '// shared code\n{"imports":{"@lib/":"../../../lib/","@x/":"https://x.test/",/* remote */\u00a0},\u0085}',
       );
       const version = sourceTreeVersion({
         root,
