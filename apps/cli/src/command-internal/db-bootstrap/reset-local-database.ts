@@ -439,7 +439,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
     // independently reloads config.toml through a narrower env resolution that could reject a
     // config whose `env(VAR)` reference is backed by a non-default dotenv file. Unlike
     // `start`, this path does not pass `promptless`, so the bounded stdin scan still happens
-    // here.
+    // here for non-TTY stdin.
     yield* seedBucketsRun({
       projectRef: "",
       emitSummary: false,
