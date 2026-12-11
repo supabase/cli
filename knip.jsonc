@@ -38,6 +38,8 @@
         "brew",
         // apps/cli/tests/smoke-test-windows.ts
         "cygpath",
+        // apps/cli/package.json refresh:error-links
+        "jq",
         // apps/cli/scripts/build.ts
         "nfpm",
         // System PostgreSQL tools for the private-socket migration history fixture.
