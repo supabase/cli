@@ -344,7 +344,7 @@ describe("startSetupLocalDatabase", () => {
         for (const job of docker.runs) {
           expect(job.labels).toEqual({
             "com.supabase.cli.project": "labeled-proj",
-            "com.docker.compose.project": "labeled-proj",
+            "com.docker.compose.project": "supabase_labeled-proj",
           });
         }
         yield* fs.remove(workdir, { recursive: true, force: true });

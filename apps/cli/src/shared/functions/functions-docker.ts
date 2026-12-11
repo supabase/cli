@@ -71,7 +71,19 @@ const dockerComposeProjectLabel = "com.docker.compose.project";
 export function dockerProjectLabels(projectId: string) {
   return {
     [dockerCliProjectLabel]: projectId,
-    [dockerComposeProjectLabel]: projectId,
+    /* Compose lowercases `-p`; the prefix keeps a user's own compose project, named after the
+       directory like project_id, from adopting or removing the stack. */
+    [dockerComposeProjectLabel]: `supabase_${projectId.toLowerCase()}`,
+  };
+}
+
+/* The rest of the label set Docker Desktop's group Stop (`docker compose -p <project> stop`)
+   selects on; Compose only checks that config-hash is present. */
+export function dockerComposeServiceLabels(service: string) {
+  return {
+    "com.docker.compose.service": service,
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.config-hash": "supabase-cli",
   };
 }
 

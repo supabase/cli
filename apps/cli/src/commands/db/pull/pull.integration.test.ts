@@ -906,7 +906,7 @@ describe("db pull", () => {
         "--label",
         "com.supabase.cli.project=test",
         "--label",
-        "com.docker.compose.project=test",
+        "com.docker.compose.project=supabase_test",
         "supabase_edge_runtime_test",
       ]);
     }).pipe(Effect.provide(s.layer));

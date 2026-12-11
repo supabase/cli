@@ -30,14 +30,12 @@ import { collectText, describeContainerCliFailure, spawnContainerCli } from "../
 import type { DbConfigLoadError } from "../db-config.errors.ts";
 import { DbConnection, type DbSession } from "../db-connection.service.ts";
 import type { PgConnInput } from "../db-connection.service.ts";
-import { CLI_PROJECT_LABEL } from "../docker-ids.ts";
 import type { DockerRun } from "../docker-run.service.ts";
 import { applyMigrations } from "../migration-apply.ts";
 import type { VaultSecret } from "../vault.ts";
 import {
   ensureNetwork,
   createContainer,
-  COMPOSE_PROJECT_LABEL,
   type ContainerError,
   type ContainerOpts,
 } from "./container-lifecycle.ts";
@@ -60,6 +58,7 @@ import {
   buildShadowPostgresContainerSpec,
   type ShadowPostgresContainerSpecInput,
 } from "./postgres.service.ts";
+import { dockerProjectLabels } from "../../shared/functions/functions-docker.ts";
 
 type Spawner = ChildProcessSpawner["Service"];
 
@@ -212,11 +211,7 @@ export const createShadowDatabase = (
   input: CreateShadowDatabaseInput,
 ): Effect.Effect<ShadowDatabaseHandle, ShadowDbError> =>
   Effect.gen(function* () {
-    const labels = {
-      [CLI_PROJECT_LABEL]: input.projectId,
-      [COMPOSE_PROJECT_LABEL]: input.projectId,
-    };
-    yield* ensureNetwork(spawner, input.networkId, labels);
+    yield* ensureNetwork(spawner, input.networkId, dockerProjectLabels(input.projectId));
     // Both overrides are the shadow baseline cache's and nobody else's — see each field's doc
     // comment on {@link CreateShadowDatabaseInput}.
     const baseSpec = buildShadowPostgresContainerSpec(input);
