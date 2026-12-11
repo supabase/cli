@@ -221,7 +221,11 @@ describe("promptYesNo text interactive: false on a TTY", () => {
         return yield* promptYesNoOutcome(output, false, "Confirm?", defaultValue, false);
       }).pipe(Effect.provide(Layer.mergeAll(out.layer, stdin, mockTty({ stdinIsTty: true }))));
       expect(outcome).toEqual({ value: defaultValue, answered: false });
-      expect(out.stderrText).toBe(defaultValue ? "Confirm? [Y/n] \n" : "Confirm? [y/N] \n");
+      expect(out.stderrText).toBe(
+        defaultValue
+          ? "Confirm? [Y/n] (using default: yes)\n"
+          : "Confirm? [y/N] (using default: no)\n",
+      );
     }),
   );
 });

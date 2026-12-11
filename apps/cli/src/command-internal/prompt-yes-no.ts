@@ -62,7 +62,10 @@ export const promptYesNoOutcome = Effect.fnUntraced(function* (
   /* Text `interactive: false` on a TTY never reads: a typed-ahead line would answer it and a
      background job would stop on SIGTTIN, so it echoes the label and takes the default. */
   if (!interactive && tty.stdinIsTty) {
-    yield* output.raw(`${label} [${choices}] \n`, "stderr");
+    yield* output.raw(
+      `${label} [${choices}] (using default: ${defaultValue ? "yes" : "no"})\n`,
+      "stderr",
+    );
     return unanswered(defaultValue);
   }
   if (!tty.stdinIsTty) {
