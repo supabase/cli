@@ -75,6 +75,24 @@ It starts from `index.ts` at the root of the source directory, which serves requ
 `export default { fetch }` or `Deno.serve`. `compute push` guesses the runtime from marker files
 only when none is recorded, and never guesses `functions`.
 
+## Choosing the entry file
+
+Each catalog runtime starts from a conventional entry at the root of the source directory, such
+as `index.ts` for `functions`. A compute laid out that way needs no further setting. For any
+other layout, `[compute.<name>] main` names the file the runtime starts from, relative to the
+source directory and written with forward slashes:
+
+```toml
+[compute.hello]
+runtime = "functions"
+source = "supabase/compute"
+main = "hello/index.ts"
+```
+
+`compute new` never writes `main`. `compute push` refuses a `main` that leaves the source
+directory, does not exist, is matched by `exclude`, or is set on a `dockerfile` compute, whose
+`ENTRYPOINT` or `CMD` decides how it starts. When `main` is set, the packaged line names it.
+
 ## Excluding files from the build context
 
 `compute push` packages a compute's source directory into the build context, minus the paths
