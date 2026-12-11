@@ -259,9 +259,7 @@ const main = Effect.fnUntraced(function* () {
     // and strips the execute bit from files outside the package's `bin` field; bun publish
     // preserves modes, matching production.
     yield* tryAsync(() =>
-      $`bun publish --access public --tag local --registry ${REGISTRY} --no-git-checks`.cwd(
-        tmpPlatformDir,
-      ),
+      $`bun publish --access public --tag local --registry ${REGISTRY}`.cwd(tmpPlatformDir),
     );
 
     yield* Console.log(`Publishing ${umbrellaName}@${version} to local registry...`);
