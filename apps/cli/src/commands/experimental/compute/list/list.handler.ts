@@ -3,7 +3,10 @@ import { Output } from "../../../../shared/output/output.service.ts";
 import { aqua, yellow } from "../../../../command-internal/colors.ts";
 import { displayPath } from "../../../../shared/compute/compute-paths.ts";
 import { renderGlamourTable } from "../../../../output/glamour-table.ts";
-import { emitComputeMachineOutput, rejectComputeEnvOutput } from "../compute.output.ts";
+import {
+  emitComputeMachineOutput,
+  rejectComputeEnvOutput,
+} from "../../../../shared/compute/compute-output.ts";
 import { CommandPlatformApi } from "../../../../auth/command-platform-api.service.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { formatApiSize } from "../../../../shared/compute/compute-runtimes.ts";
@@ -12,7 +15,10 @@ import { listCompute, type ComputeRecord } from "../../../../shared/compute/comp
 import { resolveProjectTarget } from "../../../../command-internal/target/resolve-project-target.ts";
 import { LinkedProjectCache } from "../../../../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
-import { discoverComputeNames, loadComputeProject } from "../compute.shared.ts";
+import {
+  discoverComputeNames,
+  loadComputeProject,
+} from "../../../../shared/compute/compute-project.ts";
 import type { ComputeListFlags } from "./list.command.ts";
 
 /**

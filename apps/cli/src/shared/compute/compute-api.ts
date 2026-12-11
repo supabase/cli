@@ -369,7 +369,7 @@ const COMPUTE_POLL_READ_RETRY = Schedule.spaced("2 seconds").pipe(
  * Verdicts about the route, the project or its enrolment, none of which a retry can change — so
  * these surface on the first read instead of holding the poll open for the full retry window.
  */
-const isPermanentReadFailure = (error: unknown) =>
+const isComputeTargetUnavailable = (error: unknown) =>
   error instanceof ComputeRouteNotFoundError ||
   error instanceof ComputeUnavailableError ||
   error instanceof ComputeProjectNotFoundError;
@@ -399,7 +399,7 @@ export const awaitComputeBuild = Effect.fn("Compute.awaitBuild")(function* (
     const compute = yield* getCompute(api, projectRef, name).pipe(
       Effect.retry({
         schedule: options.retrySchedule ?? COMPUTE_POLL_READ_RETRY,
-        while: (error) => !isPermanentReadFailure(error),
+        while: (error) => !isComputeTargetUnavailable(error),
       }),
     );
     if (Option.isNone(compute)) {

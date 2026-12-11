@@ -23,6 +23,7 @@ export const PAGE_LIMIT = 100;
 export const DELETE_OBJECTS_LIMIT = 1000;
 
 interface BucketSummary {
+  readonly public?: boolean;
   readonly name: string;
   readonly id: string;
 }
@@ -211,7 +212,10 @@ const decodeBucketSummaries = (
       if (name === null || id === null) {
         return yield* failParse("invalid bucket entry");
       }
-      result.push({ name, id });
+      const visibility = obj?.["public"];
+      if (visibility !== undefined && typeof visibility !== "boolean")
+        return yield* failParse("invalid bucket visibility");
+      result.push({ name, id, ...(visibility === undefined ? {} : { public: visibility }) });
     }
     return result;
   });

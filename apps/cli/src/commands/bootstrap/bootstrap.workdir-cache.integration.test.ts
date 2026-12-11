@@ -1,3 +1,5 @@
+import { ProjectRefResolver } from "../../config/project-ref.service.ts";
+import { commandTargetLayer } from "../../shared/output/command-target.layer.ts";
 import { legacyProjectStateLayer } from "../../shared/config/legacy-project-state.layer.ts";
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
@@ -227,6 +229,8 @@ describe("bootstrap linked-project cache location", () => {
           BunServices.layer,
           legacyProjectStateLayer.pipe(Layer.provide(BunServices.layer)),
           out.layer,
+          Layer.mock(ProjectRefResolver, {}),
+          commandTargetLayer.pipe(Layer.provide(out.layer)),
           api.layer,
           api.factoryLayer,
           api.httpClientLayer,
@@ -262,6 +266,9 @@ describe("bootstrap linked-project cache location", () => {
 
         const flags: BootstrapFlags = {
           template: Option.some("scratch"),
+          remote: Option.none(),
+          projectRef: Option.none(),
+          newProject: false,
           password: Option.some("s3cret"),
         };
 

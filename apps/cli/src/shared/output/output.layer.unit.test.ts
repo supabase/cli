@@ -700,6 +700,28 @@ describe("Output", () => {
       }).pipe(Effect.provide(layer));
     });
 
+    it.effect("promptPassword trims surrounding whitespace by default", () => {
+      mockClack.password.mockResolvedValue("  private-value ");
+      return Effect.gen(function* () {
+        const out = yield* Output;
+        expect(yield* out.promptPassword("Enter password")).toBe("private-value");
+        expect(mockClack.password).toHaveBeenCalledWith({ message: "Enter password" });
+        expect(mockClack.text).not.toHaveBeenCalled();
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("promptPassword preserves exact secret input when requested", () => {
+      mockClack.password.mockResolvedValue("  private-value ");
+      return Effect.gen(function* () {
+        const out = yield* Output;
+        expect(yield* out.promptPassword("Enter secret", { preserveWhitespace: true })).toBe(
+          "  private-value ",
+        );
+        expect(mockClack.password).toHaveBeenCalledWith({ message: "Enter secret" });
+        expect(mockClack.text).not.toHaveBeenCalled();
+      }).pipe(Effect.provide(layer));
+    });
+
     it.effect("promptPassword treats an undefined response as blank input", () => {
       mockClack.password.mockResolvedValue(undefined);
       return Effect.gen(function* () {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderComputeDetails } from "./compute.format.ts";
+import { renderComputeDetails } from "../../../shared/compute/compute-format.ts";
 
 describe("renderComputeDetails", () => {
   it("pads every label to the widest one", () => {
