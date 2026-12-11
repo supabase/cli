@@ -58,6 +58,7 @@ import {
   InvalidOutputFormatError,
   invalidOutputFormatMessage,
 } from "../command-internal/output-formats.ts";
+import { OutputFlagPolicy } from "../command-internal/output-flag-policy.ts";
 import { TelemetryOutputFormat } from "./telemetry-output-format.service.ts";
 import { IdentityStitch } from "../command-internal/identity-stitch.ts";
 import { BOOLEAN_FLAG_VALUES } from "../shared/cli/agent-output.ts";
@@ -102,10 +103,7 @@ interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never>
   readonly config?: Readonly<Record<string, Param.Any>>;
   // Parser config for alias recognition only. Does not change how parsed values are disclosed.
   readonly aliasConfig?: Command.Config;
-  // The `-o`/`--output` values this command accepts. Defaults to the resource-command set; `db
-  // query` overrides with `json|table|csv`. The shared global `OutputFlag` accepts the union of
-  // every command's values, so this re-validates against the command's own narrower set. See
-  // `output-formats.ts`.
+  // Compatibility override for commands without a registered legacy output policy.
   readonly outputFormats?: ReadonlyArray<string>;
   /* Set by `--exit-code` commands: a process exit 2 on success means differences were found. */
   readonly exitCodeTwoIsResult?: boolean;
@@ -692,7 +690,15 @@ export function withCommandTelemetry<Flags extends Record<string, unknown>>(
 export function withCommandTelemetry<Flags extends Record<string, unknown>>(
   options?: CommandTelemetryOptions<Flags>,
 ) {
-  const allowed = options?.outputFormats ?? RESOURCE_OUTPUT_FORMATS;
+  const validate = Effect.gen(function* () {
+    const policy = yield* Effect.serviceOption(OutputFlagPolicy);
+    if (Option.isSome(policy)) {
+      // Unsupported output is delivered and recorded as a command failure by the executor.
+      if ("accepts" in policy.value) yield* validateOutputFormat(policy.value.accepts);
+    } else {
+      yield* validateOutputFormat(options?.outputFormats ?? RESOURCE_OUTPUT_FORMATS);
+    }
+  });
   const instrument =
     options?.analytics === false
       ? withCommandTracingImplementation()
@@ -700,8 +706,5 @@ export function withCommandTelemetry<Flags extends Record<string, unknown>>(
   return <A, E, R>(self: Effect.Effect<A, E, R>) =>
     // Validate the `-o` enum before instrumentation runs the handler, so a rejected flag fails
     // without emitting a `cli_command_executed` event.
-    Effect.andThen(
-      validateOutputFormat(allowed),
-      instrument(Effect.andThen(rejectRemovedGlobalFlags, self)),
-    );
+    Effect.andThen(validate, instrument(Effect.andThen(rejectRemovedGlobalFlags, self)));
 }

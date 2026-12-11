@@ -44,7 +44,7 @@ import { ensureImagesCached, type ImagePrepullError } from "./image-prepull.ts";
 import { resolvePinnedImage } from "./pinned-image.ts";
 import { COMPOSE_PROJECT_LABEL } from "./container-lifecycle.ts";
 import { REALTIME_TENANT_ID, buildRealtimeEnv } from "./realtime-env.ts";
-import { STACK_DB_WEBHOOK_SQL } from "./templates/db-webhook.sql.ts";
+import { START_DB_WEBHOOK_SQL } from "./templates/db-webhook.sql.ts";
 import { startInternalDbPassword, startInternalDbUrl } from "./internal-db-connection.ts";
 import { CliConfigValues } from "../../config/cli-config-values.service.ts";
 
@@ -600,7 +600,7 @@ export const ensureStackWebhookSchema = Effect.fn("DbSetup.ensureStackWebhookSch
           .pipe(Effect.mapError(databaseError));
         const missing = rows[0]?.["missing"] === true;
         if (missing)
-          yield* execSqlConstant(session, fs, path, tmpDir, "webhook.sql", STACK_DB_WEBHOOK_SQL);
+          yield* execSqlConstant(session, fs, path, tmpDir, "webhook.sql", START_DB_WEBHOOK_SQL);
         yield* Effect.annotateCurrentSpan("db.webhook_schema.created", missing);
       }),
     () => exec(`select pg_advisory_unlock(${WEBHOOK_SCHEMA_LOCK_ID_SQL})`),

@@ -2276,7 +2276,8 @@ describe("generated warehouse commands", () => {
           code: "ApiCommandStatusError",
           entitlement: {
             feature: "warehouse",
-            upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+            upgrade_url:
+              "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
           },
         });
         expect(analytics.captured.find((c) => c.event === EventUpgradeSuggested)).toMatchObject({

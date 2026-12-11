@@ -44,14 +44,15 @@ function managementApiRuntimeParts(subcommand: ReadonlyArray<string>) {
 }
 
 export function managementApiRuntime(subcommand: ReadonlyArray<string>) {
-  const { settings, credentials, cache, runtime } = managementApiRuntimeParts(subcommand);
+  const { settings, httpClient, credentials, cache, runtime } =
+    managementApiRuntimeParts(subcommand);
   const platformApi = commandPlatformApiLayer.pipe(
     Layer.provide(Layer.fresh(FetchHttpClient.layer)),
     Layer.provide(dohFetchLayer),
   );
   const factory = commandPlatformApiFactoryFromApiLayer.pipe(Layer.provide(platformApi));
   return {
-    required: Layer.merge(platformApi, projectRefLayer.pipe(Layer.provide(factory))),
+    required: Layer.mergeAll(httpClient, platformApi, projectRefLayer.pipe(Layer.provide(factory))),
     // Cache and accounting run after delivery and share identity with the handler.
     // Do not put resources that require pre-delivery release in this layer.
     completion: Layer.mergeAll(

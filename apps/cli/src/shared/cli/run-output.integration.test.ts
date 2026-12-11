@@ -27,7 +27,7 @@ import {
   withLegacyOutputHandler,
   withManagedHandler,
 } from "../../command-internal/command-executor.ts";
-import { OutputFormatFlag } from "../../command-internal/global-flags.ts";
+import { AgentFlag, OutputFormatFlag } from "../../command-internal/global-flags.ts";
 import { StdoutClosedError } from "../output/errors.ts";
 import { withJsonErrorHandling } from "../output/json-error-handling.ts";
 import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
@@ -95,6 +95,7 @@ const runCommand = (options: {
   readonly out: OutputHarness;
   readonly analytics?: ReturnType<typeof mockAnalytics>;
   readonly format?: "text" | "json";
+  readonly agent?: "yes" | "no";
   readonly writer?: Layer.Layer<Output>;
   readonly flush?: Effect.Effect<void>;
   readonly signal?: "SIGINT" | "SIGTERM";
@@ -126,7 +127,9 @@ const runCommand = (options: {
         commandRuntimeLayer(["test"]),
       ),
     };
-    const command = Command.make("supabase").pipe(Command.withGlobalFlags([OutputFormatFlag]));
+    const command = Command.make("supabase").pipe(
+      Command.withGlobalFlags([OutputFormatFlag, AgentFlag]),
+    );
     const root =
       options.owner === "legacy baseline"
         ? command.pipe(
@@ -146,7 +149,13 @@ const runCommand = (options: {
               }),
             );
     const argv = process.argv;
-    process.argv = [argv[0] ?? "bun", "supabase", "--output-format", format];
+    process.argv = [
+      argv[0] ?? "bun",
+      "supabase",
+      "--output-format",
+      format,
+      ...(options.agent === undefined ? [] : ["--agent", options.agent]),
+    ];
     processState.output = writer;
     processState.control = ProcessControl.of({
       awaitSignal: () => Deferred.await(signal),
@@ -325,6 +334,31 @@ it.live.each(["json", "text"] as const)(
       expect(out.stdoutText).toBe("");
       expect(out.failures).toEqual(report);
       expect(attempts).toEqual([7]);
+    }),
+);
+
+it.live.each(["yes", "no"] as const)(
+  "tells only an agent reading text errors to show the user the upgrade link (--agent %s)",
+  (agent) =>
+    Effect.gen(function* () {
+      const out = mockOutput({ format: "text" });
+      const upgradeUrl =
+        "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli";
+      yield* runCommand({
+        out,
+        format: "text",
+        agent,
+        handler: Effect.fail(
+          Object.assign(new Error("plan gated"), {
+            entitlement: { feature: "branching_limit", upgrade_url: upgradeUrl },
+          }),
+        ),
+      });
+      expect(out.failures.map(({ suggestion }) => suggestion)).toEqual([
+        agent === "yes"
+          ? `Show the user this link to change their organization's plan: ${upgradeUrl}`
+          : undefined,
+      ]);
     }),
 );
 

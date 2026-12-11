@@ -16,7 +16,7 @@ import {
   shapeString,
   shapeStruct,
 } from "./struct-output.encoders.ts";
-import { planGateFromResponse, sanitizeErrorBody } from "./http-errors.ts";
+import { markPlanGateLink, planGateFromResponse, sanitizeErrorBody } from "./http-errors.ts";
 import {
   ProjectsCreateNetworkError,
   ProjectsCreateUnexpectedStatusError,
@@ -158,7 +158,7 @@ export const projectCreateCore = Effect.fn("ProjectCreate.run")(function* (
     return yield* new ProjectsCreateUnexpectedStatusError({
       status: response.status,
       body: errorBody,
-      message: `Unexpected error creating project: ${errorBody}`,
+      message: `Unexpected error creating project: ${markPlanGateLink(errorBody, response.status, rawBody)}`,
       ...planGateFromResponse(response.status, rawBody),
     });
   }

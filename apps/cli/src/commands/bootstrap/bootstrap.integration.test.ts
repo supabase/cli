@@ -653,9 +653,17 @@ describe("bootstrap integration", () => {
         Effect.provide(s.layer),
       );
       expect(s.credentials.savedToken).toBeDefined();
+      expect(s.loginApi.loginCallCount).toBe(1);
+      expect(s.loginApi.gotrueCallCount).toBe(1);
+      expect(s.out.stdoutText).toContain(
+        "Hello from Supabase! Press Enter to open browser and login automatically.\n" +
+          "Here is your login link in case browser did not open https://supabase.com/dashboard/cli/login?session_id=test-session-id&token_name=cli_test@host_123&public_key=04abcd\n\n" +
+          "Token cli_test@host_123 created successfully.\n\nYou are now logged in. Happy coding!\n",
+      );
       expect(
         s.analytics.captured.map((c) => c.event).filter((e) => e === "cli_login_completed"),
       ).toHaveLength(1);
+      expect(s.telemetry.flushCount).toBe(1);
     }).pipe(Effect.provide(BunServices.layer)),
   );
 

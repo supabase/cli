@@ -1,11 +1,13 @@
 import { expect, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stdio } from "effect";
+import { expectTypeOf } from "vitest";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Sink, Stdio } from "effect";
 
 import { RecordTelemetryValue } from "../telemetry/command-telemetry.ts";
 import { Argument, Command, Flag } from "effect/cli";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
 import { Output } from "../shared/output/output.service.ts";
-import { mockContextualAnalytics, mockOutput } from "../../tests/helpers/mocks.ts";
+import { mockContextualAnalytics, mockOutput, processEnvLayer } from "../../tests/helpers/mocks.ts";
+import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import {
   buildTestRuntime,
   mockCommandPlatformApi,
@@ -17,7 +19,10 @@ import { Analytics } from "../shared/telemetry/analytics.service.ts";
 import { EventCommandExecuted, PropExitCode } from "../shared/telemetry/event-catalog.ts";
 import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
-import { CommandProject } from "./command-project.service.ts";
+import { CommandProject, commandProjectLayer } from "./command-project.service.ts";
+import { logoutCommand } from "../commands/logout/logout.command.ts";
+import type { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
+import type { ProcessControl } from "../shared/runtime/process-control.service.ts";
 import {
   CommandExecutor,
   CommandUX,
@@ -25,6 +30,10 @@ import {
   withLegacyOutputHandler,
   withManagedHandler,
 } from "./command-executor.ts";
+import { ExperimentalRequiredError, requiredExperimentalAccess } from "./experimental-gate.ts";
+import { AgentFlag, GLOBAL_FLAGS } from "./global-flags.ts";
+import { AccessTokenRequiredError } from "../auth/errors.ts";
+import { jsonOutputLayer, streamJsonOutputLayer } from "../shared/output/output.layer.ts";
 
 const runtime = Layer.merge(commandExecutorLayer, commandRuntimeLayer(["test"]));
 const collaborators = (out: ReturnType<typeof mockOutput>) =>
@@ -64,6 +73,79 @@ it("requires explicit and exclusive result ownership", () => {
     // @ts-expect-error Hook effects cannot ask for operation services.
     hooks: { onResultReady: () => Effect.asVoid(LinkedProjectCache) },
   });
+});
+
+it("requires project tracking services at the command boundary", () => {
+  const runtime = { required: Layer.empty, completion: Layer.empty };
+  const config = {};
+  const resolveProject = () => Effect.succeed("parent");
+  const handler = () => Effect.succeed({ output: { value: "done" } });
+  type Services =
+    | CommandExecutor
+    | Stdio.Stdio
+    | Output
+    | TelemetryState
+    | Analytics
+    | CommandRuntime
+    | ProcessControl;
+  const acceptsNoProjectServices = <E>(
+    command: Command.Command<"test", typeof config, typeof config, E, Services>,
+  ): void => {
+    expect(command.name).toBe("test");
+  };
+  const command = Command.make("test");
+
+  acceptsNoProjectServices(
+    // @ts-expect-error Managed declared tracking requires LinkedProjectCache.
+    command.pipe(withManagedHandler({ config, output, resolveProject, handler, runtime })),
+  );
+  acceptsNoProjectServices(
+    // @ts-expect-error Legacy declared tracking requires LinkedProjectCache.
+    command.pipe(withLegacyOutputHandler({ resolveProject, handler, runtime })),
+  );
+  const register = () =>
+    CommandProject.use((project) => project.register("parent")).pipe(Effect.andThen(handler()));
+  acceptsNoProjectServices(
+    // @ts-expect-error Late tracking requires CommandProject rather than an executor default.
+    command.pipe(withManagedHandler({ config, output, handler: register, runtime })),
+  );
+  acceptsNoProjectServices(
+    // @ts-expect-error Installing CommandProject without its cache still leaves an unmet requirement.
+    command.pipe(
+      withManagedHandler({
+        config,
+        output,
+        handler: register,
+        runtime: { ...runtime, completion: commandProjectLayer },
+      }),
+    ),
+  );
+
+  const cache = mockLinkedProjectCacheTracked().layer;
+  acceptsNoProjectServices(
+    command.pipe(
+      withManagedHandler({
+        config,
+        output,
+        resolveProject,
+        handler,
+        runtime: { ...runtime, completion: cache },
+      }),
+    ),
+  );
+  acceptsNoProjectServices(
+    command.pipe(
+      withManagedHandler({
+        config,
+        output,
+        handler: register,
+        runtime: { ...runtime, completion: commandProjectLayer.pipe(Layer.provide(cache)) },
+      }),
+    ),
+  );
+  expectTypeOf<
+    Extract<Command.Services<typeof logoutCommand>, LinkedProjectCache | CommandProject>
+  >().toBeNever();
 });
 
 it.effect.each(["managed", "legacy"] as const)(
@@ -216,6 +298,72 @@ it.effect.each(["managed", "legacy"] as const)(
   },
 );
 
+it.effect.each(["json", "text"] as const)(
+  "enforces experimental access before managed acquisition and accounting in %s",
+  (format) => {
+    const cache = mockLinkedProjectCacheTracked();
+    const telemetry = mockTelemetryStateTracked();
+    const out = mockOutput({ format });
+    const analytics = mockContextualAnalytics();
+    let acquisitions = 0;
+    let resolutions = 0;
+    let entries = 0;
+    const required = Layer.effectDiscard(
+      Effect.sync(() => {
+        acquisitions++;
+      }),
+    );
+    const command = Command.make("test").pipe(
+      withManagedHandler({
+        config: {},
+        output,
+        runtime: { required, completion: commandRuntimeLayer(["test"]) },
+        resolveProject: () =>
+          Effect.sync(() => {
+            resolutions++;
+            return "parent";
+          }),
+        handler: () =>
+          Effect.sync(() => {
+            entries++;
+            return { output: { value: "done" } };
+          }),
+      }),
+      requiredExperimentalAccess.enforce,
+      Command.withGlobalFlags(GLOBAL_FLAGS),
+    );
+    const run = Command.runWith(command, { version: "test" });
+    const invoke = (args: string[]) => run(args).pipe(Effect.provideService(CliArgs, { args }));
+    return Effect.gen(function* () {
+      expect(yield* Effect.flip(invoke([]))).toBeInstanceOf(ExperimentalRequiredError);
+      expect(out.messages).toEqual([]);
+      expect([
+        acquisitions,
+        resolutions,
+        entries,
+        cache.cacheCount,
+        telemetry.flushCount,
+        analytics.captured.length,
+      ]).toEqual([0, 0, 0, 0, 0, 0]);
+      yield* invoke(["--experimental"]);
+      expect([acquisitions, resolutions, entries, cache.cacheCount, telemetry.flushCount]).toEqual([
+        1, 1, 1, 1, 1,
+      ]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          commandExecutorLayer,
+          collaborators(out),
+          cache.layer,
+          telemetry.layer,
+          analytics.layer,
+          processEnvLayer({}),
+        ),
+      ),
+    );
+  },
+);
+
 it.effect("keeps legacy bytes and waits for scoped release on interruption", () => {
   const out = mockOutput({ format: "stream-json" });
   return Effect.gen(function* () {
@@ -308,6 +456,51 @@ const run = <E, R>(handler: () => Effect.Effect<{ output: typeof output.Type }, 
   CommandExecutor.use((executor) =>
     executor.run({ owner: "executor", config: {}, output, handler }, {}, Layer.empty),
   );
+
+it.effect.each(["json", "stream-json"] as const)(
+  "emits the agent signup hint before the managed %s error",
+  (format) => {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const capture = (chunks: string[]) =>
+      Sink.forEach((chunk: string | Uint8Array) =>
+        Effect.sync(() => {
+          chunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+        }),
+      );
+    const stdio = Stdio.layerTest({ stdout: () => capture(stdout), stderr: () => capture(stderr) });
+    const writer = format === "json" ? jsonOutputLayer : streamJsonOutputLayer;
+    const error = new AccessTokenRequiredError({ message: "Access token not provided." });
+    const normalized = { code: "AccessTokenRequiredError", message: error.message };
+    const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+    const hint = expect.stringContaining("https://supabase.com/dashboard/sign-up");
+
+    return Effect.gen(function* () {
+      expect(yield* Effect.flip(run(() => Effect.fail(error)))).toBe(error);
+      const lines = stdout.join("").trimEnd().split("\n");
+      const records = yield* Effect.forEach(lines, (line) => decode(line));
+      if (format === "json") {
+        expect(records).toEqual([{ _tag: "Error", error: normalized }]);
+        expect(stderr.join("")).toEqual(hint);
+      } else {
+        expect(records).toEqual([
+          { type: "log", level: "info", message: hint, timestamp: expect.any(String) },
+          { type: "error", error: normalized, timestamp: expect.any(String) },
+        ]);
+        expect(stderr).toEqual([]);
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          runtime.pipe(Layer.provideMerge(collaborators(mockOutput({ format })))),
+          writer.pipe(Layer.provideMerge(stdio)),
+          Layer.succeed(AgentFlag, "yes"),
+          processEnvLayer({}),
+        ),
+      ),
+    );
+  },
+);
 
 it.effect.each(["interrupt", "defect"] as const)("clears a text task once on %s", (outcome) => {
   const out = mockOutput({ format: "text" });
@@ -556,6 +749,7 @@ it.effect.each([
       expect(order).toEqual(expected);
       expect(out.stderrText).toContain("cache warning\n");
     }).pipe(
+      Effect.provide(commandProjectLayer),
       Effect.provideService(LinkedProjectCache, {
         cache: (ref) =>
           observe(`cache ${ref}`).pipe(
@@ -572,6 +766,47 @@ it.effect.each([
     );
   },
 );
+
+it.effect("caches a registered ref once when the handler is interrupted", () => {
+  const out = mockOutput({ format: "json" });
+  const cache = mockLinkedProjectCacheTracked();
+  const telemetry = mockTelemetryStateTracked();
+  return Effect.gen(function* () {
+    const registered = yield* Deferred.make<void>();
+    const operation = CommandExecutor.use((executor) =>
+      executor.run(
+        {
+          owner: "executor",
+          config: {},
+          output,
+          handler: () =>
+            Effect.gen(function* () {
+              const project = yield* CommandProject;
+              yield* project.register("discovered");
+              yield* Deferred.succeed(registered, undefined);
+              return yield* Effect.never;
+            }),
+        },
+        {},
+        Layer.empty,
+      ),
+    );
+    const fiber = yield* Effect.forkChild(operation);
+    yield* Deferred.await(registered);
+    yield* Fiber.interrupt(fiber);
+    const exit = yield* Fiber.await(fiber);
+    expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+    expect(cache.cacheCount).toBe(1);
+    expect(cache.cachedRef).toBe("discovered");
+    expect(out.stdoutText).toBe("");
+    expect(telemetry.flushCount).toBe(1);
+  }).pipe(
+    Effect.provide([
+      commandProjectLayer.pipe(Layer.provide(cache.layer)),
+      runtime.pipe(Layer.provideMerge(collaborators(out)), Layer.merge(telemetry.layer)),
+    ]),
+  );
+});
 
 it.effect.each(["cache", "flush"] as const)(
   "delivers one result before optional %s fails",

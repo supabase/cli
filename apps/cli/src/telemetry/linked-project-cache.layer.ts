@@ -89,7 +89,7 @@ export const linkedProjectCacheLayer = Layer.effect(
 
           // The legacy cache must describe the linked workdir's own state, not whatever ref the
           // calling command happens to have resolved: a mid-flight `link --project-ref B` failure
-          // still reaches this fill via `Effect.ensuring`, and if `getProject(B)` returns 200
+          // still reaches this fill through the command executor, and if `getProject(B)` returns 200
           // (e.g. B is merely paused, not gone/forbidden), this would otherwise cache B as the
           // linked project even though the linked ref itself was never updated to B. Skip the
           // write when the link names a different ref. An absent link falls through to the write

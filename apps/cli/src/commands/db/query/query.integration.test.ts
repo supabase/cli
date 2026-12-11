@@ -621,6 +621,15 @@ describe("db query integration", () => {
     });
   }
 
+  it.effect("defaults to table output for a human without -o", () => {
+    const { layer, out } = setup({ result: SELECT_RESULT, agent: "no" });
+    return Effect.gen(function* () {
+      yield* dbQuery(flags({ sql: Option.some("select 1") }));
+      expect(out.stdoutText).toContain("│ id │ name  │");
+      expect(out.stdoutText).toContain("alice");
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("renders plain JSON (no envelope) for a human with -o json", () => {
     const { layer, out } = setup({ result: SELECT_RESULT, agent: "no", outputFlag: "json" });
     return Effect.gen(function* () {

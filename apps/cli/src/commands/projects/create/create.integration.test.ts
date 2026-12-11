@@ -667,13 +667,18 @@ describe("projects create integration", () => {
   };
   const entitlement = {
     feature: "instances.compute_update_available_sizes",
-    upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+    upgrade_url:
+      "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
   };
   const planGateDenial = {
     status: 402,
     body: {
       message: "This instance size requires a paid plan",
-      error: { code: "entitlement_required", ...entitlement },
+      error: {
+        code: "entitlement_required",
+        ...entitlement,
+        upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+      },
     },
   };
 
@@ -685,6 +690,7 @@ describe("projects create integration", () => {
         _tag: "ProjectsCreateUnexpectedStatusError",
         status: 402,
         entitlement,
+        message: expect.stringContaining(entitlement.upgrade_url),
       });
       expect(classifyCliCauseActionability(Cause.fail(error)).error_category).toBe("plan_limit");
     }).pipe(Effect.provide(layer));

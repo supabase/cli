@@ -1,25 +1,30 @@
 import { describe, expect, it } from "@effect/vitest";
 import { BunCrypto, BunServices } from "@effect/platform-bun";
-import { Cause, Effect, Exit, Layer, Option, Stdio } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Stdio } from "effect";
 import { CliOutput, Command } from "effect/cli";
+import { FetchHttpClient } from "effect/http";
+import { vi } from "vitest";
 
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
 import { textCliOutputFormatter } from "../../../shared/output/text-formatter.ts";
 import { normalizeCause } from "../../../shared/output/normalize-error.ts";
-import { GLOBAL_FLAGS } from "../../../command-internal/global-flags.ts";
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
+import { ROOT_GLOBAL_FLAGS } from "../../../command-internal/global-flags.ts";
 import {
   mockContextualAnalytics,
   mockOutput,
   mockProcessControl,
-  mockRuntimeInfo,
   mockTty,
-  processEnvLayer,
 } from "../../../../tests/helpers/mocks.ts";
 import { makeTelemetryIdentity } from "../../../shared/telemetry/identity.ts";
 import { TelemetryRuntime } from "../../../shared/telemetry/runtime.service.ts";
 import { storageCommand } from "../storage.command.ts";
 import { commandTargetLayer } from "../../../shared/output/command-target.layer.ts";
-import { isolatedHomeLayer, useTempWorkdir } from "../../../../tests/helpers/command-mocks.ts";
+import {
+  VALID_REF,
+  isolatedHomeLayer,
+  useTempWorkdir,
+} from "../../../../tests/helpers/command-mocks.ts";
 import { EventCommandExecuted } from "../../../shared/telemetry/event-catalog.ts";
 
 // Proves `--jobs`'s negative-value rejection is wired into the real command tree, ahead of the
@@ -28,37 +33,37 @@ import { EventCommandExecuted } from "../../../shared/telemetry/event-catalog.ts
 // `cp.integration.test.ts` can't exercise since it calls the handler directly.
 const testRoot = Command.make("supabase").pipe(
   Command.withSubcommands([storageCommand]),
-  Command.withGlobalFlags(GLOBAL_FLAGS),
+  Command.withGlobalFlags(ROOT_GLOBAL_FLAGS),
 );
 
 function setup(
   args: ReadonlyArray<string>,
-  configDir = "/tmp/supabase-storage-cp-jobs-test/.supabase",
+  homeDir = "/tmp/supabase-storage-cp-jobs-test",
+  env: Readonly<Record<string, string>> = {},
 ) {
-  const out = mockOutput({ format: "text" });
+  const out = mockOutput({ format: args.includes("--output-format=json") ? "json" : "text" });
   const analytics = mockContextualAnalytics();
+  const identity = makeTelemetryIdentity(undefined);
   const layer = Layer.mergeAll(
+    commandExecutorLayer,
     BunServices.layer,
     BunCrypto.layer,
     CliOutput.layer(textCliOutputFormatter()),
     out.layer,
     commandTargetLayer.pipe(Layer.provide(out.layer)),
     Layer.succeed(CliArgs, { args }),
-    // The jobs check never reaches `storageGatewayRuntimeLayer`'s lazy cliSettings/credentials
-    // factory, but isolate ambient env defensively anyway.
-    processEnvLayer({ SUPABASE_NO_KEYRING: "1" }),
-    mockRuntimeInfo(),
+    isolatedHomeLayer(homeDir, { SUPABASE_NO_KEYRING: "1", ...env }),
     mockProcessControl().layer,
     mockTty({ stdinIsTty: false, stdoutIsTty: false }),
     analytics.layer,
     Layer.succeed(
       TelemetryRuntime,
       TelemetryRuntime.of({
-        configDir,
+        configDir: `${homeDir}/.supabase`,
         consent: "granted",
         deviceId: "test-device-id",
         sessionId: "test-session-id",
-        identity: makeTelemetryIdentity(undefined),
+        identity,
         isFirstRun: false,
         isTty: false,
         isCi: false,
@@ -68,7 +73,7 @@ function setup(
       }),
     ),
   );
-  return { layer, analytics };
+  return { layer, analytics, identity, out };
 }
 
 describe("storage cp telemetry", () => {
@@ -90,7 +95,7 @@ describe("storage cp telemetry", () => {
       "--content-type",
       "private-content-type",
     ];
-    const { layer, analytics } = setup(args, `${tmp.current}/.supabase`);
+    const { layer, analytics } = setup(args, tmp.current);
     return Effect.gen(function* () {
       const exit = yield* Effect.exit(Command.runWith(testRoot, { version: "0.0.0-test" })(args));
       expect(Exit.isFailure(exit)).toBe(true);
@@ -108,12 +113,94 @@ describe("storage cp telemetry", () => {
         remote: true,
         workdir: "<redacted>",
       });
+    }).pipe(Effect.provide(Layer.merge(layer, Stdio.layerTest({ args: Effect.succeed(args) }))));
+  });
+
+  it.live("stitches identity once across hosted key lookup and linked-project cache fill", () => {
+    const args = [
+      "storage",
+      "cp",
+      "ss:///bucket/key",
+      `${tmp.current}/output.txt`,
+      "--output-format=json",
+      "--remote",
+      "--workdir",
+      tmp.current,
+      "--experimental",
+    ];
+    const { layer, identity, out } = setup(args, tmp.current, {
+      SUPABASE_ACCESS_TOKEN: `sbp_${"a".repeat(40)}`,
+    });
+    const projectUrl = `https://api.supabase.com/v1/projects/${VALID_REF}`;
+    const keysUrl = `${projectUrl}/api-keys?reveal=true`;
+    const objectUrl = `https://${VALID_REF}.supabase.co/storage/v1/object/bucket/key`;
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const temp = path.join(tmp.current, "supabase", ".temp");
+      yield* fs.makeDirectory(temp, { recursive: true });
+      yield* fs.writeFileString(path.join(temp, "project-ref"), VALID_REF);
+      const requests: string[] = [];
+      let receiptAtProjectLookup = "";
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+            const request =
+              input instanceof Request
+                ? new Request(input, init)
+                : new Request(String(input), init);
+            requests.push(`${request.method} ${request.url}`);
+            if (request.method === "GET") {
+              if (request.url === keysUrl) {
+                return Response.json([{ name: "service_role", api_key: "test-service-role-key" }], {
+                  headers: { "x-gotrue-id": "key-lookup-user" },
+                });
+              }
+              if (request.url === objectUrl) return new Response("fixture data");
+              if (request.url === projectUrl) {
+                receiptAtProjectLookup = out.stdoutText;
+                return Response.json(
+                  {
+                    ref: VALID_REF,
+                    id: VALID_REF,
+                    name: "fixture",
+                    organization_id: "org-1",
+                    organization_slug: "acme",
+                    region: "us-east-1",
+                    created_at: "2026-01-01T00:00:00Z",
+                    status: "ACTIVE_HEALTHY",
+                    database: {
+                      host: "db.example.invalid",
+                      version: "15",
+                      postgres_engine: "15",
+                      release_channel: "ga",
+                    },
+                  },
+                  { headers: { "x-gotrue-id": "cache-fill-user" } },
+                );
+              }
+            }
+            throw new Error(`Unexpected fetch: ${request.method} ${request.url}`);
+          }),
+        ),
+        (fetchMock) => Effect.sync(() => fetchMock.mockRestore()),
+      );
+      yield* Command.runWith(testRoot, { version: "0.0.0-test" })(args);
+      expect(requests).toEqual([keysUrl, objectUrl, projectUrl].map((url) => `GET ${url}`));
+      expect(yield* fs.readFileString(path.join(tmp.current, "output.txt"))).toBe("fixture data");
+      expect(yield* fs.readFileString(path.join(temp, "linked-project.json"))).toBe(
+        `{"ref":"${VALID_REF}","name":"fixture","organization_id":"org-1","organization_slug":"acme"}`,
+      );
+      expect(JSON.parse(receiptAtProjectLookup)).toMatchObject({
+        downloaded: [expect.objectContaining({ to: `${tmp.current}/output.txt` })],
+      });
+      expect(identity.current()).toBe("key-lookup-user");
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
           layer,
+          FetchHttpClient.layer,
           Stdio.layerTest({ args: Effect.succeed(args) }),
-          isolatedHomeLayer(tmp.current),
         ),
       ),
     );

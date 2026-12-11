@@ -428,7 +428,8 @@ describe("branches create integration", () => {
       expect(error).toMatchObject({
         entitlement: {
           feature: "branching_limit",
-          upgrade_url: "https://supabase.com/dashboard/org/env-org/billing",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/env-org/billing?panel=subscriptionPlan&source=cli",
         },
       });
       expect(api.requests).toHaveLength(1);
@@ -460,7 +461,10 @@ describe("branches create integration", () => {
       expect(out.failures).toHaveLength(1);
       expect(out.failures[0]).toMatchObject({
         code: "BranchesCreateUnexpectedStatusError",
-        entitlement: { feature: "branching_limit", upgrade_url: upgradeUrl },
+        entitlement: {
+          feature: "branching_limit",
+          upgrade_url: `${upgradeUrl}?panel=subscriptionPlan&source=cli`,
+        },
       });
     }).pipe(Effect.provide(layer));
   });

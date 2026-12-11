@@ -1,5 +1,5 @@
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
-import { Layer } from "effect";
+import { Layer, Schema } from "effect";
 import { Command } from "effect/cli";
 
 import { commandCredentialsLayer } from "../../auth/command-credentials.layer.ts";
@@ -8,8 +8,10 @@ import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
 import { telemetryStateLayer } from "../../telemetry/telemetry-state.layer.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
-import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
+import {
+  type ResultReadyContext,
+  withManagedHandler,
+} from "../../command-internal/command-executor.ts";
 import { unlink } from "./unlink.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 
@@ -30,12 +32,24 @@ const unlinkRuntimeLayer = Layer.mergeAll(
   commandRuntimeLayer(["unlink"]),
 );
 
+export const unlinkExecution = {
+  config: {},
+  output: Schema.Struct({ project_ref: Schema.NullOr(Schema.String), message: Schema.String }),
+  handler: unlink,
+  hooks: {
+    onResultReady: (_: unknown, { ux }: ResultReadyContext) =>
+      ux.writeStdoutLine("Finished supabase unlink."),
+  },
+};
+
 export const unlinkCommand = Command.make("unlink").pipe(
   withSidebar({ category: "general" }),
   Command.withDescription("Unlink a Supabase project."),
   Command.withShortDescription("Unlink a Supabase project"),
   withPermissions({ operations: [] }),
-  Command.withHandler(() => unlink().pipe(withCommandTelemetry(), withJsonErrorHandling)),
-  Command.provide(unlinkRuntimeLayer),
+  withManagedHandler({
+    ...unlinkExecution,
+    runtime: { required: Layer.empty, completion: unlinkRuntimeLayer },
+  }),
   withTargetPolicy({ group: "local-only", consent: "none" }),
 );

@@ -1,0 +1,42 @@
+{
+  "revision": "5814bc5272c7e8299f10418273f98dbc47f2dab7",
+  "argv": ["unlink", "--workdir", "<workdir>", "--output-format", "<format>"],
+  "cases": {
+    "json-legacy": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"\"}\n",
+      "stderr": "Unlinking project: abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "json-missing": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectRefNotLinkedError\",\"message\":\"Cannot find project ref. Have you run supabase link?\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json-unreadable-stack-link": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":null,\"message\":\"\"}\n",
+      "stderr": "Unlinking project: unreadable link document, its credential is left in place\n",
+      "requests": []
+    },
+    "stream-json-legacy": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"\"},\"timestamp\":\"2026-12-09T17:00:30.363Z\"}\n",
+      "stderr": "Unlinking project: abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "stream-json-missing": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectRefNotLinkedError\",\"message\":\"Cannot find project ref. Have you run supabase link?\"},\"timestamp\":\"2026-12-09T17:00:30.466Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json-unreadable-stack-link": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_ref\":null,\"message\":\"\"},\"timestamp\":\"2026-12-09T17:00:30.572Z\"}\n",
+      "stderr": "Unlinking project: unreadable link document, its credential is left in place\n",
+      "requests": []
+    }
+  }
+}
