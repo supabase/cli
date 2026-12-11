@@ -388,8 +388,7 @@ const connectInterruptibly = Effect.fn("HttpProxy.connect")((address: BackendAdd
       const onError = (cause: Error) => resume(Effect.fail(errorFor(cause)));
       socket.once("connect", onConnect);
       socket.on("error", onError);
-      if ("path" in address) socket.connect(address.path);
-      else socket.connect(address.port, address.host);
+      socket.connect(address.port, address.host);
       return Effect.sync(() => {
         socket.off("connect", onConnect);
       });
@@ -474,9 +473,8 @@ const forward = Effect.fn("HttpProxy.forward")(function* (
     };
     outgoing = upstreamRequest(
       {
-        host: "path" in backend ? undefined : backend.host,
-        port: "path" in backend ? undefined : backend.port,
-        socketPath: "path" in backend ? backend.path : undefined,
+        host: backend.host,
+        port: backend.port,
         agent,
         method: request.method,
         path: pathFor(request, route),

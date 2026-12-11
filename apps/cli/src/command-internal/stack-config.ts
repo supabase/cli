@@ -8,6 +8,7 @@ import {
 } from "@supabase/stack/defaults";
 import {
   apiTlsContext,
+  type ListenAddress,
   type ServiceCreationInput as ServiceCreationType,
 } from "@supabase/stack/effect";
 import { type ArtifactSelection } from "@supabase/stack/internal/artifacts";
@@ -103,6 +104,8 @@ interface StackStartConfig {
     { readonly cert: string; readonly key: string } | undefined,
     StackConfigError
   >;
+  /** `[local] listen_address` (or its env override); `undefined` when neither sets it. */
+  readonly listenAddress: ListenAddress | undefined;
   readonly projectEnvValues: Readonly<Record<string, string>>;
   readonly originAt: CliConfigMaterialized["originAt"];
   /** Re-fetches remote JWKS for `functions serve`, warning about and skipping each issuer that fails. */
@@ -885,6 +888,7 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
         source: validatedConfig,
         document,
         apiTls,
+        listenAddress: validatedConfig.local?.listen_address,
         projectEnvValues,
         originAt,
         remoteJwks,

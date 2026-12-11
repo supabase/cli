@@ -736,6 +736,7 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
     const stack: Stack = {
       id: "b".repeat(64),
       services: { create: () => unused, get: () => Effect.succeed(database), list: unused },
+      listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
       apiTls: { get: Effect.undefined },
       credentials: { get: unused },
       composition: {

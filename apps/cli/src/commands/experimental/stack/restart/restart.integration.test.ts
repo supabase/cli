@@ -8,9 +8,11 @@ import {
   mockCommandSettings,
   mockTelemetryStateTracked,
 } from "../../../../../tests/helpers/command-mocks.ts";
+import { WIDE_LISTEN_ADDRESS_WARNING } from "../../../../command-internal/stack-listen-address.ts";
 import {
   StackApi,
   stackApiLayer,
+  StackTargetResolver,
   stackTargetResolverLayer,
 } from "../../../../command-internal/stack-target.ts";
 import { stackRestart } from "./restart.handler.ts";
@@ -249,4 +251,72 @@ describe("stack restart", () => {
       );
     }).pipe(Effect.provide(live)),
   );
+
+  describe("listen address warning", () => {
+    // The saved stack is native; the restart is a stub so only the warning decision is under test.
+    const restarted = Effect.fn("StackRestartTest.restarted")(function* (
+      listenAddress: "127.0.0.1" | "0.0.0.0",
+      runtime?: "docker",
+    ) {
+      const f = yield* fixture();
+      const api = Layer.succeed(
+        StackApi,
+        StackApi.of({
+          ...f.api,
+          open: () =>
+            Effect.succeed({
+              ...f.stack,
+              listenAddress: { ...f.stack.listenAddress, get: Effect.succeed(listenAddress) },
+              composition: {
+                ...f.stack.composition,
+                describe: Effect.succeed({
+                  members: [{ id: "rest-instance", activation: "lazy" }],
+                  dependencies: [],
+                }),
+                restart: Effect.succeed([]),
+              },
+            }),
+        }),
+      );
+      const resolver =
+        runtime === undefined
+          ? Layer.empty
+          : Layer.effect(
+              StackTargetResolver,
+              Effect.gen(function* () {
+                const real = yield* StackTargetResolver;
+                return StackTargetResolver.of({
+                  resolve: (input) =>
+                    real.resolve(input).pipe(Effect.map((target) => ({ ...target, runtime }))),
+                });
+              }),
+            ).pipe(Layer.provide(f.layer));
+      yield* stackRestart(f.flags).pipe(
+        Effect.provide(Layer.provideMerge(Layer.provideMerge(resolver, f.layer), api)),
+      );
+      return f.output.messages.filter(({ type }) => type === "warn");
+    });
+
+    it.effect("warns once after restarting a native stack on every interface", () =>
+      Effect.gen(function* () {
+        expect(yield* restarted("0.0.0.0")).toEqual([
+          { type: "warn", message: WIDE_LISTEN_ADDRESS_WARNING },
+        ]);
+      }).pipe(Effect.provide(live)),
+    );
+
+    it.effect("stays quiet for a native stack bound to loopback", () =>
+      Effect.gen(function* () {
+        expect(yield* restarted("127.0.0.1")).toEqual([]);
+      }).pipe(Effect.provide(live)),
+    );
+
+    it.effect(
+      "stays quiet for a container engine stack, which always reports every interface",
+      () =>
+        Effect.gen(function* () {
+          expect(yield* restarted("0.0.0.0", "docker")).toEqual([]);
+        }).pipe(Effect.provide(live)),
+    );
+  });
 });

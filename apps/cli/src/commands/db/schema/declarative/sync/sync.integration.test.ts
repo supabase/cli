@@ -191,6 +191,7 @@ function syncStackApi(workdir: string, port: number) {
           ? Effect.succeed(database)
           : Effect.fail(new StackError({ operation: "get", message: "unknown instance" })),
     },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
     apiTls: { get: Effect.undefined },
     credentials: { get: unusedSync },
     composition: {

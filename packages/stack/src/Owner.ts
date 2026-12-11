@@ -1166,6 +1166,7 @@ export const layer = (options: Omit<OwnerOptions, "state">) =>
             Network.layer({
               stackId: options.saved.id,
               runtime: options.saved.runtime,
+              listenAddress: StackNamespace.effectiveListenAddress(options.saved),
               onAccess: gateway.record,
             }),
           ),

@@ -134,6 +134,14 @@ const services = Schema.Struct({
 
 /** `[local]` — settings for the local stack only; hosted commands never read it. */
 export const local = Schema.Struct({
+  listen_address: Schema.optionalKey(
+    Schema.Literals(["127.0.0.1", "0.0.0.0"]).annotate({
+      description:
+        "Address the native local stack binds to; the Docker and Podman runtimes always listen on every interface and reject `127.0.0.1`. Defaults to `127.0.0.1` (this machine only). `0.0.0.0` exposes every stack port (API, Studio, Postgres with its password) to anything that can reach this machine, so use it only on trusted networks.",
+      examples: ["127.0.0.1", "0.0.0.0"],
+      tags,
+    }),
+  ),
   services: Schema.optionalKey(services),
 }).annotate({
   description: "Local-stack-only settings; hosted commands never read this section.",

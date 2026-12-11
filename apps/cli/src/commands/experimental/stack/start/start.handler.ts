@@ -16,6 +16,7 @@ import { gray } from "../../../../command-internal/colors.ts";
 import { currentShellPlatform } from "../../../../command-internal/shell-quote.ts";
 import { withProjectFunctionsConfig } from "../../../../command-internal/stack-functions-env.ts";
 import { statusEnvPointer } from "./start-summary.format.ts";
+import { wideListenAddressWarning } from "../../../../command-internal/stack-listen-address.ts";
 import {
   automaticRuntimeNotice,
   containerEngineName,
@@ -29,6 +30,7 @@ import {
   apiRoute,
   resolveNativePostgresUser,
   type EndpointPortChange,
+  type ListenAddress,
   type Observation,
   type PlannedInstance,
   type ServiceCreation,
@@ -205,6 +207,8 @@ const stackAcquireError = (
     /** The creations the owner's startup re-plans, already saved when its claim fails. */
     readonly replanned?: ReadonlyArray<ServiceCreationInput>;
     readonly configFile: ConfigFileRef;
+    /** The listen address this start asked the stack for. */
+    readonly listenAddress?: ListenAddress;
   },
 ) => {
   const base = stackError(cause, [], runtimeContext.replanned, {
@@ -212,6 +216,20 @@ const stackAcquireError = (
     configFile: runtimeContext.configFile,
   });
   const { selectedRuntime } = runtimeContext;
+  // Docker and Podman stacks reject the loopback-only request, so name the setting that carries it.
+  if (
+    cause.kind === "configuration" &&
+    selectedRuntime !== "native" &&
+    runtimeContext.listenAddress === "127.0.0.1"
+  )
+    return new StackCommandStartError({
+      reason: "invalid-config",
+      configIssue: "project-config",
+      message: base.message,
+      suggestion:
+        "Remove `[local] listen_address` (or SUPABASE_LOCAL_LISTEN_ADDRESS), or set it to 0.0.0.0. Only the native runtime can listen on 127.0.0.1 alone.",
+      cause,
+    });
   if (cause.reason !== "runtime-unavailable" || selectedRuntime === "native") return base;
   return new StackCommandStartError({
     reason: "runtime",
@@ -718,6 +736,24 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
               ),
             )
           : yield* resolveForReplan(target.id);
+    // A running owner whose config no longer loads keeps its saved address, as `requestedForReplan`
+    // keeps its creations. A native start without the setting asks for loopback, so it also
+    // reverts a stack that was widened; a container engine always listens on every interface and
+    // rejects a loopback request, so it carries the configured value as is.
+    const loadedForOpen =
+      target.id !== undefined && target.hostRunning
+        ? yield* startConfig.pipe(
+            Effect.catchIf(
+              (error) => error.reason !== "lock",
+              () => Effect.void,
+            ),
+          )
+        : yield* startConfig;
+    const configuredListenAddress = loadedForOpen?.config.listenAddress;
+    const listenAddress =
+      loadedForOpen !== undefined && selectedRuntime === "native"
+        ? (configuredListenAddress ?? "127.0.0.1")
+        : configuredListenAddress;
     const startupComplete = yield* Ref.make(false);
     const stack = yield* Effect.acquireRelease(
       target.id === undefined
@@ -727,6 +763,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
             cacheRoot,
             runtime: selectedRuntime,
             startOwner: true,
+            ...(listenAddress === undefined ? {} : { listenAddress }),
             ...(target.name === undefined ? {} : { name: target.name }),
           })
         : stackApi.open({
@@ -734,6 +771,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
             stateRoot,
             cacheRoot,
             startOwner: true,
+            ...(listenAddress === undefined ? {} : { listenAddress }),
             ...(requestedForReplan === undefined ? {} : { requestedCreations: requestedForReplan }),
           }),
       (stack) =>
@@ -758,6 +796,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
           runtime,
           creating: target.id === undefined,
           configFile,
+          ...(listenAddress === undefined ? {} : { listenAddress }),
           ...(requestedForReplan === undefined ? {} : { replanned: requestedForReplan }),
         }),
       ),
@@ -778,7 +817,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
     // Set once a fully stopped stack's owner reports the endpoint changes it applied at its own
     // startup; a stack that was already running never re-plans, so this stays empty for it.
     let endpointChanges: ReadonlyArray<EndpointPortChange> = [];
-    const reportReady = (report: Effect.Success<ReturnType<typeof startReport>>, message: string) =>
+    const printReady = (report: Effect.Success<ReturnType<typeof startReport>>, message: string) =>
       Effect.gen(function* () {
         const credentials = yield* summaryCredentials(stack.credentials.get, output.warn);
         const connections = stackConnections(
@@ -809,6 +848,14 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
         yield* output.raw(
           `\n${renderStackSummary(report.views, credentials)}\n${gray(`Runtime: ${selectedRuntime}`, process.stdout)}\nRun ${statusPointer} to export these values as environment variables.\n`,
         );
+      });
+    const reportReady = (report: Effect.Success<ReturnType<typeof startReport>>, message: string) =>
+      Effect.gen(function* () {
+        const warning = yield* wideListenAddressWarning(stack, selectedRuntime).pipe(
+          Effect.mapError(stackError),
+        );
+        yield* printReady(report, message);
+        if (warning !== undefined) yield* output.warn(warning);
       });
     const named = describeStackSelector(selected);
     const selectedFlags = named === undefined ? "" : ` ${named.flags}`;

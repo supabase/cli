@@ -101,9 +101,9 @@ export const CLI_CONFIG_ENV_NAME_PATHS: Readonly<Record<string, ReadonlyArray<st
   "experimental.compute.enabled": ["experimental.compute.enabled", "experimental.compute"],
 };
 
-/** Schema sections whose keys take no `SUPABASE_*` override, with the reason. */
-export const CLI_CONFIG_NO_ENV_SECTIONS: Readonly<Record<string, string>> = {
-  local:
+/** Schema tables (dotted paths) whose keys take no `SUPABASE_*` override, with the reason. */
+export const CLI_CONFIG_NO_ENV_TABLES: Readonly<Record<string, string>> = {
+  "local.services":
     "local stack service versions and container limits are set in the config file (versions also in supabase/supabase.lock) only",
 };
 
@@ -203,6 +203,7 @@ export const CLI_CONFIG_SECTION_ENV_EXEMPT: Readonly<Record<string, string>> = {
     "the feature is switched on by env alone, so the env override must apply while the section is absent",
   "experimental.warehouse":
     "enabled is optional, so the env override must apply while the section is absent",
+  local: "the listen address applies from env alone, so it must apply while the section is absent",
 };
 
 /** The optional section a key's env override requires, when its path sits under one. */

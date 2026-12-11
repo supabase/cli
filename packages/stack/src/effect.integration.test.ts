@@ -44,6 +44,8 @@ import { destroyTestStack } from "../tests/stack-cleanup.ts";
 import { deriveStackId, resolveStackIdentity } from "./identity/Identity.ts";
 import { testArtifactCacheRoot } from "../tests/artifact-cache.ts";
 import { database15, selection } from "../tests/pins.ts";
+import { externalAddress } from "../tests/api-tls.ts";
+import { accepts } from "./Ports.ts";
 
 const layer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp);
 // Below the stack's native and auto port ranges and every OS ephemeral range, so neither another
@@ -2263,5 +2265,124 @@ it.live(
         }),
         destroyTestStack(stack),
       );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+const databaseSqlPort = (status: {
+  readonly endpoints: ReadonlyArray<{ name: string; port: number }>;
+}) => status.endpoints.find(({ name }) => name === "sql")?.port;
+
+it.live(
+  "listens on the address a native stack was started with, and saves it for later starts",
+  () =>
+    Effect.gen(function* () {
+      const lan = yield* externalAddress;
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-api-listen-address-" });
+      const stateRoot = `${root}/state`;
+      const cacheRoot = `${root}/cache`;
+      const stack = yield* create({ projectRoot: root, stateRoot, cacheRoot, runtime: "native" });
+      const locations = { id: stack.id, stateRoot, cacheRoot, startOwner: true } as const;
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          const database = replanDatabase("listen-address");
+          const rest = {
+            service: "rest",
+            pin: selection.rest,
+            config: {},
+            endpoints: { http: { port: "auto" } },
+          } as const;
+          /* The shared API and the database's dedicated SQL endpoint, from the LAN address. */
+          const reachable = (
+            handle: Pick<typeof stack, "services">,
+            ids: { readonly databaseId: string; readonly restId: string },
+          ) =>
+            Effect.gen(function* () {
+              const api = restPort(yield* (yield* handle.services.get(ids.restId)).status);
+              const sql = databaseSqlPort(
+                yield* (yield* handle.services.get(ids.databaseId)).status,
+              );
+              if (api === undefined || sql === undefined)
+                return yield* Effect.die("A listener port is missing");
+              expect(yield* accepts("127.0.0.1", api)).toBe(true);
+              expect(yield* accepts("127.0.0.1", sql)).toBe(true);
+              return [yield* accepts(lan, api), yield* accepts(lan, sql)];
+            });
+
+          const wide = yield* open({ ...locations, listenAddress: "0.0.0.0" });
+          const members = yield* wide.composition.supabase([database, rest], { eager: true });
+          const databaseId = members.find(({ service }) => service === "database")?.id;
+          const restId = members.find(({ service }) => service === "rest")?.id;
+          if (databaseId === undefined || restId === undefined)
+            return yield* Effect.die("Composition is missing a member");
+          const ids = { databaseId, restId };
+          expect(yield* wide.listenAddress.get).toBe("0.0.0.0");
+          expect(yield* reachable(wide, ids)).toEqual([true, true]);
+          /* The owner's control socket stays on loopback. */
+          const hosted = yield* find({ stateRoot, id: stack.id });
+          const control = Option.getOrUndefined(hosted)?.host?.port;
+          if (control === undefined) return yield* Effect.die("The owner is not running");
+          expect(yield* accepts("127.0.0.1", control)).toBe(true);
+          expect(yield* accepts(lan, control)).toBe(false);
+
+          /* A running owner keeps its address: another is refused, and the same one attaches. */
+          const refused = yield* Effect.flip(open({ ...locations, listenAddress: "127.0.0.1" }));
+          expect(refused.kind).toBe("configuration");
+          expect(refused.message).toContain("stop it before starting it on 127.0.0.1");
+          yield* open({ ...locations, listenAddress: "0.0.0.0" });
+          expect(yield* wide.listenAddress.get).toBe("0.0.0.0");
+
+          /* A start that names no address, like a restart, binds the saved one. */
+          yield* wide.stop;
+          const restarted = yield* open(locations);
+          yield* restarted.composition.supabase([database, rest], {
+            reuseIds: [databaseId, restId],
+            eager: true,
+          });
+          expect(yield* restarted.listenAddress.get).toBe("0.0.0.0");
+          expect(yield* reachable(restarted, ids)).toEqual([true, true]);
+
+          /* A stopped stack takes the requested address instead, and loopback is no saved value. */
+          yield* restarted.stop;
+          const narrow = yield* open({ ...locations, listenAddress: "127.0.0.1" });
+          yield* narrow.composition.supabase([database, rest], {
+            reuseIds: [databaseId, restId],
+            eager: true,
+          });
+          expect(yield* narrow.listenAddress.get).toBe("127.0.0.1");
+          expect(yield* reachable(narrow, ids)).toEqual([false, false]);
+          const saved = yield* find({ stateRoot, id: stack.id });
+          expect(Option.getOrUndefined(saved)?.definition).not.toHaveProperty("listenAddress");
+        }),
+        destroyTestStack(stack),
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  90_000,
+);
+
+it.live(
+  "keeps a container engine stack on every interface and refuses a loopback-only request",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-api-listen-engine-" });
+      const options = {
+        projectRoot: root,
+        stateRoot: `${root}/state`,
+        cacheRoot: `${root}/cache`,
+        runtime: "docker",
+      } satisfies Parameters<typeof create>[0];
+      const refused = yield* Effect.flip(create({ ...options, listenAddress: "127.0.0.1" }));
+      expect(refused.kind).toBe("configuration");
+      expect(refused.message).toContain("Docker or Podman");
+      expect(yield* discover(options)).toEqual([]);
+
+      const stack = yield* create({ ...options, listenAddress: "0.0.0.0" });
+      expect(yield* stack.listenAddress.get).toBe("0.0.0.0");
+      expect((yield* discover(options))[0]?.definition).not.toHaveProperty("listenAddress");
+      const reopened = yield* Effect.flip(
+        open({ ...options, id: stack.id, startOwner: true, listenAddress: "127.0.0.1" }),
+      );
+      expect(reopened.kind).toBe("configuration");
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );

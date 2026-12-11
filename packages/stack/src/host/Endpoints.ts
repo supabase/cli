@@ -214,10 +214,10 @@ export const freshWrites = (creation: EndpointIntents, name: string): boolean =>
   creation.service === "studio" && name === "http";
 
 /** Translates a launched runtime's endpoint into the proxy's backend address. */
-export const backendAddress = (endpoint: ServiceEndpoint): BackendAddress =>
-  endpoint.kind === "unix"
-    ? { path: endpoint.path }
-    : { host: endpoint.host ?? "127.0.0.1", port: endpoint.port };
+export const backendAddress = (endpoint: ServiceEndpoint): BackendAddress => ({
+  host: endpoint.host ?? "127.0.0.1",
+  port: endpoint.port,
+});
 
 export const publicUrl = (host: string, port: number, scheme: "http" | "https" = "http") =>
   `${scheme}://${host}:${port}`;

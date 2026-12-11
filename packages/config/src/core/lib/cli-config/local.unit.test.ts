@@ -39,6 +39,20 @@ describe("[local.services]", () => {
     expect(() => decode("[local]\nports = {}\n")).toThrow(/ports/u);
   });
 
+  test.each(["127.0.0.1", "0.0.0.0"])(
+    "accepts listen_address %s and keeps it out of the hosted projection",
+    (address) => {
+      const document = decode(`[local]\nlisten_address = "${address}"\n`);
+
+      expect(document.local?.listen_address).toBe(address);
+      expect(Object.keys(fromConfigDocument(document))).not.toContain("local");
+    },
+  );
+
+  test.each(["localhost", "::", "192.168.1.5", ""])("rejects listen_address %j", (address) => {
+    expect(() => decode(`[local]\nlisten_address = "${address}"\n`)).toThrow(/listen_address/u);
+  });
+
   test("is not accepted in a remote block", () => {
     expect(() =>
       decode(
