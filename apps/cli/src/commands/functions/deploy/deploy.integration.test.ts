@@ -1288,7 +1288,11 @@ describe("functions deploy", () => {
       const error = yield* functionsDeploy(baseFlags).pipe(Effect.flip);
 
       expect(error).toBeInstanceOf(FunctionsApiStatusError);
-      expect(error).toMatchObject({ status: 402, entitlement });
+      expect(error).toMatchObject({
+        status: 402,
+        entitlement,
+        message: expect.stringContaining(entitlement.upgrade_url),
+      });
       expect(classifyCliCauseActionability(Cause.fail(error)).error_category).toBe("plan_limit");
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });

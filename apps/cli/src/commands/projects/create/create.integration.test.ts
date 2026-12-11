@@ -690,6 +690,7 @@ describe("projects create integration", () => {
         _tag: "ProjectsCreateUnexpectedStatusError",
         status: 402,
         entitlement,
+        message: expect.stringContaining(entitlement.upgrade_url),
       });
       expect(classifyCliCauseActionability(Cause.fail(error)).error_category).toBe("plan_limit");
     }).pipe(Effect.provide(layer));
