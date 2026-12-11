@@ -81,6 +81,12 @@ const config = {
     ),
     Flag.withDefault(false),
   ),
+  legacySourceTreeBundling: Flag.Boolean("legacy-source-tree-bundling").pipe(
+    Flag.withDescription(
+      "Also upload the files the entry's imports reach outside the source directory, found the way `supabase functions deploy` finds them. Functions runtime only; sets `legacy_source_tree_bundling` for this deploy.",
+    ),
+    Flag.withDefault(false),
+  ),
   ...projectTargetFlags(),
 } as const;
 

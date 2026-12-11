@@ -93,6 +93,24 @@ main = "hello/index.ts"
 directory, does not exist, is matched by `exclude`, or is set on a `dockerfile` compute, whose
 `ENTRYPOINT` or `CMD` decides how it starts. When `main` is set, the packaged line names it.
 
+## Legacy source-tree bundling
+
+A `functions` compute whose code imports files outside its source directory, such as
+`../_shared/`, can upload them the way `supabase functions deploy` does. Set
+`legacy_source_tree_bundling = true`, or pass `--legacy-source-tree-bundling` for one push:
+
+```toml
+[compute.hello]
+runtime = "functions"
+legacy_source_tree_bundling = true
+```
+
+`compute push` packages the source directory, minus `exclude`, as usual. It then walks the
+imports from the entry (`index.ts`, or `main`) up to the git root, starting from the `deno.json`
+or `deno.jsonc` in the source directory and any import map it points to with `importMap`, and
+adds the files the walk reaches outside the source directory. The upload is rooted at the common
+parent of all of them, and push sets `main` when the entry isn't `index.ts` at that root.
+
 ## Excluding files from the build context
 
 `compute push` packages a compute's source directory into the build context, minus the paths

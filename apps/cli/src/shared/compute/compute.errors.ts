@@ -86,6 +86,18 @@ export class InvalidComputeMainError extends Data.TaggedError("InvalidComputeMai
   }
 }
 
+/** Legacy source-tree bundling asked for where it cannot apply, or its inputs are wrong. */
+export class InvalidComputeLegacyBundlingError extends Data.TaggedError(
+  "InvalidComputeLegacyBundlingError",
+)<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidConfig;
+  }
+}
+
 /** A bare `push` found no compute to deploy — none named, none in the project. */
 export class NoComputeToDeployError extends Data.TaggedError("NoComputeToDeployError")<{
   readonly detail: string;
