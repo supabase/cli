@@ -23,8 +23,12 @@ import { withJsonErrorHandling } from "../shared/output/json-error-handling.ts";
 import { streamJsonOutputLayer } from "../shared/output/output.layer.ts";
 import { Output } from "../shared/output/output.service.ts";
 import { AiTool } from "../shared/telemetry/ai-tool.service.ts";
+import {
+  RelayLoginArm,
+  type RelayLoginArmValue,
+} from "../shared/telemetry/relay-login-arm.service.ts";
 import { DbAdvisorsNotLoggedInError } from "./advisors/advisors.errors.ts";
-import { emitAgentSignupHint } from "./agent-signup-hint.ts";
+import { emitAgentSignupHint, resolveRelayArmForHint } from "./agent-signup-hint.ts";
 import { AgentFlag } from "./global-flags.ts";
 import { TargetRemoteAmbiguousError } from "./target/target.errors.ts";
 
@@ -384,6 +388,74 @@ describe("agent sign-up hint in machine output", () => {
       yield* failWith(new LoginMissingTokenError({ message: "non-TTY" }));
       expect(infoMessages(out)).toEqual([]);
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
+  const relayArm = (arm: RelayLoginArmValue | undefined) => {
+    const state = { reads: 0 };
+    const layer = Layer.succeed(RelayLoginArm, {
+      read: Effect.sync(() => {
+        state.reads += 1;
+        return arm;
+      }),
+    });
+    return { state, layer };
+  };
+
+  it.effect("tells an agent in the relay arm to run the login and pass on the link", () => {
+    const out = mockOutput({ format: "json" });
+    const arm = relayArm("relay");
+    return Effect.gen(function* () {
+      yield* failWith(tokenError());
+      expect(infoMessages(out)[0]?.split("\n")).toEqual([
+        "This needs a Supabase account. You can't sign up or log in for your human, so stop and:",
+        `  1. ${SIGN_UP}`,
+        "  2. Run `supabase login` and give your human the link it prints",
+        "  3. Re-run your command",
+      ]);
+      expect(arm.state.reads).toBe(1);
+    }).pipe(Effect.provide(Layer.mergeAll(out.layer, arm.layer, context({ agent: "yes" }))));
+  });
+
+  it.effect.each([{ arm: "control" as const }, { arm: undefined }])(
+    "keeps today's step 2 when the arm is $arm",
+    ({ arm: value }) => {
+      const out = mockOutput({ format: "json" });
+      const arm = relayArm(value);
+      return Effect.gen(function* () {
+        yield* failWith(tokenError());
+        expect(infoMessages(out)[0]).toContain(
+          "  2. Ask them to run `supabase login` in their own terminal",
+        );
+      }).pipe(Effect.provide(Layer.mergeAll(out.layer, arm.layer, context({ agent: "yes" }))));
+    },
+  );
+
+  it.effect("prints the arm read before the analytics runtime closed", () => {
+    const out = mockOutput({ format: "json" });
+    const arm = relayArm("relay");
+    const error = tokenError();
+    return Effect.gen(function* () {
+      yield* resolveRelayArmForHint({ error }).pipe(Effect.provide(arm.layer));
+      yield* resolveRelayArmForHint({ error }).pipe(Effect.provide(arm.layer));
+      yield* failWith(error);
+      expect(infoMessages(out)[0]).toContain("give your human the link it prints");
+      expect(arm.state.reads).toBe(1);
+    }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
+  it.effect("does not read the arm for a person or for an unrelated error", () => {
+    const arm = relayArm("relay");
+    const person = mockOutput({ format: "json" });
+    const unrelated = mockOutput({ format: "json" });
+    return Effect.gen(function* () {
+      yield* failWith(tokenError()).pipe(
+        Effect.provide(Layer.mergeAll(person.layer, arm.layer, context({ agent: "no" }))),
+      );
+      yield* failWith(new UnrelatedError({ message: "boom" })).pipe(
+        Effect.provide(Layer.mergeAll(unrelated.layer, arm.layer, context({ agent: "yes" }))),
+      );
+      expect(arm.state.reads).toBe(0);
+    });
   });
 
   it.effect("falls back to the default dashboard when the stamped URL does not parse", () => {

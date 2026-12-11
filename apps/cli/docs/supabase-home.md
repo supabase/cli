@@ -53,6 +53,9 @@ Managed stack documents and runtime artifacts are shared through the global CLI 
 <SUPABASE_HOME>/
   access-token
   cli-latest
+  login-sessions/
+    <session-id>.json
+  relay-login-arm.json
   stack-nudge.json
   telemetry.json
   bin/
@@ -147,6 +150,18 @@ On the legacy backend, `supabase start` suggests trying the experimental local s
 every seven days. It records the last time it showed the suggestion as `{"lastShownAt": <epoch ms>}`
 in `<SUPABASE_HOME>/stack-nudge.json`. A missing, unreadable, or future timestamp shows the
 suggestion again, and a failed write never fails `start`.
+
+## Relay login
+
+When `supabase login` prints a login link for a coding agent to pass to its user, it saves the key
+that decrypts the new token in `<SUPABASE_HOME>/login-sessions/<session-id>.json` (directory mode
+`0700`, file mode `0600`). `supabase login --session <session-id> --code <code>` reads the key
+back, saves the token, and deletes the file. A saved key is ignored after one hour, and the next
+link removes expired files.
+
+`<SUPABASE_HOME>/relay-login-arm.json` caches for 24 hours which login behavior this device gets,
+as `{"device_id": …, "variant": "control" | "relay", "fetched_at": <epoch ms>}`. A missing,
+unreadable, expired, or other device's file is ignored, and a failed write never fails a command.
 
 ## Related docs
 

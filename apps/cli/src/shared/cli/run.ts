@@ -37,6 +37,7 @@ import { normalizeCause, withUpgradeSuggestion } from "../output/normalize-error
 import {
   emitAgentSignupHint,
   isMissingLoginError,
+  resolveRelayArmForHint,
 } from "../../command-internal/agent-signup-hint.ts";
 import type { OutputFormat } from "../output/types.ts";
 import { Output } from "../output/output.service.ts";
@@ -780,7 +781,19 @@ export function cliProgramFor<
       rootCommand,
       args,
     },
-  ).pipe(Effect.provide(commandLayer), withDebugConsole, Effect.provide(cliProgramLayer));
+  ).pipe(
+    // The root reporter prints the sign-up hint after `commandLayer` has closed, so the relay
+    // login arm is read here, and only for an agent at a not-logged-in error.
+    Effect.tapCause((cause) => {
+      const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+      return agentMode && isMissingLoginError(error)
+        ? resolveRelayArmForHint({ error })
+        : Effect.void;
+    }),
+    Effect.provide(commandLayer),
+    withDebugConsole,
+    Effect.provide(cliProgramLayer),
+  );
 }
 
 /**
