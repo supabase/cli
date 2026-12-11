@@ -238,7 +238,9 @@ export function mockLoginCrypto(
       : Effect.succeed({
           ecdh: {} as import("node:crypto").ECDH,
           publicKeyHex: opts.publicKeyHex ?? "04abcd",
+          privateKeyHex: "0badc0de",
         }),
+    restoreKeyPair: () => Effect.succeed({} as import("node:crypto").ECDH),
     generateSessionId: Effect.sync(() => opts.sessionId ?? "test-session-id"),
     defaultTokenName: Effect.sync(() => opts.tokenName ?? "cli_test@host_123"),
     decryptToken: () =>

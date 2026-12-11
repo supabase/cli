@@ -16,9 +16,11 @@ interface LoginCryptoShape {
    * sent to the dashboard.
    */
   readonly generateKeyPair: Effect.Effect<
-    { readonly ecdh: ECDH; readonly publicKeyHex: string },
+    { readonly ecdh: ECDH; readonly publicKeyHex: string; readonly privateKeyHex: string },
     LoginCryptoError
   >;
+  /** Rebuilds the keypair a relay login saved, in the process that finishes that login. */
+  readonly restoreKeyPair: (privateKeyHex: string) => Effect.Effect<ECDH, LoginCryptoError>;
   /** Fresh login session UUID. */
   readonly generateSessionId: Effect.Effect<string>;
   /**

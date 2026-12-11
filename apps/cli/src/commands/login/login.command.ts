@@ -13,6 +13,7 @@ import {
   LOGGED_IN_MSG,
   tokenCreatedMessage,
 } from "../../command-internal/ensure-login.ts";
+import { RELAY_LINK_MESSAGE } from "../../command-internal/relay-login.ts";
 import { loginRuntimeLayer } from "./login.layers.ts";
 import { login } from "./login.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
@@ -37,16 +38,32 @@ const config = {
     Flag.withDescription("Do not open browser automatically."),
     Flag.withDefault(false),
   ),
+  session: Flag.String("session").pipe(
+    Flag.withDescription("Login session to finish, from the link `supabase login` printed."),
+    Flag.optional,
+  ),
+  code: Flag.String("code").pipe(
+    Flag.withDescription("Verification code shown after opening the login link."),
+    Flag.optional,
+  ),
 } as const;
 
 export type LoginFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const loginExecution = {
   config,
-  output: Schema.Struct({
-    token_name: Schema.optionalKey(Schema.String),
-    message: Schema.Literal(LOGIN_SUCCESS_MESSAGE),
-  }),
+  output: Schema.Union([
+    Schema.Struct({
+      token_name: Schema.optionalKey(Schema.String),
+      message: Schema.Literal(LOGIN_SUCCESS_MESSAGE),
+    }),
+    Schema.Struct({
+      message: Schema.Literal(RELAY_LINK_MESSAGE),
+      login_url: Schema.String,
+      session_id: Schema.String,
+      next_command: Schema.String,
+    }),
+  ]),
   handler: login,
   hooks: {
     onResultReady: (
@@ -54,6 +71,15 @@ export const loginExecution = {
       { ux }: ResultReadyContext,
     ) =>
       Effect.gen(function* () {
+        if ("login_url" in output) {
+          yield* ux.writeStdoutLine(
+            "Give your human this link. It works for logging in and for creating an account:\n" +
+              `  ${output.login_url}\n` +
+              "They'll get an 8-character code. Then run:\n" +
+              `  ${output.next_command}`,
+          );
+          return;
+        }
         if (output.token_name !== undefined) {
           yield* ux.writeStdoutLine(`${tokenCreatedMessage(output.token_name)}\n`);
         }
@@ -70,7 +96,10 @@ export const loginCommand = Command.make("login", config).pipe(
   Command.withDescription("Authenticate using an access token."),
   Command.withShortDescription("Authenticate using an access token"),
   withPermissions(
-    compose({ operations: [], noApiEffectFlags: ["token", "name", "no-browser"] }, loginProfile),
+    compose(
+      { operations: [], noApiEffectFlags: ["token", "name", "no-browser", "session", "code"] },
+      loginProfile,
+    ),
   ),
   withManagedHandler({
     ...loginExecution,

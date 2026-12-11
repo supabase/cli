@@ -35,7 +35,12 @@ import {
   useTempWorkdir,
   withEnvVar,
 } from "../../../tests/helpers/command-mocks.ts";
+import { AiTool } from "../../shared/telemetry/ai-tool.service.ts";
 import { EventLoginCompleted } from "../../shared/telemetry/event-catalog.ts";
+import {
+  RelayLoginArm,
+  type RelayLoginArmValue,
+} from "../../shared/telemetry/relay-login-arm.service.ts";
 import { LoginCrypto } from "./login-crypto.service.ts";
 import { login } from "./login.handler.ts";
 import { loginExecution, type LoginFlags } from "./login.command.ts";
@@ -81,6 +86,10 @@ interface SetupOpts {
   readonly homeDir?: string;
   /** Raw argv for explicit `--profile` detection. */
   readonly argv?: ReadonlyArray<string>;
+  /** Detected AI tool; unset means a person's shell. */
+  readonly aiTool?: string;
+  /** The arm PostHog answers; unset means no answer (fetch failure, flag off, outside the test). */
+  readonly relayArm?: RelayLoginArmValue;
 }
 
 function flags(overrides: Partial<LoginFlags> = {}): LoginFlags {
@@ -88,6 +97,8 @@ function flags(overrides: Partial<LoginFlags> = {}): LoginFlags {
     token: Option.none(),
     name: Option.none(),
     noBrowser: false,
+    session: Option.none(),
+    code: Option.none(),
     ...overrides,
   };
 }
@@ -118,6 +129,7 @@ function setupLogin(opts: SetupOpts = {}) {
         : Option.none(),
   });
   const tty = mockTty({ stdinIsTty: isTTY, stdoutIsTty: opts.stdoutIsTty ?? false });
+  const relayArm = { reads: 0 };
   const layer = Layer.mergeAll(
     buildTestRuntime({
       out,
@@ -141,9 +153,16 @@ function setupLogin(opts: SetupOpts = {}) {
     mockStdin(isTTY, opts.pipedStdin),
     mockBrowser,
     Layer.succeed(ProfileFlag, opts.profileFlag ?? "supabase"),
+    Layer.succeed(AiTool, { name: Option.fromUndefinedOr(opts.aiTool) }),
+    Layer.succeed(RelayLoginArm, {
+      read: Effect.sync(() => {
+        relayArm.reads += 1;
+        return opts.relayArm;
+      }),
+    }),
     ...(opts.argv !== undefined ? [Layer.succeed(CliArgs, { args: opts.argv })] : []),
   );
-  return { layer, out, credentials, crypto, loginApi, telemetry, analytics, httpApi };
+  return { layer, out, credentials, crypto, loginApi, telemetry, analytics, httpApi, relayArm };
 }
 
 describe("login integration", () => {
@@ -648,5 +667,170 @@ describe("login integration", () => {
         expect(Cause.pretty(exit.cause)).toContain("NonInteractiveError");
       }
     }).pipe(Effect.provide(layer));
+  });
+
+  describe("relay arm", () => {
+    const relayUrl = loginUrl("cli_test@host_123");
+    const nextCommand = "supabase login --session test-session-id --code <code>";
+    const missingToken = "Cannot use automatic login flow inside non-TTY environments";
+
+    it.effect("prints the login link in place of the no-terminal error", () => {
+      const { layer, out, credentials } = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      return Effect.gen(function* () {
+        yield* runLogin(flags());
+        expect(out.stdoutText).toBe(
+          "Give your human this link. It works for logging in and for creating an account:\n" +
+            `  ${relayUrl}\n` +
+            "They'll get an 8-character code. Then run:\n" +
+            `  ${nextCommand}\n`,
+        );
+        expect(out.stderrText).toBe("");
+        expect(credentials.savedToken).toBeUndefined();
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("returns the login link as the JSON result", () => {
+      const { layer, out } = setupLogin({
+        format: "json",
+        aiTool: "claude-code",
+        relayArm: "relay",
+      });
+      return Effect.gen(function* () {
+        yield* runLogin(flags());
+        expect(out.failures).toEqual([]);
+        expect(out.stderrText).toBe("");
+        expect(JSON.parse(out.stdoutText)).toEqual({
+          message: expect.stringContaining("Give your human the link in login_url"),
+          login_url: relayUrl,
+          session_id: "test-session-id",
+          next_command: nextCommand,
+        });
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("names the profile in the command that finishes the login", () => {
+      const { layer, out } = setupLogin({
+        aiTool: "claude-code",
+        relayArm: "relay",
+        argv: ["login", "--profile", "supabase-staging"],
+      });
+      return Effect.gen(function* () {
+        yield* runLogin(flags());
+        expect(out.stdoutText).toContain(
+          "supabase login --profile supabase-staging --session test-session-id --code <code>",
+        );
+      }).pipe(Effect.provide(layer));
+    });
+
+    for (const format of ["text", "json"] as const) {
+      it.effect(`keeps today's error in the control arm (${format})`, () => {
+        const { layer, out } = setupLogin({ format, aiTool: "claude-code", relayArm: "control" });
+        return Effect.gen(function* () {
+          const error = yield* Effect.flip(login(flags()));
+          expect(error._tag).toBe("LoginMissingTokenError");
+          expect(error.message).toContain(missingToken);
+          expect(out.rawChunks).toEqual([]);
+        }).pipe(Effect.provide(layer));
+      });
+    }
+
+    it.effect("keeps today's error when the flag read gives no arm", () => {
+      const { layer, relayArm } = setupLogin({ aiTool: "claude-code" });
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(login(flags()));
+        expect(error._tag).toBe("LoginMissingTokenError");
+        expect(relayArm.reads).toBe(1);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("does not read the flag for a person, or when a token is supplied", () => {
+      const person = setupLogin({ relayArm: "relay" });
+      const withToken = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(login(flags()).pipe(Effect.provide(person.layer)));
+        expect(error._tag).toBe("LoginMissingTokenError");
+        expect(person.relayArm.reads).toBe(0);
+
+        yield* login(flags({ token: Option.some(VALID_TOKEN) })).pipe(
+          Effect.provide(withToken.layer),
+        );
+        expect(withToken.relayArm.reads).toBe(0);
+      });
+    });
+
+    it.effect("--session --code finishes the login a relay link started", () => {
+      const started = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      const finished = setupLogin({ aiTool: "claude-code", gotrueId: "gotrue-user-123" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const sessionPath = path.join(
+          tempRoot.current,
+          ".supabase",
+          "login-sessions",
+          "test-session-id.json",
+        );
+        yield* runLogin(flags()).pipe(Effect.provide(started.layer));
+        expect((yield* fs.stat(sessionPath)).mode & 0o777).toBe(0o600);
+
+        yield* runLogin(
+          flags({ session: Option.some("test-session-id"), code: Option.some(" a3f91c07 ") }),
+        ).pipe(Effect.provide(finished.layer));
+        expect(finished.credentials.savedToken).toBe(VALID_TOKEN);
+        expect(finished.out.stdoutText).toBe(
+          `Token cli_test@host_123 created successfully.\n\n${loggedIn}`,
+        );
+        expect(finished.out.promptTextCalls).toEqual([]);
+        expect(finished.relayArm.reads).toBe(0);
+        expect(
+          finished.analytics.captured.filter((c) => c.event === EventLoginCompleted),
+        ).toHaveLength(1);
+        expect(yield* fs.exists(sessionPath)).toBe(false);
+      }).pipe(Effect.provide(BunServices.layer));
+    });
+
+    it.effect("--session with no saved key says to start over, without prompting", () => {
+      const { layer, out, loginApi } = setupLogin({ aiTool: "claude-code" });
+      return Effect.gen(function* () {
+        for (const session of ["unknown-session", "../access-token"]) {
+          const error = yield* Effect.flip(
+            login(flags({ session: Option.some(session), code: Option.some("a3f91c07") })),
+          );
+          expect(error._tag).toBe("LoginRelaySessionError");
+          expect(error.message).toContain("Run `supabase login` again for a new link.");
+        }
+        expect(loginApi.loginCallCount).toBe(0);
+        expect(out.promptTextCalls).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("a rejected code says to start over, without prompting", () => {
+      const started = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      const finished = setupLogin({ aiTool: "claude-code", failTimes: 1 });
+      return Effect.gen(function* () {
+        yield* runLogin(flags()).pipe(Effect.provide(started.layer));
+        const error = yield* Effect.flip(
+          login(
+            flags({ session: Option.some("test-session-id"), code: Option.some("expired1") }),
+          ).pipe(Effect.provide(finished.layer)),
+        );
+        expect(error._tag).toBe("LoginFailedError");
+        expect(error.message).toBe(
+          "Error status 404: not found\nRun `supabase login` again for a new link.",
+        );
+        expect(finished.loginApi.loginCallCount).toBe(1);
+        expect(finished.out.promptTextCalls).toEqual([]);
+        expect(finished.credentials.savedToken).toBeUndefined();
+      });
+    });
+
+    it.effect("--session without --code is rejected", () => {
+      const { layer } = setupLogin();
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(login(flags({ session: Option.some("abc") })));
+        expect(error._tag).toBe("LoginRelaySessionError");
+        expect(error.message).toBe("--session and --code must be used together.");
+      }).pipe(Effect.provide(layer));
+    });
   });
 });
