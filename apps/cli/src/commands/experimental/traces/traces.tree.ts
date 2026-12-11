@@ -84,15 +84,20 @@ function findCycleBreakSpan(
   }
 }
 
-/** Keeps the first occurrence of each span id — "at least once" ingestion can redeliver one, and a
- * later duplicate can overwrite `byId`'s entry for a span an earlier pass already parented. */
-function dedupeBySpanId(spans: ReadonlyArray<TraceSpanRecord>): ReadonlyArray<TraceSpanRecord> {
+/** Keeps the first occurrence of each item under `keyOf`. "At least once" ingestion can redeliver a
+ * span; callers (the tree builder, and the JSON `spans`/`span_count` pair) share this so none of
+ * them re-counts or mis-parents a duplicate differently from the others. */
+export function dedupeByKey<T>(
+  items: ReadonlyArray<T>,
+  keyOf: (item: T) => string,
+): ReadonlyArray<T> {
   const seen = new Set<string>();
-  const out: Array<TraceSpanRecord> = [];
-  for (const span of spans) {
-    if (seen.has(span.spanId)) continue;
-    seen.add(span.spanId);
-    out.push(span);
+  const out: Array<T> = [];
+  for (const item of items) {
+    const key = keyOf(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
   }
   return out;
 }
@@ -103,7 +108,7 @@ function dedupeBySpanId(spans: ReadonlyArray<TraceSpanRecord>): ReadonlyArray<Tr
  * to describe a clean tree.
  */
 export function buildSpanTree(spans: ReadonlyArray<TraceSpanRecord>): ReadonlyArray<TraceSpanNode> {
-  const dedupedSpans = dedupeBySpanId(spans);
+  const dedupedSpans = dedupeByKey(spans, (span) => span.spanId);
   const byId = new Map(dedupedSpans.map((span) => [span.spanId, span] as const));
   const childrenOf = new Map<string, Array<TraceSpanRecord>>();
   const hasKnownParent = new Set<string>();

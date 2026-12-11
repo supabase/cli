@@ -73,6 +73,12 @@ const SAMPLE_RESPONSE = {
 
 const EMPTY_RESPONSE = { data: [], meta: { partial: true as const } };
 
+// Redelivers "a1a1a1a1a1a1a1a1" as a plain identical duplicate, as "at least once" ingestion can.
+const DUPLICATE_SPAN_RESPONSE = {
+  ...SAMPLE_RESPONSE,
+  data: [SAMPLE_RESPONSE.data[0]!, ...SAMPLE_RESPONSE.data],
+};
+
 const tempRoot = useTempWorkdir("supabase-traces-int-");
 
 beforeEach(() => {
@@ -154,6 +160,26 @@ describe("traces integration", () => {
           duration_ms: 350,
           error_span_ids: ["c3c3c3c3c3c3c3c3"],
         });
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "dedupes a redelivered span so JSON's spans and span_count agree, via --output-format=json",
+    () => {
+      const { layer, out } = setup({
+        format: "json",
+        response: { status: 200, body: DUPLICATE_SPAN_RESPONSE },
+      });
+      return Effect.gen(function* () {
+        yield* tracesGet(flags());
+        const success = out.messages.find((m) => m.type === "success");
+        const data = success?.data as {
+          readonly spans: ReadonlyArray<unknown>;
+          readonly span_count: number;
+        };
+        expect(data.spans).toHaveLength(3);
+        expect(data.span_count).toBe(3);
       }).pipe(Effect.provide(layer));
     },
   );

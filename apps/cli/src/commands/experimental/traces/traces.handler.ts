@@ -22,6 +22,7 @@ import {
 import { renderTrace, type TraceRenderInput } from "./traces.render.ts";
 import {
   buildSpanTree,
+  dedupeByKey,
   flattenSpanTree,
   summarizeTrace,
   type TraceSpanRecord,
@@ -117,7 +118,11 @@ export const tracesGet = Effect.fn("Traces.get")(function* (flags: TracesFlags) 
         return yield* new TracesNotFoundError();
       }
 
-      const renderSpans = response.data.map(toRenderSpan);
+      // Deduped once, up front: "at least once" ingestion can redeliver a span, and every
+      // downstream consumer (JSON `spans`, `span_count`, the tree, the text renderer) must agree
+      // on the same span list, or JSON's own fields disagree on how many spans the trace has.
+      const spans = dedupeByKey(response.data, (span) => span.id);
+      const renderSpans = spans.map(toRenderSpan);
 
       if (output.format === "json" || output.format === "stream-json") {
         const summary = summarizeTrace(
@@ -125,7 +130,7 @@ export const tracesGet = Effect.fn("Traces.get")(function* (flags: TracesFlags) 
         );
         yield* output.success("", {
           trace_id: traceId,
-          spans: response.data,
+          spans,
           partial: response.meta.partial,
           duration_ms: summary.durationMs,
           span_count: summary.spanCount,
