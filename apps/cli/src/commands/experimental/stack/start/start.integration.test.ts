@@ -10,6 +10,7 @@ import {
   Layer,
   Option,
   Path,
+  Predicate,
   Redacted,
   Schema,
   Sink,
@@ -47,6 +48,7 @@ import {
   mockCommandSettings,
   mockTelemetryStateTracked,
   withConfigEnv,
+  withEmptyConfigEnv,
   withEnvVar,
 } from "../../../../../tests/helpers/command-mocks.ts";
 import { containerEngineSpawner } from "../../../../../tests/helpers/child-process-spawner.ts";
@@ -85,6 +87,8 @@ import { CommandPlatformApiFactory } from "../../../../auth/command-platform-api
 import { causeDeclaration } from "../../../../shared/telemetry/error-actionability.ts";
 import { stdinLayer } from "../../../../shared/runtime/stdin.layer.ts";
 import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { CliArgs } from "../../../../shared/cli/cli-args.service.ts";
 import { withJsonErrorHandling } from "../../../../shared/output/json-error-handling.ts";
 import { machineErrorContextLayer } from "../../../../shared/output/machine-error-context.layer.ts";
@@ -1342,6 +1346,69 @@ describe("experimental stack start", () => {
 
       expect(yield* fs.exists(`${root}/.supabase/stacks/${fixture.stack.id}/uploads`)).toBe(true);
       expect(legacyStateAccesses(recorder.accessed)).toEqual([]);
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  /* Starts a new stack whose Storage already lists `stale-vec`, which config.toml does not declare. */
+  const startWithStaleVectorBucket = (supabaseYes: string | undefined) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-vector-prune-" });
+      yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+      yield* fs.writeFileString(
+        `${root}/supabase/config.toml`,
+        'project_id = "vector-prune"\n[storage.vector]\nenabled = true\n[storage.vector.buckets.embeddings]\n',
+      );
+      const deleted: Array<string> = [];
+      const json = (request: HttpClientRequest.HttpClientRequest, body: unknown) =>
+        Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(body)));
+      const storageApi = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) => {
+          if (request.url.endsWith("/vector/ListVectorBuckets"))
+            return json(request, {
+              vectorBuckets: [
+                { vectorBucketName: "embeddings" },
+                { vectorBucketName: "stale-vec" },
+              ],
+            });
+          if (request.url.endsWith("/vector/DeleteVectorBucket"))
+            deleted.push(
+              Predicate.isTagged(request.body, "Uint8Array")
+                ? new TextDecoder().decode(request.body.body)
+                : "",
+            );
+          return json(request, request.url.endsWith("/bucket") ? [] : {});
+        }),
+      );
+      const fixture = fakeStack();
+      fixture.setMemberStatus("storage-member-1", { lifecycle: "running", health: "healthy" });
+      const output = mockOutput();
+      const start = stackStart(
+        flags(["auth", "realtime", "functions", "mail", "analytics", "pooler"]),
+      ).pipe(Effect.provide(Layer.mergeAll(layers(root, fixture, output), storageApi)));
+      /* An inherited `SUPABASE_YES` would otherwise consent through the config provider. */
+      yield* withEnvVar(
+        "SUPABASE_YES",
+        supabaseYes,
+        supabaseYes === undefined ? withEmptyConfigEnv(start) : start,
+      );
+      return { deleted, stderr: output.stderrText };
+    });
+
+  it.effect("keeps a vector bucket missing from config.toml without --yes or SUPABASE_YES", () =>
+    Effect.gen(function* () {
+      const { deleted, stderr } = yield* startWithStaleVectorBucket(undefined);
+      expect(deleted).toEqual([]);
+      expect(stderr).toContain("Keeping vector bucket");
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("prunes a vector bucket missing from config.toml when SUPABASE_YES consents", () =>
+    Effect.gen(function* () {
+      const { deleted, stderr } = yield* startWithStaleVectorBucket("1");
+      expect(deleted).toEqual([JSON.stringify({ vectorBucketName: "stale-vec" })]);
+      expect(stderr).toContain("Pruning vector bucket: stale-vec");
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 

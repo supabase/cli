@@ -1182,7 +1182,6 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
             projectRef: "",
             emitSummary: false,
             interactive: false,
-            yes: true,
             // Non-interactive prompts here would fake a `[Y/n]` question nobody answers.
             promptless: true,
             credentials,
