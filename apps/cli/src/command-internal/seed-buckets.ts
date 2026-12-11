@@ -505,7 +505,7 @@ const upsertVectorBuckets = Effect.fnUntraced(function* (
           interactive,
         );
     if (!prune) {
-      if (promptless) {
+      if (promptless || !interactive) {
         yield* output.raw(
           `Keeping vector bucket ${bold(name)}: not declared in ${bold(configPath)}. Run ${bold("supabase seed buckets")} to prune.\n`,
           "stderr",
