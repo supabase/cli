@@ -889,7 +889,7 @@ describe("functions download", () => {
           "--label",
           `com.supabase.cli.project=${yield* workdirProjectId}`,
           "--label",
-          `com.docker.compose.project=${yield* workdirProjectId}`,
+          `com.docker.compose.project=supabase_${(yield* workdirProjectId).toLowerCase()}`,
           `supabase_edge_runtime_${yield* workdirProjectId}`,
         ],
       });
@@ -2426,7 +2426,7 @@ describe("functions download", () => {
             "--label",
             `com.supabase.cli.project=${yield* workdirProjectId}`,
             "--label",
-            `com.docker.compose.project=${yield* workdirProjectId}`,
+            `com.docker.compose.project=supabase_${(yield* workdirProjectId).toLowerCase()}`,
           ]),
         );
       }).pipe(Effect.provide(layer));

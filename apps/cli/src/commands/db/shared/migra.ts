@@ -2,11 +2,7 @@ import { Config, Effect, Option } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import { isBitbucketPipeline } from "../../../command-internal/bitbucket-pipeline.ts";
-import {
-  COMPOSE_PROJECT_LABEL,
-  ensureVolume,
-} from "../../../command-internal/db-bootstrap/container-lifecycle.ts";
-import { CLI_PROJECT_LABEL } from "../../../command-internal/docker-ids.ts";
+import { ensureVolume } from "../../../command-internal/db-bootstrap/container-lifecycle.ts";
 import { NetworkIdFlag } from "../../../command-internal/global-flags.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import {
@@ -26,6 +22,7 @@ import { currentStackBackend } from "../../../command-internal/stack-backend.ts"
 import { migraDiffScript, migraDiffShellScript } from "./migra.deno-templates.ts";
 import { MigraDiffError, MigraSchemaLoadError } from "./migra.errors.ts";
 import { edgeRuntimeId, type PgDeltaContext } from "../../../command-internal/pgdelta.ts";
+import { dockerProjectLabels } from "../../../shared/functions/functions-docker.ts";
 
 /**
  * The migra Docker image, used only by the OOM bash fallback; the common edge-runtime path
@@ -266,10 +263,11 @@ const ensureCacheVolume = Effect.fn("Migra.ensureCacheVolume")(function* (ctx: P
   );
   if (inBitbucket) return;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  yield* ensureVolume(spawner, edgeRuntimeId(ctx.projectId), {
-    [CLI_PROJECT_LABEL]: ctx.projectId,
-    [COMPOSE_PROJECT_LABEL]: ctx.projectId,
-  }).pipe(
+  yield* ensureVolume(
+    spawner,
+    edgeRuntimeId(ctx.projectId),
+    dockerProjectLabels(ctx.projectId),
+  ).pipe(
     Effect.mapError((cause) => {
       const message = `error diffing schema: ${cause.message}`;
       return cause.reason === "runtime"

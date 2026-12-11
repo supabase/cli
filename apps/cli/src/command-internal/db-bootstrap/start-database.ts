@@ -23,13 +23,11 @@ import {
 import { aqua } from "../colors.ts";
 import { DbConnection } from "../db-connection.service.ts";
 import type { DbConnectError } from "../db-connection.errors.ts";
-import { CLI_PROJECT_LABEL } from "../docker-ids.ts";
 import type { DockerRun } from "../docker-run.service.ts";
 import {
   ensureNetwork,
   createContainer,
   volumeExists,
-  COMPOSE_PROJECT_LABEL,
   type ContainerCreateError,
   type ContainerOpts,
   type ContainerStartError,
@@ -53,6 +51,7 @@ import {
   type PostgresStartServiceInput,
 } from "./postgres.service.ts";
 import { CliConfigValues } from "../../config/cli-config-values.service.ts";
+import { dockerProjectLabels } from "../../shared/functions/functions-docker.ts";
 
 const START_STARTING_DATABASE_MESSAGE = "Starting database...\n";
 // Printed when an existing volume is reused; unrelated to `--from-backup`.
@@ -203,10 +202,7 @@ export const startDatabase = <E>(
 
     // Runs once per `start` run rather than once per container — see `ensureNetwork`'s own doc
     // comment — but kept after the volume probe/guard above, never before it.
-    yield* ensureNetwork(spawner, input.networkId, {
-      [CLI_PROJECT_LABEL]: input.projectId,
-      [COMPOSE_PROJECT_LABEL]: input.projectId,
-    });
+    yield* ensureNetwork(spawner, input.networkId, dockerProjectLabels(input.projectId));
 
     const postgresSpec = buildPostgresStartContainerSpec({
       ...input.postgresSpec,

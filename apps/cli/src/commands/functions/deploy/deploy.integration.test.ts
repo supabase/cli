@@ -3528,7 +3528,7 @@ describe("functions deploy", () => {
             "--label",
             "com.supabase.cli.project=test-project",
             "--label",
-            "com.docker.compose.project=test-project",
+            "com.docker.compose.project=supabase_test-project",
           ]),
         );
         // Assert adjacent `--label KEY=VALUE` pairs, not merely present anywhere in argv.
@@ -3537,7 +3537,7 @@ describe("functions deploy", () => {
           "--label",
           "com.supabase.cli.project=test-project",
           "--label",
-          "com.docker.compose.project=test-project",
+          "com.docker.compose.project=supabase_test-project",
         ]);
         // `-w` sets WorkingDir to the resolved `cliSettings.workdir` (`tempRoot.current` here).
         const workingDirIndex = runCommand?.args.indexOf("-w") ?? -1;
