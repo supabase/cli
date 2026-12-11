@@ -10,7 +10,7 @@
  * `./stacks/` — a runtime offered here with no starter files there scaffolds an empty compute,
  * which `compute-stacks.macro.ts` refuses at build time.
  */
-export const COMPUTE_RUNTIMES = ["dockerfile", "node", "deno"] as const;
+export const COMPUTE_RUNTIMES = ["dockerfile", "node", "deno", "functions"] as const;
 
 export type ComputeRuntime = (typeof COMPUTE_RUNTIMES)[number];
 
@@ -39,6 +39,7 @@ export const COMPUTE_RUNTIME_DESCRIPTIONS: Record<ComputeRuntime, string> = {
   dockerfile: "Build the directory's own Dockerfile; it serves plain HTTP on $PORT.",
   node: "Node.js catalog runtime (Web-standard fetch handler).",
   deno: "Deno catalog runtime (Web-standard fetch handler).",
+  functions: "Deno catalog runtime with the Edge Functions APIs (EdgeRuntime, Supabase.ai).",
 };
 
 /**
@@ -69,6 +70,8 @@ export const COMPUTE_RUNTIME_EXCLUSIONS: Record<ComputeRuntime, ReadonlyArray<st
   // `*.log` is kept for the same reason as above, since a Deno compute may still be installed
   // from npm.
   deno: [".env", ".env.*", ".git", "*.log"],
+  // Edge Functions code on Deno, so it resolves dependencies the way `deno` does.
+  functions: [".env", ".env.*", ".git", "*.log"],
 };
 
 /**
