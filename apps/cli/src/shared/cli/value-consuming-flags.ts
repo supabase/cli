@@ -91,8 +91,8 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "timestamp",
   "to",
   "token",
-  "session", // login (relay)
-  "code", // login (relay)
+  "session",
+  "code",
   "valid-for",
   "version",
   // Built by `issueOptionalTextFlag`, invisible to the static scan.

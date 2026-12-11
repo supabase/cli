@@ -75,9 +75,8 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
       code: flags.code.value,
     });
   } else {
-    // Token resolution priority: --token → SUPABASE_ACCESS_TOKEN → piped stdin (non-TTY only).
-    // An agent in the relay arm gets a login link for its human in place of the no-terminal
-    // error. The arm is read only on that error, so a login that succeeds never requests it.
+    // The relay arm is read only on the no-terminal error, so a login that succeeds never
+    // requests it.
     const resolved = yield* resolveToken(flags).pipe(
       Effect.map((token) => ({ token })),
       Effect.catchTag("LoginMissingTokenError", (error) =>

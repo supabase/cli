@@ -783,7 +783,7 @@ export function cliProgramFor<
     },
   ).pipe(
     // The root reporter prints the sign-up hint after `commandLayer` has closed, so the relay
-    // login arm is read here, and only for an agent at a not-logged-in error.
+    // login arm is read here.
     Effect.tapCause((cause) => {
       const error = Option.getOrUndefined(Cause.findErrorOption(cause));
       return agentMode && isMissingLoginError(error)

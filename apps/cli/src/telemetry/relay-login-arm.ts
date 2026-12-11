@@ -15,9 +15,8 @@ const CacheSchema = Schema.fromJsonString(
 );
 
 /**
- * Reads the device's arm from the 24-hour cache, else from PostHog. Only `control` or `relay` is
- * cached: the fetch wrapper reports a failed request as a success with no flags, and caching that
- * would leave the device out of both arms for a day.
+ * Only `control` or `relay` is cached: the fetch wrapper reports a failed request as a success
+ * with no flags, and caching that would leave the device out of both arms for a day.
  */
 export const readRelayLoginArmFor = Effect.fn("RelayLoginArm.read")(function* (options: {
   readonly client: PostHog;

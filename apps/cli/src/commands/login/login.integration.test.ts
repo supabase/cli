@@ -86,9 +86,7 @@ interface SetupOpts {
   readonly homeDir?: string;
   /** Raw argv for explicit `--profile` detection. */
   readonly argv?: ReadonlyArray<string>;
-  /** Detected AI tool; unset means a person's shell. */
   readonly aiTool?: string;
-  /** The arm PostHog answers; unset means no answer (fetch failure, flag off, outside the test). */
   readonly relayArm?: RelayLoginArmValue;
 }
 

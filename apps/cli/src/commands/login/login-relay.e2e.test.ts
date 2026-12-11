@@ -14,7 +14,6 @@ class RelayServerError extends Data.TaggedError("RelayServerError")<{
   readonly cause: unknown;
 }> {}
 
-/** Encrypts the token for the CLI's public key, as the dashboard does for `/cli/login`. */
 function encryptFor(cliPublicKeyHex: string) {
   const ecdh = createECDH("prime256v1");
   ecdh.generateKeys();
@@ -32,7 +31,6 @@ function encryptFor(cliPublicKeyHex: string) {
   };
 }
 
-/** One server standing in for PostHog (`/flags`, event batches) and the Management API. */
 const relayEnvironment = (flags: () => Response) =>
   Effect.gen(function* () {
     const state = {
@@ -140,7 +138,6 @@ describe("relay login", () => {
         expect(state.codes).toEqual([CODE]);
         expect(yield* fs.readFileString(path.join(home.dir, "access-token"))).toBe(TOKEN);
         expect(yield* fs.readDirectory(path.join(home.dir, "login-sessions"))).toEqual([]);
-        // The login that succeeded asked for no flag.
         expect(state.flagRequests).toBe(1);
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     E2E_TIMEOUT_MS,

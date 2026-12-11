@@ -14,7 +14,6 @@ const tempRoot = useTempWorkdir("supabase-relay-login-arm-");
 const DAY_MILLIS = 24 * 60 * 60 * 1000;
 const AGENT = { CLAUDECODE: "1" };
 
-/** A PostHog stand-in that answers `/flags` with `answer` and counts those requests. */
 const posthog = (answer: () => Response) => {
   const flagRequests: string[] = [];
   const client = HttpClient.make((request, url) =>
@@ -36,7 +35,6 @@ const posthog = (answer: () => Response) => {
 const variant = (value: unknown) => () =>
   Response.json({ featureFlags: { "relay-login-link": value } });
 
-/** One CLI process: a fresh analytics layer over the shared `SUPABASE_HOME`. */
 const inProcess = <A, E>(
   effect: Effect.Effect<A, E, Analytics>,
   options: {

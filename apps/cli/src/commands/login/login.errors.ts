@@ -33,7 +33,6 @@ export class LoginMissingTokenError extends Data.TaggedError("LoginMissingTokenE
   }
 }
 
-/** `login --session --code` could not use the key a relay login saved on this machine. */
 export class LoginRelaySessionError extends Data.TaggedError("LoginRelaySessionError")<{
   readonly message: string;
 }> {
