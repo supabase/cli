@@ -288,6 +288,16 @@ A non-dry-run `stable` release is gated by the `cli-stable-release` environment 
 - Maintenance releases are not gated.
 - The concurrency group allows one `Release` run per ref, so a waiting run holds `main`'s slot and a newer push to `main` queues behind it (a still-newer push replaces the queued one). Reject the stale waiting run to let the newer one through.
 
+#### Before approving
+
+`deploy.yml` opens the Prod-Deploy PR every Tuesday at 02:00 UTC. Before approving the `Release` run, check:
+
+1. The `Plan release` job's version is the bump you expect from the commits since the last stable tag: `feat` gives a minor, `fix`, `perf` or `revert` a patch, and a `!` title a major (which also needs the `release-major` label on the deploy PR).
+2. No newer push to `main` is queued behind this run. If one is, reject this run and approve the newer one.
+3. No `sync/main-into-develop` PR is open from the previous release.
+
+The live e2e result for the exact commit is checked by the run itself after sign-off, so it does not need checking by hand.
+
 The plan job refuses a dispatch when:
 
 - `channel=next` is not on the `next` ref, or `channel=maintenance` is not on a `v<N>.x` ref;

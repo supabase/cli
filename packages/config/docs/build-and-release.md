@@ -64,6 +64,11 @@ elsewhere in the monorepo never releases `@supabase/config`, and vice versa.
   the approved bytes are the published bytes). After publishing, the job pushes the `config-v*`
   tag, then verifies the version is registry-visible with the reviewed tarball's integrity and the
   expected dist-tag.
+- **When to approve: as soon as the run is waiting.** Unlike the weekly CLI stable release, a
+  config release is not batched. The hosted JSON schema is updated almost immediately when the
+  platform changes, so `@supabase/config` must follow it closely. Approve once the step summary's
+  release notes and type-surface diff match the merged config changes; reject if the diff shows a
+  removed or renamed export the release notes do not call out as breaking.
 - **`package.json`'s committed `version` (`0.1.0`) is a placeholder.** The real version is stamped
   into the tarball at pack time (`npm pkg set version` in the plan job) from the computed version —
   never hand-bump the committed field. Hand-pushing a `config-v*` tag is reserved for the
