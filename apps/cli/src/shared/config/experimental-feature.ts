@@ -178,9 +178,8 @@ export const readExperimentalShellOverrides = (
   });
 
 /**
- * Decodes `enabled = "env(NAME)"` the way the config loader does. Project `.env*` files are read
- * only when the shell leaves NAME unset, so routing pays no file I/O and a broken file cannot hide
- * a shell value.
+ * Decodes `enabled = "env(NAME)"` the way the config loader does. A shell value skips the project
+ * `.env*` files, so a broken file cannot hide it; only an unset NAME triggers the file lookup.
  */
 const resolveEnvReference = Effect.fnUntraced(function* (
   feature: ExperimentalFeature,
