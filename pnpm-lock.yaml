@@ -312,13 +312,6 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   apps/cli:
-    dependencies:
-      eciesjs:
-        specifier: ^0.5.1
-        version: 0.5.1
-      jose:
-        specifier: ^6.2.19
-        version: 6.2.19
     devDependencies:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.335
@@ -386,12 +379,18 @@ importers:
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
+      eciesjs:
+        specifier: ^0.5.1
+        version: 0.5.1
       effect:
         specifier: 'catalog:'
         version: 4.2.0(patch_hash=16b39b4e5e23de8ab3e3289a32e82f7361aeafbb188740df4ab2a07037d3434d)
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+      jose:
+        specifier: ^6.2.19
+        version: 6.2.19
       jsonc-parser:
         specifier: ^3.3.1
         version: 3.3.1
