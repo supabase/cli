@@ -1,4 +1,4 @@
-import { Data, Effect } from "effect";
+import { Data, Effect, Hash, Option, Schema } from "effect";
 import { dirname, join } from "./serve-main-deps.ts";
 
 interface FunctionOverride {
@@ -38,6 +38,9 @@ interface FunctionFileInfo {
   readonly isDirectory: boolean;
   readonly isFile: boolean;
   readonly isSymbolicLink: boolean;
+  /** Byte size and modification time, read by `sourceTreeVersion` to notice an edit. */
+  readonly size?: number;
+  readonly modifiedAtMs?: number;
 }
 
 /** The tiny filesystem surface needed by request-time function discovery. */
@@ -47,6 +50,7 @@ export interface FunctionFileSystem {
   readonly readDirectory: (
     path: string,
   ) => Effect.Effect<ReadonlyArray<string>, FunctionFileSystemError>;
+  readonly readTextFile: (path: string) => Effect.Effect<string, FunctionFileSystemError>;
 }
 
 const slugPattern = /^[A-Za-z0-9_-]+$/u;
@@ -270,6 +274,152 @@ export const createWorkerServicePathResolver = (makeTempDirectory: () => string)
     return servicePath;
   };
 };
+
+const untrackedDirectories = new Set(["node_modules", ".git"]);
+const projectConfigNames = [...denoConfigNames, "deno.lock", "package.json"];
+const ImportMapDocument = Schema.fromJsonString(
+  Schema.Struct({
+    imports: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
+    scopes: Schema.optionalKey(
+      Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
+    ),
+    importMap: Schema.optionalKey(Schema.String),
+  }),
+);
+/* Deno configs allow comments, trailing commas and any whitespace; strings keep what they hold. */
+const asStrictJson = (text: string): string =>
+  text
+    .replace(
+      /"(?:[^"\\]|\\[\s\S]?)*(?:"|$)|\/\/[^\n\r]*|\/\*[\s\S]*?(?:\*\/|$)|[^\S \t\n\r]|\u0085/gu,
+      (match) => (match.startsWith('"') ? match : " "),
+    )
+    .replace(/"(?:[^"\\]|\\[\s\S]?)*(?:"|$)|,(?=\s*[\]}])/gu, (match) =>
+      match.startsWith('"') ? match : " ",
+    );
+
+const localPath = (value: string): string => value.replace(/^file:\/\/(?:localhost(?=\/))?/u, "");
+
+/**
+ * Hashes the path, size and modification time of every file a function's worker can load: the
+ * functions root, the function's own directory, the Deno and npm configs from the function's
+ * directory up to `filesRoot`, the local paths that its import map and nearest Deno config map
+ * to, and its static files. Symlinks are followed while they stay inside `filesRoot`;
+ * `node_modules` is skipped. Fails when a directory or an import map cannot be read, so a caller
+ * never mistakes an unreadable tree for an unchanged one.
+ */
+export const sourceTreeVersion = Effect.fn("Functions.sourceTreeVersion")(function* (options: {
+  readonly root: string;
+  readonly filesRoot: string;
+  readonly config: FunctionConfig;
+  readonly fs: FunctionFileSystem;
+}) {
+  const filesRoot = yield* options.fs
+    .realPath(options.filesRoot)
+    .pipe(Effect.orElseSucceed(() => options.filesRoot));
+  const files: string[] = [];
+  const record = (path: string, info: FunctionFileInfo) =>
+    files.push(`${path}\n${info.size ?? ""}\n${info.modifiedAtMs ?? ""}`);
+  const functionDirectory = dirname(join(options.config.entrypointPath));
+  const pending = [
+    ...((yield* optionalInfo(options.fs, options.root)) === undefined ? [] : [options.root]),
+    ...(contained(options.root, functionDirectory) ? [] : [functionDirectory]),
+  ];
+  /* Follows a path to its canonical target while it stays inside `filesRoot` and out of `node_modules`. */
+  const follow = Effect.fnUntraced(function* (path: string) {
+    const target = yield* options.fs.realPath(path).pipe(Effect.orElseSucceed(() => ""));
+    const tracked =
+      contained(filesRoot, target) &&
+      !target
+        .slice(filesRoot.length)
+        .split("/")
+        .some((segment) => untrackedDirectories.has(segment));
+    /* The link's own target is hashed, so pointing it somewhere else is an edit. */
+    files.push(`${path}\n${target}`);
+    return { target, info: tracked ? yield* optionalInfo(options.fs, target) : undefined };
+  });
+
+  let directory = yield* options.fs
+    .realPath(functionDirectory)
+    .pipe(Effect.orElseSucceed(() => functionDirectory));
+  while (contained(filesRoot, directory)) {
+    for (const name of projectConfigNames) {
+      const info = yield* optionalInfo(options.fs, join(directory, name));
+      if (info?.isFile) record(join(directory, name), info);
+    }
+    const parent = dirname(directory);
+    if (parent === directory) break;
+    directory = parent;
+  }
+  /* Only the maps Edge Runtime loads for this function: its import map and its nearest Deno config,
+     once when both are the same path. Other spellings stay apart, since a symlinked `..` can name another file. */
+  const nearest = yield* nearestDenoConfig(options.fs, filesRoot, options.config.entrypointPath);
+  const importMaps = [...new Set([options.config.importMapPath, nearest ?? ""])].filter(
+    (path) => path.length > 0,
+  );
+  for (let index = 0; index < importMaps.length; index++) {
+    const path = importMaps[index] ?? "";
+    /* Contained and stat'ed at its target; its relative entries still resolve from `path`, as in Deno. */
+    const canonical = yield* options.fs.realPath(path).pipe(Effect.orElseSucceed(() => ""));
+    const info = contained(filesRoot, canonical)
+      ? yield* optionalInfo(options.fs, canonical)
+      : undefined;
+    if (!info?.isFile) continue;
+    record(path, info);
+    const document = yield* options.fs
+      .readTextFile(path)
+      .pipe(
+        Effect.flatMap((text) =>
+          Schema.decodeEffect(ImportMapDocument)(asStrictJson(text)).pipe(Effect.option),
+        ),
+      );
+    if (Option.isNone(document)) continue;
+    const { imports = {}, scopes = {}, importMap } = document.value;
+    /* Only the Deno config Edge Runtime discovers can reference another import map. */
+    if (importMap !== undefined && path === nearest) {
+      const nested = relativePath(dirname(path), localPath(importMap));
+      if (!importMaps.includes(nested)) importMaps.push(nested);
+    }
+    for (const value of [imports, ...Object.values(scopes)].flatMap((map) => Object.values(map))) {
+      if (value === null) continue;
+      const local = localPath(value);
+      if (!/^\.{0,2}\//u.test(local)) continue;
+      const { target, info: targetInfo } = yield* follow(relativePath(dirname(path), local));
+      if (targetInfo?.isDirectory) pending.push(target);
+      else if (targetInfo !== undefined) record(target, targetInfo);
+    }
+  }
+
+  /* Static files are bundled into the worker when it boots. */
+  for (const pattern of options.config.staticFiles) {
+    const wildcardIndex = pattern.search(globPattern);
+    const path =
+      wildcardIndex < 0
+        ? pattern
+        : pattern.slice(0, Math.max(0, pattern.lastIndexOf("/", wildcardIndex)));
+    const info = path.length === 0 ? undefined : yield* optionalInfo(options.fs, path);
+    if (info?.isDirectory) pending.push(path);
+    else if (info?.isFile) record(path, info);
+  }
+
+  const walked = new Set<string>();
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    if (walked.has(next)) continue;
+    walked.add(next);
+    for (const child of yield* options.fs.readDirectory(next)) {
+      if (untrackedDirectories.has(child)) continue;
+      const path = join(next, child);
+      const info = yield* options.fs.lstat(path);
+      if (info.isDirectory) pending.push(path);
+      else if (!info.isSymbolicLink) record(path, info);
+      else {
+        const { target, info: targetInfo } = yield* follow(path);
+        if (targetInfo?.isDirectory) pending.push(target);
+        else if (targetInfo !== undefined) record(path, targetInfo);
+      }
+    }
+  }
+  return (Hash.string(files.sort().join("\n")) >>> 0).toString(36);
+});
 
 /** Checks package discovery without allowing a package.json symlink to leave the root. */
 export const packageJsonContainedFor = Effect.fn("Functions.packageJsonContainedFor")(
