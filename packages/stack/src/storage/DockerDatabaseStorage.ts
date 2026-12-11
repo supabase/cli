@@ -118,6 +118,16 @@ const errorFor = (operation: string, cause: unknown) =>
         })
       : new DockerDatabaseStorageError({ operation, message: failureMessage(cause), cause });
 
+/** Reads Docker's RFC 3339 or Podman's Go-default creation time as whole Unix seconds. */
+const createdEpochSeconds = (created: string): Option.Option<string> => {
+  const iso = created
+    .trim()
+    .replace(/\.\d+/u, "")
+    .replace(/^(\S+) (\S+) ([+-]\d{2})(\d{2})\b.*$/u, "$1T$2$3:$4");
+  const millis = Date.parse(iso);
+  return Number.isNaN(millis) ? Option.none() : Option.some(String(Math.floor(millis / 1000)));
+};
+
 const parseMajor = (version: string): number | undefined => {
   const major = Number(version.trim().split(".")[0]);
   return Number.isInteger(major) ? major : undefined;
@@ -696,10 +706,59 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
             return `helper state: ${state}\nhelper logs: ${logs.output || "(empty)"}`;
           },
         );
-        return yield* child.stdout.pipe(
-          Stream.decodeText,
-          Stream.splitLines,
-          Stream.runHead,
+        const firstLine = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+          stream.pipe(Stream.decodeText, Stream.splitLines, Stream.runHead);
+        const attachedLine = firstLine(child.stdout).pipe(
+          Effect.tap((line) =>
+            Option.contains(line, "supabase-helper-ready")
+              ? Effect.annotateCurrentSpan("helper.ready_source", "attach")
+              : Effect.void,
+          ),
+        );
+        /* The attach stream can drop the ready line, so the helper log is a second readiness
+           source. `logs --follow` only follows a running container, so it first waits for the
+           start event, which `events --since` replays even after the start. */
+        const loggedReady = Effect.scoped(
+          Effect.gen(function* () {
+            const created = createdEpochSeconds(
+              yield* engineCommand(["inspect", "--format", "{{.Created}}", name]),
+            );
+            if (Option.isNone(created)) return Option.none<string>();
+            const startEvents = yield* options.spawner.spawn(
+              ChildProcess.make(
+                options.target.engine,
+                [
+                  ...options.target.argv,
+                  "events",
+                  "--since",
+                  created.value,
+                  "--filter",
+                  `container=${name}`,
+                  "--filter",
+                  "event=start",
+                ],
+                { stdin: "ignore", stdout: "pipe", stderr: "ignore", forceKillAfter: "5 seconds" },
+              ),
+            );
+            if (Option.isNone(yield* firstLine(startEvents.stdout))) return Option.none<string>();
+            const follower = yield* options.spawner.spawn(
+              ChildProcess.make(
+                options.target.engine,
+                [...options.target.argv, "logs", "--follow", name],
+                { stdin: "ignore", stdout: "pipe", stderr: "ignore", forceKillAfter: "5 seconds" },
+              ),
+            );
+            return yield* firstLine(follower.stdout);
+          }),
+        ).pipe(
+          Effect.flatMap((line) =>
+            Option.contains(line, "supabase-helper-ready")
+              ? Effect.annotateCurrentSpan("helper.ready_source", "logs").pipe(Effect.as(line))
+              : Effect.never,
+          ),
+          Effect.catch(() => Effect.never),
+        );
+        return yield* Effect.raceFirst(attachedLine, loggedReady).pipe(
           Effect.timeout("30 seconds"),
           Effect.exit,
           Effect.flatMap((exit) =>
