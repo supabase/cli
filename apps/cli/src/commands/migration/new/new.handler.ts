@@ -23,18 +23,16 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
   const path = yield* Path.Path;
 
   yield* Effect.annotateCurrentSpan({ "migration.stdin_piped": !stdin.isTTY });
-  const timestamp = formatMigrationTimestamp(yield* Clock.currentTimeMillis);
-  const migrationPath = getMigrationPath(path, cliSettings.workdir, timestamp, flags.migrationName);
-
-  // `path.join` collapses ".." segments, so a name like "../../../foo" would
-  // resolve outside the migrations dir (CWE-22); reject it, since real names are
-  // simple identifiers.
-  const migrationsDir = path.join(cliSettings.workdir, "supabase", "migrations");
-  if (!migrationPath.startsWith(migrationsDir + path.sep)) {
+  // Migrations live flat in `supabase/migrations`. A separator would create a
+  // subdirectory (or, with "..", escape the directory entirely, CWE-22).
+  if (/[/\\]/u.test(flags.migrationName)) {
     return yield* new MigrationNewWriteError({
-      message: `invalid migration name: "${flags.migrationName}" must not escape the ${path.join("supabase", "migrations")} directory`,
+      message: `invalid migration name: "${flags.migrationName}" must not contain "/" or "\\"; migrations cannot be nested in subdirectories`,
     });
   }
+
+  const timestamp = formatMigrationTimestamp(yield* Clock.currentTimeMillis);
+  const migrationPath = getMigrationPath(path, cliSettings.workdir, timestamp, flags.migrationName);
 
   yield* fs
     .makeDirectory(path.dirname(migrationPath), { recursive: true })
