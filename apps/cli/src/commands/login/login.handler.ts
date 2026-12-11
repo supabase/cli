@@ -83,7 +83,11 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
         Effect.gen(function* () {
           const inRelayArm = (yield* agentDetected) && (yield* readRelayLoginArm) === "relay";
           if (!inRelayArm) return yield* error;
-          return { link: yield* startRelayLogin({ tokenName: flags.name }) };
+          return {
+            link: yield* startRelayLogin({ tokenName: flags.name }).pipe(
+              Effect.catchTag("LoginRelaySessionError", () => Effect.fail(error)),
+            ),
+          };
         }),
       ),
     );

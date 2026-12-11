@@ -14,6 +14,10 @@ export const RELAY_LINK_MESSAGE =
   "Give your human the link in login_url. It works for logging in and for creating an account. " +
   "They'll get an 8-character code. Then run next_command with that code.";
 const NEW_LINK = "Run `supabase login` again for a new link.";
+const RUN_AGAIN = "Run the same command again.";
+const CHECK_CODE =
+  "Check the code and run the same command again. If it keeps failing, run `supabase login` " +
+  "for a new link.";
 
 // The session ID names a file, so it must not carry path separators.
 const SESSION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
@@ -122,7 +126,11 @@ export const finishRelayLogin = Effect.fn("Login.relayFinish")(function* (option
       Effect.catchTag("LoginVerificationError", (err) =>
         Effect.fail(
           new LoginFailedError({
-            message: `${err.message}\n${NEW_LINK}`,
+            message: `${err.message}\n${
+              err.network === true || err.decode === true || (err.statusCode ?? 0) >= 500
+                ? RUN_AGAIN
+                : CHECK_CODE
+            }`,
             statusCode: err.statusCode,
             network: err.network,
             decode: err.decode,

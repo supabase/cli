@@ -261,6 +261,7 @@ export function mockLoginApi(
     // Number of `fetchLoginSession` failures before it succeeds (drives the
     // verification retry loop).
     readonly failTimes?: number;
+    readonly failure?: LoginVerificationError;
     // `gotrue_id` returned by `fetchGotrueId` (Some); `profileFails` returns None.
     readonly gotrueId?: string;
     readonly profileFails?: boolean;
@@ -283,7 +284,9 @@ export function mockLoginApi(
     fetchLoginSession: () => {
       loginCallCount += 1;
       if (loginCallCount <= failTimes) {
-        return Effect.fail(new LoginVerificationError({ message: "Error status 404: not found" }));
+        return Effect.fail(
+          opts.failure ?? new LoginVerificationError({ message: "Error status 404: not found" }),
+        );
       }
       return Effect.succeed(session);
     },

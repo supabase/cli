@@ -13,7 +13,7 @@ import {
 } from "effect";
 
 import { mockCommandSettings } from "../../tests/helpers/command-mocks.ts";
-import { mockOutput, mockProcessControl } from "../../tests/helpers/mocks.ts";
+import { mockOutput, mockProcessControl, mockTty } from "../../tests/helpers/mocks.ts";
 import { AccessTokenRequiredError } from "../auth/errors.ts";
 import { LoginMissingTokenError } from "../commands/login/login.errors.ts";
 import { DbQueryLoginRequiredError } from "../commands/db/query/query.errors.ts";
@@ -441,6 +441,23 @@ describe("agent sign-up hint in machine output", () => {
       expect(infoMessages(out)[0]).toContain("give your human the link it prints");
       expect(arm.state.reads).toBe(1);
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+  });
+
+  it.effect("keeps today's step 2, unread, when the agent's stdin is a terminal", () => {
+    const out = mockOutput({ format: "json" });
+    const arm = relayArm("relay");
+    const error = tokenError();
+    const tty = mockTty({ stdinIsTty: true, stdoutIsTty: false });
+    return Effect.gen(function* () {
+      yield* resolveRelayArmForHint({ error }).pipe(Effect.provide([arm.layer, tty]));
+      yield* failWith(error);
+      yield* failWith(tokenError());
+      for (const hint of infoMessages(out)) {
+        expect(hint).toContain("  2. Ask them to run `supabase login` in their own terminal");
+      }
+      expect(infoMessages(out)).toHaveLength(2);
+      expect(arm.state.reads).toBe(0);
+    }).pipe(Effect.provide(Layer.mergeAll(out.layer, arm.layer, tty, context({ agent: "yes" }))));
   });
 
   it.effect("does not read the arm for a person or for an unrelated error", () => {
