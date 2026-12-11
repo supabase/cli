@@ -134,7 +134,8 @@ for all of them:
 supabase compute functions new --each --function hello --function webhook
 ```
 
-It takes no compute name. Every slug must be a valid compute name (lowercase letters, digits and
+It takes no compute name. Each compute holds a single function, so it serves that function at `/`
+rather than `/<slug>/`. Every slug must be a valid compute name (lowercase letters, digits and
 `-`), and every name and directory is checked before anything is written. If a later compute fails,
 the ones already created stay and the command lists them. Deploy them together with
 `supabase compute push`.
@@ -161,6 +162,10 @@ the CLI never deletes the hosted functions.
 
 - A request to `/<slug>/...` goes to that function, as with self-hosted Edge Functions. An unknown
   slug returns 404.
+- When `functions.json` lists exactly one function, that function is the default: every path,
+  including `/`, goes to it unchanged, with no slug prefix. Adding a second function with
+  `compute functions pull`, or removing down to one with `compute functions delete`, switches the
+  compute between the two routing modes.
 - `/_internal/health` reports readiness. `/_internal/functions` lists each served `slug` with its
   `verify_jwt` setting and nothing else.
 - A function is loaded on its first request. The gateway takes its handler from `Deno.serve(...)` or
@@ -294,7 +299,7 @@ migrated compute by hand:
    specifiers with a version. If this function needs a different version than the others, add a
    scope instead: `"scopes": { "./functions/<slug>/": { "<name>": "npm:<package>@<version>" } }`.
 4. Make sure `secrets_scope` covers any secret the function reads.
-5. Run `supabase compute push <name>`, then call `<url>/<slug>`, with a user's access token when
+5. Run `supabase compute push <name>`, then call `<url>/<slug>` (`<url>/` when it is the only function), with a user's access token when
    `verify_jwt` is true. `supabase compute status <name>` shows the URL.
 
 To remove a function, use `compute functions delete`, then push again.

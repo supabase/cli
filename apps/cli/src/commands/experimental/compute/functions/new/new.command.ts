@@ -39,7 +39,7 @@ const config = {
   ),
   each: Flag.Boolean("each").pipe(
     Flag.withDescription(
-      "Create one compute per selected function, each named after its function's slug, instead of one compute for all of them. Takes no compute name. Every name and directory is checked before anything is written.",
+      "Create one compute per selected function, each named after its function's slug, instead of one compute for all of them. Takes no compute name, and each compute serves its function at `/`. Every name and directory is checked before anything is written.",
     ),
     Flag.withDefault(false),
   ),

@@ -1,6 +1,7 @@
 // Serves every Edge Function in ./functions from one process, routing `/<slug>/*` to the
-// function's own handler the way self-hosted Edge Functions do. `functions.json` lists what is
-// served and each function's `verify_jwt` setting.
+// function's own handler the way self-hosted Edge Functions do. A compute with a single function
+// serves it at `/` instead. `functions.json` lists what is served and each function's `verify_jwt`
+// setting.
 import { withSupabase } from "@supabase/server";
 import { verifyAuth } from "@supabase/server/core";
 
@@ -96,7 +97,8 @@ export default {
       });
     }
 
-    const slug = url.pathname.split("/")[1] ?? "";
+    const slugs = Object.keys(functions);
+    const slug = slugs.length === 1 ? (slugs[0] ?? "") : (url.pathname.split("/")[1] ?? "");
     const entry = Object.hasOwn(functions, slug) ? functions[slug] : undefined;
     if (!entry) {
       return Response.json({ message: "Function not found" }, { status: 404 });
