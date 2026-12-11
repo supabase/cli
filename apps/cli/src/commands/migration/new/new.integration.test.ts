@@ -185,6 +185,18 @@ describe("migration new", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("rejects names containing a path separator and creates no directories", () => {
+    const { layer } = setup(tmp.current);
+    return Effect.gen(function* () {
+      const names = ["foo/bar", "foo\\bar", "/abs", "\\abs", "trailing/", "trailing\\"];
+      for (const migrationName of names) {
+        const error = yield* migrationNew({ migrationName }).pipe(Effect.flip);
+        expect(error).toBeInstanceOf(MigrationNewWriteError);
+        expect(yield* pathExists(yield* projectPath(tmp.current))).toBe(false);
+      }
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect(
     "announces the partial migration before releasing the append handle on copy failure",
     () => {
