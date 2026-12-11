@@ -332,7 +332,6 @@
     "apps/cli/src/shared/feedback/feedback-client.layer.ts": 1,
     "apps/cli/src/shared/feedback/feedback-client.service.ts": 1,
     "apps/cli/src/shared/functions/functions.shared.ts": 1,
-    "apps/cli/src/shared/functions/serve.errors.ts": 1,
     "apps/cli/src/shared/git/git-branch.ts": 1,
     "apps/cli/src/shared/output/output.service.ts": 1,
     "apps/cli/src/shared/telemetry/error-tag-stability.unit.test.ts": 1,

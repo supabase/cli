@@ -135,7 +135,8 @@ interface PlanGate {
 
 /**
  * Reads the Management API's plan-gate error body,
- * `{ error: { code: "entitlement_required", feature, upgrade_url } }`.
+ * `{ error: { code: "entitlement_required", feature, upgrade_url? } }`.
+ * A gate with a valid `feature` is returned without `upgrade_url` when the URL is absent or unsafe to print.
  * Hand-validated: the packages/api codegen emits no non-2xx schemas.
  */
 function parsePlanGateEnvelope(body: unknown): PlanGate | undefined {
@@ -143,10 +144,11 @@ function parsePlanGateEnvelope(body: unknown): PlanGate | undefined {
   const error = (body as { readonly error?: unknown }).error;
   if (readString(error, "code") !== "entitlement_required") return undefined;
   const feature = readString(error, "feature");
+  if (!FEATURE_KEY_PATTERN.test(feature)) return undefined;
   const apiUpgradeUrl = readString(error, "upgrade_url");
   const upgradeUrl = normalizeUpgradeUrl(apiUpgradeUrl);
-  if (!FEATURE_KEY_PATTERN.test(feature) || upgradeUrl === undefined) return undefined;
-  return { entitlement: { feature, upgrade_url: upgradeUrl }, apiUpgradeUrl };
+  const entitlement = upgradeUrl === undefined ? { feature } : { feature, upgrade_url: upgradeUrl };
+  return { entitlement, apiUpgradeUrl };
 }
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
@@ -168,8 +170,9 @@ export function planGateFromResponse(
 /** Swaps the API's upgrade link in error text that embeds the response body for the link `planGateFromResponse` returns, so a plan-gated error prints one link. */
 export function markPlanGateLink(text: string, status: number, rawBody: string): string {
   const planGate = readPlanGate(status, rawBody);
-  if (planGate === undefined) return text;
-  return text.replaceAll(planGate.apiUpgradeUrl, () => planGate.entitlement.upgrade_url);
+  const upgradeUrl = planGate?.entitlement.upgrade_url;
+  if (planGate === undefined || upgradeUrl === undefined) return text;
+  return text.replaceAll(planGate.apiUpgradeUrl, () => upgradeUrl);
 }
 
 /**

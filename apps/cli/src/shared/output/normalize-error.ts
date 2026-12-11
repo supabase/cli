@@ -11,7 +11,7 @@ import { formatCliErrorsForDisplay } from "../cli/subcommand-flag-suggestions.ts
 /** The plan-gate signal machine-mode errors carry, mirroring the Management API's `entitlement_required` body. */
 export type PlanGateEntitlement = {
   readonly feature: string;
-  readonly upgrade_url: string;
+  readonly upgrade_url?: string;
 };
 
 /** What clears a plan-gated denial, read from the dashboard page its `upgrade_url` points at. */
@@ -31,9 +31,14 @@ const UPGRADE_HINT_LEAD: Record<UpgradeFixKind, string> = {
   addon: "This feature needs a project add-on. Add-ons:",
 };
 
-/** The text-mode stderr line that points the user at the page that clears a plan-gated denial. */
-export const upgradeHint = (upgradeUrl: string): string =>
-  `${UPGRADE_HINT_LEAD[fixKindFromUpgradeUrl(upgradeUrl)]} ${styleText("bold", upgradeUrl)}`;
+/**
+ * The text-mode stderr line for a plan-gated denial, linking the page that clears it when the API
+ * provides one.
+ */
+export const upgradeHint = (upgradeUrl: string | undefined): string =>
+  upgradeUrl === undefined
+    ? "Your organization's plan does not include this feature."
+    : `${UPGRADE_HINT_LEAD[fixKindFromUpgradeUrl(upgradeUrl)]} ${styleText("bold", upgradeUrl)}`;
 
 const UPGRADE_INSTRUCTION_LEAD: Record<UpgradeFixKind, string> = {
   plan: "Show the user this link to change their organization's plan:",
@@ -46,8 +51,8 @@ export const withUpgradeSuggestion = <
 >(
   err: E,
 ): E => {
-  if (err.entitlement === undefined) return err;
-  const { upgrade_url } = err.entitlement;
+  const upgrade_url = err.entitlement?.upgrade_url;
+  if (upgrade_url === undefined) return err;
   const instruction = `${UPGRADE_INSTRUCTION_LEAD[fixKindFromUpgradeUrl(upgrade_url)]} ${upgrade_url}`;
   return {
     ...err,
@@ -87,7 +92,8 @@ const readEntitlement = (error: ErrorRecord): PlanGateEntitlement | undefined =>
   if (!isErrorRecord(entitlement)) return undefined;
   const feature = readString(entitlement, "feature");
   const upgradeUrl = readString(entitlement, "upgrade_url");
-  return feature && upgradeUrl ? { feature, upgrade_url: upgradeUrl } : undefined;
+  if (!feature) return undefined;
+  return upgradeUrl ? { feature, upgrade_url: upgradeUrl } : { feature };
 };
 
 /** A config parse failure's reason and position, without the source text it quotes, which can hold secrets. */
