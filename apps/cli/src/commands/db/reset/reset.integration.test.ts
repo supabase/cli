@@ -2136,6 +2136,37 @@ describe("db reset", () => {
       });
     });
 
+    it.effect("keeps the selected stack in the vector prune hint", () => {
+      const { layer, out } = setup(tmp.current, {
+        toml: 'project_id = "test"\n[storage.vector]\nenabled = true\n[storage.vector.buckets.embeddings]\n',
+        args: ["db", "reset", "--stack", "feature"],
+        isLocal: true,
+        stackBackend: true,
+        stack: "feature",
+        stackStorageState: "dormant",
+        stackApiEndpoint: { url: "http://127.0.0.1:55425", port: 55425 },
+        storageRoutes: [
+          { method: "GET", match: "/storage/v1/bucket", body: [] },
+          {
+            method: "POST",
+            match: "/storage/v1/vector/ListVectorBuckets",
+            body: {
+              vectorBuckets: [
+                { vectorBucketName: "embeddings" },
+                { vectorBucketName: "stale-vec" },
+              ],
+            },
+          },
+        ],
+      });
+      return withEmptyConfigEnv(
+        Effect.gen(function* () {
+          yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+          expect(out.stderrText).toContain("Run supabase seed buckets --stack feature to prune.");
+        }),
+      );
+    });
+
     it.effect(
       "skips seeding storage buckets and issues no requests when storage is disabled",
       () => {
@@ -2441,6 +2472,8 @@ describe("db reset", () => {
           toml: 'project_id = "test"\n[storage.buckets.images]\n',
           args: ["db", "reset"],
           isLocal: true,
+          /* A keystroke waiting on the TTY must not answer the non-interactive prompt. */
+          pipedStdin: "n\n",
           storageRoutes: [
             {
               method: "GET",
@@ -2458,6 +2491,7 @@ describe("db reset", () => {
               "already exists. Do you want to overwrite its properties? [Y/n]",
             );
             expect(out.stderrText).not.toContain("overwrite its properties? [Y/n] y");
+            expect(out.stderrText).toContain("[Y/n] (using default: yes)");
             expect(out.stderrText).toContain("Updating Storage bucket: images");
             expect(
               requests.some((r) => r.method === "PUT" && r.url.includes("/bucket/images")),
@@ -2494,6 +2528,8 @@ describe("db reset", () => {
           toml: 'project_id = "test"\n[storage.vector]\nenabled = true\n[storage.vector.buckets.embeddings]\n',
           args: ["db", "reset"],
           isLocal: true,
+          /* A `y` waiting on the TTY must not consent to the prune. */
+          pipedStdin: "y\n",
           storageRoutes: [
             { method: "GET", match: "/storage/v1/bucket", body: [] },
             {
@@ -2511,7 +2547,8 @@ describe("db reset", () => {
         return withEmptyConfigEnv(
           Effect.gen(function* () {
             yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
-            expect(out.stderrText).toContain("Do you want to prune it? [y/N]");
+            expect(out.stderrText).toContain("Do you want to prune it? [y/N] (using default: no)");
+            expect(out.stderrText).toContain("Keeping vector bucket");
             expect(out.stderrText).not.toContain("Pruning vector bucket");
             expect(requests.some((r) => r.url.includes("DeleteVectorBucket"))).toBe(false);
             expect(out.stderrText).toContain("Finished ");

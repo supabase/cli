@@ -318,6 +318,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
         projectEnvValues: projectEnv,
         workdir,
         configFile,
+        stackFlags,
       });
     }).pipe(
       Effect.catch((error) => skipSeeding(error.message, suggestionOf(error))),
@@ -432,14 +433,15 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
     yield* Effect.annotateCurrentSpan("storage.ready", storageReady);
     if (!storageReady) return;
     // Non-interactive: overwrite/prune confirmations never open a TTY prompt. In text mode
-    // each still prints its label and scans one stdin line (bounded) — a parsed y/n answer
-    // wins, otherwise its default applies (overwrite → yes, prune → no); machine formats take
+    // each prints its label: on a terminal it shows the default it takes without reading, and
+    // on piped or redirected stdin it scans one bounded line — a parsed y/n answer wins,
+    // otherwise its default applies (overwrite → yes, prune → no); machine formats take
     // the defaults silently. `resolvedConfig` reuses the config already resolved via
     // `buildLocalDbContainerInputs`'s full nested-env walk, so `seedBucketsRun` never
     // independently reloads config.toml through a narrower env resolution that could reject a
     // config whose `env(VAR)` reference is backed by a non-default dotenv file. Unlike
     // `start`, this path does not pass `promptless`, so the bounded stdin scan still happens
-    // here.
+    // here for non-TTY stdin.
     yield* seedBucketsRun({
       projectRef: "",
       emitSummary: false,
