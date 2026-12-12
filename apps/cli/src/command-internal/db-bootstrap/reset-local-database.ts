@@ -318,6 +318,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
         projectEnvValues: projectEnv,
         workdir,
         configFile,
+        stackFlags,
       });
     }).pipe(
       Effect.catch((error) => skipSeeding(error.message, suggestionOf(error))),

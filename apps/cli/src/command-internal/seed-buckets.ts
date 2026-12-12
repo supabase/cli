@@ -176,6 +176,8 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
    * would swallow the next line of a `curl … | bash` script. Declined prunes say so instead.
    */
   readonly promptless?: boolean;
+  /** Selector flags, with a leading space, that keep a printed `seed buckets` hint on the caller's stack. */
+  readonly stackFlags?: string;
   /** Announces the local Storage endpoint as the run's target once its URL is known. */
   readonly announceLocalEndpoint?: (baseUrl: string) => Effect.Effect<void, EA, RA>;
   /**
@@ -364,6 +366,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
         vectorBucketNames,
         summary,
         configPath,
+        opts.stackFlags ?? "",
       ).pipe(Effect.catch((error) => handleVectorError(output, error, summary)));
     }
 
@@ -478,6 +481,7 @@ const upsertVectorBuckets = Effect.fnUntraced(function* (
   configuredNames: ReadonlyArray<string>,
   summary: SeedSummary,
   configPath: string,
+  stackFlags: string,
 ) {
   const existing = yield* gateway.listVectorBuckets;
   const existingSet = new Set(existing);
@@ -507,7 +511,7 @@ const upsertVectorBuckets = Effect.fnUntraced(function* (
     if (!prune) {
       if (promptless || !interactive) {
         yield* output.raw(
-          `Keeping vector bucket ${bold(name)}: not declared in ${bold(configPath)}. Run ${bold("supabase seed buckets")} to prune.\n`,
+          `Keeping vector bucket ${bold(name)}: not declared in ${bold(configPath)}. Run ${bold(`supabase seed buckets${stackFlags}`)} to prune.\n`,
           "stderr",
         );
       }

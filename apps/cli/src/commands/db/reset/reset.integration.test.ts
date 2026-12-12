@@ -2136,6 +2136,37 @@ describe("db reset", () => {
       });
     });
 
+    it.effect("keeps the selected stack in the vector prune hint", () => {
+      const { layer, out } = setup(tmp.current, {
+        toml: 'project_id = "test"\n[storage.vector]\nenabled = true\n[storage.vector.buckets.embeddings]\n',
+        args: ["db", "reset", "--stack", "feature"],
+        isLocal: true,
+        stackBackend: true,
+        stack: "feature",
+        stackStorageState: "dormant",
+        stackApiEndpoint: { url: "http://127.0.0.1:55425", port: 55425 },
+        storageRoutes: [
+          { method: "GET", match: "/storage/v1/bucket", body: [] },
+          {
+            method: "POST",
+            match: "/storage/v1/vector/ListVectorBuckets",
+            body: {
+              vectorBuckets: [
+                { vectorBucketName: "embeddings" },
+                { vectorBucketName: "stale-vec" },
+              ],
+            },
+          },
+        ],
+      });
+      return withEmptyConfigEnv(
+        Effect.gen(function* () {
+          yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
+          expect(out.stderrText).toContain("Run supabase seed buckets --stack feature to prune.");
+        }),
+      );
+    });
+
     it.effect(
       "skips seeding storage buckets and issues no requests when storage is disabled",
       () => {
