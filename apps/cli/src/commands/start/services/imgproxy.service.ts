@@ -20,8 +20,7 @@ export function buildImgproxyEnv(): Record<string, string> {
   return {
     IMGPROXY_BIND: ":5001",
     IMGPROXY_LOCAL_FILESYSTEM_ROOT: "/",
-    // `"/"` is the correct value here, not a boolean-looking typo.
-    IMGPROXY_USE_ETAG: "/",
+    IMGPROXY_USE_ETAG: "false",
     IMGPROXY_MAX_SRC_RESOLUTION: "50",
     IMGPROXY_MAX_SRC_FILE_SIZE: "25000000",
     IMGPROXY_MAX_ANIMATION_FRAMES: "60",
