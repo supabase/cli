@@ -2,6 +2,7 @@ import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Data, Effect, FileSystem, Path } from "effect";
 import { createCipheriv, createECDH, randomBytes } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 
 import { makeTempHome, runSupabaseEffect, stripAnsi } from "../../../tests/helpers/cli.ts";
 
@@ -31,32 +32,47 @@ function encryptFor(cliPublicKeyHex: string) {
   };
 }
 
+interface SentEvent {
+  readonly event: string;
+  readonly properties: Record<string, unknown>;
+}
+
 const relayEnvironment = (flags: () => Response) =>
   Effect.gen(function* () {
     const state = {
       flagRequests: 0,
       otherPosthogRequests: 0,
+      events: [] as SentEvent[],
       cliPublicKey: "",
       codes: [] as string[],
     };
+    const takeEvents = () => state.events.splice(0);
     const server = yield* Effect.acquireRelease(
       Effect.try({
         try: () =>
           Bun.serve({
             hostname: "127.0.0.1",
             port: 0,
-            fetch(incoming) {
+            async fetch(incoming) {
               const url = new URL(incoming.url);
               if (url.pathname.startsWith("/flags")) {
                 state.flagRequests += 1;
                 return flags();
               }
               if (url.pathname.startsWith("/platform/cli/login/")) {
-                state.codes.push(url.searchParams.get("device_code") ?? "");
+                const code = url.searchParams.get("device_code") ?? "";
+                state.codes.push(code);
+                if (code !== CODE) return new Response("not found", { status: 404 });
                 return Response.json(encryptFor(state.cliPublicKey));
               }
               if (url.pathname === "/v1/profile") return new Response("nope", { status: 404 });
               state.otherPosthogRequests += 1;
+              const body = new Uint8Array(await incoming.arrayBuffer());
+              const text = new TextDecoder().decode(
+                incoming.headers.get("content-encoding") === "gzip" ? gunzipSync(body) : body,
+              );
+              const payload: { batch?: SentEvent[] } = text.length === 0 ? {} : JSON.parse(text);
+              state.events.push(...(payload.batch ?? []));
               return Response.json({ status: 1 });
             },
           }),
@@ -100,8 +116,11 @@ const relayEnvironment = (flags: () => Response) =>
           ...env,
         },
       });
-    return { state, home, run };
+    return { state, home, run, takeEvents };
   });
+
+const eventNamed = (events: ReadonlyArray<SentEvent>, name: string) =>
+  events.filter(({ event }) => event === name).map(({ properties }) => properties);
 
 const relay = () => Response.json({ featureFlags: { "relay-login-link": "relay" } });
 const AGENT = { CLAUDECODE: "1" };
@@ -111,7 +130,7 @@ describe("relay login", () => {
     "a second process finishes the login with the key the first one saved",
     () =>
       Effect.gen(function* () {
-        const { state, home, run } = yield* relayEnvironment(relay);
+        const { state, home, run, takeEvents } = yield* relayEnvironment(relay);
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
 
@@ -128,6 +147,44 @@ describe("relay login", () => {
         expect(state.flagRequests).toBe(1);
         expect(yield* fs.exists(path.join(home.dir, "access-token"))).toBe(false);
         state.cliPublicKey = loginUrl.searchParams.get("public_key") ?? "";
+        const atWall = takeEvents();
+        expect(eventNamed(atWall, "$feature_flag_called")).toMatchObject([
+          {
+            $feature_flag: "relay-login-link",
+            $feature_flag_response: "relay",
+            source: "network",
+            entry_point: "login_error",
+            relay_login_arm: "relay",
+            command: "login",
+          },
+        ]);
+        expect(eventNamed(atWall, "cli_command_executed")).toMatchObject([
+          {
+            command: "login",
+            exit_code: 0,
+            relay_login_arm: "relay",
+            login_session_id: link.session_id,
+          },
+        ]);
+
+        const wrongCode = yield* run(
+          ["login", "--session", link.session_id, "--code", "a3f91c08", "--output-format", "text"],
+          AGENT,
+        );
+        expect(wrongCode.exitCode).toBe(1);
+        const afterWrongCode = takeEvents();
+        expect(eventNamed(afterWrongCode, "cli_login_completed")).toEqual([]);
+        expect(eventNamed(afterWrongCode, "cli_command_executed")).toMatchObject([
+          { command: "login", exit_code: 1, login_session_id: link.session_id },
+        ]);
+        const saved: { private_key: string } = JSON.parse(
+          yield* fs.readFileString(
+            path.join(home.dir, "login-sessions", `${link.session_id}.json`),
+          ),
+        );
+        const sent = JSON.stringify([...atWall, ...afterWrongCode]);
+        expect(sent).not.toContain("a3f91c08");
+        expect(sent).not.toContain(saved.private_key);
 
         const second = yield* run(
           ["login", "--session", link.session_id, "--code", CODE, "--output-format", "text"],
@@ -135,10 +192,23 @@ describe("relay login", () => {
         );
         expect(second.exitCode, second.stderr).toBe(0);
         expect(second.stdout).toContain("You are now logged in. Happy coding!");
-        expect(state.codes).toEqual([CODE]);
+        expect(state.codes).toEqual(["a3f91c08", CODE]);
         expect(yield* fs.readFileString(path.join(home.dir, "access-token"))).toBe(TOKEN);
         expect(yield* fs.readDirectory(path.join(home.dir, "login-sessions"))).toEqual([]);
         expect(state.flagRequests).toBe(1);
+        const afterLogin = takeEvents();
+        expect(eventNamed(afterLogin, "$feature_flag_called")).toEqual([]);
+        expect(eventNamed(afterLogin, "cli_login_completed")).toMatchObject([
+          { login_method: "relay", relay_login_arm: "relay", login_session_id: link.session_id },
+        ]);
+        expect(eventNamed(afterLogin, "cli_command_executed")).toMatchObject([
+          {
+            command: "login",
+            exit_code: 0,
+            relay_login_arm: "relay",
+            login_session_id: link.session_id,
+          },
+        ]);
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     E2E_TIMEOUT_MS,
   );
@@ -147,7 +217,7 @@ describe("relay login", () => {
     "prints the link as text, and a retry reuses the cached arm",
     () =>
       Effect.gen(function* () {
-        const { state, run } = yield* relayEnvironment(relay);
+        const { state, run, takeEvents } = yield* relayEnvironment(relay);
         const first = yield* run(["login", "--output-format", "text"], AGENT);
         expect(first.exitCode, first.stderr).toBe(0);
         expect(stripAnsi(first.stdout)).toMatch(
@@ -156,6 +226,9 @@ describe("relay login", () => {
         const retry = yield* run(["login", "--output-format", "text"], AGENT);
         expect(retry.exitCode).toBe(0);
         expect(state.flagRequests).toBe(1);
+        expect(
+          eventNamed(takeEvents(), "$feature_flag_called").map(({ source }) => source),
+        ).toEqual(["network", "cache"]);
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     E2E_TIMEOUT_MS,
   );
@@ -164,13 +237,23 @@ describe("relay login", () => {
     "a successful command with telemetry on never asks for a flag",
     () =>
       Effect.gen(function* () {
-        const { state, run } = yield* relayEnvironment(relay);
+        const { state, run, takeEvents } = yield* relayEnvironment(relay);
         const status = yield* run(["telemetry", "status"], AGENT);
         expect(status.exitCode, status.stderr).toBe(0);
         const login = yield* run(["login", "--token", TOKEN], AGENT);
         expect(login.exitCode, login.stderr).toBe(0);
         expect(state.otherPosthogRequests).toBeGreaterThan(0);
         expect(state.flagRequests).toBe(0);
+        const events = takeEvents();
+        expect(eventNamed(events, "$feature_flag_called")).toEqual([]);
+        expect(eventNamed(events, "cli_login_completed")).toMatchObject([
+          { login_method: "token" },
+        ]);
+        expect(events.length).toBeGreaterThan(0);
+        for (const { properties } of events) {
+          expect(properties).not.toHaveProperty("relay_login_arm");
+          expect(properties).not.toHaveProperty("login_session_id");
+        }
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     E2E_TIMEOUT_MS,
   );
@@ -225,6 +308,18 @@ describe("relay login", () => {
         );
         expect(stripAnsi(hinted.stderr)).toContain("and give your human the link it prints");
         expect(inRelay.state.flagRequests).toBe(1);
+        const atWall = inRelay.takeEvents();
+        expect(atWall).toMatchObject([
+          {
+            event: "$feature_flag_called",
+            properties: {
+              $feature_flag_response: "relay",
+              source: "network",
+              entry_point: "hint",
+              relay_login_arm: "relay",
+            },
+          },
+        ]);
 
         const inControl = yield* relayEnvironment(() =>
           Response.json({ featureFlags: { "relay-login-link": "control" } }),
@@ -232,6 +327,44 @@ describe("relay login", () => {
         const today = yield* inControl.run(["projects", "list", "--output-format", "text"], AGENT);
         expect(stripAnsi(today.stderr)).toContain("in their own terminal");
         expect(stripAnsi(today.stderr)).not.toContain("give your human the link");
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    E2E_TIMEOUT_MS,
+  );
+
+  it.live(
+    "a not-logged-in error from a command's handler carries the arm and names the command",
+    () =>
+      Effect.gen(function* () {
+        const { state, run, takeEvents } = yield* relayEnvironment(relay);
+        const query = ["db", "query", "select 1", "--linked", "--project-ref", "a".repeat(20)];
+        const failed = yield* run([...query, "--output-format", "text"], AGENT);
+        expect(failed.exitCode).toBe(1);
+        expect(stripAnsi(failed.stderr)).toContain("give your human the link it prints");
+        expect(state.flagRequests).toBe(1);
+        expect(
+          takeEvents().map(({ event, properties }) => ({
+            event,
+            command: properties["command"],
+            arm: properties["relay_login_arm"],
+            source: properties["source"],
+            entryPoint: properties["entry_point"],
+          })),
+        ).toEqual([
+          {
+            event: "$feature_flag_called",
+            command: "db query",
+            arm: "relay",
+            source: "network",
+            entryPoint: "hint",
+          },
+          {
+            event: "cli_command_executed",
+            command: "db query",
+            arm: "relay",
+            source: undefined,
+            entryPoint: undefined,
+          },
+        ]);
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     E2E_TIMEOUT_MS,
   );

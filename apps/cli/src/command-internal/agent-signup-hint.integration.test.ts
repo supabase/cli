@@ -391,12 +391,15 @@ describe("agent sign-up hint in machine output", () => {
   });
 
   const relayArm = (arm: RelayLoginArmValue | undefined) => {
-    const state = { reads: 0 };
+    const state = { reads: 0, entryPoints: [] as string[] };
     const layer = Layer.succeed(RelayLoginArm, {
-      read: Effect.sync(() => {
-        state.reads += 1;
-        return arm;
-      }),
+      read: ({ entryPoint }) =>
+        Effect.sync(() => {
+          state.reads += 1;
+          state.entryPoints.push(entryPoint);
+          return arm;
+        }),
+      reportSession: () => Effect.void,
     });
     return { state, layer };
   };
@@ -412,7 +415,7 @@ describe("agent sign-up hint in machine output", () => {
         "  2. Run `supabase login` and give your human the link it prints",
         "  3. Re-run your command",
       ]);
-      expect(arm.state.reads).toBe(1);
+      expect(arm.state.entryPoints).toEqual(["hint"]);
     }).pipe(Effect.provide(Layer.mergeAll(out.layer, arm.layer, context({ agent: "yes" }))));
   });
 
@@ -439,7 +442,7 @@ describe("agent sign-up hint in machine output", () => {
       yield* resolveRelayArmForHint({ error }).pipe(Effect.provide(arm.layer));
       yield* failWith(error);
       expect(infoMessages(out)[0]).toContain("give your human the link it prints");
-      expect(arm.state.reads).toBe(1);
+      expect(arm.state.entryPoints).toEqual(["hint"]);
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
   });
 

@@ -6,6 +6,10 @@ import { LoginApi } from "../commands/login/login-api.service.ts";
 import { LoginCrypto } from "../commands/login/login-crypto.service.ts";
 import { LoginFailedError, LoginRelaySessionError } from "../commands/login/login.errors.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
+import {
+  RELAY_LOGIN_SESSION_ID_PATTERN,
+  reportRelayLoginSession,
+} from "../shared/telemetry/relay-login-arm.service.ts";
 import { cliLoginUrl, postLoginTelemetry } from "./ensure-login.ts";
 
 const SESSIONS_DIR = "login-sessions";
@@ -18,9 +22,6 @@ const RUN_AGAIN = "Run the same command again.";
 const CHECK_CODE =
   "Check the code and run the same command again. If it keeps failing, run `supabase login` " +
   "for a new link.";
-
-// The session ID names a file, so it must not carry path separators.
-const SESSION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
 const SessionSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -86,6 +87,7 @@ export const startRelayLogin = Effect.fn("Login.relayStart")(function* (options:
         new LoginRelaySessionError({ message: `cannot save login session: ${cause.message}` }),
     ),
   );
+  yield* reportRelayLoginSession({ sessionId });
 
   return {
     sessionId,
@@ -107,12 +109,13 @@ export const finishRelayLogin = Effect.fn("Login.relayFinish")(function* (option
   const now = yield* Clock.currentTimeMillis;
   const sessionPath = path.join(yield* sessionsDir, `${sessionId}.json`);
 
-  const saved = SESSION_ID_PATTERN.test(sessionId)
+  const saved = RELAY_LOGIN_SESSION_ID_PATTERN.test(sessionId)
     ? yield* fs.readFileString(sessionPath).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(SessionSchema)),
         Effect.orElseSucceed(() => undefined),
       )
     : undefined;
+  if (saved !== undefined) yield* reportRelayLoginSession({ sessionId });
   if (saved === undefined || now - saved.created_at > SESSION_TTL_MILLIS) {
     return yield* new LoginRelaySessionError({
       message: `No saved login session ${sessionId} on this machine. ${NEW_LINK}`,
@@ -145,7 +148,7 @@ export const finishRelayLogin = Effect.fn("Login.relayFinish")(function* (option
   });
   yield* credentials.saveAccessToken(token);
   yield* fs.remove(sessionPath, { force: true }).pipe(Effect.ignore);
-  yield* postLoginTelemetry(token);
+  yield* postLoginTelemetry({ token, method: "relay" });
 
   return saved.token_name;
 });
