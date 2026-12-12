@@ -9,7 +9,7 @@ import { Browser } from "../shared/runtime/browser.service.ts";
 import { Tty } from "../shared/runtime/tty.service.ts";
 import { Analytics } from "../shared/telemetry/analytics.service.ts";
 import { withAnalyticsContext } from "../shared/telemetry/analytics-context.ts";
-import { EventLoginCompleted } from "../shared/telemetry/event-catalog.ts";
+import { EventLoginCompleted, PropLoginMethod } from "../shared/telemetry/event-catalog.ts";
 import { LoginApi, type LoginApiSessionResponse } from "../commands/login/login-api.service.ts";
 import { LoginCrypto } from "../commands/login/login-crypto.service.ts";
 import { suggestClaudePlugin } from "../commands/login/login-claude-hint.ts";
@@ -32,7 +32,12 @@ export const tokenCreatedMessage = (name: string) => `Token ${name} created succ
  * `stitchLogin` only aliases — it does not call `identify`. Do not add `analytics.identify` here;
  * it would emit an event the established telemetry never sends.
  */
-export const postLoginTelemetry = Effect.fn("Login.postTelemetry")(function* (token: string) {
+export const postLoginTelemetry = Effect.fn("Login.postTelemetry")(function* (options: {
+  readonly token: string;
+  readonly method: "browser" | "token" | "relay";
+}) {
+  const { token } = options;
+  const properties = { [PropLoginMethod]: options.method };
   const loginApi = yield* LoginApi;
   const telemetryState = yield* TelemetryState;
   const analytics = yield* Analytics;
@@ -43,11 +48,11 @@ export const postLoginTelemetry = Effect.fn("Login.postTelemetry")(function* (to
   if (Option.isSome(gotrueId)) {
     yield* telemetryState.stitchLogin(gotrueId.value);
     yield* analytics
-      .capture(EventLoginCompleted)
+      .capture(EventLoginCompleted, properties)
       .pipe(withAnalyticsContext({ distinct_id: gotrueId.value }));
   } else {
     yield* telemetryState.clearDistinctId;
-    yield* analytics.capture(EventLoginCompleted);
+    yield* analytics.capture(EventLoginCompleted, properties);
   }
 });
 
@@ -168,7 +173,7 @@ export const browserLogin = Effect.fn("Login.browser")(function* (opts: BrowserL
   // Returns the raw save error here, not the "cannot save provided token" wrapper used on the
   // token path.
   yield* credentials.saveAccessToken(token);
-  yield* postLoginTelemetry(token);
+  yield* postLoginTelemetry({ token, method: "browser" });
 
   return tokenName;
 });

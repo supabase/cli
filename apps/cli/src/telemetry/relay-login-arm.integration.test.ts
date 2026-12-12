@@ -1,4 +1,5 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun";
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -7,18 +8,35 @@ import { useTempWorkdir } from "../../tests/helpers/command-mocks.ts";
 import { mockRuntimeInfo, mockTty, processEnvLayer } from "../../tests/helpers/mocks.ts";
 import { CliSettings } from "../shared/config/cli-settings.service.ts";
 import { Analytics } from "../shared/telemetry/analytics.service.ts";
-import { readRelayLoginArm } from "../shared/telemetry/relay-login-arm.service.ts";
+import {
+  readRelayLoginArm,
+  reportRelayLoginSession,
+} from "../shared/telemetry/relay-login-arm.service.ts";
 import { analyticsLayer } from "./analytics.layer.ts";
 
 const tempRoot = useTempWorkdir("supabase-relay-login-arm-");
 const DAY_MILLIS = 24 * 60 * 60 * 1000;
 const AGENT = { CLAUDECODE: "1" };
 
+interface SentEvent {
+  readonly event: string;
+  readonly properties: Record<string, unknown>;
+}
+
 const posthog = (answer: () => Response) => {
   const flagRequests: string[] = [];
+  const events: SentEvent[] = [];
   const client = HttpClient.make((request, url) =>
     Effect.sync(() => {
       if (!url.pathname.startsWith("/flags")) {
+        if (request.body._tag === "Raw" && request.body.body instanceof Uint8Array) {
+          const bytes =
+            request.headers["content-encoding"] === "gzip"
+              ? gunzipSync(request.body.body)
+              : request.body.body;
+          const payload: { batch?: SentEvent[] } = JSON.parse(new TextDecoder().decode(bytes));
+          events.push(...(payload.batch ?? []));
+        }
         return HttpClientResponse.fromWeb(request, Response.json({ status: 1 }));
       }
       flagRequests.push(
@@ -29,8 +47,12 @@ const posthog = (answer: () => Response) => {
       return HttpClientResponse.fromWeb(request, answer());
     }),
   );
-  return { flagRequests, layer: Layer.succeed(HttpClient.HttpClient, client) };
+  const exposures = () => events.filter(({ event }) => event === "$feature_flag_called");
+  return { flagRequests, events, exposures, layer: Layer.succeed(HttpClient.HttpClient, client) };
 };
+
+const readAtHint = readRelayLoginArm({ entryPoint: "hint" });
+const sendCommandEvent = Analytics.use((analytics) => analytics.capture("cli_command_executed"));
 
 const variant = (value: unknown) => () =>
   Response.json({ featureFlags: { "relay-login-link": value } });
@@ -95,7 +117,7 @@ const readCache = Effect.gen(function* () {
 describe("relay login arm", () => {
   it.live("asks PostHog once per device per 24 hours", () => {
     const server = posthog(variant("relay"));
-    const read = inProcess(readRelayLoginArm, { http: server.layer, env: AGENT });
+    const read = inProcess(readAtHint, { http: server.layer, env: AGENT });
     return Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       expect(yield* read).toBe("relay");
@@ -123,7 +145,7 @@ describe("relay login arm", () => {
   it.live("reads once in a process, however often it is asked", () => {
     const server = posthog(variant("control"));
     return Effect.gen(function* () {
-      const arms = yield* inProcess(Effect.all([readRelayLoginArm, readRelayLoginArm]), {
+      const arms = yield* inProcess(Effect.all([readAtHint, readAtHint]), {
         http: server.layer,
         env: AGENT,
       });
@@ -140,9 +162,7 @@ describe("relay login arm", () => {
         yield* cacheFile,
         JSON.stringify({ device_id: "another-device", variant: "relay", fetched_at: Date.now() }),
       );
-      expect(yield* inProcess(readRelayLoginArm, { http: server.layer, env: AGENT })).toBe(
-        "control",
-      );
+      expect(yield* inProcess(readAtHint, { http: server.layer, env: AGENT })).toBe("control");
       expect(server.flagRequests).toHaveLength(1);
     }).pipe(Effect.provide(BunServices.layer));
   });
@@ -155,13 +175,14 @@ describe("relay login arm", () => {
   ])("makes no request from $name", ({ env, telemetryDisabled }) => {
     const server = posthog(variant("relay"));
     return Effect.gen(function* () {
-      const arm = yield* inProcess(readRelayLoginArm, {
+      const arm = yield* inProcess(readAtHint, {
         http: server.layer,
         env,
         telemetryDisabled,
       });
       expect(arm).toBeUndefined();
       expect(server.flagRequests).toEqual([]);
+      expect(server.exposures()).toEqual([]);
       expect(Option.isNone(yield* readCache)).toBe(true);
     }).pipe(Effect.provide(BunServices.layer));
   });
@@ -169,13 +190,135 @@ describe("relay login arm", () => {
   it.live("makes no request when a command only sends events", () => {
     const server = posthog(variant("relay"));
     return Effect.gen(function* () {
-      yield* inProcess(
-        Analytics.use((analytics) => analytics.capture("cli_command_executed")),
-        { http: server.layer, env: AGENT },
-      );
+      yield* inProcess(sendCommandEvent, { http: server.layer, env: AGENT });
       expect(server.flagRequests).toEqual([]);
+      expect(server.exposures()).toEqual([]);
+      expect(server.events).toHaveLength(1);
+      expect(server.events[0]?.properties).not.toHaveProperty("relay_login_arm");
     });
   });
+
+  it.live("sends one exposure event per process, saying where the answer came from", () => {
+    const server = posthog(variant("relay"));
+    return Effect.gen(function* () {
+      yield* inProcess(Effect.all([readAtHint, readAtHint]), { http: server.layer, env: AGENT });
+      yield* inProcess(readRelayLoginArm({ entryPoint: "login_error" }), {
+        http: server.layer,
+        env: AGENT,
+      });
+      expect(server.flagRequests).toHaveLength(1);
+      expect(server.exposures().map(({ properties }) => properties)).toMatchObject([
+        {
+          $feature_flag: "relay-login-link",
+          $feature_flag_response: "relay",
+          "$feature/relay-login-link": "relay",
+          source: "network",
+          entry_point: "hint",
+          relay_login_arm: "relay",
+          is_agent: true,
+        },
+        {
+          $feature_flag: "relay-login-link",
+          $feature_flag_response: "relay",
+          source: "cache",
+          entry_point: "login_error",
+          relay_login_arm: "relay",
+        },
+      ]);
+    });
+  });
+
+  it.live("puts the arm on the events of a run that read it", () => {
+    const server = posthog(variant("control"));
+    return Effect.gen(function* () {
+      yield* inProcess(
+        Effect.gen(function* () {
+          yield* sendCommandEvent;
+          yield* readAtHint;
+          yield* sendCommandEvent;
+        }),
+        { http: server.layer, env: AGENT },
+      );
+      expect(
+        server.events.map(({ event, properties }) => [event, properties["relay_login_arm"]]),
+      ).toEqual([
+        ["cli_command_executed", undefined],
+        ["$feature_flag_called", "control"],
+        ["cli_command_executed", "control"],
+      ]);
+    });
+  });
+
+  it.live("puts the cached arm on later runs without a request, whoever runs them", () => {
+    const server = posthog(variant("relay"));
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      yield* inProcess(readAtHint, { http: server.layer, env: AGENT });
+      server.events.length = 0;
+
+      yield* inProcess(sendCommandEvent, { http: server.layer });
+      yield* inProcess(sendCommandEvent, { http: server.layer, env: AGENT });
+      expect(server.events.map(({ properties }) => properties["relay_login_arm"])).toEqual([
+        "relay",
+        "relay",
+      ]);
+
+      const cached = Option.getOrThrow(yield* readCache);
+      yield* fs.writeFileString(
+        yield* cacheFile,
+        JSON.stringify({ ...cached, fetched_at: cached.fetched_at - DAY_MILLIS - 1 }),
+      );
+      yield* inProcess(sendCommandEvent, { http: server.layer, env: AGENT });
+      expect(server.events[2]?.properties).not.toHaveProperty("relay_login_arm");
+      expect(server.exposures()).toEqual([]);
+      expect(server.flagRequests).toHaveLength(1);
+    }).pipe(Effect.provide(BunServices.layer));
+  });
+
+  it.live(
+    "puts the login session on the events sent after it is reported, in that run only",
+    () => {
+      const server = posthog(variant("relay"));
+      const sessionId = "0b8e6c1e-7f0a-4b7e-9f39-2d0c5a1e4b11";
+      return Effect.gen(function* () {
+        yield* inProcess(
+          Effect.gen(function* () {
+            yield* sendCommandEvent;
+            yield* reportRelayLoginSession({ sessionId });
+            yield* Analytics.use((analytics) => analytics.capture("cli_login_completed"));
+            yield* sendCommandEvent;
+          }),
+          { http: server.layer },
+        );
+        yield* inProcess(sendCommandEvent, { http: server.layer });
+        expect(
+          server.events.map(({ event, properties }) => [event, properties["login_session_id"]]),
+        ).toEqual([
+          ["cli_command_executed", undefined],
+          ["cli_login_completed", sessionId],
+          ["cli_command_executed", sessionId],
+          ["cli_command_executed", undefined],
+        ]);
+        expect(server.events[1]?.properties["$session_id"]).not.toBe(sessionId);
+        expect(server.flagRequests).toEqual([]);
+      });
+    },
+  );
+
+  it.live.each(["../access-token", "a/b", "", "a".repeat(65), "id with spaces"])(
+    "omits a login session ID the key store would refuse (%j)",
+    (sessionId) => {
+      const server = posthog(variant("relay"));
+      return Effect.gen(function* () {
+        yield* inProcess(
+          reportRelayLoginSession({ sessionId }).pipe(Effect.andThen(sendCommandEvent)),
+          { http: server.layer },
+        );
+        expect(server.events).toHaveLength(1);
+        expect(server.events[0]?.properties).not.toHaveProperty("login_session_id");
+      });
+    },
+  );
 
   it.live("gives up on a PostHog that never answers after 2 seconds, without a retry", () => {
     const requests: string[] = [];
@@ -186,9 +329,15 @@ describe("relay login arm", () => {
       ),
     );
     return Effect.gen(function* () {
-      const startedAt = performance.now();
-      expect(yield* inProcess(readRelayLoginArm, { http: hanging, env: AGENT })).toBeUndefined();
-      const elapsed = performance.now() - startedAt;
+      const [elapsed, arm] = yield* inProcess(
+        Effect.gen(function* () {
+          const startedAt = performance.now();
+          const arm = yield* readAtHint;
+          return [performance.now() - startedAt, arm] as const;
+        }),
+        { http: hanging, env: AGENT },
+      );
+      expect(arm).toBeUndefined();
       expect(elapsed).toBeGreaterThan(1_900);
       expect(elapsed).toBeLessThan(3_500);
       expect(requests.filter((pathname) => pathname.startsWith("/flags"))).toHaveLength(1);
@@ -203,12 +352,38 @@ describe("relay login arm", () => {
     { name: "a boolean flag", answer: variant(true) },
   ])("falls back to today's behavior on $name and caches nothing", ({ answer }) => {
     const server = posthog(answer);
-    const read = inProcess(readRelayLoginArm, { http: server.layer, env: AGENT });
+    const read = inProcess(readAtHint, { http: server.layer, env: AGENT });
     return Effect.gen(function* () {
       expect(yield* read).toBeUndefined();
       expect(Option.isNone(yield* readCache)).toBe(true);
       expect(yield* read).toBeUndefined();
       expect(server.flagRequests).toHaveLength(2);
     }).pipe(Effect.provide(BunServices.layer));
+  });
+
+  it.live("counts a network read that got no arm, as unassigned", () => {
+    const server = posthog(() => new Response("unavailable", { status: 503 }));
+    return Effect.gen(function* () {
+      yield* inProcess(readAtHint.pipe(Effect.andThen(sendCommandEvent)), {
+        http: server.layer,
+        env: AGENT,
+      });
+      const [exposure, command] = server.events;
+      expect(exposure).toMatchObject({
+        event: "$feature_flag_called",
+        properties: {
+          $feature_flag: "relay-login-link",
+          source: "network",
+          entry_point: "hint",
+          relay_login_arm: "unassigned",
+        },
+      });
+      expect(exposure?.properties).not.toHaveProperty("$feature_flag_response");
+      expect(command?.properties["relay_login_arm"]).toBe("unassigned");
+
+      server.events.length = 0;
+      yield* inProcess(sendCommandEvent, { http: server.layer, env: AGENT });
+      expect(server.events[0]?.properties).not.toHaveProperty("relay_login_arm");
+    });
   });
 });

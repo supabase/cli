@@ -19,6 +19,11 @@ import {
   OutputFlag,
   globalFlagValues,
 } from "../command-internal/global-flags.ts";
+import { agentDetected } from "../command-internal/agent-mode.ts";
+import {
+  isMissingLoginError,
+  resolveRelayArmForHint,
+} from "../command-internal/agent-signup-hint.ts";
 import { removedFlag, type RemovedSurfaceError } from "../command-internal/removed-command.ts";
 import { ProcessControl } from "../shared/runtime/process-control.service.ts";
 import {
@@ -610,6 +615,22 @@ function withCommandAnalyticsImplementation<Flags extends Record<string, unknown
                   processControlledFailure ?? processControlledFailureActionability(command),
                 )
               : {};
+
+        // Must run before the events below, so they carry the arm and the exposure event names
+        // this command.
+        const failedError =
+          failureCause === undefined
+            ? undefined
+            : Option.getOrUndefined(Cause.findErrorOption(failureCause));
+        if (isMissingLoginError(failedError) && (yield* agentDetected)) {
+          yield* resolveRelayArmForHint({ error: failedError }).pipe(
+            withAnalyticsContext(captureContext),
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              () => Effect.void,
+            ),
+          );
+        }
 
         if (entitlement !== undefined) {
           yield* analytics

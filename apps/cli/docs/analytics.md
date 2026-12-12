@@ -139,10 +139,53 @@ by whether the client includes this change. Historical events are not backfilled
 
 Current milestone events include:
 
-- `cli_login_completed`
+- `cli_login_completed`, with `login_method`: `browser` (the terminal prompt), `token` (`--token`,
+  `SUPABASE_ACCESS_TOKEN` or piped stdin) or `relay` (`--session` with `--code`)
 - `cli_project_linked`
 - `cli_stack_started`
 - `cli_upgrade_suggested`
+
+## Relay Login Flag
+
+The CLI reads one feature flag, `relay-login-link`, and only where a logged-out agent is stuck: at
+the sign-up hint's not-logged-in errors and at `supabase login` with no terminal and no token. It
+is never read in CI, with telemetry off, or by a command that succeeds. The answer is cached per
+device for 24 hours; see [supabase-home.md](./supabase-home.md).
+
+Each process that reads the flag sends one `$feature_flag_called` event, on cached reads too:
+
+- `$feature_flag`: `relay-login-link`
+- `$feature_flag_response` and `$feature/relay-login-link`: `control` or `relay`; omitted when the
+  read got neither
+- `source`: `network` when the read asked for the flag, `cache` when the cached answer was used
+- `entry_point`: `hint` or `login_error`, the place that read it
+
+`relay_login_arm` is added to every event of a run that knows the device's arm:
+
+- `control` or `relay` after a read in the same run, and on later runs while the cached answer is
+  fresh, whoever runs them. A person finishing the login in their own terminal reports the arm the
+  agent was given.
+- `unassigned` on the rest of a run whose read got neither answer. Nothing is cached, so later
+  runs omit it.
+
+Reporting the arm reads the cache file only. No event asks for flags.
+
+`login_session_id` is the relay login session: the `session_id` in the login link and the
+`--session` value. It is not `$session_id`, the telemetry session. It is added to the events of:
+
+- the run that issues the link, from the moment the link exists. That run's exposure event is
+  sent before then and omits it.
+- a `supabase login --session <id> --code <code>` run on the machine that saved the link's key,
+  whether the code is accepted or not: its `cli_command_executed`, and `cli_login_completed` when
+  the login succeeds.
+
+An ID with no saved key on this machine is omitted, so a mistyped `--session` value is never sent.
+The private key, the access token and the `--code` value are never sent.
+
+When the not-logged-in error comes from a command's handler, the flag is read before
+`cli_command_executed` is sent, so that event carries `relay_login_arm` and the exposure event
+carries the command. When it comes from the command's runtime layer, such as a missing access
+token, there is no `cli_command_executed` event and the exposure event names no command.
 
 ## Shared Properties and Identity
 
