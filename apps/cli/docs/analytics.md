@@ -175,7 +175,8 @@ Current milestone events include:
 
 The CLI reads one feature flag, `relay-login-link`, and only where a logged-out agent is stuck: at
 the sign-up hint's not-logged-in errors and at `supabase login` with no terminal and no token. It
-is never read in CI, with telemetry off, or by a command that succeeds. The answer is cached per
+is read only when `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true, and never in CI or with telemetry
+off. A command that never hits one of those login walls never reads it. The answer is cached per
 device for 24 hours; see [supabase-home.md](./supabase-home.md).
 
 Each process that reads the flag sends one `$feature_flag_called` event, on cached reads too:
@@ -186,7 +187,8 @@ Each process that reads the flag sends one `$feature_flag_called` event, on cach
 - `source`: `network` when the read asked for the flag, `cache` when the cached answer was used
 - `entry_point`: `hint` or `login_error`, the place that read it
 
-`relay_login_arm` is added to every event of a run that knows the device's arm:
+`relay_login_arm` is added to every event the CLI captures in a run that knows the device's arm,
+while `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true:
 
 - `control` or `relay` after a read in the same run, and on later runs while the cached answer is
   fresh, whoever runs them. A person finishing the login in their own terminal reports the arm the

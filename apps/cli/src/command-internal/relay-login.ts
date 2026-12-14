@@ -7,10 +7,7 @@ import { LoginCrypto } from "../commands/login/login-crypto.service.ts";
 import { LoginFailedError, LoginRelaySessionError } from "../commands/login/login.errors.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
 import { Output } from "../shared/output/output.service.ts";
-import {
-  RELAY_LOGIN_SESSION_ID_PATTERN,
-  reportRelayLoginSession,
-} from "../shared/telemetry/relay-login-arm.service.ts";
+import { reportRelayLoginSession } from "../shared/telemetry/relay-login-arm.service.ts";
 import { cliLoginUrl, postLoginTelemetry } from "./ensure-login.ts";
 
 const SESSIONS_DIR = "login-sessions";
@@ -25,6 +22,8 @@ const CHECK_CODE =
   "Check the code and run the same command again. A code expires a few minutes after it's " +
   "shown, so if it keeps failing, run `supabase login` for a new link.";
 
+// The session ID names a file, so it must not carry path separators.
+const SESSION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const SESSION_FILE_PATTERN = new RegExp(`^${UUID}\\.json(\\.tmp\\.${UUID})?$`);
 
@@ -133,7 +132,7 @@ export const finishRelayLogin = Effect.fn("Login.relayFinish")(function* (option
   const now = yield* Clock.currentTimeMillis;
   const sessionPath = path.join(yield* sessionsDir, `${sessionId}.json`);
 
-  const saved = RELAY_LOGIN_SESSION_ID_PATTERN.test(sessionId)
+  const saved = SESSION_ID_PATTERN.test(sessionId)
     ? yield* fs.readFileString(sessionPath).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(SessionSchema)),
         Effect.orElseSucceed(() => undefined),

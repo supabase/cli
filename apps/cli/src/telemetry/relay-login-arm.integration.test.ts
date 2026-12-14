@@ -321,21 +321,6 @@ describe("relay login arm", () => {
     },
   );
 
-  it.live.each(["../access-token", "a/b", "", "a".repeat(65), "id with spaces"])(
-    "omits a login session ID the key store would refuse (%j)",
-    (sessionId) => {
-      const server = posthog(variant("relay"));
-      return Effect.gen(function* () {
-        yield* inProcess(
-          reportRelayLoginSession({ sessionId }).pipe(Effect.andThen(sendCommandEvent)),
-          { http: server.layer },
-        );
-        expect(server.events).toHaveLength(1);
-        expect(server.events[0]?.properties).not.toHaveProperty("login_session_id");
-      });
-    },
-  );
-
   it.live("gives up on a PostHog that never answers after 2 seconds, without a retry", () => {
     const requests: string[] = [];
     const hanging = Layer.succeed(

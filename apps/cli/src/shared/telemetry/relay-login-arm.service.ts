@@ -4,9 +4,6 @@ export type RelayLoginArmValue = "control" | "relay";
 
 export type RelayLoginEntryPoint = "hint" | "login_error";
 
-// The session ID names a key file, so it must not carry path separators.
-export const RELAY_LOGIN_SESSION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
-
 interface RelayLoginArmReadOptions {
   readonly entryPoint: RelayLoginEntryPoint;
 }
@@ -38,13 +35,11 @@ export const readRelayLoginArm = (options: RelayLoginArmReadOptions) =>
   );
 
 export const reportRelayLoginSession = (options: { readonly sessionId: string }) =>
-  RELAY_LOGIN_SESSION_ID_PATTERN.test(options.sessionId)
-    ? Effect.serviceOption(RelayLoginArm).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.void,
-            onSome: (arm) => arm.reportSession(options),
-          }),
-        ),
-      )
-    : Effect.void;
+  Effect.serviceOption(RelayLoginArm).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: (arm) => arm.reportSession(options),
+      }),
+    ),
+  );
