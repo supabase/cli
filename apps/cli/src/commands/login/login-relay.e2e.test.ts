@@ -104,7 +104,7 @@ const relayEnvironment = (flags: () => Response) =>
   });
 
 const relay = () => Response.json({ featureFlags: { "relay-login-link": "relay" } });
-const AGENT = { CLAUDECODE: "1" };
+const AGENT = { CLAUDECODE: "1", SUPABASE_EXPERIMENTAL_RELAY_LOGIN: "1" };
 
 describe("relay login", () => {
   it.live(
@@ -190,6 +190,12 @@ describe("relay login", () => {
       flagRequests: 1,
     },
     { name: "a person's shell", flags: relay, env: {}, flagRequests: 0 },
+    {
+      name: "an agent without the relay switch",
+      flags: relay,
+      env: { CLAUDECODE: "1" },
+      flagRequests: 0,
+    },
     { name: "CI", flags: relay, env: { ...AGENT, CI: "true" }, flagRequests: 0 },
     {
       name: "telemetry off",

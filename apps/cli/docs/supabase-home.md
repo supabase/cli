@@ -160,6 +160,9 @@ back, saves the token, and deletes the file, or warns if it cannot. The file als
 URL the link was made for, and finishing against a different one fails. A saved key is ignored
 after one hour or when dated in the future, and the next link removes expired session files.
 
+Agents ask PostHog for their login behavior only when `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true.
+Without it, no build makes that request and every agent gets today's login error.
+
 `<SUPABASE_HOME>/relay-login-arm.json` caches for 24 hours which login behavior this device gets,
 as `{"device_id": …, "variant": "control" | "relay", "fetched_at": <epoch ms>}`. A missing,
 unreadable, expired, or other device's file is ignored, and a failed write never fails a command.

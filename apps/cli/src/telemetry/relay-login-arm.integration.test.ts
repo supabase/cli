@@ -12,7 +12,7 @@ import { analyticsLayer } from "./analytics.layer.ts";
 
 const tempRoot = useTempWorkdir("supabase-relay-login-arm-");
 const DAY_MILLIS = 24 * 60 * 60 * 1000;
-const AGENT = { CLAUDECODE: "1" };
+const AGENT = { CLAUDECODE: "1", SUPABASE_EXPERIMENTAL_RELAY_LOGIN: "1" };
 
 const posthog = (answer: () => Response) => {
   const flagRequests: string[] = [];
@@ -149,7 +149,8 @@ describe("relay login arm", () => {
   });
 
   it.live.each([
-    { name: "a person's shell", env: {} },
+    { name: "a person's shell", env: {} as Record<string, string> },
+    { name: "an agent without the relay switch", env: { CLAUDECODE: "1" } },
     { name: "CI", env: { ...AGENT, CI: "true" } },
     { name: "telemetry off", env: AGENT, telemetryDisabled: true },
     { name: "a build with no PostHog key", env: { ...AGENT, SUPABASE_TELEMETRY_POSTHOG_KEY: "" } },

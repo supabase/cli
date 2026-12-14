@@ -154,6 +154,12 @@ export const detectEval = Effect.gen(function* () {
   return normalized === "1" || normalized === "true";
 });
 
+/** Off unless `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true, so no build asks PostHog for the relay arm. */
+const detectRelayLoginEnabled = Effect.gen(function* () {
+  const raw = yield* Config.option(Config.String("SUPABASE_EXPERIMENTAL_RELAY_LOGIN"));
+  return Option.isSome(raw) && parseBoolLiteral(raw.value) === true;
+});
+
 function makeLoadLinkedProject(
   fs: FileSystem.FileSystem,
   path: Path.Path,
@@ -304,7 +310,7 @@ export const analyticsLayerFor = (mode: ProjectStateMode) =>
         });
 
       const readRelayLoginArm =
-        isAgent && !runtime.isCi
+        isAgent && !runtime.isCi && (yield* detectRelayLoginEnabled)
           ? yield* Effect.cached(
               readRelayLoginArmFor({
                 client,
