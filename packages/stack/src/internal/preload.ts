@@ -1,7 +1,4 @@
-/**
- * The library a preload entry loads. The server keeps an ALTER SYSTEM entry as written, so it can
- * read `"$libdir/pg_net.so"` or `'pg_net'`.
- */
+/** ALTER SYSTEM keeps an entry as written, such as `"$libdir/pg_net.so"`. */
 export const preloadLibraryName = (entry: string): string =>
   entry
     .trim()
@@ -10,7 +7,6 @@ export const preloadLibraryName = (entry: string): string =>
     .replace(/^\$libdir\//, "")
     .replace(/\.so$/, "");
 
-/** The entries of a preload setting, each spelled as the server reports it. */
 export const preloadEntries = (value: string): ReadonlyArray<string> =>
   value
     .split(",")
@@ -18,11 +14,8 @@ export const preloadEntries = (value: string): ReadonlyArray<string> =>
     .filter((entry) => entry !== "");
 
 /**
- * Rewrites probed preload settings: drops excluded libraries from both lists and, in session mode,
- * moves a shipped plpgsql_check to session preload. A session library the build lacks would break
- * every connection, so only a library already in the shared list moves. Kept entries keep their
- * spelling, and an untouched shared list passes through verbatim. Also returns what the exclusion
- * removed, for the installed-extension guard.
+ * Drops excluded libraries from both lists and, in session mode, moves plpgsql_check to session
+ * preload only when the build ships it; a missing session library breaks every connection.
  */
 export const planPreload = (
   probed: { readonly shared: string; readonly session: string },
