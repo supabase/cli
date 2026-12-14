@@ -22,9 +22,9 @@ import { realLinkedProjectCache } from "../../../../tests/helpers/permission-rea
 import { secretsListDelivery, type SecretsListFlags } from "./list.command.ts";
 
 const secretsList = (flags: SecretsListFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...secretsListDelivery }, flags, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["secrets", "list"])]));
+  CommandExecutor.use((executor) => executor.run(secretsListDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["secrets", "list"])]),
+  );
 
 type SecretsResponse = typeof V1ListAllSecretsOutput.Type;
 

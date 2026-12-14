@@ -34,9 +34,9 @@ import { realLinkedProjectCache } from "../../../../tests/helpers/permission-rea
 import { branchesListDelivery, type BranchesListFlags } from "./list.command.ts";
 
 const branchesList = (flags: BranchesListFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...branchesListDelivery }, flags, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["branches", "list"])]));
+  CommandExecutor.use((executor) => executor.run(branchesListDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["branches", "list"])]),
+  );
 
 type Branches = typeof V1ListAllBranchesOutput.Type;
 

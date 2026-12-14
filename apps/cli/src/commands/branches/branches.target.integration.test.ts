@@ -64,9 +64,9 @@ describeHostedTargetSelection("branches list", {
   mode: "parent",
   respond: respondWithBranch(BRANCH_PROJECT_REF),
   run: (flags) =>
-    CommandExecutor.use((executor) =>
-      executor.run({ owner: "executor", ...branchesListDelivery }, flags, Layer.empty),
-    ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["branches", "list"])])),
+    CommandExecutor.use((executor) => executor.run(branchesListDelivery, flags, Layer.empty)).pipe(
+      Effect.provide([commandExecutorLayer, commandRuntimeLayer(["branches", "list"])]),
+    ),
 });
 
 describeHostedTargetSelection("branches create", {

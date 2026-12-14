@@ -18,7 +18,6 @@ import type { OutputFormat } from "../shared/output/types.ts";
 import { renderGlamourTable } from "../output/glamour-table.ts";
 import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
 import { failureBesideClosedStdout, ignoreStdoutClosed } from "../shared/output/errors.ts";
-import { withJsonErrorHandling } from "../shared/output/json-error-handling.ts";
 import { normalizeCliError } from "../shared/output/normalize-error.ts";
 import { Output } from "../shared/output/output.service.ts";
 import type { ProcessControl } from "../shared/runtime/process-control.service.ts";
@@ -100,7 +99,8 @@ interface ManagedHooks<Flags, A, E> {
 }
 
 export interface V3ResultEncodeContext {
-  /** The resolved --output-format. */
+  /** The command's Output.format. With -o yaml --output-format stream-json, the quiet
+   * text layer supplies "text", so check outputFlag before branching on format. */
   readonly format: OutputFormat;
   /** The -o/--output value, when the invocation passed one. */
   readonly outputFlag: (typeof GLOBAL_OUTPUT_FORMATS)[number] | undefined;
@@ -146,34 +146,6 @@ type Declaration<
   readonly hooks?: ManagedHooks<Flags, NoInfer<A>, E>;
 };
 
-type LegacyDeclaration<Flags, Project extends ProjectRef, E, R, PE, PR> = Handler<
-  Flags,
-  Project,
-  unknown,
-  E,
-  R,
-  PE,
-  PR
-> & {
-  readonly output?: never;
-  readonly hooks?: never;
-  // Legacy commands recognize parser aliases without opting into choice disclosure.
-  readonly config?: Readonly<Record<string, Param.Any>>;
-};
-
-type ExecutionDeclaration<
-  Flags,
-  Project extends ProjectRef,
-  S extends ResultSchema,
-  A extends ManagedResult<S>,
-  E,
-  R,
-  PE,
-  PR,
-> =
-  | (Declaration<Flags, Project, S, A, E, R, PE, PR> & { readonly owner: "executor" })
-  | (LegacyDeclaration<Flags, Project, E, R, PE, PR> & { readonly owner: "handler" });
-
 type ProjectTrackingServices<Resolve> = Resolve extends undefined ? never : LinkedProjectCache;
 
 type ExecutionServices =
@@ -199,7 +171,7 @@ interface CommandExecutorShape {
     PR = never,
     Resolve = undefined,
   >(
-    declaration: ExecutionDeclaration<Flags, Project, S, A, E, R, PE, PR> & {
+    declaration: Declaration<Flags, Project, S, A, E, R, PE, PR> & {
       readonly resolveProject?: Resolve;
     },
     flags: Flags,
@@ -287,7 +259,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       ? Option.getOrUndefined(yield* Effect.serviceOption(LinkedProjectCache))
       : undefined;
     const ux = commandUX(output);
-    let finalize: Effect.Effect<void, never, TelemetryState> = Effect.void;
+    let finalize: Effect.Effect<void> = Effect.void;
     let beforeFailure: Effect.Effect<void> = Effect.void;
     const cacheProject = (cache: LinkedProjectCache["Service"], ref: string) =>
       bestEffort(Effect.suspend(() => cache.cache(ref)));
@@ -308,13 +280,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
             ),
         });
         beforeFailure = cacheRegisteredProject;
-        const cacheRef = declared
-          ? cacheProject(declared.cache, declared.ref)
-          : cacheRegisteredProject;
-        finalize =
-          declaration.owner === "handler"
-            ? cacheRef.pipe(Effect.ensuring(flushTelemetry))
-            : cacheRef;
+        finalize = declared ? cacheProject(declared.cache, declared.ref) : cacheRegisteredProject;
         return yield* handler();
       });
     const execute = <Project extends ProjectRef, A, E, R, PE, PR>(
@@ -338,22 +304,8 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
     const instrument = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
       operation.pipe(
         Effect.ensuring(Effect.suspend(() => finalize)),
-        withCommandTelemetry({
-          flags,
-          ...(declaration.owner === "executor"
-            ? { config: declaration.config }
-            : { aliasConfig: declaration.config }),
-        }),
+        withCommandTelemetry({ flags, config: declaration.config }),
       );
-
-    if (declaration.owner === "handler") {
-      // Legacy writes do not mark a terminal attempt: the runner owns unhandled failures.
-      return yield* instrument(execute(declaration)).pipe(
-        withJsonErrorHandling,
-        Scope.use(requiredScope),
-        Effect.asVoid,
-      );
-    }
 
     const response = yield* TerminalResponse;
     const attempted = yield* Ref.make(false);
@@ -435,10 +387,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
         ),
       ),
     );
-  }).pipe(
-    Effect.scoped,
-    Effect.ensuring(declaration.owner === "executor" ? flushTelemetry : Effect.void),
-  );
+  }).pipe(Effect.scoped, Effect.ensuring(flushTelemetry));
 
 export const commandExecutorLayer = Layer.succeed(CommandExecutor, { run });
 
@@ -473,53 +422,10 @@ export const withManagedHandler = <
     Command.withHandler((flags: Flags) =>
       CommandExecutor.use((executor) =>
         executor.run<Flags, Project, S, A, E, R, LA, LE, LR, PE, PR, Resolve>(
-          { ...declaration, owner: "executor" },
+          declaration,
           flags,
           declaration.runtime.required,
         ),
-      ),
-    ),
-    Command.provide(declaration.runtime.completion),
-  );
-
-/** Run a handler that owns its output without delivering an executor result. */
-export const withLegacyOutputHandler = <
-  Flags extends Record<string, unknown>,
-  Project extends ProjectRef,
-  E,
-  R,
-  LA,
-  LE,
-  LR,
-  CA,
-  CE,
-  CR,
-  PE = never,
-  PR = never,
-  Resolve = undefined,
->(
-  declaration: LegacyDeclaration<Flags, Project, E, R, PE, PR> & {
-    readonly resolveProject?: Resolve;
-    readonly runtime: ExecutionRuntime<LA, LE, LR, CA, CE, CR>;
-  },
-) =>
-  flow(
-    Command.withHandler((flags: Flags) =>
-      CommandExecutor.use((executor) =>
-        executor.run<
-          Flags,
-          Project,
-          ResultSchema,
-          ManagedResult<ResultSchema>,
-          E,
-          R,
-          LA,
-          LE,
-          LR,
-          PE,
-          PR,
-          Resolve
-        >({ ...declaration, owner: "handler" }, flags, declaration.runtime.required),
       ),
     ),
     Command.provide(declaration.runtime.completion),

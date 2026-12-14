@@ -25,7 +25,7 @@ import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.lay
 import { projectsListDelivery } from "./list.command.ts";
 
 const runList = CommandExecutor.use((executor) =>
-  executor.run({ owner: "executor", ...projectsListDelivery }, {}, Layer.empty),
+  executor.run(projectsListDelivery, {}, Layer.empty),
 ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["projects", "list"])]));
 
 type Projects = typeof V1ListAllProjectsOutput.Type;

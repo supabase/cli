@@ -102,6 +102,14 @@ export const hostedInventory: Scenario = {
           routes: routes(rows),
         });
     }
+    if (command === "branches")
+      cases.push({
+        name: "branches/denied/yaml-stream-json",
+        format: "stream-json",
+        args: [...args, "-o", "yaml", "--output-format", "stream-json"],
+        exitCode: 1,
+        routes: routes({ message: "Forbidden" }, 403),
+      });
     for (const format of ["json", "yaml", "toml"] as const)
       for (const [label, body] of [
         ["populated", rows],

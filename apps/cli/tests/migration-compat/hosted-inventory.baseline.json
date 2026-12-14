@@ -74,6 +74,15 @@
         "GET /v1/projects/abcdefghijklmnopqrst"
       ]
     },
+    "branches/denied/yaml-stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesListUnexpectedStatusError\",\"message\":\"unexpected list branch status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-14T17:46:37.571Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
     "branches/raw/populated/json": {
       "exitCode": 0,
       "stdout": "[\n  {\n    \"created_at\": \"2026-05-27T01:02:03Z\",\n    \"git_branch\": \"fixture\",\n    \"id\": \"11111111-2222-4333-8444-555555555555\",\n    \"is_default\": false,\n    \"name\": \"fixture\",\n    \"parent_project_ref\": \"abcdefghijklmnopqrst\",\n    \"persistent\": false,\n    \"project_ref\": \"aaaaaaaaaaaaaaaaaaaa\",\n    \"status\": \"MIGRATIONS_PASSED\",\n    \"updated_at\": \"2026-05-27T01:02:04Z\",\n    \"with_data\": true\n  }\n]\n",

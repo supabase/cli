@@ -31,9 +31,7 @@ import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import { functionsListDelivery, type FunctionsListFlags } from "./list.command.ts";
 
 const functionsList = (flags: FunctionsListFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...functionsListDelivery }, flags, Layer.empty),
-  ).pipe(
+  CommandExecutor.use((executor) => executor.run(functionsListDelivery, flags, Layer.empty)).pipe(
     Effect.provide([
       commandProjectLayer,
       commandExecutorLayer,

@@ -353,7 +353,7 @@ const fixture = Effect.fn("StackLogsTest.fixture")(function* (options: {
       );
       yield* CommandExecutor.use((executor) =>
         executor.run(
-          { owner: "executor", ...logsSourcesDelivery },
+          logsSourcesDelivery,
           {
             remote: Option.none(),
             projectRef: Option.none(),

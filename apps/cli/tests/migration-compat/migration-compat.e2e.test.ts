@@ -178,7 +178,8 @@ for (const scenario of scenarios) {
             expect(normalizeStdout(testCase.format, actual.stdout)).toBe(`${error}\n`);
           } else if (
             scenario === hostedInventory &&
-            /^(branches|functions|secrets)\/env\/(json|stream-json)$/.test(testCase.name)
+            (testCase.name === "branches/denied/yaml-stream-json" ||
+              /^(branches|functions|secrets)\/env\/(json|stream-json)$/.test(testCase.name))
           ) {
             // Managed failure delivery adds target; all other envelope bytes stay unchanged.
             const historical = normalizeStdout(testCase.format, expected.stdout);

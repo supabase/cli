@@ -122,11 +122,7 @@ const prepare = Effect.fnUntraced(function* (
 
 const runSources = (flags: Omit<LogsSourcesFlags, "stackId">) =>
   CommandExecutor.use((executor) =>
-    executor.run(
-      { owner: "executor", ...logsSourcesDelivery },
-      { ...flags, stackId: Option.none() },
-      Layer.empty,
-    ),
+    executor.run(logsSourcesDelivery, { ...flags, stackId: Option.none() }, Layer.empty),
   ).pipe(
     Effect.provide([commandExecutorLayer, commandRuntimeLayer(["logs", "sources"])]),
     Effect.provide(BunCrypto.layer),
@@ -532,7 +528,7 @@ describe("unified logs", () => {
         stackId: Option.none(),
       };
       const fiber = yield* CommandExecutor.use((executor) =>
-        executor.run({ owner: "executor", ...logsSourcesDelivery }, flags, stub),
+        executor.run(logsSourcesDelivery, flags, stub),
       ).pipe(
         Effect.provide([
           setup.layer,

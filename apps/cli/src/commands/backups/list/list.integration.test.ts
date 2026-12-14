@@ -22,9 +22,9 @@ import { realLinkedProjectCache } from "../../../../tests/helpers/permission-rea
 import { backupsListDelivery, type BackupsListFlags } from "./list.command.ts";
 
 const backupsList = (flags: BackupsListFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...backupsListDelivery }, flags, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["backups", "list"])]));
+  CommandExecutor.use((executor) => executor.run(backupsListDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["backups", "list"])]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 

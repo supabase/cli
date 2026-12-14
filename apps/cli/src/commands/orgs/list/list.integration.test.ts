@@ -19,7 +19,7 @@ import { assertPermissionDrift } from "../../../../tests/helpers/permission-drif
 import { orgsListDelivery } from "./list.command.ts";
 
 const runList = CommandExecutor.use((executor) =>
-  executor.run({ owner: "executor", ...orgsListDelivery }, {}, Layer.empty),
+  executor.run(orgsListDelivery, {}, Layer.empty),
 ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["orgs", "list"])]));
 
 const orgsList = (_flags: Record<string, never>) => runList;

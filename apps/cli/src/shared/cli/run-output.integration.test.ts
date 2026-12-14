@@ -24,7 +24,6 @@ import {
 } from "../../../tests/helpers/command-mocks.ts";
 import {
   commandExecutorLayer,
-  withLegacyOutputHandler,
   withManagedHandler,
 } from "../../command-internal/command-executor.ts";
 import { OutputFormatFlag } from "../../command-internal/global-flags.ts";
@@ -85,7 +84,7 @@ const gate = Effect.gen(function* () {
 type OutputHarness = ReturnType<typeof mockOutput>;
 
 const runCommand = (options: {
-  readonly owner?: "managed" | "legacy" | "legacy baseline";
+  readonly owner?: "managed" | "legacy baseline";
   readonly handler: Effect.Effect<
     typeof result,
     Error,
@@ -135,16 +134,14 @@ const runCommand = (options: {
             ),
             Command.provide(Layer.merge(runtime.required, runtime.completion)),
           )
-        : options.owner === "legacy"
-          ? command.pipe(withLegacyOutputHandler({ handler, runtime }))
-          : command.pipe(
-              withManagedHandler({
-                config: {},
-                output: Schema.Struct({ value: Schema.String }),
-                handler: () => Effect.map(handler(), (output) => ({ output })),
-                runtime,
-              }),
-            );
+        : command.pipe(
+            withManagedHandler({
+              config: {},
+              output: Schema.Struct({ value: Schema.String }),
+              handler: () => Effect.map(handler(), (output) => ({ output })),
+              runtime,
+            }),
+          );
     const argv = process.argv;
     process.argv = [argv[0] ?? "bun", "supabase", "--output-format", format];
     processState.output = writer;
@@ -210,59 +207,56 @@ it.live.each(["closed stdout", "failed writer", "release defect", "acquisition f
   "preserves legacy root failure routing for %s",
   (scenario) =>
     Effect.gen(function* () {
-      const observe = (owner: "legacy baseline" | "legacy") =>
-        Effect.gen(function* () {
-          const out = mockOutput({ format: "json" });
-          const phases: string[][] = [];
-          const writer = Layer.effect(
-            Output,
-            Effect.map(Output, (output) => ({
-              ...output,
-              fail: (error) =>
-                output
-                  .fail(error)
-                  .pipe(
-                    Effect.andThen(
-                      error.message !== managedError.message
-                        ? Effect.void
-                        : scenario === "closed stdout"
-                          ? Effect.die(new StdoutClosedError())
-                          : scenario === "failed writer"
-                            ? Effect.die(new Error("stdout write failed"))
-                            : Effect.void,
-                    ),
-                  ),
-            })),
-          ).pipe(Layer.provide(out.layer));
-          const attempts = yield* runCommand({
-            owner,
-            out,
-            writer,
-            required:
-              scenario === "acquisition failure"
-                ? Layer.effect(RequiredResource, Effect.fail(managedError))
-                : undefined,
-            handler:
-              scenario === "release defect"
-                ? Effect.gen(function* () {
-                    const output = yield* Output;
-                    yield* Effect.addFinalizer(() => Effect.die(managedError));
-                    yield* output.raw('{"legacy":true}\n');
-                    return result;
-                  })
-                : Effect.fail(managedError),
-            duringDrain: () =>
-              Effect.sync(() => phases.push(out.failures.map(({ message }) => message))),
-          });
-          return {
-            attempts,
-            stdout: out.stdoutText,
-            stderr: out.stderrText,
-            phases,
-            failures: out.failures.map(({ message }) => message),
-          };
-        });
-      const baseline = yield* observe("legacy baseline");
+      const out = mockOutput({ format: "json" });
+      const phases: string[][] = [];
+      const writer = Layer.effect(
+        Output,
+        Effect.map(Output, (output) => ({
+          ...output,
+          fail: (error) =>
+            output
+              .fail(error)
+              .pipe(
+                Effect.andThen(
+                  error.message !== managedError.message
+                    ? Effect.void
+                    : scenario === "closed stdout"
+                      ? Effect.die(new StdoutClosedError())
+                      : scenario === "failed writer"
+                        ? Effect.die(new Error("stdout write failed"))
+                        : Effect.void,
+                ),
+              ),
+        })),
+      ).pipe(Layer.provide(out.layer));
+      const attempts = yield* runCommand({
+        owner: "legacy baseline",
+        out,
+        writer,
+        required:
+          scenario === "acquisition failure"
+            ? Layer.effect(RequiredResource, Effect.fail(managedError))
+            : undefined,
+        handler:
+          scenario === "release defect"
+            ? Effect.gen(function* () {
+                const output = yield* Output;
+                yield* Effect.addFinalizer(() => Effect.die(managedError));
+                yield* output.raw('{"legacy":true}\n');
+                return result;
+              })
+            : Effect.fail(managedError),
+        duringDrain: () =>
+          Effect.sync(() => phases.push(out.failures.map(({ message }) => message))),
+      });
+      const baseline = {
+        attempts,
+        stdout: out.stdoutText,
+        stderr: out.stderrText,
+        phases,
+        failures: out.failures.map(({ message }) => message),
+      };
+
       expect(baseline).toEqual({
         attempts: [scenario === "failed writer" ? 1 : 7],
         stdout: scenario === "release defect" ? '{"legacy":true}\n' : "",
@@ -275,7 +269,6 @@ it.live.each(["closed stdout", "failed writer", "release defect", "acquisition f
             ? ["managed failure", "stdout write failed"]
             : ["managed failure"],
       });
-      expect(yield* observe("legacy")).toEqual(baseline);
     }),
 );
 

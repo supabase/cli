@@ -57,7 +57,8 @@ against its capture without this adjustment.
 The historical `hosted-inventory` and `inventory-variants` captures stay unchanged. Error output
 is not a compatibility contract, so two failure paths differ on purpose:
 
-- For `branches/env/*`, `functions/env/*`, and `secrets/env/*`, the verifier asserts that the JSON
+- For `branches/env/*`, `functions/env/*`, `secrets/env/*`, and `branches/denied/yaml-stream-json`,
+  the verifier asserts that the JSON
   error envelope gains only a leading `target` field. Exit code, stderr, request sequence, and the
   remaining envelope bytes still match the capture.
 - For `logs/alias-before-legacy-output/*`, the verifier asserts empty stderr. The `-o` rejection

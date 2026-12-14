@@ -342,7 +342,7 @@ describe("withTraceExport around a command handler", () => {
       });
 
       yield* CommandExecutor.use((executor) =>
-        executor.run({ owner: "executor", ...projectsListDelivery }, {}, Layer.empty),
+        executor.run(projectsListDelivery, {}, Layer.empty),
       ).pipe(
         Effect.provide([commandExecutorLayer, commandRuntimeLayer(["projects", "list"])]),
         Effect.provide(layer),
