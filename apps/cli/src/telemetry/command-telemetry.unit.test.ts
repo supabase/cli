@@ -37,7 +37,7 @@ import { IdentityStitch } from "../command-internal/identity-stitch.ts";
 import { OutputFlagPolicy } from "../command-internal/output-flag-policy.ts";
 import { RemovedSurfaceError } from "../command-internal/removed-command.ts";
 import { TargetPolicy, type TargetGroup } from "../command-internal/target/target-policy.ts";
-import { withCommandTelemetry } from "./command-telemetry.ts";
+import { recordFailureBeforeHandler, withCommandTelemetry } from "./command-telemetry.ts";
 import { recordCommandTelemetry } from "./command-telemetry-attributes.ts";
 import { stackBackendLayer } from "../command-internal/stack-backend.ts";
 import {
@@ -1651,6 +1651,35 @@ describe("withCommandTelemetry", () => {
       ),
     );
   });
+
+  it.live.each([
+    { analytics: false, expected: 0 },
+    { analytics: undefined, expected: 1 },
+  ])(
+    "records a failure before the handler only when analytics are on ($analytics)",
+    ({ analytics: enabled, expected }) => {
+      const analytics = mockContextualAnalytics();
+
+      return recordFailureBeforeHandler(Cause.fail(new Error("layer failed")), {
+        analytics: enabled,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            analytics.layer,
+            mockProcessControl().layer,
+            mockOutput({ format: "text" }).layer,
+            Stdio.layerTest({ args: Effect.succeed(["projects", "list"]) }),
+            commandRuntimeLayer(["projects", "list"]).pipe(Layer.provide(BunCrypto.layer)),
+          ),
+        ),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            expect(analytics.captured).toHaveLength(expected);
+          }),
+        ),
+      );
+    },
+  );
 
   it.live("sorts flag names alphabetically", () => {
     const analytics = mockContextualAnalytics();

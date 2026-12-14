@@ -32,7 +32,10 @@ import { emitAgentSignupHint, isMissingLoginError } from "./agent-signup-hint.ts
 import type { InvalidOutputFormatError } from "./output-formats.ts";
 import { requireHostedMutationConsent } from "./hosted-consent/hosted-consent.ts";
 import type { RemovedSurfaceError } from "./removed-command.ts";
-import { withCommandTelemetry } from "../telemetry/command-telemetry.ts";
+import {
+  recordFailureBeforeHandler,
+  withCommandTelemetry,
+} from "../telemetry/command-telemetry.ts";
 import { CommandProject } from "./command-project.service.ts";
 import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
@@ -240,6 +243,7 @@ const flushTelemetry = bestEffort(TelemetryState.use((state) => state.flush));
 const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
   Effect.gen(function* () {
     const requiredScope = yield* Scope.fork(yield* Scope.Scope);
+    const telemetry = { flags, config: declaration.config };
     // Acquire before instrumentation, as with Command.provide. Do not borrow a memoized scope
     // that could retain a required layer past the delivery boundary.
     const onFlagsParsed = declaration.hooks?.onFlagsParsed;
@@ -250,7 +254,9 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       parsed && Exit.isFailure(parsed)
         ? Effect.failCause(parsed.cause)
         : Effect.succeed(
-            yield* Layer.buildWithMemoMap(required, Layer.makeMemoMapUnsafe(), requiredScope),
+            yield* Layer.buildWithMemoMap(required, Layer.makeMemoMapUnsafe(), requiredScope).pipe(
+              Effect.tapCause((cause) => recordFailureBeforeHandler(cause, telemetry)),
+            ),
           );
     const output = yield* Output;
     // The conditional requirement applies only to declarations with a resolver. Keep the
@@ -304,7 +310,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
     const instrument = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
       operation.pipe(
         Effect.ensuring(Effect.suspend(() => finalize)),
-        withCommandTelemetry({ flags, config: declaration.config }),
+        withCommandTelemetry(telemetry),
       );
 
     const response = yield* TerminalResponse;

@@ -18,7 +18,7 @@ import {
   mockTelemetryStateTracked,
 } from "../../tests/helpers/command-mocks.ts";
 import { Analytics } from "../shared/telemetry/analytics.service.ts";
-import { EventCommandExecuted } from "../shared/telemetry/event-catalog.ts";
+import { EventCommandExecuted, PropExitCode } from "../shared/telemetry/event-catalog.ts";
 import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 import { CommandProject, commandProjectLayer } from "./command-project.service.ts";
@@ -328,6 +328,102 @@ it.effect.each(["json", "text"] as const)(
     );
   },
 );
+
+const missingToken = () => new AccessTokenRequiredError({ message: "Access token not provided." });
+
+const failingCommand = (options: {
+  readonly failsIn: "required layer" | "handler";
+  readonly failure: AccessTokenRequiredError;
+}) => {
+  const config = {
+    name: Flag.String("name").pipe(Flag.optional),
+    version: Flag.String("version").pipe(Flag.annotate(RecordTelemetryValue, true), Flag.optional),
+  };
+  const declaration = {
+    config,
+    runtime: {
+      required:
+        options.failsIn === "required layer"
+          ? Layer.effectDiscard(Effect.fail(options.failure))
+          : Layer.empty,
+      completion: commandRuntimeLayer(["projects", "list"]),
+    },
+  };
+  return Command.make("list", config).pipe(
+    withManagedHandler({ ...declaration, output, handler: () => Effect.fail(options.failure) }),
+  );
+};
+
+it.effect.each(["required layer", "handler"] as const)(
+  "records a %s failure once, as the command that ran",
+  (failsIn) => {
+    const out = mockOutput({ format: "text" });
+    const analytics = mockContextualAnalytics();
+    const failure = missingToken();
+    const args = ["--name", "private-name", "--version", "20240101000000"];
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        Command.runWith(failingCommand({ failsIn, failure }), { version: "test" })(args),
+      );
+      expect(error).toBe(failure);
+      const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
+      expect(events).toHaveLength(1);
+      expect(events[0]?.properties).toMatchObject({
+        command: "projects list",
+        command_run_id: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+        ),
+        flags: {
+          name: "<redacted>",
+          version: "20240101000000",
+        },
+        [PropExitCode]: 1,
+        error_fingerprint: "tag:AccessTokenRequiredError",
+      });
+      if (failsIn === "required layer") expect([out.messages, out.failures]).toEqual([[], []]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          commandExecutorLayer,
+          collaborators(out),
+          analytics.layer,
+          Stdio.layerTest({ args: Effect.succeed(args) }),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect("records the required layer failure when the output flag would be rejected too", () => {
+  const analytics = mockContextualAnalytics();
+  const failure = missingToken();
+  const out = mockOutput({ format: "text" });
+  return Effect.gen(function* () {
+    const error = yield* Effect.flip(
+      Command.runWith(failingCommand({ failsIn: "required layer", failure }), {
+        version: "test",
+      })([]),
+    );
+    expect(error).toBe(failure);
+    expect(analytics.captured.map(({ properties }) => properties.error_fingerprint)).toEqual([
+      "tag:AccessTokenRequiredError",
+    ]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        commandExecutorLayer,
+        buildTestRuntime({
+          out,
+          api: mockCommandPlatformApi({}),
+          cliSettings: mockCommandSettings({ workdir: "/unused" }),
+          // A `db query` format, outside the resource formats this command accepts.
+          outputFlag: Option.some("csv"),
+        }),
+        analytics.layer,
+      ),
+    ),
+  );
+});
 
 const run = <E, R>(handler: () => Effect.Effect<{ output: typeof output.Type }, E, R>) =>
   CommandExecutor.use((executor) => executor.run({ config: {}, output, handler }, {}, Layer.empty));
