@@ -378,12 +378,35 @@ describe("agent sign-up hint in machine output", () => {
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
   });
 
-  it.effect("stays silent when `supabase login` itself has no token to save", () => {
+  it.effect(
+    "hands `supabase login` to the human, without sign-up steps, when it has no token",
+    () => {
+      const out = mockOutput({ format: "json" });
+      return Effect.gen(function* () {
+        yield* failWith(new LoginMissingTokenError({ message: "non-TTY" }));
+        expect(infoMessages(out)).toEqual([
+          [
+            "You can't log in for your human, so stop and:",
+            "  1. Ask them to run `supabase login --profile supabase-staging` in their own terminal",
+            "  2. Continue once they tell you they are logged in",
+          ].join("\n"),
+        ]);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(out.layer, context({ agent: "yes", profile: "supabase-staging" })),
+        ),
+      );
+    },
+  );
+
+  it.effect("stays silent on a failed `supabase login` with --agent no", () => {
     const out = mockOutput({ format: "json" });
     return Effect.gen(function* () {
       yield* failWith(new LoginMissingTokenError({ message: "non-TTY" }));
       expect(infoMessages(out)).toEqual([]);
-    }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
+    }).pipe(
+      Effect.provide(Layer.merge(out.layer, context({ agent: "no", detectedTool: "claude-code" }))),
+    );
   });
 
   it.effect("falls back to the default dashboard when the stamped URL does not parse", () => {

@@ -8,6 +8,7 @@ const MISSING_LOGIN_TAGS: ReadonlySet<string> = new Set([
   "AccessTokenRequiredError",
   "DbAdvisorsNotLoggedInError",
   "DbQueryLoginRequiredError",
+  "LoginMissingTokenError",
   "SsoAccessTokenError",
 ]);
 
@@ -75,12 +76,18 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
       : profile === "supabase" && !envNamesProfile
         ? "`supabase login`"
         : `\`supabase login --profile ${profile}\``;
-  yield* emitNudge(
-    [
-      "This needs a Supabase account. You can't sign up or log in for your human, so stop and:",
-      `  1. If your human has no Supabase account, ask them to sign up at ${signUpUrl(dashboard)}`,
-      `  2. Ask them to run ${login} in their own terminal`,
-      "  3. Re-run your command",
-    ].join("\n"),
-  ).pipe(Effect.catchDefect(() => Effect.void));
+  const steps =
+    stamped?._tag === "LoginMissingTokenError"
+      ? [
+          "You can't log in for your human, so stop and:",
+          `  1. Ask them to run ${login} in their own terminal`,
+          "  2. Continue once they tell you they are logged in",
+        ]
+      : [
+          "This needs a Supabase account. You can't sign up or log in for your human, so stop and:",
+          `  1. If your human has no Supabase account, ask them to sign up at ${signUpUrl(dashboard)}`,
+          `  2. Ask them to run ${login} in their own terminal`,
+          "  3. Re-run your command",
+        ];
+  yield* emitNudge(steps.join("\n")).pipe(Effect.catchDefect(() => Effect.void));
 });
