@@ -339,19 +339,17 @@ const runningStackApi = (projectRoot: string, shadowStartFailure?: string) => {
     open: () => Effect.succeed(stack),
     discover: () => unused,
     find: () =>
-      Effect.succeed(
-        Option.some({
-          definition: {
-            id: stack.id,
-            identity: { projectRoot, branchContext: "main", stackName: "default" },
-            runtime: "native" as const,
-            instances: [],
-            lifetime: "detached" as const,
-            composition: { members: [], dependencies: [] },
-          },
-          host: undefined,
-        }),
-      ),
+      Effect.succeedSome({
+        definition: {
+          id: stack.id,
+          identity: { projectRoot, branchContext: "main", stackName: "default" },
+          runtime: "native" as const,
+          instances: [],
+          lifetime: "detached" as const,
+          composition: { members: [], dependencies: [] },
+        },
+        host: undefined,
+      }),
     findDeleted: () => unused,
   });
 };
@@ -535,7 +533,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
         target: input.target,
       } satisfies ResolvedDbConnection);
     },
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 
   const commandTarget = commandTargetLayer.pipe(Layer.provide(out.layer));
@@ -563,7 +561,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
             );
             return resolved;
           }),
-        resolveOptional: () => Effect.succeed(Option.some(opts.linkedRef ?? VALID_REF)),
+        resolveOptional: () => Effect.succeedSome(opts.linkedRef ?? VALID_REF),
         promptProjectRef: () => Effect.succeed(opts.linkedRef ?? VALID_REF),
       });
     }),
@@ -848,7 +846,7 @@ describe("db diff", () => {
         "--label",
         "com.supabase.cli.project=test",
         "--label",
-        "com.docker.compose.project=test",
+        "com.docker.compose.project=supabase_test",
         "supabase_edge_runtime_test",
       ]);
     }).pipe(Effect.provide(s.layer));
@@ -3267,7 +3265,7 @@ describe("db diff", () => {
           expect(call?.network).toEqual({ _tag: "named", name: `supabase_network_${projectId}` });
           expect(call?.labels).toEqual({
             "com.supabase.cli.project": projectId,
-            "com.docker.compose.project": projectId,
+            "com.docker.compose.project": `supabase_${projectId.toLowerCase()}`,
           });
           expect(call?.extraHosts).toEqual(["host.docker.internal:host-gateway"]);
           // The differ's stderr is never teed to the parent terminal.

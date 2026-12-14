@@ -10,9 +10,10 @@
  * `start.handler.ts` must call {@link startStackEdgeRuntimeContainer} directly, the
  * same way it already special-cases Postgres.
  *
- * `SUPABASE_DB_URL` is the one input that genuinely differs from `functions
- * serve`'s own default: this module derives it from `start`'s real `dbConfig`
- * instead of the network-alias default `functions serve` uses standalone.
+ * `SUPABASE_DB_URL` takes its password from `start`'s resolved `dbUrl` and uses the db
+ * container's project-specific alias: Edge Runtime's `node:dns` (used by Postgres.js) rejects
+ * the `_` in its container name, and the shared `db` alias can match another project's
+ * database on a shared `--network-id`.
  */
 
 import { Effect, Option } from "effect";
@@ -22,11 +23,11 @@ import {
   type ServeAuthArtifacts,
   type ServeEdgeRuntimeContainerConfig,
 } from "../../../shared/functions/serve.ts";
-import { serviceContainerName } from "../../../command-internal/docker-ids.ts";
 import {
   startInternalDbPassword,
   startInternalDbUrl,
 } from "../../../command-internal/db-bootstrap/internal-db-connection.ts";
+import { localDbNetworkAlias } from "../../../command-internal/docker-ids.ts";
 
 export interface EdgeRuntimeBringUpInput {
   /** The sanitized project id — see `serviceContainerName`'s callers. */
@@ -42,7 +43,7 @@ export interface EdgeRuntimeBringUpInput {
    * derive `supabaseDir` (`<workdir>/supabase`).
    */
   readonly workdir: string;
-  /** Reused, not recomputed, to derive the internal DB host/password. */
+  /** Reused, not recomputed, to derive the internal DB password. */
   readonly dbUrl: string;
   /** `config.api.port`, exposed to the container as `SUPABASE_INTERNAL_HOST_PORT`. */
   readonly apiPort: number;
@@ -112,7 +113,7 @@ export const startStackEdgeRuntimeContainer = Effect.fn("start.edgeRuntime")(fun
     authArtifacts: input.authArtifacts,
     dbUrl: startInternalDbUrl(
       "postgres",
-      serviceContainerName("db", input.projectId),
+      localDbNetworkAlias(input.projectId),
       startInternalDbPassword(input.dbUrl),
     ),
     image: input.image,

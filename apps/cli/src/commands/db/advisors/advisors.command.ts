@@ -46,18 +46,7 @@ export const dbAdvisorsCommand = Command.make("advisors", config).pipe(
   Command.withDescription("Checks database for security and performance issues."),
   Command.withShortDescription("Checks database for security and performance issues"),
   Command.withHandler((flags) =>
-    dbAdvisors(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          type: flags.type,
-          level: flags.level,
-          "fail-on": flags.failOn,
-        },
-        // type/level/fail-on are auto-detected as safe via `config` below.
-        config,
-      }),
-      withJsonErrorHandling,
-    ),
+    dbAdvisors(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(dbAdvisorsRuntimeLayer),
   Command.provide(cliConfigValuesLayer),

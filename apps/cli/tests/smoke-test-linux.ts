@@ -73,12 +73,7 @@ const main = Effect.gen(function* () {
   yield* Console.log("Docker-based Linux package tests");
   yield* Console.log("=".repeat(60));
 
-  const hasDocker = yield* releaseStep(() => $`docker --version`.quiet()).pipe(
-    Effect.match({
-      onSuccess: () => true,
-      onFailure: () => false,
-    }),
-  );
+  const hasDocker = yield* releaseStep(() => $`docker --version`.quiet()).pipe(Effect.isSuccess);
 
   if (!hasDocker) {
     yield* Console.log("[docker] SKIP — docker not found");

@@ -81,11 +81,7 @@ interface SeedObject extends CollectedFile {
 }
 
 /* Relative config paths resolve under `supabase/`; absolute paths are used as-is. */
-const resolveSupabasePath = (
-  path: Path.Path,
-  workdir: string,
-  configured: string,
-): CollectedFile =>
+const resolveSupabasePath = (path: Path.Path, workdir: string, configured: string): CollectedFile =>
   path.isAbsolute(configured)
     ? { absPath: configured, displayPath: configured }
     : {
@@ -171,7 +167,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
   readonly credentials?: StorageCredentials;
   /** Explicit project root for config/env loading and `objects_path` resolution. */
   readonly workdir?: string;
-  /** The project config file named in prune messages; defaults to the loaded config, else `supabase/config.toml`. */
+  /** The project config file named in prune messages; defaults to the loaded config, else the default config file. */
   readonly configFile?: ConfigFileRef;
   /**
    * When true, overwrite/prune decisions resolve from consent alone and no prompt runs, so the
@@ -618,12 +614,12 @@ const planHostedWrites = Effect.fnUntraced(function* (
   const declaredVector = Object.keys(config.storage.vector.buckets);
   if (config.storage.vector.enabled && declaredVector.length > 0) {
     const listed = yield* gateway.listVectorBuckets.pipe(
-      Effect.map(Option.some),
-      Effect.catch((error) =>
-        isVectorBucketsFeatureNotEnabled(error.message) ||
-        isLocalVectorBucketsUnavailable(error.message)
-          ? Effect.succeed(Option.none<ReadonlyArray<string>>())
-          : Effect.fail(error),
+      Effect.asSome,
+      Effect.catchIf(
+        (error) =>
+          isVectorBucketsFeatureNotEnabled(error.message) ||
+          isLocalVectorBucketsUnavailable(error.message),
+        () => Effect.succeed(Option.none<ReadonlyArray<string>>()),
       ),
     );
     if (Option.isSome(listed)) {

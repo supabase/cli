@@ -112,7 +112,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
               target: input.target,
             } satisfies ResolvedDbConnection;
           }),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 
   const connection = Layer.succeed(DbConnection, {
@@ -143,7 +143,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
           ? { ref: flagValue.value, source: "flag", matchesLinkedRef: false }
           : { ref: VALID_REF, source: "file", matchesLinkedRef: true },
       ),
-    resolveOptional: () => Effect.succeed(Option.some(VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(VALID_REF),
     promptProjectRef: () => Effect.succeed(VALID_REF),
   });
 
@@ -374,8 +374,8 @@ describe("migration fetch", () => {
       CommandTarget.of({
         announce: () => Effect.void,
         hintLocal: () => Effect.void,
-        json: Effect.succeed(Option.none()),
-        text: Effect.succeed(Option.some("project my-app (flagflagflagflagflag) · production")),
+        json: Effect.succeedNone,
+        text: Effect.succeedSome("project my-app (flagflagflagflagflag) · production"),
       }),
     );
     return Effect.gen(function* () {

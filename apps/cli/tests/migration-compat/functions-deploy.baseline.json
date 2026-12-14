@@ -1,0 +1,78 @@
+{
+  "revision": "cf95fa8684b2356ac9e6def1fd70acde8b044f0d",
+  "argv": [
+    "functions",
+    "deploy",
+    "--remote=abcdefghijklmnopqrst",
+    "--use-api",
+    "--yes",
+    "--output-format",
+    "<format>"
+  ],
+  "cases": {
+    "json/success": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"functions\":[\"hello\"],\"dashboard_url\":\"https://supabase.com/dashboard/project/abcdefghijklmnopqrst/functions\",\"message\":\"Deployed Functions.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Deploy 1 Function on project abcdefghijklmnopqrst\nUploading asset (hello): supabase/functions/hello/deno.json\nUploading asset (hello): supabase/functions/hello/index.ts\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "POST /v1/projects/abcdefghijklmnopqrst/functions/deploy?slug=hello",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/upload-failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"FunctionsApiStatusError\",\"message\":\"unexpected deploy status 409: {\\\"message\\\":\\\"upload rejected\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Deploy 1 Function on project abcdefghijklmnopqrst\nUploading asset (hello): supabase/functions/hello/deno.json\nUploading asset (hello): supabase/functions/hello/index.ts\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "POST /v1/projects/abcdefghijklmnopqrst/functions/deploy?slug=hello",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/prune-failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"FunctionsApiStatusError\",\"message\":\"unexpected delete function status 403: {\\\"message\\\":\\\"prune rejected\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Deploy 1 Function and delete 1 Function with --prune on project abcdefghijklmnopqrst\nUploading asset (hello): supabase/functions/hello/deno.json\nUploading asset (hello): supabase/functions/hello/index.ts\nDeleting Function: obsolete\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "POST /v1/projects/abcdefghijklmnopqrst/functions/deploy?slug=hello",
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/obsolete",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/success": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"functions\":[\"hello\"],\"dashboard_url\":\"https://supabase.com/dashboard/project/abcdefghijklmnopqrst/functions\",\"message\":\"Deployed Functions.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-04T21:27:08.724Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Deploy 1 Function on project abcdefghijklmnopqrst\nUploading asset (hello): supabase/functions/hello/deno.json\nUploading asset (hello): supabase/functions/hello/index.ts\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "POST /v1/projects/abcdefghijklmnopqrst/functions/deploy?slug=hello",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/upload-failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"FunctionsApiStatusError\",\"message\":\"unexpected deploy status 409: {\\\"message\\\":\\\"upload rejected\\\"}\"},\"timestamp\":\"2026-12-04T21:27:08.941Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Deploy 1 Function on project abcdefghijklmnopqrst\nUploading asset (hello): supabase/functions/hello/deno.json\nUploading asset (hello): supabase/functions/hello/index.ts\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "POST /v1/projects/abcdefghijklmnopqrst/functions/deploy?slug=hello",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/prune-failure": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"FunctionsApiStatusError\",\"message\":\"unexpected delete function status 403: {\\\"message\\\":\\\"prune rejected\\\"}\"},\"timestamp\":\"2026-12-04T21:27:09.132Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Deploy 1 Function and delete 1 Function with --prune on project abcdefghijklmnopqrst\nUploading asset (hello): supabase/functions/hello/deno.json\nUploading asset (hello): supabase/functions/hello/index.ts\nDeleting Function: obsolete\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "POST /v1/projects/abcdefghijklmnopqrst/functions/deploy?slug=hello",
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/obsolete",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

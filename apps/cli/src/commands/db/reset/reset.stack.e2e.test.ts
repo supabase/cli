@@ -76,6 +76,7 @@ create table public.reset_story_user_link (
   user_id uuid references auth.users(id),
   value text not null
 );
+create sequence public.reset_story_seq;
 `,
   );
   yield* fs.writeFileString(
@@ -255,6 +256,30 @@ describe("supabase db reset (stack e2e)", () => {
           const restUrl = restCredentials.url;
           if (restUrl === undefined) return yield* Effect.die("REST URL is missing");
           expect(yield* responseStatus(restUrl)).toBe(200);
+
+          const nextval = "select nextval('public.reset_story_seq')::int as value";
+          expect(yield* query(databaseUrl, `${nextval} from generate_series(1, 3)`)).toEqual([
+            { value: 1 },
+            { value: 2 },
+            { value: 3 },
+          ]);
+          /* The stack backend treats its own SQL URL as local; the legacy backend sends it down the
+             remote reset, which drops public objects in place and replays the migrations. */
+          const remoteReset = yield* runSupabaseEffect(
+            ["db", "reset", `--remote=${databaseUrl}`, "--yes"],
+            {
+              cwd: root,
+              home,
+              env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "0" },
+              exitTimeoutMs: COMMAND_TIMEOUT_MS,
+            },
+          );
+          expect(
+            remoteReset.exitCode,
+            `stdout:\n${remoteReset.stdout}\nstderr:\n${remoteReset.stderr}`,
+          ).toBe(0);
+          expect(remoteReset.stderr).toContain("Resetting remote database");
+          expect(yield* query(databaseUrl, nextval)).toEqual([{ value: 1 }]);
         }).pipe(
           Effect.provide([Layer.merge(BunServices.layer, BunCrypto.layer), FetchHttpClient.layer]),
         ),

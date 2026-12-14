@@ -2237,8 +2237,9 @@ it.live(
           const requestedAuto = { ...rest, endpoints: { http: { port: "auto" } } } as const;
           // Several concurrent starts race on the same lease; only its winner re-plans, and the
           // others attach to it instead, so every caller observes the identical applied change.
-          const opened = yield* Effect.all(
-            [1, 2, 3].map(() =>
+          const opened = yield* Effect.forEach(
+            [1, 2, 3],
+            () =>
               open({
                 id: stack.id,
                 stateRoot,
@@ -2246,7 +2247,6 @@ it.live(
                 startOwner: true,
                 requestedCreations: [database, requestedAuto],
               }),
-            ),
             { concurrency: "unbounded" },
           );
           const changeSets = yield* Effect.forEach(

@@ -17,10 +17,11 @@ import {
   Stream,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { RpcClient, RpcSerialization } from "effect/rpc";
+import { RpcClient, RpcSchema, RpcSerialization } from "effect/rpc";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect ChildProcess cannot hand the owner a log file descriptor or release its lifeline pipe from the event loop.
 import { spawn, type ChildProcess } from "node:child_process";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the spawner shares its owner log descriptor with the owner and reads the log tail through it.
@@ -179,6 +180,33 @@ const causeCode = (cause: unknown): string | undefined => {
   return undefined;
 };
 
+const streamingRpcs = new Set<string>(
+  Array.from(StackRpc.requests.values())
+    .filter((rpc) => RpcSchema.isStreamSchema(rpc.successSchema))
+    .map((rpc) => rpc._tag),
+);
+const decodeRpcTag = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ tag: Schema.String })),
+);
+
+/** Bun's fetch fails a response idle for minutes; a stream such as a running command can be silent longer. */
+const withoutIdleTimeoutForStreams = <A, E, R>(
+  response: Effect.Effect<A, E, R>,
+  request: HttpClientRequest.HttpClientRequest,
+) =>
+  request.body._tag === "Uint8Array" &&
+  Option.exists(decodeRpcTag(new TextDecoder().decode(request.body.body)), ({ tag }) =>
+    streamingRpcs.has(tag),
+  )
+    ? Effect.flatMap(Effect.serviceOption(FetchHttpClient.RequestInit), (init) => {
+        const noIdleTimeout: RequestInit & { readonly timeout: false } = {
+          ...Option.getOrUndefined(init),
+          timeout: false,
+        };
+        return Effect.provideService(response, FetchHttpClient.RequestInit, noIdleTimeout);
+      })
+    : response;
+
 /** An RPC client whose requests carry the owner secret; a rejected secret is a status failure. */
 export const ownerClient = (access: HostAccess) =>
   RpcClient.make(StackRpc).pipe(
@@ -193,6 +221,7 @@ export const ownerClient = (access: HostAccess) =>
                 client.pipe(
                   HttpClient.mapRequest(HttpClientRequest.bearerToken(access.secret)),
                   HttpClient.filterStatusOk,
+                  HttpClient.transform(withoutIdleTimeoutForStreams),
                 ),
               ),
             ),
@@ -246,15 +275,12 @@ const identityOf = Effect.fn("HostProcess.identityOf")(function* (
 });
 
 const registered = (state: StateInterface, stackId: string) =>
-  state
-    .read(stackId)
-    .pipe(
-      Effect.flatMap((stack) =>
-        stack === undefined
-          ? Effect.fail(error("connect", "Stack is not registered", "unregistered"))
-          : Effect.succeed(stack),
-      ),
-    );
+  state.read(stackId).pipe(
+    Effect.filterOrFail(
+      (stack) => stack !== undefined,
+      () => error("connect", "Stack is not registered", "unregistered"),
+    ),
+  );
 
 /** Reads the live owner's endpoint without waiting; dead stacks cost no network round trip. */
 export const observeHost = Effect.fn("HostProcess.observeHost")(function* (
@@ -512,6 +538,10 @@ const spawnOwner = Effect.fn("HostProcess.spawnOwner")(function* (
                 ],
                 {
                   cwd: process.cwd(),
+                  // The owner proxies API traffic but does little JS work per request, so the top JIT
+                  // tier (FTL) adds memory without measurable speed. Lower tiers stay on: disabling
+                  // them slows the gateway. A value the user already set wins.
+                  env: { BUN_JSC_useFTLJIT: "0", ...process.env },
                   detached: true,
                   windowsHide: true,
                   stdio: [
@@ -680,8 +710,8 @@ export const launchHost = Effect.fn("HostProcess.launchHost")(function* (
   const attempt = Effect.gen(function* () {
     if (options.register === undefined) {
       const existing = yield* connectHost(state, options.stackId).pipe(
-        Effect.map(Option.some),
-        Effect.catchIf(hasReason("not-running"), () => Effect.succeed(Option.none())),
+        Effect.asSome,
+        Effect.catchIf(hasReason("not-running"), () => Effect.succeedNone),
       );
       if (Option.isSome(existing)) return existing.value;
     } else if (

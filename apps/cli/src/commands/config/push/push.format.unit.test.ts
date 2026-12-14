@@ -237,7 +237,7 @@ describe("pushUpdatingLine", () => {
     ).toBe(
       "Would update network restrictions with:\n" +
         "db.network_restrictions.allowed_cidrs_v6 [group-write]\n" +
-        "  local:  [] (schema default — not declared in config.toml)\n" +
+        "  local:  [] (schema default — not declared in config.jsonc)\n" +
         "  remote: (not returned)\n" +
         "\n",
     );
@@ -519,10 +519,10 @@ describe("pushNotes", () => {
 
   test("remoteOnly: singular and plural, config-push-specific wording", () => {
     expect(pushNotes({ ...EMPTY_NOTES, remoteOnly: 1 })).toBe(
-      "Note: 1 remote property is not declared in supabase/config.toml and was left unchanged (config push no longer resets undeclared properties to their defaults; run `supabase config diff` to inspect).\n",
+      "Note: 1 remote property is not declared in supabase/config.jsonc and was left unchanged (config push no longer resets undeclared properties to their defaults; run `supabase config diff` to inspect).\n",
     );
     expect(pushNotes({ ...EMPTY_NOTES, remoteOnly: 12 })).toBe(
-      "Note: 12 remote properties are not declared in supabase/config.toml and were left unchanged (config push no longer resets undeclared properties to their defaults; run `supabase config diff` to inspect).\n",
+      "Note: 12 remote properties are not declared in supabase/config.jsonc and were left unchanged (config push no longer resets undeclared properties to their defaults; run `supabase config diff` to inspect).\n",
     );
   });
 
@@ -547,7 +547,7 @@ describe("pushNotes", () => {
         "Note: 1 declared property is not managed by config push and was not compared; run `supabase config diff` to list them.\n" +
         "Note: 1 undeclared property had to be sent alongside a declared change and was written at its config default: db.network_restrictions.allowed_cidrs_v6 (the values shown in the confirmation block were applied).\n" +
         "Note: 1 credential value was not pushed (empty or unresolved env reference): auth.captcha.secret\n" +
-        "Note: 12 remote properties are not declared in supabase/config.toml and were left unchanged (config push no longer resets undeclared properties to their defaults; run `supabase config diff` to inspect).\n",
+        "Note: 12 remote properties are not declared in supabase/config.jsonc and were left unchanged (config push no longer resets undeclared properties to their defaults; run `supabase config diff` to inspect).\n",
     );
   });
 

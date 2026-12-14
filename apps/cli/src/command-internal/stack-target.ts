@@ -9,11 +9,14 @@ import { Context, Data, Effect, FileSystem, Layer, Option, Path, Schema } from "
 import { Flag, GlobalFlag } from "effect/cli";
 import { CommandSettings } from "../config/command-settings.service.ts";
 import { envValue } from "../shared/config/env-option.ts";
+import { readExperimentalShellOverrides } from "../shared/config/experimental-feature.ts";
 import {
   actionability,
   type CliErrorActionabilityDeclaration,
   ErrorActionabilityId,
 } from "../shared/telemetry/error-actionability.ts";
+import { experimentalOptInAdvice } from "./config-advice.ts";
+import { findProjectConfigFileRef } from "./config-file-ref.ts";
 import { StackApi, stackApiLayer } from "./stack-api.ts";
 import { recordStackRuntimeTelemetry, type StackRuntime } from "./stack-runtime.ts";
 import { currentShellPlatform, shellQuoteArgument } from "./shell-quote.ts";
@@ -228,6 +231,14 @@ export const passedStackSelectorFlag = Effect.gen(function* () {
   return Option.isSome(stack) ? ("--stack" as const) : undefined;
 });
 
+/** How to enable the experimental stack backend for the command's project, naming its config file. */
+export const stackOptInAdvice = Effect.fn("StackTarget.optInAdvice")(function* () {
+  const settings = yield* CommandSettings;
+  const configFile = yield* findProjectConfigFileRef(settings.workdir);
+  const shellOverrides = yield* readExperimentalShellOverrides("stack");
+  return experimentalOptInAdvice("stack", configFile, shellOverrides);
+});
+
 /** The legacy backend has no named stacks, so `--stack` there is an error, not a no-op. */
 export const rejectStackSelectorOnLegacy = Effect.gen(function* () {
   const flag = yield* passedStackSelectorFlag;
@@ -235,8 +246,7 @@ export const rejectStackSelectorOnLegacy = Effect.gen(function* () {
     return yield* new StackTargetError({
       message: `${flag} requires the experimental stack backend.`,
       reason: "flags",
-      suggestion:
-        "Set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 or set experimental.stack.enabled to true in the project config.",
+      suggestion: yield* stackOptInAdvice(),
     });
 });
 

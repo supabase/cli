@@ -29,7 +29,10 @@ import {
   writeProjectLink,
 } from "../../shared/config/project-link.ts";
 import { ProjectRefResolver } from "../../config/project-ref.service.ts";
-import { link } from "./link.handler.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { link as linkHandler } from "./link.handler.ts";
+
+const link = (flags: LinkFlags) => linkHandler(flags).pipe(Effect.provide(commandProjectLayer));
 import type { LinkFlags } from "./link.command.ts";
 
 const BRANCH_REF = "branchprojectrefabcd";

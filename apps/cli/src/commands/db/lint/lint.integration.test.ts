@@ -123,7 +123,7 @@ function mockResolver(opts: { isLocal?: boolean } = {}) {
         target: input.target,
       } satisfies ResolvedDbConnection);
     },
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
   return {
     layer,
@@ -231,7 +231,7 @@ function mockProjectRef() {
           matchesLinkedRef: Option.isNone(flagValue),
         };
       }),
-    resolveOptional: () => Effect.succeed(Option.some(VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(VALID_REF),
     promptProjectRef: () => Effect.succeed(VALID_REF),
   });
   return {

@@ -198,7 +198,8 @@ describe("vanity-subdomains get", () => {
       expect(error).toMatchObject({
         entitlement: {
           feature: "vanity_subdomain",
-          upgrade_url: "https://supabase.com/dashboard/org/env-org/billing",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/env-org/billing?panel=subscriptionPlan&source=cli",
         },
       });
       expect(api.requests).toHaveLength(1);
@@ -509,7 +510,8 @@ describe("vanity-subdomains check-availability", () => {
       expect(error).toMatchObject({
         entitlement: {
           feature: "vanity_subdomain",
-          upgrade_url: "https://supabase.com/dashboard/org/env-org/billing",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/env-org/billing?panel=subscriptionPlan&source=cli",
         },
       });
       expect(out.stderrText).not.toContain("Plans and add-ons:");
@@ -778,7 +780,8 @@ describe("vanity-subdomains activate", () => {
       expect(error).toMatchObject({
         entitlement: {
           feature: "vanity_subdomain",
-          upgrade_url: "https://supabase.com/dashboard/org/env-org/billing",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/env-org/billing?panel=subscriptionPlan&source=cli",
         },
       });
       expect(out.stderrText).not.toContain("Plans and add-ons:");

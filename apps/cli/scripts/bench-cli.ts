@@ -230,10 +230,10 @@ export function buildRunPlan(runs: number, warmup: number): ReadonlyArray<Planne
   return plan;
 }
 
-export class WorkloadValidationError extends Schema.TaggedError<WorkloadValidationError>()(
-  "WorkloadValidationError",
-  { problems: Schema.Array(Schema.String) },
-) {
+export class WorkloadValidationError extends Schema.TaggedError<
+  WorkloadValidationError,
+  { readonly brand: unique symbol }
+>()("WorkloadValidationError", { problems: Schema.Array(Schema.String) }) {
   override get message(): string {
     return this.problems.join("\n");
   }

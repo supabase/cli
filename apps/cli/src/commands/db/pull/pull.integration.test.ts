@@ -465,7 +465,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
               source: "file",
               matchesLinkedRef: true,
             }),
-    resolveOptional: () => Effect.succeed(Option.some(opts.resolvedRef ?? VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(opts.resolvedRef ?? VALID_REF),
     promptProjectRef: () => Effect.succeed(opts.resolvedRef ?? VALID_REF),
   });
 
@@ -906,7 +906,7 @@ describe("db pull", () => {
         "--label",
         "com.supabase.cli.project=test",
         "--label",
-        "com.docker.compose.project=test",
+        "com.docker.compose.project=supabase_test",
         "supabase_edge_runtime_test",
       ]);
     }).pipe(Effect.provide(s.layer));

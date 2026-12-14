@@ -231,7 +231,7 @@ const setupSeedBuckets = Effect.fnUntraced(function* (
               }),
             )
           : Effect.succeed({ ref: projectRefRef, source: "file" as const, matchesLinkedRef: true }),
-    resolveOptional: () => Effect.succeed(Option.some(projectRefRef)),
+    resolveOptional: () => Effect.succeedSome(projectRefRef),
     // An explicit `--project-ref` flag takes precedence and short-circuits
     // before `linkedFails`, so a test can prove the flag resolves a ref even
     // for an "unlinked" workdir.

@@ -239,15 +239,13 @@ function testProjectRefLayer(linked: boolean) {
   const optional = (flag: Option.Option<string>) =>
     Option.orElse(flag, () => (linked ? Option.some(NOTEBOOKS_PROJECT_REF) : Option.none()));
   const resolve = (flag: Option.Option<string>): Effect.Effect<string, ProjectRefNotLinkedError> =>
-    Option.match(optional(flag), {
-      onSome: Effect.succeed,
-      onNone: () =>
-        Effect.fail(
-          new ProjectRefNotLinkedError({
-            message: "Cannot find project ref. Have you run supabase link?",
-          }),
-        ),
-    });
+    Effect.fromOption(
+      optional(flag),
+      () =>
+        new ProjectRefNotLinkedError({
+          message: "Cannot find project ref. Have you run supabase link?",
+        }),
+    );
   return Layer.succeed(ProjectRefResolver, {
     resolve,
     resolveRef: (flag) =>

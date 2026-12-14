@@ -869,7 +869,6 @@ export const dbConfigResolverLayer = Layer.effect(
     // `_serviceCoverageCheck` pattern in `management-api-runtime.layer.ts`.
     const _ambientCoverageCheck: Layer.Layer<LazyManagementApiRuntimeRequirements, never, never> =
       ambientLayer;
-    void _ambientCoverageCheck;
 
     // `resolveConnection`'s R is `never`, so capture StackApi at layer build.
     const provideStackSelector = yield* captureStackSelectorFlags;

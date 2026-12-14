@@ -99,7 +99,6 @@ export { holdExclusiveLock } from "./StackNamespace.ts";
 /** Whether a lock acquisition failure means another holder kept the lock for the whole budget. */
 export { isLockBusy } from "./StackNamespace.ts";
 export {
-  HOSTED_LOCK_SCHEMA_URL,
   Lock,
   LOCK_SCHEMA_URL,
   LockInvalidError,
@@ -666,7 +665,7 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
       Effect.gen(function* () {
         const idle = { endpoint: undefined, refusal: Exit.void };
         const live = yield* connectHost(state, saved.id, { anyRelease: true }).pipe(
-          Effect.map(Option.some),
+          Effect.asSome,
           Effect.catchIf(ownerAbsent, () =>
             Effect.gen(function* () {
               if (destroy) return Option.some(yield* launchHost(state, launchOptions));

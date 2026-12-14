@@ -1510,8 +1510,9 @@ describe("idle races through a real listener", () => {
           port: "auto",
           backend: orchestrator.acquire("api").pipe(
             Effect.andThen(Ref.get(address)),
-            Effect.flatMap((current) =>
-              current === undefined ? Effect.fail(failure("no session")) : Effect.succeed(current),
+            Effect.filterOrFail(
+              (current) => current !== undefined,
+              () => failure("no session"),
             ),
             Effect.mapError((cause) => new ProxyError({ message: cause.message, cause })),
           ),

@@ -1,6 +1,6 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Layer, Option, Path, Scope, Stream } from "effect";
+import { Effect, FileSystem, Layer, Path, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { badArgument } from "effect/PlatformError";
 
@@ -48,6 +48,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
   const lines: string[] = [];
   const layer = Layer.mergeAll(
     Layer.succeed(CommandUX, {
+      table: () => Effect.die("Unexpected table"),
       requireHostedMutationConsent,
       task: (_message, operation) => operation,
       writeStderr: () => Effect.void,
@@ -190,12 +191,12 @@ describe("migration new", () => {
       const { layer, lines } = setup(tmp.current);
       const failingStdin = Layer.succeed(Stdin, {
         isTTY: false,
-        readPipedBytes: Effect.succeed(Option.none()),
+        readPipedBytes: Effect.succeedNone,
         pipedBytesStream: Stream.make(new TextEncoder().encode("select 1;\n")).pipe(
           Stream.concat(Stream.fail(badArgument({ module: "Stdin", method: "read" }))),
         ),
-        readPipedText: Effect.succeed(Option.none()),
-        readLine: () => Effect.succeed(Option.none()),
+        readPipedText: Effect.succeedNone,
+        readLine: () => Effect.succeedNone,
       });
       const linesAtRelease: string[] = [];
       return Effect.gen(function* () {

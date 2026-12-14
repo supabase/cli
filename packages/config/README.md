@@ -378,7 +378,7 @@ try {
 
 The runtime export surface of `.`, `./io`, `./convert`, `./effect`, `./effect/io`, and `./effect/convert`, plus the two generated JSON Schema
 artifacts (`./schema.json`, `./project-schema.json`), is this package's published contract.
-`./internal` carries no such guarantee. See [AGENTS.md](https://github.com/supabase/cli/blob/develop/packages/config/AGENTS.md) for how that contract is
+`./internal` carries no such guarantee. See the [build and release runbook](https://github.com/supabase/cli/blob/develop/packages/config/docs/build-and-release.md) for how that contract is
 enforced (export-surface snapshots, purity walkers, and a base-vs-head type-surface diff advisory
 at PR time). Releases themselves are cut by an independent pipeline: conventional commits scoped to
 `packages/config/` compute the next version, published to npm under the `latest` dist-tag and
@@ -447,7 +447,7 @@ pnpm run test        # Run tests
 pnpm run build       # Compile dist/, generate schema.json/project-schema.json
 ```
 
-See [AGENTS.md](https://github.com/supabase/cli/blob/develop/packages/config/AGENTS.md) for the build pipeline and contract-enforcement details.
+See the [build and release runbook](https://github.com/supabase/cli/blob/develop/packages/config/docs/build-and-release.md) for the build pipeline and contract-enforcement details.
 
 ## License
 

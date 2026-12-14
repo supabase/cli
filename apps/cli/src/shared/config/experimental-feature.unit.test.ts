@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { withConfigEnv } from "../../../tests/helpers/command-mocks.ts";
 import {
   ExperimentalFeatureFlagError,
+  readExperimentalShellOverrides,
   resolveExperimentalFeature,
 } from "./experimental-feature.ts";
 
@@ -27,6 +28,36 @@ describe("resolveExperimentalFeature boolean spellings", () => {
 
       expect(error).toBeInstanceOf(ExperimentalFeatureFlagError);
       expect(error.envName).toBe("SUPABASE_EXPERIMENTAL_STACK_ENABLED");
+    }),
+  );
+});
+
+describe("readExperimentalShellOverrides", () => {
+  const overrides = (canonical: string, legacy: string) =>
+    withConfigEnv(
+      { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: canonical, SUPABASE_EXPERIMENTAL_COMPUTE: legacy },
+      readExperimentalShellOverrides("compute"),
+    );
+
+  const cases = [
+    { canonical: "", legacy: "", expected: [] },
+    { canonical: "0", legacy: "", expected: ["SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=0"] },
+    { canonical: "", legacy: "false", expected: ["SUPABASE_EXPERIMENTAL_COMPUTE=false"] },
+    {
+      canonical: "0",
+      legacy: "0",
+      expected: ["SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=0", "SUPABASE_EXPERIMENTAL_COMPUTE=0"],
+    },
+    // Unsetting the winning variable lets the legacy one enable the feature.
+    { canonical: "0", legacy: "1", expected: ["SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=0"] },
+    // The canonical variable wins, so a falsy legacy one is not what turns the feature off.
+    { canonical: "1", legacy: "0", expected: [] },
+    { canonical: "", legacy: "1", expected: [] },
+  ];
+
+  it.effect.each(cases)("canonical=$canonical legacy=$legacy", ({ canonical, legacy, expected }) =>
+    Effect.gen(function* () {
+      expect(yield* overrides(canonical, legacy)).toEqual(expected);
     }),
   );
 });

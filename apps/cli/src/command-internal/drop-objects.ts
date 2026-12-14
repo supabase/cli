@@ -10,6 +10,11 @@ import {
 import { aqua } from "./colors.ts";
 import type { DbExecError } from "./db-connection.errors.ts";
 import type { DbSession } from "./db-connection.service.ts";
+import {
+  RESET_KEPT_EXTENSIONS,
+  RESET_KEPT_SCHEMA_PATTERNS,
+  sqlTextArray,
+} from "./supabase-managed.ts";
 import type { ResolvedTarget } from "./target/resolve-target.ts";
 import { refFromDbUrl } from "./target/target-deprecation.ts";
 
@@ -58,7 +63,7 @@ begin${migrationsFirst}
     from pg_catalog.pg_namespace pn
     left join pg_catalog.pg_depend pd on pd.objid = pn.oid and pd.classid = 'pg_catalog.pg_namespace'::regclass
     where pd.deptype is null
-      and not pn.nspname like any(array['information\\_schema', 'pg\\_%', '\\_analytics', '\\_realtime', '\\_supavisor', 'pgbouncer', 'pgmq', 'pgsodium', 'pgtle', 'supabase\\_migrations', 'vault', 'extensions', 'public'])
+      and not pn.nspname like any(${sqlTextArray(RESET_KEPT_SCHEMA_PATTERNS)})
       and pn.nspowner::regrole::text != 'supabase_admin'
   loop
     -- If an extension uses a schema it doesn't create, dropping the schema will cascade to also
@@ -72,7 +77,7 @@ begin${migrationsFirst}
   for rec in
     select *
     from pg_extension p
-    where p.extname not in ('pg_graphql', 'pg_net', 'pg_stat_statements', 'pgcrypto', 'pgjwt', 'pgsodium', 'plpgsql', 'supabase_vault', 'uuid-ossp')
+    where p.extname not in (${RESET_KEPT_EXTENSIONS.map((name) => `'${name}'`).join(", ")})
   loop
     raise notice 'dropping extension: %', rec.extname;
     execute format('drop extension if exists %I cascade', rec.extname);${commit}
@@ -146,7 +151,7 @@ begin${migrationsFirst}
     from pg_class c
     where
       c.relnamespace::regnamespace::name = 'public'
-      and c.relkind = 's'
+      and c.relkind = 'S'
   loop
     raise notice 'dropping sequence: %.%', rec.relnamespace::regnamespace::name, rec.relname;
     execute format('drop sequence if exists %I.%I cascade', rec.relnamespace::regnamespace::name, rec.relname);${commit}

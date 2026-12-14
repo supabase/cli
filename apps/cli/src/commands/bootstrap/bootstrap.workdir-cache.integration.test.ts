@@ -182,8 +182,8 @@ describe("bootstrap linked-project cache location", () => {
           download: () => Effect.void,
         });
 
-        // GlobalFlag services don't cross sibling boundaries in `Layer.mergeAll` (CLAUDE.md
-        // invariant 5), so provide them explicitly into the real config layer.
+        // GlobalFlag services don't cross sibling boundaries in `Layer.mergeAll`, so
+        // provide them explicitly into the real config layer.
         const flagsLayer = Layer.mergeAll(
           Layer.succeed(ProfileFlag, "supabase"),
           Layer.succeed(WorkdirFlag, Option.none()),

@@ -1021,6 +1021,44 @@ describe("config validate integration", () => {
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
+  it.effect("reports a custom issuer with a bad name or a relative issuer_url", () =>
+    Effect.gen(function* () {
+      const result = yield* validate(
+        tomlFile(
+          [
+            'project_id = "demo"',
+            "[auth.third_party.custom.key-cloak]",
+            "enabled = false",
+            "[auth.third_party.custom.KeyCloak]",
+            "enabled = false",
+            "[auth.third_party.custom.keycloak]",
+            "enabled = true",
+            'issuer_url = "keycloak.local/realms/demo"',
+            "",
+          ].join("\n"),
+        ),
+        { format: "json" },
+      );
+
+      expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
+        {
+          code: "invalid_value",
+          key: "auth.third_party.custom.key-cloak",
+          line: 2,
+          reason: "not a valid entry name",
+          help: "use lowercase letters, digits and underscores, starting with a letter, like keycloak_dev",
+        },
+        { code: "invalid_value", key: "auth.third_party.custom.KeyCloak", line: 4 },
+        {
+          code: "invalid_value",
+          key: "auth.third_party.custom.keycloak.issuer_url",
+          line: 8,
+          reason: "not an absolute http or https URL without credentials, a query or a fragment",
+        },
+      ]);
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
   it.effect("locates a remote without project_id inside that remote, not on the base key", () =>
     Effect.gen(function* () {
       const result = yield* validate(
@@ -1166,6 +1204,50 @@ describe("config validate integration", () => {
           );
           expect(result.stdout).toContain("✓ supabase/config.toml is valid · 1 warning");
         }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.effect.each([
+      ["a missing file", {}, "run `supabase gen signing-key --append` to create it"],
+      [
+        "an invalid file",
+        { "supabase/keys.json": "{" },
+        "point signing_keys_path at a JSON array of JWKs, relative to the supabase/ directory",
+      ],
+    ] as const)("points the signing keys help at the fix for %s", ([, files, help]) =>
+      Effect.gen(function* () {
+        const result = yield* validate(
+          {
+            ...tomlFile('project_id = "demo"\n[auth]\nsigning_keys_path = "./keys.json"\n'),
+            ...files,
+          },
+          { format: "json" },
+        );
+
+        expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
+          { key: "auth.signing_keys_path", help },
+        ]);
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("keeps the format help for a missing keys file a remote sets", () =>
+      Effect.gen(function* () {
+        const result = yield* validate(
+          {
+            ...tomlFile(
+              'project_id = "demo"\n[auth]\nsigning_keys_path = "./keys.json"\n[remotes.staging]\nproject_id = "abcdefghijklmnopqrst"\n[remotes.staging.auth]\nsigning_keys_path = "./staging.json"\n',
+            ),
+            "supabase/keys.json": "[]",
+          },
+          { format: "json" },
+        );
+
+        expect(Reflect.get(payloadOf(result) ?? {}, "errors")).toMatchObject([
+          {
+            key: "remotes.staging.auth.signing_keys_path",
+            help: "point signing_keys_path at a JSON array of JWKs, relative to the supabase/ directory",
+          },
+        ]);
+      }).pipe(Effect.provide(BunServices.layer)),
     );
 
     it.effect("warns, not errors, on an unset signing_keys_path nothing needs", () =>

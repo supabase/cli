@@ -76,6 +76,7 @@ export {
   SMS_PROVIDER_REQUIRED_FIELDS,
 } from "../core/lib/cli-config/auth/sms.ts";
 export { cliConfigServiceVersionIssues } from "../core/lib/cli-config/local.ts";
+export { cliConfigThirdPartyCustomIssues } from "../core/lib/cli-config/auth/third_party.ts";
 export { cliConfigMigrationChecksIssues } from "../core/lib/cli-config/db-migration-checks.ts";
 export { type CliConfigTableRuleIssue } from "../core/lib/cli-config/table-rule.ts";
 export {

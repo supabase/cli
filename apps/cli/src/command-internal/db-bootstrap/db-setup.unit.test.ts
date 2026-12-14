@@ -111,6 +111,10 @@ function mockAlwaysCachedSpawner(): ChildProcessSpawner.ChildProcessSpawner["Ser
         stderr: Stream.empty,
         all: Stream.empty,
         exitCode: Deferred.await(exitDeferred),
+        exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+          _tag: "Exited" as const,
+          code,
+        })),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,
@@ -340,7 +344,7 @@ describe("startSetupLocalDatabase", () => {
         for (const job of docker.runs) {
           expect(job.labels).toEqual({
             "com.supabase.cli.project": "labeled-proj",
-            "com.docker.compose.project": "labeled-proj",
+            "com.docker.compose.project": "supabase_labeled-proj",
           });
         }
         yield* fs.remove(workdir, { recursive: true, force: true });

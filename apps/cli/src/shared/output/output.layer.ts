@@ -33,7 +33,7 @@ import { Tty } from "../runtime/tty.service.ts";
 import { CommandTarget } from "./command-target.service.ts";
 import { CONTEXT_CANCELED_MESSAGE, NonInteractiveError, StdoutClosedError } from "./errors.ts";
 import { MachineErrorContext } from "./machine-error-context.service.ts";
-import { type PlanGateEntitlement, upgradeHint } from "./normalize-error.ts";
+import { type PlanGateEntitlement, upgradeHint, withUpgradeSuggestion } from "./normalize-error.ts";
 import { Output } from "./output.service.ts";
 import type { OutputFormat, StreamEvent } from "./types.ts";
 
@@ -670,7 +670,11 @@ export const jsonOutputLayer = Layer.effect(
           const extra = yield* readMachineErrorContext();
           // `extra` spreads first so the envelope's own `_tag`/`error` can't
           // be clobbered by a same-named context field.
-          const json = yield* encodeJson({ ...extra, _tag: "Error", error: err });
+          const json = yield* encodeJson({
+            ...extra,
+            _tag: "Error",
+            error: withUpgradeSuggestion(err),
+          });
           yield* writeStdout(json + "\n");
         }),
       raw: (text: string, stream: "stdout" | "stderr" = "stdout") => write(text, stream),
@@ -769,7 +773,10 @@ export const streamJsonOutputLayer = Layer.effect(
           const extra = yield* readMachineErrorContext();
           // `extra` spreads first so the event's own `type`/`error`/`timestamp`
           // can't be clobbered by a same-named context field.
-          yield* emitEvent((timestamp) => ({ type: "error", error: err, timestamp }), extra);
+          yield* emitEvent(
+            (timestamp) => ({ type: "error", error: withUpgradeSuggestion(err), timestamp }),
+            extra,
+          );
         }),
       raw: (text: string, stream: "stdout" | "stderr" = "stdout") => write(text, stream),
       rawBytes: (bytes: Uint8Array, stream: "stdout" | "stderr" = "stdout") => write(bytes, stream),

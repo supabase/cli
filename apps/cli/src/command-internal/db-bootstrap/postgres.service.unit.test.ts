@@ -276,7 +276,7 @@ describe("buildPostgresStartContainerSpec", () => {
       baseInput({ networkId: "supabase_network_myproj", image: "some/resolved-image:17.4.1.030" }),
     );
     expect(spec.networkId).toBe("supabase_network_myproj");
-    expect(spec.networkAliases).toEqual(["db", "db.supabase.internal"]);
+    expect(spec.networkAliases).toEqual(["db", "db.supabase.internal", "db-myproj"]);
     expect(spec.restartPolicy).toBe("unless-stopped");
     expect(spec.image).toBe("some/resolved-image:17.4.1.030");
     expect(spec.labels).toEqual({});

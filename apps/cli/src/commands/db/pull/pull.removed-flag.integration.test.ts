@@ -113,7 +113,14 @@ describe("db pull removed surfaces through command dispatch", () => {
   for (const flag of ["--use-pg-delta", "--use-pg-delta=false"]) {
     it.live(`rejects ${flag} with the removal error`, () =>
       Effect.gen(function* () {
-        const { exit, out, analytics } = yield* runDbPull([flag]);
+        const { exit, out, analytics } = yield* runDbPull([
+          flag,
+          "-s",
+          "private_schema",
+          "-p",
+          "test-credential",
+          "private_migration_name",
+        ]);
 
         const error = removedError(exit);
         expect(error.kind).toBe("flag");
@@ -129,8 +136,11 @@ describe("db pull removed surfaces through command dispatch", () => {
           exit_code: 1,
           error_fingerprint: "tag:RemovedSurfaceError:removed_flag",
         });
-        expect(events[0]?.properties.flags).toMatchObject({
+        expect(events[0]?.properties.flags).toEqual({
+          password: "<redacted>",
+          schema: "<redacted>",
           "use-pg-delta": flag === "--use-pg-delta",
+          workdir: "<redacted>",
         });
       }),
     );

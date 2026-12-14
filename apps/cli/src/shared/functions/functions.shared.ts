@@ -27,7 +27,7 @@ export const FUNCTIONS_DEPLOY_BUNDLER_MUTEX_GROUP = [
 ] as const;
 
 // Order is rendered verbatim in the mutually-exclusive-flags error message. `legacy-bundle` is
-// a removed, tombstoned flag on `functions download` (see `removedFlag`), rejected
+// a removed flag on `functions download`, rejected
 // unconditionally before this group is ever checked, so it is not a member here.
 export const FUNCTIONS_DOWNLOAD_BUNDLER_MUTEX_GROUP = ["use-api", "use-docker"] as const;
 

@@ -12,6 +12,7 @@ import {
   summaryCredentials,
   type StackServiceView,
 } from "../stack-summary.ts";
+import { startDatabaseOrStop } from "../../../../command-internal/stack-local-database.ts";
 import { gray } from "../../../../command-internal/colors.ts";
 import { currentShellPlatform } from "../../../../command-internal/shell-quote.ts";
 import { withProjectFunctionsConfig } from "../../../../command-internal/stack-functions-env.ts";
@@ -1025,8 +1026,8 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
           continue;
         const status = yield* stack.services.get(candidate.id).pipe(
           Effect.flatMap((instance) => instance.status),
-          Effect.map(Option.some),
-          Effect.catchTag("StackError", () => Effect.succeed(Option.none())),
+          Effect.asSome,
+          Effect.catchTag("StackError", () => Effect.succeedNone),
         );
         if (
           Option.isSome(status) &&
@@ -1110,11 +1111,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
             { concurrency: "unbounded" },
           )
         : [];
-    yield* database.start.pipe(
-      Effect.tapError((error) => starting.fail(error.message)),
-      Effect.mapError(stackError),
-    );
-    yield* database.ready.pipe(
+    yield* startDatabaseOrStop(database).pipe(
       Effect.tapError((error) => starting.fail(error.message)),
       Effect.mapError(stackError),
     );
@@ -1150,7 +1147,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       );
     }
     if (!initialComposition)
-      yield* applyStackWebhooksOnly(database, toml.webhooksEnabled).pipe(
+      yield* applyStackWebhooksOnly(database, toml.webhooksEnabled, stack.id).pipe(
         Effect.tapError((error) => starting.fail(error.message)),
         Effect.mapError(stackError),
       );

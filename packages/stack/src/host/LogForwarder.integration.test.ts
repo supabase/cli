@@ -9,6 +9,7 @@ import {
   FileSystem,
   Layer,
   Logger,
+  Option,
   Path,
   PlatformError,
   PubSub,
@@ -539,11 +540,22 @@ describe("LogForwarder", () => {
       yield* manual.advance(flushWindowMillis);
       const retried = yield* logflare.next;
       yield* logflare.apply();
-      const rest = yield* nextPost(logflare, manual);
-
       expect(ids(retried)).toEqual(ids(failed));
-      expect([...messages(retried), ...messages(rest)]).toEqual(lines);
       expect(failed.events.length).toBeLessThanOrEqual(256);
+
+      // The forwarder can post the burst before its reader has caught up with every line, so the
+      // rest may span several posts. Each post is checked as it lands, so a gap shows once a later
+      // line arrives; a tail that never comes ends the wait before the test timeout and shows the
+      // lines still missing.
+      const received = messages(retried);
+      while (received.length < lines.length) {
+        const post = yield* nextPost(logflare, manual).pipe(Effect.timeoutOption("10 seconds"));
+        if (Option.isNone(post)) break;
+        received.push(...messages(post.value));
+        yield* logflare.apply();
+        expect(received).toEqual(lines.slice(0, received.length));
+      }
+      expect(received).toEqual(lines);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 

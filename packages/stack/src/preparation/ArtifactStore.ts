@@ -289,14 +289,12 @@ const resolveContainedPath = (
     Effect.mapError((cause) =>
       metadataError("Required runtime path cannot be resolved", { path: candidate, cause }),
     ),
-    Effect.flatMap((realCandidate) =>
-      pathAtOrBelow(realRoot, realCandidate, path.sep)
-        ? Effect.succeed(realCandidate)
-        : Effect.fail(
-            metadataError("Required runtime path escapes its installation directory", {
-              path: candidate,
-            }),
-          ),
+    Effect.filterOrFail(
+      (realCandidate) => pathAtOrBelow(realRoot, realCandidate, path.sep),
+      () =>
+        metadataError("Required runtime path escapes its installation directory", {
+          path: candidate,
+        }),
     ),
   );
 
@@ -723,7 +721,7 @@ const checkHit = Effect.fn("ArtifactStore.checkHit")(function* (
   );
   if (!exists) return Option.none();
   const realRoot = yield* ensureSafeRoot(fs, path, resolved.generationPath, cacheRoot).pipe(
-    Effect.catch((error) => (isMissingArtifactRoot(error) ? Effect.void : Effect.fail(error))),
+    Effect.catchIf(isMissingArtifactRoot, () => Effect.void),
   );
   if (realRoot === undefined) return Option.none();
   const inspected = yield* inspectRequiredPaths(

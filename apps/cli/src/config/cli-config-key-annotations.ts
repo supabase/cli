@@ -1,8 +1,10 @@
+import { CliConfigSchema } from "@supabase/config";
 import { PROVIDER_SIGNUP_ALIASES } from "@supabase/config/internal";
 import {
   DEFAULT_LOCAL_DATABASE_PASSWORD,
   DEFAULT_POSTGRES_ROOT_KEY,
 } from "@supabase/stack/defaults";
+import { Option, Schema } from "effect";
 
 import { sanitizeProjectId } from "../shared/config/project-id.ts";
 import { resolveSeedSqlPath } from "../shared/config/seed-path.ts";
@@ -11,6 +13,7 @@ import {
   commaListCodec,
   globListCodec,
   boolCodec,
+  heapMbCodec,
   literalCodec,
   positiveIntCodec,
   stringCodec,
@@ -40,12 +43,24 @@ export interface CliConfigKeyDef {
   readonly materializeDefault?: true;
 }
 
-/** Schema leaves whose env decoding differs from the schema-derived codec. */
+const decodeStorageFileSizeLimit = Schema.decodeUnknownOption(
+  CliConfigSchema.fields.storage.to.fields.file_size_limit.to,
+);
+
+/** Schema leaves whose codec differs from the one derived from their decoded type. */
 export const CLI_CONFIG_CODEC_OVERRIDES: Readonly<Record<string, CliConfigCodec<unknown>>> = {
   "db.seed.sql_paths": globListCodec,
   "db.migrations.schema_paths": globListCodec,
   "edge_runtime.policy": literalCodec(["per_worker", "oneshot"]),
   "api.db_pool": positiveIntCodec,
+  "experimental.stack.pgmeta.heap_mb": heapMbCodec,
+  "experimental.stack.storage.heap_mb": heapMbCodec,
+  "experimental.stack.studio.heap_mb": heapMbCodec,
+  "storage.file_size_limit": {
+    ...stringCodec,
+    fromConfig: (value) => Option.getOrUndefined(decodeStorageFileSizeLimit(value)),
+    expected: "a string or a finite number of bytes",
+  },
   "auth.password_requirements": literalCodec([
     "",
     "letters_digits",
@@ -178,10 +193,18 @@ export const CLI_CONFIG_SECTION_ENV_EXEMPT: Readonly<Record<string, string>> = {
     "enabled defaults to true without the section, so the env rollback must apply while it is absent",
   "experimental.stack":
     "the feature is switched on by env alone, so the env override must apply while the section is absent",
+  "experimental.stack.pgmeta":
+    "the heap override applies from env alone, so it must apply while the section is absent",
+  "experimental.stack.storage":
+    "the heap override applies from env alone, so it must apply while the section is absent",
+  "experimental.stack.studio":
+    "the heap override applies from env alone, so it must apply while the section is absent",
   "experimental.compute":
     "the feature is switched on by env alone, so the env override must apply while the section is absent",
   "experimental.warehouse":
     "enabled is optional, so the env override must apply while the section is absent",
+  "experimental.traces":
+    "the feature is switched on by env alone, so the env override must apply while the section is absent",
 };
 
 /** The optional section a key's env override requires, when its path sits under one. */
@@ -195,6 +218,9 @@ export const envRequiresSectionFor = (
   }
   const [root, group, name] = segments;
   if (name === undefined || segments.length < 4) return undefined;
+  if (root === "auth" && group === "third_party" && name === "custom") {
+    return segments.length > 4 ? segments.slice(0, 4) : undefined;
+  }
   const dynamic =
     (root === "auth" && group === "hook") ||
     (root === "auth" && group === "sms" && SMS_PROVIDER_SECTIONS.has(name)) ||
@@ -247,7 +273,8 @@ export type CliConfigFamilyId =
   | "authExternal"
   | "authEmailTemplate"
   | "authEmailNotification"
-  | "authHook";
+  | "authHook"
+  | "authThirdPartyCustom";
 
 export interface CliConfigFamilyDef {
   readonly id: CliConfigFamilyId;
@@ -297,6 +324,14 @@ export const CLI_CONFIG_FAMILIES: ReadonlyArray<CliConfigFamilyDef> = [
       { name: "enabled", codec: boolCodec, default: false },
       { name: "uri", codec: stringCodec, default: "" },
       { name: "secrets", codec: stringCodec, default: "", secret: true },
+    ],
+  },
+  {
+    id: "authThirdPartyCustom",
+    prefix: "auth.third_party.custom",
+    fields: [
+      { name: "enabled", codec: boolCodec, default: false },
+      { name: "issuer_url", codec: stringCodec, optional: true },
     ],
   },
 ];

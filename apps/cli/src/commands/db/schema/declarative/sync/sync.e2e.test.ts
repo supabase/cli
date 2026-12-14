@@ -1,6 +1,6 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Path } from "effect";
+import { Effect, FileSystem, Path, Schema } from "effect";
 
 import { requireCliSuccess, runSupabaseEffect } from "../../../../../../tests/helpers/cli.ts";
 import {
@@ -12,6 +12,18 @@ import {
   withTempStackProject,
 } from "../../../../../../tests/helpers/declarative-sync-e2e.ts";
 
+const checkArgs = [
+  "db",
+  "schema",
+  "declarative",
+  "sync",
+  "--exit-code",
+  "--output-format",
+  "json",
+  "--experimental",
+];
+const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+
 describe("db schema declarative sync (e2e)", () => {
   it.live(
     "applies a representative declarative schema and converges",
@@ -22,6 +34,12 @@ describe("db schema declarative sync (e2e)", () => {
           const path = yield* Path.Path;
           const projectDir = project.dir;
           yield* setUpProject(projectDir);
+
+          const migrationsBefore = yield* migrationFiles(projectDir);
+          const check = yield* runSupabaseEffect(checkArgs, scenarioCommandOptions(projectDir));
+          expect(check.exitCode, commandFailure(check)).toBe(2);
+          expect(yield* decodeJson(check.stdout)).toMatchObject({ changed: true });
+          expect(yield* migrationFiles(projectDir)).toEqual(migrationsBefore);
 
           const sync = yield* runSupabaseEffect(
             [
@@ -57,12 +75,9 @@ describe("db schema declarative sync (e2e)", () => {
           );
           requireCliSuccess(reset, "db reset setup");
 
-          const converged = yield* runSupabaseEffect(
-            ["db", "schema", "declarative", "sync", "--no-apply", "--experimental"],
-            scenarioCommandOptions(projectDir),
-          );
+          const converged = yield* runSupabaseEffect(checkArgs, scenarioCommandOptions(projectDir));
           expect(converged.exitCode, commandFailure(converged)).toBe(0);
-          expect(`${converged.stdout}${converged.stderr}`).toContain("No schema changes found");
+          expect(yield* decodeJson(converged.stdout)).toMatchObject({ changed: false });
         }),
       ).pipe(Effect.provide(BunServices.layer)),
     TEST_TIMEOUT_MS,

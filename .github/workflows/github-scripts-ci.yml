@@ -77,4 +77,4 @@ jobs:
           fi
 
       - name: Type-check
-        run: bun x tsc --noEmit -p .github/scripts/tsconfig.json
+        run: bun x tsrs --noEmit -p .github/scripts/tsconfig.json

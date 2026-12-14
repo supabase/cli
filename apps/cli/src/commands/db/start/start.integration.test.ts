@@ -126,6 +126,10 @@ function mockContainerCliSpawner(route: (args: ReadonlyArray<string>) => RouteRe
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode ?? 0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(result.exitCode ?? 0),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -374,8 +378,7 @@ function leftBehindDbProbe(probe: DbProbePath, status: string) {
     ? {
         route: defaultRoute(),
         engine: Layer.succeed(LocalDockerEngine, {
-          inspectContainer: () =>
-            Effect.succeed(Option.some({ exists: true, running: false, status })),
+          inspectContainer: () => Effect.succeedSome({ exists: true, running: false, status }),
         }),
       }
     : { route: leftBehindDbRoute(state, defaultRoute()), engine: undefined };
@@ -634,7 +637,7 @@ describe("db start", () => {
               layer,
               Layer.succeed(LocalDockerEngine, {
                 inspectContainer: () =>
-                  Effect.succeed(Option.some({ exists: true, running: true, status: "running" })),
+                  Effect.succeedSome({ exists: true, running: true, status: "running" }),
               }),
             ),
           ),

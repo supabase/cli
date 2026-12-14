@@ -189,7 +189,7 @@ const reclaim = (arrangement: Arrangement) =>
     stateRoot: `${arrangement.root}/state`,
     cacheRoot: `${arrangement.root}/cache`,
     id: arrangement.saved.id,
-  }).pipe(Effect.provide(Layer.succeed(NativeRuntimeRootBase, arrangement.runtimeRootBase)));
+  }).pipe(Effect.provideService(NativeRuntimeRootBase, arrangement.runtimeRootBase));
 
 it.live(
   "an orphan reclaim removes the socket directory of a session stack whose owner is gone",

@@ -20,6 +20,9 @@
     "lint:actions:check": {
       "cache": false
     },
+    "policy:check": {
+      "cache": false
+    },
     "fmt:check": {
       "cache": false
     },
@@ -46,6 +49,10 @@
     "test:e2e:run": {
       "cache": false,
       "passThroughEnv": ["*"]
+    },
+    "supabase#types:check": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/cli-e2e/src/server/pg-mock.ts"]
     },
     "supabase#build": {
       "cache": true,

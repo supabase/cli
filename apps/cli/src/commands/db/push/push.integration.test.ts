@@ -107,7 +107,7 @@ function mockResolver(
           target: input.target,
         } satisfies ResolvedDbConnection;
       }),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
   return { layer, calls };
 }
@@ -254,7 +254,7 @@ function setup(
               source: "file",
               matchesLinkedRef: true,
             }),
-    resolveOptional: () => Effect.succeed(Option.some(opts.projectRef ?? VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(opts.projectRef ?? VALID_REF),
     promptProjectRef: () => Effect.succeed(opts.projectRef ?? VALID_REF),
   });
 

@@ -21,7 +21,7 @@ import { commandSettingsLayer } from "../config/command-settings.layer.ts";
 import { debugLoggerLayer } from "../command-internal/debug-logger.layer.ts";
 import { commandCredentialsLayer } from "./command-credentials.layer.ts";
 import { CommandCredentials } from "./command-credentials.service.ts";
-import { DeleteTokenError, InvalidAccessTokenError, NotLoggedInError } from "./errors.ts";
+import { InvalidAccessTokenError } from "./errors.ts";
 
 const path = Effect.runSync(Effect.provide(Path.Path, BunPath.layer));
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -879,9 +879,3 @@ describe("commandCredentialsLayer.deleteProjectCredential", () => {
     },
   );
 });
-
-// Kept to avoid an unused-import lint error; the classes are only referenced by name in
-// assertions above.
-void InvalidAccessTokenError;
-void DeleteTokenError;
-void NotLoggedInError;

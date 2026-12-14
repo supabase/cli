@@ -9,7 +9,7 @@
 
 import type { CliConfig } from "@supabase/config";
 
-import { localDbContainerId } from "../docker-ids.ts";
+import { localDbContainerId, localDbNetworkAlias } from "../docker-ids.ts";
 import { encodeToml } from "../output.encoders.ts";
 import { POSTGRES_DEFAULT_ROOT_KEY } from "../local-config-values.ts";
 import type { StartContainerSpec } from "./docker-create-args.ts";
@@ -57,7 +57,7 @@ const POSTGRES_HEALTHCHECK_TEST: ReadonlyArray<string> = [
   "5432",
 ];
 
-/** Docker network aliases for the Postgres container. */
+/** Shared Docker network aliases; {@link localDbNetworkAlias} adds the project-specific one. */
 const POSTGRES_NETWORK_ALIASES: ReadonlyArray<string> = ["db", "db.supabase.internal"];
 
 /** Version threshold below which `POSTGRES_INITDB_ARGS` gets a `--lc-collate=C.UTF-8` override. */
@@ -295,7 +295,7 @@ export function buildPostgresStartContainerSpec(
     },
     restartPolicy: "unless-stopped",
     networkId: input.networkId,
-    networkAliases: POSTGRES_NETWORK_ALIASES,
+    networkAliases: [...POSTGRES_NETWORK_ALIASES, localDbNetworkAlias(input.projectId)],
     labels: {},
   };
 }

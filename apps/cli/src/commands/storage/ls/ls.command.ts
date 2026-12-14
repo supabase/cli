@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -39,17 +38,11 @@ export const storageLsCommand = Command.make("ls", config).pipe(
   ]),
   withPermissions(STORAGE_PERMISSIONS),
   Command.withHandler((flags) =>
-    Effect.gen(function* () {
-      yield* requiredExperimentalAccess.check;
-      const telemetryFlags = {
-        recursive: flags.recursive,
-      };
-      return yield* storageLs(flags).pipe(withCommandTelemetry({ flags: telemetryFlags }));
-    }).pipe(withJsonErrorHandling),
+    storageLs(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
+  requiredExperimentalAccess.enforce,
   Command.provide(storageGatewayRuntimeLayer(["storage", "ls"])),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
-  requiredExperimentalAccess.annotate,
   withTargetPolicy({ group: "selectable", consent: "none", consentExemptReason: "read-only" }),
 );

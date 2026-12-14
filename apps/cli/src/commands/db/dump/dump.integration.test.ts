@@ -203,19 +203,17 @@ const managedDumpStackApi = (runtime: "native" | "docker") => {
     open: () => Effect.succeed(stack),
     discover: () => Effect.die("unused"),
     find: () =>
-      Effect.succeed(
-        Option.some({
-          definition: {
-            id,
-            identity: { projectRoot: "/work/project", branchContext: "main", stackName: "default" },
-            runtime,
-            instances: [],
-            composition: { members: [{ id, activation: "eager" as const }], dependencies: [] },
-            lifetime: "detached" as const,
-          },
-          host: undefined,
-        }),
-      ),
+      Effect.succeedSome({
+        definition: {
+          id,
+          identity: { projectRoot: "/work/project", branchContext: "main", stackName: "default" },
+          runtime,
+          instances: [],
+          composition: { members: [{ id, activation: "eager" as const }], dependencies: [] },
+          lifetime: "detached" as const,
+        },
+        host: undefined,
+      }),
     findDeleted: () => Effect.die("unused"),
   });
 };
@@ -314,7 +312,7 @@ function mockProjectRefResolver(opts: {
             matchesLinkedRef: true,
           });
     },
-    resolveOptional: () => Effect.succeed(Option.some(opts.ref ?? VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(opts.ref ?? VALID_REF),
     promptProjectRef: () => Effect.succeed(opts.ref ?? VALID_REF),
   });
   return { layer };

@@ -6,6 +6,7 @@ import { resolveExperimentalFeature } from "../shared/config/experimental-featur
 import { Output } from "../shared/output/output.service.ts";
 import { agentDetected } from "./agent-mode.ts";
 import { type ConfigFileRef, configSetting } from "./config-advice.ts";
+import { emitNudge } from "./nudge.ts";
 import { type ShellPlatform, shellQuoteArgument } from "./shell-quote.ts";
 
 const DOCS_URL =
@@ -67,13 +68,6 @@ const nudgeAudience = Effect.gen(function* () {
   if (optedOut) return undefined;
   if (yield* agentDetected) return "agent" as const;
   return output.interactive ? ("human" as const) : undefined;
-});
-
-/** Text mode writes to stderr so piped stdout stays clean; other formats use `output.info`. */
-const emitNudge = Effect.fnUntraced(function* (message: string) {
-  const output = yield* Output;
-  if (output.format === "text") return yield* output.raw(`${message}\n`, "stderr");
-  return yield* output.info(message);
 });
 
 /**

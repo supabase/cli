@@ -128,9 +128,14 @@ Local-runtime commands also carry properties that split error rates by runtime:
 `skill display` records `skill_topic` on success: the canonical topic it printed (`overview`,
 growing with the topic registry), never the raw input.
 
-Flag capture is intentionally conservative: `flags` records only flags changed on the command
-line, and redacts each value unless it is boolean, a choice flag, or listed in the command's
-`safeFlags`.
+Native CLI events record only explicitly supplied flags, not defaults. A flag's long spelling and
+parser-declared short aliases share one canonical key, even if more than one spelling is supplied
+in the same invocation. Value disclosure is unchanged: free-form inputs stay redacted, and
+booleans, telemetry-approved choices, `safeFlags`, and target metadata follow their existing rules.
+
+This is a measurement break for flag-usage series: older native events excluded some short
+spellings, so counts for those flags can rise even if usage has not changed. Segment comparisons
+by whether the client includes this change. Historical events are not backfilled.
 
 Current milestone events include:
 

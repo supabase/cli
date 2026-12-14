@@ -122,6 +122,10 @@ function mockSpawner() {
         stderr: Stream.empty,
         all: Stream.empty,
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+        exitStatus: Effect.succeed({
+          _tag: "Exited" as const,
+          code: ChildProcessSpawner.ExitCode(exitCode),
+        }),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,
@@ -191,13 +195,14 @@ describe("createShadowDatabase / removeShadowDatabase", () => {
             "--label",
             "com.supabase.cli.project=proj",
             "--label",
-            "com.docker.compose.project=proj",
+            "com.docker.compose.project=supabase_proj",
             "supabase_network_proj",
           ]);
           expect(networkCreateIdx).toBeGreaterThanOrEqual(0);
           expect(networkCreateIdx).toBeLessThan(createIdx);
           expect(mock.spawned[createIdx]).not.toContain("--name");
           expect(mock.spawned[createIdx]).toContain("--rm");
+          expect(mock.spawned[createIdx]).not.toContain("com.docker.compose.oneoff=False");
           // The flag is rendered into the entrypoint script, the last `docker create` argv element.
           const script = mock.spawned[createIdx]?.at(-1) ?? "";
           expect(script).toContain(

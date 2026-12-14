@@ -44,6 +44,10 @@ function mockSpawner(
               : Stream.empty,
           all: Stream.empty,
           exitCode: Deferred.await(exitDeferred),
+          exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+            _tag: "Exited" as const,
+            code,
+          })),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -67,6 +71,10 @@ function mockSpawner(
             : Stream.empty,
         all: Stream.empty,
         exitCode: Deferred.await(exitDeferred),
+        exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+          _tag: "Exited" as const,
+          code,
+        })),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,

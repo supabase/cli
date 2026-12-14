@@ -4,7 +4,27 @@ import * as Schema from "effect/Schema";
 export const OpenString = Schema.declare(
   (value: unknown): value is string & {} => typeof value === "string",
 );
-// non-recursive definitions
+// definitions
+export type JsonValue_Output =
+  | string
+  | number
+  | boolean
+  | null
+  | globalThis.ReadonlyArray<JsonValue_Output>
+  | { readonly [x: string]: JsonValue_Output };
+export const JsonValue_Output = Schema.Union([
+  Schema.Union([
+    Schema.String,
+    Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
+    Schema.Boolean,
+    Schema.Null,
+  ]),
+  Schema.Array(Schema.suspend((): Schema.Codec<JsonValue_Output> => JsonValue_Output)),
+  Schema.Record(
+    Schema.String,
+    Schema.suspend((): Schema.Codec<JsonValue_Output> => JsonValue_Output),
+  ),
+]).annotate({ description: "Any JSON-serializable value", identifier: "JsonValue_Output" });
 export const SupavisorConfigResponse_Output = Schema.Struct({
   identifier: Schema.String,
   database_type: Schema.Union([Schema.Literals(["PRIMARY", "READ_REPLICA"]), OpenString]),
@@ -357,27 +377,6 @@ export const ThirdPartyAuth_Output = Schema.Struct({
   updated_at: Schema.String,
   resolved_at: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
 }).annotate({ identifier: "ThirdPartyAuth_Output" });
-// recursive definitions
-export type JsonValue_Output =
-  | string
-  | number
-  | boolean
-  | null
-  | ReadonlyArray<JsonValue_Output>
-  | { readonly [x: string]: JsonValue_Output };
-export const JsonValue_Output = Schema.Union([
-  Schema.Union([
-    Schema.String,
-    Schema.Number.check(Schema.isFinite().annotate({ expected: "a finite number" })),
-    Schema.Boolean,
-    Schema.Null,
-  ]),
-  Schema.Array(Schema.suspend((): Schema.Codec<JsonValue_Output> => JsonValue_Output)),
-  Schema.Record(
-    Schema.String,
-    Schema.suspend((): Schema.Codec<JsonValue_Output> => JsonValue_Output),
-  ),
-]).annotate({ description: "Any JSON-serializable value", identifier: "JsonValue_Output" });
 // binary input helpers
 export const BinaryInput = Schema.Union([
   Schema.Uint8Array,
@@ -12985,12 +12984,6 @@ export const V2CreateWarehouseSetupInput = Schema.Struct({
         description:
           "Complete selection of schemas and individual tables to copy, replacing the previous selection. Schema targets expand to the eligible tables present when the request is processed. An empty array asynchronously disables Warehouse while retaining its data. Prefer DELETE to disable Warehouse; poll setup-status for completion.",
       }),
-      install_fdw: Schema.optionalKey(
-        Schema.Boolean.annotate({
-          description:
-            "Whether to configure and install the Warehouse FDW in the project database. Defaults to false. Ignored when targets is empty.",
-        }),
-      ),
     }),
   }),
 });
@@ -13732,12 +13725,6 @@ export const V2EnableWarehouseInput = Schema.Struct({
               expected: "a string matching the RegExp ^[a-z]+$",
             }),
           ),
-      ),
-      install_fdw: Schema.optionalKey(
-        Schema.Boolean.annotate({
-          description:
-            "Whether to configure and install the Warehouse FDW in the project database. Defaults to false. Ignored when targets is empty.",
-        }),
       ),
       schema: Schema.String.annotate({
         description:
@@ -15491,7 +15478,6 @@ export const V2GetWarehouseSetupInput = Schema.Struct({
         expected: "a string matching the RegExp ^[a-z]+$",
       }),
     ),
-  inspect_fdw: Schema.optionalKey(Schema.Literals(["true", "false"])),
   selection_id: Schema.optionalKey(
     Schema.String.check(
       Schema.isPattern(new RegExp("^[a-f0-9]{64}$", "u")).annotate({
@@ -15552,13 +15538,13 @@ export const V2GetWarehouseSetupOutput = Schema.Struct({
       steps: Schema.Array(
         Schema.Struct({
           name: Schema.Union([
-            Schema.Literals(["warehouse_pipeline", "warehouse_copy", "warehouse_fdw"]).annotate({
+            Schema.Literals(["warehouse_pipeline", "warehouse_copy"]).annotate({
               description: "Observable Warehouse setup phase",
             }),
             OpenString,
           ]),
           status: Schema.Union([
-            Schema.Literals(["waiting", "running", "completed", "skipped", "error"]).annotate({
+            Schema.Literals(["waiting", "running", "completed", "error"]).annotate({
               description: "Derived Warehouse setup step status",
             }),
             OpenString,
@@ -15634,35 +15620,6 @@ export const V2GetWarehouseSetupOutput = Schema.Struct({
           replication_state: Schema.Union([Schema.String, Schema.Null]),
         }),
       ),
-      fdw_status: Schema.Union([
-        Schema.Struct({
-          extension_available: Schema.Boolean.annotate({
-            description:
-              "Whether fdw_warehouse is available to install on the project database instance",
-          }),
-          extension_installed: Schema.Boolean.annotate({
-            description: "Whether the fdw_warehouse extension exists in the project database",
-          }),
-          wrapper_installed: Schema.Boolean.annotate({
-            description:
-              "Whether the Warehouse foreign data wrapper exists in the project database",
-          }),
-          server_configured: Schema.Boolean.annotate({
-            description: "Whether the Warehouse foreign server exists in the project database",
-          }),
-          schema_created: Schema.Boolean.annotate({
-            description: "Whether the local Warehouse schema exists in the project database",
-          }),
-          foreign_schema_imported: Schema.Boolean.annotate({
-            description:
-              "Whether the Warehouse foreign schema import has exposed the Warehouse snapshots table",
-          }),
-        }).annotate({
-          description:
-            "Project database FDW setup markers; null during or after teardown, when setup inspection is inapplicable.",
-        }),
-        Schema.Null,
-      ]),
       status: Schema.Union([
         Schema.Literals(["running", "succeeded", "failed"]).annotate({
           description:
@@ -18781,12 +18738,41 @@ export const V2OrganizationsSlugWebhooksEndpointsIdDeliveriesGetInput = Schema.S
       ),
       size: Schema.optionalKey(
         Schema.String.annotate({
-          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+          description:
+            "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
         }).check(
           Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
             expected: "a string matching the RegExp ^-?\\d+$",
           }),
         ),
+      ),
+    }),
+  ),
+  filter: Schema.optionalKey(
+    Schema.Struct({
+      status: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by status:\n\n  - `pending`\n- `success`\n- `failure`\n- `skipped`\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+        }),
+      ),
+      response_code: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by response's HTTP status code.\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.\n- `lt` - Less than: `lt(value)`.\n- `lte` - Less than or equal: `lte(value)`.\n- `gt` - Greater than: `gt(value)`.\n- `gte` - Greater than or equal: `gte(value)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+        }),
+      ),
+      attempt_timestamp: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by attempt timestamp.\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `lt` - Less than: `lt(value)`.\n- `lte` - Less than or equal: `lte(value)`.\n- `gt` - Greater than: `gt(value)`.\n- `gte` - Greater than or equal: `gte(value)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+        }),
+      ),
+      "event.type": Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by their event's type:\n\n  \n  - `v1.project.paused`\n- `v1.project.created`\n- `v1.project.restored`\n- `v1.project.transferred`\n- `v1.project.removed`\n- `v1.project.restarted`\n- `v1.project.status.changed`\n- `v1.project.backup.started`\n- `v1.project.branch.created`\n- `v1.project.branch.updated`\n- `v1.project.branch.removed`\n- `v1.project.secrets.leaked`\n- `v1.organization.member.invitation.created`\n- `v1.organization.member.invitation.canceled`\n- `v1.organization.member.added`\n- `v1.organization.member.removed`\n- `v1.organization.member.role.assigned`\n- `v1.organization.member.role.removed`\n- `v1.organization.member.role.updated`\n- `v1.organization.billing.plan.upgraded`\n- `v1.organization.billing.plan.downgraded`\n- `v1.organization.secrets.leaked`\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.",
+        }),
       ),
     }),
   ),
@@ -20384,12 +20370,41 @@ export const V2ProjectsRefWebhooksEndpointsIdDeliveriesGetInput = Schema.Struct(
       ),
       size: Schema.optionalKey(
         Schema.String.annotate({
-          description: "Up to how many records to return.\n\nMinimum: 1. Maximum: 100.",
+          description:
+            "String-encoded number specifying up to how many records to return. Default: 20.\n\nMinimum: 1. Maximum: 100.",
         }).check(
           Schema.isPattern(new RegExp("^-?\\d+$", "u")).annotate({
             expected: "a string matching the RegExp ^-?\\d+$",
           }),
         ),
+      ),
+    }),
+  ),
+  filter: Schema.optionalKey(
+    Schema.Struct({
+      status: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by status:\n\n  - `pending`\n- `success`\n- `failure`\n- `skipped`\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+        }),
+      ),
+      response_code: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by response's HTTP status code.\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.\n- `lt` - Less than: `lt(value)`.\n- `lte` - Less than or equal: `lte(value)`.\n- `gt` - Greater than: `gt(value)`.\n- `gte` - Greater than or equal: `gte(value)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+        }),
+      ),
+      attempt_timestamp: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by attempt timestamp.\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `lt` - Less than: `lt(value)`.\n- `lte` - Less than or equal: `lte(value)`.\n- `gt` - Greater than: `gt(value)`.\n- `gte` - Greater than or equal: `gte(value)`.\n- `and` - Logical AND of multiple conditions: `and(gt(v1),lt(v2))`. Supports 1 level of nesting.\n- `or` - Logical OR of multiple conditions: `or(v1,gt(v2))`. Supports 1 level of nesting.",
+        }),
+      ),
+      "event.type": Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Filter deliveries by their event's type:\n\n  \n  - `v1.project.paused`\n- `v1.project.created`\n- `v1.project.restored`\n- `v1.project.transferred`\n- `v1.project.removed`\n- `v1.project.restarted`\n- `v1.project.status.changed`\n- `v1.project.backup.started`\n- `v1.project.branch.created`\n- `v1.project.branch.updated`\n- `v1.project.branch.removed`\n- `v1.project.secrets.leaked`\n- `v1.organization.member.invitation.created`\n- `v1.organization.member.invitation.canceled`\n- `v1.organization.member.added`\n- `v1.organization.member.removed`\n- `v1.organization.member.role.assigned`\n- `v1.organization.member.role.removed`\n- `v1.organization.member.role.updated`\n- `v1.organization.billing.plan.upgraded`\n- `v1.organization.billing.plan.downgraded`\n- `v1.organization.secrets.leaked`\n\nOnly __the operand__ needs to be URL-encoded.\n`[](),` can be passed either URL-encoded or unencoded.\n\nSupports the following operators:\n- `eq` - Equal: `<value>` or `eq(value)`.\n- `neq` - Not equal: `neq(value)`.\n- `in` - Value must equal at least one item from the list: `in(value1,value2,...)`.",
+        }),
       ),
     }),
   ),
@@ -26030,7 +26045,7 @@ export const operationDefinitions = {
   v2CreateWarehouseSetup: {
     id: "v2CreateWarehouseSetup",
     description:
-      "Replaces the full selection, preserving existing placement and destination settings. Resolves source identities under the mutation lock. Empty selections asynchronously disable Warehouse while retaining data. FDW installation is opt-in. Acceptance does not imply completed synchronization.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Replaces the full selection, preserving existing placement and destination settings. Resolves source identities under the mutation lock. Empty selections asynchronously disable Warehouse while retaining data. Acceptance does not imply completed synchronization.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "POST",
     path: "/v2/projects/{ref}/warehouse/setups",
     pathParams: ["ref"],
@@ -26194,7 +26209,7 @@ export const operationDefinitions = {
   v2DisableWarehouse: {
     id: "v2DisableWarehouse",
     description:
-      "Stops replication and removes the Warehouse publication, FDW and dependent foreign tables, reader group, catalog access and query routing asynchronously. Stored Warehouse data is retained by default. Set delete_data=true to permanently delete the managed catalog schema and dedicated Storage bucket; destination SQL and Storage write permissions are also required. Legacy shared buckets and source Postgres tables are preserved. Reader memberships are not restored on re-enablement. Safe retries return the existing cleanup identity; changing an in-progress data policy returns a conflict. Poll the linked teardown for completion or partial cleanup failures.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Stops replication and removes the Warehouse publication, reader group, catalog access and query routing asynchronously. Stored Warehouse data is retained by default. Set delete_data=true to permanently delete the managed catalog schema and dedicated Storage bucket; destination SQL and Storage write permissions are also required. Legacy shared buckets and source Postgres tables are preserved. Reader memberships are not restored on re-enablement. Safe retries return the existing cleanup identity; changing an in-progress data policy returns a conflict. Poll the linked teardown for completion or partial cleanup failures.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "DELETE",
     path: "/v2/projects/{ref}/warehouse",
     pathParams: ["ref"],
@@ -26346,11 +26361,11 @@ export const operationDefinitions = {
   v2GetWarehouseSetup: {
     id: "v2GetWarehouseSetup",
     description:
-      "Returns setup phases, linked tables, pipeline and routing state, cleanup errors, and optional FDW inspection. Set inspect_fdw=false to skip database FDW inspection. A null table replication_state means no observation is available. Status succeeded requires initial copy, a running pipeline and ready routing; it does not verify query connectivity. Pass the selection_id returned by enable to reject a changed selection while waiting.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Returns setup phases, linked tables, pipeline and routing state, and cleanup errors. A null table replication_state means no observation is available. Status succeeded requires initial copy, a running pipeline and ready routing; it does not verify query connectivity. Pass the selection_id returned by enable to reject a changed selection while waiting.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "GET",
     path: "/v2/projects/{ref}/warehouse/setups/current",
     pathParams: ["ref"],
-    queryParams: ["inspect_fdw", "selection_id"],
+    queryParams: ["selection_id"],
     headerParams: [],
     requestBody: { kind: "none" },
     response: { kind: "json" },
@@ -26360,7 +26375,7 @@ export const operationDefinitions = {
   v2GetWarehouseStatus: {
     id: "v2GetWarehouseStatus",
     description:
-      "Returns provisioning, configured compute, replication, cleanup lifecycle and supported capabilities, including when individual dependencies are unavailable. Enabled Warehouse state is independent of the selected table count. Readiness is inferred from configuration and replication; query connectivity is not checked. Does not inspect the FDW. Observation timestamps are retrieval times, separate from table sync lag, pipeline apply lag and feedback age. Read access remains available without a replication entitlement; mutation endpoints enforce their own entitlements and permissions. Runtime diagnostics classify current failures. Table errors and progress are explicitly current, last-known or unavailable; they do not establish completion of a particular restart or resync. Capabilities describe Management API operations: workload_metrics includes query-stats and capacity; query_explain does not describe SQL EXPLAIN through the Warehouse connection.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Returns provisioning, configured compute, replication, cleanup lifecycle and supported capabilities, including when individual dependencies are unavailable. Enabled Warehouse state is independent of the selected table count. Readiness is inferred from configuration and replication; query connectivity is not checked. Observation timestamps are retrieval times, separate from table sync lag, pipeline apply lag and feedback age. Read access remains available without a replication entitlement; mutation endpoints enforce their own entitlements and permissions. Runtime diagnostics classify current failures. Table errors and progress are explicitly current, last-known or unavailable; they do not establish completion of a particular restart or resync. Capabilities describe Management API operations: workload_metrics includes query-stats and capacity; query_explain does not describe SQL EXPLAIN through the Warehouse connection.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "GET",
     path: "/v2/projects/{ref}/warehouse/status",
     pathParams: ["ref"],
@@ -26416,7 +26431,7 @@ export const operationDefinitions = {
   v2GetWarehouseTeardown: {
     id: "v2GetWarehouseTeardown",
     description:
-      "Reads the current durable cleanup state without contacting ETL or inspecting the FDW. Disabling means cleanup is in progress; disabled means cleanup completed; deletion_failed means cleanup may be partial. The original data policy and failure reason remain available. Optionally supply operation_id to observe a specific disable attempt. Returns a conflict if no cleanup state is available or the supplied identity does not match the current operation.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Reads the current durable cleanup state without contacting ETL. Disabling means cleanup is in progress; disabled means cleanup completed; deletion_failed means cleanup may be partial. The original data policy and failure reason remain available. Optionally supply operation_id to observe a specific disable attempt. Returns a conflict if no cleanup state is available or the supplied identity does not match the current operation.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "GET",
     path: "/v2/projects/{ref}/warehouse/teardowns/current",
     pathParams: ["ref"],
@@ -26681,7 +26696,7 @@ export const operationDefinitions = {
     method: "GET",
     path: "/v2/organizations/{slug}/webhooks/endpoints/{id}/deliveries",
     pathParams: ["slug", "id"],
-    queryParams: ["page"],
+    queryParams: ["page", "filter"],
     headerParams: [],
     requestBody: { kind: "none" },
     response: { kind: "json" },
@@ -26869,7 +26884,7 @@ export const operationDefinitions = {
     method: "GET",
     path: "/v2/projects/{ref}/webhooks/endpoints/{id}/deliveries",
     pathParams: ["ref", "id"],
-    queryParams: ["page"],
+    queryParams: ["page", "filter"],
     headerParams: [],
     requestBody: { kind: "none" },
     response: { kind: "json" },

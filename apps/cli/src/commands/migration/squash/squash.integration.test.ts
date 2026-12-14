@@ -62,7 +62,7 @@ import {
 import type { OutputFormat } from "../../../shared/output/types.ts";
 import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts";
 import { ProjectRefResolver } from "../../../config/project-ref.service.ts";
-import { INTERNAL_SCHEMAS } from "../../../command-internal/pg-dump.env.ts";
+import { MANAGED_SCHEMAS } from "../../../command-internal/supabase-managed.ts";
 import { dumpSchemaScript } from "../../../command-internal/pg-dump.scripts.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import type {
@@ -93,8 +93,11 @@ import {
   MigrationSquashMissingVersionError,
   MigrationSquashWriteError,
 } from "./squash.errors.ts";
-import { migrationSquash } from "./squash.handler.ts";
+import { testMigration } from "../migration.test-helper.ts";
+import { migrationSquashDeclaration } from "./squash.command.ts";
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
+
+const migrationSquash = testMigration("squash", migrationSquashDeclaration);
 
 // Distinguishes squash's three pg_dump containers from the shadow's setup jobs by env:
 // only a pg_dump invocation carries PGDATABASE. Among dump calls, the first two sharing
@@ -332,7 +335,7 @@ function fakeServices(workdir: string, opts: SetupOpts = {}) {
         target: input.target,
       } satisfies ResolvedDbConnection);
     },
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 
   const debugLogs: Array<string> = [];
@@ -427,7 +430,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
             source: Option.isSome(flagValue) ? ("flag" as const) : ("file" as const),
             matchesLinkedRef: Option.isNone(flagValue),
           }),
-    resolveOptional: () => Effect.succeed(Option.some(VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(VALID_REF),
     promptProjectRef: () => Effect.succeed(VALID_REF),
   });
 
@@ -724,7 +727,7 @@ describe("migration squash", () => {
           expect(after?.env["EXTRA_FLAGS"]).toBe("--schema=auth|storage");
           expect(after?.env["EXCLUDED_SCHEMAS"]).toBeUndefined();
           expect(full?.env["EXTRA_FLAGS"]).toBeUndefined();
-          expect(full?.env["EXCLUDED_SCHEMAS"]).toBe(INTERNAL_SCHEMAS.join("|"));
+          expect(full?.env["EXCLUDED_SCHEMAS"]).toBe(MANAGED_SCHEMAS.join("|"));
         }).pipe(Effect.provide(s.layer));
       },
     );
@@ -1076,8 +1079,8 @@ describe("migration squash", () => {
           yield* seedMigration(tmp.current, "0_init.sql");
           yield* seedMigration(tmp.current, "1_target.sql");
           yield* migrationSquash(flags());
-          const success = s.out.messages.find((m) => m.type === "success");
-          expect(success?.data).toMatchObject({
+          const success = JSON.parse(s.out.stdoutText);
+          expect(success).toMatchObject({
             removed: [],
             removeFailures: [
               {
@@ -1446,20 +1449,15 @@ describe("migration squash", () => {
       return Effect.gen(function* () {
         yield* seedMigration(tmp.current, "0_init.sql");
         yield* migrationSquash(flags());
-        expect(s.out.messages).toContainEqual(
-          expect.objectContaining({
-            type: "success",
-            message: "Migrations squashed",
-            data: {
-              squashedInto: "supabase/migrations/0_init.sql",
-              removed: [],
-              removeFailures: [],
-              alreadyEarliest: true,
-              isLocal: true,
-              baselinedVersion: null,
-            },
-          }),
-        );
+        expect(JSON.parse(s.out.stdoutText)).toEqual({
+          squashedInto: "supabase/migrations/0_init.sql",
+          removed: [],
+          removeFailures: [],
+          alreadyEarliest: true,
+          isLocal: true,
+          baselinedVersion: null,
+          message: "Migrations squashed",
+        });
       }).pipe(Effect.provide(s.layer));
     });
 
@@ -1478,7 +1476,7 @@ describe("migration squash", () => {
       return Effect.gen(function* () {
         yield* seedMigration(tmp.current, "0_init.sql");
         yield* migrationSquash(flags());
-        expect(s.out.messages.some((m) => m.type === "success")).toBe(true);
+        expect(s.out.events.filter((event) => event.type === "result")).toHaveLength(1);
         expect(stderr(s.out)).toContain("is already the earliest migration.");
       }).pipe(Effect.provide(s.layer));
     });
@@ -1495,17 +1493,18 @@ describe("migration squash", () => {
         yield* seedMigration(tmp.current, "0_init.sql", "create table a (id int);\n");
         yield* seedMigration(tmp.current, "1_target.sql", "create table b (id int);\n");
         yield* migrationSquash(flags({ remote: Option.some({ _tag: "Linked" }) }));
-        const success = s.out.messages.find((m) => m.type === "success");
+        const success = JSON.parse(s.out.stdoutText);
         // "1_target.sql" is the sole surviving file once "0_init.sql" is removed, so the
         // empty-version baseline reload (run after the removal) resolves to its own
         // version, "1", matching squashedInto below.
-        expect(success?.data).toEqual({
+        expect(success).toEqual({
           squashedInto: "supabase/migrations/1_target.sql",
           removed: ["supabase/migrations/0_init.sql"],
           removeFailures: [],
           alreadyEarliest: false,
           isLocal: false,
           baselinedVersion: "1",
+          message: "Migrations squashed",
         });
       }).pipe(Effect.provide(s.layer));
     });

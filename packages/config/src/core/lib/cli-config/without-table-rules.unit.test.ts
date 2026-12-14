@@ -8,6 +8,7 @@ import {
   cliConfigSmsProviderIssues,
   cliConfigSmtpIssues,
   cliConfigStandIn,
+  cliConfigThirdPartyCustomIssues,
   collectCliConfigEnvReferences,
   decodeCliConfigWithoutTableRules,
 } from "../../../internal/index.ts";
@@ -31,6 +32,8 @@ describe("decodeCliConfigWithoutTableRules", () => {
       { auth: { sms: { twilio: { enabled: true } } } },
       { local: { services: { database: { version: "1.0-r01" } } } },
       { db: { migrations: { checks: { rls_disabled_in_pubic: "error" } } } },
+      { auth: { third_party: { custom: { "key-cloak": { enabled: true } } } } },
+      { auth: { third_party: { custom: { KeyCloak: { enabled: true } } } } },
     ];
     for (const document of documents) {
       expect(decodesFully(document)).toBe(false);
@@ -126,6 +129,51 @@ describe("table rule checks", () => {
     agree(
       accepting,
       cliConfigServiceVersionIssues(decodeLeniently(accepting).local?.services ?? {}).length,
+    );
+  });
+
+  test("custom third-party issuer names", () => {
+    const rejecting = {
+      auth: {
+        third_party: {
+          custom: {
+            keycloak: { enabled: true, issuer_url: "http://localhost:8080/realms/demo" },
+            "key-cloak": {},
+            KeyCloak: {},
+            "2fa": {},
+          },
+        },
+      },
+    };
+    const issues = cliConfigThirdPartyCustomIssues(
+      decodeLeniently(rejecting).auth.third_party.custom ?? {},
+    );
+    expect(issues).toEqual([
+      {
+        path: ["key-cloak"],
+        message:
+          "Invalid config: auth.third_party.custom.key-cloak must be named with lowercase letters, digits and underscores, starting with a letter.",
+      },
+      {
+        path: ["KeyCloak"],
+        message:
+          "Invalid config: auth.third_party.custom.KeyCloak must be named with lowercase letters, digits and underscores, starting with a letter.",
+      },
+      {
+        path: ["2fa"],
+        message:
+          "Invalid config: auth.third_party.custom.2fa must be named with lowercase letters, digits and underscores, starting with a letter.",
+      },
+    ]);
+    agree(rejecting, issues.length);
+    const accepting = { auth: { third_party: { custom: { keycloak_2: { enabled: true } } } } };
+    expect(decodeLeniently(accepting).auth.third_party.custom).toEqual({
+      keycloak_2: { enabled: true },
+    });
+    agree(
+      accepting,
+      cliConfigThirdPartyCustomIssues(decodeLeniently(accepting).auth.third_party.custom ?? {})
+        .length,
     );
   });
 

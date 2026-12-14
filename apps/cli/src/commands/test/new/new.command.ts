@@ -49,9 +49,6 @@ export const testNewCommand = Command.make("new", config).pipe(
       withCommandTelemetry({
         flags,
         config,
-        // Without this, `-t pgtap` never resolves to the canonical `template` name in
-        // extractChangedFlagNames, so it wouldn't appear in telemetry at all.
-        aliases: { t: "template" },
       }),
       withJsonErrorHandling,
     ),

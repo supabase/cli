@@ -140,10 +140,10 @@ const observeDatabase = Effect.fn("StackLocalDatabase.observe")(function* (stack
   const database = yield* databaseFromStack(stack);
   if (database === undefined) return undefined;
   const observation = yield* database.status.pipe(
-    Effect.map(Option.some),
+    Effect.asSome,
     Effect.catchIf(
       (cause) => cause.reason === "owner-unavailable",
-      () => Effect.succeed(Option.none()),
+      () => Effect.succeedNone,
     ),
   );
   return { database, observation };
@@ -225,8 +225,9 @@ export const stackRequireProjectRuntime: Effect.Effect<
   StackRuntimeUnavailableError,
   ProjectStackServices
 > = stackProjectRuntime.pipe(
-  Effect.flatMap((runtime) =>
-    runtime === undefined ? Effect.fail(RUNTIME_UNAVAILABLE) : Effect.succeed(runtime),
+  Effect.filterOrFail(
+    (runtime) => runtime !== undefined,
+    () => RUNTIME_UNAVAILABLE,
   ),
 );
 
@@ -291,13 +292,26 @@ export const stackLocalDatabaseConn: Effect.Effect<
   ProjectStackServices
 > = stackLocalDatabaseUrl.pipe(
   Effect.flatMap((url) => parseConnectionString(url)),
-  Effect.flatMap((conn) =>
-    conn === undefined
-      ? Effect.fail(notRunning("failed to parse stack database URL"))
-      : Effect.succeed(conn),
+  Effect.filterOrFail(
+    (conn) => conn !== undefined,
+    () => notRunning("failed to parse stack database URL"),
   ),
   Effect.mapError(unavailable),
 );
+
+/**
+ * Starts the database and waits for readiness. When the preload guard rejects the start, the
+ * database is stopped so the next start can rebind it once the config is fixed. That holds even if
+ * another command launched it: the guard means it cannot run with this config at all. Any other
+ * failure, such as a readiness timeout, leaves it to the owner's later re-checks.
+ */
+export const startDatabaseOrStop = (database: Pick<DatabaseInstance, "start" | "ready" | "stop">) =>
+  database.start.pipe(
+    Effect.andThen(database.ready),
+    Effect.tapError((error) =>
+      error.kind === "preload-excluded" ? database.stop.pipe(Effect.ignore) : Effect.void,
+    ),
+  );
 
 /**
  * Starts or resumes the primary database, initializing the catalog on first creation. A selected
@@ -402,20 +416,46 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
       return yield* startFailed({
         message: "The configured credentials conflict with the saved stack credentials",
       });
+    // Read from the saved creation: an incompatible plan lists only the endpoint paths.
+    const savedCreation = existing?.instances.find(({ id }) => id === currentDatabase.id)?.creation;
+    const preloadKey = (config: {
+      readonly excludedPreloadLibraries?: ReadonlyArray<string> | undefined;
+      readonly plpgsqlCheckPreload?: string | undefined;
+    }) =>
+      JSON.stringify([
+        config.excludedPreloadLibraries ?? [],
+        config.plpgsqlCheckPreload ?? "shared",
+      ]);
+    const preloadChanged =
+      savedCreation?.service === "database" &&
+      preloadKey(savedCreation.config) !== preloadKey(databaseCreation.config);
     if (Option.isSome(yield* databaseReady(stack).pipe(Effect.mapError(startFailed)))) {
-      yield* applyStackWebhooksOnly(currentDatabase, toml.webhooksEnabled).pipe(
+      if (preloadChanged)
+        yield* output.info(
+          `The preload settings changed but the running database keeps the ones it started with. Run \`supabase stack stop --stack ${stack.id}\`, then \`supabase stack start --stack ${stack.id}\` to apply them.`,
+        );
+      yield* applyStackWebhooksOnly(currentDatabase, toml.webhooksEnabled, stack.id).pipe(
         Effect.mapError(startFailed),
       );
       return "already-running" as const;
     }
-    const pinChanged = planned.some(
-      (entry) =>
-        entry.id === currentDatabase.id &&
-        entry.change === "changed" &&
-        entry.paths.includes("pin"),
-    );
-    // A stopped database starts the selected pin; the instance id and its data stay.
-    const database = pinChanged
+    if (
+      preloadChanged &&
+      planned.some((entry) => entry.id === currentDatabase.id && entry.change === "incompatible")
+    )
+      return yield* startFailed({
+        message: `The database port and its preload settings ([local.services.database] exclude_preload_libraries, plpgsql_check_preload) changed together. Run \`supabase stack stop --stack ${stack.id}\`, then \`supabase stack start --stack ${stack.id}\` to apply both.`,
+      });
+    const rebind =
+      preloadChanged ||
+      planned.some(
+        (entry) =>
+          entry.id === currentDatabase.id &&
+          entry.change === "changed" &&
+          entry.paths.includes("pin"),
+      );
+    // A stopped database starts the selected pin and preload list; the instance id and its data stay.
+    const database = rebind
       ? databaseFor(
           yield* stack.composition
             .supabase([databaseCreation], {
@@ -427,9 +467,8 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
       : currentDatabase;
     if (database === undefined)
       return yield* startFailed({ message: "stack did not rebind the database instance" });
-    yield* database.start.pipe(Effect.mapError(startFailed));
-    yield* database.ready.pipe(Effect.mapError(startFailed));
-    yield* applyStackWebhooksOnly(database, toml.webhooksEnabled).pipe(
+    yield* startDatabaseOrStop(database).pipe(Effect.mapError(startFailed));
+    yield* applyStackWebhooksOnly(database, toml.webhooksEnabled, stack.id).pipe(
       Effect.mapError(startFailed),
     );
     return "started" as const;

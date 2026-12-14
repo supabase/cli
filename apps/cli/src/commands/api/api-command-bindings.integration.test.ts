@@ -300,11 +300,7 @@ const send = (path: ReadonlyArray<string>, argv: ReadonlyArray<string>, status: 
   return withConfigEnv(
     { SUPABASE_ACCESS_TOKEN: VALID_TOKEN, SUPABASE_NO_KEYRING: "1" },
     Command.runWith(warehouseRoot, { version: "0.0.0-test" })(args),
-  ).pipe(
-    withApi(status, sent),
-    Effect.provide(layer),
-    Effect.map(() => sent),
-  );
+  ).pipe(withApi(status, sent), Effect.provide(layer), Effect.as(sent));
 };
 
 describe("generated command bindings", () => {

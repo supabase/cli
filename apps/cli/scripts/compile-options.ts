@@ -11,9 +11,14 @@ export const compileOptions = {
   bytecode: true,
   bytecodeDepth: 2,
   format: "esm",
+  // Keeps the CLI command graph out of the startup of each native service supervisor and the stack
+  // host, which the binary re-executes itself as.
+  splitting: true,
   // `oxfmt` is an optional peer of `@supabase/postgrest-typegen`, loaded only by the default
   // TypeScript formatter; `gen types` supplies its own, so the binary ships without it.
-  external: ["oxfmt"],
+  // `@react-email/render` is an optional peer of `posthog-node`, loaded only by its email
+  // rendering API, which the CLI's telemetry client never calls.
+  external: ["oxfmt", "@react-email/render"],
 } as const satisfies Partial<Bun.BuildConfig>;
 
 /**

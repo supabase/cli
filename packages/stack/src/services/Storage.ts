@@ -5,7 +5,14 @@ import {
   DEFAULT_LOCAL_S3_SECRET_ACCESS_KEY,
 } from "../Defaults.ts";
 import { EndpointIntent, serviceCreation } from "./Recipe.ts";
-import { databaseConnection, requiredInput, localJwtSecret, serviceJwt } from "./ServiceConfig.ts";
+import {
+  databaseConnection,
+  HeapMb,
+  localJwtSecret,
+  nodeHeapEnv,
+  requiredInput,
+  serviceJwt,
+} from "./ServiceConfig.ts";
 import { type ProcessRecipeSpec, type StartupCommand } from "./ProcessRecipe.ts";
 
 export const Config = Schema.Struct({
@@ -25,6 +32,7 @@ export const Config = Schema.Struct({
   vectorDatabaseUrl: Schema.optionalKey(Schema.String),
   vectorMaxBuckets: Schema.optionalKey(Schema.Finite),
   vectorMaxIndexes: Schema.optionalKey(Schema.Finite),
+  heapMb: Schema.optionalKey(HeapMb),
 });
 
 export interface Config extends Schema.Schema.Type<typeof Config> {}
@@ -117,6 +125,7 @@ export const makeSpec = (): ProcessRecipeSpec<Creation> => ({
               IMGPROXY_URL: creation.config.imgproxyUrl,
               IMAGE_TRANSFORMATION_ENABLED: "true",
             }),
+        ...nodeHeapEnv(creation.config.heapMb),
       };
     }),
   args: () => Effect.succeed([]),

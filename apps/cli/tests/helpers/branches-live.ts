@@ -19,6 +19,7 @@ const COMMAND_TIMEOUT = 20_000;
 const POLL_INTERVAL = "2 seconds";
 const READINESS_TIMEOUT = Duration.seconds(60);
 const REMOVAL_TIMEOUT = Duration.seconds(120);
+const CREATE_RETRY_SPACING = "10 seconds";
 const UnknownFromJsonString = Schema.fromJsonString(Schema.Unknown);
 const BranchListItem = Schema.Struct({
   name: Schema.String,
@@ -86,17 +87,15 @@ function command<E>(
 ): Effect.Effect<BranchCliResult, BranchError<E>, never> {
   const response = timeout === undefined ? cli(args) : cli(args, { exitTimeoutMs: timeout });
   return response.pipe(
-    Effect.flatMap((result) =>
-      result.exitCode === 0
-        ? Effect.succeed(result)
-        : Effect.fail(
-            new BranchCommandFailed({
-              phase,
-              exitCode: result.exitCode,
-              stdout: bounded(result.stdout),
-              stderr: bounded(result.stderr),
-            }),
-          ),
+    Effect.filterOrFail(
+      (result) => result.exitCode === 0,
+      (result) =>
+        new BranchCommandFailed({
+          phase,
+          exitCode: result.exitCode,
+          stdout: bounded(result.stdout),
+          stderr: bounded(result.stderr),
+        }),
     ),
   );
 }
@@ -139,10 +138,10 @@ function branchRefFromCreate(
   );
 }
 
-// The platform rejects `branches create` with a 400 when the database it configures restarts, or its
-// TLS connection drops while setting the database password, mid-create.
+// The platform rejects `branches create` when the database it configures restarts or drops its
+// connection while setting the database password, or when its auth check hiccups, mid-create.
 const PLATFORM_TRANSIENT_CREATE_REJECTION =
-  /\b57P01\b|the database system is shutting down|Failed to update password: Client network socket disconnected before secure TLS connection was established/u;
+  /\b57P01\b|the database system is shutting down|Failed to update password: (?:Client network socket disconnected before secure TLS connection was established|Connection terminated unexpectedly)|\bECONNREFUSED\b|\bECONNRESET\b|Failed to check user auth status/u;
 
 function isPlatformTransientCreateRejection(error: unknown): boolean {
   return (
@@ -170,17 +169,18 @@ export function runLiveBranchCreateEffect<E>(
       listed ? removeLiveBranchByNameEffect(cli, project, name) : Effect.succeed(true as const),
     ),
   );
+  // One retry keeps create plus its cleanups inside the live test timeout. The pause comes before
+  // the LIST check so a half-made branch that surfaces during it is still cleared before the retry.
   return create.pipe(
-    Effect.catch((rejected) =>
-      isPlatformTransientCreateRejection(rejected)
-        ? clearRejected.pipe(
-            Effect.mapError(
-              (cleanup) =>
-                new AggregateError([rejected, cleanup], "Branch create retry cleanup failed"),
-            ),
-            Effect.flatMap(() => create),
-          )
-        : Effect.fail(rejected),
+    Effect.catchIf(isPlatformTransientCreateRejection, (rejected) =>
+      Effect.sleep(CREATE_RETRY_SPACING).pipe(
+        Effect.andThen(clearRejected),
+        Effect.mapError(
+          (cleanup) =>
+            new AggregateError([rejected, cleanup], "Branch create retry cleanup failed"),
+        ),
+        Effect.andThen(create),
+      ),
     ),
   );
 }
@@ -352,7 +352,7 @@ function removeBranchEffect<E>(
           schedule: Schedule.spaced(POLL_INTERVAL),
           while: (error) => error instanceof BranchNotReady,
         },
-      ).pipe(Effect.flatMap(() => waitForList));
+      ).pipe(Effect.andThen(waitForList));
   return Effect.timeoutOrElse(acknowledged, {
     duration: REMOVAL_TIMEOUT,
     orElse: () => Effect.fail(new BranchPollTimedOut({ phase: `branch removal ${target}` })),
