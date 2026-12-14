@@ -13,6 +13,7 @@
     "./internal/artifacts": "./src/internal/artifacts.ts",
     "./internal/composition": "./src/internal/composition.ts",
     "./internal/engine": "./src/internal/engine.ts",
+    "./internal/preload": "./src/internal/preload.ts",
     "./internal/release": "./src/internal/release.ts",
     "./internal/test-run-label": "./src/internal/test-run-label.ts"
   },

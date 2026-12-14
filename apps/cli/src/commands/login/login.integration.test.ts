@@ -12,7 +12,11 @@ import {
   mockStdin,
   mockTty,
 } from "../../../tests/helpers/mocks.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
+import { TerminalResponse } from "../../shared/cli/terminal-response.service.ts";
+import { normalizeCliError } from "../../shared/output/normalize-error.ts";
 import { ProfileFlag } from "../../command-internal/global-flags.ts";
 import { loginApiLayer } from "../../command-internal/login-api.layer.ts";
 import { loginCryptoLayer } from "../../command-internal/login-crypto.layer.ts";
@@ -34,7 +38,20 @@ import {
 import { EventLoginCompleted } from "../../shared/telemetry/event-catalog.ts";
 import { LoginCrypto } from "./login-crypto.service.ts";
 import { login } from "./login.handler.ts";
-import type { LoginFlags } from "./login.command.ts";
+import { loginExecution, type LoginFlags } from "./login.command.ts";
+
+const loggedIn = "You are now logged in. Happy coding!\n";
+const claudeHint =
+  '<claude-code-hint v="1" type="plugin" value="supabase@claude-plugins-official" />\n';
+const openBrowserBanner =
+  "Hello from Supabase! Press Enter to open browser and login automatically.\n";
+const loginUrl = (name: string) =>
+  `https://supabase.com/dashboard/cli/login?session_id=test-session-id&token_name=${name}&public_key=04abcd`;
+
+const runLogin = (input: LoginFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...loginExecution }, input, Layer.empty),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["login"])]));
 
 const tempRoot = useTempWorkdir("supabase-login-int-");
 
@@ -133,10 +150,11 @@ describe("login integration", () => {
   it.effect("saves the token from --token and reports logged in", () => {
     const { layer, out, credentials, analytics } = setupLogin();
     return Effect.gen(function* () {
-      yield* login(flags({ token: Option.some(VALID_TOKEN) }));
+      yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
       expect(credentials.savedToken).toBe(VALID_TOKEN);
-      expect(out.stdoutText).toContain("You are now logged in. Happy coding!");
-      expect(analytics.captured.map((c) => c.event)).toContain(EventLoginCompleted);
+      expect(out.stdoutText).toBe(loggedIn);
+      expect(out.stderrText).toBe("");
+      expect(analytics.captured.filter((c) => c.event === EventLoginCompleted)).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 
@@ -186,17 +204,24 @@ describe("login integration", () => {
   });
 
   it.effect("browser flow: generates link, opens browser, decrypts, saves, prints created", () => {
-    const { layer, out, credentials } = setupLogin({ isTTY: true, tokenName: "my-machine" });
-    return Effect.gen(function* () {
-      yield* login(flags());
-      expect(out.stdoutText).toContain(
-        "Hello from Supabase! Press Enter to open browser and login automatically.",
-      );
-      expect(out.stdoutText).toContain("/cli/login?session_id=test-session-id");
-      expect(out.stdoutText).toContain("Token my-machine created successfully.");
-      expect(out.stdoutText).toContain("You are now logged in. Happy coding!");
-      expect(credentials.savedToken).toBe(VALID_TOKEN);
-    }).pipe(Effect.provide(layer));
+    const { layer, out, credentials } = setupLogin({ isTTY: true, stdoutIsTty: true });
+    return withEnvVar(
+      "CLAUDECODE",
+      "1",
+      Effect.gen(function* () {
+        yield* runLogin(flags({ name: Option.some("my-machine") }));
+        expect(out.stdoutText).toBe(
+          `${openBrowserBanner}Here is your login link in case browser did not open ${loginUrl("my-machine")}\n\n` +
+            `Token my-machine created successfully.\n\n${loggedIn}`,
+        );
+        expect(out.stderrText).toBe(claudeHint);
+        expect(out.promptTextCalls.map(({ message }) => message)).toEqual([
+          "",
+          "Enter your verification code: ",
+        ]);
+        expect(credentials.savedToken).toBe(VALID_TOKEN);
+      }).pipe(Effect.provide(layer)),
+    );
   });
 
   it.effect(
@@ -204,20 +229,17 @@ describe("login integration", () => {
     () => {
       const { layer, out } = setupLogin({ isTTY: true });
       return Effect.gen(function* () {
-        yield* login(flags({ noBrowser: true }));
-        expect(out.stdoutText).toContain("Here is your login link, open it in the browser");
-        expect(out.stdoutText).not.toContain("Press Enter to open browser");
+        yield* runLogin(flags({ noBrowser: true }));
+        expect(out.stdoutText).toBe(
+          `Here is your login link, open it in the browser ${loginUrl("cli_test@host_123")}\n\n` +
+            `Token cli_test@host_123 created successfully.\n\n${loggedIn}`,
+        );
+        expect(out.promptTextCalls.map(({ message }) => message)).toEqual([
+          "Enter your verification code: ",
+        ]);
       }).pipe(Effect.provide(layer));
     },
   );
-
-  it.effect("browser flow uses the default token name when --name is absent", () => {
-    const { layer, out } = setupLogin({ isTTY: true });
-    return Effect.gen(function* () {
-      yield* login(flags());
-      expect(out.stdoutText).toContain("Token cli_test@host_123 created successfully.");
-    }).pipe(Effect.provide(layer));
-  });
 
   it.effect("the default token name ends in unix seconds from the clock", () =>
     Effect.gen(function* () {
@@ -230,9 +252,10 @@ describe("login integration", () => {
   it.effect("retries verification on poll failure then succeeds", () => {
     const { layer, out, loginApi } = setupLogin({ isTTY: true, failTimes: 2 });
     return Effect.gen(function* () {
-      yield* login(flags());
-      expect(out.stderrText).toContain("Retry (1/2): ");
-      expect(out.stderrText).toContain("Retry (2/2): ");
+      yield* runLogin(flags());
+      expect(out.stderrText).toBe(
+        "Error status 404: not found\nRetry (1/2): Error status 404: not found\nRetry (2/2): ",
+      );
       expect(loginApi.loginCallCount).toBe(3);
       expect(out.stdoutText).toContain("You are now logged in. Happy coding!");
     }).pipe(Effect.provide(layer));
@@ -279,7 +302,7 @@ describe("login integration", () => {
     () => {
       const { layer, out, telemetry, analytics } = setupLogin({ profileFails: true });
       return Effect.gen(function* () {
-        yield* login(flags({ token: Option.some(VALID_TOKEN) }));
+        yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
         expect(telemetry.clearedDistinctId).toBe(true);
         expect(telemetry.stitchedDistinctId).toBeUndefined();
         expect(analytics.captured.map((c) => c.event)).toContain(EventLoginCompleted);
@@ -301,7 +324,7 @@ describe("login integration", () => {
         httpApi: { response: { status: 200, body: PROFILE } },
       });
       return Effect.gen(function* () {
-        yield* login(flags({ token: Option.some(VALID_TOKEN) }));
+        yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
         const requests = httpApi?.requests ?? [];
 
         expect(credentials.savedToken).toBe(VALID_TOKEN);
@@ -322,7 +345,7 @@ describe("login integration", () => {
           httpApi: { response: { status: 403, body: { message: "Forbidden" } } },
         });
         return Effect.gen(function* () {
-          yield* login(flags({ token: Option.some(VALID_TOKEN) }));
+          yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
           const requests = httpApi?.requests ?? [];
 
           expect(requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
@@ -365,24 +388,129 @@ describe("login integration", () => {
     });
   });
 
-  it.effect("flushes telemetry state via ensuring", () => {
-    const { layer, telemetry } = setupLogin();
+  it.effect("flushes telemetry once on token save failure without lookup or success", () => {
+    const { layer, out, telemetry, loginApi, analytics } = setupLogin({
+      saveFails: true,
+      format: "json",
+    });
     return Effect.gen(function* () {
-      yield* login(flags({ token: Option.some(VALID_TOKEN) }));
-      expect(telemetry.flushed).toBe(true);
+      const error = yield* Effect.flip(runLogin(flags({ token: Option.some(VALID_TOKEN) })));
+      expect(error._tag).toBe("LoginSaveTokenError");
+      expect(out.failures).toEqual([normalizeCliError(error)]);
+      expect(out.rawChunks).toEqual([]);
+      expect(loginApi.gotrueCallCount).toBe(0);
+      expect(analytics.captured.filter((c) => c.event === EventLoginCompleted)).toHaveLength(0);
+      expect(telemetry.flushCount).toBe(1);
     }).pipe(Effect.provide(layer));
   });
 
-  for (const format of ["json", "stream-json"] as const) {
-    it.effect(`${format}: --token emits a single success result with no human banner`, () => {
-      const { layer, out } = setupLogin({ format });
-      return Effect.gen(function* () {
-        yield* login(flags({ token: Option.some(VALID_TOKEN) }));
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.message).toBe("You are now logged in.");
-        expect(out.stdoutText).not.toContain("Happy coding!");
-      }).pipe(Effect.provide(layer));
-    });
+  for (const format of ["json", "stream-json", "text"] as const) {
+    for (const browser of [false, true]) {
+      const flow = browser ? "browser" : "token";
+      const input = browser ? flags() : flags({ token: Option.some(VALID_TOKEN) });
+      const browserLink = `${openBrowserBanner}Here is your login link in case browser did not open ${loginUrl("my-machine")}\n\n`;
+
+      it.effect(`${format} ${flow}: emits final success only after persisting the profile`, () => {
+        const { layer, out, credentials, loginApi, telemetry, analytics } = setupLogin({
+          format,
+          isTTY: browser,
+          stdoutIsTty: true,
+          tokenName: "my-machine",
+          profileFlag: "supabase-staging",
+        });
+        return withEnvVar(
+          "CLAUDECODE",
+          "1",
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            yield* runLogin(input);
+            expect(
+              yield* fs.readFileString(path.join(tempRoot.current, ".supabase", "profile")),
+            ).toBe("supabase-staging");
+            expect(credentials.savedToken).toBe(VALID_TOKEN);
+            expect(loginApi.gotrueCallCount).toBe(1);
+            expect(telemetry.stitchedDistinctId).toBe("gotrue-user-123");
+            expect(analytics.captured.filter((c) => c.event === EventLoginCompleted)).toHaveLength(
+              1,
+            );
+            expect(telemetry.flushCount).toBe(1);
+            expect(out.messages).toEqual([]);
+
+            const payload = browser
+              ? '{"token_name":"my-machine","message":"You are now logged in."}'
+              : '{"message":"You are now logged in."}';
+            if (format === "text") {
+              expect(out.stdoutText).toBe(
+                browser
+                  ? `${browserLink}Token my-machine created successfully.\n\n${loggedIn}`
+                  : loggedIn,
+              );
+              expect(out.stderrText).toBe(claudeHint);
+            } else if (format === "json") {
+              expect(out.stdoutText).toBe(`${payload}\n`);
+              expect(out.stderrText).toBe("");
+            } else {
+              expect(out.events).toHaveLength(1);
+              const event = out.events[0];
+              expect(event?.type).toBe("result");
+              if (event?.type === "result") expect(JSON.stringify(event.data)).toBe(payload);
+              expect(out.rawChunks).toEqual([]);
+            }
+          }).pipe(Effect.provide(layer)),
+        );
+      });
+
+      it.effect(
+        `${format} ${flow}: reports only profile save failure and retains the saved credential`,
+        () => {
+          const { layer, out, credentials, loginApi, telemetry, analytics } = setupLogin({
+            format,
+            isTTY: browser,
+            stdoutIsTty: true,
+            tokenName: "my-machine",
+            profileFlag: "supabase-staging",
+          });
+          const reported: unknown[] = [];
+          return withEnvVar(
+            "CLAUDECODE",
+            "1",
+            Effect.gen(function* () {
+              const fs = yield* FileSystem.FileSystem;
+              const path = yield* Path.Path;
+              const profilePath = path.join(tempRoot.current, ".supabase", "profile");
+              yield* fs.makeDirectory(profilePath, { recursive: true });
+              const error = yield* Effect.flip(runLogin(input));
+              expect(error._tag).toBe("ProfileSaveError");
+              expect(out.failures).toEqual(format === "text" ? [] : [normalizeCliError(error)]);
+              expect(reported).toEqual(format === "text" ? [error] : []);
+              expect(out.stdoutText).toBe(format === "text" && browser ? browserLink : "");
+              expect(out.stderrText).toBe("");
+              expect(out.events).toEqual([]);
+              expect(out.messages.map((m) => m.type)).toEqual(format === "text" ? [] : ["fail"]);
+              expect((yield* fs.stat(profilePath)).type).toBe("Directory");
+              expect(credentials.savedToken).toBe(VALID_TOKEN);
+              expect(loginApi.gotrueCallCount).toBe(1);
+              expect(telemetry.stitchedDistinctId).toBe("gotrue-user-123");
+              expect(
+                analytics.captured.filter((c) => c.event === EventLoginCompleted),
+              ).toHaveLength(1);
+              expect(telemetry.flushCount).toBe(1);
+            }).pipe(
+              Effect.provideService(TerminalResponse, {
+                markAttempt: Effect.void,
+                markWriterDefect: Effect.void,
+                reportFailure: (cause) =>
+                  Effect.sync(() =>
+                    reported.push(Option.getOrUndefined(Cause.findErrorOption(cause))),
+                  ).pipe(Effect.asVoid),
+              }),
+              Effect.provide(layer),
+            ),
+          );
+        },
+      );
+    }
   }
 
   it.effect("browser flow: keygen failure exits with LoginCryptoError", () => {
@@ -396,33 +524,18 @@ describe("login integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  for (const format of ["json", "stream-json"] as const) {
-    it.effect(`${format}: browser flow emits a success result with token_name`, () => {
-      const { layer, out } = setupLogin({ format, isTTY: true, tokenName: "my-machine" });
-      return Effect.gen(function* () {
-        yield* login(flags());
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.message).toBe("You are now logged in.");
-        expect(success?.data).toMatchObject({ token_name: "my-machine" });
-        expect(out.stdoutText).not.toContain("Happy coding!");
-      }).pipe(Effect.provide(layer));
-    });
-  }
-
-  it.effect(
-    "prints the Claude Code plugin hint to stderr when in Claude Code with a TTY stdout",
-    () => {
-      const { layer, out } = setupLogin({ stdoutIsTty: true });
-      return withEnvVar(
-        "CLAUDECODE",
-        "1",
-        Effect.gen(function* () {
-          yield* login(flags({ token: Option.some(VALID_TOKEN) }));
-          expect(out.stderrText).toContain("claude-code-hint");
-        }).pipe(Effect.provide(layer)),
-      );
-    },
-  );
+  it.effect("suppresses the Claude Code hint when stdout is not a TTY", () => {
+    const { layer, out } = setupLogin();
+    return withEnvVar(
+      "CLAUDECODE",
+      "1",
+      Effect.gen(function* () {
+        yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
+        expect(out.stdoutText).toBe(loggedIn);
+        expect(out.stderrText).toBe("");
+      }).pipe(Effect.provide(layer)),
+    );
+  });
 
   it.effect("persists ~/.supabase/profile on success when --profile is set", () => {
     const { layer } = setupLogin({

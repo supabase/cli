@@ -25,10 +25,12 @@ import {
   spawnContainerCli,
 } from "../container-cli.ts";
 import { bindMountSpecSource, isBindMountSource } from "../docker-bind-classify.ts";
-import { CLI_PROJECT_LABEL, CLI_WORKDIR_LABEL } from "../docker-ids.ts";
+import { CLI_WORKDIR_LABEL } from "../docker-ids.ts";
 import { isDockerDaemonUnreachable } from "../docker-suggest.ts";
 import {
   containerArchiveBytes,
+  dockerComposeServiceLabels,
+  dockerProjectLabels,
   isUserDefinedDockerNetwork,
 } from "../../shared/functions/functions-docker.ts";
 import {
@@ -44,14 +46,6 @@ type StartSecretFileSpec = NonNullable<StartContainerSpec["secretFiles"]>[number
 type StartPreStartArchiveSpec = NonNullable<StartContainerSpec["preStartArchives"]>[number];
 
 type Spawner = ChildProcessSpawner["Service"];
-
-/**
- * Set unconditionally on every container, even though this CLI doesn't integrate with
- * docker-compose: external tooling that groups/filters containers by this label (Docker
- * Desktop's Compose view, `docker compose ls`, the VS Code Docker extension) would otherwise
- * stop recognizing the local stack's containers.
- */
-export const COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
 
 type ContainerOperationReason = "runtime" | "configuration" | "internal" | "port_conflict";
 
@@ -117,10 +111,7 @@ export class ContainerStartError extends Data.TaggedError("ContainerStartError")
 export type ContainerError = VolumeCreateError | ContainerCreateError | ContainerStartError;
 
 export interface ContainerOpts {
-  /**
-   * Merged onto both {@link CLI_PROJECT_LABEL} and {@link COMPOSE_PROJECT_LABEL}, overwriting
-   * any value the caller already set for those keys in `spec.labels`.
-   */
+  /** Rendered into {@link dockerProjectLabels}, overriding those keys in `spec.labels`. */
   readonly projectId: string;
   /** Passed in (rather than read via env here) so this module stays a pure effect orchestrator. */
   readonly isBitbucketPipeline: boolean;
@@ -669,13 +660,15 @@ export function createContainer<E = never>(
   return Effect.gen(function* () {
     const labels: Record<string, string> = {
       ...spec.labels,
-      [CLI_PROJECT_LABEL]: opts.projectId,
-      [COMPOSE_PROJECT_LABEL]: opts.projectId,
+      ...dockerProjectLabels(opts.projectId),
     };
+    /* Exclude the unaliased shadow database from Compose Stop. */
+    const service = spec.networkAliases?.[0];
     // The workdir label goes on the container only, not its named volumes below: a volume's name
     // already carries the project id, and nothing reads a workdir label back off a volume.
     const containerLabels: Record<string, string> = {
       ...labels,
+      ...(service === undefined ? {} : dockerComposeServiceLabels(service)),
       [CLI_WORKDIR_LABEL]: opts.workdir,
     };
     const labeledSpec: StartContainerSpec = {

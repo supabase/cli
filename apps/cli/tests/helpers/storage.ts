@@ -23,6 +23,10 @@ import type {
   StackCredentials,
 } from "@supabase/stack/effect";
 
+import {
+  CommandProject,
+  commandProjectLayer,
+} from "../../src/command-internal/command-project.service.ts";
 import { CliArgs } from "../../src/shared/cli/cli-args.service.ts";
 import { commandRuntimeLayer } from "../../src/shared/runtime/command-runtime.layer.ts";
 import { CommandPlatformApi } from "../../src/auth/command-platform-api.service.ts";
@@ -122,6 +126,21 @@ export interface SetupStorageStackApiOptions {
   /** The certificate the stack saved at its last start with `api.tls`; its API serves HTTPS. */
   readonly apiTlsCert?: string;
 }
+
+/** Direct handler tests omit the executor, so complete the registered project's cache here. */
+export const withStorageProjectCompletion =
+  <F, A, E, R>(handler: (flags: F) => Effect.Effect<A, E, R>) =>
+  (flags: F) =>
+    Effect.gen(function* () {
+      const project = yield* CommandProject;
+      return yield* handler(flags).pipe(
+        Effect.ensuring(
+          Effect.flatMap(project.take, (ref) =>
+            ref === undefined ? Effect.void : project.cache(ref),
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(commandProjectLayer));
 
 const STORAGE_STACK_ID = "e".repeat(64);
 export const STORAGE_TEST_JWT_SECRET = "storage-test-jwt-secret-with-at-least-32-chars";

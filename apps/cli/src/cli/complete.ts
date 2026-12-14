@@ -7,6 +7,8 @@ import type { Command, Param, Primitive } from "effect/cli";
 import type { PlatformError } from "effect/PlatformError";
 import process from "node:process";
 import { deprecatedShortDescription } from "../command-internal/command-access-policy.ts";
+import { OutputFlag } from "../command-internal/global-flags.ts";
+import { outputFlagValues } from "../command-internal/output-flag-policy.ts";
 import { outputFormatsForCommand } from "../command-internal/output-formats.ts";
 import { unwrapParam } from "../command-internal/param-introspection.ts";
 import { REMOTE_FLAG_NAME } from "../command-internal/target/remote-vocabulary.ts";
@@ -69,6 +71,7 @@ export interface FlagDescriptor {
   readonly primitiveTag: string;
   /** The valid value set for a `primitiveTag === "Choice"` flag; `undefined` for every other tag. */
   readonly choiceKeys: ReadonlyArray<string> | undefined;
+  readonly outputFlagValues?: ReadonlyArray<string>;
 }
 
 export interface CommandPathResolution {
@@ -178,6 +181,7 @@ export function collectInScopeFlags(
 ): ReadonlyArray<FlagDescriptor> {
   const finalCommand = commandChain[commandChain.length - 1] ?? root;
   const ancestors = commandChain.slice(0, -1);
+  const outputValues = Option.getOrUndefined(outputFlagValues(finalCommand));
 
   const globalFlagParamsOf = (command: Command.Command.Any): ReadonlyArray<Param.AnyFlag> =>
     internalCommand(command).globalFlags.map((entry) => entry.flag);
@@ -203,7 +207,14 @@ export function collectInScopeFlags(
     const byName = new Map<string, FlagDescriptor>();
     for (const param of params) {
       const descriptor = flagDescriptorFromParam(param);
-      if (descriptor !== undefined) byName.set(descriptor.name, descriptor);
+      if (descriptor !== undefined) {
+        byName.set(
+          descriptor.name,
+          param === OutputFlag.flag && outputValues !== undefined
+            ? { ...descriptor, outputFlagValues: outputValues }
+            : descriptor,
+        );
+      }
     }
     return Array.from(byName.values()).sort((a, b) => a.name.localeCompare(b.name));
   };
@@ -700,7 +711,7 @@ function isValidFlagValue(
       return parseBoolLiteral(value) !== undefined;
     case "Choice":
       if (flag.name === "output") {
-        return outputFormatsForCommand(matchedPath).includes(value);
+        return (flag.outputFlagValues ?? outputFormatsForCommand(matchedPath)).includes(value);
       }
       return flag.choiceKeys !== undefined && flag.choiceKeys.includes(value);
     case "Int":
@@ -811,8 +822,18 @@ function findUnresolvedFlagToken(
 
 function flagValueCompletion(
   matchedPath: ReadonlyArray<string>,
-  flagName: string | undefined,
+  flag: FlagDescriptor | undefined,
+  prefix: string,
 ): CompletionResult {
+  if (flag?.outputFlagValues !== undefined) {
+    return {
+      candidates: flag.outputFlagValues
+        .filter((value) => value.startsWith(prefix))
+        .map((name) => ({ name, description: undefined })),
+      directive: CompletionDirective.NoFileComp,
+    };
+  }
+  const flagName = flag?.name;
   if (flagName === REMOTE_FLAG_NAME) {
     return { candidates: [], directive: CompletionDirective.NoFileComp };
   }
@@ -906,6 +927,19 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
   // again for the rest of the request.
   const hasFlagTerminator = hasUnconsumedFlagTerminator(trimmedArgs, inScopeFlags);
 
+  // Short equals forms return only the value; shell adapters restore the flag when needed.
+  if (
+    !hasFlagTerminator &&
+    toCompleteIsFlag &&
+    toCompleteEqualsIndex !== -1 &&
+    !toComplete.startsWith("--")
+  ) {
+    const cluster = resolveShortFlagCluster(toComplete, inScopeFlags);
+    if (cluster?.flag.outputFlagValues !== undefined && cluster.attachedValue !== undefined) {
+      return flagValueCompletion(matchedPath, cluster.flag, cluster.attachedValue);
+    }
+  }
+
   // Case 1: flag-NAME completion.
   if (!hasFlagTerminator && toCompleteIsFlag && toCompleteEqualsIndex === -1) {
     const requiredCandidates = requiredFlags.flatMap((flag) =>
@@ -930,7 +964,11 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
         toComplete.slice(0, toCompleteEqualsIndex),
         inScopeFlags,
       );
-      return flagValueCompletion(matchedPath, resolved?.name);
+      return flagValueCompletion(
+        matchedPath,
+        resolved,
+        toComplete.slice(toCompleteEqualsIndex + 1),
+      );
     }
     const precedingToken = trimmedArgs[trimmedArgs.length - 1];
     if (
@@ -947,13 +985,13 @@ export function classifyCompletion(input: ClassifyCompletionInput): CompletionRe
         return { candidates: [], directive: CompletionDirective.Default };
       }
       if (!resolved.isBoolean) {
-        return flagValueCompletion(matchedPath, resolved.name);
+        return flagValueCompletion(matchedPath, resolved, toComplete);
       }
       if (
         resolved.name === REMOTE_FLAG_NAME &&
         remoteTakesWord(remoteLeaf, trimmedArgs, toComplete)
       ) {
-        return flagValueCompletion(matchedPath, resolved.name);
+        return flagValueCompletion(matchedPath, resolved, toComplete);
       }
       // A resolved boolean precedingToken falls through to Case 3, since it never
       // consumed a value.
