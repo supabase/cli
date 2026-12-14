@@ -82,6 +82,14 @@
       "cache": false,
       "outputs": ["src/functions/generated/**"]
     },
+    "supabase#generate": {
+      "cache": false,
+      "outputs": [
+        "src/shared/compute/compute-stacks.generated.ts",
+        "src/shared/services/service-images-dockerfile.generated.ts",
+        "src/commands/skill/content/overview.generated.ts"
+      ]
+    },
     "supabase#schemas:generate": {
       "cache": true,
       "dependsOn": ["@supabase/config#build"],

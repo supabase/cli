@@ -2,7 +2,7 @@ import { NodeServices } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Option, Path } from "effect";
 import { expect } from "vitest";
-import { ComputeStacksValidationError, loadComputeStacks } from "./compute-stacks.macro.ts";
+import { ComputeStacksValidationError, loadComputeStacks } from "./generate-embedded-content.ts";
 
 function stackFixture(stacks: Readonly<Record<string, Readonly<Record<string, string>>>>) {
   return Effect.gen(function* () {

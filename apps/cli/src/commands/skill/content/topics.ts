@@ -1,5 +1,5 @@
 import { Option } from "effect";
-import overviewBody from "./overview.md" with { type: "text" };
+import { overviewBody } from "./overview.generated.ts";
 
 export const topics = [
   {

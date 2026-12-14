@@ -2,9 +2,9 @@
 
 Minimal deployable compute, one per way of packaging code for the lambda
 backend. Each runtime directory is discovered by
-`compute-stacks.macro.ts` and scaffolded verbatim by `compute new`; adding a
-runtime here means adding it to `COMPUTE_RUNTIMES` too, which the macro checks
-at build time. Each returns JSON that includes the `GREETING` secret (null until the
+`scripts/generate-embedded-content.ts` and scaffolded verbatim by `compute new`;
+adding a runtime here means adding it to `COMPUTE_RUNTIMES` too, which the
+generator checks. Run `pnpm run generate` after editing a starter file. Each returns JSON that includes the `GREETING` secret (null until the
 project has one), so the secret-rotation loop is visible in responses.
 
 | Example      | Spec                                                                      | Notes                                                                                      |

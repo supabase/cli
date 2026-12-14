@@ -1,5 +1,4 @@
-import { BunFileSystem } from "@effect/platform-bun";
-import { Config, Effect, FileSystem, Schema } from "effect";
+import { Config, Effect } from "effect";
 import { defaultClientConditions, defaultServerConditions } from "vite";
 import { configDefaults, defineConfig } from "vitest/config";
 import { E2eSequencer } from "./tests/e2e-sequencer.ts";
@@ -35,34 +34,6 @@ const E2E_EXCLUSIVE_FILES = [
 /** E2e files that drive the Node bundle, which only the `e2e-node` project builds against. */
 const NODE_BUNDLE_FILES = ["src/shared/cli/node-bundle.e2e.test.ts"];
 
-const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
-
-const textModule = (filePath: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(yield* fs.readFile(filePath));
-    return `export default ${yield* encodeJsonString(text)};`;
-  });
-
-function textImportPlugin() {
-  return {
-    name: "text-import-loader",
-    load(id: string) {
-      const [filePath] = id.split("?", 2);
-      if (filePath?.endsWith("/Dockerfile") !== true && filePath?.endsWith(".md") !== true) {
-        return undefined;
-      }
-
-      return Effect.runPromise(
-        textModule(filePath).pipe(
-          Effect.catchTag("PlatformError", (error) => Effect.die(error.cause)),
-          Effect.provide(BunFileSystem.layer),
-        ),
-      );
-    },
-  };
-}
-
 // Workspace packages such as @supabase/config publish a `bun` export condition
 // pointing at their TypeScript source; without it, Vite falls through to `default`
 // and loads the built `dist/*.js`, which can be stale or missing.
@@ -72,7 +43,6 @@ const workspacePackageSsrResolve = { conditions: [...defaultServerConditions, "b
 export default defineConfig({
   resolve: workspacePackageResolve,
   ssr: { resolve: workspacePackageSsrResolve },
-  plugins: [textImportPlugin()],
   test: {
     passWithNoTests: true,
     // Vitest reads `sequence.sequencer` from the root config only; the sequencer
