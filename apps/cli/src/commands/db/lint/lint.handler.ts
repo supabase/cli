@@ -9,6 +9,7 @@ import { failsOn } from "../../../command-internal/fail-on.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
 import type { DbSession } from "../../../command-internal/db-connection.service.ts";
+import { USER_SCHEMA_EXCLUDED_PATTERNS } from "../../../command-internal/supabase-managed.ts";
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import type { DbLintFlags } from "./lint.command.ts";
@@ -33,7 +34,6 @@ import {
   CHECK_SCHEMA_SCRIPT,
   ENABLE_PGSQL_CHECK,
   LIST_SCHEMAS_SQL,
-  MANAGED_SCHEMAS,
 } from "./lint.lint-sql.ts";
 
 const asString = (value: unknown): string =>
@@ -42,7 +42,7 @@ const asString = (value: unknown): string =>
 /** Lists the user schemas — used when `--schema` is omitted. */
 const listUserSchemas = Effect.fn("DbLint.listUserSchemas")(function* (session: DbSession) {
   const rows = yield* session
-    .query(LIST_SCHEMAS_SQL, [MANAGED_SCHEMAS])
+    .query(LIST_SCHEMAS_SQL, [USER_SCHEMA_EXCLUDED_PATTERNS])
     .pipe(
       Effect.mapError(
         (cause) =>
