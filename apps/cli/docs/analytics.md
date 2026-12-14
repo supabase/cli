@@ -69,10 +69,13 @@ a run that stops at a missing access token still names its command and has its o
   `-o`) are recorded verbatim, as on the normal path.
 
 Other acquisition failures send nothing. That includes a completion layer that fails for an
-executor command (settings and profile errors, such as an invalid `SUPABASE_API_MAX_RETRIES`)
-and a layer merged beside `managementApiRuntimeLayer` (`pull`, `config pull`). A missing or
-invalid access token fails in the layers above, so it is always recorded. `duration_ms` on the
-event does not include the acquisition, as on every other run.
+executor command (settings and profile errors, such as an invalid `SUPABASE_API_MAX_RETRIES`),
+a layer merged beside `managementApiRuntimeLayer` (`pull`, `config pull`,
+`encryption update-root-key`), and runtime layers a command builds itself, such as
+`bootstrapRuntimeLayer`. A missing or invalid access token fails in the platform API layer, so it
+is recorded for executor commands and for commands that provide `managementApiRuntimeLayer`, but
+not for `bootstrap`. `duration_ms` on the event does not include the acquisition, as on every
+other run.
 
 This is a measurement break for failure series: older clients sent no event for these runs, so
 failure counts and rates rise even if nothing else changed, most of all for
