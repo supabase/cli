@@ -1221,18 +1221,20 @@ const discoverLegacyImportMap = Effect.fnUntraced(function* (
 });
 
 /**
- * The files `functions deploy` would upload for one function with no static files and no
- * configured import map, minus those under `skipUnder`: its import walk from the entry, bounded
- * by the git root, plus its import map and local import-map targets. Only warnings reach
- * `onWarning`; the per-file upload lines stay with deploy.
+ * The files `functions deploy` would upload for one function with no static files, minus those
+ * under `skipUnder`: its import walk from the entry, bounded by the git root, plus its import map
+ * and local import-map targets. Without `importMap`, the map is the one deploy picks for a
+ * function with none configured. Only warnings reach `onWarning`; the per-file upload lines stay
+ * with deploy.
  */
 export const collectLegacySourceTree = Effect.fn("functions.collectLegacySourceTree")(
   function* (input: {
     readonly name: string;
     readonly projectRoot: string;
     readonly entrypoint: string;
+    readonly importMap?: string;
     /** Forward-slash directory, relative to the project root, whose files the caller already has. */
-    readonly skipUnder: string;
+    readonly skipUnder?: string;
     readonly onWarning: (text: string) => Effect.Effect<void>;
   }) {
     const path = yield* Path.Path;
@@ -1241,7 +1243,8 @@ export const collectLegacySourceTree = Effect.fn("functions.collectLegacySourceT
       slug: input.name,
       enabled: true,
       entrypoint: input.entrypoint,
-      importMap: yield* discoverLegacyImportMap(input.projectRoot, input.entrypoint),
+      importMap:
+        input.importMap ?? (yield* discoverLegacyImportMap(input.projectRoot, input.entrypoint)),
       staticFiles: [],
       env: {},
     };
@@ -1254,7 +1257,7 @@ export const collectLegacySourceTree = Effect.fn("functions.collectLegacySourceT
     );
     const collected: Array<LegacySourceTreeFile> = [];
     for (const file of files) {
-      if (file.name.startsWith(`${input.skipUnder}/`)) {
+      if (input.skipUnder !== undefined && file.name.startsWith(`${input.skipUnder}/`)) {
         continue;
       }
       const contents = yield* Effect.tryPromise({

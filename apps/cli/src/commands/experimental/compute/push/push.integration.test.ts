@@ -36,6 +36,7 @@ import {
   MissingComputeExposureError,
   UnknownComputeSecretsScopeError,
   InvalidComputeLegacyBundlingError,
+  ComputeJwtNotEnforcedError,
   InvalidComputeMainError,
 } from "../../../../shared/compute/compute.errors.ts";
 import { computePush } from "./push.handler.ts";
@@ -2444,28 +2445,42 @@ describe("compute push", () => {
       `project_id = "demo"\n\n[compute.api]\nruntime = "functions"\nverify_jwt = ${value}\n`;
 
     it.effect(
-      "warns that a compute recorded with verify_jwt = true accepts requests without one",
+      "refuses a public deploy recorded with verify_jwt = true, before minting a slot",
       () =>
         Effect.gen(function* () {
           const repo = yield* project({
             "supabase/config.toml": withVerifyJwt(true),
             "supabase/compute/api/index.ts": "export default { fetch: () => new Response() };\n",
           });
-          const { layer, out } = setupPush({ workdir: repo.dir, routes: routes() });
+          const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
 
           return yield* Effect.gen(function* () {
-            yield* push();
+            const error = yield* push().pipe(Effect.flip);
 
-            expect(out.messages).toContainEqual(
-              expect.objectContaining({
-                type: "warn",
-                message: expect.stringContaining(
-                  "compute does not verify JWTs yet: api accepts requests without one",
-                ),
-              }),
-            );
+            expect(error).toBeInstanceOf(ComputeJwtNotEnforcedError);
+            expect(error).toMatchObject({ suggestion: expect.stringContaining('"private"') });
+            expect(http.requests).toHaveLength(0);
           }).pipe(Effect.provide(layer));
         }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("deploys a private compute recorded with verify_jwt = true", () =>
+      Effect.gen(function* () {
+        const repo = yield* project({
+          "supabase/config.toml": withVerifyJwt(true),
+          "supabase/compute/api/index.ts": "export default { fetch: () => new Response() };\n",
+        });
+        const { layer, http } = setupPush({ workdir: repo.dir, routes: routes() });
+
+        return yield* Effect.gen(function* () {
+          yield* push({ exposure: Option.some("private") });
+
+          const deploy = http.requests.find((request) => request.url.endsWith("/deploy"));
+          expect((yield* decodeDeploy(deploy?.body ?? "{}")).data.attributes.spec.exposure).toBe(
+            "private",
+          );
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
     );
 
     it.effect("says nothing when verify_jwt = false", () =>

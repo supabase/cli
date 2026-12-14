@@ -4,11 +4,12 @@ import { cliConfigFormatForPath, parseCliConfigDocument } from "@supabase/config
 import { Effect, FileSystem, Option, Path } from "effect";
 import { aqua, bold } from "../../../../command-internal/colors.ts";
 import { pathHasUncommittedChanges } from "../../../../command-internal/git-status.ts";
+import { withProjectLease } from "../../../../command-internal/stack-lock.ts";
 import { CliConfigValues } from "../../../../config/cli-config-values.service.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { emitSuccessTrailer } from "../../../../shared/cli/success-trailer.ts";
 import { readComputeSection } from "../../../../shared/compute/compute-config.ts";
-import { computeRootDir } from "../../../../shared/compute/compute-paths.ts";
+import { computeRootDir, resolvesInsideProject } from "../../../../shared/compute/compute-paths.ts";
 import {
   COMPUTE_RUNTIME_EXCLUSIONS,
   validateComputeNameMessage,
@@ -26,9 +27,13 @@ import {
   resolveFunctionConfigs,
 } from "../../../../shared/functions/deploy.ts";
 import { Output } from "../../../../shared/output/output.service.ts";
+import { RuntimeInfo } from "../../../../shared/runtime/runtime-info.service.ts";
 import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import type { ComputeMigrateFunctionsFlags } from "./migrate-functions.command.ts";
-import { ComputeMigrateFunctionsError } from "./migrate-functions.errors.ts";
+import {
+  ComputeMigrateFunctionsError,
+  type ComputeMigrateFunctionsReason,
+} from "./migrate-functions.errors.ts";
 
 /**
  * `supabase compute migrate-functions [slug...]` — move Edge Functions from
@@ -48,11 +53,18 @@ interface SharedCopy {
   readonly contents: Uint8Array;
 }
 
-/** A file left in `supabase/functions/` once no function remains there. */
+/** A file or symlink left in `supabase/functions/` once no function remains there. */
 interface RestFile {
   readonly relative: string;
   /** Already in `supabase/compute/` with the same contents, so the original is only removed. */
   readonly duplicate: boolean;
+}
+
+/** A function that stays under `supabase/functions/`, with what its deploy reads from there. */
+interface RemainingFunction {
+  readonly slug: string;
+  readonly entrypoint: string;
+  readonly importMap: string;
 }
 
 interface FunctionMigration {
@@ -68,8 +80,11 @@ interface FunctionMigration {
 
 const toSlash = (pathname: string) => pathname.split("\\").join("/");
 
-const refuse = (detail: string, suggestion: string) =>
-  new ComputeMigrateFunctionsError({ detail, suggestion });
+const refuse = (
+  detail: string,
+  suggestion: string,
+  reason: ComputeMigrateFunctionsReason = "project",
+) => new ComputeMigrateFunctionsError({ detail, suggestion, reason });
 
 export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(function* (
   flags: ComputeMigrateFunctionsFlags,
@@ -80,9 +95,10 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
   const telemetryState = yield* TelemetryState;
   const settings = yield* CommandSettings;
   const configValues = yield* CliConfigValues;
+  const runtimeInfo = yield* RuntimeInfo;
+  const projectRoot = settings.workdir;
 
-  yield* Effect.gen(function* () {
-    const projectRoot = settings.workdir;
+  const migrate = Effect.gen(function* () {
     const supabaseDir = path.join(projectRoot, "supabase");
     const functionsDir = path.join(supabaseDir, "functions");
     const computeDir = computeRootDir(path, projectRoot);
@@ -96,6 +112,7 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       return yield* refuse(
         `${show(configPath)} is not a TOML file, and migrate-functions only edits supabase/config.toml.`,
         "Move the function by hand: rename its folder to supabase/compute/<slug> and add a [compute.<slug>] entry.",
+        "config",
       );
     }
 
@@ -111,17 +128,31 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
 
     const bare = flags.functionNames.length === 0;
     const skipped = bare ? known.filter((slug) => configFunctions[slug]?.enabled === false) : [];
+    // A bare run moves what it can: a name compute rejects is reported, not fatal.
+    const incompatible = bare
+      ? known.flatMap((slug) => {
+          const reason = skipped.includes(slug) ? undefined : validateComputeNameMessage(slug);
+          return reason === undefined ? [] : [{ slug, reason }];
+        })
+      : [];
     const slugs = bare
-      ? known.filter((slug) => !skipped.includes(slug))
+      ? known.filter(
+          (slug) => !skipped.includes(slug) && !incompatible.some((entry) => entry.slug === slug),
+        )
       : [...new Set(flags.functionNames)];
     if (slugs.length === 0) {
       return yield* refuse(
         known.length === 0
           ? "There are no functions in supabase/functions to migrate."
-          : `Every function in supabase/functions is disabled: ${known.join(", ")}.`,
+          : incompatible.length === 0
+            ? `Every function in supabase/functions is disabled: ${known.join(", ")}.`
+            : `No function in supabase/functions can move: ${[
+                ...skipped.map((slug) => `${slug} is disabled`),
+                ...incompatible.map((entry) => `"${entry.slug}" can't be a compute name`),
+              ].join("; ")}.`,
         known.length === 0
           ? "Create one with `supabase functions new`."
-          : "Enable the ones to run on compute, then retry.",
+          : "Enable or rename the ones to run on compute, then retry.",
       );
     }
     for (const slug of slugs) {
@@ -131,6 +162,7 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
           known.includes(slug)
             ? `Remove [compute.${slug}] first, or leave "${slug}" under Functions.`
             : `"${slug}" is already migrated. Deploy it with \`supabase compute push ${slug}\`.`,
+          known.includes(slug) ? "config" : "arguments",
         );
       }
       if (!known.includes(slug)) {
@@ -139,12 +171,14 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
           known.length === 0
             ? "Create one with `supabase functions new`."
             : `Functions found: ${known.join(", ")}.`,
+          "arguments",
         );
       }
       if (configFunctions[slug]?.enabled === false) {
         return yield* refuse(
           `"${slug}" is disabled with enabled = false under [functions.${slug}].`,
           "Enable it first if you want to run it on compute.",
+          "config",
         );
       }
       const invalidName = validateComputeNameMessage(slug);
@@ -152,6 +186,12 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
         return yield* refuse(
           `"${slug}" can't be a compute name: ${invalidName}`,
           "Rename the function first, or move it by hand under a valid compute name.",
+        );
+      }
+      if (!(yield* resolvesInsideProject(projectRoot, path.join(computeDir, slug)))) {
+        return yield* refuse(
+          `${show(path.join(computeDir, slug))} resolves outside the project.`,
+          "supabase/compute, or a directory above it, is a symlink leading outside the project. Replace it with a real directory, then retry.",
         );
       }
       if (yield* fs.exists(path.join(computeDir, slug))) {
@@ -169,14 +209,28 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       }
     }
 
+    for (const target of [functionsDir, configPath]) {
+      if (!(yield* resolvesInsideProject(projectRoot, target))) {
+        return yield* refuse(
+          `${show(target)} resolves outside the project.`,
+          `Replace the symlink at ${show(target)}, or above it, with a real file or directory, then retry.`,
+        );
+      }
+    }
+
+    // Whether the undo hint can lean on git: every path it names was clean before the move.
+    let inGit = false;
     if (!flags.dryRun) {
       const touched = [functionsDir, configPath];
       if (yield* fs.exists(computeDir)) {
         touched.push(computeDir);
       }
+      inGit = true;
       for (const target of touched) {
         const changed = yield* pathHasUncommittedChanges(target);
-        if (Option.getOrElse(changed, () => false)) {
+        if (Option.isNone(changed)) {
+          inGit = false;
+        } else if (changed.value) {
           return yield* refuse(
             `${show(target)} has uncommitted changes.`,
             "Commit or stash them first, so `git checkout` and `git clean` can undo the migration.",
@@ -199,7 +253,53 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       configPath,
     });
 
-    const shared = new Map<string, SharedCopy & { readonly slug: string }>();
+    const others = known.filter((slug) => !slugs.includes(slug));
+    const otherConfigs =
+      others.length === 0
+        ? []
+        : yield* resolveFunctionConfigs({
+            slugs: others,
+            cwd: projectRoot,
+            projectRoot,
+            supabaseDir,
+            configFunctions,
+            configDeclaredFunctions: declaredFunctions,
+            rawConfigFunctions: rawFunctions,
+            importMapOverride: Option.none(),
+            noVerifyJwtOverride: Option.none(),
+            quiet: true,
+            configPath,
+          });
+    const insideFunctions = (target: string) => {
+      const relative = toSlash(path.relative(functionsDir, target));
+      return relative !== "" && !relative.startsWith("../") && !path.isAbsolute(relative);
+    };
+    // A function stays if its folder does, or if its configured entrypoint sits elsewhere under
+    // supabase/functions: either way `functions deploy` still reads from there.
+    const remainingFunctions: Array<RemainingFunction> = [];
+    for (const config of otherConfigs) {
+      if (
+        (yield* fs.exists(path.join(functionsDir, config.slug))) ||
+        insideFunctions(config.entrypoint)
+      ) {
+        remainingFunctions.push({
+          slug: config.slug,
+          entrypoint: config.entrypoint,
+          importMap: config.importMap,
+        });
+      }
+    }
+    const remaining = remainingFunctions.length;
+    const removesFunctionsDir = remaining === 0;
+    const movedSlugDir = (relativeToProject: string) =>
+      slugs.find((slug) => relativeToProject.startsWith(`${show(path.join(functionsDir, slug))}/`));
+    /** Whether a project-relative path stops existing once the migration is applied. */
+    const removedByMigration = (relativeToProject: string) =>
+      removesFunctionsDir
+        ? relativeToProject.startsWith(`${show(functionsDir)}/`)
+        : movedSlugDir(relativeToProject) !== undefined;
+
+    const shared = new Map<string, SharedCopy>();
     const migrations: Array<FunctionMigration> = [];
     for (const config of configs) {
       const slug = config.slug;
@@ -212,6 +312,7 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
         return yield* refuse(
           `"${slug}"'s entrypoint ${show(config.entrypoint)} is outside supabase/functions/${slug}.`,
           `Move the entry into supabase/functions/${slug} first, or migrate it by hand.`,
+          "config",
         );
       }
 
@@ -248,7 +349,41 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
           continue;
         }
         const relative = file.path.slice(functionsRelative.length + 1);
-        shared.set(relative, { relative, contents: file.contents, slug });
+        const owner = relative.split("/")[0] ?? "";
+        if (slugs.includes(owner)) {
+          // Moves with its own function; nothing to copy.
+          continue;
+        }
+        if (known.includes(owner)) {
+          return yield* refuse(
+            `"${slug}" imports supabase/functions/${relative}, which belongs to the function "${owner}".`,
+            `Migrate "${slug}" and "${owner}" together, or move the shared file out of supabase/functions/${owner} first.`,
+            "arguments",
+          );
+        }
+        shared.set(relative, { relative, contents: file.contents });
+      }
+
+      // A module outside supabase/functions is uploaded from where it is, so its own imports
+      // still have to resolve once the migration has moved things.
+      for (const outside of reachedOutside) {
+        const reached = yield* collectLegacySourceTree({
+          name: slug,
+          projectRoot,
+          entrypoint: path.join(projectRoot, ...outside.split("/")),
+          importMap: config.importMap,
+          onWarning: () => Effect.void,
+        });
+        // The function's own import map moves with it and is read from its new place.
+        const broken = reached.find(
+          (file) => file.path !== show(config.importMap) && removedByMigration(file.path),
+        );
+        if (broken !== undefined) {
+          return yield* refuse(
+            `${outside}, which "${slug}" imports, imports ${broken.path}, which this migration moves.`,
+            `Point ${outside} at a path outside supabase/functions, then retry.`,
+          );
+        }
       }
 
       for (const pattern of config.staticFiles) {
@@ -270,7 +405,7 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       const verifyJwt = configFunctions[slug]?.verify_jwt ?? true;
       if (verifyJwt) {
         warnings.push(
-          "verify_jwt = true is recorded, but compute does not verify JWTs yet: it accepts requests without one.",
+          'verify_jwt = true is recorded, but compute does not verify JWTs yet, so `compute push` refuses to deploy it publicly. Set exposure = "private", or verify_jwt = false to accept requests without a JWT.',
         );
       }
 
@@ -307,10 +442,25 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       );
     });
 
-    let remaining = 0;
-    for (const slug of known) {
-      if (!slugs.includes(slug) && (yield* fs.exists(path.join(functionsDir, slug)))) {
-        remaining += 1;
+    for (const other of remainingFunctions) {
+      // A function that cannot be walked has nothing to lose to this migration that its own
+      // deploy would not already report.
+      const reached = yield* collectLegacySourceTree({
+        name: other.slug,
+        projectRoot,
+        entrypoint: other.entrypoint,
+        importMap: other.importMap,
+        onWarning: () => Effect.void,
+      }).pipe(Effect.orElseSucceed(() => []));
+      for (const file of reached) {
+        const moved = movedSlugDir(file.path);
+        if (moved !== undefined) {
+          return yield* refuse(
+            `"${other.slug}" imports ${file.path}, which moving "${moved}" would take away.`,
+            `Migrate "${other.slug}" and "${moved}" together, or move the shared file out of supabase/functions/${moved} first.`,
+            "arguments",
+          );
+        }
       }
     }
 
@@ -324,15 +474,33 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       }
     } else {
       const listed = yield* fs.readDirectory(functionsDir, { recursive: true });
+      const links: Array<string> = [];
       for (const entry of listed.map(toSlash).sort()) {
         if (slugs.includes(entry.split("/")[0] ?? "")) {
           continue;
         }
-        const info = yield* fs.stat(path.join(functionsDir, ...entry.split("/")));
+        if (links.some((link) => entry.startsWith(`${link}/`))) {
+          continue;
+        }
+        const absolute = path.join(functionsDir, ...entry.split("/"));
+        // A symlink moves as itself, whatever it points at, so it is never followed.
+        if (Option.isSome(yield* fs.readLink(absolute).pipe(Effect.option))) {
+          links.push(entry);
+          const target = path.join(computeDir, ...entry.split("/"));
+          if (yield* fs.exists(target)) {
+            return yield* refuse(
+              `${show(target)} already exists, and supabase/functions/${entry} is a symlink.`,
+              `Remove one of them, then retry.`,
+            );
+          }
+          rest.push({ relative: entry, duplicate: false });
+          continue;
+        }
+        const info = yield* fs.stat(absolute);
         if (info.type !== "File") {
           continue;
         }
-        const contents = yield* fs.readFile(path.join(functionsDir, ...entry.split("/")));
+        const contents = yield* fs.readFile(absolute);
         rest.push({ relative: entry, duplicate: yield* sameAsInCompute(entry, contents) });
       }
     }
@@ -358,31 +526,19 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       "compute.migrate_functions.dry_run": flags.dryRun,
     });
 
-    const removesFunctionsDir = remaining === 0;
     if (!flags.dryRun) {
-      yield* fs.makeDirectory(computeDir, { recursive: true });
-      for (const migration of migrations) {
-        yield* fs.rename(migration.from, migration.to);
-      }
-      for (const copy of copies) {
-        const target = path.join(computeDir, ...copy.relative.split("/"));
-        yield* fs.makeDirectory(path.dirname(target), { recursive: true });
-        yield* fs.writeFile(target, copy.contents);
-      }
-      for (const file of rest) {
-        const from = path.join(functionsDir, ...file.relative.split("/"));
-        if (file.duplicate) {
-          yield* fs.remove(from);
-          continue;
-        }
-        const target = path.join(computeDir, ...file.relative.split("/"));
-        yield* fs.makeDirectory(path.dirname(target), { recursive: true });
-        yield* fs.rename(from, target);
-      }
-      if (removesFunctionsDir) {
-        yield* fs.remove(functionsDir, { recursive: true });
-      }
-      yield* configValues.writeThrough(fs.writeFileString(configPath, after));
+      yield* applyMigration({
+        computeDir,
+        functionsDir,
+        configPath,
+        after,
+        migrations,
+        copies,
+        rest,
+        removesFunctionsDir,
+        show,
+        writeThrough: configValues.writeThrough,
+      });
     }
 
     const payload = {
@@ -400,6 +556,7 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       moved_rest: rest.map((file) => `supabase/compute/${file.relative}`),
       removed_functions_dir: removesFunctionsDir,
       skipped,
+      incompatible,
     };
     if (output.format !== "text") {
       yield* output.success("", payload);
@@ -441,6 +598,13 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
         `Left under [functions], disabled with enabled = false: ${skipped.join(", ")}`,
       );
     }
+    if (incompatible.length > 0) {
+      lines.push(
+        "",
+        "Left under [functions], with names compute does not accept:",
+        ...incompatible.map((entry) => `  ${entry.slug}: ${entry.reason}`),
+      );
+    }
     lines.push("", `${flags.dryRun ? "Would record" : "Recorded"} in ${show(configPath)}:`, "");
     for (const migration of migrations) {
       lines.push(appendTomlSection("", `compute.${tomlKey(migration.slug)}`, migration.entry));
@@ -464,12 +628,115 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
     yield* output.raw(`${lines.join("\n")}\n`);
 
     const first = migrations[0]?.slug ?? "";
+    // Every path the undo names was clean before the move, so it reverts this migration alone.
+    const fromCwd = toSlash(path.relative(runtimeInfo.cwd, projectRoot));
+    const git = fromCwd === "" ? "git" : `git -C ${JSON.stringify(fromCwd)}`;
+    const undo = inGit
+      ? ` Undo with ${aqua(`${git} checkout -- ${show(functionsDir)} ${show(configPath)} && ${git} clean -fdq -- ${show(computeDir)}`)}.`
+      : "";
     yield* emitSuccessTrailer(
       flags.dryRun
         ? `Run it without --dry-run to apply.\n`
-        : `Deploy with ${aqua(`supabase compute push ${first}`)}. Undo with ${aqua("git checkout -- supabase && git clean -fdq supabase/compute")}.\n`,
+        : `Deploy with ${aqua(`supabase compute push ${first}`)}.${undo}\n`,
     );
-  }).pipe(Effect.ensuring(telemetryState.flush));
+  });
+
+  // Held from the first read to the config write, so two runs can't interleave their edits.
+  yield* withProjectLease(projectRoot, migrate).pipe(Effect.ensuring(telemetryState.flush));
+});
+
+/**
+ * Applies a planned migration. The reversible steps run first and are undone, newest first, if a
+ * later one fails; the config is replaced through a rename so it is either old or new. Removing
+ * originals already copied, and the emptied `supabase/functions`, cannot be undone and runs last.
+ */
+const applyMigration = Effect.fnUntraced(function* (plan: {
+  readonly computeDir: string;
+  readonly functionsDir: string;
+  readonly configPath: string;
+  readonly after: string;
+  readonly migrations: ReadonlyArray<FunctionMigration>;
+  readonly copies: ReadonlyArray<SharedCopy>;
+  readonly rest: ReadonlyArray<RestFile>;
+  readonly removesFunctionsDir: boolean;
+  readonly show: (target: string) => string;
+  readonly writeThrough: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { computeDir, functionsDir, configPath, show } = plan;
+  const undo: Array<Effect.Effect<void>> = [];
+  const quietly = <E>(effect: Effect.Effect<void, E>) => effect.pipe(Effect.ignore);
+  const inCompute = (relative: string) => path.join(computeDir, ...relative.split("/"));
+  const inFunctions = (relative: string) => path.join(functionsDir, ...relative.split("/"));
+  let step = "";
+
+  const reversible = Effect.gen(function* () {
+    if (!(yield* fs.exists(computeDir))) {
+      step = `creating ${show(computeDir)}`;
+      yield* fs.makeDirectory(computeDir, { recursive: true });
+      undo.push(quietly(fs.remove(computeDir, { recursive: true })));
+    }
+    for (const migration of plan.migrations) {
+      step = `moving ${show(migration.from)}`;
+      yield* fs.rename(migration.from, migration.to);
+      undo.push(quietly(fs.rename(migration.to, migration.from)));
+    }
+    for (const copy of plan.copies) {
+      const target = inCompute(copy.relative);
+      step = `copying ${show(target)}`;
+      yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+      yield* fs.writeFile(target, copy.contents);
+      undo.push(quietly(fs.remove(target)));
+    }
+    for (const file of plan.rest.filter((entry) => !entry.duplicate)) {
+      const from = inFunctions(file.relative);
+      const target = inCompute(file.relative);
+      step = `moving ${show(from)}`;
+      yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+      yield* fs.rename(from, target);
+      undo.push(quietly(fs.rename(target, from)));
+    }
+    step = `writing ${show(configPath)}`;
+    const staged = `${configPath}.migrate-functions`;
+    yield* fs.writeFileString(staged, plan.after);
+    yield* plan
+      .writeThrough(fs.rename(staged, configPath))
+      .pipe(Effect.tapError(() => quietly(fs.remove(staged))));
+  });
+
+  yield* reversible.pipe(
+    Effect.catch((cause) =>
+      Effect.gen(function* () {
+        for (const revert of undo.toReversed()) {
+          yield* revert;
+        }
+        return yield* refuse(
+          `Migrating failed while ${step}: ${cause instanceof Error ? cause.message : String(cause)}`,
+          "The completed steps were undone. Fix the cause, then retry.",
+        );
+      }),
+    ),
+  );
+
+  const cleanup = Effect.gen(function* () {
+    for (const file of plan.rest.filter((entry) => entry.duplicate)) {
+      step = `removing ${show(inFunctions(file.relative))}`;
+      yield* fs.remove(inFunctions(file.relative));
+    }
+    if (plan.removesFunctionsDir) {
+      step = `removing ${show(functionsDir)}`;
+      yield* fs.remove(functionsDir, { recursive: true });
+    }
+  });
+  yield* cleanup.pipe(
+    Effect.catch((cause) =>
+      refuse(
+        `The migration was applied, but ${step} failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+        `Remove what is left of ${show(functionsDir)} by hand; everything in it is already in ${show(computeDir)}.`,
+      ),
+    ),
+  );
 });
 
 /**
@@ -487,6 +754,7 @@ const verifyConfigEdit = Effect.fnUntraced(function* (
     refuse(
       `Editing ${configDisplay} ${why}.`,
       `Nothing was changed. Move [functions.<slug>] to [compute.<slug>] in ${configDisplay} yourself, or rewrite it as a plain [functions.<slug>] table and retry.`,
+      "config",
     );
   const parse = (text: string) =>
     Effect.try({

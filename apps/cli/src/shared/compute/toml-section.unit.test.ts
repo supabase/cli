@@ -149,4 +149,22 @@ KEY = "env(KEY)"
     const dotted = `[functions]\nhello.verify_jwt = false\n`;
     expect(removeTomlTable(dotted, "functions", "hello")).toBe(dotted);
   });
+
+  test("keeps the comments directly above the next table", () => {
+    const commented = `[functions.hello]\nverify_jwt = false\n\n# database settings\n# keep in sync\n[db]\nport = 54322\n`;
+    expect(removeTomlTable(commented, "functions", "hello")).toBe(
+      "# database settings\n# keep in sync\n[db]\nport = 54322\n",
+    );
+  });
+
+  test("reads a bracketed line inside a multiline string as part of the value", () => {
+    const multiline = `[functions.hello]\nstatic_files = """\n[label]/*.txt\n"""\n\n[functions.other]\nverify_jwt = true\n`;
+    expect(removeTomlTable(multiline, "functions", "hello")).toBe(
+      "[functions.other]\nverify_jwt = true\n",
+    );
+    const literal = `[functions.hello]\nnote = '''\n[x]\n'''\n[functions.other]\nverify_jwt = true\n`;
+    expect(removeTomlTable(literal, "functions", "hello")).toBe(
+      "[functions.other]\nverify_jwt = true\n",
+    );
+  });
 });

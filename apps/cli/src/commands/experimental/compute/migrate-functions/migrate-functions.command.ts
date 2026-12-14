@@ -16,7 +16,7 @@ import { computeMigrateFunctions } from "./migrate-functions.handler.ts";
 const config = {
   functionNames: Argument.String("Function name").pipe(
     Argument.withDescription(
-      "Names of the Functions to move to Compute. Moves every enabled Function if omitted.",
+      "Names of the Edge Functions to move to Compute. If you omit the names, the command moves every enabled Edge Function.",
     ),
     Argument.variadic(),
   ),
@@ -36,7 +36,7 @@ const runtimeLayer = Layer.mergeAll(
 
 export const computeMigrateFunctionsCommand = Command.make("migrate-functions", config).pipe(
   Command.withDescription(
-    "Move Functions from supabase/functions to supabase/compute, and their [functions.<slug>] entries to [compute.<slug>] on the functions runtime. Shared files they import from supabase/functions are copied while other Functions remain there, and moved once none does. Nothing is deployed.",
+    "Move Functions from `supabase/functions` to `supabase/compute`, and their `[functions.<slug>]` entries to `[compute.<slug>]` on the functions runtime. The command copies shared imports from `supabase/functions` while other Functions remain there. After the last Function moves, the command moves those files too. Nothing is deployed.",
   ),
   Command.withShortDescription("Move Functions to Compute locally"),
   Command.withExamples([

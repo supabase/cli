@@ -274,8 +274,10 @@ ${HELLO_COMPUTE}`,
       expect(disabled.detail).toContain("disabled");
       const unknown = yield* failure(run(["nope"]).pipe(Effect.provide(layer)));
       expect(unknown.detail).toContain('There is no function "nope"');
+      expect(unknown.reason).toBe("arguments");
       const occupied = yield* failure(run(["webhook"]).pipe(Effect.provide(layer)));
       expect(occupied.detail).toBe("supabase/compute/webhook already exists.");
+      expect(occupied.reason).toBe("project");
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
@@ -318,6 +320,190 @@ STRIPE_KEY = "env(STRIPE_KEY)"
       const status = git(repo.dir, "status", "--porcelain");
       expect(status).toContain(" D supabase/functions/hello/index.ts");
       expect(status).toContain("?? supabase/compute/");
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("names only the migrated paths in the undo hint, and only inside git", () =>
+    Effect.gen(function* () {
+      const repo = yield* makeComputeProject({
+        ...FILES,
+        "supabase/migrations/0001_init.sql": "create table t ();\n",
+      });
+      const outside = setupCompute({ workdir: repo.dir });
+      yield* run(["webhook"]).pipe(Effect.provide(outside.layer));
+      expect(outside.out.stderrText).not.toContain("Undo");
+
+      git(repo.dir, "init", "-q");
+      git(repo.dir, "add", "-A");
+      git(repo.dir, "commit", "-qm", "init");
+      const inside = setupCompute({ workdir: repo.dir });
+      yield* run(["hello"]).pipe(Effect.provide(inside.layer));
+      expect(inside.out.stderrText).toContain(
+        "git checkout -- supabase/functions supabase/config.toml && git clean -fdq -- supabase/compute",
+      );
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("refuses a shared file from another function's folder unless both move", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repo = yield* makeComputeProject({
+        ...FILES,
+        "supabase/functions/hello/index.ts":
+          'import { ok } from "../webhook/ok.ts";\nDeno.serve(() => new Response(ok));\n',
+        "supabase/functions/webhook/ok.ts": 'export const ok = "ok";\n',
+      });
+      const { layer } = setupCompute({ workdir: repo.dir });
+
+      const error = yield* failure(run(["hello"]).pipe(Effect.provide(layer)));
+      expect(error.detail).toContain('belongs to the function "webhook"');
+      expect(yield* fs.exists(path.join(repo.dir, "supabase", "compute"))).toBe(false);
+
+      yield* run(["hello", "webhook"]).pipe(Effect.provide(layer));
+      expect(yield* fs.exists(path.join(repo.dir, "supabase", "compute", "webhook", "ok.ts"))).toBe(
+        true,
+      );
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("refuses to move a folder a remaining function imports from", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repo = yield* makeComputeProject({
+        ...FILES,
+        "supabase/functions/hello/util.ts": "export const util = 1;\n",
+        "supabase/functions/webhook/server.ts":
+          'import { util } from "../hello/util.ts";\nDeno.serve(() => new Response(String(util)));\n',
+      });
+      const { layer } = setupCompute({ workdir: repo.dir });
+
+      const error = yield* failure(run(["hello"]).pipe(Effect.provide(layer)));
+      expect(error.detail).toContain(
+        '"webhook" imports supabase/functions/hello/util.ts, which moving "hello" would take away',
+      );
+      expect(yield* fs.exists(path.join(repo.dir, "supabase", "functions", "hello"))).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("refuses when a module outside supabase/functions imports from a moved folder", () =>
+    Effect.gen(function* () {
+      const repo = yield* makeComputeProject({
+        ...FILES,
+        "supabase/lib/greet.ts":
+          'import { name } from "../functions/hello/name.ts";\nexport const greet = () => name;\n',
+        "supabase/functions/hello/name.ts": 'export const name = "hi";\n',
+        "supabase/functions/hello/index.ts":
+          'import { greet } from "../../lib/greet.ts";\nDeno.serve(() => new Response(greet()));\n',
+      });
+      const { layer } = setupCompute({ workdir: repo.dir });
+
+      const error = yield* failure(run(["hello"]).pipe(Effect.provide(layer)));
+      expect(error.detail).toContain(
+        'supabase/lib/greet.ts, which "hello" imports, imports supabase/functions/hello/name.ts',
+      );
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("keeps supabase/functions while an unmigrated function's entrypoint is in it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { "supabase/functions/old/index.ts": _old, ...files } = FILES;
+      const repo = yield* makeComputeProject({
+        ...files,
+        "supabase/config.toml": `${CONFIG.replace("\n[functions.old]\nenabled = false\n", "")}
+[functions.api]
+entrypoint = "./functions/_lib/api.ts"
+`,
+        "supabase/functions/_lib/api.ts": 'Deno.serve(() => new Response("api"));\n',
+      });
+      const { layer } = setupCompute({ workdir: repo.dir });
+
+      yield* run(["hello", "webhook"]).pipe(Effect.provide(layer));
+
+      expect(yield* fs.exists(path.join(repo.dir, "supabase", "functions", "_lib", "api.ts"))).toBe(
+        true,
+      );
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("moves a symlink in the rest of supabase/functions as a symlink", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { "supabase/functions/old/index.ts": _old, ...files } = FILES;
+      const repo = yield* makeComputeProject({
+        ...files,
+        "supabase/config.toml": CONFIG.replace("\n[functions.old]\nenabled = false\n", ""),
+        "supabase/vendor/lib.ts": "export {};\n",
+      });
+      yield* fs.symlink("../vendor", path.join(repo.dir, "supabase", "functions", "_vendor"));
+      const { layer } = setupCompute({ workdir: repo.dir });
+
+      yield* run([]).pipe(Effect.provide(layer));
+
+      const moved = path.join(repo.dir, "supabase", "compute", "_vendor");
+      expect(yield* fs.readLink(moved)).toBe("../vendor");
+      expect(yield* fs.exists(path.join(moved, "lib.ts"))).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("skips a function whose name compute rejects on a bare run", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repo = yield* makeComputeProject({
+        ...FILES,
+        "supabase/functions/Legacy_Fn/index.ts": 'Deno.serve(() => new Response("x"));\n',
+      });
+      const { layer, out } = setupCompute({ workdir: repo.dir });
+
+      yield* run([]).pipe(Effect.provide(layer));
+
+      expect(yield* fs.exists(path.join(repo.dir, "supabase", "compute", "hello"))).toBe(true);
+      expect(
+        yield* fs.exists(path.join(repo.dir, "supabase", "functions", "Legacy_Fn", "index.ts")),
+      ).toBe(true);
+      expect(out.stdoutText).toContain(
+        "Left under [functions], with names compute does not accept:",
+      );
+      expect(out.stdoutText).toContain("  Legacy_Fn: ");
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("undoes the moves when a later step fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repo = yield* makeComputeProject(FILES);
+      // A directory where the staged config goes makes the config write fail.
+      yield* fs.makeDirectory(path.join(repo.dir, "supabase", "config.toml.migrate-functions"));
+      const { layer } = setupCompute({ workdir: repo.dir });
+
+      const error = yield* failure(run(["hello"]).pipe(Effect.provide(layer)));
+
+      expect(error.detail).toContain("while writing supabase/config.toml");
+      expect(yield* fs.exists(path.join(repo.dir, "supabase", "functions", "hello"))).toBe(true);
+      expect(yield* fs.exists(path.join(repo.dir, "supabase", "compute"))).toBe(false);
+      expect(yield* fs.readFileString(path.join(repo.dir, "supabase", "config.toml"))).toBe(CONFIG);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("refuses a supabase/compute that is a symlink out of the project", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repo = yield* makeComputeProject(FILES);
+      const elsewhere = yield* fs.makeTempDirectoryScoped();
+      yield* fs.symlink(elsewhere, path.join(repo.dir, "supabase", "compute"));
+      const { layer } = setupCompute({ workdir: repo.dir });
+
+      const error = yield* failure(run(["hello"]).pipe(Effect.provide(layer)));
+
+      expect(error.detail).toBe("supabase/compute/hello resolves outside the project.");
+      expect(yield* fs.readDirectory(elsewhere)).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 });

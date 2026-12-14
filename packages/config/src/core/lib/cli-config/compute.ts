@@ -126,7 +126,8 @@ const computeEntry = Schema.Struct({
     Schema.Boolean.annotate({
       description: dedent`
         Whether the Edge Function this compute was migrated from required a valid JWT.
-        Compute does not verify JWTs yet, so \`compute push\` warns while this is \`true\`.
+        Compute does not verify JWTs yet, so \`compute push\` refuses a public deploy while
+        this is \`true\`.
       `,
       examples: [true],
       tags,

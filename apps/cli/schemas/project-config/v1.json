@@ -1863,7 +1863,7 @@
             },
             "verify_jwt": {
               "type": "boolean",
-              "description": "Whether the Edge Function this compute was migrated from required a valid JWT.\nCompute does not verify JWTs yet, so `compute push` warns while this is `true`.",
+              "description": "Whether the Edge Function this compute was migrated from required a valid JWT.\nCompute does not verify JWTs yet, so `compute push` refuses a public deploy while\nthis is `true`.",
               "examples": [true]
             }
           },

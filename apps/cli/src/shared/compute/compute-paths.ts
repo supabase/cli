@@ -64,6 +64,15 @@ const canonicalize = Effect.fnUntraced(function* (target: string) {
   }
 });
 
+/** Whether `target`, with every symlink resolved, is still inside the project root. */
+export const resolvesInsideProject = Effect.fnUntraced(function* (
+  projectRoot: string,
+  target: string,
+) {
+  const path = yield* Path.Path;
+  return isAtOrUnder(path, yield* canonicalize(projectRoot), yield* canonicalize(target));
+});
+
 /**
  * Confines a resolved compute path to the project by comparing canonicalized paths, not raw
  * strings — a symlink such as `packages/external -> /other-repo` could otherwise let `--source
