@@ -9,5 +9,5 @@ import { branchesDeleteDeclaration, type BranchesDeleteFlags } from "./delete.co
 
 export const runBranchesDelete = (flags: BranchesDeleteFlags) =>
   CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...branchesDeleteDeclaration }, flags, Layer.empty),
+    executor.run(branchesDeleteDeclaration, flags, Layer.empty),
   ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["branches", "delete"])]));

@@ -47,9 +47,7 @@ import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service
 import { linkExecution, type LinkFlags } from "./link.command.ts";
 
 const link = (input: LinkFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...linkExecution }, input, Layer.empty),
-  ).pipe(
+  CommandExecutor.use((executor) => executor.run(linkExecution, input, Layer.empty)).pipe(
     Effect.provide([commandExecutorLayer, commandRuntimeLayer(["link"]), commandProjectLayer]),
   );
 
