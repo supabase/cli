@@ -4,6 +4,7 @@ import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { Stdin } from "../../../shared/runtime/stdin.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { bold } from "../../../command-internal/colors.ts";
+import { sanitizeInlineName } from "../../../command-internal/http-errors.ts";
 import {
   formatMigrationTimestamp,
   getMigrationPath,
@@ -28,7 +29,7 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
   if (/[/\\]/u.test(flags.migrationName)) {
     return yield* new MigrationNewWriteError({
       reason: "invalid-name",
-      message: `invalid migration name: "${flags.migrationName}" must not contain "/" or "\\"; migrations cannot be nested in subdirectories`,
+      message: `invalid migration name: "${sanitizeInlineName(flags.migrationName)}" must not contain "/" or "\\"; migrations cannot be nested in subdirectories`,
     });
   }
 
