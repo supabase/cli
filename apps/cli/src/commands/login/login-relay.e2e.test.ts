@@ -326,6 +326,7 @@ describe("relay login", () => {
               relay_login_arm: "relay",
             },
           },
+          { event: "cli_command_executed", properties: { relay_login_arm: "relay" } },
         ]);
 
         const inControl = yield* relayEnvironment(() =>
