@@ -46,9 +46,9 @@ import {
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 
 const secretsSet = (flags: SecretsSetFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...secretsSetDeclaration }, flags, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["secrets", "set"])]));
+  CommandExecutor.use((executor) => executor.run(secretsSetDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["secrets", "set"])]),
+  );
 
 function mockDebugLoggerTracked() {
   const messages: Array<string> = [];
