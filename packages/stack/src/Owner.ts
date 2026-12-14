@@ -49,6 +49,7 @@ import {
   endpointPort,
   freshWrites,
   joinRoutes,
+  loopbackOnly,
   outputsFor,
   publicUrl,
   sharedRoutes,
@@ -603,6 +604,7 @@ const makeOwner = Effect.fn("Owner.make")(function* (
           backend: backendFor(name),
           enabled,
           ...(freshWrites(initial, name) ? { freshWrites: true } : {}),
+          ...(loopbackOnly(initial, name) ? { loopbackOnly: true } : {}),
           ...(shared === undefined ? {} : { shared }),
           ...(join === undefined ? {} : { join }),
         };

@@ -30,7 +30,6 @@ import {
   apiRoute,
   resolveNativePostgresUser,
   type EndpointPortChange,
-  type ListenAddress,
   type Observation,
   type PlannedInstance,
   type ServiceCreation,
@@ -207,8 +206,6 @@ const stackAcquireError = (
     /** The creations the owner's startup re-plans, already saved when its claim fails. */
     readonly replanned?: ReadonlyArray<ServiceCreationInput>;
     readonly configFile: ConfigFileRef;
-    /** The listen address this start asked the stack for. */
-    readonly listenAddress?: ListenAddress;
   },
 ) => {
   const base = stackError(cause, [], runtimeContext.replanned, {
@@ -216,20 +213,6 @@ const stackAcquireError = (
     configFile: runtimeContext.configFile,
   });
   const { selectedRuntime } = runtimeContext;
-  // Docker and Podman stacks reject the loopback-only request, so name the setting that carries it.
-  if (
-    cause.kind === "configuration" &&
-    selectedRuntime !== "native" &&
-    runtimeContext.listenAddress === "127.0.0.1"
-  )
-    return new StackCommandStartError({
-      reason: "invalid-config",
-      configIssue: "project-config",
-      message: base.message,
-      suggestion:
-        "Remove `[local] listen_address` (or SUPABASE_LOCAL_LISTEN_ADDRESS), or set it to 0.0.0.0. Only the native runtime can listen on 127.0.0.1 alone.",
-      cause,
-    });
   if (cause.reason !== "runtime-unavailable" || selectedRuntime === "native") return base;
   return new StackCommandStartError({
     reason: "runtime",
@@ -251,11 +234,13 @@ const loadStartConfig = Effect.fn("experimental.stack.start.loadConfig")(
     path: Path.Path,
     selection: ReturnType<typeof lockedSelection>,
     frozen: boolean,
+    runtime: StackRuntime,
   ) {
     const config = yield* loadStackConfig(projectRoot, {
       selection,
       frozen,
       publishesLock: true,
+      runtime,
     });
     const keys = yield* config.keys;
     const toml = yield* readDbConfig(fs, path, projectRoot);
@@ -649,6 +634,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
         path,
         lockedSelection({ frozen: flags.frozen, output }),
         flags.frozen,
+        selectedRuntime,
       ),
     );
     if (target.id === undefined || !target.hostRunning) yield* startConfig;
@@ -716,8 +702,9 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
     // before it registers endpoint namespaces from the saved state. An owner that is already live
     // ignores them and keeps applying endpoint changes only after stop and start, so the liveness
     // observed above never decides whether a replacement owner that wins a stop race re-plans. A
-    // configuration that cannot resolve only fails a start whose owner was not running; a lock
-    // failure fails either way.
+    // configuration whose creations cannot resolve only fails a start whose owner was not running;
+    // a lock failure fails either way, and so does a config that does not load (see the listen
+    // address below).
     const resolveForReplan = (stackId: string) =>
       Effect.gen(function* () {
         const loaded = yield* startConfig;
@@ -736,22 +723,15 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
               ),
             )
           : yield* resolveForReplan(target.id);
-    // A running owner whose config no longer loads keeps its saved address, as `requestedForReplan`
-    // keeps its creations. A native start without the setting asks for loopback, so it also
-    // reverts a stack that was widened; a container engine always listens on every interface and
-    // rejects a loopback request, so it carries the configured value as is.
-    const loadedForOpen =
-      target.id !== undefined && target.hostRunning
-        ? yield* startConfig.pipe(
-            Effect.catchIf(
-              (error) => error.reason !== "lock",
-              () => Effect.void,
-            ),
-          )
-        : yield* startConfig;
-    const configuredListenAddress = loadedForOpen?.config.listenAddress;
+    // The listen address is the one setting every start applies, even to a running owner, so a
+    // config that cannot load fails the start whatever the owner's state: without it the start
+    // cannot know the address the user asked for. (`startConfig` is cached, so this surfaces the
+    // load failure `requestedForReplan` set aside.) A native start without the setting asks for
+    // loopback, so it also reverts a stack that was widened; a container engine always listens on
+    // every interface, so it carries the configured value as is.
+    const configuredListenAddress = (yield* startConfig).config.listenAddress;
     const listenAddress =
-      loadedForOpen !== undefined && selectedRuntime === "native"
+      selectedRuntime === "native"
         ? (configuredListenAddress ?? "127.0.0.1")
         : configuredListenAddress;
     const startupComplete = yield* Ref.make(false);
@@ -796,7 +776,6 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
           runtime,
           creating: target.id === undefined,
           configFile,
-          ...(listenAddress === undefined ? {} : { listenAddress }),
           ...(requestedForReplan === undefined ? {} : { replanned: requestedForReplan }),
         }),
       ),

@@ -1441,14 +1441,20 @@ for (const listenAddress of ["127.0.0.1", "0.0.0.0"] as const)
         const target = yield* backend;
         const sql = yield* network.register({
           id: "db",
-          endpoints: { sql: { ...endpoint(target, Effect.succeed(true)), protocol: "tcp" } },
+          endpoints: {
+            sql: { ...endpoint(target, Effect.succeed(true)), protocol: "tcp" },
+            rpc: { ...endpoint(target, Effect.succeed(true)), protocol: "tcp", loopbackOnly: true },
+          },
         });
         yield* sql.bind;
         const dedicated = (yield* sql.address("sql", "host")).port;
+        const internal = (yield* sql.address("rpc", "host")).port;
 
-        /* Loopback always reaches both; the LAN address does only when every interface listens. */
+        /* Loopback reaches all three; the LAN address reaches all but the loopback-only one, and only when every interface listens. */
         expect(yield* raw(port, `GET ${invite} HTTP/1.1`)).toMatch(/^HTTP\/1\.1 200 /u);
         expect(yield* raw(dedicated, "GET /sql HTTP/1.1")).toContain("backend:/sql");
+        expect(yield* raw(internal, "GET /rpc HTTP/1.1")).toContain("backend:/rpc");
+        yield* Effect.flip(raw(internal, "GET /rpc HTTP/1.1", lan));
         if (listenAddress === "0.0.0.0") {
           expect(yield* raw(port, `GET ${invite} HTTP/1.1`, lan)).toContain("invite marker");
           expect(yield* raw(dedicated, "GET /sql HTTP/1.1", lan)).toContain("backend:/sql");

@@ -83,8 +83,9 @@ export interface StackHostOptions {
    */
   readonly requestedCreations?: ReadonlyArray<ServiceCreationInput>;
   /**
-   * Saves this listen address over a native stack's saved one before the owner opens any
-   * listener, while this process alone holds the lease. Without one the saved address applies.
+   * The address a native stack's listeners bind for this start, replacing the saved one. The owner
+   * saves it once the stack is serving, so a failed or interrupted start keeps the saved address.
+   * Without one the saved address applies.
    */
   readonly listenAddress?: StackNamespace.ListenAddress;
   readonly release?: string;
@@ -486,23 +487,8 @@ export const runStackHost = Effect.fn("StackHost.run")(
           );
         const draining = yield* Deferred.make<void>();
         const started = yield* Effect.gen(function* () {
-          // Selected before the first endpoint claim, so no listener opens with a stale address.
-          const requestedAddress = options.listenAddress;
           const registered = yield* state
-            .withLock(
-              Effect.gen(function* () {
-                const current = yield* state.read(id);
-                if (
-                  current === undefined ||
-                  requestedAddress === undefined ||
-                  StackNamespace.effectiveListenAddress(current) === requestedAddress
-                )
-                  return current;
-                const selected = StackNamespace.withListenAddress(current, requestedAddress);
-                yield* state.save(selected);
-                return selected;
-              }),
-            )
+            .read(id)
             .pipe(Effect.mapError((cause) => hostError("startup", cause)));
           if (registered === undefined)
             return yield* hostError("startup", "Stack is not registered");
@@ -532,7 +518,15 @@ export const runStackHost = Effect.fn("StackHost.run")(
                     registered.instances,
                   ),
                 ).pipe(Effect.mapError((cause) => hostError("startup", cause)));
-          const saved = replan?.saved ?? registered;
+          // The requested address lives in memory until the stack is serving: the replan above
+          // saves the stored document, and every later save re-reads it, so a failed start leaves
+          // the saved address as it was.
+          const requestedAddress = options.listenAddress;
+          const replanned = replan?.saved ?? registered;
+          const saved =
+            requestedAddress === undefined
+              ? replanned
+              : StackNamespace.withListenAddress(replanned, requestedAddress);
           const control = yield* bindControl();
           const dataRoot = yield* StackNamespace.resolveStackDataRoot(options.stateRoot, saved.id);
           const project = projectSegmentFor(saved.identity, path);
@@ -619,6 +613,23 @@ export const runStackHost = Effect.fn("StackHost.run")(
             ),
           );
           yield* runtime.serve;
+          if (
+            requestedAddress !== undefined &&
+            StackNamespace.effectiveListenAddress(registered) !== requestedAddress
+          )
+            yield* state
+              .withLock(
+                state
+                  .read(id)
+                  .pipe(
+                    Effect.flatMap((current) =>
+                      current === undefined
+                        ? Effect.void
+                        : state.save(StackNamespace.withListenAddress(current, requestedAddress)),
+                    ),
+                  ),
+              )
+              .pipe(Effect.mapError((cause) => hostError("startup", cause)));
           yield* Effect.addFinalizer(() => lease.retractHolder.pipe(Effect.ignore));
           yield* lease.publishHolder({
             role: "owner",

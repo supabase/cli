@@ -137,7 +137,7 @@ export const local = Schema.Struct({
   listen_address: Schema.optionalKey(
     Schema.Literals(["127.0.0.1", "0.0.0.0"]).annotate({
       description:
-        "Address the native local stack binds to; the Docker and Podman runtimes always listen on every interface and reject `127.0.0.1`. Defaults to `127.0.0.1` (this machine only). `0.0.0.0` exposes every stack port (API, Studio, Postgres with its password) to anything that can reach this machine, so use it only on trusted networks.",
+        "Address the native local stack binds to. Defaults to `127.0.0.1` (this machine only). `0.0.0.0` makes the stack's public service ports (the API, Studio, the database port and the other enabled services) reachable by anything that can reach this machine, so use it only on trusted networks. The Docker and Podman runtimes and the Docker-based `supabase start` always listen on every interface and reject `127.0.0.1`.",
       examples: ["127.0.0.1", "0.0.0.0"],
       tags,
     }),

@@ -1730,18 +1730,19 @@ it.live(
 );
 
 /** Binds an ephemeral port picked by the OS, so the conflict never collides with another test. */
-const holdPort = Effect.acquireRelease(
-  Effect.callback<Net.Server, Error>((resume) => {
-    const server = Net.createServer();
-    server.once("error", (cause) => resume(Effect.fail(cause)));
-    server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)));
-  }),
-  (server) =>
-    Effect.callback<void>((resume) => {
-      if (!server.listening) return resume(Effect.void);
-      server.close(() => resume(Effect.void));
+const holdPort = (host = "127.0.0.1") =>
+  Effect.acquireRelease(
+    Effect.callback<Net.Server, Error>((resume) => {
+      const server = Net.createServer();
+      server.once("error", (cause) => resume(Effect.fail(cause)));
+      server.listen(0, host, () => resume(Effect.succeed(server)));
     }),
-);
+    (server) =>
+      Effect.callback<void>((resume) => {
+        if (!server.listening) return resume(Effect.void);
+        server.close(() => resume(Effect.void));
+      }),
+  );
 
 it.live(
   "fails a start whose requested fixed port is taken, keeping the requested intent saved",
@@ -1772,7 +1773,7 @@ it.live(
             "the stopped stack keeps its automatic port",
           ).toEqual(expect.any(Number));
 
-          const holder = yield* holdPort;
+          const holder = yield* holdPort();
           const address = holder.address();
           const conflictingPort =
             typeof address === "object" && address !== null ? address.port : 0;
@@ -2280,7 +2281,7 @@ it.live(
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-api-listen-address-" });
       const stateRoot = `${root}/state`;
-      const cacheRoot = `${root}/cache`;
+      const cacheRoot = testArtifactCacheRoot;
       const stack = yield* create({ projectRoot: root, stateRoot, cacheRoot, runtime: "native" });
       const locations = { id: stack.id, stateRoot, cacheRoot, startOwner: true } as const;
       yield* Effect.ensuring(
@@ -2353,6 +2354,71 @@ it.live(
           expect(yield* reachable(narrow, ids)).toEqual([false, false]);
           const saved = yield* find({ stateRoot, id: stack.id });
           expect(Option.getOrUndefined(saved)?.definition).not.toHaveProperty("listenAddress");
+        }),
+        destroyTestStack(stack),
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  90_000,
+);
+
+it.live(
+  "keeps the saved listen address when a start that requested another fails",
+  () =>
+    Effect.gen(function* () {
+      const lan = yield* externalAddress;
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-api-listen-failed-" });
+      const stateRoot = `${root}/state`;
+      const cacheRoot = testArtifactCacheRoot;
+      const stack = yield* create({ projectRoot: root, stateRoot, cacheRoot, runtime: "native" });
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          const database = replanDatabase("listen-failed");
+          const rest = {
+            service: "rest",
+            pin: selection.rest,
+            config: {},
+            endpoints: { http: { port: "auto" } },
+          } as const;
+          const members = yield* stack.composition.supabase([database, rest], { eager: true });
+          const databaseId = members.find(({ service }) => service === "database")?.id;
+          const restId = members.find(({ service }) => service === "rest")?.id;
+          if (databaseId === undefined || restId === undefined)
+            return yield* Effect.die("Composition is missing a member");
+          yield* stack.stop;
+
+          /* The wide start re-plans the API onto a port another process holds, so its owner fails
+             while binding the endpoints, after it chose the address. */
+          const holder = yield* holdPort("0.0.0.0");
+          const address = holder.address();
+          const taken = typeof address === "object" && address !== null ? address.port : 0;
+          expect(taken).toBeGreaterThan(0);
+          const requested = { ...rest, endpoints: { http: { port: taken } } } as const;
+          const failure = yield* open({
+            id: stack.id,
+            stateRoot,
+            cacheRoot,
+            startOwner: true,
+            listenAddress: "0.0.0.0",
+            requestedCreations: [database, requested],
+          }).pipe(Effect.flip);
+          expect(failure.message).toMatch(new RegExp(`\\b${taken}\\b.*\\bin use\\b`));
+
+          const reopened = yield* open({ id: stack.id, stateRoot, cacheRoot });
+          expect(yield* reopened.listenAddress.get).toBe("127.0.0.1");
+
+          /* A later start that names no address stays on loopback. */
+          yield* Effect.callback<void>((resume) => {
+            holder.close(() => resume(Effect.void));
+          });
+          const restarted = yield* open({ id: stack.id, stateRoot, cacheRoot, startOwner: true });
+          yield* restarted.composition.supabase([database, requested], {
+            reuseIds: [databaseId, restId],
+            eager: true,
+          });
+          expect(yield* restarted.listenAddress.get).toBe("127.0.0.1");
+          expect(yield* accepts("127.0.0.1", taken)).toBe(true);
+          expect(yield* accepts(lan, taken)).toBe(false);
         }),
         destroyTestStack(stack),
       );

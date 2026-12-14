@@ -213,6 +213,13 @@ export const joinRoutes = (
 export const freshWrites = (creation: EndpointIntents, name: string): boolean =>
   creation.service === "studio" && name === "http";
 
+/**
+ * Whether only the stack's own services use an endpoint, never a user: Realtime's node-to-node
+ * RPC, which the service itself binds to loopback on a native stack.
+ */
+export const loopbackOnly = (creation: EndpointIntents, name: string): boolean =>
+  creation.service === "realtime" && name === "rpc";
+
 /** Translates a launched runtime's endpoint into the proxy's backend address. */
 export const backendAddress = (endpoint: ServiceEndpoint): BackendAddress => ({
   host: endpoint.host ?? "127.0.0.1",

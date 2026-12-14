@@ -177,11 +177,10 @@ export type OpenOptions = StackLocations & {
     | {
         readonly startOwner: true;
         /**
-         * The listen address a spawned owner saves and binds before it opens any listener,
-         * replacing the saved one; without it the saved address applies, as on a restart. Opening a
-         * running owner with a different address fails: stop the stack first. Only an owner started
-         * by this open checks it, so it requires `startOwner`. See
-         * {@link CreateOptions.listenAddress}.
+         * Requires `startOwner`. An owner this open starts binds it, replacing the saved address,
+         * and saves it once the stack is serving, so a failed start keeps the saved one; without it
+         * the saved address applies, as on a restart. Attaching to a running owner that listens on
+         * a different address fails: stop the stack first. See {@link CreateOptions.listenAddress}.
          */
         readonly listenAddress?: StackNamespace.ListenAddress;
       }
@@ -1135,8 +1134,8 @@ export const open = Effect.fn("Stack.open")(
               ? {}
               : { listenAddress: options.listenAddress }),
           });
-    // A spawned owner saved the requested address before it listened, so a different one saved
-    // now belongs to the running owner this start attached to.
+    // A spawned owner saves the requested address before it reports ready, so a different one
+    // saved now belongs to the running owner this start attached to.
     if (access !== undefined && options.listenAddress !== undefined) {
       const effective = StackNamespace.effectiveListenAddress(
         (yield* state.read(saved.id)) ?? saved,

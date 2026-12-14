@@ -1360,6 +1360,25 @@ describe("db start", () => {
     });
   });
 
+  it.effect(
+    "rejects listen_address 127.0.0.1 before touching Docker, even when the db runs",
+    () => {
+      const { layer, child, out } = setup({
+        configContents: '[local]\nlisten_address = "127.0.0.1"\n',
+        running: true,
+      });
+      return Effect.gen(function* () {
+        const exit = yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain("127.0.0.1 only is not supported for Docker");
+        }
+        expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
+        expect(out.stderrText).not.toContain("already running");
+      });
+    },
+  );
+
   it.effect("fails fast on an undecryptable secret even when the db is already running", () => {
     const { layer, out } = setup({
       configContents: '[db]\nroot_key = "encrypted:anything"\n',

@@ -1,10 +1,23 @@
 import { Effect } from "effect";
-import type { Stack } from "@supabase/stack/effect";
+import type { ListenAddress, Stack } from "@supabase/stack/effect";
 import type { StackRuntime } from "./stack-runtime.ts";
 
 /** Printed once after a start or restart leaves a native stack listening on every interface. */
 export const WIDE_LISTEN_ADDRESS_WARNING =
-  "The stack listens on every network interface (0.0.0.0), so anyone who can reach this machine can reach every stack port. Studio queries the database without a sign-in, the API accepts the local development keys, and Postgres accepts the database password; use it only on trusted networks.";
+  "The stack listens on every network interface (0.0.0.0), so anyone who can reach this machine can reach its public service ports (the API, Studio, the database port and the other enabled services). Studio queries the database without a sign-in, the API accepts the local development keys, and Postgres accepts the database password; use it only on trusted networks.";
+
+/** Why a Docker or Podman stack, and the Docker-based `supabase start`, reject `listen_address = "127.0.0.1"`. */
+const CONTAINER_LOOPBACK_MESSAGE =
+  "Listening on 127.0.0.1 only is not supported for Docker or Podman stacks, which always listen on every interface";
+
+const CONTAINER_LOOPBACK_SUGGESTION =
+  "Remove `[local] listen_address` (or SUPABASE_LOCAL_LISTEN_ADDRESS), or set it to 0.0.0.0. Only the native runtime can listen on 127.0.0.1 alone.";
+
+/** Container engines publish every port on every interface, so a loopback-only request cannot be honored. */
+export const containerLoopbackRejection = (address: ListenAddress | undefined) =>
+  address === "127.0.0.1"
+    ? { message: CONTAINER_LOOPBACK_MESSAGE, suggestion: CONTAINER_LOOPBACK_SUGGESTION }
+    : undefined;
 
 /**
  * The warning a start or restart prints, read before it reports success so a failed read cannot

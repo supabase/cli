@@ -1275,29 +1275,64 @@ describe("experimental stack start", () => {
     );
 
     it.effect(
-      "fails a Docker stack configured for loopback with the setting to change, before registering it",
+      "fails a Docker stack configured for loopback with the setting to change, before it writes the lock or registers a stack",
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
           const root = yield* project('[local]\nlisten_address = "127.0.0.1"\n');
           const fixture = fakeStack();
-          // The real stack API, so the refusal is the one the engine runtime gives.
           const error = yield* stackStart(flags()).pipe(
-            Effect.provide(
-              Layer.merge(
-                layers(root, fixture, mockOutput(), false, false, undefined, "docker"),
-                stackApiLayer.pipe(Layer.provide(BunServices.layer)),
-              ),
-            ),
+            Effect.provide(layers(root, fixture, mockOutput(), false, false, undefined, "docker")),
             Effect.flip,
           );
           expect(error).toMatchObject({
             reason: "invalid-config",
+            configIssue: "project-config",
             message: expect.stringContaining("127.0.0.1 only is not supported for Docker"),
             suggestion: expect.stringContaining("[local] listen_address"),
           });
-          const stacks = `${root}/.supabase/stacks`;
-          expect((yield* fs.exists(stacks)) ? yield* fs.readDirectory(stacks) : []).toEqual([]);
+          expect(fixture.created).toBe(0);
+          expect(yield* fs.exists(`${root}/supabase/supabase.lock`)).toBe(false);
+
+          // The same start with a supported address does write the lock, so its absence above is the check's doing.
+          yield* fs.writeFileString(
+            `${root}/supabase/config.toml`,
+            'project_id = "listen-address"\n[local]\nlisten_address = "0.0.0.0"\n',
+          );
+          yield* stackStart(flags()).pipe(
+            Effect.provide(layers(root, fixture, mockOutput(), false, false, undefined, "docker")),
+          );
+          expect(yield* fs.exists(`${root}/supabase/supabase.lock`)).toBe(true);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "fails a start whose config no longer loads, even against a running stack, and keeps the stack's address",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const root = yield* project('[local]\nlisten_address = "0.0.0.0"\n');
+          const fixture = fakeStack();
+          yield* stackStart(flags()).pipe(
+            Effect.provide(layers(root, fixture, mockOutput(), false)),
+          );
+          expect(fixture.hostRunning).toBe(true);
+
+          yield* fs.writeFileString(
+            `${root}/supabase/config.toml`,
+            'project_id = "listen-address"\n[local]\nlisten_address = "localhost"\n',
+          );
+          const error = yield* stackStart(flags()).pipe(
+            Effect.provide(layers(root, fixture, mockOutput())),
+            Effect.flip,
+          );
+          expect(error).toMatchObject({
+            reason: "invalid-config",
+            configIssue: "project-config",
+            message: expect.stringContaining("listen_address"),
+          });
+          // The failed start never reached the stack, which stays wide.
+          expect(fixture.listenAddressRequests).toEqual(["0.0.0.0"]);
         }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
@@ -1867,7 +1902,7 @@ describe("experimental stack start", () => {
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
-  it.effect("skips invalid config while running and reports it after stop", () =>
+  it.effect("fails an invalid config while the stack runs and after it stops", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({
@@ -1885,22 +1920,26 @@ describe("experimental stack start", () => {
         `${root}/supabase/config.toml`,
         'project_id = "invalid-key-rotation"\n[auth]\nsigning_keys_path = "missing-keys.json"\n',
       );
-      yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
+      // A running stack still needs the config for the address it asks for, so it fails too.
+      const running = yield* stackStart(flags()).pipe(
+        Effect.provide(layers(root, fixture)),
+        Effect.flip,
+      );
+      expect(running).toMatchObject({ reason: "invalid-config" });
       expect(fixture.composed).toBe(1);
       expect(fixture.stopped).toBe(0);
 
       yield* fixture.stack.composition.stop;
-      const error = yield* stackStart(flags()).pipe(
+      const stopped = yield* stackStart(flags()).pipe(
         Effect.provide(layers(root, fixture)),
         Effect.flip,
       );
-      expect(error).toMatchObject({ reason: "invalid-config" });
+      expect(stopped).toMatchObject({ reason: "invalid-config" });
       expect(fixture.composed).toBe(1);
-      expect(fixture.stopped).toBe(1);
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
-  it.effect("rejects a partially active stack before reading changed config", () =>
+  it.effect("rejects a partially active stack", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-partial-state-" });
@@ -1916,7 +1955,7 @@ describe("experimental stack start", () => {
       fixture.setMemberStatus(auth.id, { lifecycle: "stopped", wakeEnabled: true });
       yield* fs.writeFileString(
         `${root}/supabase/config.toml`,
-        'project_id = "partial-state"\n[auth]\nsigning_keys_path = "missing-keys.json"\n',
+        'project_id = "partial-state"\n[auth]\nsite_url = "http://localhost:3999"\n',
       );
 
       const error = yield* stackStart(flags()).pipe(
@@ -1932,7 +1971,7 @@ describe("experimental stack start", () => {
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
-  it.effect("rejects a stack whose database alone was started before reading changed config", () =>
+  it.effect("rejects a stack whose database alone was started", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-db-only-" });
@@ -1945,7 +1984,7 @@ describe("experimental stack start", () => {
           fixture.setMemberStatus(member.id, { lifecycle: "stopped", wakeEnabled: false });
       yield* fs.writeFileString(
         `${root}/supabase/config.toml`,
-        'project_id = "db-only"\n[auth]\nsigning_keys_path = "missing-keys.json"\n',
+        'project_id = "db-only"\n[auth]\nsite_url = "http://localhost:3999"\n',
       );
 
       const error = yield* stackStart(flags(["studio"])).pipe(
@@ -1995,7 +2034,7 @@ describe("experimental stack start", () => {
         );
         yield* fs.writeFileString(
           `${root}/supabase/config.toml`,
-          'project_id = "resume"\n[auth]\nsigning_keys_path = "missing-keys.json"\n',
+          'project_id = "resume"\n[auth]\nsite_url = "http://localhost:3999"\n',
         );
         const output = mockOutput();
 
