@@ -20,7 +20,7 @@ FROM postgrest/postgrest:v16.8 AS postgrest
 
 FROM supabase/postgres-meta:v1.1.1 AS pgmeta
 
-FROM supabase/studio:2026.12.07-sha-9140cc7 AS studio
+FROM supabase/studio:2026.12.14-sha-342e6e2 AS studio
 
 FROM darthsim/imgproxy:v4.0.26 AS imgproxy
 
