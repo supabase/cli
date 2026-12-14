@@ -199,7 +199,8 @@ while `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true:
 Reporting the arm reads the cache file only. No event asks for flags.
 
 `login_session_id` is the relay login session: the `session_id` in the login link and the
-`--session` value. It is not `$session_id`, the telemetry session. It is added to the events of:
+`--session` value. It is not `$session_id`, the telemetry session. While
+`SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true, it is added to the events of:
 
 - the run that issues the link, from the moment the link exists. That run's exposure event is
   sent before then and omits it.
