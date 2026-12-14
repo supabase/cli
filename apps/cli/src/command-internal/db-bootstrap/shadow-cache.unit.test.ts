@@ -1,6 +1,8 @@
+import { CliConfigSchema } from "@supabase/config";
 import { describe, expect, it } from "@effect/vitest";
-import { Option } from "effect";
+import { Option, Schema } from "effect";
 
+import { stackPreloadOptions } from "../stack-config.ts";
 import { resolveSetupWebhooksEnabled } from "./db-setup.ts";
 import {
   SHADOW_BASELINE_KEEP,
@@ -281,6 +283,26 @@ describe("shadowCacheKey", () => {
       ],
     });
     expect(ascending).toBe(descending);
+  });
+
+  it("keeps a default project's key and re-keys only non-default preload options", () => {
+    const base = baseKeyInputs();
+    const keyFor = (database: object) =>
+      shadowCacheKey({
+        ...base,
+        ...stackPreloadOptions(
+          Schema.decodeSync(CliConfigSchema)({ local: { services: { database } } }),
+        ),
+      });
+    expect(keyFor({})).toBe(shadowCacheKey(base));
+    expect(keyFor({ exclude_preload_libraries: [], plpgsql_check_preload: "shared" })).toBe(
+      shadowCacheKey(base),
+    );
+    expect(keyFor({ exclude_preload_libraries: ["pg_net", "pg_cron", "pg_net"] })).toBe(
+      keyFor({ exclude_preload_libraries: ["pg_cron", "pg_net"] }),
+    );
+    expect(keyFor({ exclude_preload_libraries: ["pg_cron"] })).not.toBe(shadowCacheKey(base));
+    expect(keyFor({ plpgsql_check_preload: "session" })).not.toBe(shadowCacheKey(base));
   });
 });
 describe("shadow baseline tar retention", () => {

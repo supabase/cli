@@ -76,6 +76,18 @@ export const applyStackWebhooksOnly = (
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
+      // A running server keeps the preload list it started with, even after the config allows pg_net.
+      if (webhooksEnabled) {
+        const [row] = yield* session.query(
+          `SELECT 'pg_net' = ANY(regexp_split_to_array(regexp_replace(current_setting('shared_preload_libraries'), '[[:space:]"'']|\\$libdir/', '', 'g'), ',')) AS loaded`,
+        );
+        if (row?.["loaded"] !== true)
+          return yield* new StackBootstrapError({
+            reason: "apply",
+            message:
+              "Database webhooks need pg_net, which the running database did not load. Restart it to apply the preload settings: supabase stop, then supabase db start.",
+          });
+      }
       const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-stack-webhooks-" });
       yield* ensureStackWebhookSchema(session, fs, path, tmpDir);
       yield* applyDatabaseWebhooks(session, fs, path, tmpDir, webhooksEnabled);

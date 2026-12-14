@@ -59,11 +59,15 @@ const samplePair = (key: AnyCliConfigKey): readonly [Sample, Sample] => {
         { env: "alpha", typed: "alpha" },
         { env: "beta", typed: "beta" },
       ];
-    case "commaList":
+    case "commaList": {
+      const [first, second, third] = key.codec.literals ?? ["a", "b", "c"];
+      if (first === undefined || second === undefined || third === undefined)
+        throw new Error(`${key.path} declares fewer than three list literals`);
       return [
-        { env: "a,b", typed: ["a", "b"] },
-        { env: "c", typed: ["c"] },
+        { env: `${first},${second}`, typed: [first, second] },
+        { env: third, typed: [third] },
       ];
+    }
     case "literal": {
       const literals = (key.codec.literals ?? []).filter((literal) => literal !== "");
       const [first, second] = literals;

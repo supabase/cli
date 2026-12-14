@@ -1,4 +1,4 @@
-import { Data, Effect, FileSystem, Option, Path, Redacted } from "effect";
+import { Cause, Data, Effect, FileSystem, Option, Path, Redacted } from "effect";
 import type { DatabaseInstance, ServiceCreationInput, Stack } from "@supabase/stack/effect";
 import type { ArtifactPin } from "@supabase/stack/internal/artifacts";
 import {
@@ -300,6 +300,34 @@ export const stackLocalDatabaseConn: Effect.Effect<
 );
 
 /**
+ * Starts the database and waits for readiness. A failed readiness check (such as the preload guard)
+ * must not leave a database this call launched running, or the next start cannot rebind it after
+ * the config is fixed. A database another command is already starting is left alone, and so is an
+ * interrupted wait.
+ */
+export const startDatabaseOrStop = (
+  database: Pick<DatabaseInstance, "start" | "ready" | "stop" | "status">,
+) =>
+  Effect.gen(function* () {
+    // With no owner (after `supabase stop`) nothing runs it, so this start launches it.
+    const launched = yield* database.status.pipe(
+      Effect.map((observation) => observation.lifecycle === "stopped"),
+      Effect.catchIf(
+        (cause) => cause.reason === "owner-unavailable",
+        () => Effect.succeed(true),
+      ),
+    );
+    yield* database.start.pipe(
+      Effect.andThen(database.ready),
+      Effect.onError((cause) =>
+        launched && !Cause.hasInterruptsOnly(cause)
+          ? database.stop.pipe(Effect.ignore)
+          : Effect.void,
+      ),
+    );
+  });
+
+/**
  * Starts or resumes the primary database, initializing the catalog on first creation. A selected
  * stack that does not exist yet is created only with `createSelected` (`db start`).
  */
@@ -408,14 +436,36 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
       );
       return "already-running" as const;
     }
-    const pinChanged = planned.some(
-      (entry) =>
-        entry.id === currentDatabase.id &&
-        entry.change === "changed" &&
-        entry.paths.includes("pin"),
-    );
-    // A stopped database starts the selected pin; the instance id and its data stay.
-    const database = pinChanged
+    // Read from the saved creation: an incompatible plan lists only the endpoint paths.
+    const savedCreation = existing?.instances.find(({ id }) => id === currentDatabase.id)?.creation;
+    const preloadKey = (config: {
+      readonly excludedPreloadLibraries?: ReadonlyArray<string> | undefined;
+      readonly plpgsqlCheckPreload?: string | undefined;
+    }) =>
+      JSON.stringify([
+        config.excludedPreloadLibraries ?? [],
+        config.plpgsqlCheckPreload ?? "shared",
+      ]);
+    const preloadChanged =
+      savedCreation?.service === "database" &&
+      preloadKey(savedCreation.config) !== preloadKey(databaseCreation.config);
+    if (
+      preloadChanged &&
+      planned.some((entry) => entry.id === currentDatabase.id && entry.change === "incompatible")
+    )
+      return yield* startFailed({
+        message: `The database port and its preload settings ([local.services.database] exclude_preload_libraries, plpgsql_check_preload) changed together. Run \`supabase stack stop --stack ${stack.id}\`, then \`supabase stack start --stack ${stack.id}\` to apply both.`,
+      });
+    const rebind =
+      preloadChanged ||
+      planned.some(
+        (entry) =>
+          entry.id === currentDatabase.id &&
+          entry.change === "changed" &&
+          entry.paths.includes("pin"),
+      );
+    // A stopped database starts the selected pin and preload list; the instance id and its data stay.
+    const database = rebind
       ? databaseFor(
           yield* stack.composition
             .supabase([databaseCreation], {
@@ -427,8 +477,7 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
       : currentDatabase;
     if (database === undefined)
       return yield* startFailed({ message: "stack did not rebind the database instance" });
-    yield* database.start.pipe(Effect.mapError(startFailed));
-    yield* database.ready.pipe(Effect.mapError(startFailed));
+    yield* startDatabaseOrStop(database).pipe(Effect.mapError(startFailed));
     yield* applyStackWebhooksOnly(database, toml.webhooksEnabled).pipe(
       Effect.mapError(startFailed),
     );

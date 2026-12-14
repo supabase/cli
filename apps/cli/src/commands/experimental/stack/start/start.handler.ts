@@ -12,6 +12,7 @@ import {
   summaryCredentials,
   type StackServiceView,
 } from "../stack-summary.ts";
+import { startDatabaseOrStop } from "../../../../command-internal/stack-local-database.ts";
 import { gray } from "../../../../command-internal/colors.ts";
 import { currentShellPlatform } from "../../../../command-internal/shell-quote.ts";
 import { withProjectFunctionsConfig } from "../../../../command-internal/stack-functions-env.ts";
@@ -1110,11 +1111,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
             { concurrency: "unbounded" },
           )
         : [];
-    yield* database.start.pipe(
-      Effect.tapError((error) => starting.fail(error.message)),
-      Effect.mapError(stackError),
-    );
-    yield* database.ready.pipe(
+    yield* startDatabaseOrStop(database).pipe(
       Effect.tapError((error) => starting.fail(error.message)),
       Effect.mapError(stackError),
     );

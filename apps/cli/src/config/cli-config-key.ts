@@ -173,6 +173,23 @@ export const commaListCodec = codecFromSchemas({
   schemas: commaListSchemas,
 });
 
+/** A comma-separated list whose every item must be one of `values`. */
+export const literalListCodec = <const T extends string>(
+  values: ReadonlyArray<T>,
+): CliConfigCodec<ReadonlyArray<T>> => {
+  const allowed: ReadonlySet<string> = new Set(values);
+  const isAllowed = (item: string): item is T => allowed.has(item);
+  const check = (list: ReadonlyArray<string> | undefined) =>
+    list !== undefined && list.every(isAllowed) ? list : undefined;
+  return {
+    kind: "commaList",
+    literals: values,
+    parse: (raw) => check(commaListCodec.parse(raw)),
+    fromConfig: (value) => check(commaListCodec.fromConfig(value)),
+    expected: `a comma-separated list of ${quoted(values)}`,
+  };
+};
+
 /**
  * A glob list that decodes weakly: a bare string is comma-split, a scalar or an array entry that
  * is a number or bool becomes its text, and an empty table is the empty list. Nested lists, tables
