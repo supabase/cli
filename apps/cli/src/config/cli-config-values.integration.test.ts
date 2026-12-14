@@ -1970,6 +1970,58 @@ project_id = "${LINKED}"
     }).pipe(Effect.provide(BunServices.layer), (effect) => withShell({}, effect), Effect.scoped),
   );
 
+  it.live("rejects a list item outside its allowed set next to an unresolved env() item", () =>
+    Effect.gen(function* () {
+      const root = yield* project(
+        `[local.services.database]
+exclude_preload_libraries = ["not_a_library", "env(UNSET_PRELOAD_LIBRARY)"]
+`,
+      );
+      const layer = configValuesLayer();
+
+      const failure = yield* load(root, Option.none()).pipe(Effect.flip, Effect.provide(layer));
+      const tolerated = yield* CliConfigValues.use((values) =>
+        values.load({ workdir: root, projectRef: Option.none(), tolerateInvalid: true }),
+      ).pipe(Effect.provide(layer));
+
+      expect(failure).toMatchObject({
+        _tag: "CliConfigValueError",
+        path: "local.services.database.exclude_preload_libraries",
+      });
+      expect(failure.message).toContain("not_a_library");
+      expect(tolerated.invalid.map((entry) => entry.path)).toEqual([
+        "local.services.database.exclude_preload_libraries",
+      ]);
+      expect(
+        tolerated.materialized.config.local?.services?.database?.exclude_preload_libraries,
+      ).toBeUndefined();
+    }).pipe(Effect.provide(BunServices.layer), (effect) => withShell({}, effect), Effect.scoped),
+  );
+
+  it.live(
+    "rejects a string, plain or env(), for [local.services.database] exclude_preload_libraries",
+    () =>
+      Effect.gen(function* () {
+        for (const value of ['"pg_cron,pg_net"', '"env(PRELOAD_LIBRARIES)"']) {
+          const root = yield* project(
+            `[local.services.database]\nexclude_preload_libraries = ${value}\n`,
+          );
+          const failure = yield* load(root, Option.none()).pipe(
+            Effect.flip,
+            Effect.provide(configValuesLayer()),
+          );
+          expect(failure).toMatchObject({
+            _tag: "CliConfigValueError",
+            path: "local.services.database.exclude_preload_libraries",
+          });
+        }
+      }).pipe(
+        Effect.provide(BunServices.layer),
+        (effect) => withShell({ PRELOAD_LIBRARIES: "pg_cron,pg_net" }, effect),
+        Effect.scoped,
+      ),
+  );
+
   it.live("loads a partial [auth.email.smtp] table with smtp off", () =>
     Effect.gen(function* () {
       const partial = yield* project('[auth.email.smtp]\npass = "env(SMTP_PASS)"\n');

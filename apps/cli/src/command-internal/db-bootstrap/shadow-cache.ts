@@ -112,6 +112,10 @@ export interface ShadowCacheKeyInputs {
    */
   readonly storageTargetMigration: string;
   readonly dbSettings: CliConfig["db"]["settings"];
+  /** The stack backend's preload exclusions; absent when none, so default keys stay unchanged. */
+  readonly excludedPreloadLibraries?: ReadonlyArray<string>;
+  /** The stack backend's plpgsql_check placement; absent for the default shared placement. */
+  readonly plpgsqlCheckPreload?: "session";
   /**
    * `api.auto_expose_new_tables` as config carries it (tri-state). Hashed as the
    * effective two-state behavior — see {@link effectiveShadowApiGrantsKept}.
@@ -210,6 +214,12 @@ export function shadowCacheKey(inputs: ShadowCacheKeyInputs): string {
     `root_key=${quoted(inputs.rootKey)}`,
     `db_password=${quoted(inputs.dbPassword)}`,
     `db_settings=${canonicalJson(inputs.dbSettings)}`,
+    ...(inputs.excludedPreloadLibraries === undefined
+      ? []
+      : [`excluded_preload=${JSON.stringify([...inputs.excludedPreloadLibraries].sort())}`]),
+    ...(inputs.plpgsqlCheckPreload === undefined
+      ? []
+      : [`plpgsql_check_preload=${inputs.plpgsqlCheckPreload}`]),
     `api_grants_kept=${effectiveShadowApiGrantsKept(inputs.autoExposeNewTables)}`,
     `webhooks_enabled=${inputs.webhooksEnabled}`,
     `baseline_embedded_digest=${shadowBaselineEmbeddedDigest()}`,

@@ -26,6 +26,7 @@ const stackFailureKinds = [
   "health-timeout",
   "health-check",
   "database-bootstrap",
+  "preload-excluded",
   "configuration",
   "state",
   "filesystem-permission",
