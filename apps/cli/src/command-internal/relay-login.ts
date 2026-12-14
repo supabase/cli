@@ -22,7 +22,6 @@ const CHECK_CODE =
 
 // The session ID names a file, so it must not carry path separators.
 const SESSION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
-// Cleanup touches only files this code writes: `<id>.json` and its `<id>.json.tmp.<uuid>`.
 const SESSION_FILE_PATTERN = /^[A-Za-z0-9-]{1,64}\.json(\.tmp\.[0-9a-f-]{36})?$/;
 
 const SessionSchema = Schema.fromJsonString(
@@ -134,7 +133,6 @@ export const finishRelayLogin = Effect.fn("Login.relayFinish")(function* (option
       message: `No saved login session ${sessionId} on this machine. ${NEW_LINK}`,
     });
   }
-  // The code is redeemed where the link was made, so a changed profile fails here, not there.
   if (saved.api_url !== settings.apiUrl) {
     return yield* new LoginRelaySessionError({
       message:
