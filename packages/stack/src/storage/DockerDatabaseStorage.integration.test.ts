@@ -673,6 +673,7 @@ describe.runIf(testEngine === "docker")(
               yield* storage.removeData(selection.database);
 
               const startEvents = commands.findIndex((args) => args[0] === "events");
+              expect(startEvents).toBeGreaterThanOrEqual(0);
               expect(
                 commands.findIndex((args) => args[0] === "logs" && args[1] === "--follow"),
               ).toBeGreaterThan(startEvents);
