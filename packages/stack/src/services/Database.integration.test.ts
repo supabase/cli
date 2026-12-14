@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http"; // oxlint-disable-line effecttsgo/node-builtin-import -- raw release fixture server.
 import { SLIM_NATIVE_SUPABASE_S3_MIRROR } from "../Artifacts.ts";
 import { DEFAULT_POSTGRES_ROOT_KEY } from "../Defaults.ts";
+import { failureKind } from "../FailureKind.ts";
 import { makeStandaloneService } from "../../tests/standalone-service.ts";
 import { databaseIdentity, recordDatabaseIdentity } from "../internal/database-reuse.ts";
 import { holdSchemaWriter, readSchemaWriters } from "../internal/schema-writers.ts";
@@ -885,6 +886,18 @@ describe("database component", { timeout: 180_000 }, () => {
         expect(String(refused.message)).toContain(
           "Extensions pg_net (app) are installed but their libraries are excluded",
         );
+        expect(failureKind(refused)).toBe("preload-excluded");
+        yield* service.restart({ ...config, excludedPreloadLibraries: [] });
+        yield* service.ready;
+        yield* Effect.flatMap(database.endpoint, (endpoint) =>
+          query(endpoint, config.databasePassword, "DROP EXTENSION pg_net", "app"),
+        );
+        yield* run("CREATE DATABASE closed");
+        yield* run("ALTER DATABASE closed ALLOW_CONNECTIONS false");
+        yield* service.restart(excluding);
+        const unchecked = yield* Effect.flip(service.ready);
+        expect(String(unchecked.message)).toContain("Databases closed do not allow connections");
+        expect(failureKind(unchecked)).toBe("preload-excluded");
         yield* service.destroy;
       }),
     ).pipe(

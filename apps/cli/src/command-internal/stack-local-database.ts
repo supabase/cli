@@ -1,4 +1,4 @@
-import { Cause, Data, Effect, FileSystem, Option, Path, Redacted } from "effect";
+import { Data, Effect, FileSystem, Option, Path, Redacted } from "effect";
 import type { DatabaseInstance, ServiceCreationInput, Stack } from "@supabase/stack/effect";
 import type { ArtifactPin } from "@supabase/stack/internal/artifacts";
 import {
@@ -300,32 +300,18 @@ export const stackLocalDatabaseConn: Effect.Effect<
 );
 
 /**
- * Starts the database and waits for readiness. A failed readiness check (such as the preload guard)
- * must not leave a database this call launched running, or the next start cannot rebind it after
- * the config is fixed. A database another command is already starting is left alone, and so is an
- * interrupted wait.
+ * Starts the database and waits for readiness. When the preload guard rejects the start, the
+ * database is stopped so the next start can rebind it once the config is fixed. That holds even if
+ * another command launched it: the guard means it cannot run with this config at all. Any other
+ * failure, such as a readiness timeout, leaves it to the owner's later re-checks.
  */
-export const startDatabaseOrStop = (
-  database: Pick<DatabaseInstance, "start" | "ready" | "stop" | "status">,
-) =>
-  Effect.gen(function* () {
-    // With no owner (after `supabase stop`) nothing runs it, so this start launches it.
-    const launched = yield* database.status.pipe(
-      Effect.map((observation) => observation.lifecycle === "stopped"),
-      Effect.catchIf(
-        (cause) => cause.reason === "owner-unavailable",
-        () => Effect.succeed(true),
-      ),
-    );
-    yield* database.start.pipe(
-      Effect.andThen(database.ready),
-      Effect.onError((cause) =>
-        launched && !Cause.hasInterruptsOnly(cause)
-          ? database.stop.pipe(Effect.ignore)
-          : Effect.void,
-      ),
-    );
-  });
+export const startDatabaseOrStop = (database: Pick<DatabaseInstance, "start" | "ready" | "stop">) =>
+  database.start.pipe(
+    Effect.andThen(database.ready),
+    Effect.tapError((error) =>
+      error.kind === "preload-excluded" ? database.stop.pipe(Effect.ignore) : Effect.void,
+    ),
+  );
 
 /**
  * Starts or resumes the primary database, initializing the catalog on first creation. A selected
@@ -430,12 +416,6 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
       return yield* startFailed({
         message: "The configured credentials conflict with the saved stack credentials",
       });
-    if (Option.isSome(yield* databaseReady(stack).pipe(Effect.mapError(startFailed)))) {
-      yield* applyStackWebhooksOnly(currentDatabase, toml.webhooksEnabled).pipe(
-        Effect.mapError(startFailed),
-      );
-      return "already-running" as const;
-    }
     // Read from the saved creation: an incompatible plan lists only the endpoint paths.
     const savedCreation = existing?.instances.find(({ id }) => id === currentDatabase.id)?.creation;
     const preloadKey = (config: {
@@ -449,6 +429,16 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
     const preloadChanged =
       savedCreation?.service === "database" &&
       preloadKey(savedCreation.config) !== preloadKey(databaseCreation.config);
+    if (Option.isSome(yield* databaseReady(stack).pipe(Effect.mapError(startFailed)))) {
+      if (preloadChanged)
+        yield* output.info(
+          "The preload settings changed but the running database keeps the ones it started with. Restart it to apply them: supabase stop, then supabase db start.",
+        );
+      yield* applyStackWebhooksOnly(currentDatabase, toml.webhooksEnabled).pipe(
+        Effect.mapError(startFailed),
+      );
+      return "already-running" as const;
+    }
     if (
       preloadChanged &&
       planned.some((entry) => entry.id === currentDatabase.id && entry.change === "incompatible")

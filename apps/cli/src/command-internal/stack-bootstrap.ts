@@ -1,5 +1,6 @@
 import { Data, Effect, FileSystem, Path } from "effect";
 import type { DatabaseInstance } from "@supabase/stack/effect";
+import { preloadEntries, preloadLibraryName } from "@supabase/stack/internal/preload";
 import { Output } from "../shared/output/output.service.ts";
 import { applyDatabaseWebhooks, ensureStackWebhookSchema } from "./db-bootstrap/db-setup.ts";
 import { parseConnectionString } from "./db-config.parse.ts";
@@ -79,9 +80,13 @@ export const applyStackWebhooksOnly = (
       // A running server keeps the preload list it started with, even after the config allows pg_net.
       if (webhooksEnabled) {
         const [row] = yield* session.query(
-          `SELECT 'pg_net' = ANY(regexp_split_to_array(regexp_replace(current_setting('shared_preload_libraries'), '[[:space:]"'']|\\$libdir/', '', 'g'), ',')) AS loaded`,
+          "SELECT current_setting('shared_preload_libraries') AS preload",
         );
-        if (row?.["loaded"] !== true)
+        const preload = row?.["preload"];
+        if (
+          typeof preload !== "string" ||
+          !preloadEntries(preload).some((entry) => preloadLibraryName(entry) === "pg_net")
+        )
           return yield* new StackBootstrapError({
             reason: "apply",
             message:

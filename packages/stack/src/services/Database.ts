@@ -85,6 +85,7 @@ import {
   type SnapshotScope,
 } from "./DatabaseSnapshot.ts";
 import type { DockerHelperRegistry } from "../storage/DockerHelperRegistry.ts";
+import { planPreload } from "../internal/preload.ts";
 import {
   makeDockerDatabaseStorage,
   type DockerDatabaseStorage,
@@ -149,14 +150,6 @@ const PRELOAD_LIBRARY_EXTENSIONS: Readonly<Record<string, ReadonlyArray<string>>
   pg_partman_bgw: [],
 };
 
-/** The server reports `"$libdir/pg_net"` or `'pg_net'` when an ALTER SYSTEM value spells it so. */
-const normalizePreloadLibrary = (library: string): string =>
-  library
-    .trim()
-    .replace(/^(["'])(.*)\1$/, "$2")
-    .trim()
-    .replace(/^\$libdir\//, "");
-
 const excludedPreloadLibraries = (config: DatabaseConfig): ReadonlyArray<string> =>
   (config.excludedPreloadLibraries ?? []).filter(
     (library) => !PROTECTED_PRELOAD_LIBRARIES.has(library),
@@ -165,56 +158,19 @@ const excludedPreloadLibraries = (config: DatabaseConfig): ReadonlyArray<string>
 const rewritesPreload = (config: DatabaseConfig): boolean =>
   excludedPreloadLibraries(config).length > 0 || config.plpgsqlCheckPreload === "session";
 
-const splitPreload = (value: string): ReadonlyArray<string> =>
-  value
-    .split(",")
-    .map((library) => library.trim())
-    .filter((library) => library !== "");
-
-/**
- * Rewrites the probed preload settings: drops excluded libraries and, in session mode, moves a
- * shipped plpgsql_check to session preload. A session library the build lacks would break every
- * connection, so only a library already in the shared list moves. Also returns what the exclusion
- * removed, for the installed-extension guard.
- */
-const planPreload = (
+const planPreloadFor = (
   probed: { readonly shared: string; readonly session: string },
   config: DatabaseConfig,
   extraShared: ReadonlyArray<string>,
-) => {
-  const excluded = excludedPreloadLibraries(config);
-  const shared = splitPreload(probed.shared);
-  const kept = shared.filter((library) => !excluded.includes(normalizePreloadLibrary(library)));
-  const moved =
-    config.plpgsqlCheckPreload === "session"
-      ? kept.filter((library) => normalizePreloadLibrary(library) === "plpgsql_check")
-      : [];
-  const session = splitPreload(probed.session);
-  const sessionNames = session.map(normalizePreloadLibrary);
-  // Untouched lists pass through verbatim, so the default launch matches the build's own value.
-  const sharedValue =
-    kept.length === shared.length && moved.length === 0
-      ? [probed.shared.trim(), ...extraShared].filter((library) => library !== "").join(",")
-      : [...kept.filter((library) => !moved.includes(library)), ...extraShared].join(",");
-  return {
-    args: [
-      "-c",
-      `shared_preload_libraries=${sharedValue}`,
-      ...(moved.length === 0
-        ? []
-        : [
-            "-c",
-            `session_preload_libraries=${[
-              ...session,
-              ...moved.filter(
-                (library) => !sessionNames.includes(normalizePreloadLibrary(library)),
-              ),
-            ].join(",")}`,
-          ]),
-    ],
-    removed: shared.map(normalizePreloadLibrary).filter((library) => excluded.includes(library)),
-  };
-};
+) =>
+  planPreload(
+    probed,
+    {
+      excluded: excludedPreloadLibraries(config),
+      plpgsqlCheckSession: config.plpgsqlCheckPreload === "session",
+    },
+    extraShared,
+  );
 
 // Health reconciles role passwords as supabase_admin, including after a configured password change.
 const NATIVE_HBA_RULES = "local all supabase_admin trust\nlocal all all scram-sha-256\n";
@@ -439,10 +395,18 @@ const health = Effect.fn("Database.health")(function* (
                 "SELECT extname FROM pg_extension WHERE extname = ANY($1)",
                 [guarded],
               );
-            // template0 refuses connections; template1 seeds every new database, so it counts.
-            const databases = yield* client.unsafe<{ readonly datname: string }>(
-              "SELECT datname FROM pg_database WHERE datallowconn",
-            );
+            // template1 seeds every new database, so it counts; template0 never takes extensions.
+            const databases = yield* client.unsafe<{
+              readonly datname: string;
+              readonly datallowconn: boolean;
+            }>("SELECT datname, datallowconn FROM pg_database WHERE datname <> 'template0'");
+            const closed = databases.filter(({ datallowconn }) => !datallowconn);
+            if (closed.length > 0)
+              return yield* errorFor(
+                "bootstrap",
+                `Databases ${closed.map(({ datname }) => datname).join(", ")} do not allow connections, so their extensions cannot be checked against [local.services.database] exclude_preload_libraries; allow connections to them or remove the exclusions`,
+                "preload-excluded",
+              );
             const installed = yield* Effect.forEach(databases, ({ datname }) =>
               (datname === "postgres"
                 ? installedIn(client)
@@ -467,6 +431,7 @@ const health = Effect.fn("Database.health")(function* (
               return yield* errorFor(
                 "bootstrap",
                 `Extensions ${installed.flat().join(", ")} are installed but their libraries are excluded by [local.services.database] exclude_preload_libraries; remove them from that list or drop the extensions`,
+                "preload-excluded",
               );
             yield* Ref.set(context.preloadGuardPassed, true);
           }
@@ -627,13 +592,10 @@ const sharedPreload = Effect.fn("Database.sharedPreload")(function* (
       );
     return stdout;
   }, Effect.scoped);
-  return planPreload(
+  return planPreloadFor(
     {
       shared: yield* probeSetting("shared_preload_libraries"),
-      session:
-        config.plpgsqlCheckPreload === "session"
-          ? yield* probeSetting("session_preload_libraries")
-          : "",
+      session: rewritesPreload(config) ? yield* probeSetting("session_preload_libraries") : "",
     },
     config,
     withSupautils ? ["supautils"] : [],
@@ -1003,28 +965,32 @@ export const makeDatabase = (
       ) {
         yield* dataCommand(config.pin, ["chown", "100:101", "/var/lib/postgresql/data"]);
       }
-      // The image's config plus any ALTER SYSTEM value in the data directory, as the server reads it.
-      const postgresProbe = `/opt/postgres/bin/postgres -D /etc/postgresql -c data_directory=${
-        storage === undefined ? `${containerInstancePath}/data` : "/var/lib/postgresql/data"
-      }`;
+      // The image's config, any ALTER SYSTEM value in the data directory and the caller's settings,
+      // as the server reads them. Values travel as arguments, never through the shell script.
       const probed = rewritesPreload(config)
         ? (yield* dataCommand(config.pin, [
             "su",
             "-s",
             "/usr/bin/sh",
-            "postgres",
             "-c",
-            `${postgresProbe} -C shared_preload_libraries${
-              config.plpgsqlCheckPreload === "session"
-                ? ` && ${postgresProbe} -C session_preload_libraries`
-                : ""
+            '"$0" "$@" -C shared_preload_libraries && "$0" "$@" -C session_preload_libraries',
+            // Without `--`, busybox su would parse the postgres arguments as its own options.
+            "--",
+            "postgres",
+            "/opt/postgres/bin/postgres",
+            "-D",
+            "/etc/postgresql",
+            "-c",
+            `data_directory=${
+              storage === undefined ? `${containerInstancePath}/data` : "/var/lib/postgresql/data"
             }`,
+            ...settings,
           ])).split("\n")
         : undefined;
       const preload =
         probed === undefined
           ? { args: [], removed: [] }
-          : planPreload({ shared: probed[0] ?? "", session: probed[1] ?? "" }, config, []);
+          : planPreloadFor({ shared: probed[0] ?? "", session: probed[1] ?? "" }, config, []);
       const launched = selectedContainer
         .launch({
           image: image.image,
