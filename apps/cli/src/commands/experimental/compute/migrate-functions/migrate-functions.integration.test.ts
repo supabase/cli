@@ -218,37 +218,34 @@ ${HELLO_COMPUTE}`,
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
-  it.effect(
-    "removes a shared original the last migration finds already copied, and stages it",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const { "supabase/functions/old/index.ts": _old, ...files } = FILES;
-        const repo = yield* makeComputeProject({
-          ...files,
-          "supabase/config.toml": CONFIG.replace("\n[functions.old]\nenabled = false\n", ""),
-        });
-        git(repo.dir, "init", "-q");
-        git(repo.dir, "add", "-A");
-        git(repo.dir, "commit", "-qm", "init");
-        const { layer, out } = setupCompute({ workdir: repo.dir });
+  it.effect("removes a shared original the last migration finds already copied", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { "supabase/functions/old/index.ts": _old, ...files } = FILES;
+      const repo = yield* makeComputeProject({
+        ...files,
+        "supabase/config.toml": CONFIG.replace("\n[functions.old]\nenabled = false\n", ""),
+      });
+      git(repo.dir, "init", "-q");
+      git(repo.dir, "add", "-A");
+      git(repo.dir, "commit", "-qm", "init");
+      const { layer, out } = setupCompute({ workdir: repo.dir });
 
-        yield* run(["hello"]).pipe(Effect.provide(layer));
-        git(repo.dir, "add", "-A");
-        git(repo.dir, "commit", "-qm", "hello");
-        yield* run(["webhook"]).pipe(Effect.provide(layer));
+      yield* run(["hello"]).pipe(Effect.provide(layer));
+      git(repo.dir, "add", "-A");
+      git(repo.dir, "commit", "-qm", "hello");
+      yield* run(["webhook"]).pipe(Effect.provide(layer));
 
-        expect(yield* fs.exists(path.join(repo.dir, "supabase", "functions"))).toBe(false);
-        expect(out.stdoutText).toContain(
-          "_shared/cors.ts (already in supabase/compute, original removed)",
-        );
-        const status = git(repo.dir, "status", "--porcelain");
-        expect(status).toContain("D  supabase/functions/_shared/cors.ts");
-        expect(status).toContain(
-          "R  supabase/functions/webhook/server.ts -> supabase/compute/webhook/server.ts",
-        );
-      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      expect(yield* fs.exists(path.join(repo.dir, "supabase", "functions"))).toBe(false);
+      expect(out.stdoutText).toContain(
+        "_shared/cors.ts (already in supabase/compute, original removed)",
+      );
+      const status = git(repo.dir, "status", "--porcelain");
+      expect(status).toContain(" D supabase/functions/_shared/cors.ts");
+      expect(status).toContain(" D supabase/functions/webhook/server.ts");
+      expect(status).toContain("?? supabase/compute/webhook/");
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
   it.effect("refuses to run bare when every function is disabled", () =>
@@ -299,7 +296,7 @@ STRIPE_KEY = "env(STRIPE_KEY)"
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
-  it.effect("moves with git, and refuses uncommitted changes to what it touches", () =>
+  it.effect("refuses uncommitted changes to what it touches, and leaves the moves unstaged", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -318,9 +315,9 @@ STRIPE_KEY = "env(STRIPE_KEY)"
 
       git(repo.dir, "checkout", "--", "supabase");
       yield* run(["hello"]).pipe(Effect.provide(layer));
-      expect(git(repo.dir, "status", "--porcelain")).toContain(
-        "R  supabase/functions/hello/index.ts -> supabase/compute/hello/index.ts",
-      );
+      const status = git(repo.dir, "status", "--porcelain");
+      expect(status).toContain(" D supabase/functions/hello/index.ts");
+      expect(status).toContain("?? supabase/compute/");
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 });

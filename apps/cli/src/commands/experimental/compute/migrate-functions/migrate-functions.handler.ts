@@ -2,10 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { inferFunctionsManifest } from "@supabase/config/effect/io";
 import { cliConfigFormatForPath, parseCliConfigDocument } from "@supabase/config/internal";
 import { Effect, FileSystem, Option, Path } from "effect";
-import * as ChildProcess from "effect/process/ChildProcess";
-import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { aqua, bold } from "../../../../command-internal/colors.ts";
-import { collectText } from "../../../../command-internal/container-cli.ts";
 import { pathHasUncommittedChanges } from "../../../../command-internal/git-status.ts";
 import { CliConfigValues } from "../../../../config/cli-config-values.service.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
@@ -29,7 +26,6 @@ import {
   resolveFunctionConfigs,
 } from "../../../../shared/functions/deploy.ts";
 import { Output } from "../../../../shared/output/output.service.ts";
-import { withChildTraceEnv, withProcessSpan } from "../../../../shared/telemetry/spans.ts";
 import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import type { ComputeMigrateFunctionsFlags } from "./migrate-functions.command.ts";
 import { ComputeMigrateFunctionsError } from "./migrate-functions.errors.ts";
@@ -74,43 +70,6 @@ const toSlash = (pathname: string) => pathname.split("\\").join("/");
 
 const refuse = (detail: string, suggestion: string) =>
   new ComputeMigrateFunctionsError({ detail, suggestion });
-
-/** Stages the moves, so git shows them as renames. */
-const gitAdd = Effect.fnUntraced(function* (cwd: string, paths: ReadonlyArray<string>) {
-  const args = ["add", "-A", "--", ...paths];
-  const result = yield* withProcessSpan(
-    "Git.add",
-    { executable: "git", argCount: args.length },
-    (traceEnv) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const spawner = yield* ChildProcessSpawner;
-          const handle = yield* spawner.spawn(
-            ChildProcess.make(
-              "git",
-              args,
-              withChildTraceEnv(
-                { cwd, stdin: "ignore", stdout: "ignore", stderr: "pipe" },
-                traceEnv,
-              ),
-            ),
-          );
-          const [exitCode, stderr] = yield* Effect.all(
-            [handle.exitCode.pipe(Effect.map(Number)), collectText(handle.stderr)],
-            { concurrency: "unbounded" },
-          );
-          return { exitCode, stderr };
-        }),
-      ),
-    (outcome) => outcome.exitCode,
-  );
-  if (result.exitCode !== 0) {
-    return yield* refuse(
-      `git add ${paths.join(" ")} failed: ${result.stderr.trim()}`,
-      "The files are moved but not staged. Stage them yourself with `git add -A supabase`.",
-    );
-  }
-});
 
 export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(function* (
   flags: ComputeMigrateFunctionsFlags,
@@ -210,7 +169,6 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       }
     }
 
-    let git = Option.none<boolean>();
     if (!flags.dryRun) {
       const touched = [functionsDir, configPath];
       if (yield* fs.exists(computeDir)) {
@@ -224,7 +182,6 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
             "Commit or stash them first, so `git checkout` and `git clean` can undo the migration.",
           );
         }
-        git = Option.isSome(changed) ? changed : git;
       }
     }
 
@@ -401,7 +358,6 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       "compute.migrate_functions.dry_run": flags.dryRun,
     });
 
-    const viaGit = Option.isSome(git);
     const removesFunctionsDir = remaining === 0;
     if (!flags.dryRun) {
       yield* fs.makeDirectory(computeDir, { recursive: true });
@@ -425,9 +381,6 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       }
       if (removesFunctionsDir) {
         yield* fs.remove(functionsDir, { recursive: true });
-      }
-      if (viaGit) {
-        yield* gitAdd(projectRoot, [show(functionsDir), show(computeDir)]);
       }
       yield* configValues.writeThrough(fs.writeFileString(configPath, after));
     }
@@ -488,9 +441,6 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
         `Left under [functions], disabled with enabled = false: ${skipped.join(", ")}`,
       );
     }
-    if (viaGit && !flags.dryRun) {
-      lines.push("", "Staged the moves with git, so they show as renames.");
-    }
     lines.push("", `${flags.dryRun ? "Would record" : "Recorded"} in ${show(configPath)}:`, "");
     for (const migration of migrations) {
       lines.push(appendTomlSection("", `compute.${tomlKey(migration.slug)}`, migration.entry));
@@ -517,7 +467,7 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
     yield* emitSuccessTrailer(
       flags.dryRun
         ? `Run it without --dry-run to apply.\n`
-        : `Deploy with ${aqua(`supabase compute push ${first}`)}. Undo with ${aqua("git reset -q -- supabase && git checkout -- supabase && git clean -fdq supabase/compute")}.\n`,
+        : `Deploy with ${aqua(`supabase compute push ${first}`)}. Undo with ${aqua("git checkout -- supabase && git clean -fdq supabase/compute")}.\n`,
     );
   }).pipe(Effect.ensuring(telemetryState.flush));
 });
