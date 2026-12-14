@@ -1,6 +1,22 @@
 import type { Scenario, ScenarioCase } from "./scenario.ts";
 
-const files = { "supabase/config.toml": 'project_id = "inventory"\n[db]\nmajor_version = 17\n' };
+import lock from "./services-inventory.lock.fixture.json" with { type: "json" };
+
+// Pin inputs rather than normalizing version strings out of the output contract.
+const files = {
+  "supabase/config.toml": 'project_id = "inventory"\n[db]\nmajor_version = 17\n',
+  "supabase/supabase.lock": JSON.stringify(lock),
+  "supabase/.temp/postgres-version": "17.12.0.006",
+  "supabase/.temp/gotrue-version": "v2.199.0",
+  "supabase/.temp/rest-version": "v16.8",
+  "supabase/.temp/realtime-version": "v2.190.16",
+  "supabase/.temp/storage-version": "v1.109.3",
+  "supabase/.temp/edge-runtime-version": "v1.81.0",
+  "supabase/.temp/studio-version": "2026.12.14-sha-342e6e2",
+  "supabase/.temp/pgmeta-version": "v1.1.1",
+  "supabase/.temp/logflare-version": "1.50.15",
+  "supabase/.temp/pooler-version": "2.10.5",
+};
 const ref = "abcdefghijklmnopqrst";
 const project = `/v1/projects/${ref}`;
 const linkedFiles = {
