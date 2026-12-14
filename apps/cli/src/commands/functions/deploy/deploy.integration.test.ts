@@ -82,9 +82,9 @@ import {
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
 
 const functionsDeploy = (flags: FunctionsDeployFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...deployExecution }, flags, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "deploy"])]));
+  CommandExecutor.use((executor) => executor.run(deployExecution, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "deploy"])]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -3528,7 +3528,7 @@ describe("functions deploy", () => {
             "--label",
             "com.supabase.cli.project=test-project",
             "--label",
-            "com.docker.compose.project=test-project",
+            "com.docker.compose.project=supabase_test-project",
           ]),
         );
         // Assert adjacent `--label KEY=VALUE` pairs, not merely present anywhere in argv.
@@ -3537,7 +3537,7 @@ describe("functions deploy", () => {
           "--label",
           "com.supabase.cli.project=test-project",
           "--label",
-          "com.docker.compose.project=test-project",
+          "com.docker.compose.project=supabase_test-project",
         ]);
         // `-w` sets WorkingDir to the resolved `cliSettings.workdir` (`tempRoot.current` here).
         const workingDirIndex = runCommand?.args.indexOf("-w") ?? -1;

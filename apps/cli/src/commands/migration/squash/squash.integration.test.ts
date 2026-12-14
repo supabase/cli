@@ -62,7 +62,7 @@ import {
 import type { OutputFormat } from "../../../shared/output/types.ts";
 import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts";
 import { ProjectRefResolver } from "../../../config/project-ref.service.ts";
-import { INTERNAL_SCHEMAS } from "../../../command-internal/pg-dump.env.ts";
+import { MANAGED_SCHEMAS } from "../../../command-internal/supabase-managed.ts";
 import { dumpSchemaScript } from "../../../command-internal/pg-dump.scripts.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import type {
@@ -727,7 +727,7 @@ describe("migration squash", () => {
           expect(after?.env["EXTRA_FLAGS"]).toBe("--schema=auth|storage");
           expect(after?.env["EXCLUDED_SCHEMAS"]).toBeUndefined();
           expect(full?.env["EXTRA_FLAGS"]).toBeUndefined();
-          expect(full?.env["EXCLUDED_SCHEMAS"]).toBe(INTERNAL_SCHEMAS.join("|"));
+          expect(full?.env["EXCLUDED_SCHEMAS"]).toBe(MANAGED_SCHEMAS.join("|"));
         }).pipe(Effect.provide(s.layer));
       },
     );

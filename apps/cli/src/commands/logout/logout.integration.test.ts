@@ -18,9 +18,9 @@ import { logoutExecution } from "./logout.command.ts";
 import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
 
 const logout = () =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...logoutExecution }, {}, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["logout"])]));
+  CommandExecutor.use((executor) => executor.run(logoutExecution, {}, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["logout"])]),
+  );
 
 const tempRoot = useTempWorkdir("supabase-logout-int-");
 

@@ -49,9 +49,9 @@ const loginUrl = (name: string) =>
   `https://supabase.com/dashboard/cli/login?session_id=test-session-id&token_name=${name}&public_key=04abcd`;
 
 const runLogin = (input: LoginFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...loginExecution }, input, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["login"])]));
+  CommandExecutor.use((executor) => executor.run(loginExecution, input, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["login"])]),
+  );
 
 const tempRoot = useTempWorkdir("supabase-login-int-");
 
