@@ -535,6 +535,27 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
           },
         },
       },
+      "17.11.0.027-orioledb": {
+        upstreamVersion: "17.11.0.027-orioledb",
+        revision: 0,
+        image:
+          "ghcr.io/supabase/cli/postgres:17.11.0.027-orioledb-r0@sha256:c76ade68477efc91a11e775c12f2ae10c47249c1dbca347640b3874d1f5f603e",
+        upstreamImage: "supabase/postgres:17.11.0.027-orioledb",
+        natives: {
+          "darwin-arm64": {
+            archive: "e392a85d285630c93163fc3e03c582ea683ef7fe01fc5a5014517052f91470f6",
+            manifest: "cb8f98f952bb4df133a428e10d9bd28f4832cec5772eb78b19c5adcd2f924c13",
+          },
+          "linux-amd64": {
+            archive: "dba575b87eddddc8372faaa5ec9be9e561c626c2a4c26be5a02108a97b812277",
+            manifest: "79e61143226ecc25d16eec6bcd571e8d8b4a05e1fb6e21bec015ee175c910711",
+          },
+          "linux-arm64": {
+            archive: "5c8bd122757822f9e912063e01ddf27251a4446c001b8fec59ef6c4ac1c16325",
+            manifest: "ede161b03314d3c6f90586e32ca22e007315a2d1a4486ce8993ac5e3e0ac4d86",
+          },
+        },
+      },
     },
   ),
   rest: definition(
