@@ -59,7 +59,7 @@ export const migrationSquashDeclaration = {
       { ux }: ResultReadyContext,
     ) =>
       ux
-        .writeStdoutLine(`Finished ${aqua("supabase migration squash")}.`)
+        .writeStdoutLine(() => `Finished ${aqua("supabase migration squash")}.`)
         .pipe(
           Effect.andThen(
             output.isLocal

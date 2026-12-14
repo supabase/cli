@@ -42,6 +42,8 @@ export interface TableData {
   readonly rows: ReadonlyArray<ReadonlyArray<string>>;
 }
 
+type StdoutText = string | (() => string);
+
 interface CommandUXShape {
   /** Builds and writes a table only in text mode. */
   readonly table: (build: () => TableData) => Effect.Effect<void>;
@@ -57,9 +59,9 @@ interface CommandUXShape {
   ) => Effect.Effect<void>;
   /** Same suppression policy as writeStderr; appends a newline when emitted. */
   readonly writeStderrLine: CommandUXShape["writeStderr"];
-  /** Writes text unchanged in text mode and writes nothing in machine modes. */
-  readonly writeStdout: (text: string) => Effect.Effect<void>;
-  /** Appends a newline in text mode and writes nothing in machine modes. */
+  /** Writes text unchanged. A callback runs only when this effect runs in text mode. */
+  readonly writeStdout: (text: StdoutText) => Effect.Effect<void>;
+  /** Same text-only policy as writeStdout; always appends one newline when emitted. */
   readonly writeStdoutLine: CommandUXShape["writeStdout"];
 }
 
@@ -208,8 +210,12 @@ const isMachine = (output: Output["Service"]) => output.format !== "text";
 // TODO(CLI-3186): Share stderr and task primitives with Output. Until then, delegate to
 // Output so messages pause the same spinner that legacy commands use.
 const commandUX = (output: Output["Service"]): CommandUXShape => {
-  const writeStdout: CommandUXShape["writeStdout"] = (text) =>
-    isMachine(output) ? Effect.void : output.raw(text);
+  const writeText = (text: StdoutText, suffix: string) =>
+    isMachine(output)
+      ? Effect.void
+      : typeof text === "string"
+        ? output.raw(text + suffix)
+        : Effect.suspend(() => output.raw(text() + suffix));
   const writeStderr: CommandUXShape["writeStderr"] = (text, options) =>
     options?.suppressInMachineMode && isMachine(output) ? Effect.void : output.raw(text, "stderr");
   return {
@@ -239,8 +245,8 @@ const commandUX = (output: Output["Service"]): CommandUXShape => {
             const { headers, rows } = build();
             return output.raw(renderGlamourTable(headers, rows));
           }),
-    writeStdout,
-    writeStdoutLine: (text) => writeStdout(`${text}\n`),
+    writeStdout: (text) => writeText(text, ""),
+    writeStdoutLine: (text) => writeText(text, "\n"),
     writeStderr,
     writeStderrLine: (text, options) => writeStderr(`${text}\n`, options),
   };

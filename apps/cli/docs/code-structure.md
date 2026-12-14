@@ -74,8 +74,13 @@ This does not change the ordering for commands that use `resolveProject`.
 
 For final text that should appear only after required cleanup succeeds, use `hooks.onResultReady`
 with `ux.writeStdoutLine`, as in [`migration new`](../src/commands/migration/new/new.command.ts).
-The executor runs the hook before writing the machine result. Legacy handlers own their writes
-and do not use this hook.
+The executor runs the hook before writing the machine result. Both `ux.writeStdout` (exact text)
+and `ux.writeStdoutLine` (appends one newline) accept a string or a `() => string`. Pass literals
+and already-computed result fields directly; put text-only formatting, styling, and serialization
+in a callback so they run only when the write effect runs in text mode. If a handler prepares
+`hookData` for a text-only write, return the data or a renderer rather than a preformatted string.
+Keep I/O and other side effects outside these callbacks: JSON and stream-JSON skip them entirely.
+This does not change stderr. Legacy handlers own their writes and do not use this hook.
 
 ## Dependency Direction
 

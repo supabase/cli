@@ -44,7 +44,8 @@ export const migrationUpDeclaration = {
     onResultReady: (
       { hookData }: Effect.Success<ReturnType<typeof migrationUp>>,
       { ux }: ResultReadyContext,
-    ) => ux.writeStdoutLine(`${hookData.isLocal ? "Local" : "Remote"} database is up to date.`),
+    ) =>
+      ux.writeStdoutLine(() => `${hookData.isLocal ? "Local" : "Remote"} database is up to date.`),
   },
 };
 

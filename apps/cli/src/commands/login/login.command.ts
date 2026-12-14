@@ -54,8 +54,9 @@ export const loginExecution = {
       { ux }: ResultReadyContext,
     ) =>
       Effect.gen(function* () {
-        if (output.token_name !== undefined) {
-          yield* ux.writeStdoutLine(`${tokenCreatedMessage(output.token_name)}\n`);
+        const { token_name: tokenName } = output;
+        if (tokenName !== undefined) {
+          yield* ux.writeStdoutLine(() => `${tokenCreatedMessage(tokenName)}\n`);
         }
         yield* ux.writeStdoutLine(LOGGED_IN_MSG);
         if (hookData.claudeHint.length > 0) {

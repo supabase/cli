@@ -56,11 +56,12 @@ export const secretsUnsetDeclaration = {
     ) =>
       output.count === 0
         ? ux.writeStderrLine(output.message, { suppressInMachineMode: true })
-        : ux.writeStdoutLine(
-            output.dry_run
-              ? `Would unset these function secrets from project ${output.project_ref}:\n • ${output.names.join("\n • ")}`
-              : output.message,
-          ),
+        : output.dry_run
+          ? ux.writeStdoutLine(
+              () =>
+                `Would unset these function secrets from project ${output.project_ref}:\n • ${output.names.join("\n • ")}`,
+            )
+          : ux.writeStdoutLine(output.message),
   },
 };
 

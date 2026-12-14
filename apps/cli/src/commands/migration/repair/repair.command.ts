@@ -59,7 +59,7 @@ export const migrationRepairDeclaration = {
       { ux }: ResultReadyContext,
     ) =>
       ux
-        .writeStdoutLine(`Finished ${aqua("supabase migration repair")}.`)
+        .writeStdoutLine(() => `Finished ${aqua("supabase migration repair")}.`)
         .pipe(Effect.andThen(hookData)),
   },
 };

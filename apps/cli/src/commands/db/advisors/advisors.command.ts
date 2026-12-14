@@ -60,7 +60,7 @@ export const dbAdvisorsDeclaration = {
   hooks: {
     onResultReady: ({ output: { results } }: DbAdvisorsReport, { ux }: ResultReadyContext) => {
       if (results.length === 0) return ux.writeStderrLine("No issues found");
-      return ux.writeStdout(encodeAdvisorLints(results));
+      return ux.writeStdout(() => encodeAdvisorLints(results));
     },
   },
 };

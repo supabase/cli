@@ -72,7 +72,7 @@ export const dbLintDeclaration = {
       { ux }: ResultReadyContext,
     ) => {
       if (hookData.rawEmpty) return ux.writeStderrLine("\nNo schema errors found");
-      return results.length > 0 ? ux.writeStdout(encodeLintResults(results)) : Effect.void;
+      return results.length > 0 ? ux.writeStdout(() => encodeLintResults(results)) : Effect.void;
     },
   },
 };

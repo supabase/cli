@@ -208,7 +208,7 @@ it.effect("passes parsed flags and the resolved project to the handler", () => {
       handler: ({ ref }, project) =>
         CommandUX.use((ux) =>
           ux
-            .writeStdoutLine(`${ref}: ${project.toUpperCase()}`)
+            .writeStdoutLine(() => `${ref}: ${project.toUpperCase()}`)
             .pipe(Effect.as({ output: { value: project } })),
         ),
     }),
@@ -565,6 +565,8 @@ it.effect.each([
     let hookCalls = 0;
     return Effect.gen(function* () {
       let tablesBuilt = 0;
+      let stdoutCalls = 0;
+      let stdoutLineCalls = 0;
       const releaseStarted = yield* Deferred.make<void>();
       const allowRelease = yield* Deferred.make<void>();
       const hookStarted = yield* Deferred.make<void>();
@@ -589,6 +591,12 @@ it.effect.each([
                   yield* ux.writeStderrLine(".");
                   yield* ux.writeStderrLine("", { suppressInMachineMode: true });
                   yield* ux.writeStdout("prefix: ");
+                  const write = ux.writeStdout(() => {
+                    stdoutCalls++;
+                    return "working\n";
+                  });
+                  expect(stdoutCalls).toBe(0);
+                  yield* write;
                   return { output: { value: "result" }, hookData: { label: "result" } };
                 }),
               ),
@@ -599,7 +607,12 @@ it.effect.each([
                   hookCalls++;
                   yield* Deferred.succeed(hookStarted, undefined);
                   yield* Deferred.await(allowHook);
-                  yield* ux.writeStdoutLine(`Ready: ${value}`);
+                  const write = ux.writeStdoutLine(() => {
+                    stdoutLineCalls++;
+                    return `Ready: ${value}\n`;
+                  });
+                  expect(stdoutLineCalls).toBe(0);
+                  yield* write;
                   yield* ux.table(() => {
                     tablesBuilt++;
                     return { headers: ["V"], rows: [[value]] };
@@ -614,8 +627,10 @@ it.effect.each([
       yield* Effect.gen(function* () {
         yield* Deferred.await(releaseStarted);
         expect(out.stderrText).toBe(format === "text" ? "Working in text mode.\n\n" : "Working.\n");
-        const prefix = format === "text" ? "prefix: " : "";
+        const prefix = format === "text" ? "prefix: working\n" : "";
         expect(out.stdoutText).toBe(prefix);
+        expect(stdoutCalls).toBe(format === "text" ? 1 : 0);
+        expect(stdoutLineCalls).toBe(0);
         expect(out.events).toEqual([]);
         expect(hookCalls).toBe(0);
         yield* Deferred.succeed(allowRelease, undefined);
@@ -626,9 +641,11 @@ it.effect.each([
         yield* Fiber.join(fiber);
         expect(hookCalls).toBe(1);
         expect(tablesBuilt).toBe(format === "text" ? 1 : 0);
+        expect(stdoutCalls).toBe(format === "text" ? 1 : 0);
+        expect(stdoutLineCalls).toBe(format === "text" ? 1 : 0);
         expect(out.stdoutText).toBe(
           format === "text"
-            ? "prefix: Ready: result\n\n  \n   V      \n  --------\n   result \n\n"
+            ? `${prefix}Ready: result\n\n\n  \n   V      \n  --------\n   result \n\n`
             : format === "json"
               ? '{"value":"result"}\n'
               : raw
