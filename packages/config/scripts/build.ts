@@ -450,9 +450,9 @@ const collectDistTargets: (
     return;
   }
   for (const [condition, value] of Object.entries(node)) {
-    // `bun` conditions point at `src/*.ts`, which trivially exists at every
-    // commit (it's source, not a build output) — nothing to verify here.
-    if (condition === "bun") {
+    // `bun` and `@supabase/source` conditions point at `src/*.ts`, which trivially exists at
+    // every commit (it's source, not a build output) — nothing to verify here.
+    if (condition === "bun" || condition === "@supabase/source") {
       continue;
     }
     yield* collectDistTargets(value, into);

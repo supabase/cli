@@ -29,21 +29,25 @@
   "sideEffects": false,
   "exports": {
     ".": {
+      "@supabase/source": "./src/index.ts",
       "bun": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
     "./internal": {
+      "@supabase/source": "./src/internal.ts",
       "bun": "./src/internal.ts",
       "types": "./dist/internal.d.ts",
       "default": "./dist/internal.js"
     },
     "./convert": {
+      "@supabase/source": "./src/convert.ts",
       "bun": "./src/convert.ts",
       "types": "./dist/convert.d.ts",
       "default": "./dist/convert.js"
     },
     "./io": {
+      "@supabase/source": "./src/node.ts",
       "bun": "./src/bun.ts",
       "node": {
         "types": "./dist/node.d.ts",
@@ -59,6 +63,7 @@
       }
     },
     "./effect": {
+      "@supabase/source": "./src/effect.ts",
       "bun": "./src/effect.ts",
       "types": "./dist/effect.d.ts",
       "default": "./dist/effect.js"
