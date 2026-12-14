@@ -675,7 +675,7 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
    * blocking service's kind, phase and how long it has been in that phase.
    */
   const budgetExceeded = Effect.fnUntraced(function* (id: string, reached: Ref.Ref<boolean>) {
-    // Never under the gate: a waiter stuck behind it is exactly what this error reports.
+    // Never under the gate: this error must report a waiter that is stuck behind it.
     const { state, entries } = yield* Ref.get(phases);
     const queued = yield* Ref.get(reached);
     const operation =
