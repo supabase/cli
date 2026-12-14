@@ -47,7 +47,6 @@
     "apps/cli/src/commands/config/pull/pull.plan.ts": 2,
     "apps/cli/src/commands/config/push/push.cost-matrix.ts": 1,
     "apps/cli/src/commands/config/push/push.integration.test.ts": 1,
-    "apps/cli/src/commands/db/lint/lint.lint-sql.ts": 1,
     "apps/cli/src/commands/db/pull/pull.integration.test.ts": 2,
     "apps/cli/src/commands/db/query/query.format.ts": 2,
     "apps/cli/src/commands/db/reset/reset.integration.test.ts": 3,
