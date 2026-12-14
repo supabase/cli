@@ -82,7 +82,55 @@ const noBunImport = {
   },
 };
 
+const IMPORT_ATTRIBUTE_MESSAGE =
+  'Runtime code loads from source under Node, which only supports `with { type: "json" }`; generate a TypeScript module for other embedded content.';
+
+const attributeKey = (attribute) => attribute.key?.name ?? attribute.key?.value;
+
+const isNonJsonAttribute = (attribute) =>
+  attributeKey(attribute) !== "type" || attribute.value?.value !== "json";
+
+// Reads the `with` object of a dynamic `import(specifier, { with: { ... } })` call.
+const dynamicImportAttributes = (node) => {
+  const options = node.options;
+  if (options?.type !== "ObjectExpression") return [];
+  const withProperty = options.properties.find(
+    (property) => property.key?.name === "with" || property.key?.value === "with",
+  );
+  return withProperty?.value?.type === "ObjectExpression" ? withProperty.value.properties : [];
+};
+
+const noImportAttributeExceptJson = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: 'Disallow import attributes other than `type: "json"` in runtime source.',
+    },
+  },
+  create(context) {
+    const checkDeclaration = (node) => {
+      if ((node.attributes ?? []).some(isNonJsonAttribute)) {
+        context.report({ node, message: IMPORT_ATTRIBUTE_MESSAGE });
+      }
+    };
+    return {
+      ImportDeclaration: checkDeclaration,
+      ExportNamedDeclaration: checkDeclaration,
+      ExportAllDeclaration: checkDeclaration,
+      ImportExpression(node) {
+        if (dynamicImportAttributes(node).some(isNonJsonAttribute)) {
+          context.report({ node, message: IMPORT_ATTRIBUTE_MESSAGE });
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "supabase" },
-  rules: { "no-raw-management-api-url": rule, "no-bun-import": noBunImport },
+  rules: {
+    "no-raw-management-api-url": rule,
+    "no-bun-import": noBunImport,
+    "no-import-attribute-except-json": noImportAttributeExceptJson,
+  },
 };

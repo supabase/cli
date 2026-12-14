@@ -58,13 +58,15 @@
       }
     },
     {
-      // Runtime code stays on Node APIs so it runs on Node and Bun. Imports use a plugin rule, not
+      // Runtime code stays on Node APIs so it runs on Node and Bun, and loads from source under
+      // Node, so import attributes are limited to JSON. Imports use a plugin rule, not
       // `no-restricted-imports`, which the overrides below replace per file.
       "files": ["apps/cli/src/**", "packages/stack/src/**"],
       "excludeFiles": ["**/*.test.ts"],
       "jsPlugins": ["./tools/oxlint/supabase-plugin.js"],
       "rules": {
         "supabase/no-bun-import": "error",
+        "supabase/no-import-attribute-except-json": "error",
         "no-restricted-globals": [
           "error",
           {

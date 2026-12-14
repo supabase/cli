@@ -1,6 +1,7 @@
 // Drives the Node bundle (`dist-node/main.js`) under `node`. Nothing else runs it, so this covers
 // its startup, the libpg-query wasm loaded beside it, and the stack owner process it re-spawns
-// through the dispatch marker.
+// through the dispatch marker. It also runs `src/main.ts` directly under `node`, which only
+// loads when every runtime module is erasable TypeScript.
 import { NodeServices } from "@effect/platform-node";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { describe, expect, test } from "vitest";
@@ -45,11 +46,36 @@ const bundle = (args: ReadonlyArray<string>, options?: { cwd?: string; home?: st
     ...options,
   });
 
+const source = (args: ReadonlyArray<string>) =>
+  runSupabaseEffect([...args], { nodeSource: true, exitTimeoutMs: COMMAND_TIMEOUT_MS });
+
 const succeeded = (result: RunResult, command: string) =>
   Effect.sync(() => {
     requireCliSuccess(result, command);
     return result;
   });
+
+describe("node source (e2e)", () => {
+  test(
+    "loads from TypeScript source and matches the bundle's help",
+    { timeout: COMMAND_TIMEOUT_MS },
+    () =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const version = yield* succeeded(yield* source(["--version"]), "--version");
+          expect(version.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/u);
+
+          const help = yield* succeeded(yield* source(["--help"]), "--help");
+          expect(help.stdout).toContain("USAGE");
+          const bundled = yield* succeeded(yield* bundle(["--help"]), "bundle --help");
+          expect(help.stdout).toBe(bundled.stdout);
+
+          const skill = yield* succeeded(yield* source(["skill", "display"]), "skill display");
+          expect(skill.stdout).toContain("# Supabase CLI: agent overview");
+        }),
+      ),
+  );
+});
 
 describe("node bundle (e2e)", () => {
   test("prints its version and help", { timeout: COMMAND_TIMEOUT_MS }, () =>

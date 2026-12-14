@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Exit, Layer, Stdio } from "effect";
 import { FetchHttpClient } from "effect/http";

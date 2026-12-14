@@ -34,6 +34,7 @@ const BINARY_EXT = process.platform === "win32" ? ".exe" : "";
 const SHIM_PATH = fileURLToPath(new URL("../../dist/supabase.js", import.meta.url));
 const BINARY_PATH = fileURLToPath(new URL(`../../dist/supabase${BINARY_EXT}`, import.meta.url));
 const NODE_BUNDLE_PATH = fileURLToPath(new URL("../../dist-node/main.js", import.meta.url));
+const SOURCE_ENTRY_PATH = fileURLToPath(new URL("../../src/main.ts", import.meta.url));
 
 // E2E subprocesses should only enter agent output mode when a test explicitly
 // opts in via `options.env`. Keep this list aligned with @vercel/detect-agent
@@ -591,6 +592,8 @@ export interface SpawnSupabaseOptions {
   readonly closeStream?: "stdout" | "stderr";
   /** Run the Node bundle (`dist-node/main.js`) directly under `node` instead of the shim and compiled binary. */
   readonly nodeBundle?: boolean;
+  /** Run `src/main.ts` directly under `node` with the `@supabase/source` condition, with no build. */
+  readonly nodeSource?: boolean;
 }
 
 export interface SpawnedSupabase {
@@ -690,7 +693,7 @@ const spawnSupabaseProgram = Effect.fnUntraced(function* (
           `  expected bundle: ${NODE_BUNDLE_PATH}`,
       });
     }
-  } else {
+  } else if (options?.nodeSource !== true) {
     const artifactsExist =
       (yield* pathExists(fs, SHIM_PATH)) && (yield* pathExists(fs, BINARY_PATH));
     if (!artifactsExist) {
@@ -706,7 +709,11 @@ const spawnSupabaseProgram = Effect.fnUntraced(function* (
     // build artifact without needing platform wrapper packages.
     env["SUPABASE_CLI_BINARY_OVERRIDE"] = BINARY_PATH;
   }
-  const shimArgs = [nodeBundle ? NODE_BUNDLE_PATH : SHIM_PATH, ...args];
+  const shimArgs = nodeBundle
+    ? [NODE_BUNDLE_PATH, ...args]
+    : options?.nodeSource === true
+      ? ["--conditions=@supabase/source", SOURCE_ENTRY_PATH, ...args]
+      : [SHIM_PATH, ...args];
   const commandArgs = options?.closeStream
     ? ["-e", closedStreamRelay(yield* encodeArgv(shimArgs), options.closeStream)]
     : shimArgs;
