@@ -11,10 +11,12 @@ import {
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import { lastExplicitLongFlagValue } from "../../shared/cli/flag-groups.ts";
 import { ProfileFlag } from "../../command-internal/global-flags.ts";
+import { Output } from "../../shared/output/output.service.ts";
 import { Stdin } from "../../shared/runtime/stdin.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
 import { suggestClaudePlugin } from "./login-claude-hint.ts";
 import {
+  LOGIN_MISSING_TOKEN_MACHINE_OUTPUT_MESSAGE,
   LOGIN_MISSING_TOKEN_MESSAGE,
   LoginMissingTokenError,
   LoginSaveTokenError,
@@ -22,6 +24,7 @@ import {
 import type { LoginFlags } from "./login.command.ts";
 
 export const login = Effect.fn("login")(function* (flags: LoginFlags) {
+  const output = yield* Output;
   const credentials = yield* CommandCredentials;
   const tty = yield* Tty;
   const fs = yield* FileSystem.FileSystem;
@@ -69,6 +72,11 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
       );
     yield* postLoginTelemetry(resolved.value);
   } else {
+    if (output.format !== "text") {
+      return yield* new LoginMissingTokenError({
+        message: LOGIN_MISSING_TOKEN_MACHINE_OUTPUT_MESSAGE,
+      });
+    }
     tokenName = yield* browserLogin({ openBrowser: !flags.noBrowser, tokenName: flags.name });
   }
 
