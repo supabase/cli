@@ -44,7 +44,6 @@ const telemetryReceiver = Effect.gen(function* () {
 describe("failed command telemetry", () => {
   // `branches list` needs a syntactically valid access token so the auth gate builds and the
   // failure happens during project-ref resolution instead of at the auth gate itself.
-  // `undefined` removes the token, so the command fails while its runtime layer is acquired.
   const missingToken = {
     accessToken: undefined,
     expected: { error_fingerprint: "tag:AccessTokenRequiredError" },

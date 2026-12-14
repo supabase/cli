@@ -77,7 +77,6 @@ describe("managementApiRuntimeLayer", () => {
               analytics,
               cliArgs: args,
               cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
-              // The real layer reads the token, so keep an ambient token or keyring entry out.
               runtimeInfo: isolatedHomeLayer(tempRoot.current, { SUPABASE_NO_KEYRING: "1" }),
             }),
             CliOutput.layer(textCliOutputFormatter()),
