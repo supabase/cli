@@ -8,7 +8,12 @@ import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts"
 import { Output } from "../shared/output/output.service.ts";
 import { MachineErrorContext } from "../shared/output/machine-error-context.service.ts";
 import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
-import { mockContextualAnalytics, mockOutput, processEnvLayer } from "../../tests/helpers/mocks.ts";
+import {
+  mockContextualAnalytics,
+  mockOutput,
+  mockProcessControl,
+  processEnvLayer,
+} from "../../tests/helpers/mocks.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import {
   buildTestRuntime,
@@ -70,6 +75,48 @@ it("requires an output schema, parser config, and service-free result hooks", ()
     // @ts-expect-error Hook effects cannot ask for operation services.
     hooks: { onResultReady: () => Effect.asVoid(LinkedProjectCache) },
   });
+});
+
+class ReportExit extends Schema.TaggedError<ReportExit, { readonly brand: unique symbol }>()(
+  "ReportExit",
+  {},
+) {}
+
+it("infers only defined exit reasons from managed results", () => {
+  const data = { value: "done" };
+  const normal = { output: data };
+  const annotated: { output: typeof data; exitReason?: ReportExit } = normal;
+  const conditional = (includeReason: boolean) =>
+    includeReason ? { ...normal, exitReason: new ReportExit() } : normal;
+  const config = {};
+  const declaration = { config, output };
+  const omitted = () => Effect.succeed(normal);
+  const undefinedReason = () => Effect.succeed({ ...normal, exitReason: undefined });
+  const optionalReason = () => Effect.succeed(annotated);
+  const unionReason = () => Effect.succeed(conditional(true));
+
+  const execute = (executor: CommandExecutor["Service"]) => ({
+    normal: executor.run({ ...declaration, handler: omitted }, {}, Layer.empty),
+    undefinedReason: executor.run({ ...declaration, handler: undefinedReason }, {}, Layer.empty),
+    optionalReason: executor.run({ ...declaration, handler: optionalReason }, {}, Layer.empty),
+    unionReason: executor.run({ ...declaration, handler: unionReason }, {}, Layer.empty),
+  });
+  type Runs = ReturnType<typeof execute>;
+  type RunError = Effect.Error<Runs["normal"]>;
+  expectTypeOf<RunError>().not.toBeUnknown();
+  expectTypeOf<Extract<RunError, ReportExit>>().toBeNever();
+  expectTypeOf<Effect.Error<Runs["undefinedReason"]>>().toEqualTypeOf<RunError>();
+  expectTypeOf<Effect.Error<Runs["optionalReason"]>>().toEqualTypeOf<RunError | ReportExit>();
+  expectTypeOf<Effect.Error<Runs["unionReason"]>>().toEqualTypeOf<RunError | ReportExit>();
+
+  const command = Command.make("test");
+  const runtime = { required: Layer.empty, completion: Layer.empty };
+  const plain = command.pipe(withManagedHandler({ ...declaration, runtime, handler: omitted }));
+  const annotatedCommand = command.pipe(
+    withManagedHandler({ ...declaration, runtime, handler: optionalReason }),
+  );
+  expectTypeOf<Command.Error<typeof plain>>().toEqualTypeOf<RunError>();
+  expectTypeOf<Command.Error<typeof annotatedCommand>>().toEqualTypeOf<RunError | ReportExit>();
 });
 
 it("requires project tracking services at the command boundary", () => {
@@ -331,6 +378,98 @@ it.effect.each(["json", "text"] as const)(
 
 const run = <E, R>(handler: () => Effect.Effect<{ output: typeof output.Type }, E, R>) =>
   CommandExecutor.use((executor) => executor.run({ config: {}, output, handler }, {}, Layer.empty));
+
+it.effect("presents the text result before reporting its typed exit reason", () => {
+  const out = mockOutput({ format: "text" });
+  const process = mockProcessControl();
+  const exitReason = new ReportExit();
+  const reported: unknown[] = [];
+  return Effect.gen(function* () {
+    const error = yield* CommandExecutor.use((executor) =>
+      executor.run(
+        {
+          config: {},
+          output,
+          handler: () => Effect.succeed({ output: { value: "done" }, exitReason }),
+          hooks: { onResultReady: (result, { ux }) => ux.writeStdoutLine(result.output.value) },
+        },
+        {},
+        Layer.empty,
+      ),
+    ).pipe(Effect.flip);
+    expect(error).toBe(exitReason);
+    expect(reported).toEqual([exitReason]);
+    expect(process.exitCode).toBeUndefined();
+  }).pipe(
+    Effect.provideService(TerminalResponse, {
+      reportFailure: (cause) =>
+        Effect.sync(() => {
+          expect(out.stdoutText).toBe("done\n");
+          reported.push(Cause.squash(cause));
+        }),
+      markAttempt: Effect.void,
+      markWriterDefect: Effect.void,
+    }),
+    Effect.provide(
+      Layer.merge(runtime.pipe(Layer.provideMerge(collaborators(out))), process.layer),
+    ),
+  );
+});
+
+it.effect.each([
+  { format: "json", outcome: "normal" },
+  { format: "json", outcome: "findings" },
+  { format: "stream-json", outcome: "findings" },
+  { format: "json", outcome: "failed write" },
+] as const)(
+  "delivers the machine result before applying exit status ($format: $outcome)",
+  ({ format, outcome }) => {
+    const out = mockOutput({ format });
+    const process = mockProcessControl();
+    const data = { value: "done" };
+    const exitReason = new ReportExit();
+    const defect = new Error("stdout write failed");
+    const failedWrite = outcome === "failed write";
+    return Effect.gen(function* () {
+      const exit = yield* CommandExecutor.use((executor) =>
+        executor.run(
+          {
+            config: {},
+            output,
+            handler: () =>
+              Effect.succeed(
+                outcome === "normal" ? { output: data } : { output: data, exitReason },
+              ),
+          },
+          {},
+          Layer.empty,
+        ),
+      ).pipe(Effect.exit);
+      if (failedWrite) {
+        expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(defect);
+        expect(out.stdoutText).toBe("");
+      } else {
+        expect(Exit.isSuccess(exit)).toBe(true);
+        if (format === "json") expect(out.stdoutText).toBe('{"value":"done"}\n');
+        else expect(out.events).toEqual([{ type: "result", data, timestamp: expect.any(String) }]);
+      }
+      expect(out.failures).toEqual([]);
+      expect(process.exitCode).toBe(outcome === "findings" ? 1 : undefined);
+    }).pipe(
+      Effect.updateService(Output, (writer) => ({
+        ...writer,
+        result: (data) =>
+          Effect.suspend(() => {
+            expect(process.exitCode).toBeUndefined();
+            return failedWrite ? Effect.die(defect) : writer.result(data);
+          }),
+      })),
+      Effect.provide(
+        Layer.merge(runtime.pipe(Layer.provideMerge(collaborators(out))), process.layer),
+      ),
+    );
+  },
+);
 
 it.effect.each(["json", "stream-json"] as const)(
   "emits the agent signup hint before the managed %s error",
