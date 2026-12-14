@@ -67,11 +67,13 @@ import {
   holdExclusiveLock,
   isLockBusy,
   type DatabaseInstance,
+  type ListenAddress,
   type ServiceCreation,
   type ServiceCreationInput,
   type Stack,
 } from "@supabase/stack/effect";
 import { database15, selection } from "../../../../tests/helpers/pins.ts";
+import { WIDE_LISTEN_ADDRESS_WARNING } from "../../../command-internal/stack-listen-address.ts";
 
 const DEFAULT_FLAGS: DbStartFlags = { fromBackup: Option.none() };
 const PG_NET_CREATE_FINGERPRINT = "create extension if not exists pg_net schema extensions";
@@ -2203,6 +2205,13 @@ describe("db start stack backend", () => {
       reusedIds?: ReadonlyArray<string>;
     } = { running, destroyed: false, pin };
     let otherMemberIds: ReadonlyArray<string> = [];
+    /** What the running owner binds; undefined while none runs. It is never saved. */
+    let ownerAddress: ListenAddress | undefined;
+    const launches: Array<{
+      readonly operation: "create" | "open";
+      readonly startOwner: boolean;
+      readonly listenAddress: ListenAddress | undefined;
+    }> = [];
     let members: ReadonlyArray<DatabaseInstance> = [];
     let registered: ReadonlyArray<DatabaseInstance> = [];
     const database = databaseInstance(state, () => {
@@ -2223,7 +2232,7 @@ describe("db start stack backend", () => {
               : Effect.fail(new StackError({ operation: "get", message: `unknown ${id}` })),
         list: Effect.sync(() => registered),
       },
-      listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
+      listenAddress: { get: Effect.sync(() => ownerAddress ?? ("127.0.0.1" as const)) },
       apiTls: { get: Effect.undefined },
       credentials: {
         get: Effect.succeed({
@@ -2303,8 +2312,37 @@ describe("db start stack backend", () => {
     return {
       stack,
       state,
+      launches,
       withOtherMembers: (ids: ReadonlyArray<string>) => {
         otherMemberIds = ids;
+      },
+      /** An owner a previous command launched, still up on `address`. */
+      withRunningOwner: (address: ListenAddress) => {
+        ownerAddress = address;
+      },
+      /** A create or open: it launches the owner on the requested address (loopback when none), or fails against a running one on another. */
+      launch: (
+        operation: "create" | "open",
+        options: { readonly startOwner?: boolean; readonly listenAddress?: ListenAddress },
+      ) => {
+        launches.push({
+          operation,
+          startOwner: options.startOwner === true,
+          listenAddress: options.listenAddress,
+        });
+        if (options.startOwner !== true) return Effect.void;
+        if (ownerAddress === undefined) {
+          ownerAddress = options.listenAddress ?? "127.0.0.1";
+          return Effect.void;
+        }
+        return options.listenAddress !== undefined && options.listenAddress !== ownerAddress
+          ? Effect.fail(
+              new StackError({
+                operation,
+                message: `The stack is running and listening on ${ownerAddress}; stop it before starting it on ${options.listenAddress}`,
+              }),
+            )
+          : Effect.void;
       },
     };
   };
@@ -2314,14 +2352,14 @@ describe("db start stack backend", () => {
     fixture: ReturnType<typeof stackFixture>,
     existing: boolean,
     createdNames: Array<string | undefined> = [],
+    runtime: "native" | "docker" = "native",
   ) =>
     Layer.succeed(StackApi, {
-      create: (options) =>
-        Effect.sync(() => {
-          createdNames.push(options.name);
-          return fixture.stack;
-        }),
-      open: () => Effect.succeed(fixture.stack),
+      create: (options) => {
+        createdNames.push(options.name);
+        return fixture.launch("create", options).pipe(Effect.as(fixture.stack));
+      },
+      open: (options) => fixture.launch("open", options).pipe(Effect.as(fixture.stack)),
       discover: () => Effect.die("unused"),
       find: () =>
         Effect.succeed(
@@ -2330,7 +2368,7 @@ describe("db start stack backend", () => {
                 definition: {
                   id: stackId,
                   identity: { projectRoot: root, branchContext: "main", stackName: "default" },
-                  runtime: "native" as const,
+                  runtime,
                   instances: [],
                   lifetime: "detached" as const,
                   composition: { members: [], dependencies: [] },
@@ -2377,6 +2415,114 @@ describe("db start stack backend", () => {
       expect(createdNames).toEqual(["feature"]);
       expect(fixture.state.running).toBe(true);
     });
+  });
+
+  describe("listen address", () => {
+    const wideWarnings = (out: ReturnType<typeof setup>["out"]) =>
+      out.messages.filter(
+        ({ type, message }) => type === "warn" && message === WIDE_LISTEN_ADDRESS_WARNING,
+      );
+    const listenConfig = (address?: ListenAddress) =>
+      `project_id = "test"\n${address === undefined ? "" : `[local]\nlisten_address = "${address}"\n`}`;
+    const provided = (
+      layer: ReturnType<typeof setup>["layer"],
+      fixture: ReturnType<typeof stackFixture>,
+      existing: boolean,
+      runtime: "native" | "docker" = "native",
+    ) =>
+      Layer.mergeAll(
+        layer,
+        stackBackendLayer("stack"),
+        stackLayer(tempRoot.current, fixture, existing, [], runtime),
+      );
+
+    it.effect("launches a new native stack's owner on the configured address and warns", () => {
+      const { layer, out } = setup({ configContents: listenConfig("0.0.0.0") });
+      const fixture = stackFixture(false);
+      return Effect.gen(function* () {
+        yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(provided(layer, fixture, false)));
+        expect(fixture.launches).toEqual([
+          { operation: "create", startOwner: true, listenAddress: "0.0.0.0" },
+        ]);
+        expect(yield* fixture.stack.listenAddress.get).toBe("0.0.0.0");
+        expect(fixture.state.running).toBe(true);
+        expect(wideWarnings(out)).toHaveLength(1);
+      });
+    });
+
+    it.effect("asks for loopback on a native stack without the setting and stays quiet", () => {
+      const { layer, out } = setup();
+      const fixture = stackFixture(true);
+      return Effect.gen(function* () {
+        yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(provided(layer, fixture, true)));
+        expect(fixture.launches).toEqual([
+          { operation: "open", startOwner: true, listenAddress: "127.0.0.1" },
+        ]);
+        expect(yield* fixture.stack.listenAddress.get).toBe("127.0.0.1");
+        expect(wideWarnings(out)).toEqual([]);
+      });
+    });
+
+    it.effect("refuses to narrow a running owner and leaves its database stopped", () => {
+      const { layer, out } = setup();
+      const fixture = stackFixture(true);
+      fixture.withRunningOwner("0.0.0.0");
+      return Effect.gen(function* () {
+        const error = yield* dbStart(DEFAULT_FLAGS).pipe(
+          Effect.provide(provided(layer, fixture, true)),
+          Effect.flip,
+        );
+        expect(error.message).toContain(
+          "The stack is running and listening on 0.0.0.0; stop it before starting it on 127.0.0.1",
+        );
+        expect(fixture.state.running).toBe(false);
+        expect(wideWarnings(out)).toEqual([]);
+      });
+    });
+
+    it.effect("warns for a database already running under a wide owner", () => {
+      const { layer, out } = setup({ configContents: listenConfig("0.0.0.0") });
+      const fixture = stackFixture(true, true);
+      fixture.withRunningOwner("0.0.0.0");
+      return Effect.gen(function* () {
+        yield* dbStart(DEFAULT_FLAGS).pipe(Effect.provide(provided(layer, fixture, true)));
+        expect(out.stderrText).toContain("already running");
+        expect(wideWarnings(out)).toHaveLength(1);
+      });
+    });
+
+    it.effect(
+      "fails a Docker stack configured for loopback before it writes the lock or launches an owner",
+      () => {
+        const { layer, out } = setup({ configContents: listenConfig("127.0.0.1") });
+        const fixture = stackFixture(true);
+        const lock = `${tempRoot.current}/supabase/supabase.lock`;
+        return Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const error = yield* dbStart(DEFAULT_FLAGS).pipe(
+            Effect.provide(provided(layer, fixture, true, "docker")),
+            Effect.flip,
+          );
+          expect(error.message).toContain("127.0.0.1 only is not supported for Docker");
+          expect(fixture.launches).toEqual([]);
+          expect(yield* fs.exists(lock)).toBe(false);
+
+          // The same start with a supported address writes the lock and launches the owner as is,
+          // so the absence above is the check's doing. Containers always listen on every
+          // interface, so there is nothing to warn about.
+          const supported = setup({ configContents: listenConfig("0.0.0.0") });
+          yield* dbStart(DEFAULT_FLAGS).pipe(
+            Effect.provide(provided(supported.layer, fixture, true, "docker")),
+          );
+          expect(yield* fs.exists(lock)).toBe(true);
+          expect(fixture.launches).toEqual([
+            { operation: "open", startOwner: true, listenAddress: "0.0.0.0" },
+          ]);
+          expect(wideWarnings(out)).toEqual([]);
+          expect(wideWarnings(supported.out)).toEqual([]);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+      },
+    );
   });
 
   it.effect("rejects --stack on the legacy backend before starting a container", () => {

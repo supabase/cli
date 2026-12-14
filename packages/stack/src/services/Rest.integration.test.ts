@@ -254,10 +254,6 @@ describe("service catalog", () => {
             yield* enter("database.ready");
             yield* database.ready;
             const databaseEndpoint = yield* databaseRecipe.endpoint("sql");
-            if (databaseEndpoint.kind !== "tcp")
-              return yield* new ProxyError({
-                message: "Native database did not expose a loopback port",
-              });
             yield* enter("database.seed");
             const databaseLayer = yield* Layer.build(
               PgClient.layer({

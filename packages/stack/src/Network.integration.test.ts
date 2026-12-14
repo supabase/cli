@@ -1428,42 +1428,45 @@ for (const { runtime, listenAddress } of [
   );
 
 for (const listenAddress of ["127.0.0.1", "0.0.0.0"] as const)
-  it.live(`binds a native stack's shared API and dedicated endpoints on ${listenAddress}`, () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const lan = yield* externalAddress;
-        const { port, network } = yield* emailTemplates(
-          "native",
-          undefined,
-          undefined,
-          listenAddress,
-        );
-        const target = yield* backend;
-        const sql = yield* network.register({
-          id: "db",
-          endpoints: {
-            sql: { ...endpoint(target, Effect.succeed(true)), protocol: "tcp" },
-            rpc: { ...endpoint(target, Effect.succeed(true)), protocol: "tcp", loopbackOnly: true },
-          },
-        });
-        yield* sql.bind;
-        const dedicated = (yield* sql.address("sql", "host")).port;
-        const internal = (yield* sql.address("rpc", "host")).port;
+  it.live(
+    `binds a native stack's shared API and public endpoints on ${listenAddress}, and its other endpoints on loopback`,
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const lan = yield* externalAddress;
+          const { port, network } = yield* emailTemplates(
+            "native",
+            undefined,
+            undefined,
+            listenAddress,
+          );
+          const target = yield* backend;
+          const sql = yield* network.register({
+            id: "db",
+            endpoints: {
+              sql: { ...endpoint(target, Effect.succeed(true)), protocol: "tcp", public: true },
+              rpc: { ...endpoint(target, Effect.succeed(true)), protocol: "tcp" },
+            },
+          });
+          yield* sql.bind;
+          const dedicated = (yield* sql.address("sql", "host")).port;
+          const internal = (yield* sql.address("rpc", "host")).port;
 
-        /* Loopback reaches all three; the LAN address reaches all but the loopback-only one, and only when every interface listens. */
-        expect(yield* raw(port, `GET ${invite} HTTP/1.1`)).toMatch(/^HTTP\/1\.1 200 /u);
-        expect(yield* raw(dedicated, "GET /sql HTTP/1.1")).toContain("backend:/sql");
-        expect(yield* raw(internal, "GET /rpc HTTP/1.1")).toContain("backend:/rpc");
-        yield* Effect.flip(raw(internal, "GET /rpc HTTP/1.1", lan));
-        if (listenAddress === "0.0.0.0") {
-          expect(yield* raw(port, `GET ${invite} HTTP/1.1`, lan)).toContain("invite marker");
-          expect(yield* raw(dedicated, "GET /sql HTTP/1.1", lan)).toContain("backend:/sql");
-        } else {
-          yield* Effect.flip(raw(port, `GET ${invite} HTTP/1.1`, lan));
-          yield* Effect.flip(raw(dedicated, "GET /sql HTTP/1.1", lan));
-        }
-      }),
-    ).pipe(Effect.provide(NodeServices.layer)),
+          /* Loopback reaches all three; the LAN address reaches the shared API listener and the public
+           endpoint when every interface listens, and never the dedicated endpoint that is not public. */
+          expect(yield* raw(port, `GET ${invite} HTTP/1.1`)).toMatch(/^HTTP\/1\.1 200 /u);
+          expect(yield* raw(dedicated, "GET /sql HTTP/1.1")).toContain("backend:/sql");
+          expect(yield* raw(internal, "GET /rpc HTTP/1.1")).toContain("backend:/rpc");
+          yield* Effect.flip(raw(internal, "GET /rpc HTTP/1.1", lan));
+          if (listenAddress === "0.0.0.0") {
+            expect(yield* raw(port, `GET ${invite} HTTP/1.1`, lan)).toContain("invite marker");
+            expect(yield* raw(dedicated, "GET /sql HTTP/1.1", lan)).toContain("backend:/sql");
+          } else {
+            yield* Effect.flip(raw(port, `GET ${invite} HTTP/1.1`, lan));
+            yield* Effect.flip(raw(dedicated, "GET /sql HTTP/1.1", lan));
+          }
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
   );
 
 it.live("keeps every listener, URL and scheme of the API without TLS", () =>

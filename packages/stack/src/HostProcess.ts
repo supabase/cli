@@ -420,7 +420,7 @@ export interface LaunchOptions {
   readonly register?: SavedStack;
   /** Endpoint intents a stopped stack's owner re-plans before it starts. */
   readonly requestedCreations?: ReadonlyArray<ServiceCreationInput>;
-  /** The listen address a stopped native stack's owner saves and binds before it starts. */
+  /** The address the spawned owner binds for as long as it runs; never saved. */
   readonly listenAddress?: ListenAddress;
   /** Ties a spawned owner to the enclosing scope, whose closure destroys the stack. */
   readonly lifeline?: boolean;

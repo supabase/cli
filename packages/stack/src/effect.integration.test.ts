@@ -2274,7 +2274,7 @@ const databaseSqlPort = (status: {
 }) => status.endpoints.find(({ name }) => name === "sql")?.port;
 
 it.live(
-  "listens on the address a native stack was started with, and saves it for later starts",
+  "binds a native stack's listeners to the address its owner was launched with, for that owner only",
   () =>
     Effect.gen(function* () {
       const lan = yield* externalAddress;
@@ -2330,30 +2330,31 @@ it.live(
           const refused = yield* Effect.flip(open({ ...locations, listenAddress: "127.0.0.1" }));
           expect(refused.kind).toBe("configuration");
           expect(refused.message).toContain("stop it before starting it on 127.0.0.1");
+          expect(yield* wide.listenAddress.get).toBe("0.0.0.0");
           yield* open({ ...locations, listenAddress: "0.0.0.0" });
           expect(yield* wide.listenAddress.get).toBe("0.0.0.0");
 
-          /* A start that names no address, like a restart, binds the saved one. */
+          /* The address dies with its owner: a stopped stack reports the default, and a launch
+             that names none, like a restart, binds loopback. */
           yield* wide.stop;
+          expect(yield* wide.listenAddress.get).toBe("127.0.0.1");
           const restarted = yield* open(locations);
           yield* restarted.composition.supabase([database, rest], {
             reuseIds: [databaseId, restId],
             eager: true,
           });
-          expect(yield* restarted.listenAddress.get).toBe("0.0.0.0");
-          expect(yield* reachable(restarted, ids)).toEqual([true, true]);
+          expect(yield* restarted.listenAddress.get).toBe("127.0.0.1");
+          expect(yield* reachable(restarted, ids)).toEqual([false, false]);
 
-          /* A stopped stack takes the requested address instead, and loopback is no saved value. */
+          /* A stopped stack takes whatever address the next launch requests. */
           yield* restarted.stop;
-          const narrow = yield* open({ ...locations, listenAddress: "127.0.0.1" });
-          yield* narrow.composition.supabase([database, rest], {
+          const rewide = yield* open({ ...locations, listenAddress: "0.0.0.0" });
+          yield* rewide.composition.supabase([database, rest], {
             reuseIds: [databaseId, restId],
             eager: true,
           });
-          expect(yield* narrow.listenAddress.get).toBe("127.0.0.1");
-          expect(yield* reachable(narrow, ids)).toEqual([false, false]);
-          const saved = yield* find({ stateRoot, id: stack.id });
-          expect(Option.getOrUndefined(saved)?.definition).not.toHaveProperty("listenAddress");
+          expect(yield* rewide.listenAddress.get).toBe("0.0.0.0");
+          expect(yield* reachable(rewide, ids)).toEqual([true, true]);
         }),
         destroyTestStack(stack),
       );
@@ -2362,7 +2363,7 @@ it.live(
 );
 
 it.live(
-  "keeps the saved listen address when a start that requested another fails",
+  "leaves no listen address behind when a start that requested every interface fails",
   () =>
     Effect.gen(function* () {
       const lan = yield* externalAddress;
@@ -2388,7 +2389,7 @@ it.live(
           yield* stack.stop;
 
           /* The wide start re-plans the API onto a port another process holds, so its owner fails
-             while binding the endpoints, after it chose the address. */
+             while binding the endpoints, after it chose the address. Nothing it chose outlives it. */
           const holder = yield* holdPort("0.0.0.0");
           const address = holder.address();
           const taken = typeof address === "object" && address !== null ? address.port : 0;
@@ -2445,7 +2446,6 @@ it.live(
 
       const stack = yield* create({ ...options, listenAddress: "0.0.0.0" });
       expect(yield* stack.listenAddress.get).toBe("0.0.0.0");
-      expect((yield* discover(options))[0]?.definition).not.toHaveProperty("listenAddress");
       const reopened = yield* Effect.flip(
         open({ ...options, id: stack.id, startOwner: true, listenAddress: "127.0.0.1" }),
       );

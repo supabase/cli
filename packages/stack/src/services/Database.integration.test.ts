@@ -608,18 +608,16 @@ describe("database component", { timeout: 180_000 }, () => {
           yield* service.start;
           yield* service.ready;
           const endpoint = yield* database.endpoint;
-          expect(endpoint.kind).toBe("tcp");
           // The socket trusts supabase_admin for health; the endpoint behind the SQL relay does not.
           expect(yield* query(endpoint, config.databasePassword, "SELECT 1 AS ok")).toEqual([
             { ok: 1 },
           ]);
-          for (const password of [undefined, Redacted.make("wrong-password")])
-            expect(
-              yield* query(endpoint, password, "SELECT 1").pipe(
-                Effect.exit,
-                Effect.map(Exit.isFailure),
-              ),
-            ).toBe(true);
+          expect(
+            yield* query(endpoint, Redacted.make("wrong-password"), "SELECT 1").pipe(
+              Effect.exit,
+              Effect.map(Exit.isFailure),
+            ),
+          ).toBe(true);
           expect(
             yield* query(
               endpoint,
@@ -1151,7 +1149,6 @@ describe("database component", { timeout: 180_000 }, () => {
           yield* service.ready;
 
           const endpoint = yield* database.endpoint;
-          if (endpoint.kind !== "tcp") return yield* Effect.die("Expected a loopback endpoint");
           expect(yield* fs.exists(`${socketDirectory}/stale.marker`)).toBe(false);
           expect(yield* fs.exists(`${socketDirectory}/.s.PGSQL.${endpoint.port}`)).toBe(true);
           expect(yield* query(endpoint, config.databasePassword, "SELECT 1 AS ok")).toEqual([

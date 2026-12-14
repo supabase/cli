@@ -347,8 +347,8 @@ const fakeStack = (
   let created = 0;
   let composed = 0;
   let catalogApplied = 0;
-  /** What the owner binds: the last address a create or open asked for, loopback until then. */
-  let listenAddress: ListenAddress = "127.0.0.1";
+  /** What the running owner binds; undefined while none runs. It is never saved, so a stop forgets it. */
+  let ownerAddress: ListenAddress | undefined;
   const listenAddressRequests: Array<ListenAddress | undefined> = [];
   const catalogOverlays: Array<boolean> = [];
   let compositionStarts = 0;
@@ -393,7 +393,7 @@ const fakeStack = (
         return Effect.succeed(members);
       },
     },
-    listenAddress: { get: Effect.sync(() => listenAddress) },
+    listenAddress: { get: Effect.sync(() => ownerAddress ?? "127.0.0.1") },
     apiTls: { get: Effect.undefined },
     credentials: {
       get: Effect.sync(() => savedCredentials),
@@ -474,6 +474,7 @@ const fakeStack = (
     startupEndpointChanges: Effect.sync(() => pendingStartupChanges),
     stop: Effect.sync(() => {
       hostStopped += 1;
+      ownerAddress = undefined;
     }),
     destroy: Effect.sync(() => {
       hostDestroyed += 1;
@@ -499,10 +500,27 @@ const fakeStack = (
       created += 1;
       return this.stack;
     },
-    /** Records the address a create or open asked for, which a spawned owner then binds. */
-    requestListenAddress(requested: ListenAddress | undefined) {
+    /**
+     * Records the address a create or open asked for. A launched owner binds it (loopback when
+     * none is given); a running owner keeps its own and rejects a different request.
+     */
+    requestListenAddress(
+      operation: "create" | "open",
+      requested: ListenAddress | undefined,
+    ): Effect.Effect<void, StackError> {
       listenAddressRequests.push(requested);
-      if (requested !== undefined) listenAddress = requested;
+      if (ownerAddress === undefined) {
+        ownerAddress = requested ?? "127.0.0.1";
+        return Effect.void;
+      }
+      return requested !== undefined && requested !== ownerAddress
+        ? Effect.fail(
+            new StackError({
+              operation,
+              message: `The stack is running and listening on ${ownerAddress}; stop it before starting it on ${requested}`,
+            }),
+          )
+        : Effect.void;
     },
     get listenAddressRequests() {
       return listenAddressRequests;
@@ -651,16 +669,17 @@ const layers = (
   });
   const api = Layer.succeed(StackApi, {
     create: (options) =>
-      Effect.sync(() => {
-        fixture.requestListenAddress(options.listenAddress);
-        return fixture.create();
-      }),
-    open: (options) => {
-      fixture.requestListenAddress(options.listenAddress);
-      if (options.requestedCreations !== undefined)
-        fixture.applyStartupReplan(options.requestedCreations);
-      return Effect.succeed(fixture.stack);
-    },
+      fixture
+        .requestListenAddress("create", options.listenAddress)
+        .pipe(Effect.map(() => fixture.create())),
+    open: (options) =>
+      fixture.requestListenAddress("open", options.listenAddress).pipe(
+        Effect.map(() => {
+          if (options.requestedCreations !== undefined)
+            fixture.applyStartupReplan(options.requestedCreations);
+          return fixture.stack;
+        }),
+      ),
     discover: () => Effect.succeed([]),
     find: () => Effect.die("identity not used"),
     findDeleted: () => Effect.die("identity not used"),
@@ -1159,7 +1178,7 @@ describe("experimental stack start", () => {
       });
 
     it.effect(
-      "follows [local] listen_address across starts of a native stack and warns only while it is wide",
+      "binds [local] listen_address for as long as the owner runs and warns only while it is wide",
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
@@ -1171,25 +1190,42 @@ describe("experimental stack start", () => {
           expect(fixture.listenAddressRequests).toEqual(["127.0.0.1"]);
           expect(wideWarnings(first)).toEqual([]);
 
+          // A stopped stack launches its next owner on the configured address.
           yield* fs.writeFileString(
             `${root}/supabase/config.toml`,
             'project_id = "listen-address"\n[local]\nlisten_address = "0.0.0.0"\n',
           );
           yield* fixture.stack.composition.stop;
+          yield* fixture.stack.stop;
           const wide = mockOutput();
           yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture, wide)));
           expect(fixture.listenAddressRequests).toEqual(["127.0.0.1", "0.0.0.0"]);
           expect(wideWarnings(wide)).toHaveLength(1);
 
-          // Dropping the setting reverts the saved wide address on the next start.
+          // Dropping the setting cannot narrow the running owner: it asks for loopback and fails.
           yield* fs.writeFileString(
             `${root}/supabase/config.toml`,
             'project_id = "listen-address"\n',
           );
           yield* fixture.stack.composition.stop;
+          const refused = yield* stackStart(flags()).pipe(
+            Effect.provide(layers(root, fixture, mockOutput())),
+            Effect.flip,
+          );
+          expect(refused.message).toContain(
+            "The stack is running and listening on 0.0.0.0; stop it before starting it on 127.0.0.1",
+          );
+
+          // Once the owner is stopped, the same start binds loopback.
+          yield* fixture.stack.stop;
           const reverted = mockOutput();
           yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture, reverted)));
-          expect(fixture.listenAddressRequests).toEqual(["127.0.0.1", "0.0.0.0", "127.0.0.1"]);
+          expect(fixture.listenAddressRequests).toEqual([
+            "127.0.0.1",
+            "0.0.0.0",
+            "127.0.0.1",
+            "127.0.0.1",
+          ]);
           expect(wideWarnings(reverted)).toEqual([]);
         }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
@@ -1307,7 +1343,7 @@ describe("experimental stack start", () => {
     );
 
     it.effect(
-      "fails a start whose config no longer loads, even against a running stack, and keeps the stack's address",
+      "fails a start whose config no longer loads, even against a running stack, and never reaches the stack",
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
@@ -1331,7 +1367,7 @@ describe("experimental stack start", () => {
             configIssue: "project-config",
             message: expect.stringContaining("listen_address"),
           });
-          // The failed start never reached the stack, which stays wide.
+          // The failed start never reached the stack.
           expect(fixture.listenAddressRequests).toEqual(["0.0.0.0"]);
         }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );

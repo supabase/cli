@@ -253,7 +253,7 @@ describe("stack restart", () => {
   );
 
   describe("listen address warning", () => {
-    // The saved stack is native; the restart is a stub so only the warning decision is under test.
+    // The stack is native and `listenAddress` is its owner's live address (a stopped stack's restart launches loopback); the restart is a stub so only the warning decision is under test.
     const restarted = Effect.fn("StackRestartTest.restarted")(function* (
       listenAddress: "127.0.0.1" | "0.0.0.0",
       runtime?: "docker",
@@ -297,15 +297,17 @@ describe("stack restart", () => {
       return f.output.messages.filter(({ type }) => type === "warn");
     });
 
-    it.effect("warns once after restarting a native stack on every interface", () =>
-      Effect.gen(function* () {
-        expect(yield* restarted("0.0.0.0")).toEqual([
-          { type: "warn", message: WIDE_LISTEN_ADDRESS_WARNING },
-        ]);
-      }).pipe(Effect.provide(live)),
+    it.effect(
+      "warns once after restarting a native stack whose running owner listens on every interface",
+      () =>
+        Effect.gen(function* () {
+          expect(yield* restarted("0.0.0.0")).toEqual([
+            { type: "warn", message: WIDE_LISTEN_ADDRESS_WARNING },
+          ]);
+        }).pipe(Effect.provide(live)),
     );
 
-    it.effect("stays quiet for a native stack bound to loopback", () =>
+    it.effect("stays quiet for a native stack on loopback, as a restarted stopped stack is", () =>
       Effect.gen(function* () {
         expect(yield* restarted("127.0.0.1")).toEqual([]);
       }).pipe(Effect.provide(live)),

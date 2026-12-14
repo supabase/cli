@@ -17,7 +17,10 @@ import { gray } from "../../../../command-internal/colors.ts";
 import { currentShellPlatform } from "../../../../command-internal/shell-quote.ts";
 import { withProjectFunctionsConfig } from "../../../../command-internal/stack-functions-env.ts";
 import { statusEnvPointer } from "./start-summary.format.ts";
-import { wideListenAddressWarning } from "../../../../command-internal/stack-listen-address.ts";
+import {
+  requestedListenAddress,
+  wideListenAddressWarning,
+} from "../../../../command-internal/stack-listen-address.ts";
 import {
   automaticRuntimeNotice,
   containerEngineName,
@@ -727,14 +730,13 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
     // The listen address is the one setting every start applies, even to a running owner, so a
     // config that cannot load fails the start whatever the owner's state: without it the start
     // cannot know the address the user asked for. (`startConfig` is cached, so this surfaces the
-    // load failure `requestedForReplan` set aside.) A native start without the setting asks for
-    // loopback, so it also reverts a stack that was widened; a container engine always listens on
-    // every interface, so it carries the configured value as is.
-    const configuredListenAddress = (yield* startConfig).config.listenAddress;
-    const listenAddress =
-      selectedRuntime === "native"
-        ? (configuredListenAddress ?? "127.0.0.1")
-        : configuredListenAddress;
+    // load failure `requestedForReplan` set aside.) The address belongs to the owner this start
+    // launches and is never saved. A native start without the setting asks for loopback, so it
+    // fails against a running owner that listens on every interface until that owner is stopped.
+    const listenAddress = requestedListenAddress(
+      selectedRuntime,
+      (yield* startConfig).config.listenAddress,
+    );
     const startupComplete = yield* Ref.make(false);
     const stack = yield* Effect.acquireRelease(
       target.id === undefined

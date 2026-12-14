@@ -122,7 +122,7 @@ export type {
 } from "./composition/Supabase.ts";
 export { StackIdSchema as StackId } from "./identity/StackId.ts";
 export type { ListenAddress, SavedStack } from "./StackNamespace.ts";
-export { effectiveListenAddress } from "./StackNamespace.ts";
+export { defaultListenAddress } from "./StackNamespace.ts";
 export type { StackCredentials, StackKeysInput };
 export type { EndpointPortChange, Observation } from "./Rpc.ts";
 export type { LogPosition, LogRecord, StackLogRecord };
@@ -157,9 +157,12 @@ export interface CreateOptions extends StackLocations {
    */
   readonly startOwner?: boolean;
   /**
-   * The address a native stack's owner listeners bind: `127.0.0.1` (the default) or every
-   * interface with `0.0.0.0`. Container engines always bind every interface, so `127.0.0.1` for
-   * them fails; `0.0.0.0` changes nothing.
+   * The address the owner this call launches binds its listeners to: `127.0.0.1` (the native
+   * default) or every interface with `0.0.0.0`. It lives as long as that owner and is never
+   * saved: once the owner stops, a later launch without an address binds the runtime default.
+   * Without a launched owner (a detached stack created without `startOwner`) it has no effect.
+   * Container engines always bind every interface, so `127.0.0.1` for them fails; `0.0.0.0`
+   * changes nothing.
    */
   readonly listenAddress?: StackNamespace.ListenAddress;
 }
@@ -177,10 +180,10 @@ export type OpenOptions = StackLocations & {
     | {
         readonly startOwner: true;
         /**
-         * Requires `startOwner`. An owner this open starts binds it, replacing the saved address,
-         * and saves it once the stack is serving, so a failed start keeps the saved one; without it
-         * the saved address applies, as on a restart. Attaching to a running owner that listens on
-         * a different address fails: stop the stack first. See {@link CreateOptions.listenAddress}.
+         * Requires `startOwner`. An owner this open launches binds it for as long as it runs and
+         * never saves it, so a later launch without an address binds the runtime default (as a
+         * restart does). Attaching to a running owner that listens on a different address fails:
+         * stop the stack first. See {@link CreateOptions.listenAddress}.
          */
         readonly listenAddress?: StackNamespace.ListenAddress;
       }
@@ -194,6 +197,22 @@ const loopbackOnEngine = (
 
 const engineListenAddressMessage =
   "Listening on 127.0.0.1 only is not supported for Docker or Podman stacks, which always listen on every interface";
+
+/**
+ * The address the stack's live owner binds, from the holder it published; undefined when no owner
+ * holds the lease. An owner from an earlier release published none and bound its runtime default.
+ */
+const liveListenAddress = (
+  state: StackNamespace.Interface,
+  stack: Pick<SavedStack, "id" | "runtime">,
+) =>
+  Effect.gen(function* () {
+    if (!(yield* state.leased(stack.id))) return undefined;
+    const holder = yield* state.readHolder(stack.id);
+    return holder?.role === "owner"
+      ? (holder.listenAddress ?? StackNamespace.defaultListenAddress(stack.runtime))
+      : undefined;
+  });
 
 /** No owner serves the stack: nothing holds its lease, or a sweeper is cleaning it up. */
 const ownerAbsent = hasReason("not-running", "sweeping");
@@ -338,7 +357,11 @@ export interface Stack {
   readonly credentials: {
     readonly get: Effect.Effect<StackCredentials | undefined, StackError>;
   };
-  /** The address the owner's listeners bind: `0.0.0.0` once a native stack listens on every interface. */
+  /**
+   * The address the running owner's listeners bind, `0.0.0.0` once a native stack listens on every
+   * interface. It belongs to the owner and is never saved: with no owner running it is the
+   * address a launch without one would bind, the runtime default.
+   */
   readonly listenAddress: {
     readonly get: Effect.Effect<StackNamespace.ListenAddress, StackError>;
   };
@@ -991,7 +1014,10 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
       ),
     },
     listenAddress: {
-      get: savedDefinition.pipe(Effect.map(StackNamespace.effectiveListenAddress)),
+      get: liveListenAddress(state, saved).pipe(
+        Effect.map((live) => live ?? StackNamespace.defaultListenAddress(saved.runtime)),
+        Effect.mapError((cause) => failure("listenAddress", cause)),
+      ),
     },
     apiTls: {
       get: state.read(saved.id).pipe(
@@ -1064,17 +1090,14 @@ export const create = Effect.fn("Stack.create")(
       return yield* failure("create", engineListenAddressMessage, "configuration");
     const identity = yield* resolveStackIdentity(options);
     const id = yield* deriveStackId(identity);
-    const saved = StackNamespace.withListenAddress(
-      {
-        id,
-        identity,
-        lifetime: options.lifetime ?? "detached",
-        runtime: options.runtime,
-        instances: [],
-        composition: { members: [], dependencies: [] },
-      },
-      options.listenAddress ?? "127.0.0.1",
-    );
+    const saved: SavedStack = {
+      id,
+      identity,
+      lifetime: options.lifetime ?? "detached",
+      runtime: options.runtime,
+      instances: [],
+      composition: { members: [], dependencies: [] },
+    };
     const locations = { stateRoot: options.stateRoot, cacheRoot: options.cacheRoot };
     const existing = yield* state.read(id);
     // A session stack whose owner is gone is disposable, so its identity is free again.
@@ -1096,6 +1119,7 @@ export const create = Effect.fn("Stack.create")(
         stackId: id,
         register: saved,
         lifeline: session,
+        ...(options.listenAddress === undefined ? {} : { listenAddress: options.listenAddress }),
       });
       return yield* makeHandle(state, saved, locations, { access, creator: true });
     }
@@ -1134,13 +1158,11 @@ export const open = Effect.fn("Stack.open")(
               ? {}
               : { listenAddress: options.listenAddress }),
           });
-    // A spawned owner saves the requested address before it reports ready, so a different one
-    // saved now belongs to the running owner this start attached to.
+    // A freshly launched owner publishes the requested address before it reports ready, so a
+    // different one belongs to the running owner this start attached to.
     if (access !== undefined && options.listenAddress !== undefined) {
-      const effective = StackNamespace.effectiveListenAddress(
-        (yield* state.read(saved.id)) ?? saved,
-      );
-      if (effective !== options.listenAddress)
+      const effective = yield* liveListenAddress(state, saved);
+      if (effective !== undefined && effective !== options.listenAddress)
         return yield* failure(
           "open",
           `The stack is running and listening on ${effective}; stop it before starting it on ${options.listenAddress}`,

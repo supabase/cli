@@ -83,9 +83,8 @@ export interface StackHostOptions {
    */
   readonly requestedCreations?: ReadonlyArray<ServiceCreationInput>;
   /**
-   * The address a native stack's listeners bind for this start, replacing the saved one. The owner
-   * saves it once the stack is serving, so a failed or interrupted start keeps the saved address.
-   * Without one the saved address applies.
+   * The address this owner's listeners bind for as long as it runs. It is published with the
+   * owner's lease holder and never saved, so a later launch without one binds the runtime default.
    */
   readonly listenAddress?: StackNamespace.ListenAddress;
   readonly release?: string;
@@ -518,15 +517,11 @@ export const runStackHost = Effect.fn("StackHost.run")(
                     registered.instances,
                   ),
                 ).pipe(Effect.mapError((cause) => hostError("startup", cause)));
-          // The requested address lives in memory until the stack is serving: the replan above
-          // saves the stored document, and every later save re-reads it, so a failed start leaves
-          // the saved address as it was.
-          const requestedAddress = options.listenAddress;
-          const replanned = replan?.saved ?? registered;
-          const saved =
-            requestedAddress === undefined
-              ? replanned
-              : StackNamespace.withListenAddress(replanned, requestedAddress);
+          const saved = replan?.saved ?? registered;
+          // The address belongs to this owner alone: its launcher's request, else the runtime's
+          // default. It is published with the lease holder and never saved.
+          const listenAddress =
+            options.listenAddress ?? StackNamespace.defaultListenAddress(saved.runtime);
           const control = yield* bindControl();
           const dataRoot = yield* StackNamespace.resolveStackDataRoot(options.stateRoot, saved.id);
           const project = projectSegmentFor(saved.identity, path);
@@ -561,6 +556,7 @@ export const runStackHost = Effect.fn("StackHost.run")(
               Owner.layer({
                 draining: Deferred.isDone(draining),
                 saved,
+                listenAddress,
                 root: dataRoot,
                 cacheRoot: options.cacheRoot,
                 hostGateway,
@@ -613,23 +609,6 @@ export const runStackHost = Effect.fn("StackHost.run")(
             ),
           );
           yield* runtime.serve;
-          if (
-            requestedAddress !== undefined &&
-            StackNamespace.effectiveListenAddress(registered) !== requestedAddress
-          )
-            yield* state
-              .withLock(
-                state
-                  .read(id)
-                  .pipe(
-                    Effect.flatMap((current) =>
-                      current === undefined
-                        ? Effect.void
-                        : state.save(StackNamespace.withListenAddress(current, requestedAddress)),
-                    ),
-                  ),
-              )
-              .pipe(Effect.mapError((cause) => hostError("startup", cause)));
           yield* Effect.addFinalizer(() => lease.retractHolder.pipe(Effect.ignore));
           yield* lease.publishHolder({
             role: "owner",
@@ -638,6 +617,7 @@ export const runStackHost = Effect.fn("StackHost.run")(
             pid: endpoint.pid,
             release: endpoint.release,
             lifetime: saved.lifetime,
+            listenAddress,
             startedAt: DateTime.formatIso(yield* DateTime.now),
           });
           if (saved.lifetime === "session")

@@ -214,11 +214,16 @@ export const freshWrites = (creation: EndpointIntents, name: string): boolean =>
   creation.service === "studio" && name === "http";
 
 /**
- * Whether only the stack's own services use an endpoint, never a user: Realtime's node-to-node
- * RPC, which the service itself binds to loopback on a native stack.
+ * Whether an endpoint is one a user reaches directly: the database and pooler SQL endpoints and
+ * Studio's HTTP endpoint. On a native stack only these (and the shared API listener) follow the
+ * listen address; every other endpoint is reached through the API listener or by other services
+ * of the stack (image transformation, pg-meta, analytics, the pooler's HTTP API, mail, the
+ * functions inspector, Realtime's RPC) and stays on loopback.
  */
-export const loopbackOnly = (creation: EndpointIntents, name: string): boolean =>
-  creation.service === "realtime" && name === "rpc";
+export const publicEndpoint = (creation: EndpointIntents, name: string): boolean =>
+  (creation.service === "database" && name === "sql") ||
+  (creation.service === "pooler" && name === "sql") ||
+  (creation.service === "studio" && name === "http");
 
 /** Translates a launched runtime's endpoint into the proxy's backend address. */
 export const backendAddress = (endpoint: ServiceEndpoint): BackendAddress => ({

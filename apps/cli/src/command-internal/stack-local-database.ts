@@ -24,6 +24,7 @@ import {
 } from "./stack-target.ts";
 import { loadStackConfig } from "./stack-config.ts";
 import { lockedSelection } from "./stack-lock.ts";
+import { requestedListenAddress, wideListenAddressWarning } from "./stack-listen-address.ts";
 import { readDbConfig } from "./db-config.read.ts";
 import { catalogDatabaseServices } from "./stack-catalog-setup.ts";
 import { resolveExperimentalWithProjectEnv } from "./global-flags.ts";
@@ -315,7 +316,9 @@ export const startDatabaseOrStop = (database: Pick<DatabaseInstance, "start" | "
 
 /**
  * Starts or resumes the primary database, initializing the catalog on first creation. A selected
- * stack that does not exist yet is created only with `createSelected` (`db start`).
+ * stack that does not exist yet is created only with `createSelected` (`db start`). The owner is
+ * launched here on the configured `[local] listen_address` (loopback on native when unset), and
+ * the result carries the wide-listen warning for the caller to print after its own success output.
  */
 export const stackEnsurePostgresOnlyStarted = Effect.fn(
   "StackLocalDatabase.ensurePostgresOnlyStarted",
@@ -337,15 +340,11 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
         : unavailable(cause),
     ),
   );
-  const config = yield* loadStackConfig(settings.workdir, {
-    selection: lockedSelection({ frozen: false, output }),
-  }).pipe(Effect.mapError(startFailed));
-  const toml = yield* readDbConfig(fs, path, settings.workdir).pipe(Effect.mapError(startFailed));
-  const experimental = yield* resolveExperimentalWithProjectEnv({ ...toml.projectEnv });
-  const keys =
-    existing === undefined ? yield* config.keys.pipe(Effect.mapError(startFailed)) : undefined;
-  const createStack = Effect.gen(function* () {
-    const runtime = yield* selectStackRuntime(undefined).pipe(
+  // The runtime is known before the config loads, so a container runtime with
+  // `listen_address = "127.0.0.1"` fails before the lock is written.
+  const runtime: StackRuntime =
+    existing?.runtime ??
+    (yield* selectStackRuntime(undefined).pipe(
       Effect.mapError(
         (error) =>
           new LocalDbRunningError({
@@ -354,34 +353,50 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
             suggestion: error.suggestion,
           }),
       ),
-    );
-    const created = yield* api
-      .create({
-        projectRoot: settings.workdir,
-        ...(name === undefined ? {} : { name }),
-        stateRoot: stateRoot(settings, path),
-        cacheRoot: cacheRoot(settings, path),
-        runtime,
-      })
-      .pipe(Effect.mapError(startFailed));
+    ));
+  const config = yield* loadStackConfig(settings.workdir, {
+    runtime,
+    selection: lockedSelection({ frozen: false, output }),
+  }).pipe(Effect.mapError(startFailed));
+  const toml = yield* readDbConfig(fs, path, settings.workdir).pipe(Effect.mapError(startFailed));
+  const experimental = yield* resolveExperimentalWithProjectEnv({ ...toml.projectEnv });
+  const keys =
+    existing === undefined ? yield* config.keys.pipe(Effect.mapError(startFailed)) : undefined;
+  const listenAddress = requestedListenAddress(runtime, config.listenAddress);
+  const stack =
+    existing === undefined
+      ? yield* api
+          .create({
+            projectRoot: settings.workdir,
+            ...(name === undefined ? {} : { name }),
+            stateRoot: stateRoot(settings, path),
+            cacheRoot: cacheRoot(settings, path),
+            runtime,
+            startOwner: true,
+            ...(listenAddress === undefined ? {} : { listenAddress }),
+          })
+          .pipe(Effect.mapError(startFailed))
+      : yield* api
+          .open({
+            id: existing.id,
+            stateRoot: stateRoot(settings, path),
+            cacheRoot: cacheRoot(settings, path),
+            startOwner: true,
+            ...(listenAddress === undefined ? {} : { listenAddress }),
+          })
+          .pipe(Effect.mapError(startFailed));
+  if (existing === undefined) {
     const notice = automaticRuntimeNotice(
       undefined,
       runtime,
       named === undefined ? "" : ` ${named.flags}`,
     );
     if (notice !== undefined) yield* output.info(notice);
-    return created;
-  });
-  const stack =
-    existing === undefined
-      ? yield* createStack
-      : yield* api
-          .open({
-            id: existing.id,
-            stateRoot: stateRoot(settings, path),
-            cacheRoot: cacheRoot(settings, path),
-          })
-          .pipe(Effect.mapError(startFailed));
+  }
+  // Read before the start, so a failed read cannot follow the caller's success output.
+  const warning = yield* wideListenAddressWarning(stack, runtime).pipe(
+    Effect.mapError(startFailed),
+  );
   const creations = yield* config.creations(stack.id).pipe(Effect.mapError(startFailed));
   const databaseCreation = creations.find(
     (creation): creation is Extract<ServiceCreationInput, { service: "database" }> =>
@@ -437,7 +452,7 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
       yield* applyStackWebhooksOnly(currentDatabase, toml.webhooksEnabled, stack.id).pipe(
         Effect.mapError(startFailed),
       );
-      return "already-running" as const;
+      return { status: "already-running" as const, warning };
     }
     if (
       preloadChanged &&
@@ -471,7 +486,7 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
     yield* applyStackWebhooksOnly(database, toml.webhooksEnabled, stack.id).pipe(
       Effect.mapError(startFailed),
     );
-    return "started" as const;
+    return { status: "started" as const, warning };
   }
   const existingDatabase = yield* stack.services.list.pipe(Effect.mapError(startFailed));
   if (databaseFor(existingDatabase) !== undefined)
@@ -501,7 +516,7 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
       overlay: projectCatalogOverlay(toml, settings.workdir),
       migrations: { workdir: settings.workdir, toml, experimental },
     }).pipe(Effect.mapError(startFailed));
-    return "started" as const;
+    return { status: "started" as const, warning };
   }).pipe(
     Effect.onError(() =>
       database.destroy.pipe(

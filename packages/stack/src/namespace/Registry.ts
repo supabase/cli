@@ -4,7 +4,7 @@ import { ServiceCreation } from "../services/Catalog.ts";
 import { SafeId } from "../identity/SafeId.ts";
 import { retrySharingViolation } from "../internal/sharing-violation.ts";
 import { namespaceError, type NamespaceError } from "./Capabilities.ts";
-import { OWNER_FILE, OWNER_LOG_FILE } from "./Lease.ts";
+import { OWNER_FILE, OWNER_LOG_FILE, type ListenAddress } from "./Lease.ts";
 import { stackLogsRoot } from "./Paths.ts";
 import * as Publication from "./Publication.ts";
 import { removeEmptyDirectory } from "./drivers/FileSystem.ts";
@@ -36,9 +36,7 @@ export interface StackKeysInput extends Schema.Schema.Type<typeof StackKeysInput
 export const ApiTls = Schema.Struct({ cert: Schema.String, key: Schema.String });
 export type ApiTls = Schema.Schema.Type<typeof ApiTls>;
 
-/** The address a native stack's owner listeners bind; a container engine's always bind every interface. */
-export const ListenAddress = Schema.Literals(["127.0.0.1", "0.0.0.0"]);
-export type ListenAddress = Schema.Schema.Type<typeof ListenAddress>;
+export { ListenAddress } from "./Lease.ts";
 
 export const StackCredentials = Schema.Struct({
   jwtSecret: Schema.String,
@@ -80,22 +78,15 @@ export const SavedStack = Schema.Struct({
   credentials: Schema.optionalKey(StackCredentials),
   /** The pair the shared API port serves HTTPS with; absent is plain. */
   apiTls: Schema.optionalKey(ApiTls),
-  /** A native stack's wildcard listen address; absent is loopback, and engine stacks never save it. */
-  listenAddress: Schema.optionalKey(Schema.Literal("0.0.0.0")),
 });
 export interface SavedStack extends Schema.Schema.Type<typeof SavedStack> {}
 
-/** The address `saved`'s owner binds its listeners to: container engines always bind every interface. */
-export const effectiveListenAddress = (
-  saved: Pick<SavedStack, "runtime" | "listenAddress">,
-): ListenAddress => (saved.runtime === "native" ? (saved.listenAddress ?? "127.0.0.1") : "0.0.0.0");
-
-/** `saved` with a native stack's `address` saved, loopback being the absence of one; an engine stack is unchanged. */
-export const withListenAddress = (saved: SavedStack, address: ListenAddress): SavedStack => {
-  if (saved.runtime !== "native") return saved;
-  const { listenAddress: _previous, ...rest } = saved;
-  return address === "0.0.0.0" ? { ...rest, listenAddress: address } : rest;
-};
+/**
+ * The address a runtime's owner binds when its launcher asks for none: a native stack stays on
+ * loopback, a container engine's proxies bind every interface.
+ */
+export const defaultListenAddress = (runtime: SavedStack["runtime"]): ListenAddress =>
+  runtime === "native" ? "127.0.0.1" : "0.0.0.0";
 
 export interface Interface {
   readonly read: (id: string) => Effect.Effect<SavedStack | undefined, NamespaceError>;

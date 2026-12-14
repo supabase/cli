@@ -42,8 +42,12 @@ export interface NetworkEndpoint {
   readonly join?: ReadonlyArray<RouteContribution>;
   /** Sends each write to this endpoint, on every route, over a fresh upstream connection. */
   readonly freshWrites?: boolean;
-  /** Only the stack's own services use it: a native stack binds it to loopback whatever its listen address. */
-  readonly loopbackOnly?: boolean;
+  /**
+   * A user reaches it directly (the database, the pooler and Studio): a native stack binds it to
+   * the listen address, where every other dedicated endpoint stays on loopback. A shared
+   * endpoint follows the listen address through the API listener it joins.
+   */
+  readonly public?: boolean;
   readonly enabled: Effect.Effect<boolean>;
 }
 
@@ -167,8 +171,10 @@ const makeNetwork = (options: {
     const listenHost =
       options.runtime === "native" ? (options.listenAddress ?? "127.0.0.1") : "0.0.0.0";
     const hostAddress = "127.0.0.1";
-    const endpointHost = (endpoint: Pick<NetworkEndpoint, "loopbackOnly">) =>
-      options.runtime === "native" && endpoint.loopbackOnly === true ? hostAddress : listenHost;
+    const endpointHost = (endpoint: Pick<NetworkEndpoint, "shared" | "public">) =>
+      options.runtime !== "native" || endpoint.shared !== undefined || endpoint.public === true
+        ? listenHost
+        : hostAddress;
     const runtimeAddress = options.runtime === "native" ? "127.0.0.1" : DOCKER_HOST_ALIAS;
 
     const apiTls = options.state.read(options.stackId).pipe(

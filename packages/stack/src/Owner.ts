@@ -49,7 +49,7 @@ import {
   endpointPort,
   freshWrites,
   joinRoutes,
-  loopbackOnly,
+  publicEndpoint,
   outputsFor,
   publicUrl,
   sharedRoutes,
@@ -92,6 +92,8 @@ import * as LogStore from "./host/LogStore.ts";
 
 export interface OwnerOptions {
   readonly saved: SavedStack;
+  /** The address this owner's listeners bind; absent binds the runtime's default. */
+  readonly listenAddress?: StackNamespace.ListenAddress;
   readonly state: StackNamespace.Interface;
   readonly root: string;
   readonly cacheRoot: string;
@@ -604,7 +606,7 @@ const makeOwner = Effect.fn("Owner.make")(function* (
           backend: backendFor(name),
           enabled,
           ...(freshWrites(initial, name) ? { freshWrites: true } : {}),
-          ...(loopbackOnly(initial, name) ? { loopbackOnly: true } : {}),
+          ...(publicEndpoint(initial, name) ? { public: true } : {}),
           ...(shared === undefined ? {} : { shared }),
           ...(join === undefined ? {} : { join }),
         };
@@ -1168,7 +1170,7 @@ export const layer = (options: Omit<OwnerOptions, "state">) =>
             Network.layer({
               stackId: options.saved.id,
               runtime: options.saved.runtime,
-              listenAddress: StackNamespace.effectiveListenAddress(options.saved),
+              listenAddress: options.listenAddress,
               onAccess: gateway.record,
             }),
           ),

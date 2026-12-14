@@ -47,7 +47,6 @@ const analyticsDatabase = Effect.gen(function* () {
   yield* service.start;
   yield* service.ready;
   const endpoint = yield* recipe.endpoint;
-  if (endpoint.kind !== "tcp") return yield* Effect.die("native database has no loopback port");
   const database = yield* LogflareStorage.analyticsDatabase(databaseUrl, endpoint);
   yield* Effect.scoped(
     Effect.gen(function* () {
