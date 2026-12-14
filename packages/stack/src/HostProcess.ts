@@ -27,6 +27,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the spawner shares its owner log descriptor with the owner and reads the log tail through it.
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { Agent, type Dispatcher } from "undici";
 import packageJson from "../package.json" with { type: "json" };
 import { isStackFailureKind, type StackFailureKind } from "./FailureKind.ts";
 import {
@@ -193,7 +194,9 @@ const decodeRpcTag = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ tag: Schema.String })),
 );
 
-/** Bun's fetch fails a response idle for minutes; a stream such as a running command can be silent longer. */
+const noBodyTimeoutAgent = new Agent({ bodyTimeout: 0 });
+
+/** Bun's `timeout` and Node's undici body timeout each fail a response idle for minutes, but a stream such as a running command can be silent longer. */
 const withoutIdleTimeoutForStreams = <A, E, R>(
   response: Effect.Effect<A, E, R>,
   request: HttpClientRequest.HttpClientRequest,
@@ -203,9 +206,13 @@ const withoutIdleTimeoutForStreams = <A, E, R>(
     streamingRpcs.has(tag),
   )
     ? Effect.flatMap(Effect.serviceOption(FetchHttpClient.RequestInit), (init) => {
-        const noIdleTimeout: RequestInit & { readonly timeout: false } = {
+        const noIdleTimeout: RequestInit & {
+          readonly timeout: false;
+          readonly dispatcher: Dispatcher;
+        } = {
           ...Option.getOrUndefined(init),
           timeout: false,
+          dispatcher: noBodyTimeoutAgent,
         };
         return Effect.provideService(response, FetchHttpClient.RequestInit, noIdleTimeout);
       })

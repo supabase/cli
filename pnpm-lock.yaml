@@ -628,6 +628,9 @@ importers:
       jose:
         specifier: ^6.3.0
         version: 6.3.0
+      undici:
+        specifier: 8.14.0
+        version: 8.14.0
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
