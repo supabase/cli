@@ -417,6 +417,17 @@ describe("buildPoolConfig", () => {
     expect(c).toMatchObject({ host: "db.example.com", connectionTimeoutMillis: 10_000 });
   });
 
+  it("names the session from the connection string first, then PGAPPNAME", () => {
+    const appName = (cfg: PgConnInput, env: string | undefined) =>
+      buildPoolConfig(cfg, "h", 5432, false, 2, false, env).application_name;
+    const named = { ...base, runtimeParams: { application_name: "url-probe" } };
+    expect(appName(named, "env-probe")).toBe("url-probe");
+    expect(appName(base, "env-probe")).toBe("env-probe");
+    const empty = { ...base, runtimeParams: { application_name: "" } };
+    expect(appName(empty, "env-probe")).toBe("@effect/sql-pg");
+    expect(appName(base, "")).toBe("@effect/sql-pg");
+  });
+
   it("disables idle reaping and pins one connection for a local (plaintext) config too", () => {
     const c = buildPoolConfig({ ...base }, "127.0.0.1", 54322, false, 2, false);
     expect(c.idleTimeoutMillis).toBe(0);

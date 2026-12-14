@@ -8,7 +8,7 @@ import * as net from "node:net";
 import * as tls from "node:tls";
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Duration, Effect, FileSystem, Layer, Path } from "effect";
+import { ConfigProvider, Deferred, Duration, Effect, FileSystem, Layer, Path } from "effect";
 
 import {
   KONG_LOCAL_TLS_CERT,
@@ -167,10 +167,12 @@ const fakeStartupServer = (
   readonly close: () => void;
   readonly sawSslRequest: () => boolean;
   readonly connectionCount: () => number;
+  readonly startupParams: () => Record<string, string>;
 }> =>
   Effect.callback((resume) => {
     let sawSslRequest = false;
     let connectionCount = 0;
+    const startupParams: Record<string, string> = {};
     const server = net.createServer((socket) => {
       connectionCount += 1;
       let sawStartup = false;
@@ -232,6 +234,9 @@ const fakeStartupServer = (
               return;
             } else {
               sawStartup = true;
+              const fields = pending.toString("utf8", 8, length - 1).split("\0");
+              for (let i = 0; i + 1 < fields.length; i += 2)
+                startupParams[fields[i] ?? ""] = fields[i + 1] ?? "";
               socket.write(Buffer.concat([AUTHENTICATION_OK, READY_FOR_QUERY]));
             }
             pending = pending.subarray(length);
@@ -260,6 +265,7 @@ const fakeStartupServer = (
           close: () => server.close(),
           sawSslRequest: () => sawSslRequest,
           connectionCount: () => connectionCount,
+          startupParams: () => startupParams,
         }),
       );
     });
@@ -942,6 +948,31 @@ describe("acquirePgPool", () => {
         expect(acquired?.ending).toBe(true);
         expect(acquired?.ended).toBe(true);
       }).pipe(Effect.ensuring(Effect.sync(server.close)));
+    }),
+  );
+
+  it.live("names the session from PGAPPNAME when the connection sets no name", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeStartupServer();
+      yield* acquirePgPool(
+        {
+          host: "127.0.0.1",
+          port: server.port,
+          user: "postgres",
+          password: "postgres",
+          database: "postgres",
+          sslmode: "disable",
+        },
+        { isLocal: true, dnsResolver: "native" },
+      ).pipe(
+        Effect.scoped,
+        Effect.provide([
+          BunServices.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "my-probe" } })),
+        ]),
+        Effect.ensuring(Effect.sync(server.close)),
+      );
+      expect(server.startupParams().application_name).toBe("my-probe");
     }),
   );
 });
