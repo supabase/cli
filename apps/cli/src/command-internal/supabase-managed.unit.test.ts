@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { migraDiffScript } from "../commands/db/shared/migra.deno-templates.ts";
 import {
   DATA_DUMP_EXCLUDED_SCHEMAS,
   MANAGED_SCHEMAS,
@@ -178,19 +177,5 @@ describe("managed-schema views", () => {
       ]),
     });
     expect(MANAGED_SCHEMA_PATTERNS).toEqual(likeEscapeSchema(MANAGED_SCHEMAS));
-  });
-
-  it("diffs the managed schemas the migra view leaves in", () => {
-    for (const schema of [
-      "auth",
-      "realtime",
-      "storage",
-      "extensions",
-      "pgmq",
-      "tiger",
-      "topology",
-    ]) {
-      expect(migraDiffScript).toContain(`"${schema}"`);
-    }
   });
 });

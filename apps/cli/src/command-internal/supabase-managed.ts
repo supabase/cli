@@ -1,4 +1,8 @@
-/** Schemas, roles and extensions Supabase manages; each command's view states why it differs. */
+/**
+ * Schemas, roles and extensions Supabase manages. Each view below keeps the set its command used
+ * before this list existed and names its exceptions; a schema added here reaches every view that
+ * does not list it as one.
+ */
 
 const MANAGED = [
   "information_schema",
@@ -57,8 +61,8 @@ const managedSchemasExcept = (kept: ReadonlyArray<ManagedSchema>): ReadonlyArray
   MANAGED.filter((schema) => !kept.includes(schema));
 
 /**
- * Skipped by schema dumps and `inspect` as patterns, and by pgAdmin diffs by exact name; a user can
- * own a `pgroonga` schema.
+ * Schema dumps and `inspect` (as patterns) and pgAdmin diffs (by exact name) keep their earlier
+ * set: every managed schema except `pgroonga`.
  */
 export const MANAGED_SCHEMAS: ReadonlyArray<string> = managedSchemasExcept(["pgroonga"]);
 
@@ -84,7 +88,7 @@ export const sqlTextArray = (values: ReadonlyArray<string>): string =>
 
 export const MANAGED_SCHEMA_PATTERNS = likeEscapeSchema(MANAGED_SCHEMAS);
 
-/** A data dump keeps schemas holding user rows and names a user can own (`dbdev`, `pgroonga`). */
+/** Data dumps keep their earlier set: every managed schema except these. */
 export const DATA_DUMP_EXCLUDED_SCHEMAS: ReadonlyArray<string> = managedSchemasExcept([
   "auth",
   "cron",
@@ -96,7 +100,7 @@ export const DATA_DUMP_EXCLUDED_SCHEMAS: ReadonlyArray<string> = managedSchemasE
   "supabase_functions",
 ]);
 
-/** The migra template diffs the kept managed schemas itself; a user can own `etl` and `dbdev`. */
+/** Migra keeps its earlier set: every managed schema except these, some of which its template diffs. */
 export const MIGRA_EXCLUDED_SCHEMAS: ReadonlyArray<string> = withExactTimescaleSchemas(
   managedSchemasExcept([
     "information_schema",
@@ -113,7 +117,7 @@ export const MIGRA_EXCLUDED_SCHEMAS: ReadonlyArray<string> = withExactTimescaleS
   ]),
 );
 
-/** `db lint` and migra's fallback also skip extension- and `supabase_admin`-owned schemas. */
+/** `db lint` and migra's fallback keep their earlier list. */
 const USER_SCHEMA_EXCLUDED: ReadonlyArray<ManagedSchema> = [
   "information_schema",
   "pg_*",
@@ -130,12 +134,12 @@ const USER_SCHEMA_EXCLUDED: ReadonlyArray<ManagedSchema> = [
 
 export const USER_SCHEMA_EXCLUDED_PATTERNS = likeEscapeSchema(USER_SCHEMA_EXCLUDED);
 
-/** The RLS advisory still checks `etl`, `dbdev` and `tiger_data`, which a user can own. */
+/** The only view that grew: the RLS advisory skips every managed schema except these. */
 export const ADVISORY_EXCLUDED_SCHEMA_PATTERNS = likeEscapeSchema(
   withExactTimescaleSchemas(managedSchemasExcept(["dbdev", "etl", "tiger_data"])),
 );
 
-/** A remote `db reset` drops every other user schema so migrations replay onto a clean database. */
+/** A remote `db reset` keeps its earlier set and drops every other schema before replaying migrations. */
 export const RESET_KEPT_SCHEMA_PATTERNS = likeEscapeSchema([
   ...USER_SCHEMA_EXCLUDED,
   "extensions",

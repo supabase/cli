@@ -11,7 +11,7 @@ import {
   toDumpEnv,
   type DumpOptions,
 } from "./pg-dump.env.ts";
-import { DATA_DUMP_EXCLUDED_SCHEMAS, MANAGED_SCHEMAS, RESERVED_ROLES } from "./supabase-managed.ts";
+import { RESERVED_ROLES } from "./supabase-managed.ts";
 
 const CONN: PgConnInput = {
   host: "db.example.supabase.co",
@@ -95,7 +95,10 @@ describe("toDumpEnv", () => {
 describe("buildSchemaDumpEnv", () => {
   it("excludes the internal schemas by default and strips comments", () => {
     const env = buildSchemaDumpEnv(CONN, baseOpt);
-    expect(env["EXCLUDED_SCHEMAS"]).toBe(MANAGED_SCHEMAS.join("|"));
+    // Printed verbatim by `--dry-run`, so the order is pinned too.
+    expect(env["EXCLUDED_SCHEMAS"]).toBe(
+      "information_schema|pg_*|_analytics|_realtime|_supavisor|auth|etl|extensions|pgbouncer|realtime|storage|supabase_functions|supabase_migrations|cron|dbdev|graphql|graphql_public|net|pgmq|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault",
+    );
     expect(env["EXTRA_FLAGS"]).toBeUndefined();
     expect(env["EXTRA_SED"]).toBe("/^--/d");
   });
@@ -116,7 +119,9 @@ describe("buildDataDumpEnv", () => {
   it("includes all schemas and excludes the platform schemas by default", () => {
     const env = buildDataDumpEnv(CONN, baseOpt);
     expect(env["INCLUDED_SCHEMAS"]).toBe("*");
-    expect(env["EXCLUDED_SCHEMAS"]).toBe(DATA_DUMP_EXCLUDED_SCHEMAS.join("|"));
+    expect(env["EXCLUDED_SCHEMAS"]).toBe(
+      "information_schema|pg_*|_analytics|_realtime|_supavisor|etl|extensions|pgbouncer|realtime|supabase_migrations|graphql|graphql_public|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault",
+    );
     expect(env["EXTRA_FLAGS"]).toBe("--column-inserts --rows-per-insert 100000");
   });
 
