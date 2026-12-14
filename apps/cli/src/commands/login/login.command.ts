@@ -75,7 +75,8 @@ export const loginExecution = {
           yield* ux.writeStdoutLine(
             "Give your human this link. It works for logging in and for creating an account:\n" +
               `  ${output.login_url}\n` +
-              "They'll get an 8-character code. Then run:\n" +
+              "They'll get an 8-character code that expires a few minutes after it's shown. " +
+              "Then run:\n" +
               `  ${output.next_command}`,
           );
           return;

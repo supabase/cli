@@ -27,6 +27,7 @@ import {
   jsonResponse,
   mockCommandPlatformApi,
   mockCommandSettings,
+  DEFAULT_API_URL,
   mockCommandCredentialsTracked,
   mockLoginApi,
   mockLoginCrypto,
@@ -169,6 +170,9 @@ function setupLogin(opts: SetupOpts = {}) {
   return { layer, out, credentials, crypto, loginApi, telemetry, analytics, httpApi, relayArm };
 }
 
+const OLD_ID = "11111111-1111-4111-8111-111111111111";
+const RECENT_ID = "22222222-2222-4222-8222-222222222222";
+
 describe("login integration", () => {
   it.effect("saves the token from --token and reports logged in", () => {
     const { layer, out, credentials, analytics } = setupLogin();
@@ -262,6 +266,28 @@ describe("login integration", () => {
         ]);
       }).pipe(Effect.provide(layer));
     },
+  );
+
+  it.effect("browser login links to the profile's dashboard with an encoded token name", () => {
+    const dashboard = "https://dashboard.example.test";
+    const { layer, out } = setupLogin({ isTTY: true, dashboardUrl: dashboard });
+    return Effect.gen(function* () {
+      yield* runLogin(flags({ noBrowser: true, name: Option.some("my token@laptop") }));
+      expect(out.stdoutText).toContain(
+        `${dashboard}/cli/login?session_id=test-session-id&token_name=my+token%40laptop&public_key=04abcd`,
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("a restored key pair has the public key of the generated one", () =>
+    Effect.gen(function* () {
+      const crypto = yield* LoginCrypto;
+      const { publicKeyHex, privateKeyHex } = yield* crypto.generateKeyPair;
+      const restored = yield* crypto.restoreKeyPair(privateKeyHex);
+      expect(restored.getPublicKey("hex", "uncompressed")).toBe(publicKeyHex);
+      const error = yield* Effect.flip(crypto.restoreKeyPair("not-hex"));
+      expect(error._tag).toBe("LoginCryptoError");
+    }).pipe(Effect.provide(loginCryptoLayer)),
   );
 
   it.effect("the default token name ends in unix seconds from the clock", () =>
@@ -691,7 +717,8 @@ describe("login integration", () => {
         expect(out.stdoutText).toBe(
           "Give your human this link. It works for logging in and for creating an account:\n" +
             `  ${relayUrl}\n` +
-            "They'll get an 8-character code. Then run:\n" +
+            "They'll get an 8-character code that expires a few minutes after it's shown. " +
+            "Then run:\n" +
             `  ${nextCommand}\n`,
         );
         expect(out.stderrText).toBe("");
@@ -865,9 +892,10 @@ describe("login integration", () => {
         yield* TestClock.setTime(now);
         yield* fs.makeDirectory(dir, { recursive: true });
         for (const [name, ageMillis] of [
+          [`${OLD_ID}.json`, 61 * 60 * 1000],
+          [`${OLD_ID}.json.tmp.${RECENT_ID}`, 61 * 60 * 1000],
+          [`${RECENT_ID}.json`, 59 * 60 * 1000],
           ["old.json", 61 * 60 * 1000],
-          ["recent.json", 59 * 60 * 1000],
-          ["notes.txt", 61 * 60 * 1000],
         ] as const) {
           yield* fs.writeFileString(path.join(dir, name), "{}");
           const modified = new Date(now - ageMillis);
@@ -875,10 +903,32 @@ describe("login integration", () => {
         }
         yield* runLogin(flags()).pipe(Effect.provide(layer));
         expect((yield* fs.readDirectory(dir)).toSorted()).toEqual([
-          "notes.txt",
-          "recent.json",
+          `${RECENT_ID}.json`,
+          "old.json",
           "test-session-id.json",
         ]);
+      }).pipe(Effect.provide(BunServices.layer));
+    });
+
+    it.effect("refuses a sessions directory that is a symlink, and leaves its target alone", () => {
+      const { layer } = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = path.join(tempRoot.current, ".supabase");
+        const target = path.join(tempRoot.current, "elsewhere");
+        yield* fs.makeDirectory(home, { recursive: true });
+        yield* fs.makeDirectory(target, { mode: 0o755 });
+        yield* fs.chmod(target, 0o755);
+        yield* fs.writeFileString(path.join(target, `${OLD_ID}.json`), "{}");
+        const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+        yield* fs.utimes(path.join(target, `${OLD_ID}.json`), old, old);
+        yield* fs.symlink(target, path.join(home, "login-sessions"));
+        const error = yield* Effect.flip(login(flags()).pipe(Effect.provide(layer)));
+        expect(error._tag).toBe("LoginMissingTokenError");
+        expect(error.message).toContain("is a symlink");
+        expect(yield* fs.readDirectory(target)).toEqual([`${OLD_ID}.json`]);
+        expect((yield* fs.stat(target)).mode & 0o777).toBe(0o755);
       }).pipe(Effect.provide(BunServices.layer));
     });
 
@@ -966,10 +1016,13 @@ describe("login integration", () => {
         const path = yield* Path.Path;
         const home = path.join(tempRoot.current, ".supabase");
         yield* fs.makeDirectory(path.join(home, "login-sessions"), { recursive: true });
-        yield* fs.writeFileString(
-          path.join(home, "escape.json"),
-          JSON.stringify({ private_key: "0badc0de", token_name: "t", created_at: 0 }),
-        );
+        const record = JSON.stringify({
+          private_key: "0badc0de",
+          token_name: "t",
+          api_url: DEFAULT_API_URL,
+          created_at: 0,
+        });
+        yield* fs.writeFileString(path.join(home, "escape.json"), record);
         const error = yield* Effect.flip(
           login(flags({ session: Option.some("../escape"), code: Option.some("a3f91c07") })).pipe(
             Effect.provide(layer),
@@ -977,6 +1030,14 @@ describe("login integration", () => {
         );
         expect(error._tag).toBe("LoginRelaySessionError");
         expect(loginApi.loginCallCount).toBe(0);
+        expect(yield* fs.readFileString(path.join(home, "escape.json"))).toBe(record);
+
+        // The same record inside the directory is accepted, so the rejection above is the path.
+        yield* fs.writeFileString(path.join(home, "login-sessions", "escape.json"), record);
+        yield* login(flags({ session: Option.some("escape"), code: Option.some("a3f91c07") })).pipe(
+          Effect.provide(layer),
+        );
+        expect(loginApi.loginCallCount).toBe(1);
       }).pipe(Effect.provide(BunServices.layer));
     });
 
@@ -1008,7 +1069,8 @@ describe("login integration", () => {
         expect(error._tag).toBe("LoginFailedError");
         expect(error.message).toBe(
           "Error status 404: not found\nCheck the code and run the same command again. " +
-            "If it keeps failing, run `supabase login` for a new link.",
+            "A code expires a few minutes after it's shown, so if it keeps failing, run " +
+            "`supabase login` for a new link.",
         );
         expect(finished.out.promptTextCalls).toEqual([]);
         expect(finished.credentials.savedToken).toBeUndefined();

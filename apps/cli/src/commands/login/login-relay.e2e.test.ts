@@ -152,7 +152,7 @@ describe("relay login", () => {
         const first = yield* run(["login", "--output-format", "text"], AGENT);
         expect(first.exitCode, first.stderr).toBe(0);
         expect(stripAnsi(first.stdout)).toMatch(
-          /^Give your human this link\. It works for logging in and for creating an account:\n {2}https:\/\/dashboard\.relay-e2e\.invalid\/dashboard\/cli\/login\?session_id=\S+\nThey'll get an 8-character code\. Then run:\n {2}supabase login --profile \S+ --session \S+ --code <code>\n$/,
+          /^Give your human this link\. It works for logging in and for creating an account:\n {2}https:\/\/dashboard\.relay-e2e\.invalid\/dashboard\/cli\/login\?session_id=\S+\nThey'll get an 8-character code that expires a few minutes after it's shown\. Then run:\n {2}supabase login --profile \S+ --session \S+ --code <code>\n$/,
         );
         const retry = yield* run(["login", "--output-format", "text"], AGENT);
         expect(retry.exitCode).toBe(0);

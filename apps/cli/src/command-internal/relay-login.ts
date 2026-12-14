@@ -13,16 +13,18 @@ const SESSIONS_DIR = "login-sessions";
 const SESSION_TTL_MILLIS = 60 * 60 * 1000;
 export const RELAY_LINK_MESSAGE =
   "Give your human the link in login_url. It works for logging in and for creating an account. " +
-  "They'll get an 8-character code. Then run next_command with that code.";
+  "They'll get an 8-character code that expires a few minutes after it's shown. " +
+  "Then run next_command with that code.";
 const NEW_LINK = "Run `supabase login` again for a new link.";
 const RUN_AGAIN = "Run the same command again.";
 const CHECK_CODE =
-  "Check the code and run the same command again. If it keeps failing, run `supabase login` " +
-  "for a new link.";
+  "Check the code and run the same command again. A code expires a few minutes after it's " +
+  "shown, so if it keeps failing, run `supabase login` for a new link.";
 
 // The session ID names a file, so it must not carry path separators.
 const SESSION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
-const SESSION_FILE_PATTERN = /^[A-Za-z0-9-]{1,64}\.json(\.tmp\.[0-9a-f-]{36})?$/;
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const SESSION_FILE_PATTERN = new RegExp(`^${UUID}\\.json(\\.tmp\\.${UUID})?$`);
 
 const SessionSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -57,6 +59,13 @@ export const startRelayLogin = Effect.fn("Login.relayStart")(function* (options:
       : yield* crypto.defaultTokenName;
 
     yield* fs.makeDirectory(dir, { recursive: true, mode: 0o700 });
+    const isSymlink = yield* fs.readLink(dir).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    if (isSymlink) {
+      return yield* new LoginRelaySessionError({ message: `${dir} is a symlink` });
+    }
     // `mode` applies only when the directory is created, so tighten one that already exists.
     yield* fs.chmod(dir, 0o700);
     for (const entry of yield* fs.readDirectory(dir)) {
