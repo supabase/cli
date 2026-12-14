@@ -156,8 +156,9 @@ suggestion again, and a failed write never fails `start`.
 When `supabase login` prints a login link for a coding agent to pass to its user, it saves the key
 that decrypts the new token in `<SUPABASE_HOME>/login-sessions/<session-id>.json` (directory mode
 `0700`, file mode `0600`). `supabase login --session <session-id> --code <code>` reads the key
-back, saves the token, and deletes the file. A saved key is ignored after one hour, and the next
-link removes expired files.
+back, saves the token, and deletes the file, or warns if it cannot. The file also records the API
+URL the link was made for, and finishing against a different one fails. A saved key is ignored
+after one hour or when dated in the future, and the next link removes expired session files.
 
 `<SUPABASE_HOME>/relay-login-arm.json` caches for 24 hours which login behavior this device gets,
 as `{"device_id": …, "variant": "control" | "relay", "fetched_at": <epoch ms>}`. A missing,

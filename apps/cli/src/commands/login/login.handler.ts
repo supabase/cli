@@ -73,6 +73,13 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
         message: "--session and --code must be used together.",
       });
     }
+    if (Option.isSome(flags.token) || Option.isSome(flags.name)) {
+      return yield* new LoginRelaySessionError({
+        message:
+          "--token and --name cannot be used with --session and --code. The token name was set " +
+          "when the link was made.",
+      });
+    }
     tokenName = yield* finishRelayLogin({
       sessionId: flags.session.value,
       code: flags.code.value,
@@ -88,7 +95,13 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
           if (!inRelayArm) return yield* error;
           return {
             link: yield* startRelayLogin({ tokenName: flags.name }).pipe(
-              Effect.catchTag("LoginRelaySessionError", () => Effect.fail(error)),
+              Effect.catchTag("LoginRelaySessionError", (cause) =>
+                Effect.fail(
+                  new LoginMissingTokenError({
+                    message: `${error.message}\nCould not create a login link: ${cause.message}`,
+                  }),
+                ),
+              ),
             ),
           };
         }),

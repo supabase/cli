@@ -51,8 +51,8 @@ const claudeHint =
   '<claude-code-hint v="1" type="plugin" value="supabase@claude-plugins-official" />\n';
 const openBrowserBanner =
   "Hello from Supabase! Press Enter to open browser and login automatically.\n";
-const loginUrl = (name: string) =>
-  `https://supabase.com/dashboard/cli/login?session_id=test-session-id&token_name=${name}&public_key=04abcd`;
+const loginUrl = (name: string, dashboard = "https://supabase.com/dashboard") =>
+  `${dashboard}/cli/login?session_id=test-session-id&token_name=${encodeURIComponent(name)}&public_key=04abcd`;
 
 const runLogin = (input: LoginFlags) =>
   CommandExecutor.use((executor) => executor.run(loginExecution, input, Layer.empty)).pipe(
@@ -89,6 +89,8 @@ interface SetupOpts {
   readonly argv?: ReadonlyArray<string>;
   readonly aiTool?: string;
   readonly relayArm?: RelayLoginArmValue;
+  readonly apiUrl?: string;
+  readonly dashboardUrl?: string;
 }
 
 function flags(overrides: Partial<LoginFlags> = {}): LoginFlags {
@@ -123,6 +125,8 @@ function setupLogin(opts: SetupOpts = {}) {
   const cliSettings = mockCommandSettings({
     workdir: tempRoot.current,
     profileEnvValue: opts.profileEnvValue,
+    ...(opts.apiUrl !== undefined ? { apiUrl: opts.apiUrl } : {}),
+    ...(opts.dashboardUrl !== undefined ? { dashboardUrl: opts.dashboardUrl } : {}),
     accessToken:
       opts.accessTokenEnv !== undefined
         ? Option.some(Redacted.make(opts.accessTokenEnv))
@@ -805,6 +809,49 @@ describe("login integration", () => {
         yield* fs.writeFileString(path.join(home, "login-sessions"), "");
         const error = yield* Effect.flip(login(flags()).pipe(Effect.provide(layer)));
         expect(error._tag).toBe("LoginMissingTokenError");
+        expect(error.message).toContain(missingToken);
+        expect(error.message).toContain(
+          "Could not create a login link: cannot start login session",
+        );
+      }).pipe(Effect.provide(BunServices.layer));
+    });
+
+    it.effect("keeps today's error when the key pair cannot be generated", () => {
+      const { layer } = setupLogin({ aiTool: "claude-code", relayArm: "relay", keygenFails: true });
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(login(flags()).pipe(Effect.provide(layer)));
+        expect(error._tag).toBe("LoginMissingTokenError");
+        expect(error.message).toContain("Could not create a login link");
+      });
+    });
+
+    it.effect("the link uses the profile's dashboard URL", () => {
+      const dashboard = "https://dashboard.example.test";
+      const { layer, out } = setupLogin({
+        aiTool: "claude-code",
+        relayArm: "relay",
+        format: "json",
+        dashboardUrl: dashboard,
+      });
+      return Effect.gen(function* () {
+        const result = yield* login(flags());
+        expect(result.output).toMatchObject({
+          login_url: loginUrl("cli_test@host_123", dashboard),
+        });
+        expect(out.promptTextCalls).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("tightens an existing sessions directory to 0700", () => {
+      const { layer } = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = path.join(tempRoot.current, ".supabase", "login-sessions");
+        yield* fs.makeDirectory(dir, { recursive: true, mode: 0o755 });
+        yield* fs.chmod(dir, 0o755);
+        yield* runLogin(flags()).pipe(Effect.provide(layer));
+        expect((yield* fs.stat(dir)).mode & 0o777).toBe(0o700);
       }).pipe(Effect.provide(BunServices.layer));
     });
 
@@ -820,6 +867,7 @@ describe("login integration", () => {
         for (const [name, ageMillis] of [
           ["old.json", 61 * 60 * 1000],
           ["recent.json", 59 * 60 * 1000],
+          ["notes.txt", 61 * 60 * 1000],
         ] as const) {
           yield* fs.writeFileString(path.join(dir, name), "{}");
           const modified = new Date(now - ageMillis);
@@ -827,6 +875,7 @@ describe("login integration", () => {
         }
         yield* runLogin(flags()).pipe(Effect.provide(layer));
         expect((yield* fs.readDirectory(dir)).toSorted()).toEqual([
+          "notes.txt",
           "recent.json",
           "test-session-id.json",
         ]);
@@ -851,6 +900,62 @@ describe("login integration", () => {
         yield* TestClock.adjust("-2 minutes");
         yield* login(finish).pipe(Effect.provide(inTime.layer));
         expect(inTime.credentials.savedToken).toBe(VALID_TOKEN);
+      }).pipe(Effect.provide(BunServices.layer));
+    });
+
+    it.effect("a key dated in the future is rejected", () => {
+      const started = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      const finished = setupLogin({ aiTool: "claude-code" });
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.now());
+        yield* runLogin(flags()).pipe(Effect.provide(started.layer));
+        yield* TestClock.adjust("-1 minute");
+        const error = yield* Effect.flip(
+          login(
+            flags({ session: Option.some("test-session-id"), code: Option.some("a3f91c07") }),
+          ).pipe(Effect.provide(finished.layer)),
+        );
+        expect(error._tag).toBe("LoginRelaySessionError");
+        expect(finished.loginApi.loginCallCount).toBe(0);
+      });
+    });
+
+    it.effect("finishing against another API URL is rejected before the code is sent", () => {
+      const started = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      const finished = setupLogin({ aiTool: "claude-code", apiUrl: "https://api.example.test" });
+      return Effect.gen(function* () {
+        yield* runLogin(flags()).pipe(Effect.provide(started.layer));
+        const error = yield* Effect.flip(
+          login(
+            flags({ session: Option.some("test-session-id"), code: Option.some("a3f91c07") }),
+          ).pipe(Effect.provide(finished.layer)),
+        );
+        expect(error._tag).toBe("LoginRelaySessionError");
+        expect(error.message).toContain("https://api.example.test");
+        expect(finished.loginApi.loginCallCount).toBe(0);
+      });
+    });
+
+    it.effect("warns when the finished session file cannot be deleted", () => {
+      const started = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      const finished = setupLogin({ aiTool: "claude-code" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = path.join(tempRoot.current, ".supabase", "login-sessions");
+        yield* runLogin(flags()).pipe(Effect.provide(started.layer));
+        yield* fs.chmod(dir, 0o500);
+        yield* login(
+          flags({ session: Option.some("test-session-id"), code: Option.some("a3f91c07") }),
+        ).pipe(
+          Effect.provide(finished.layer),
+          Effect.ensuring(fs.chmod(dir, 0o700).pipe(Effect.orDie)),
+        );
+        expect(finished.credentials.savedToken).toBe(VALID_TOKEN);
+        expect(finished.out.messages).toContainEqual({
+          type: "warn",
+          message: expect.stringContaining("could not delete"),
+        });
       }).pipe(Effect.provide(BunServices.layer));
     });
 
@@ -939,5 +1044,20 @@ describe("login integration", () => {
         expect(error.message).toBe("--session and --code must be used together.");
       }).pipe(Effect.provide(layer));
     });
+
+    it.effect.each([{ token: Option.some(VALID_TOKEN) }, { name: Option.some("my-token") }])(
+      "--session --code rejects --token and --name (%#)",
+      (extra) => {
+        const { layer, loginApi } = setupLogin();
+        return Effect.gen(function* () {
+          const error = yield* Effect.flip(
+            login(flags({ session: Option.some("abc"), code: Option.some("a3f91c07"), ...extra })),
+          );
+          expect(error._tag).toBe("LoginRelaySessionError");
+          expect(error.message).toContain("cannot be used with --session and --code");
+          expect(loginApi.loginCallCount).toBe(0);
+        }).pipe(Effect.provide(layer));
+      },
+    );
   });
 });

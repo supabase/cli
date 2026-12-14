@@ -120,14 +120,15 @@ describe("relay login arm", () => {
     }).pipe(Effect.provide(BunServices.layer));
   });
 
+  // An unknown variant is not cached on disk, so only the in-process memo prevents a second request.
   it.live("reads once in a process, however often it is asked", () => {
-    const server = posthog(variant("control"));
+    const server = posthog(variant("beta"));
     return Effect.gen(function* () {
       const arms = yield* inProcess(Effect.all([readRelayLoginArm, readRelayLoginArm]), {
         http: server.layer,
         env: AGENT,
       });
-      expect(arms).toEqual(["control", "control"]);
+      expect(arms).toEqual([undefined, undefined]);
       expect(server.flagRequests).toHaveLength(1);
     });
   });

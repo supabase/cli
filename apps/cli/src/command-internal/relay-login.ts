@@ -6,6 +6,7 @@ import { LoginApi } from "../commands/login/login-api.service.ts";
 import { LoginCrypto } from "../commands/login/login-crypto.service.ts";
 import { LoginFailedError, LoginRelaySessionError } from "../commands/login/login.errors.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
+import { Output } from "../shared/output/output.service.ts";
 import { cliLoginUrl, postLoginTelemetry } from "./ensure-login.ts";
 
 const SESSIONS_DIR = "login-sessions";
@@ -21,11 +22,14 @@ const CHECK_CODE =
 
 // The session ID names a file, so it must not carry path separators.
 const SESSION_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+// Cleanup touches only files this code writes: `<id>.json` and its `<id>.json.tmp.<uuid>`.
+const SESSION_FILE_PATTERN = /^[A-Za-z0-9-]{1,64}\.json(\.tmp\.[0-9a-f-]{36})?$/;
 
 const SessionSchema = Schema.fromJsonString(
   Schema.Struct({
     private_key: Schema.String,
     token_name: Schema.String,
+    api_url: Schema.String,
     created_at: Schema.Finite,
   }),
 );
@@ -46,21 +50,26 @@ export const startRelayLogin = Effect.fn("Login.relayStart")(function* (options:
   const dir = yield* sessionsDir;
   const now = yield* Clock.currentTimeMillis;
 
-  const { publicKeyHex, privateKeyHex } = yield* crypto.generateKeyPair;
-  const sessionId = yield* crypto.generateSessionId;
-  const tokenName = Option.isSome(options.tokenName)
-    ? options.tokenName.value
-    : yield* crypto.defaultTokenName;
+  return yield* Effect.gen(function* () {
+    const { publicKeyHex, privateKeyHex } = yield* crypto.generateKeyPair;
+    const sessionId = yield* crypto.generateSessionId;
+    const tokenName = Option.isSome(options.tokenName)
+      ? options.tokenName.value
+      : yield* crypto.defaultTokenName;
 
-  yield* Effect.gen(function* () {
     yield* fs.makeDirectory(dir, { recursive: true, mode: 0o700 });
+    // `mode` applies only when the directory is created, so tighten one that already exists.
+    yield* fs.chmod(dir, 0o700);
     for (const entry of yield* fs.readDirectory(dir)) {
+      if (!SESSION_FILE_PATTERN.test(entry)) continue;
       const stale = yield* fs.stat(path.join(dir, entry)).pipe(
-        Effect.map(({ mtime }) =>
-          Option.match(mtime, {
-            onNone: () => false,
-            onSome: (modified) => now - modified.getTime() > SESSION_TTL_MILLIS,
-          }),
+        Effect.map(
+          ({ type, mtime }) =>
+            type === "File" &&
+            Option.match(mtime, {
+              onNone: () => false,
+              onSome: (modified) => now - modified.getTime() > SESSION_TTL_MILLIS,
+            }),
         ),
         Effect.orElseSucceed(() => false),
       );
@@ -72,6 +81,7 @@ export const startRelayLogin = Effect.fn("Login.relayStart")(function* (options:
     const encoded = yield* Schema.encodeEffect(SessionSchema)({
       private_key: privateKeyHex,
       token_name: tokenName,
+      api_url: settings.apiUrl,
       created_at: now,
     });
     yield* fs
@@ -80,17 +90,21 @@ export const startRelayLogin = Effect.fn("Login.relayStart")(function* (options:
         Effect.andThen(fs.rename(tmpPath, sessionPath)),
         Effect.ensuring(fs.remove(tmpPath, { force: true }).pipe(Effect.ignore)),
       );
+    return {
+      sessionId,
+      loginUrl: cliLoginUrl({
+        dashboardUrl: settings.dashboardUrl,
+        sessionId,
+        tokenName,
+        publicKeyHex,
+      }),
+    };
   }).pipe(
     Effect.mapError(
       (cause) =>
-        new LoginRelaySessionError({ message: `cannot save login session: ${cause.message}` }),
+        new LoginRelaySessionError({ message: `cannot start login session: ${cause.message}` }),
     ),
   );
-
-  return {
-    sessionId,
-    loginUrl: cliLoginUrl({ profile: settings.profile, sessionId, tokenName, publicKeyHex }),
-  };
 });
 
 export const finishRelayLogin = Effect.fn("Login.relayFinish")(function* (options: {
@@ -102,6 +116,7 @@ export const finishRelayLogin = Effect.fn("Login.relayFinish")(function* (option
   const loginApi = yield* LoginApi;
   const credentials = yield* CommandCredentials;
   const settings = yield* CommandSettings;
+  const output = yield* Output;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const now = yield* Clock.currentTimeMillis;
@@ -113,9 +128,18 @@ export const finishRelayLogin = Effect.fn("Login.relayFinish")(function* (option
         Effect.orElseSucceed(() => undefined),
       )
     : undefined;
-  if (saved === undefined || now - saved.created_at > SESSION_TTL_MILLIS) {
+  const age = saved === undefined ? -1 : now - saved.created_at;
+  if (saved === undefined || age < 0 || age > SESSION_TTL_MILLIS) {
     return yield* new LoginRelaySessionError({
       message: `No saved login session ${sessionId} on this machine. ${NEW_LINK}`,
+    });
+  }
+  // The code is redeemed where the link was made, so a changed profile fails here, not there.
+  if (saved.api_url !== settings.apiUrl) {
+    return yield* new LoginRelaySessionError({
+      message:
+        `Login session ${sessionId} was started against ${saved.api_url}, but this command uses ` +
+        `${settings.apiUrl}. Run it with the same --profile that printed the link.`,
     });
   }
 
@@ -144,7 +168,13 @@ export const finishRelayLogin = Effect.fn("Login.relayFinish")(function* (option
     nonce: session.nonce,
   });
   yield* credentials.saveAccessToken(token);
-  yield* fs.remove(sessionPath, { force: true }).pipe(Effect.ignore);
+  yield* fs
+    .remove(sessionPath, { force: true })
+    .pipe(
+      Effect.catch((cause) =>
+        output.warn(`Logged in, but could not delete ${sessionPath}: ${cause.message}. Delete it.`),
+      ),
+    );
   yield* postLoginTelemetry(token);
 
   return saved.token_name;

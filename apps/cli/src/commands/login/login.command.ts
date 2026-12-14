@@ -39,11 +39,11 @@ const config = {
     Flag.withDefault(false),
   ),
   session: Flag.String("session").pipe(
-    Flag.withDescription("Login session to finish, from the link `supabase login` printed."),
+    Flag.withDescription("Sign-in session ID from the link that `supabase login` prints."),
     Flag.optional,
   ),
   code: Flag.String("code").pipe(
-    Flag.withDescription("Verification code shown after opening the login link."),
+    Flag.withDescription("Verification code shown after opening the sign-in link."),
     Flag.optional,
   ),
 } as const;
