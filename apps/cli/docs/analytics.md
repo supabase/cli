@@ -55,6 +55,32 @@ handler runs. The rejection happens inside the instrumented region, so it still 
 earlier, such as on a missing credential in its runtime layer, or that shows help, reports that
 instead.
 
+A runtime layer is acquired before the handler, outside this wrapper. When acquisition fails,
+`recordFailureBeforeHandler` sends the command's `cli_command_executed` with the same context, so
+a run that stops at a missing access token still names its command and has its own
+`command_run_id`. Two places do this:
+
+- The command executor, for its command's required layer. It has the command's parsed flags and
+  declarations, so flags are recorded as on the normal path.
+- `managementApiRuntimeLayer`, for the commands that provide it themselves. It has no parsed
+  flags or declarations, so it reads flag names from the arguments: a short flag the command
+  declares, or a flag that takes a value, can be recorded wrongly. The command's own flags have
+  their values redacted. The project flags and safe global flags (`--project-ref`, `--debug`,
+  `-o`) are recorded verbatim, as on the normal path.
+
+Other acquisition failures send nothing. That includes a completion layer that fails for an
+executor command (settings and profile errors, such as an invalid `SUPABASE_API_MAX_RETRIES`),
+a layer merged beside `managementApiRuntimeLayer` (`pull`, `config pull`,
+`encryption update-root-key`), and runtime layers a command builds itself, such as
+`bootstrapRuntimeLayer`. A missing or invalid access token fails in the platform API layer, so it
+is recorded for executor commands and for commands that provide `managementApiRuntimeLayer`, but
+not for `bootstrap`. `duration_ms` on the event does not include the acquisition, as on every
+other run.
+
+This is a measurement break for failure series: older clients sent no event for these runs, so
+failure counts and rates rise even if nothing else changed, most of all for
+`tag:AccessTokenRequiredError`. Segment comparisons by whether the client includes this change.
+
 ## Event Model
 
 The primary analytics event is:

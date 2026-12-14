@@ -64,9 +64,9 @@ import {
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 
 const functionsDownload = (flags: FunctionsDownloadFlags, required = Layer.empty) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...downloadExecution }, flags, required),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "download"])]));
+  CommandExecutor.use((executor) => executor.run(downloadExecution, flags, required)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "download"])]),
+  );
 
 const PROJECT_ID = "abcdefghijklmnopqrst";
 
@@ -889,7 +889,7 @@ describe("functions download", () => {
           "--label",
           `com.supabase.cli.project=${yield* workdirProjectId}`,
           "--label",
-          `com.docker.compose.project=${yield* workdirProjectId}`,
+          `com.docker.compose.project=supabase_${(yield* workdirProjectId).toLowerCase()}`,
           `supabase_edge_runtime_${yield* workdirProjectId}`,
         ],
       });
@@ -2426,7 +2426,7 @@ describe("functions download", () => {
             "--label",
             `com.supabase.cli.project=${yield* workdirProjectId}`,
             "--label",
-            `com.docker.compose.project=${yield* workdirProjectId}`,
+            `com.docker.compose.project=supabase_${(yield* workdirProjectId).toLowerCase()}`,
           ]),
         );
       }).pipe(Effect.provide(layer));

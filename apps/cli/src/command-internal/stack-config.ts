@@ -198,6 +198,34 @@ const endpointKeysByServiceEndpoint: Readonly<Record<string, StackEndpointKey>> 
 export const stackEndpointKey = (service: string, endpoint: string): StackEndpointKey | undefined =>
   endpointKeysByServiceEndpoint[`${service}.${endpoint}`];
 
+/**
+ * The non-default `[local.services.database]` preload options for the database creation and the
+ * shadow cache key. Defaults are omitted so existing stacks keep their saved creation and cache key.
+ * The exclusions are deduplicated and sorted so a reordered list does not restart the database.
+ */
+export const stackPreloadOptions = (
+  config: Pick<CliConfig, "local"> | undefined,
+): {
+  readonly excludedPreloadLibraries?: ReadonlyArray<string>;
+  readonly plpgsqlCheckPreload?: "session";
+} => {
+  const database = config?.local?.services?.database;
+  const excluded = [...new Set(database?.exclude_preload_libraries)].sort();
+  return {
+    ...(excluded.length === 0 ? {} : { excludedPreloadLibraries: excluded }),
+    ...(database?.plpgsql_check_preload === "session" ? { plpgsqlCheckPreload: "session" } : {}),
+  };
+};
+
+/** Shared by the local database and every shadow, whose webhook setting can also come from flags. */
+export const stackPreloadConflict = (
+  excluded: ReadonlyArray<string> | undefined,
+  webhooksEnabled: boolean,
+): string | undefined =>
+  webhooksEnabled && excluded?.includes("pg_net") === true
+    ? "Database webhooks need pg_net; remove pg_net from local.services.database.exclude_preload_libraries or disable experimental.webhooks"
+    : undefined;
+
 export const stackMajorVersionKey: StackEndpointKey = CliConfigKeys.db.majorVersion;
 
 const unsupportedConfigPaths = [
@@ -275,6 +303,11 @@ const configValidationError = (config: CliConfig): string | undefined => {
     return "analytics.backend must be postgres for the experimental stack";
   if (config.db.major_version !== 15 && config.db.major_version !== 17)
     return "db.major_version must be 15 or 17 for the experimental stack";
+  const preloadConflict = stackPreloadConflict(
+    stackPreloadOptions(config).excludedPreloadLibraries,
+    config.experimental.webhooks?.enabled === true,
+  );
+  if (preloadConflict !== undefined) return preloadConflict;
 
   return undefined;
 };
@@ -690,6 +723,7 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                 ...(jwtSecret === undefined ? {} : { jwtSecret }),
                 jwtExpiry: validatedConfig.auth.jwt_expiry,
                 settings: validatedConfig.db.settings,
+                ...stackPreloadOptions(validatedConfig),
                 healthTimeoutMs,
                 ...(rootKey === undefined ? {} : { rootKey: Redacted.make(rootKey) }),
               },

@@ -16,7 +16,8 @@ import { analyticsLayer } from "./analytics.layer.ts";
 
 const tempRoot = useTempWorkdir("supabase-relay-login-arm-");
 const DAY_MILLIS = 24 * 60 * 60 * 1000;
-const AGENT = { CLAUDECODE: "1" };
+const SWITCH_ON = { SUPABASE_EXPERIMENTAL_RELAY_LOGIN: "1" };
+const AGENT = { CLAUDECODE: "1", ...SWITCH_ON };
 
 interface SentEvent {
   readonly event: string;
@@ -142,14 +143,15 @@ describe("relay login arm", () => {
     }).pipe(Effect.provide(BunServices.layer));
   });
 
+  // An unknown variant is not cached on disk, so only the in-process memo prevents a second request.
   it.live("reads once in a process, however often it is asked", () => {
-    const server = posthog(variant("control"));
+    const server = posthog(variant("beta"));
     return Effect.gen(function* () {
       const arms = yield* inProcess(Effect.all([readAtHint, readAtHint]), {
         http: server.layer,
         env: AGENT,
       });
-      expect(arms).toEqual(["control", "control"]);
+      expect(arms).toEqual([undefined, undefined]);
       expect(server.flagRequests).toHaveLength(1);
     });
   });
@@ -168,7 +170,8 @@ describe("relay login arm", () => {
   });
 
   it.live.each([
-    { name: "a person's shell", env: {} },
+    { name: "a person's shell", env: {} as Record<string, string> },
+    { name: "an agent without the relay switch", env: { CLAUDECODE: "1" } },
     { name: "CI", env: { ...AGENT, CI: "true" } },
     { name: "telemetry off", env: AGENT, telemetryDisabled: true },
     { name: "a build with no PostHog key", env: { ...AGENT, SUPABASE_TELEMETRY_POSTHOG_KEY: "" } },
@@ -256,7 +259,7 @@ describe("relay login arm", () => {
       yield* inProcess(readAtHint, { http: server.layer, env: AGENT });
       server.events.length = 0;
 
-      yield* inProcess(sendCommandEvent, { http: server.layer });
+      yield* inProcess(sendCommandEvent, { http: server.layer, env: SWITCH_ON });
       yield* inProcess(sendCommandEvent, { http: server.layer, env: AGENT });
       expect(server.events.map(({ properties }) => properties["relay_login_arm"])).toEqual([
         "relay",
@@ -271,6 +274,19 @@ describe("relay login arm", () => {
       yield* inProcess(sendCommandEvent, { http: server.layer, env: AGENT });
       expect(server.events[2]?.properties).not.toHaveProperty("relay_login_arm");
       expect(server.exposures()).toEqual([]);
+      expect(server.flagRequests).toHaveLength(1);
+    }).pipe(Effect.provide(BunServices.layer));
+  });
+
+  it.live("leaves a fresh cached arm off events while the relay switch is off", () => {
+    const server = posthog(variant("relay"));
+    return Effect.gen(function* () {
+      yield* inProcess(readAtHint, { http: server.layer, env: AGENT });
+      server.events.length = 0;
+
+      yield* inProcess(sendCommandEvent, { http: server.layer, env: { CLAUDECODE: "1" } });
+      expect(server.events).toHaveLength(1);
+      expect(server.events[0]?.properties).not.toHaveProperty("relay_login_arm");
       expect(server.flagRequests).toHaveLength(1);
     }).pipe(Effect.provide(BunServices.layer));
   });

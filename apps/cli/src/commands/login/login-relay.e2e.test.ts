@@ -89,7 +89,7 @@ const relayEnvironment = (flags: () => Response) =>
       [
         "name: relay-e2e",
         `api_url: "${server.url.origin}"`,
-        'dashboard_url: "https://supabase.com/dashboard"',
+        'dashboard_url: "https://dashboard.relay-e2e.invalid/dashboard"',
         'project_host: "example.invalid"',
         "",
       ].join("\n"),
@@ -123,7 +123,7 @@ const eventNamed = (events: ReadonlyArray<SentEvent>, name: string) =>
   events.filter(({ event }) => event === name).map(({ properties }) => properties);
 
 const relay = () => Response.json({ featureFlags: { "relay-login-link": "relay" } });
-const AGENT = { CLAUDECODE: "1" };
+const AGENT = { CLAUDECODE: "1", SUPABASE_EXPERIMENTAL_RELAY_LOGIN: "1" };
 
 describe("relay login", () => {
   it.live(
@@ -140,6 +140,7 @@ describe("relay login", () => {
           first.stdout,
         );
         const loginUrl = new URL(link.login_url);
+        expect(loginUrl.origin).toBe("https://dashboard.relay-e2e.invalid");
         expect(loginUrl.pathname).toBe("/dashboard/cli/login");
         expect(loginUrl.searchParams.get("session_id")).toBe(link.session_id);
         expect(link.next_command).toMatch(/^supabase login --profile \S+relay-profile\.yaml /);
@@ -221,7 +222,7 @@ describe("relay login", () => {
         const first = yield* run(["login", "--output-format", "text"], AGENT);
         expect(first.exitCode, first.stderr).toBe(0);
         expect(stripAnsi(first.stdout)).toMatch(
-          /^Give your human this link\. It works for logging in and for creating an account:\n {2}https:\/\/supabase\.com\/dashboard\/cli\/login\?session_id=\S+\nThey'll get an 8-character code\. Then run:\n {2}supabase login --profile \S+ --session \S+ --code <code>\n$/,
+          /^Give your human this link\. It works for logging in and for creating an account:\n {2}https:\/\/dashboard\.relay-e2e\.invalid\/dashboard\/cli\/login\?session_id=\S+\nThey'll get an 8-character code that expires a few minutes after it's shown\. Then run:\n {2}supabase login --profile \S+ --session \S+ --code <code>\n$/,
         );
         const retry = yield* run(["login", "--output-format", "text"], AGENT);
         expect(retry.exitCode).toBe(0);
@@ -272,6 +273,12 @@ describe("relay login", () => {
       flagRequests: 1,
     },
     { name: "a person's shell", flags: relay, env: {}, flagRequests: 0 },
+    {
+      name: "an agent without the relay switch",
+      flags: relay,
+      env: { CLAUDECODE: "1" },
+      flagRequests: 0,
+    },
     { name: "CI", flags: relay, env: { ...AGENT, CI: "true" }, flagRequests: 0 },
     {
       name: "telemetry off",

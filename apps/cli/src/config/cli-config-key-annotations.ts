@@ -203,6 +203,8 @@ export const CLI_CONFIG_SECTION_ENV_EXEMPT: Readonly<Record<string, string>> = {
     "the feature is switched on by env alone, so the env override must apply while the section is absent",
   "experimental.warehouse":
     "enabled is optional, so the env override must apply while the section is absent",
+  "experimental.traces":
+    "the feature is switched on by env alone, so the env override must apply while the section is absent",
 };
 
 /** The optional section a key's env override requires, when its path sits under one. */
@@ -357,6 +359,7 @@ export const CLI_NON_CONFIG_ENV_NAMES: Readonly<Record<string, string>> = {
   SUPABASE_ENV: "dotenv file selector",
   SUPABASE_EVAL: "telemetry",
   SUPABASE_EXPERIMENTAL: "global flag",
+  SUPABASE_EXPERIMENTAL_RELAY_LOGIN: "relay login switch",
   SUPABASE_FOO_BAR: "documentation example",
   SUPABASE_FUNCTIONS_DIR: "functions deploy constant",
   SUPABASE_FUNCTIONS_SERVE_MAIN_TEMPLATE: "functions serve",

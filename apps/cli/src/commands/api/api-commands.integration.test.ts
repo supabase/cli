@@ -102,41 +102,94 @@ const statusBody = (state: string, statusError?: string) => ({
   },
 });
 
-const RICH_STATUS = {
+/** A spec-valid final read of `warehouse enable --wait`: the Warehouse setup status. */
+const SETUP_STATUS = {
   data: {
     type: "warehouse_setup",
     id: SEL,
     attributes: {
-      dns: { hostname: "wh.example.test", region: "us-east-1", status: "active" },
+      dns: { hostname: "wh.example.test", region: "us-east-1", status: "ready" },
       delete_data: false,
-      setup_status: "ready",
-      pipeline_id: 42,
+      setup_status: "complete",
+      pipeline_id: "pipeline-1",
       steps: [
         { name: "warehouse_pipeline", status: "completed" },
-        { name: "warehouse_copy", status: "error", message: "line one\nline two" },
+        { name: "warehouse_copy", status: "completed", message: "line one\nline two" },
       ],
       tables: [
         {
+          id: 16385,
           schema: "public",
           name: "orders",
-          state: "synced",
+          state: "live",
           lag_ms: 120,
           last_synced_at: "2026-01-01T00:00:00Z",
           copy_name: '"public"."orders"',
           replication_state: "streaming",
         },
         {
+          id: 16386,
           schema: "public",
           name: "users",
-          state: "copying",
+          state: "live",
           copy_name: '"public"."users"',
           warehouse_size_bytes: 2048,
-          replication_state: "copying",
+          replication_state: "streaming",
         },
       ],
       status: "succeeded",
       replication_state: "streaming",
     },
+  },
+} satisfies OperationOutput<"v2GetWarehouseSetup">;
+
+const CONTEXT_ATTRIBUTES = {
+  project_ref: VALID_REF,
+  enabled: true,
+  status: "degraded",
+  configured_readiness: "not_ready",
+  query_connectivity: "not_checked",
+  observed_at: "2026-11-17T10:00:00Z",
+  compute: {
+    status: "available",
+    region: "us-east-1",
+    routing_status: "ready",
+    unavailable_reason: null,
+    observed_at: "2026-11-17T10:00:00Z",
+  },
+  lifecycle: null,
+  pipeline: null,
+  tables: {
+    status: "available",
+    unavailable_reason: null,
+    observed_at: "2026-11-17T10:00:00Z",
+    items: [],
+    progress: null,
+  },
+  replication: {
+    status: "unavailable",
+    unavailable_reason: "observation_unavailable",
+    observed_at: null,
+    apply_lag: null,
+  },
+  capabilities: {
+    context: true,
+    query_explain: false,
+    replication_add: false,
+    replication_remove: true,
+    replication_restart: true,
+    table_layout_read: true,
+    table_layout_update: false,
+    table_resync: false,
+    workload_metrics: true,
+  },
+} satisfies OperationOutput<"v2GetWarehouseStatus">["data"]["attributes"];
+/** A `warehouse status` response: the consolidated Warehouse context. */
+const CONTEXT_STATUS = {
+  data: {
+    type: "warehouse_context",
+    id: VALID_REF,
+    attributes: { ...CONTEXT_ATTRIBUTES, future_field: { retained: true } },
   },
 };
 
@@ -606,55 +659,6 @@ describe("generated warehouse commands", () => {
   });
 
   describe("consolidated warehouse status", () => {
-    const attributes = {
-      project_ref: VALID_REF,
-      enabled: true,
-      status: "degraded",
-      configured_readiness: "not_ready",
-      query_connectivity: "not_checked",
-      observed_at: "2026-11-17T10:00:00Z",
-      compute: {
-        status: "available",
-        region: "us-east-1",
-        routing_status: "ready",
-        unavailable_reason: null,
-        observed_at: "2026-11-17T10:00:00Z",
-      },
-      lifecycle: null,
-      pipeline: null,
-      tables: {
-        status: "available",
-        unavailable_reason: null,
-        observed_at: "2026-11-17T10:00:00Z",
-        items: [],
-        progress: null,
-      },
-      replication: {
-        status: "unavailable",
-        unavailable_reason: "observation_unavailable",
-        observed_at: null,
-        apply_lag: null,
-      },
-      capabilities: {
-        context: true,
-        query_explain: false,
-        replication_add: false,
-        replication_remove: true,
-        replication_restart: true,
-        table_layout_read: true,
-        table_layout_update: false,
-        table_resync: false,
-        workload_metrics: true,
-      },
-    } satisfies OperationOutput<"v2GetWarehouseStatus">["data"]["attributes"];
-    const body = {
-      data: {
-        type: "warehouse_context",
-        id: VALID_REF,
-        attributes: { ...attributes, future_field: { retained: true } },
-      },
-    };
-
     it.effect("escapes control characters in a non-JSON success body as text", () => {
       const { out, run } = setup(["warehouse", "status"], {
         route: ok("\u001b[31mred\nsecond\u0007 line\n"),
@@ -702,7 +706,10 @@ describe("generated warehouse commands", () => {
     });
 
     it.effect("labels configured readiness and unavailable observations in terminal output", () => {
-      const { out, run } = setup(["warehouse", "status"], { route: ok(body), stdoutIsTty: true });
+      const { out, run } = setup(["warehouse", "status"], {
+        route: ok(CONTEXT_STATUS),
+        stdoutIsTty: true,
+      });
       return Effect.gen(function* () {
         yield* run;
         expect(out.stdoutText).toMatch(/Enabled\s+yes/);
@@ -719,9 +726,9 @@ describe("generated warehouse commands", () => {
     it.effect("shows runtime diagnostics beside last-known table errors and progress", () => {
       const response = {
         data: {
-          ...body.data,
+          ...CONTEXT_STATUS.data,
           attributes: {
-            ...attributes,
+            ...CONTEXT_ATTRIBUTES,
             pipeline: {
               id: "pipeline-1",
               status: "failed",
@@ -729,11 +736,11 @@ describe("generated warehouse commands", () => {
                 code: "process_exited",
                 message: "The pipeline process exited unsuccessfully.",
               },
-              observed_at: attributes.observed_at,
+              observed_at: CONTEXT_ATTRIBUTES.observed_at,
               unavailable_reason: null,
             },
             tables: {
-              ...attributes.tables,
+              ...CONTEXT_ATTRIBUTES.tables,
               progress: {
                 observation: "last_known",
                 selected: 1,
@@ -800,8 +807,8 @@ describe("generated warehouse commands", () => {
       const { out, run } = setup(["warehouse", "status"], {
         route: ok({
           data: {
-            ...body.data,
-            attributes: { ...attributes, tables: { ...attributes.tables, items } },
+            ...CONTEXT_STATUS.data,
+            attributes: { ...CONTEXT_ATTRIBUTES, tables: { ...CONTEXT_ATTRIBUTES.tables, items } },
           },
         }),
         stdoutIsTty: true,
@@ -2754,76 +2761,118 @@ describe("generated warehouse commands", () => {
   });
 
   describe("text output", () => {
-    const STATUS_TEXT =
+    const CONTEXT_TEXT =
+      [
+        "Warehouse context",
+        "  ID                    abcdefghijklmnopqrst",
+        "  Project ref           abcdefghijklmnopqrst",
+        "  Enabled               yes",
+        "  Status                degraded",
+        "  Configured readiness  not_ready",
+        "  Query connectivity    not_checked",
+        "  Observed at           2026-11-17T10:00:00Z",
+        "  Compute",
+        "    Status              available",
+        "    Region              us-east-1",
+        "    Routing status      ready",
+        "    Unavailable reason  -",
+        "    Observed at         2026-11-17T10:00:00Z",
+        "  Lifecycle             -",
+        "  Pipeline              -",
+        "  Tables",
+        "    Status              available",
+        "    Unavailable reason  -",
+        "    Observed at         2026-11-17T10:00:00Z",
+        "    Items               -",
+        "    Progress            -",
+        "  Replication",
+        "    Status              unavailable",
+        "    Unavailable reason  observation_unavailable",
+        "    Observed at         -",
+        "    Apply lag           -",
+        "  Capabilities",
+        "    Context              yes",
+        "    Query explain        no",
+        "    Replication add      no",
+        "    Replication remove   yes",
+        "    Replication restart  yes",
+        "    Table layout read    yes",
+        "    Table layout update  no",
+        "    Table resync         no",
+        "    Workload metrics     yes",
+        "  Future field",
+        "    Retained  yes",
+      ].join("\n") + "\n";
+    const SETUP_TEXT =
       [
         "Warehouse setup",
         `  ID                 ${SEL}`,
         "  DNS",
         "    Hostname  wh.example.test",
         "    Region    us-east-1",
-        "    Status    active",
+        "    Status    ready",
         "  Delete data        no",
-        "  Setup status       ready",
-        "  Pipeline ID        42",
+        "  Setup status       complete",
+        "  Pipeline ID        pipeline-1",
         "  Steps",
         "     NAME               | STATUS    | MESSAGE                ",
         "    --------------------|-----------|------------------------",
         "     warehouse_pipeline | completed | -                      ",
-        "     warehouse_copy     | error     | line one\\u000aline two ",
+        "     warehouse_copy     | completed | line one\\u000aline two ",
         "  Tables",
-        "     SCHEMA | NAME   | STATE   | LAG MS | LAST SYNCED AT       | COPY NAME         | REPLICATION STATE | WAREHOUSE SIZE BYTES ",
-        "    --------|--------|---------|--------|----------------------|-------------------|-------------------|----------------------",
-        '     public | orders | synced  | 120    | 2026-01-01T00:00:00Z | "public"."orders" | streaming         | -                    ',
-        '     public | users  | copying | -      | -                    | "public"."users"  | copying           | 2048                 ',
+        "     ID    | SCHEMA | NAME   | STATE | LAG MS | LAST SYNCED AT       | COPY NAME         | REPLICATION STATE | WAREHOUSE SIZE BYTES ",
+        "    -------|--------|--------|-------|--------|----------------------|-------------------|-------------------|----------------------",
+        '     16385 | public | orders | live  | 120    | 2026-01-01T00:00:00Z | "public"."orders" | streaming         | -                    ',
+        '     16386 | public | users  | live  | -      | -                    | "public"."users"  | streaming         | 2048                 ',
         "  Status             succeeded",
         "  Replication state  streaming",
       ].join("\n") + "\n";
 
     it.effect("renders the response as text on a terminal by default", () => {
       const { out, run } = setup(["warehouse", "status"], {
-        route: ok(RICH_STATUS),
+        route: ok(CONTEXT_STATUS),
         stdoutIsTty: true,
       });
       return Effect.gen(function* () {
         yield* run;
-        expect(out.stdoutText).toBe(STATUS_TEXT);
+        expect(out.stdoutText).toBe(CONTEXT_TEXT);
       });
     });
 
     it.effect("renders text by default when stdout is piped and no format is requested", () => {
       const { out, run } = setup(["warehouse", "status"], {
-        route: ok(RICH_STATUS),
+        route: ok(CONTEXT_STATUS),
         outputFormat: "text",
       });
       return Effect.gen(function* () {
         yield* run;
-        expect(out.stdoutText).toBe(STATUS_TEXT);
+        expect(out.stdoutText).toBe(CONTEXT_TEXT);
       });
     });
 
     it.effect("keeps the API bytes for json and shows no progress", () => {
       const { out, run } = setup(["warehouse", "status", "--output-format", "json"], {
-        route: ok(RICH_STATUS),
+        route: ok(CONTEXT_STATUS),
         outputFormat: "json",
         stdoutIsTty: true,
       });
       return Effect.gen(function* () {
         yield* run;
-        expect(out.stdoutText).toBe(encodeJson(RICH_STATUS));
+        expect(out.stdoutText).toBe(encodeJson(CONTEXT_STATUS));
         expect(out.progressEvents).toEqual([]);
       });
     });
 
     it.effect("emits one result frame with the parsed response for stream-json", () => {
       const { out, run } = setup(["warehouse", "status", "--output-format", "stream-json"], {
-        route: ok(RICH_STATUS),
+        route: ok(CONTEXT_STATUS),
         outputFormat: "stream-json",
       });
       return Effect.gen(function* () {
         yield* run;
         expect(out.stdoutText).toBe("");
         expect(out.events).toEqual([
-          { type: "result", data: RICH_STATUS, timestamp: expect.any(String) },
+          { type: "result", data: CONTEXT_STATUS, timestamp: expect.any(String) },
         ]);
       });
     });
@@ -2908,7 +2957,7 @@ describe("generated warehouse commands", () => {
 
     it.effect("shows the request as one task that is cleared when it succeeds", () => {
       const { out, run } = setup(["warehouse", "status"], {
-        route: ok(RICH_STATUS),
+        route: ok(CONTEXT_STATUS),
         stdoutIsTty: true,
       });
       return Effect.gen(function* () {
@@ -2929,18 +2978,14 @@ describe("generated warehouse commands", () => {
           route: enableThenPoll([
             { status: 200, body: statusBody("running") },
             { status: 200, body: statusBody("running") },
-            { status: 200, body: statusBody("succeeded") },
+            { status: 200, body: SETUP_STATUS },
           ]),
         });
         return Effect.gen(function* () {
           const fiber = yield* run.pipe(Effect.forkChild({ startImmediately: true }));
           yield* driveClock(fiber);
           yield* Fiber.join(fiber);
-          expect(out.stdoutText).toBe(
-            ["Warehouse setup", `  Selection ID  ${SEL}`, "  Status        succeeded", ""].join(
-              "\n",
-            ),
-          );
+          expect(out.stdoutText).toBe(SETUP_TEXT);
           const polling = "Get Warehouse initial synchronization status";
           expect(out.progressEvents).toEqual([
             { type: "start", message: "Enable Warehouse replication" },

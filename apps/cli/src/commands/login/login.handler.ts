@@ -18,11 +18,13 @@ import { currentShellPlatform, shellQuoteArgument } from "../../command-internal
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import { lastExplicitLongFlagValue } from "../../shared/cli/flag-groups.ts";
 import { ProfileFlag } from "../../command-internal/global-flags.ts";
+import { Output } from "../../shared/output/output.service.ts";
 import { Stdin } from "../../shared/runtime/stdin.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
 import { readRelayLoginArm } from "../../shared/telemetry/relay-login-arm.service.ts";
 import { suggestClaudePlugin } from "./login-claude-hint.ts";
 import {
+  LOGIN_MISSING_TOKEN_MACHINE_OUTPUT_MESSAGE,
   LOGIN_MISSING_TOKEN_MESSAGE,
   LoginMissingTokenError,
   LoginRelaySessionError,
@@ -31,6 +33,7 @@ import {
 import type { LoginFlags } from "./login.command.ts";
 
 export const login = Effect.fn("login")(function* (flags: LoginFlags) {
+  const output = yield* Output;
   const credentials = yield* CommandCredentials;
   const tty = yield* Tty;
   const fs = yield* FileSystem.FileSystem;
@@ -70,6 +73,13 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
         message: "--session and --code must be used together.",
       });
     }
+    if (Option.isSome(flags.token) || Option.isSome(flags.name)) {
+      return yield* new LoginRelaySessionError({
+        message:
+          "--token and --name cannot be used with --session and --code. The token name was set " +
+          "when the link was made.",
+      });
+    }
     tokenName = yield* finishRelayLogin({
       sessionId: flags.session.value,
       code: flags.code.value,
@@ -87,7 +97,13 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
           if (!inRelayArm) return yield* error;
           return {
             link: yield* startRelayLogin({ tokenName: flags.name }).pipe(
-              Effect.catchTag("LoginRelaySessionError", () => Effect.fail(error)),
+              Effect.catchTag("LoginRelaySessionError", (cause) =>
+                Effect.fail(
+                  new LoginMissingTokenError({
+                    message: `${error.message}\nCould not create a login link: ${cause.message}`,
+                  }),
+                ),
+              ),
             ),
           };
         }),
@@ -121,6 +137,11 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
         );
       yield* postLoginTelemetry({ token, method: "token" });
     } else {
+      if (output.format !== "text") {
+        return yield* new LoginMissingTokenError({
+          message: LOGIN_MISSING_TOKEN_MACHINE_OUTPUT_MESSAGE,
+        });
+      }
       tokenName = yield* browserLogin({ openBrowser: !flags.noBrowser, tokenName: flags.name });
     }
   }

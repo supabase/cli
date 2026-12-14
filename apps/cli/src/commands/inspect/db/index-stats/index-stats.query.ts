@@ -1,5 +1,5 @@
 import { inspectBool, inspectInt, inspectText, type InspectQuerySpec } from "../inspect-query.ts";
-import { INTERNAL_SCHEMAS, likeEscapeSchema } from "../inspect-schemas.ts";
+import { MANAGED_SCHEMA_PATTERNS } from "../../../../command-internal/supabase-managed.ts";
 
 const SQL = `-- Combined index statistics: size, usage percent, seq scans, mark unused, expose table + columns
 WITH idx_sizes AS (
@@ -67,7 +67,7 @@ ORDER BY s.index_size_bytes DESC`;
 export const indexStatsSpec: InspectQuerySpec = {
   name: "index-stats",
   sql: SQL,
-  params: () => [likeEscapeSchema(INTERNAL_SCHEMAS)],
+  params: () => [MANAGED_SCHEMA_PATTERNS],
   headers: [
     "Name",
     "Table",

@@ -39,11 +39,11 @@ const config = {
     Flag.withDefault(false),
   ),
   session: Flag.String("session").pipe(
-    Flag.withDescription("Login session to finish, from the link `supabase login` printed."),
+    Flag.withDescription("Sign-in session ID from the link that `supabase login` prints."),
     Flag.optional,
   ),
   code: Flag.String("code").pipe(
-    Flag.withDescription("Verification code shown after opening the login link."),
+    Flag.withDescription("Verification code shown after opening the sign-in link."),
     Flag.optional,
   ),
 } as const;
@@ -75,7 +75,8 @@ export const loginExecution = {
           yield* ux.writeStdoutLine(
             "Give your human this link. It works for logging in and for creating an account:\n" +
               `  ${output.login_url}\n` +
-              "They'll get an 8-character code. Then run:\n" +
+              "They'll get an 8-character code that expires a few minutes after it's shown. " +
+              "Then run:\n" +
               `  ${output.next_command}`,
           );
           return;

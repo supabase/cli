@@ -109,6 +109,16 @@ export const experimental = Schema.Struct({
     }),
   ),
   stack: Schema.optionalKey(stack),
+  traces: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description: "Enable the experimental traces command family.",
+          tags,
+        }),
+      ),
+    }),
+  ),
   orioledb_version: Schema.optionalKey(
     Schema.Literal("").annotate({
       description:
