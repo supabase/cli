@@ -23,6 +23,7 @@ const commandOutputFormats: Readonly<Record<string, ReadonlyArray<string>>> = {
   logs: [],
   issues: [],
   "logs sources": [],
+  traces: [],
   ...Object.fromEntries(apiCommands.map((entry) => [entry.command.join(" "), []])),
 };
 
