@@ -21,6 +21,7 @@ export function buildImgproxyEnv(): Record<string, string> {
     IMGPROXY_BIND: ":5001",
     IMGPROXY_LOCAL_FILESYSTEM_ROOT: "/",
     IMGPROXY_USE_ETAG: "false",
+    IMGPROXY_USE_LAST_MODIFIED: "false",
     IMGPROXY_MAX_SRC_RESOLUTION: "50",
     IMGPROXY_MAX_SRC_FILE_SIZE: "25000000",
     IMGPROXY_MAX_ANIMATION_FRAMES: "60",

@@ -7,11 +7,12 @@ import {
 } from "./imgproxy.service.ts";
 
 describe("buildImgproxyEnv", () => {
-  test("uses a fully static Env literal with ETags disabled", () => {
+  test("uses a fully static Env literal with ETag and Last-Modified headers disabled", () => {
     expect(buildImgproxyEnv()).toEqual({
       IMGPROXY_BIND: ":5001",
       IMGPROXY_LOCAL_FILESYSTEM_ROOT: "/",
       IMGPROXY_USE_ETAG: "false",
+      IMGPROXY_USE_LAST_MODIFIED: "false",
       IMGPROXY_MAX_SRC_RESOLUTION: "50",
       IMGPROXY_MAX_SRC_FILE_SIZE: "25000000",
       IMGPROXY_MAX_ANIMATION_FRAMES: "60",
