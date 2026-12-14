@@ -28,7 +28,7 @@ FROM supabase/edge-runtime:v1.81.0 AS edgeruntime
 
 FROM timberio/vector:0.58.0-alpine AS vector
 
-FROM supabase/supavisor:2.10.5 AS supavisor
+FROM supabase/supavisor:2.10.6 AS supavisor
 
 FROM supabase/gotrue:v2.199.0 AS gotrue
 
