@@ -18,12 +18,6 @@ import { currentStackBackend } from "../../command-internal/stack-backend.ts";
 import { OutputFlag } from "../../command-internal/global-flags.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import {
-  shapeSlice,
-  shapeString,
-  shapeStruct,
-  shapeTomlListWrapper,
-} from "../../command-internal/struct-output.encoders.ts";
-import {
   fetchLinkedServiceVersions,
   formatServicesWarning,
   listLocalServiceVersions,
@@ -36,20 +30,6 @@ import { slimImagesEnabled } from "../../shared/services/slim-images.ts";
 import type { ServicesFlags } from "./services.command.ts";
 import { ServicesEnvNotSupportedError } from "./services.errors.ts";
 import { stackServiceVersions } from "./services-local-stack.ts";
-
-/**
- * Struct shape for `imageVersion`: field order is name, local, remote (not
- * alphabetical), and `remote` is always emitted even when empty.
- */
-const IMAGE_VERSION_SHAPE = shapeStruct([
-  ["name", shapeString],
-  ["local", shapeString],
-  ["remote", shapeString],
-]);
-
-export const SERVICES_LIST_SHAPE = shapeSlice(IMAGE_VERSION_SHAPE);
-
-export const SERVICES_TOML_WRAPPER_SHAPE = shapeTomlListWrapper("services", IMAGE_VERSION_SHAPE);
 
 export const services = Effect.fn("services")(function* (_flags: ServicesFlags) {
   const output = yield* Output;

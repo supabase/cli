@@ -237,6 +237,26 @@
       "stdout": "\n  \n   SERVICE IMAGE                     | LOCAL                  | LINKED \n  -----------------------------------|------------------------|--------\n   ghcr.io/supabase/cli/postgres     | 17.12.0.008            | -      \n   ghcr.io/supabase/cli/postgrest    | v16.8                  | -      \n   ghcr.io/supabase/cli/auth         | v2.199.0               | -      \n   ghcr.io/supabase/cli/realtime     | v2.190.16              | -      \n   ghcr.io/supabase/cli/storage      | v1.109.3               | -      \n   ghcr.io/supabase/cli/imgproxy     | v4.0.26                | -      \n   ghcr.io/supabase/cli/edge-runtime | v1.81.0                | -      \n   ghcr.io/supabase/cli/studio       | 2026.12.14-sha-342e6e2 | -      \n   ghcr.io/supabase/cli/pgmeta       | v1.1.1                 | -      \n   ghcr.io/supabase/cli/mailpit      | v1.31.3                | -      \n   ghcr.io/supabase/cli/analytics    | v1.50.15               | -      \n   ghcr.io/supabase/cli/pooler       | v2.10.5                | -      \n\n",
       "stderr": "",
       "requests": []
+    },
+    "legacy/linked/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"services\":[{\"name\":\"supabase/postgres\",\"local\":\"17.12.0.006\",\"remote\":\"17.6.1.200\"},{\"name\":\"supabase/gotrue\",\"local\":\"v2.199.0\",\"remote\":\"\"},{\"name\":\"postgrest/postgrest\",\"local\":\"v16.8\",\"remote\":\"\"},{\"name\":\"supabase/realtime\",\"local\":\"v2.190.16\",\"remote\":\"\"},{\"name\":\"supabase/storage-api\",\"local\":\"v1.109.3\",\"remote\":\"\"},{\"name\":\"supabase/edge-runtime\",\"local\":\"v1.81.0\",\"remote\":\"\"},{\"name\":\"supabase/studio\",\"local\":\"2026.12.14-sha-342e6e2\",\"remote\":\"\"},{\"name\":\"supabase/postgres-meta\",\"local\":\"v1.1.1\",\"remote\":\"\"},{\"name\":\"supabase/logflare\",\"local\":\"1.50.15\",\"remote\":\"\"},{\"name\":\"supabase/supavisor\",\"local\":\"2.10.5\",\"remote\":\"\"}],\"message\":\"\"},\"timestamp\":\"2026-12-14T19:23:42.701Z\"}\n",
+      "stderr": "WARNING: You are running different service versions locally than your linked project:\nsupabase/postgres:17.12.0.006 => 17.6.1.200\nRun supabase link to update them.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stack/linked/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"services\":[{\"name\":\"ghcr.io/supabase/cli/postgres\",\"local\":\"17.12.0.008\",\"remote\":\"17.6.1.200\"},{\"name\":\"ghcr.io/supabase/cli/postgrest\",\"local\":\"v16.8\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/auth\",\"local\":\"v2.199.0\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/realtime\",\"local\":\"v2.190.16\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/storage\",\"local\":\"v1.109.3\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/imgproxy\",\"local\":\"v4.0.26\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/edge-runtime\",\"local\":\"v1.81.0\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/studio\",\"local\":\"2026.12.14-sha-342e6e2\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/pgmeta\",\"local\":\"v1.1.1\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/mailpit\",\"local\":\"v1.31.3\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/analytics\",\"local\":\"v1.50.15\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/pooler\",\"local\":\"v2.10.5\",\"remote\":\"\"}],\"message\":\"\"},\"timestamp\":\"2026-12-14T19:23:45.629Z\"}\n",
+      "stderr": "WARNING: The stack service versions differ from your linked project:\nghcr.io/supabase/cli/postgres:17.12.0.008 => 17.6.1.200\nRun supabase link to update services set to linked (the default) in supabase/supabase.lock; services pinned in [local.services] keep their version.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
     }
   }
 }

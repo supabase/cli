@@ -64,6 +64,15 @@ const linkedRoutes = {
 const cases: ScenarioCase[] = [];
 for (const stack of [false, true]) {
   const backend = stack ? "stack" : "legacy";
+  cases.push({
+    name: `${backend}/linked/stream-json`,
+    format: "stream-json",
+    args: ["--output-format", "stream-json"],
+    stack,
+    files: linkedFiles,
+    routes: linkedRoutes,
+    exitCode: 0,
+  });
   for (const flag of ["env", "table"] as const) {
     cases.push({
       name: `${backend}/linked/${flag}`,

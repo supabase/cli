@@ -2,7 +2,10 @@ import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Command } from "effect/cli";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose, withContext } from "../../command-internal/command-permissions/model.ts";
-import { linkedServiceVersions } from "../../shared/services/services.shared.ts";
+import {
+  linkedServiceVersions,
+  renderServicesTable,
+} from "../../shared/services/services.shared.ts";
 import { linkedProjectCache } from "../../telemetry/linked-project-cache.layer.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
@@ -16,15 +19,27 @@ import { encodeSortedJson } from "../../command-internal/output.encoders.ts";
 import {
   encodeStructYaml,
   encodeStructToml,
+  shapeSlice,
+  shapeString,
+  shapeStruct,
+  shapeTomlListWrapper,
 } from "../../command-internal/struct-output.encoders.ts";
-import { renderServicesTable } from "../../shared/services/services.shared.ts";
 import type * as CliCommand from "effect/cli/Command";
-import { services, SERVICES_LIST_SHAPE, SERVICES_TOML_WRAPPER_SHAPE } from "./services.handler.ts";
+import { services } from "./services.handler.ts";
 import { servicesRuntimeLayer } from "./services.layers.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 
 const config = {};
 export type ServicesFlags = CliCommand.Command.Config.Infer<typeof config>;
+
+// Legacy encoders preserve this field order and emit remote even when empty.
+const IMAGE_VERSION_SHAPE = shapeStruct([
+  ["name", shapeString],
+  ["local", shapeString],
+  ["remote", shapeString],
+]);
+const SERVICES_LIST_SHAPE = shapeSlice(IMAGE_VERSION_SHAPE);
+const SERVICES_TOML_WRAPPER_SHAPE = shapeTomlListWrapper("services", IMAGE_VERSION_SHAPE);
 
 export const servicesDelivery = {
   config,
