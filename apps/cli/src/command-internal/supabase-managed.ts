@@ -1,7 +1,8 @@
 /**
  * Schemas, roles and extensions Supabase manages. Each view below keeps the set its command used
- * before this list existed and names its exceptions; a schema added here reaches every view that
- * does not list it as one.
+ * before this list existed. Views built with `managedSchemasExcept` pick up a schema added here
+ * unless they list it as an exception; the data-dump, `db lint`, migra-fallback and `db reset`
+ * lists are written out and need their own update.
  */
 
 const MANAGED = [
@@ -82,14 +83,14 @@ export function likeEscapeSchema(schemas: ReadonlyArray<string>): ReadonlyArray<
   );
 }
 
-/** Inline `text[]` of quote-free patterns; `E''` keeps escapes without `standard_conforming_strings`. */
+/** Inline `text[]` literal; `E''` keeps escapes without `standard_conforming_strings`. */
 export const sqlTextArray = (values: ReadonlyArray<string>): string =>
-  `array[${values.map((value) => `E'${value.replaceAll("\\", "\\\\")}'`).join(", ")}]::text[]`;
+  `array[${values.map((value) => `E'${value.replaceAll("\\", "\\\\").replaceAll("'", "''")}'`).join(", ")}]::text[]`;
 
 export const MANAGED_SCHEMA_PATTERNS = likeEscapeSchema(MANAGED_SCHEMAS);
 
-/** Data dumps keep their earlier set: every managed schema except these. */
-export const DATA_DUMP_EXCLUDED_SCHEMAS: ReadonlyArray<string> = managedSchemasExcept([
+/** Data-dump view's exceptions: schemas holding user rows that a data dump keeps. */
+export const DATA_DUMP_KEPT_SCHEMAS: ReadonlyArray<ManagedSchema> = [
   "auth",
   "cron",
   "dbdev",
@@ -98,7 +99,36 @@ export const DATA_DUMP_EXCLUDED_SCHEMAS: ReadonlyArray<string> = managedSchemasE
   "pgroonga",
   "storage",
   "supabase_functions",
-]);
+];
+
+/**
+ * Every managed schema except {@link DATA_DUMP_KEPT_SCHEMAS}, listed by hand because `--dry-run`
+ * prints it and its order predates this registry; a unit test checks it matches the derived set.
+ */
+export const DATA_DUMP_EXCLUDED_SCHEMAS: ReadonlyArray<ManagedSchema> = [
+  "information_schema",
+  "pg_*",
+  "graphql",
+  "graphql_public",
+  "pgsodium",
+  "pgsodium_masks",
+  "pgtle",
+  "repack",
+  "tiger",
+  "tiger_data",
+  "timescaledb_*",
+  "_timescaledb_*",
+  "topology",
+  "vault",
+  "etl",
+  "extensions",
+  "pgbouncer",
+  "realtime",
+  "supabase_migrations",
+  "_analytics",
+  "_realtime",
+  "_supavisor",
+];
 
 /** Migra keeps its earlier set: every managed schema except these, some of which its template diffs. */
 export const MIGRA_EXCLUDED_SCHEMAS: ReadonlyArray<string> = withExactTimescaleSchemas(

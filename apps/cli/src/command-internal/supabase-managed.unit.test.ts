@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DATA_DUMP_EXCLUDED_SCHEMAS,
+  DATA_DUMP_KEPT_SCHEMAS,
   MANAGED_SCHEMAS,
   ADVISORY_EXCLUDED_SCHEMA_PATTERNS,
   MANAGED_SCHEMA_PATTERNS,
@@ -9,6 +10,7 @@ import {
   RESET_KEPT_SCHEMA_PATTERNS,
   USER_SCHEMA_EXCLUDED_PATTERNS,
   likeEscapeSchema,
+  sqlTextArray,
 } from "./supabase-managed.ts";
 
 describe("likeEscapeSchema", () => {
@@ -47,6 +49,18 @@ const LINT_EXCLUDED = [
 
 // Each command's exact list is pinned, so a change to the shared registry shows up per command.
 describe("managed-schema views", () => {
+  it("writes out the data-dump list as the registry minus its exceptions", () => {
+    expect(sorted(DATA_DUMP_EXCLUDED_SCHEMAS)).toEqual(
+      sorted(
+        MANAGED_SCHEMAS.filter((schema) => !DATA_DUMP_KEPT_SCHEMAS.some((kept) => kept === schema)),
+      ),
+    );
+  });
+
+  it("escapes quotes and backslashes in SQL text arrays", () => {
+    expect(sqlTextArray(["a'b", "c\\_d"])).toBe("array[E'a''b', E'c\\\\_d']::text[]");
+  });
+
   it("keeps each command on its own documented list", () => {
     expect({
       schemaDump: sorted(MANAGED_SCHEMAS),

@@ -120,7 +120,7 @@ describe("buildDataDumpEnv", () => {
     const env = buildDataDumpEnv(CONN, baseOpt);
     expect(env["INCLUDED_SCHEMAS"]).toBe("*");
     expect(env["EXCLUDED_SCHEMAS"]).toBe(
-      "information_schema|pg_*|_analytics|_realtime|_supavisor|etl|extensions|pgbouncer|realtime|supabase_migrations|graphql|graphql_public|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault",
+      "information_schema|pg_*|graphql|graphql_public|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault|etl|extensions|pgbouncer|realtime|supabase_migrations|_analytics|_realtime|_supavisor",
     );
     expect(env["EXTRA_FLAGS"]).toBe("--column-inserts --rows-per-insert 100000");
   });
