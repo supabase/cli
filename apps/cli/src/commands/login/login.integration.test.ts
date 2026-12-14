@@ -27,6 +27,7 @@ import {
   jsonResponse,
   mockCommandPlatformApi,
   mockCommandSettings,
+  DEFAULT_API_URL,
   mockCommandCredentialsTracked,
   mockLoginApi,
   mockLoginCrypto,
@@ -35,8 +36,14 @@ import {
   useTempWorkdir,
   withEnvVar,
 } from "../../../tests/helpers/command-mocks.ts";
+import { AiTool } from "../../shared/telemetry/ai-tool.service.ts";
 import { EventLoginCompleted } from "../../shared/telemetry/event-catalog.ts";
+import {
+  RelayLoginArm,
+  type RelayLoginArmValue,
+} from "../../shared/telemetry/relay-login-arm.service.ts";
 import { LoginCrypto } from "./login-crypto.service.ts";
+import { LoginVerificationError } from "./login.errors.ts";
 import { login } from "./login.handler.ts";
 import { loginExecution, type LoginFlags } from "./login.command.ts";
 
@@ -45,8 +52,8 @@ const claudeHint =
   '<claude-code-hint v="1" type="plugin" value="supabase@claude-plugins-official" />\n';
 const openBrowserBanner =
   "Hello from Supabase! Press Enter to open browser and login automatically.\n";
-const loginUrl = (name: string) =>
-  `https://supabase.com/dashboard/cli/login?session_id=test-session-id&token_name=${name}&public_key=04abcd`;
+const loginUrl = (name: string, dashboard = "https://supabase.com/dashboard") =>
+  `${dashboard}/cli/login?session_id=test-session-id&token_name=${encodeURIComponent(name)}&public_key=04abcd`;
 
 const runLogin = (input: LoginFlags) =>
   CommandExecutor.use((executor) => executor.run(loginExecution, input, Layer.empty)).pipe(
@@ -71,6 +78,7 @@ interface SetupOpts {
   /** Runs the real login API layer against this recorded HTTP mock instead of the service-level mock. */
   readonly httpApi?: Parameters<typeof mockCommandPlatformApi>[0];
   readonly failTimes?: number;
+  readonly failure?: LoginVerificationError;
   readonly decryptFails?: boolean;
   readonly keygenFails?: boolean;
   readonly tokenName?: string;
@@ -80,6 +88,10 @@ interface SetupOpts {
   readonly homeDir?: string;
   /** Raw argv for explicit `--profile` detection. */
   readonly argv?: ReadonlyArray<string>;
+  readonly aiTool?: string;
+  readonly relayArm?: RelayLoginArmValue;
+  readonly apiUrl?: string;
+  readonly dashboardUrl?: string;
 }
 
 function flags(overrides: Partial<LoginFlags> = {}): LoginFlags {
@@ -87,6 +99,8 @@ function flags(overrides: Partial<LoginFlags> = {}): LoginFlags {
     token: Option.none(),
     name: Option.none(),
     noBrowser: false,
+    session: Option.none(),
+    code: Option.none(),
     ...overrides,
   };
 }
@@ -103,6 +117,7 @@ function setupLogin(opts: SetupOpts = {}) {
   });
   const loginApi = mockLoginApi({
     failTimes: opts.failTimes,
+    failure: opts.failure,
     gotrueId: opts.gotrueId,
     profileFails: opts.profileFails,
   });
@@ -111,12 +126,15 @@ function setupLogin(opts: SetupOpts = {}) {
   const cliSettings = mockCommandSettings({
     workdir: tempRoot.current,
     profileEnvValue: opts.profileEnvValue,
+    ...(opts.apiUrl !== undefined ? { apiUrl: opts.apiUrl } : {}),
+    ...(opts.dashboardUrl !== undefined ? { dashboardUrl: opts.dashboardUrl } : {}),
     accessToken:
       opts.accessTokenEnv !== undefined
         ? Option.some(Redacted.make(opts.accessTokenEnv))
         : Option.none(),
   });
   const tty = mockTty({ stdinIsTty: isTTY, stdoutIsTty: opts.stdoutIsTty ?? false });
+  const relayArm = { reads: 0 };
   const layer = Layer.mergeAll(
     buildTestRuntime({
       out,
@@ -140,10 +158,20 @@ function setupLogin(opts: SetupOpts = {}) {
     mockStdin(isTTY, opts.pipedStdin),
     mockBrowser,
     Layer.succeed(ProfileFlag, opts.profileFlag ?? "supabase"),
+    Layer.succeed(AiTool, { name: Option.fromUndefinedOr(opts.aiTool) }),
+    Layer.succeed(RelayLoginArm, {
+      read: Effect.sync(() => {
+        relayArm.reads += 1;
+        return opts.relayArm;
+      }),
+    }),
     ...(opts.argv !== undefined ? [Layer.succeed(CliArgs, { args: opts.argv })] : []),
   );
-  return { layer, out, credentials, crypto, loginApi, telemetry, analytics, httpApi };
+  return { layer, out, credentials, crypto, loginApi, telemetry, analytics, httpApi, relayArm };
 }
+
+const OLD_ID = "11111111-1111-4111-8111-111111111111";
+const RECENT_ID = "22222222-2222-4222-8222-222222222222";
 
 describe("login integration", () => {
   it.effect("saves the token from --token and reports logged in", () => {
@@ -238,6 +266,28 @@ describe("login integration", () => {
         ]);
       }).pipe(Effect.provide(layer));
     },
+  );
+
+  it.effect("browser login links to the profile's dashboard with an encoded token name", () => {
+    const dashboard = "https://dashboard.example.test";
+    const { layer, out } = setupLogin({ isTTY: true, dashboardUrl: dashboard });
+    return Effect.gen(function* () {
+      yield* runLogin(flags({ noBrowser: true, name: Option.some("my token@laptop") }));
+      expect(out.stdoutText).toContain(
+        `${dashboard}/cli/login?session_id=test-session-id&token_name=my+token%40laptop&public_key=04abcd`,
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("a restored key pair has the public key of the generated one", () =>
+    Effect.gen(function* () {
+      const crypto = yield* LoginCrypto;
+      const { publicKeyHex, privateKeyHex } = yield* crypto.generateKeyPair;
+      const restored = yield* crypto.restoreKeyPair(privateKeyHex);
+      expect(restored.getPublicKey("hex", "uncompressed")).toBe(publicKeyHex);
+      const error = yield* Effect.flip(crypto.restoreKeyPair("not-hex"));
+      expect(error._tag).toBe("LoginCryptoError");
+    }).pipe(Effect.provide(loginCryptoLayer)),
   );
 
   it.effect("the default token name ends in unix seconds from the clock", () =>
@@ -654,4 +704,422 @@ describe("login integration", () => {
       }).pipe(Effect.provide(layer));
     });
   }
+
+  describe("relay arm", () => {
+    const relayUrl = loginUrl("cli_test@host_123");
+    const nextCommand = "supabase login --session test-session-id --code <code>";
+    const missingToken = "Cannot use automatic login flow inside non-TTY environments";
+
+    it.effect("prints the login link in place of the no-terminal error", () => {
+      const { layer, out, credentials } = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      return Effect.gen(function* () {
+        yield* runLogin(flags());
+        expect(out.stdoutText).toBe(
+          "Give your human this link. It works for logging in and for creating an account:\n" +
+            `  ${relayUrl}\n` +
+            "They'll get an 8-character code that expires a few minutes after it's shown. " +
+            "Then run:\n" +
+            `  ${nextCommand}\n`,
+        );
+        expect(out.stderrText).toBe("");
+        expect(credentials.savedToken).toBeUndefined();
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("returns the login link as the JSON result", () => {
+      const { layer, out } = setupLogin({
+        format: "json",
+        aiTool: "claude-code",
+        relayArm: "relay",
+      });
+      return Effect.gen(function* () {
+        yield* runLogin(flags());
+        expect(out.failures).toEqual([]);
+        expect(out.stderrText).toBe("");
+        expect(JSON.parse(out.stdoutText)).toEqual({
+          message: expect.stringContaining("Give your human the link in login_url"),
+          login_url: relayUrl,
+          session_id: "test-session-id",
+          next_command: nextCommand,
+        });
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("names the profile in the command that finishes the login", () => {
+      const { layer, out } = setupLogin({
+        aiTool: "claude-code",
+        relayArm: "relay",
+        argv: ["login", "--profile", "supabase-staging"],
+      });
+      return Effect.gen(function* () {
+        yield* runLogin(flags());
+        expect(out.stdoutText).toContain(
+          "supabase login --profile supabase-staging --session test-session-id --code <code>",
+        );
+      }).pipe(Effect.provide(layer));
+    });
+
+    for (const format of ["text", "json"] as const) {
+      it.effect(`keeps today's error in the control arm (${format})`, () => {
+        const { layer, out } = setupLogin({ format, aiTool: "claude-code", relayArm: "control" });
+        return Effect.gen(function* () {
+          const error = yield* Effect.flip(login(flags()));
+          expect(error._tag).toBe("LoginMissingTokenError");
+          expect(error.message).toContain(missingToken);
+          expect(out.rawChunks).toEqual([]);
+        }).pipe(Effect.provide(layer));
+      });
+    }
+
+    it.effect("keeps today's error when the flag read gives no arm", () => {
+      const { layer, relayArm } = setupLogin({ aiTool: "claude-code" });
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(login(flags()));
+        expect(error._tag).toBe("LoginMissingTokenError");
+        expect(relayArm.reads).toBe(1);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("does not read the flag for a person, or when a token is supplied", () => {
+      const person = setupLogin({ relayArm: "relay" });
+      const withToken = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(login(flags()).pipe(Effect.provide(person.layer)));
+        expect(error._tag).toBe("LoginMissingTokenError");
+        expect(person.relayArm.reads).toBe(0);
+
+        yield* login(flags({ token: Option.some(VALID_TOKEN) })).pipe(
+          Effect.provide(withToken.layer),
+        );
+        expect(withToken.relayArm.reads).toBe(0);
+      });
+    });
+
+    it.effect("--session --code finishes the login a relay link started", () => {
+      const started = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      const finished = setupLogin({ aiTool: "claude-code", gotrueId: "gotrue-user-123" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const sessionPath = path.join(
+          tempRoot.current,
+          ".supabase",
+          "login-sessions",
+          "test-session-id.json",
+        );
+        yield* runLogin(flags()).pipe(Effect.provide(started.layer));
+        expect((yield* fs.stat(sessionPath)).mode & 0o777).toBe(0o600);
+
+        yield* runLogin(
+          flags({ session: Option.some("test-session-id"), code: Option.some(" a3f91c07 ") }),
+        ).pipe(Effect.provide(finished.layer));
+        expect(finished.credentials.savedToken).toBe(VALID_TOKEN);
+        expect(finished.out.stdoutText).toBe(
+          `Token cli_test@host_123 created successfully.\n\n${loggedIn}`,
+        );
+        expect(finished.out.promptTextCalls).toEqual([]);
+        expect(finished.relayArm.reads).toBe(0);
+        expect(
+          finished.analytics.captured.filter((c) => c.event === EventLoginCompleted),
+        ).toHaveLength(1);
+        expect(yield* fs.exists(sessionPath)).toBe(false);
+      }).pipe(Effect.provide(BunServices.layer));
+    });
+
+    it.effect("keeps today's error when the session key cannot be saved", () => {
+      const { layer } = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = path.join(tempRoot.current, ".supabase");
+        yield* fs.makeDirectory(home, { recursive: true });
+        yield* fs.writeFileString(path.join(home, "login-sessions"), "");
+        const error = yield* Effect.flip(login(flags()).pipe(Effect.provide(layer)));
+        expect(error._tag).toBe("LoginMissingTokenError");
+        expect(error.message).toContain(missingToken);
+        expect(error.message).toContain(
+          "Could not create a login link: cannot start login session",
+        );
+      }).pipe(Effect.provide(BunServices.layer));
+    });
+
+    it.effect("keeps today's error when the key pair cannot be generated", () => {
+      const { layer } = setupLogin({ aiTool: "claude-code", relayArm: "relay", keygenFails: true });
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(login(flags()).pipe(Effect.provide(layer)));
+        expect(error._tag).toBe("LoginMissingTokenError");
+        expect(error.message).toContain("Could not create a login link");
+      });
+    });
+
+    it.effect("the link uses the profile's dashboard URL", () => {
+      const dashboard = "https://dashboard.example.test";
+      const { layer, out } = setupLogin({
+        aiTool: "claude-code",
+        relayArm: "relay",
+        format: "json",
+        dashboardUrl: dashboard,
+      });
+      return Effect.gen(function* () {
+        const result = yield* login(flags());
+        expect(result.output).toMatchObject({
+          login_url: loginUrl("cli_test@host_123", dashboard),
+        });
+        expect(out.promptTextCalls).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("tightens an existing sessions directory to 0700", () => {
+      const { layer } = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = path.join(tempRoot.current, ".supabase", "login-sessions");
+        yield* fs.makeDirectory(dir, { recursive: true, mode: 0o755 });
+        yield* fs.chmod(dir, 0o755);
+        yield* runLogin(flags()).pipe(Effect.provide(layer));
+        expect((yield* fs.stat(dir)).mode & 0o777).toBe(0o700);
+      }).pipe(Effect.provide(BunServices.layer));
+    });
+
+    it.effect("a new link removes session files older than an hour", () => {
+      const { layer } = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = path.join(tempRoot.current, ".supabase", "login-sessions");
+        const now = Date.now();
+        yield* TestClock.setTime(now);
+        yield* fs.makeDirectory(dir, { recursive: true });
+        for (const [name, ageMillis] of [
+          [`${OLD_ID}.json`, 61 * 60 * 1000],
+          [`${OLD_ID}.json.tmp.${RECENT_ID}`, 61 * 60 * 1000],
+          [`${RECENT_ID}.json`, 59 * 60 * 1000],
+          ["old.json", 61 * 60 * 1000],
+        ] as const) {
+          yield* fs.writeFileString(path.join(dir, name), "{}");
+          const modified = new Date(now - ageMillis);
+          yield* fs.utimes(path.join(dir, name), modified, modified);
+        }
+        yield* runLogin(flags()).pipe(Effect.provide(layer));
+        expect((yield* fs.readDirectory(dir)).toSorted()).toEqual([
+          `${RECENT_ID}.json`,
+          "old.json",
+          "test-session-id.json",
+        ]);
+      }).pipe(Effect.provide(BunServices.layer));
+    });
+
+    it.effect("refuses a sessions directory that is a symlink, and leaves its target alone", () => {
+      const { layer } = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = path.join(tempRoot.current, ".supabase");
+        const target = path.join(tempRoot.current, "elsewhere");
+        yield* fs.makeDirectory(home, { recursive: true });
+        yield* fs.makeDirectory(target, { mode: 0o755 });
+        yield* fs.chmod(target, 0o755);
+        yield* fs.writeFileString(path.join(target, `${OLD_ID}.json`), "{}");
+        const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+        yield* fs.utimes(path.join(target, `${OLD_ID}.json`), old, old);
+        yield* fs.symlink(target, path.join(home, "login-sessions"));
+        const error = yield* Effect.flip(login(flags()).pipe(Effect.provide(layer)));
+        expect(error._tag).toBe("LoginMissingTokenError");
+        expect(error.message).toContain("is a symlink");
+        expect(yield* fs.readDirectory(target)).toEqual([`${OLD_ID}.json`]);
+        expect((yield* fs.stat(target)).mode & 0o777).toBe(0o755);
+      }).pipe(Effect.provide(BunServices.layer));
+    });
+
+    it.effect("a saved key works for an hour and no longer", () => {
+      const started = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      const late = setupLogin({ aiTool: "claude-code" });
+      const inTime = setupLogin({ aiTool: "claude-code" });
+      const finish = flags({
+        session: Option.some("test-session-id"),
+        code: Option.some("a3f91c07"),
+      });
+      return Effect.gen(function* () {
+        yield* runLogin(flags()).pipe(Effect.provide(started.layer));
+        yield* TestClock.adjust("61 minutes");
+        const error = yield* Effect.flip(login(finish).pipe(Effect.provide(late.layer)));
+        expect(error._tag).toBe("LoginRelaySessionError");
+        expect(late.loginApi.loginCallCount).toBe(0);
+
+        yield* TestClock.adjust("-2 minutes");
+        yield* login(finish).pipe(Effect.provide(inTime.layer));
+        expect(inTime.credentials.savedToken).toBe(VALID_TOKEN);
+      }).pipe(Effect.provide(BunServices.layer));
+    });
+
+    it.effect("a key dated in the future is rejected", () => {
+      const started = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      const finished = setupLogin({ aiTool: "claude-code" });
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(Date.now());
+        yield* runLogin(flags()).pipe(Effect.provide(started.layer));
+        yield* TestClock.adjust("-1 minute");
+        const error = yield* Effect.flip(
+          login(
+            flags({ session: Option.some("test-session-id"), code: Option.some("a3f91c07") }),
+          ).pipe(Effect.provide(finished.layer)),
+        );
+        expect(error._tag).toBe("LoginRelaySessionError");
+        expect(finished.loginApi.loginCallCount).toBe(0);
+      });
+    });
+
+    it.effect("finishing against another API URL is rejected before the code is sent", () => {
+      const started = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      const finished = setupLogin({ aiTool: "claude-code", apiUrl: "https://api.example.test" });
+      return Effect.gen(function* () {
+        yield* runLogin(flags()).pipe(Effect.provide(started.layer));
+        const error = yield* Effect.flip(
+          login(
+            flags({ session: Option.some("test-session-id"), code: Option.some("a3f91c07") }),
+          ).pipe(Effect.provide(finished.layer)),
+        );
+        expect(error._tag).toBe("LoginRelaySessionError");
+        expect(error.message).toContain("https://api.example.test");
+        expect(finished.loginApi.loginCallCount).toBe(0);
+      });
+    });
+
+    it.effect("warns when the finished session file cannot be deleted", () => {
+      const started = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      const finished = setupLogin({ aiTool: "claude-code" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = path.join(tempRoot.current, ".supabase", "login-sessions");
+        yield* runLogin(flags()).pipe(Effect.provide(started.layer));
+        yield* fs.chmod(dir, 0o500);
+        yield* login(
+          flags({ session: Option.some("test-session-id"), code: Option.some("a3f91c07") }),
+        ).pipe(
+          Effect.provide(finished.layer),
+          Effect.ensuring(fs.chmod(dir, 0o700).pipe(Effect.orDie)),
+        );
+        expect(finished.credentials.savedToken).toBe(VALID_TOKEN);
+        expect(finished.out.messages).toContainEqual({
+          type: "warn",
+          message: expect.stringContaining("could not delete"),
+        });
+      }).pipe(Effect.provide(BunServices.layer));
+    });
+
+    it.effect("--session cannot name a key file outside the sessions directory", () => {
+      const { layer, loginApi } = setupLogin({ aiTool: "claude-code" });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = path.join(tempRoot.current, ".supabase");
+        yield* fs.makeDirectory(path.join(home, "login-sessions"), { recursive: true });
+        const record = JSON.stringify({
+          private_key: "0badc0de",
+          token_name: "t",
+          api_url: DEFAULT_API_URL,
+          created_at: 0,
+        });
+        yield* fs.writeFileString(path.join(home, "escape.json"), record);
+        const error = yield* Effect.flip(
+          login(flags({ session: Option.some("../escape"), code: Option.some("a3f91c07") })).pipe(
+            Effect.provide(layer),
+          ),
+        );
+        expect(error._tag).toBe("LoginRelaySessionError");
+        expect(loginApi.loginCallCount).toBe(0);
+        expect(yield* fs.readFileString(path.join(home, "escape.json"))).toBe(record);
+
+        // The same record inside the directory is accepted, so the rejection above is the path.
+        yield* fs.writeFileString(path.join(home, "login-sessions", "escape.json"), record);
+        yield* login(flags({ session: Option.some("escape"), code: Option.some("a3f91c07") })).pipe(
+          Effect.provide(layer),
+        );
+        expect(loginApi.loginCallCount).toBe(1);
+      }).pipe(Effect.provide(BunServices.layer));
+    });
+
+    it.effect("--session with no saved key says to start over, without prompting", () => {
+      const { layer, out, loginApi } = setupLogin({ aiTool: "claude-code" });
+      return Effect.gen(function* () {
+        for (const session of ["unknown-session", "../access-token"]) {
+          const error = yield* Effect.flip(
+            login(flags({ session: Option.some(session), code: Option.some("a3f91c07") })),
+          );
+          expect(error._tag).toBe("LoginRelaySessionError");
+          expect(error.message).toContain("Run `supabase login` again for a new link.");
+        }
+        expect(loginApi.loginCallCount).toBe(0);
+        expect(out.promptTextCalls).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("a rejected code can be corrected on the same session, without prompting", () => {
+      const started = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      const finished = setupLogin({ aiTool: "claude-code", failTimes: 1 });
+      const finish = (code: string) =>
+        login(flags({ session: Option.some("test-session-id"), code: Option.some(code) })).pipe(
+          Effect.provide(finished.layer),
+        );
+      return Effect.gen(function* () {
+        yield* runLogin(flags()).pipe(Effect.provide(started.layer));
+        const error = yield* Effect.flip(finish("a3f91c08"));
+        expect(error._tag).toBe("LoginFailedError");
+        expect(error.message).toBe(
+          "Error status 404: not found\nCheck the code and run the same command again. " +
+            "A code expires a few minutes after it's shown, so if it keeps failing, run " +
+            "`supabase login` for a new link.",
+        );
+        expect(finished.out.promptTextCalls).toEqual([]);
+        expect(finished.credentials.savedToken).toBeUndefined();
+
+        yield* finish("a3f91c07");
+        expect(finished.credentials.savedToken).toBe(VALID_TOKEN);
+      });
+    });
+
+    it.effect.each([
+      new LoginVerificationError({ message: "request timed out", network: true }),
+      new LoginVerificationError({ message: "bad body", decode: true }),
+      new LoginVerificationError({ message: "Error status 503: ", statusCode: 503 }),
+    ])("a failed request says to run the same command again ($message)", (failure) => {
+      const started = setupLogin({ aiTool: "claude-code", relayArm: "relay" });
+      const finished = setupLogin({ aiTool: "claude-code", failTimes: 1, failure });
+      return Effect.gen(function* () {
+        yield* runLogin(flags()).pipe(Effect.provide(started.layer));
+        const error = yield* Effect.flip(
+          login(
+            flags({ session: Option.some("test-session-id"), code: Option.some("a3f91c07") }),
+          ).pipe(Effect.provide(finished.layer)),
+        );
+        expect(error.message).toBe(`${failure.message}\nRun the same command again.`);
+      });
+    });
+
+    it.effect("--session without --code is rejected", () => {
+      const { layer } = setupLogin();
+      return Effect.gen(function* () {
+        const error = yield* Effect.flip(login(flags({ session: Option.some("abc") })));
+        expect(error._tag).toBe("LoginRelaySessionError");
+        expect(error.message).toBe("--session and --code must be used together.");
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect.each([{ token: Option.some(VALID_TOKEN) }, { name: Option.some("my-token") }])(
+      "--session --code rejects --token and --name (%#)",
+      (extra) => {
+        const { layer, loginApi } = setupLogin();
+        return Effect.gen(function* () {
+          const error = yield* Effect.flip(
+            login(flags({ session: Option.some("abc"), code: Option.some("a3f91c07"), ...extra })),
+          );
+          expect(error._tag).toBe("LoginRelaySessionError");
+          expect(error.message).toContain("cannot be used with --session and --code");
+          expect(loginApi.loginCallCount).toBe(0);
+        }).pipe(Effect.provide(layer));
+      },
+    );
+  });
 });

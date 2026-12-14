@@ -14,7 +14,6 @@ import { LoginApi, type LoginApiSessionResponse } from "../commands/login/login-
 import { LoginCrypto } from "../commands/login/login-crypto.service.ts";
 import { suggestClaudePlugin } from "../commands/login/login-claude-hint.ts";
 import { LoginFailedError, type LoginVerificationError } from "../commands/login/login.errors.ts";
-import { dashboardUrl } from "./profile.ts";
 import { resolveAccessToken } from "./resolve-token.ts";
 
 // Initial probe plus 2 retries (3 total).
@@ -51,6 +50,18 @@ export const postLoginTelemetry = Effect.fn("Login.postTelemetry")(function* (to
   }
 });
 
+export const cliLoginUrl = (options: {
+  readonly dashboardUrl: string;
+  readonly sessionId: string;
+  readonly tokenName: string;
+  readonly publicKeyHex: string;
+}): string =>
+  `${options.dashboardUrl}/cli/login?${new URLSearchParams({
+    session_id: options.sessionId,
+    token_name: options.tokenName,
+    public_key: options.publicKeyHex,
+  }).toString()}`;
+
 export interface BrowserLoginOptions {
   /** When true, prompt + open the browser; when false, just print the login link. */
   readonly openBrowser: boolean;
@@ -80,10 +91,12 @@ export const browserLogin = Effect.fn("Login.browser")(function* (opts: BrowserL
     ? opts.tokenName.value
     : yield* crypto.defaultTokenName;
 
-  // Established behavior: the query string is concatenated without URL-encoding.
-  const loginUrl =
-    `${dashboardUrl(cliSettings.profile)}/cli/login` +
-    `?session_id=${sessionId}&token_name=${tokenName}&public_key=${publicKeyHex}`;
+  const loginUrl = cliLoginUrl({
+    dashboardUrl: cliSettings.dashboardUrl,
+    sessionId,
+    tokenName,
+    publicKeyHex,
+  });
 
   // The banners are human-facing text — suppressed in json / stream-json so
   // stdout stays payload-only. The prompts still run (and fail cleanly with
