@@ -11656,7 +11656,12 @@ export const V2AddWarehouseReplicationOutput = Schema.Struct({
       action: Schema.Union([Schema.Literals(["add", "remove"]), OpenString]),
       changed: Schema.Boolean,
       application_status: Schema.Union([
-        Schema.Literals(["unchanged", "restart_requested", "configured"]).annotate({
+        Schema.Literals([
+          "unchanged",
+          "restart_requested",
+          "configured",
+          "cleanup_scheduled",
+        ]).annotate({
           description:
             "Immediate orchestration result. Restart acceptance does not establish runtime application or copy completion.",
         }),
@@ -21307,7 +21312,12 @@ export const V2RemoveWarehouseReplicationOutput = Schema.Struct({
       action: Schema.Union([Schema.Literals(["add", "remove"]), OpenString]),
       changed: Schema.Boolean,
       application_status: Schema.Union([
-        Schema.Literals(["unchanged", "restart_requested", "configured"]).annotate({
+        Schema.Literals([
+          "unchanged",
+          "restart_requested",
+          "configured",
+          "cleanup_scheduled",
+        ]).annotate({
           description:
             "Immediate orchestration result. Restart acceptance does not establish runtime application or copy completion.",
         }),
@@ -27030,7 +27040,7 @@ export const operationDefinitions = {
   v2RemoveWarehouseReplication: {
     id: "v2RemoveWarehouseReplication",
     description:
-      "Removes one selected source table or all selected tables in a schema as a batch. Source PostgreSQL rows are preserved. Existing Warehouse copies are retained by default. Each retained copy stops receiving updates. With delete_data, the next pipeline startup drops only the selected copies. Repeat with the returned operation_id and the same selector to check completion before re-adding. Historical snapshots and files follow existing retention. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline stays stopped. Removing an unselected target is unchanged. Removing the last target leaves Warehouse enabled with an empty selection. Publication changes and restart acceptance do not establish observed exclusion by active replication. Failures may have partial effects; inspect the selection and pipeline before retrying.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Removes one selected source table or all selected tables in a schema as a batch. Source PostgreSQL rows are preserved. Existing Warehouse copies are retained by default. Each retained copy stops receiving updates. With delete_data, cleanup is asynchronous. A worker stops the writer, detaches the selected source tables, drops their matching copies and clears their replication state. It resumes a previously running pipeline. Cleanup can finish while a stopped pipeline stays stopped. Repeat with the returned operation_id and the same selector to check completion before re-adding. Historical snapshots and files follow existing retention. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline stays stopped. Removing an unselected target is unchanged. Removing the last target leaves Warehouse enabled with an empty selection. Publication changes and restart acceptance do not establish observed exclusion by active replication. Failures may have partial effects; inspect the selection and pipeline before retrying.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "POST",
     path: "/v2/projects/{ref}/warehouse/replication/remove",
     pathParams: ["ref"],
