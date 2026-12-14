@@ -56,7 +56,10 @@ const withExactTimescaleSchemas = (schemas: ReadonlyArray<ManagedSchema>): Reado
 const managedSchemasExcept = (kept: ReadonlyArray<ManagedSchema>): ReadonlyArray<ManagedSchema> =>
   MANAGED.filter((schema) => !kept.includes(schema));
 
-/** Skipped by schema dumps, pgAdmin diffs and `inspect`; a user can own a `pgroonga` schema. */
+/**
+ * Skipped by schema dumps and `inspect` as patterns, and by pgAdmin diffs by exact name; a user can
+ * own a `pgroonga` schema.
+ */
 export const MANAGED_SCHEMAS: ReadonlyArray<string> = managedSchemasExcept(["pgroonga"]);
 
 /** Escapes `\` and `_` as `LIKE` literals and turns `*` into `%`. */
@@ -77,7 +80,7 @@ export function likeEscapeSchema(schemas: ReadonlyArray<string>): ReadonlyArray<
 
 /** Inline `text[]` of quote-free patterns; `E''` keeps escapes without `standard_conforming_strings`. */
 export const sqlTextArray = (values: ReadonlyArray<string>): string =>
-  `array[${values.map((value) => `E'${value.replaceAll("\\", "\\\\")}'`).join(", ")}]`;
+  `array[${values.map((value) => `E'${value.replaceAll("\\", "\\\\")}'`).join(", ")}]::text[]`;
 
 export const MANAGED_SCHEMA_PATTERNS = likeEscapeSchema(MANAGED_SCHEMAS);
 
