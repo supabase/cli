@@ -846,7 +846,7 @@ describe("db diff", () => {
         "--label",
         "com.supabase.cli.project=test",
         "--label",
-        "com.docker.compose.project=test",
+        "com.docker.compose.project=supabase_test",
         "supabase_edge_runtime_test",
       ]);
     }).pipe(Effect.provide(s.layer));
@@ -3265,7 +3265,7 @@ describe("db diff", () => {
           expect(call?.network).toEqual({ _tag: "named", name: `supabase_network_${projectId}` });
           expect(call?.labels).toEqual({
             "com.supabase.cli.project": projectId,
-            "com.docker.compose.project": projectId,
+            "com.docker.compose.project": `supabase_${projectId.toLowerCase()}`,
           });
           expect(call?.extraHosts).toEqual(["host.docker.internal:host-gateway"]);
           // The differ's stderr is never teed to the parent terminal.

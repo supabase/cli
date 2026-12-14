@@ -25,7 +25,7 @@ export const apiCommands = [
     definition: "v2DisableWarehouse",
     summary: "Disable Warehouse replication and access",
     description:
-      "Stops replication and removes the Warehouse publication, FDW and dependent foreign tables, reader group, catalog access and query routing asynchronously. Stored Warehouse data is retained by default. Set delete_data=true to permanently delete the managed catalog schema and dedicated Storage bucket; destination SQL and Storage write permissions are also required. Legacy shared buckets and source Postgres tables are preserved. Reader memberships are not restored on re-enablement. Safe retries return the existing cleanup identity; changing an in-progress data policy returns a conflict. Poll the linked teardown for completion or partial cleanup failures.",
+      "Stops replication and removes the Warehouse publication, reader group, catalog access and query routing asynchronously. Stored Warehouse data is retained by default. Set delete_data=true to permanently delete the managed catalog schema and dedicated Storage bucket; destination SQL and Storage write permissions are also required. Legacy shared buckets and source Postgres tables are preserved. Reader memberships are not restored on re-enablement. Safe retries return the existing cleanup identity; changing an in-progress data policy returns a conflict. Poll the linked teardown for completion or partial cleanup failures.",
     readOnly: false,
     confirmDescription: true,
     flags: [
@@ -92,14 +92,6 @@ export const apiCommands = [
           "Supabase project to use for both the DuckLake PostgreSQL catalog and Supabase Storage. Defaults to this project on first setup and to the configured destination on later requests. The destination must be active and healthy, and another project requires SQL and Storage admin write permissions. An existing destination cannot be changed through setup. Ignored when targets is empty.",
       },
       {
-        name: "install-fdw",
-        type: "boolean",
-        repeatable: false,
-        required: false,
-        description:
-          "Whether to configure and install the Warehouse FDW in the project database. Defaults to false. Ignored when targets is empty.",
-      },
-      {
         name: "schema",
         type: "string",
         repeatable: false,
@@ -135,13 +127,6 @@ export const apiCommands = [
         pointer: "/data/attributes/destination_project_ref",
         source: "flag",
         flag: "destination-project-ref",
-      },
-      {
-        location: "body",
-        name: "install_fdw",
-        pointer: "/data/attributes/install_fdw",
-        source: "flag",
-        flag: "install-fdw",
       },
       {
         location: "body",
@@ -702,7 +687,7 @@ export const apiCommands = [
     definition: "v2GetWarehouseStatus",
     summary: "Get consolidated Warehouse status and capabilities",
     description:
-      "Returns provisioning, configured compute, replication, cleanup lifecycle and supported capabilities, including when individual dependencies are unavailable. Enabled Warehouse state is independent of the selected table count. Readiness is inferred from configuration and replication; query connectivity is not checked. Does not inspect the FDW. Observation timestamps are retrieval times, separate from table sync lag, pipeline apply lag and feedback age. Read access remains available without a replication entitlement; mutation endpoints enforce their own entitlements and permissions. Runtime diagnostics classify current failures. Table errors and progress are explicitly current, last-known or unavailable; they do not establish completion of a particular restart or resync. Capabilities describe Management API operations: workload_metrics includes query-stats and capacity; query_explain does not describe SQL EXPLAIN through the Warehouse connection.",
+      "Returns provisioning, configured compute, replication, cleanup lifecycle and supported capabilities, including when individual dependencies are unavailable. Enabled Warehouse state is independent of the selected table count. Readiness is inferred from configuration and replication; query connectivity is not checked. Observation timestamps are retrieval times, separate from table sync lag, pipeline apply lag and feedback age. Read access remains available without a replication entitlement; mutation endpoints enforce their own entitlements and permissions. Runtime diagnostics classify current failures. Table errors and progress are explicitly current, last-known or unavailable; they do not establish completion of a particular restart or resync. Capabilities describe Management API operations: workload_metrics includes query-stats and capacity; query_explain does not describe SQL EXPLAIN through the Warehouse connection.",
     readOnly: true,
     flags: [],
     bindings: [
@@ -891,7 +876,7 @@ export const apiCommands = [
     definition: "v2GetWarehouseTeardown",
     summary: "Get Warehouse cleanup status",
     description:
-      "Reads the current durable cleanup state without contacting ETL or inspecting the FDW. Disabling means cleanup is in progress; disabled means cleanup completed; deletion_failed means cleanup may be partial. The original data policy and failure reason remain available. Optionally supply operation_id to observe a specific disable attempt. Returns a conflict if no cleanup state is available or the supplied identity does not match the current operation.",
+      "Reads the current durable cleanup state without contacting ETL. Disabling means cleanup is in progress; disabled means cleanup completed; deletion_failed means cleanup may be partial. The original data policy and failure reason remain available. Optionally supply operation_id to observe a specific disable attempt. Returns a conflict if no cleanup state is available or the supplied identity does not match the current operation.",
     readOnly: true,
     flags: [
       {

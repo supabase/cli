@@ -35,9 +35,7 @@ import { newExecution, type FunctionsNewFlags } from "./new.command.ts";
 import { FUNCTIONS_NEW_DENO_JSON, FUNCTIONS_NEW_NPMRC } from "./new.templates.ts";
 
 const functionsNew = (flags: FunctionsNewFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ ...newExecution, owner: "executor" }, flags, Layer.empty),
-  );
+  CommandExecutor.use((executor) => executor.run(newExecution, flags, Layer.empty));
 
 const tempRoot = useTempWorkdir("supabase-functions-new-int-");
 

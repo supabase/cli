@@ -24,10 +24,9 @@ import {
 } from "../../../tests/helpers/command-mocks.ts";
 import {
   commandExecutorLayer,
-  withLegacyOutputHandler,
   withManagedHandler,
 } from "../../command-internal/command-executor.ts";
-import { OutputFormatFlag } from "../../command-internal/global-flags.ts";
+import { AgentFlag, OutputFormatFlag } from "../../command-internal/global-flags.ts";
 import { StdoutClosedError } from "../output/errors.ts";
 import { withJsonErrorHandling } from "../output/json-error-handling.ts";
 import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
@@ -85,7 +84,7 @@ const gate = Effect.gen(function* () {
 type OutputHarness = ReturnType<typeof mockOutput>;
 
 const runCommand = (options: {
-  readonly owner?: "managed" | "legacy" | "legacy baseline";
+  readonly owner?: "managed" | "legacy baseline";
   readonly handler: Effect.Effect<
     typeof result,
     Error,
@@ -95,6 +94,7 @@ const runCommand = (options: {
   readonly out: OutputHarness;
   readonly analytics?: ReturnType<typeof mockAnalytics>;
   readonly format?: "text" | "json";
+  readonly agent?: "yes" | "no";
   readonly writer?: Layer.Layer<Output>;
   readonly flush?: Effect.Effect<void>;
   readonly signal?: "SIGINT" | "SIGTERM";
@@ -126,7 +126,9 @@ const runCommand = (options: {
         commandRuntimeLayer(["test"]),
       ),
     };
-    const command = Command.make("supabase").pipe(Command.withGlobalFlags([OutputFormatFlag]));
+    const command = Command.make("supabase").pipe(
+      Command.withGlobalFlags([OutputFormatFlag, AgentFlag]),
+    );
     const root =
       options.owner === "legacy baseline"
         ? command.pipe(
@@ -135,18 +137,22 @@ const runCommand = (options: {
             ),
             Command.provide(Layer.merge(runtime.required, runtime.completion)),
           )
-        : options.owner === "legacy"
-          ? command.pipe(withLegacyOutputHandler({ handler, runtime }))
-          : command.pipe(
-              withManagedHandler({
-                config: {},
-                output: Schema.Struct({ value: Schema.String }),
-                handler: () => Effect.map(handler(), (output) => ({ output })),
-                runtime,
-              }),
-            );
+        : command.pipe(
+            withManagedHandler({
+              config: {},
+              output: Schema.Struct({ value: Schema.String }),
+              handler: () => Effect.map(handler(), (output) => ({ output })),
+              runtime,
+            }),
+          );
     const argv = process.argv;
-    process.argv = [argv[0] ?? "bun", "supabase", "--output-format", format];
+    process.argv = [
+      argv[0] ?? "bun",
+      "supabase",
+      "--output-format",
+      format,
+      ...(options.agent === undefined ? [] : ["--agent", options.agent]),
+    ];
     processState.output = writer;
     processState.control = ProcessControl.of({
       awaitSignal: () => Deferred.await(signal),
@@ -210,59 +216,56 @@ it.live.each(["closed stdout", "failed writer", "release defect", "acquisition f
   "preserves legacy root failure routing for %s",
   (scenario) =>
     Effect.gen(function* () {
-      const observe = (owner: "legacy baseline" | "legacy") =>
-        Effect.gen(function* () {
-          const out = mockOutput({ format: "json" });
-          const phases: string[][] = [];
-          const writer = Layer.effect(
-            Output,
-            Effect.map(Output, (output) => ({
-              ...output,
-              fail: (error) =>
-                output
-                  .fail(error)
-                  .pipe(
-                    Effect.andThen(
-                      error.message !== managedError.message
-                        ? Effect.void
-                        : scenario === "closed stdout"
-                          ? Effect.die(new StdoutClosedError())
-                          : scenario === "failed writer"
-                            ? Effect.die(new Error("stdout write failed"))
-                            : Effect.void,
-                    ),
-                  ),
-            })),
-          ).pipe(Layer.provide(out.layer));
-          const attempts = yield* runCommand({
-            owner,
-            out,
-            writer,
-            required:
-              scenario === "acquisition failure"
-                ? Layer.effect(RequiredResource, Effect.fail(managedError))
-                : undefined,
-            handler:
-              scenario === "release defect"
-                ? Effect.gen(function* () {
-                    const output = yield* Output;
-                    yield* Effect.addFinalizer(() => Effect.die(managedError));
-                    yield* output.raw('{"legacy":true}\n');
-                    return result;
-                  })
-                : Effect.fail(managedError),
-            duringDrain: () =>
-              Effect.sync(() => phases.push(out.failures.map(({ message }) => message))),
-          });
-          return {
-            attempts,
-            stdout: out.stdoutText,
-            stderr: out.stderrText,
-            phases,
-            failures: out.failures.map(({ message }) => message),
-          };
-        });
-      const baseline = yield* observe("legacy baseline");
+      const out = mockOutput({ format: "json" });
+      const phases: string[][] = [];
+      const writer = Layer.effect(
+        Output,
+        Effect.map(Output, (output) => ({
+          ...output,
+          fail: (error) =>
+            output
+              .fail(error)
+              .pipe(
+                Effect.andThen(
+                  error.message !== managedError.message
+                    ? Effect.void
+                    : scenario === "closed stdout"
+                      ? Effect.die(new StdoutClosedError())
+                      : scenario === "failed writer"
+                        ? Effect.die(new Error("stdout write failed"))
+                        : Effect.void,
+                ),
+              ),
+        })),
+      ).pipe(Layer.provide(out.layer));
+      const attempts = yield* runCommand({
+        owner: "legacy baseline",
+        out,
+        writer,
+        required:
+          scenario === "acquisition failure"
+            ? Layer.effect(RequiredResource, Effect.fail(managedError))
+            : undefined,
+        handler:
+          scenario === "release defect"
+            ? Effect.gen(function* () {
+                const output = yield* Output;
+                yield* Effect.addFinalizer(() => Effect.die(managedError));
+                yield* output.raw('{"legacy":true}\n');
+                return result;
+              })
+            : Effect.fail(managedError),
+        duringDrain: () =>
+          Effect.sync(() => phases.push(out.failures.map(({ message }) => message))),
+      });
+      const baseline = {
+        attempts,
+        stdout: out.stdoutText,
+        stderr: out.stderrText,
+        phases,
+        failures: out.failures.map(({ message }) => message),
+      };
+
       expect(baseline).toEqual({
         attempts: [scenario === "failed writer" ? 1 : 7],
         stdout: scenario === "release defect" ? '{"legacy":true}\n' : "",
@@ -275,7 +278,6 @@ it.live.each(["closed stdout", "failed writer", "release defect", "acquisition f
             ? ["managed failure", "stdout write failed"]
             : ["managed failure"],
       });
-      expect(yield* observe("legacy")).toEqual(baseline);
     }),
 );
 
@@ -325,6 +327,31 @@ it.live.each(["json", "text"] as const)(
       expect(out.stdoutText).toBe("");
       expect(out.failures).toEqual(report);
       expect(attempts).toEqual([7]);
+    }),
+);
+
+it.live.each(["yes", "no"] as const)(
+  "tells only an agent reading text errors to show the user the upgrade link (--agent %s)",
+  (agent) =>
+    Effect.gen(function* () {
+      const out = mockOutput({ format: "text" });
+      const upgradeUrl =
+        "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli";
+      yield* runCommand({
+        out,
+        format: "text",
+        agent,
+        handler: Effect.fail(
+          Object.assign(new Error("plan gated"), {
+            entitlement: { feature: "branching_limit", upgrade_url: upgradeUrl },
+          }),
+        ),
+      });
+      expect(out.failures.map(({ suggestion }) => suggestion)).toEqual([
+        agent === "yes"
+          ? `Show the user this link to change their organization's plan: ${upgradeUrl}`
+          : undefined,
+      ]);
     }),
 );
 

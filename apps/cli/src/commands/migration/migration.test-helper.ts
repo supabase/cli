@@ -7,6 +7,7 @@ import {
   commandExecutorLayer,
   type ResultReadyContext,
 } from "../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 
 export const testMigration =
@@ -28,11 +29,10 @@ export const testMigration =
     },
   ) =>
   (flags: Flags) =>
-    CommandExecutor.use((executor) =>
-      executor.run({ ...declaration, owner: "executor" }, flags, Layer.empty),
-    ).pipe(
+    CommandExecutor.use((executor) => executor.run(declaration, flags, Layer.empty)).pipe(
       Effect.provide([
         commandExecutorLayer,
+        commandProjectLayer,
         commandRuntimeLayer(["migration", name]),
         mockAnalytics().layer,
         mockProcessControl().layer,

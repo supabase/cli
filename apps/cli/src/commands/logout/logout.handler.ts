@@ -20,62 +20,34 @@ export const logout = Effect.fn("logout")(function* () {
   const confirmLabel =
     "Do you want to log out? This will remove the access token from your system.";
 
-  const body = Effect.gen(function* () {
-    // Confirm prompt, honoring the global `--yes`/`SUPABASE_YES`.
-    const confirmed = yield* Effect.gen(function* () {
-      // Machine (json/stream-json) mode without `--yes` fails loudly on a non-interactive
-      // prompt rather than silently defaulting.
-      if (!yes && output.format !== "text") {
-        return yield* output.promptConfirm(confirmLabel, { defaultValue: false });
-      }
-      // `--yes`/`SUPABASE_YES` auto-confirms through the helper, including its `<label> [y/N] y`
-      // stderr echo — don't short-circuit before calling it, or that echo line goes missing.
-      // Without `--yes` it scans piped stdin before falling back to the default, so
-      // `printf 'y\n' | supabase logout` deletes the token.
-      return yield* promptYesNo(output, yes, confirmLabel, false);
-    });
-    if (!confirmed) {
-      return yield* new LogoutCancelledError({ message: CONTEXT_CANCELED_MESSAGE });
-    }
+  // Without auto-confirm, machine output rejects a non-interactive prompt while text
+  // can read a piped answer. Auto-confirm still uses the helper to echo the answer.
+  const confirmed = yield* !yes && output.format !== "text"
+    ? output.promptConfirm(confirmLabel, { defaultValue: false })
+    : promptYesNo(output, yes, confirmLabel, false);
+  if (!confirmed) {
+    return yield* new LogoutCancelledError({ message: CONTEXT_CANCELED_MESSAGE });
+  }
 
-    // `NotLoggedInError` prints to stderr and exits 0 without sweeping project credentials;
-    // `DeleteTokenError` propagates as exit 1.
-    const notLoggedIn = yield* credentials.deleteAccessToken.pipe(
-      Effect.as(false),
-      Effect.catchTag("NotLoggedInError", (err) =>
-        Effect.gen(function* () {
-          if (output.format !== "text") {
-            // Emits the message as the structured result so consumers can distinguish the
-            // not-logged-in outcome from a real logout instead of an empty blob.
-            yield* output.success(err.message);
-          } else {
-            yield* output.raw(`${err.message}\n`, "stderr");
-          }
-          return true;
-        }),
-      ),
-    );
-    if (notLoggedIn) {
-      // Still forget the telemetry identity: a stale distinct_id can outlive
-      // the token (e.g. the token file was removed manually).
-      yield* telemetryState.resetIdentity;
-      return;
-    }
-
-    // Best-effort sweep of all stored project DB passwords.
-    yield* credentials.deleteAllProjectCredentials;
-
-    // Forget the telemetry identity (in-process stamp + persisted distinct_id)
-    // so post-logout events fall back to the anonymous device id.
+  // Return `NotLoggedInError` as a result without sweeping project credentials.
+  // The renderer sends its message to stderr in text mode and to stdout in machine modes.
+  const notLoggedIn = yield* credentials.deleteAccessToken.pipe(
+    Effect.as(undefined),
+    Effect.catchTag("NotLoggedInError", (err) => Effect.succeed(err.message)),
+  );
+  if (notLoggedIn !== undefined) {
+    // Still forget the telemetry identity: a stale distinct_id can outlive
+    // the token (e.g. the token file was removed manually).
     yield* telemetryState.resetIdentity;
+    return { output: { message: notLoggedIn }, alreadyLoggedOut: true };
+  }
 
-    if (output.format !== "text") {
-      yield* output.success(LOGGED_OUT_MSG);
-      return;
-    }
-    yield* output.raw(`${LOGGED_OUT_MSG}\n`, "stdout");
-  });
+  // Best-effort sweep of all stored project DB passwords.
+  yield* credentials.deleteAllProjectCredentials;
 
-  // Persists telemetry state on success and failure alike.
-  return yield* body.pipe(Effect.ensuring(telemetryState.flush));
+  // Forget the telemetry identity (in-process stamp + persisted distinct_id)
+  // so post-logout events fall back to the anonymous device id.
+  yield* telemetryState.resetIdentity;
+
+  return { output: { message: LOGGED_OUT_MSG }, alreadyLoggedOut: false };
 });

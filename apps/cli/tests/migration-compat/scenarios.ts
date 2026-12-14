@@ -15,9 +15,18 @@ import {
 import { inspectDbHostedRef } from "./inspect-db-hosted-ref.scenario.ts";
 import { inspectDb } from "./inspect-db.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
+import { logsSources } from "./logs-sources.scenario.ts";
+import { hostedInventory } from "./hosted-inventory.scenario.ts";
+import { inventoryVariants } from "./inventory-variants.scenario.ts";
+import { orgsList, orgsListRaw } from "./orgs-list.scenario.ts";
 import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import { secretsSet, secretsUnset } from "./secrets.scenario.ts";
+import { storage } from "./storage.scenario.ts";
 import type { Scenario } from "./scenario.ts";
+
+import { link } from "./link.scenario.ts";
+import { login, logout, unlink } from "./association.scenario.ts";
+import { whoami } from "./whoami.scenario.ts";
 
 export const scenarios: readonly Scenario[] = [
   branchesDelete,
@@ -33,8 +42,36 @@ export const scenarios: readonly Scenario[] = [
   inspectDb,
   inspectDbHostedRef,
   migrationNew,
+  orgsList,
+  orgsListRaw,
+  hostedInventory,
+  inventoryVariants,
+  logsSources,
   projectsList,
   projectsListRaw,
   secretsSet,
   secretsUnset,
+  link,
+  login,
+  logout,
+  unlink,
+  whoami,
+  storage,
+  {
+    name: "storage-gate",
+    argv: ["--output-format", "<format>", "storage"],
+    cases: (["json", "stream-json"] as const).flatMap((format) =>
+      [
+        ["mv", "ss:///bucket/a", "ss:///bucket/b"],
+        ["ls", "ss:///bucket"],
+      ].map((args) => ({
+        name: `${args[0]}/${format}`,
+        format,
+        args,
+        exitCode: 1,
+        localStorage: true,
+        routes: {},
+      })),
+    ),
+  },
 ];

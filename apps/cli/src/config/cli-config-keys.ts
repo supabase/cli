@@ -23,6 +23,7 @@ import {
   boolCodec,
   uintCodec,
   literalCodec,
+  literalListCodec,
   makeCliConfigKey,
   floatCodec,
   portCodec,
@@ -86,12 +87,16 @@ const codecForLeaf = (segments: ReadonlyArray<string>, node: SchemaAST.AST) => {
       return stringCodec;
     case "Arrays": {
       const [item] = node.rest;
-      return node.elements.length === 0 &&
-        node.rest.length === 1 &&
-        item !== undefined &&
-        unwrap(item)._tag === "String"
-        ? commaListCodec
-        : undefined;
+      const element = item === undefined ? undefined : unwrap(item);
+      if (node.elements.length !== 0 || node.rest.length !== 1) return undefined;
+      if (element?._tag === "String") return commaListCodec;
+      if (element?._tag !== "Union") return undefined;
+      const values: Array<string> = [];
+      for (const member of element.types) {
+        if (member._tag !== "Literal" || typeof member.literal !== "string") return undefined;
+        values.push(member.literal);
+      }
+      return literalListCodec(values);
     }
     case "Union": {
       const values: Array<string> = [];

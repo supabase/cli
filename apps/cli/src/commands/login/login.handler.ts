@@ -3,9 +3,8 @@ import { Effect, FileSystem, Option, Path, Redacted } from "effect";
 import { CommandCredentials } from "../../auth/command-credentials.service.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
 import { saveProfileName } from "../../config/profile-file.ts";
-import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import {
-  LOGGED_IN_MSG,
+  LOGIN_SUCCESS_MESSAGE,
   browserLogin,
   postLoginTelemetry,
 } from "../../command-internal/ensure-login.ts";
@@ -17,6 +16,7 @@ import { Stdin } from "../../shared/runtime/stdin.service.ts";
 import { Tty } from "../../shared/runtime/tty.service.ts";
 import { suggestClaudePlugin } from "./login-claude-hint.ts";
 import {
+  LOGIN_MISSING_TOKEN_MACHINE_OUTPUT_MESSAGE,
   LOGIN_MISSING_TOKEN_MESSAGE,
   LoginMissingTokenError,
   LoginSaveTokenError,
@@ -26,7 +26,6 @@ import type { LoginFlags } from "./login.command.ts";
 export const login = Effect.fn("login")(function* (flags: LoginFlags) {
   const output = yield* Output;
   const credentials = yield* CommandCredentials;
-  const telemetryState = yield* TelemetryState;
   const tty = yield* Tty;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -58,42 +57,37 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
       ? Effect.void
       : saveProfileName(fs, path, path.join(commandSettings.supabaseHome, "profile"), profileToken);
 
-  const tokenPath = (token: string) =>
-    Effect.gen(function* () {
-      yield* credentials
-        .saveAccessToken(token)
-        .pipe(
-          Effect.catchTag("InvalidAccessTokenError", (cause) =>
-            Effect.fail(
-              new LoginSaveTokenError({ message: `cannot save provided token: ${cause.message}` }),
-            ),
+  // Token resolution priority: --token → SUPABASE_ACCESS_TOKEN → piped stdin (non-TTY only).
+  const resolved = yield* resolveToken(flags);
+  let tokenName: string | undefined;
+  if (Option.isSome(resolved)) {
+    yield* credentials
+      .saveAccessToken(resolved.value)
+      .pipe(
+        Effect.catchTag("InvalidAccessTokenError", (cause) =>
+          Effect.fail(
+            new LoginSaveTokenError({ message: `cannot save provided token: ${cause.message}` }),
           ),
-        );
-      yield* postLoginTelemetry(token);
-
-      if (output.format !== "text") {
-        yield* output.success("You are now logged in.");
-        return;
-      }
-      yield* output.raw(LOGGED_IN_MSG, "stdout");
-      if (claudeHint.length > 0) yield* output.raw(`${claudeHint}\n`, "stderr");
-    });
-
-  const body = Effect.gen(function* () {
-    // Token resolution priority: --token → SUPABASE_ACCESS_TOKEN → piped stdin (non-TTY only).
-    const resolved = yield* resolveToken(flags);
-    if (Option.isSome(resolved)) {
-      return yield* tokenPath(resolved.value);
+        ),
+      );
+    yield* postLoginTelemetry(resolved.value);
+  } else {
+    if (output.format !== "text") {
+      return yield* new LoginMissingTokenError({
+        message: LOGIN_MISSING_TOKEN_MACHINE_OUTPUT_MESSAGE,
+      });
     }
-    return yield* browserLogin({ openBrowser: !flags.noBrowser, tokenName: flags.name });
-  });
+    tokenName = yield* browserLogin({ openBrowser: !flags.noBrowser, tokenName: flags.name });
+  }
 
-  // `Effect.tap` runs the profile save only on success; `Effect.ensuring` persists telemetry
-  // state on success and failure alike.
-  return yield* body.pipe(
-    Effect.tap(() => persistProfileName),
-    Effect.ensuring(telemetryState.flush),
-  );
+  yield* persistProfileName;
+  return {
+    output: {
+      ...(tokenName === undefined ? {} : { token_name: tokenName }),
+      message: LOGIN_SUCCESS_MESSAGE,
+    },
+    hookData: { claudeHint },
+  } as const;
 });
 
 const resolveToken = Effect.fnUntraced(function* (flags: LoginFlags) {
