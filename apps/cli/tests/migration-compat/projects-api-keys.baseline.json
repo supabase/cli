@@ -2,6 +2,15 @@
   "revision": "305b9be1c41ec8fb555db11b815ee8a8ab66d261",
   "argv": ["projects", "api-keys"],
   "cases": {
+    "text/default": {
+      "exitCode": 0,
+      "stdout": "\n  \n   NAME    | KEY VALUE      \n  ---------|----------------\n   default | fixture-public \n   backend | ******         \n   absent  | ******         \n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
     "json/masked": {
       "exitCode": 0,
       "stdout": "{\"keys\":[{\"api_key\":\"fixture-public\",\"type\":\"publishable\",\"name\":\"default\"},{\"api_key\":null,\"type\":\"secret\",\"name\":\"backend\"},{\"name\":\"absent\"}],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",

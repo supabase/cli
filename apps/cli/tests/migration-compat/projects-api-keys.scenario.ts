@@ -17,6 +17,7 @@ export const projectsApiKeys: Scenario = {
   name: "projects-api-keys",
   argv: ["projects", "api-keys"],
   cases: [
+    { name: "text/default", format: "text", args: [remote], routes: routes(false), exitCode: 0 },
     ...(["json", "stream-json"] as const).flatMap((format): ScenarioCase[] => [
       ...[false, true].map((reveal) => ({
         name: `${format}/${reveal ? "revealed" : "masked"}`,
