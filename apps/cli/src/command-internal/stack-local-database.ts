@@ -432,9 +432,9 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
     if (Option.isSome(yield* databaseReady(stack).pipe(Effect.mapError(startFailed)))) {
       if (preloadChanged)
         yield* output.info(
-          "The preload settings changed but the running database keeps the ones it started with. Restart it to apply them: supabase stop, then supabase db start.",
+          `The preload settings changed but the running database keeps the ones it started with. Run \`supabase stack stop --stack ${stack.id}\`, then \`supabase stack start --stack ${stack.id}\` to apply them.`,
         );
-      yield* applyStackWebhooksOnly(currentDatabase, toml.webhooksEnabled).pipe(
+      yield* applyStackWebhooksOnly(currentDatabase, toml.webhooksEnabled, stack.id).pipe(
         Effect.mapError(startFailed),
       );
       return "already-running" as const;
@@ -468,7 +468,7 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
     if (database === undefined)
       return yield* startFailed({ message: "stack did not rebind the database instance" });
     yield* startDatabaseOrStop(database).pipe(Effect.mapError(startFailed));
-    yield* applyStackWebhooksOnly(database, toml.webhooksEnabled).pipe(
+    yield* applyStackWebhooksOnly(database, toml.webhooksEnabled, stack.id).pipe(
       Effect.mapError(startFailed),
     );
     return "started" as const;

@@ -72,6 +72,7 @@ const withDatabaseSession = <A, E, R>(
 export const applyStackWebhooksOnly = (
   database: DatabaseInstance,
   webhooksEnabled: boolean,
+  stackId: string,
 ): Effect.Effect<void, StackBootstrapError, DbConnection | FileSystem.FileSystem | Path.Path> =>
   withDatabaseSession(database, (session) =>
     Effect.gen(function* () {
@@ -89,8 +90,7 @@ export const applyStackWebhooksOnly = (
         )
           return yield* new StackBootstrapError({
             reason: "apply",
-            message:
-              "Database webhooks need pg_net, which the running database did not load. Restart it to apply the preload settings: supabase stop, then supabase db start.",
+            message: `Database webhooks need pg_net, which the running database did not load. Run \`supabase stack stop --stack ${stackId}\`, then \`supabase stack start --stack ${stackId}\` to apply the preload settings.`,
           });
       }
       const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-stack-webhooks-" });

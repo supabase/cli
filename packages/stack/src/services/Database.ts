@@ -332,6 +332,48 @@ export const reconcileContainerPassword = Effect.fn("Database.reconcileContainer
 );
 
 /** Idempotent readiness reconciliation, so a session also re-runs it as its probe. */
+/** Fails when an installed extension needs a library the exclusion removed from the preload list. */
+const preloadGuard = Effect.fn("Database.preloadGuard")(function* <E>(
+  client: PgClient.PgClient,
+  guarded: ReadonlyArray<string>,
+  connect: (database: string) => Layer.Layer<PgClient.PgClient, E>,
+) {
+  const installedIn = (database: PgClient.PgClient) =>
+    database.unsafe<{ readonly extname: string }>(
+      "SELECT extname FROM pg_extension WHERE extname = ANY($1)",
+      [guarded],
+    );
+  // template1 seeds every new database, so it counts; template0 never takes extensions.
+  const databases = yield* client.unsafe<{
+    readonly datname: string;
+    readonly datallowconn: boolean;
+  }>("SELECT datname, datallowconn FROM pg_database WHERE datname <> 'template0'");
+  yield* Effect.annotateCurrentSpan({ "preload_guard.database_count": databases.length });
+  const closed = databases.filter(({ datallowconn }) => !datallowconn);
+  if (closed.length > 0)
+    return yield* errorFor(
+      "bootstrap",
+      `Databases ${closed.map(({ datname }) => datname).join(", ")} do not allow connections, so their extensions cannot be checked against [local.services.database] exclude_preload_libraries; allow connections to them or remove the exclusions`,
+      "preload-excluded",
+    );
+  const installed = yield* Effect.forEach(databases, ({ datname }) =>
+    (datname === "postgres"
+      ? installedIn(client)
+      : Effect.scoped(
+          Layer.build(connect(datname)).pipe(
+            Effect.flatMap((other) => installedIn(Context.get(other, PgClient.PgClient))),
+          ),
+        )
+    ).pipe(Effect.map((rows) => rows.map((row) => `${row.extname} (${datname})`))),
+  );
+  if (installed.flat().length > 0)
+    return yield* errorFor(
+      "bootstrap",
+      `Extensions ${installed.flat().join(", ")} are installed but their libraries are excluded by [local.services.database] exclude_preload_libraries; remove them from that list or drop the extensions`,
+      "preload-excluded",
+    );
+});
+
 const health = Effect.fn("Database.health")(function* (
   endpoint: BackendEndpoint,
   config: DatabaseConfig,
@@ -390,49 +432,17 @@ const health = Effect.fn("Database.health")(function* (
             (library) => PRELOAD_LIBRARY_EXTENSIONS[library] ?? [library],
           );
           if (guarded.length > 0 && !(yield* Ref.get(context.preloadGuardPassed))) {
-            const installedIn = (database: PgClient.PgClient) =>
-              database.unsafe<{ readonly extname: string }>(
-                "SELECT extname FROM pg_extension WHERE extname = ANY($1)",
-                [guarded],
-              );
-            // template1 seeds every new database, so it counts; template0 never takes extensions.
-            const databases = yield* client.unsafe<{
-              readonly datname: string;
-              readonly datallowconn: boolean;
-            }>("SELECT datname, datallowconn FROM pg_database WHERE datname <> 'template0'");
-            const closed = databases.filter(({ datallowconn }) => !datallowconn);
-            if (closed.length > 0)
-              return yield* errorFor(
-                "bootstrap",
-                `Databases ${closed.map(({ datname }) => datname).join(", ")} do not allow connections, so their extensions cannot be checked against [local.services.database] exclude_preload_libraries; allow connections to them or remove the exclusions`,
-                "preload-excluded",
-              );
-            const installed = yield* Effect.forEach(databases, ({ datname }) =>
-              (datname === "postgres"
-                ? installedIn(client)
-                : Effect.scoped(
-                    Layer.build(
-                      PgClient.layer({
-                        host,
-                        port: endpoint.port,
-                        database: datname,
-                        username: "supabase_admin",
-                        password: config.databasePassword,
-                        connectTimeout: "2 seconds",
-                        idleTimeout: "10 seconds",
-                      }),
-                    ).pipe(
-                      Effect.flatMap((other) => installedIn(Context.get(other, PgClient.PgClient))),
-                    ),
-                  )
-              ).pipe(Effect.map((rows) => rows.map((row) => `${row.extname} (${datname})`))),
+            yield* preloadGuard(client, guarded, (database) =>
+              PgClient.layer({
+                host,
+                port: endpoint.port,
+                database,
+                username: "supabase_admin",
+                password: config.databasePassword,
+                connectTimeout: "2 seconds",
+                idleTimeout: "10 seconds",
+              }),
             );
-            if (installed.flat().length > 0)
-              return yield* errorFor(
-                "bootstrap",
-                `Extensions ${installed.flat().join(", ")} are installed but their libraries are excluded by [local.services.database] exclude_preload_libraries; remove them from that list or drop the extensions`,
-                "preload-excluded",
-              );
             yield* Ref.set(context.preloadGuardPassed, true);
           }
           const session = makeDatabaseSessionFromSqlClient(client);

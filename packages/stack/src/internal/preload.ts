@@ -5,7 +5,7 @@ export const preloadLibraryName = (entry: string): string =>
     .replace(/^(["'])(.*)\1$/, "$2")
     .trim()
     .replace(/^\$libdir\//, "")
-    .replace(/\.so$/, "");
+    .replace(/\.(so|dylib)$/, "");
 
 export const preloadEntries = (value: string): ReadonlyArray<string> =>
   value

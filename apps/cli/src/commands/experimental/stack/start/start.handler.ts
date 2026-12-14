@@ -1147,7 +1147,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       );
     }
     if (!initialComposition)
-      yield* applyStackWebhooksOnly(database, toml.webhooksEnabled).pipe(
+      yield* applyStackWebhooksOnly(database, toml.webhooksEnabled, stack.id).pipe(
         Effect.tapError((error) => starting.fail(error.message)),
         Effect.mapError(stackError),
       );

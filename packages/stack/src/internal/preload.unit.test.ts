@@ -11,6 +11,7 @@ describe("preloadLibraryName", () => {
       "'pg_net'",
       "$libdir/pg_net",
       "pg_net.so",
+      "$libdir/pg_net.dylib",
       '"$libdir/pg_net.so"',
       " '$libdir/pg_net.so' ",
     ])

@@ -173,7 +173,10 @@ export const commaListCodec = codecFromSchemas({
   schemas: commaListSchemas,
 });
 
-/** A comma-separated list whose every item must be one of `values`. */
+/**
+ * A list whose every item must be one of `values`. Env vars spell it comma-separated; the config
+ * file must use an array, so a string there is rejected rather than split.
+ */
 export const literalListCodec = <const T extends string>(
   values: ReadonlyArray<T>,
 ): CliConfigCodec<ReadonlyArray<T>> => {
@@ -185,8 +188,9 @@ export const literalListCodec = <const T extends string>(
     kind: "commaList",
     literals: values,
     parse: (raw) => check(commaListCodec.parse(raw)),
-    fromConfig: (value) => check(commaListCodec.fromConfig(value)),
-    expected: `a comma-separated list of ${quoted(values)}`,
+    fromConfig: (value) =>
+      Array.isArray(value) ? check(commaListCodec.fromConfig(value)) : undefined,
+    expected: `a list of ${quoted(values)}`,
   };
 };
 
