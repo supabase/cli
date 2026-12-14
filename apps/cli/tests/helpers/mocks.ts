@@ -13,6 +13,8 @@ import {
   Path,
   Random,
   Schema,
+  Sink,
+  Stdio,
   Stream,
 } from "effect";
 import type { CliProjectEnvironment, CliProjectPaths } from "@supabase/config";
@@ -228,13 +230,14 @@ export function mockProcessControl(
   };
 }
 
+const optionalMessage = (message: string | undefined) => (message === undefined ? {} : { message });
+
 export function mockOutput(
   opts: {
     format?: OutputFormat;
     interactive?: boolean;
     confirmRelogin?: boolean;
     confirmLogout?: boolean;
-    promptTextFail?: boolean;
     promptConfirmFail?: boolean;
     promptTextResponses?: ReadonlyArray<string>;
     promptSelectResponses?: ReadonlyArray<string>;
@@ -246,6 +249,7 @@ export function mockOutput(
   const messages: OutputMessage[] = [];
   const failures: Array<Parameters<ReturnType<typeof Output.of>["fail"]>[0]> = [];
   const progressEvents: ProgressEvent[] = [];
+  const taskSettlements: Array<{ type: "clear" | "fail" | "cancel"; message?: string }> = [];
   const events: OutputEvent[] = [];
   const rawChunks: Array<{ text: string; stream: "stdout" | "stderr" }> = [];
   const promptConfirmCalls: Array<{
@@ -321,6 +325,7 @@ export function mockOutput(
               }),
             fail: (nextMessage?: string) =>
               Effect.sync(() => {
+                taskSettlements.push({ type: "fail", ...optionalMessage(nextMessage) });
                 if (nextMessage !== undefined) {
                   messages.push({ type: "error", message: nextMessage });
                 }
@@ -333,11 +338,14 @@ export function mockOutput(
               }),
             cancel: (nextMessage?: string) =>
               Effect.sync(() => {
+                taskSettlements.push({ type: "cancel", ...optionalMessage(nextMessage) });
                 if (nextMessage !== undefined) {
                   messages.push({ type: "warn", message: nextMessage });
                 }
               }),
-            clear: Effect.void,
+            clear: Effect.sync(() => {
+              taskSettlements.push({ type: "clear" });
+            }),
           };
         }),
       event: (event) =>
@@ -391,35 +399,22 @@ export function mockOutput(
               progressEvents.push({ type: "stop", message: msg });
             }),
         })),
-      promptText: (() => {
-        let callCount = 0;
-        return (
-          message: string,
-          options?: {
-            defaultValue?: string;
-            initialValue?: string;
-            validate?: (v: string) => string | undefined;
-          },
-        ) => {
-          callCount++;
-          promptTextCalls.push({ message, opts: options });
-          // Runs the validate callback so both branches get coverage.
-          if (options?.validate) {
-            options.validate(""); // returns an error message
-            options.validate("123456"); // returns undefined
-          }
-          // Fails the verification prompt (2nd call), not the "Press Enter" prompt (1st call).
-          if (opts.promptTextFail && callCount > 1) {
-            return Effect.fail(
-              new NonInteractiveError({
-                detail: "Prompt cancelled",
-                suggestion: "Run in interactive mode",
-              }),
-            );
-          }
-          return Effect.succeed(promptTextResponses.shift() ?? "123456");
-        };
-      })(),
+      promptText: (
+        message: string,
+        options?: {
+          defaultValue?: string;
+          initialValue?: string;
+          validate?: (v: string) => string | undefined;
+        },
+      ) => {
+        promptTextCalls.push({ message, opts: options });
+        // Runs the validate callback so both branches get coverage.
+        if (options?.validate) {
+          options.validate(""); // returns an error message
+          options.validate("123456"); // returns undefined
+        }
+        return Effect.succeed(promptTextResponses.shift() ?? "123456");
+      },
       promptPassword: () => Effect.succeed(promptPasswordResponses.shift() ?? ""),
       promptConfirm: (message, promptOptions) =>
         Effect.sync(() => {
@@ -464,6 +459,7 @@ export function mockOutput(
     messages,
     failures,
     progressEvents,
+    taskSettlements,
     events,
     promptConfirmCalls,
     promptSelectCalls,
@@ -762,6 +758,26 @@ export function emptyEnv(env: Readonly<Record<string, string | undefined>> = {})
       Layer.provide(NodeServices.layer),
     ),
   );
+}
+
+/** A `Stdio` layer whose stderr writes are recorded; it receives no input. */
+export function capturedStderr(): {
+  readonly layer: Layer.Layer<Stdio.Stdio>;
+  readonly writes: Array<string>;
+} {
+  const writes: Array<string> = [];
+  const decoder = new TextDecoder();
+  return {
+    writes,
+    layer: Stdio.layerTest({
+      stderr: () =>
+        Sink.forEach((chunk: string | Uint8Array) =>
+          Effect.sync(() => {
+            writes.push(typeof chunk === "string" ? chunk : decoder.decode(chunk));
+          }),
+        ),
+    }),
+  };
 }
 
 /**

@@ -127,12 +127,7 @@ const main = Effect.gen(function* () {
   yield* Console.log("Scoop test");
   yield* Console.log("=".repeat(60));
 
-  const hasScoop = yield* releaseStep(() => $`scoop --version`.quiet()).pipe(
-    Effect.match({
-      onSuccess: () => true,
-      onFailure: () => false,
-    }),
-  );
+  const hasScoop = yield* releaseStep(() => $`scoop --version`.quiet()).pipe(Effect.isSuccess);
 
   if (!hasScoop) {
     yield* Console.log("[scoop] SKIP — scoop not found");

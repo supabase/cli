@@ -586,7 +586,7 @@ describe("toExecError (pg server-error extraction)", () => {
    * string fields) as `cause` again.
    */
   const sqlErrorChain = (
-    server: Partial<Record<"severity" | "code" | "detail" | "position", string>> & {
+    server: Partial<Record<"severity" | "code" | "detail" | "position" | "hint", string>> & {
       message: string;
     },
   ) =>
@@ -612,6 +612,18 @@ describe("toExecError (pg server-error extraction)", () => {
     expect(error.code).toBe("42704");
     expect(error.detail).toBe("Some detail line.");
     expect(error.position).toBe(25);
+  });
+
+  it("carries the server hint", () => {
+    const error = toExecError(
+      sqlErrorChain({
+        message: "out of shared memory",
+        severity: "ERROR",
+        code: "53200",
+        hint: "You might need to increase max_locks_per_transaction.",
+      }),
+    );
+    expect(error.hint).toBe("You might need to increase max_locks_per_transaction.");
   });
 
   it("omits detail and position when the server sent none", () => {

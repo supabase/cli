@@ -55,6 +55,32 @@ handler runs. The rejection happens inside the instrumented region, so it still 
 earlier, such as on a missing credential in its runtime layer, or that shows help, reports that
 instead.
 
+A runtime layer is acquired before the handler, outside this wrapper. When acquisition fails,
+`recordFailureBeforeHandler` sends the command's `cli_command_executed` with the same context, so
+a run that stops at a missing access token still names its command and has its own
+`command_run_id`. Two places do this:
+
+- The command executor, for its command's required layer. It has the command's parsed flags and
+  declarations, so flags are recorded as on the normal path.
+- `managementApiRuntimeLayer`, for the commands that provide it themselves. It has no parsed
+  flags or declarations, so it reads flag names from the arguments: a short flag the command
+  declares, or a flag that takes a value, can be recorded wrongly. The command's own flags have
+  their values redacted. The project flags and safe global flags (`--project-ref`, `--debug`,
+  `-o`) are recorded verbatim, as on the normal path.
+
+Other acquisition failures send nothing. That includes a completion layer that fails for an
+executor command (settings and profile errors, such as an invalid `SUPABASE_API_MAX_RETRIES`),
+a layer merged beside `managementApiRuntimeLayer` (`pull`, `config pull`,
+`encryption update-root-key`), and runtime layers a command builds itself, such as
+`bootstrapRuntimeLayer`. A missing or invalid access token fails in the platform API layer, so it
+is recorded for executor commands and for commands that provide `managementApiRuntimeLayer`, but
+not for `bootstrap`. `duration_ms` on the event does not include the acquisition, as on every
+other run.
+
+This is a measurement break for failure series: older clients sent no event for these runs, so
+failure counts and rates rise even if nothing else changed, most of all for
+`tag:AccessTokenRequiredError`. Segment comparisons by whether the client includes this change.
+
 ## Event Model
 
 The primary analytics event is:
@@ -107,7 +133,7 @@ rather than assumed.
 
 Local-runtime commands also carry properties that split error rates by runtime:
 
-- `stack_backend` (`legacy` or `stack`) on commands routed by `experimental.stack`; see
+- `stack_backend` (`legacy` or `stack`) on commands routed by `experimental.stack.enabled`; see
   [backend selection](stack-commands.md)
 - `stack_runtime` (`docker`, `podman`, or `native`): the runtime of the stack a stack-backend
   command looked up, which for `--remote=<url>` may be the project stack even when the URL targets
@@ -128,9 +154,14 @@ Local-runtime commands also carry properties that split error rates by runtime:
 `skill display` records `skill_topic` on success: the canonical topic it printed (`overview`,
 growing with the topic registry), never the raw input.
 
-Flag capture is intentionally conservative: `flags` records only flags changed on the command
-line, and redacts each value unless it is boolean, a choice flag, or listed in the command's
-`safeFlags`.
+Native CLI events record only explicitly supplied flags, not defaults. A flag's long spelling and
+parser-declared short aliases share one canonical key, even if more than one spelling is supplied
+in the same invocation. Value disclosure is unchanged: free-form inputs stay redacted, and
+booleans, telemetry-approved choices, `safeFlags`, and target metadata follow their existing rules.
+
+This is a measurement break for flag-usage series: older native events excluded some short
+spellings, so counts for those flags can rise even if usage has not changed. Segment comparisons
+by whether the client includes this change. Historical events are not backfilled.
 
 Current milestone events include:
 

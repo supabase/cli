@@ -175,7 +175,7 @@ jobs:
       # branches — the default GITHUB_TOKEN doesn't have it.
       - id: app-token
         if: github.event_name == 'push' || inputs.version == ''
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GH_APP_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
@@ -189,7 +189,7 @@ jobs:
           persist-credentials: false
       - id: semantic-release
         if: github.event_name == 'push' || inputs.version == ''
-        uses: cycjimmy/semantic-release-action@b12c8f6015dc215fe37bc154d4ad456dd3833c90 # v6.0.0
+        uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e # v8.1.4
         with:
           working_directory: apps/cli
           dry_run: true
@@ -439,7 +439,7 @@ jobs:
       # Scoped to supabase/supabase: this job pushes a branch and opens a PR
       # there, and needs nothing beyond a plain read-only checkout here.
       - id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GH_APP_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}

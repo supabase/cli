@@ -33,7 +33,7 @@ export interface MigrateAndSeedConfig {
    * this is not a local start/reset replay and disables local-only remediation.
    */
   readonly localDatabaseWebhooksEnabled?: boolean;
-  /** The project config file the guidance points at; absent means `config.toml`. */
+  /** The project config file the guidance points at; absent means {@link DEFAULT_CONFIG_FILE}. */
   readonly configFile?: ConfigFileRef | undefined;
 }
 

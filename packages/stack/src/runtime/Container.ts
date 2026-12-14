@@ -457,10 +457,9 @@ export const makeHostGateway: Effect.Effect<HostGateway, never, Scope.Scope> = E
       resolve: (probe) =>
         start(probe).pipe(
           Effect.flatMap(Deferred.await),
-          Effect.flatMap((probed) =>
-            probed === undefined
-              ? start(probe).pipe(Effect.flatMap(Deferred.await))
-              : Effect.succeed(probed),
+          Effect.filterOrElse(
+            (probed) => probed !== undefined,
+            () => start(probe).pipe(Effect.flatMap(Deferred.await)),
           ),
           Effect.map((probed) => probed ?? "host-gateway"),
         ),
@@ -1203,17 +1202,18 @@ export const makeContainerRuntime = (options: {
                       }),
                     ),
                 ).pipe(
-                  Effect.timeout(PORT_PUBLISH_TIMEOUT),
-                  Effect.catchTag("TimeoutError", () =>
-                    Ref.get(observed).pipe(
-                      Effect.flatMap(({ pending }) =>
-                        errorFor(
-                          "inspect",
-                          `No loopback publication for ${pending.join(", ")} after ${PORT_PUBLISH_TIMEOUT}`,
+                  Effect.timeoutOrElse({
+                    duration: PORT_PUBLISH_TIMEOUT,
+                    orElse: () =>
+                      Ref.get(observed).pipe(
+                        Effect.flatMap(({ pending }) =>
+                          errorFor(
+                            "inspect",
+                            `No loopback publication for ${pending.join(", ")} after ${PORT_PUBLISH_TIMEOUT}`,
+                          ),
                         ),
                       ),
-                    ),
-                  ),
+                  }),
                 );
                 return (yield* Ref.get(observed)).published;
               });

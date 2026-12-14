@@ -16,6 +16,7 @@ export const orNoPoolerFallback = <E, R>(
   resolve: Effect.Effect<Option.Option<PgConnInput>, E, R>,
 ) =>
   resolve.pipe(
+    // oxlint-disable-next-line effecttsgo/catch-conditional-refail-to-catch-if -- the refail narrows the error type to the network-ban error
     Effect.catch((error) =>
       Predicate.isTagged(error, "LinkedDbNetworkBannedError")
         ? Effect.fail(error)

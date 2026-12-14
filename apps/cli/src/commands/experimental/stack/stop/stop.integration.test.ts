@@ -151,18 +151,16 @@ describe("stack stop", () => {
         StackApi.of({
           ...f.api,
           find: () =>
-            Effect.succeed(
-              Option.some({
-                ...saved,
-                host: {
-                  stackId: f.stack.id,
-                  identity: saved.definition.identity,
-                  pid: 1,
-                  port: 1,
-                  release: "test",
-                },
-              }),
-            ),
+            Effect.succeedSome({
+              ...saved,
+              host: {
+                stackId: f.stack.id,
+                identity: saved.definition.identity,
+                pid: 1,
+                port: 1,
+                release: "test",
+              },
+            }),
           open: () =>
             Effect.succeed({
               ...f.stack,

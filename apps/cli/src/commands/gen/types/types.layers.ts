@@ -76,7 +76,6 @@ export const genTypesRuntimeLayer = (() => {
     Layer.Error<typeof built>,
     Layer.Services<typeof built>
   > = built;
-  void _serviceCoverageCheck;
 
   return built;
 })();

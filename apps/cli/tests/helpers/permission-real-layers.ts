@@ -108,7 +108,7 @@ export function realDbConfigResolver(opts: {
  */
 export const stubManagementApi = (
   requests: Array<{ readonly method: string; readonly path: string }>,
-  respond: (method: string, path: string) => Response | undefined,
+  respond: (method: string, path: string, body?: RequestInit["body"]) => Response | undefined,
 ) =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -121,7 +121,7 @@ export const stubManagementApi = (
           const method = init?.method ?? (input instanceof Request ? input.method : "GET");
           requests.push({ method, path: url.pathname });
           return Promise.resolve(
-            respond(method, url.pathname) ??
+            respond(method, url.pathname, init?.body) ??
               Response.json({ message: "unexpected request" }, { status: 404 }),
           );
         },
@@ -163,12 +163,15 @@ export interface StubbedRequest {
 export const asRecordedRequests = (requests: ReadonlyArray<StubbedRequest>) =>
   requests.map(({ method, path }) => ({ method, url: `https://api.supabase.com${path}` }));
 
-/** Serves the pooler config and a login role for `ref`, which is what the resolver asks for on the linked path. */
+/** Serves the pooler config, an empty ban list and a login role for `ref`, which is what the resolver asks for on the linked path. */
 export const serveLinkedDatabase =
   (ref: string) =>
   (method: string, path: string): Response | undefined => {
     if (method === "GET" && path === `/v1/projects/${ref}/config/database/pooler`) {
       return Response.json(primaryPoolerConfigs(ref));
+    }
+    if (method === "POST" && path === `/v1/projects/${ref}/network-bans/retrieve`) {
+      return Response.json({ banned_ipv4_addresses: [] });
     }
     if (method === "POST" && path === `/v1/projects/${ref}/cli/login-role`) {
       return Response.json(

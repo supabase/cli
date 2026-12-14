@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Option, Path, Redacted } from "effect";
 
+import { CommandProject } from "../command-project.service.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
 import { PROJECT_REF_PATTERN, type ProjectRefSource } from "../../config/project-ref.service.ts";
 import { CommandTarget } from "../../shared/output/command-target.service.ts";
@@ -110,4 +111,16 @@ export const resolveTarget = Effect.fn("Target.resolve")(function* (flags: Targe
       yield* rejectRemoteStackSelector(flags);
       return yield* finish(yield* resolveHostedRemote(selection), "flag");
   }
+});
+
+/** Use when resolving a linked target warrants a cache attempt even if the handler later fails. */
+export const resolveTargetAndRegisterLinkedProject = Effect.fnUntraced(function* (
+  flags: TargetFlagValues,
+) {
+  const target = yield* resolveTarget(flags);
+  if (target.kind === "linked") {
+    const project = yield* CommandProject;
+    yield* project.register(target.ref);
+  }
+  return target;
 });

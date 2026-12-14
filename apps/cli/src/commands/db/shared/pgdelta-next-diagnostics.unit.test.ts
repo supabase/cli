@@ -6,6 +6,7 @@ import { mockOutput } from "../../../../tests/helpers/mocks.ts";
 import { DebugLogger } from "../../../shared/output/debug-logger.service.ts";
 import type { PgDeltaNextDiagnostic } from "./pgdelta-next-adapter.service.ts";
 import {
+  PG_DELTA_NEXT_SCHEMA_SCOPE_EXCLUDED_CODE,
   PG_DELTA_NEXT_SKIPPED_STATEMENT_CODE,
   pgDeltaNextDiagnosticMessage,
   pgDeltaNextDiagnosticReport,
@@ -129,6 +130,74 @@ describe("pg-delta next diagnostic coverage policy", () => {
       });
       expect(out.messages.some(({ message }) => message.includes("s3cret"))).toBe(false);
       expect(debugMessages.some((message) => message.includes("s3cret"))).toBe(true);
+    }).pipe(Effect.provide(Layer.mergeAll(out.layer, debugLayer(debugMessages))));
+  });
+
+  const scopeExcluded = (subject: string): PgDeltaNextDiagnostic => ({
+    origin: "plan",
+    code: PG_DELTA_NEXT_SCHEMA_SCOPE_EXCLUDED_CODE,
+    severity: "warning",
+    subject,
+    message: `${subject} belongs to no schema, so the --schema filter left its changes out`,
+    context: { kind: subject.split(":")[0], schemas: ["public"] },
+  });
+
+  it.effect("warns about objects a --schema run left out, even in strict coverage", () => {
+    const out = mockOutput();
+    const debugMessages: string[] = [];
+    return Effect.gen(function* () {
+      yield* reportPgDeltaNextDiagnostics(
+        "declarativePlan",
+        [scopeExcluded("role:app_admin"), scopeExcluded("eventTrigger:log_ddl")],
+        true,
+      );
+
+      // `db diff -s public > migration.sql` must not capture the warning: text mode
+      // writes it to stderr, never to stdout.
+      expect(out.stderrText).toBe(
+        "The --schema filter left out changes to 2 objects that belong to no schema: eventTrigger:log_ddl, role:app_admin. Changes to these objects are omitted from the declarative migration plan. Run without --schema to include them.\n",
+      );
+      expect(out.stdoutText).toBe("");
+      expect(out.messages.filter((message) => message.type === "warn")).toEqual([]);
+    }).pipe(Effect.provide(Layer.mergeAll(out.layer, debugLayer(debugMessages))));
+  });
+
+  it.effect("sends the verbose scope detail to stderr and uses the singular for one object", () => {
+    const out = mockOutput();
+    const debugMessages: string[] = [];
+    return Effect.gen(function* () {
+      yield* reportPgDeltaNextDiagnostics(
+        "declarativePlan",
+        [scopeExcluded("role:app_admin")],
+        false,
+        true,
+        true,
+      );
+
+      expect(out.stderrText).toBe(
+        "pg-delta next diagnostic: origin=plan code=schema_scope_excluded subject=role:app_admin message=role:app_admin belongs to no schema, so the --schema filter left its changes out\n" +
+          "The --schema filter left out changes to 1 object that belongs to no schema: role:app_admin. Changes to these objects are omitted from the declarative migration plan. Run without --schema to include them.\n",
+      );
+      expect(out.stdoutText).toBe("");
+    }).pipe(Effect.provide(Layer.mergeAll(out.layer, debugLayer(debugMessages))));
+  });
+
+  it.effect("keeps the scope warning a structured warning outside text mode", () => {
+    const out = mockOutput({ format: "json" });
+    const debugMessages: string[] = [];
+    return Effect.gen(function* () {
+      yield* reportPgDeltaNextDiagnostics(
+        "declarativePlan",
+        [scopeExcluded("role:app_admin")],
+        false,
+      );
+
+      expect(out.messages).toContainEqual({
+        type: "warn",
+        message:
+          "The --schema filter left out changes to 1 object that belongs to no schema: role:app_admin. Changes to these objects are omitted from the declarative migration plan. Run without --schema to include them.",
+      });
+      expect(out.stdoutText).toBe("");
     }).pipe(Effect.provide(Layer.mergeAll(out.layer, debugLayer(debugMessages))));
   });
 

@@ -107,8 +107,6 @@ export const ssoAddCommand = Command.make("add", config).pipe(
       withCommandTelemetry({
         flags,
         config,
-        // Maps the `-t` alias back to `type` so telemetry records it as changed.
-        aliases: { t: "type" },
       }),
       withJsonErrorHandling,
     ),

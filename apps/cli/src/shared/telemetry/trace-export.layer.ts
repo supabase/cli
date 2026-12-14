@@ -323,7 +323,7 @@ export const withTraceExport =
         Scope.make(),
         (scope) =>
           Layer.buildWithScope(Layer.effect(Tracer.Tracer, sinkTracer(sink)), scope).pipe(
-            Effect.map(Option.some),
+            Effect.asSome,
             Effect.catchCause((cause) => {
               if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
               const reason = Cause.squash(cause);

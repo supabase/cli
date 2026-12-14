@@ -9,7 +9,7 @@
 
 import { stripVTControlCharacters } from "node:util";
 
-import { findCliProjectRoot } from "@supabase/config/effect";
+import { findCliProjectRoot } from "@supabase/config/effect/io";
 import {
   Clock,
   Config,
@@ -21,6 +21,7 @@ import {
   Redacted,
   Result,
   Schema,
+  type Stdio,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
@@ -259,7 +260,11 @@ export interface UpgradeNoticeDeps {
   /** The cache directory outside a legacy-mode project. */
   readonly supabaseHome: string;
   /** Whether the project keeps its state in `supabase/.temp` rather than `$SUPABASE_HOME`. */
-  readonly usesLegacyProjectState: Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path>;
+  readonly usesLegacyProjectState: Effect.Effect<
+    boolean,
+    never,
+    FileSystem.FileSystem | Path.Path | Stdio.Stdio
+  >;
   readonly now: () => number;
   readonly fetchLatestTag: Effect.Effect<string, UpgradeNoticeFetchError>;
   readonly writeStderr: (text: string) => void;
@@ -274,7 +279,11 @@ export interface UpgradeCheckOutcome {
 /** Succeeds with `undefined` when the notifier is opted out. */
 export const runUpgradeNotice = Effect.fnUntraced(function* (
   deps: UpgradeNoticeDeps,
-): Effect.fn.Return<UpgradeCheckOutcome | undefined, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+  UpgradeCheckOutcome | undefined,
+  never,
+  FileSystem.FileSystem | Path.Path | Stdio.Stdio
+> {
   if (updateNotifierDisabled(deps.env["SUPABASE_NO_UPDATE_NOTIFIER"])) return;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -450,7 +459,7 @@ export const upgradeNoticeHook = (
     UpgradeNoticeFetchError,
     HttpClient.HttpClient
   > = fetchLatestReleaseTag,
-): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | RuntimeInfo> =>
+): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | Stdio.Stdio | RuntimeInfo> =>
   Effect.gen(function* () {
     const path = yield* Path.Path;
     const clock = yield* Clock.Clock;

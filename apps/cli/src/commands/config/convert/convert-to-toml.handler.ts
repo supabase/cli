@@ -1,4 +1,4 @@
-import { convertCliConfigJsoncToToml } from "@supabase/config/internal";
+import { convertCliConfigJsoncToToml } from "@supabase/config/effect/convert";
 import { Effect, FileSystem, Option, Path } from "effect";
 
 import { canPrompt } from "../../../command-internal/hosted-consent/hosted-consent.prompt.ts";

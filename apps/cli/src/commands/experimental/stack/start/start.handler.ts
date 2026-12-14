@@ -12,6 +12,7 @@ import {
   summaryCredentials,
   type StackServiceView,
 } from "../stack-summary.ts";
+import { startDatabaseOrStop } from "../../../../command-internal/stack-local-database.ts";
 import { gray } from "../../../../command-internal/colors.ts";
 import { currentShellPlatform } from "../../../../command-internal/shell-quote.ts";
 import { withProjectFunctionsConfig } from "../../../../command-internal/stack-functions-env.ts";
@@ -57,6 +58,7 @@ import {
   initializeStackDatabase,
   projectCatalogOverlay,
 } from "../../../../command-internal/stack-bootstrap.ts";
+import { checkBucketFileSizeLimits } from "../../../../command-internal/storage-bucket-limits.ts";
 import { stackStorageCredentialsFor } from "../../../../command-internal/stack-storage.ts";
 import {
   hasConfiguredBuckets,
@@ -633,7 +635,25 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       ),
     );
     if (target.id === undefined || !target.hostRunning) yield* startConfig;
+    // Buckets are seeded only into an empty composition, so only such a start checks their limits.
+    const checkSeededBucketLimits = (
+      config: Effect.Success<ReturnType<typeof loadStartConfig>>["config"],
+    ) =>
+      config.source.storage.enabled && !exclusions.includes("storage")
+        ? checkBucketFileSizeLimits({ config: config.source, document: config.document }).pipe(
+            Effect.mapError(
+              (error) =>
+                new StackCommandStartError({
+                  reason: "invalid-config",
+                  configIssue: "project-config",
+                  message: error.message,
+                  cause: error,
+                }),
+            ),
+          )
+        : Effect.void;
     if (target.id === undefined) {
+      yield* checkSeededBucketLimits((yield* startConfig).config);
       yield* ensurePostgresUser;
       const others = yield* otherBranchStacks(target.projectRoot, target.name);
       if (others !== undefined)
@@ -895,6 +915,8 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
         suggestion: "Destroy the standalone database before starting this stack.",
       });
     const { config, keys, toml, apiTls } = yield* startConfig;
+    if (target.id !== undefined && composition.members.length === 0)
+      yield* checkSeededBucketLimits(config);
     // Reuses the creations resolved for a fresh owner's re-plan above instead of reading the
     // Functions dotenv a second time. A new stack has none yet, and a live owner's were resolved
     // silently, so both resolve here with warnings.
@@ -1004,8 +1026,8 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
           continue;
         const status = yield* stack.services.get(candidate.id).pipe(
           Effect.flatMap((instance) => instance.status),
-          Effect.map(Option.some),
-          Effect.catchTag("StackError", () => Effect.succeed(Option.none())),
+          Effect.asSome,
+          Effect.catchTag("StackError", () => Effect.succeedNone),
         );
         if (
           Option.isSome(status) &&
@@ -1089,11 +1111,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
             { concurrency: "unbounded" },
           )
         : [];
-    yield* database.start.pipe(
-      Effect.tapError((error) => starting.fail(error.message)),
-      Effect.mapError(stackError),
-    );
-    yield* database.ready.pipe(
+    yield* startDatabaseOrStop(database).pipe(
       Effect.tapError((error) => starting.fail(error.message)),
       Effect.mapError(stackError),
     );
@@ -1129,7 +1147,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       );
     }
     if (!initialComposition)
-      yield* applyStackWebhooksOnly(database, toml.webhooksEnabled).pipe(
+      yield* applyStackWebhooksOnly(database, toml.webhooksEnabled, stack.id).pipe(
         Effect.tapError((error) => starting.fail(error.message)),
         Effect.mapError(stackError),
       );

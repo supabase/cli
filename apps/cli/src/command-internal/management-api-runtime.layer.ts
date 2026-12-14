@@ -25,6 +25,7 @@ import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 import { telemetryStateLayer } from "../telemetry/telemetry-state.layer.ts";
 import { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
+import { recordFailureBeforeHandler } from "../telemetry/command-telemetry.ts";
 
 function managementApiRuntimeParts(subcommand: ReadonlyArray<string>) {
   const settings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
@@ -44,14 +45,15 @@ function managementApiRuntimeParts(subcommand: ReadonlyArray<string>) {
 }
 
 export function managementApiRuntime(subcommand: ReadonlyArray<string>) {
-  const { settings, credentials, cache, runtime } = managementApiRuntimeParts(subcommand);
+  const { settings, httpClient, credentials, cache, runtime } =
+    managementApiRuntimeParts(subcommand);
   const platformApi = commandPlatformApiLayer.pipe(
     Layer.provide(Layer.fresh(FetchHttpClient.layer)),
     Layer.provide(dohFetchLayer),
   );
   const factory = commandPlatformApiFactoryFromApiLayer.pipe(Layer.provide(platformApi));
   return {
-    required: Layer.merge(platformApi, projectRefLayer.pipe(Layer.provide(factory))),
+    required: Layer.mergeAll(httpClient, platformApi, projectRefLayer.pipe(Layer.provide(factory))),
     // Cache and accounting run after delivery and share identity with the handler.
     // Do not put resources that require pre-delivery release in this layer.
     completion: Layer.mergeAll(
@@ -72,7 +74,7 @@ export function managementApiRuntime(subcommand: ReadonlyArray<string>) {
  *
  * `commandSettingsLayer`, `httpClientLayer`, and `CommandCredentials` are exposed at the top
  * level, not just piped into the platform API stack, because `Layer.provide` doesn't share a
- * service to siblings inside `Layer.mergeAll` (see the CLI Invariants in apps/cli/CLAUDE.md) —
+ * service to siblings inside `Layer.mergeAll` —
  * several handlers yield these services directly or bypass the typed Management API client.
  *
  * Layers are memoised by reference, so shared instances aren't rebuilt per merge/provide site.
@@ -119,6 +121,9 @@ export function managementApiRuntimeLayer(subcommand: ReadonlyArray<string>) {
     // Exposed at the top level so handlers can log a swallowed, non-fatal error directly
     // (e.g. `secrets set`).
     debugLoggerLayer,
+  ).pipe(
+    Layer.tapCause((cause) => recordFailureBeforeHandler(cause)),
+    Layer.provide(runtime),
   );
 
   // Compile-time guarantee that the merged layer exposes every service a Management-API handler
@@ -130,7 +135,6 @@ export function managementApiRuntimeLayer(subcommand: ReadonlyArray<string>) {
     Layer.Error<typeof built>,
     Layer.Services<typeof built>
   > = built;
-  void _serviceCoverageCheck;
 
   return built;
 }
@@ -157,12 +161,13 @@ type ManagementApiServices =
   | DebugLogger;
 
 /**
- * Runtime layer for the `--linked` db-config resolver path (`db dump`, `db query`,
- * `db schema declarative generate/sync`). Identical to `managementApiRuntimeLayer`, except the
- * access token resolves lazily via `CommandPlatformApiFactory` on first use instead of eagerly, so
- * `--linked --password …` invocations succeed without requiring a login.
+ * Management API runtime for commands that may finish without an access token (`--linked
+ * --password …` db commands, generated API commands under `--dry-run`). Identical to
+ * `managementApiRuntimeLayer`, except the token resolves lazily through `CommandPlatformApiFactory`
+ * on first use instead of at layer build. It requires `IdentityStitch` from the caller so the
+ * factory's client and the linked-project cache share one stitcher.
  */
-export function linkedDbResolverRuntimeLayer(subcommand: ReadonlyArray<string>) {
+export function lazyManagementApiRuntimeLayer(subcommand: ReadonlyArray<string>) {
   const cliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
   const httpClient = httpClientLayer.pipe(Layer.provide(debugLoggerLayer));
   const credentials = commandCredentialsLayer.pipe(
@@ -191,6 +196,6 @@ export function linkedDbResolverRuntimeLayer(subcommand: ReadonlyArray<string>) 
   return built;
 }
 
-type LinkedDbResolverRuntime = ReturnType<typeof linkedDbResolverRuntimeLayer>;
-export type LinkedDbResolverRuntimeRequirements =
-  LinkedDbResolverRuntime extends Layer.Layer<infer _A, infer _E, infer R> ? R : never;
+type LazyManagementApiRuntime = ReturnType<typeof lazyManagementApiRuntimeLayer>;
+export type LazyManagementApiRuntimeRequirements =
+  LazyManagementApiRuntime extends Layer.Layer<infer _A, infer _E, infer R> ? R : never;

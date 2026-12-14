@@ -668,13 +668,13 @@ export const makeProcessRecipe = <C extends RecipeCreation<ServiceKind, unknown>
           Deferred.succeed(settled, Exit.fail(failure)).pipe(Effect.andThen(Effect.fail(failure)));
 
         const nextAttempt = Ref.getAndSet(unobserved, undefined).pipe(
-          Effect.flatMap((attempt) =>
-            attempt !== undefined
-              ? Effect.succeed(attempt)
-              : spawnAttempt().pipe(
-                  Effect.tap((relaunched) => Ref.set(live, relaunched)),
-                  Effect.catch(settleFailure),
-                ),
+          Effect.filterOrElse(
+            (attempt) => attempt !== undefined,
+            () =>
+              spawnAttempt().pipe(
+                Effect.tap((relaunched) => Ref.set(live, relaunched)),
+                Effect.catch(settleFailure),
+              ),
           ),
         );
 

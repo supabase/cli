@@ -30,14 +30,12 @@ import { collectText, describeContainerCliFailure, spawnContainerCli } from "../
 import type { DbConfigLoadError } from "../db-config.errors.ts";
 import { DbConnection, type DbSession } from "../db-connection.service.ts";
 import type { PgConnInput } from "../db-connection.service.ts";
-import { CLI_PROJECT_LABEL } from "../docker-ids.ts";
 import type { DockerRun } from "../docker-run.service.ts";
 import { applyMigrations } from "../migration-apply.ts";
 import type { VaultSecret } from "../vault.ts";
 import {
   ensureNetwork,
   createContainer,
-  COMPOSE_PROJECT_LABEL,
   type ContainerError,
   type ContainerOpts,
 } from "./container-lifecycle.ts";
@@ -60,6 +58,7 @@ import {
   buildShadowPostgresContainerSpec,
   type ShadowPostgresContainerSpecInput,
 } from "./postgres.service.ts";
+import { dockerProjectLabels } from "../../shared/functions/functions-docker.ts";
 
 type Spawner = ChildProcessSpawner["Service"];
 
@@ -212,11 +211,7 @@ export const createShadowDatabase = (
   input: CreateShadowDatabaseInput,
 ): Effect.Effect<ShadowDatabaseHandle, ShadowDbError> =>
   Effect.gen(function* () {
-    const labels = {
-      [CLI_PROJECT_LABEL]: input.projectId,
-      [COMPOSE_PROJECT_LABEL]: input.projectId,
-    };
-    yield* ensureNetwork(spawner, input.networkId, labels);
+    yield* ensureNetwork(spawner, input.networkId, dockerProjectLabels(input.projectId));
     // Both overrides are the shadow baseline cache's and nobody else's — see each field's doc
     // comment on {@link CreateShadowDatabaseInput}.
     const baseSpec = buildShadowPostgresContainerSpec(input);
@@ -225,8 +220,8 @@ export const createShadowDatabase = (
       ...(input.autoRemove === undefined ? {} : { autoRemove: input.autoRemove }),
       ...(input.restoreArchive === undefined ? {} : { preStartArchives: [input.restoreArchive] }),
     };
-    // No name or network alias — see this module's own header. The pgsodium root key (PG15+
-    // only) is delivered straight into the container via `docker cp`
+    // No name or network alias — see this module's own header. The pgsodium root key is
+    // delivered straight into the container via `docker cp`
     // ({@link StartContainerSpec.secretFiles}), same as every other container's secrets.
     const containerOpts: ContainerOpts = {
       projectId: input.projectId,
@@ -506,7 +501,7 @@ interface ShadowSetupRunInput<E> {
   readonly fs: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly workdir: string;
-  /** Labels the shadow's own PG15+ one-shot migrate job containers, same as the real local `db` container's. */
+  /** Labels the shadow's own one-shot migrate job containers, same as the real local `db` container's. */
   readonly projectId: string;
   readonly container: string;
   readonly networkId: string;

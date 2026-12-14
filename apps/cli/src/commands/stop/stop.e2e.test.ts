@@ -119,8 +119,7 @@ const remainingContainerIds = (projectId: string) =>
   }).pipe(Effect.scoped, Effect.timeout(DOCKER_INSPECT_TIMEOUT_MS));
 
 // `stop` never calls the Management API — it talks directly to the real local Docker stack
-// `start` creates. The suite needs a Docker daemon and no platform credentials; see the
-// tests section of apps/cli/AGENTS.md.
+// `start` creates. The suite needs a Docker daemon and no platform credentials.
 describe("supabase stop (e2e)", () => {
   it.live(
     "starts a real local stack, then stops it and removes its containers",

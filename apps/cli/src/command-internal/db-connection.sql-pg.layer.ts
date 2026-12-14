@@ -133,6 +133,7 @@ interface PgServerError {
   readonly code: string;
   readonly detail?: string;
   readonly position?: number;
+  readonly hint?: string;
 }
 
 /**
@@ -150,6 +151,7 @@ function extractPgServerError(error: unknown): PgServerError | undefined {
     if (typeof severity === "string" && typeof code === "string" && isSqlState(code)) {
       const message = Reflect.get(current, "message");
       const detail = Reflect.get(current, "detail");
+      const hint = Reflect.get(current, "hint");
       const rawPosition = Reflect.get(current, "position");
       const position = typeof rawPosition === "string" ? Number.parseInt(rawPosition, 10) : NaN;
       return {
@@ -158,6 +160,7 @@ function extractPgServerError(error: unknown): PgServerError | undefined {
         code,
         ...(typeof detail === "string" && detail.length > 0 ? { detail } : {}),
         ...(Number.isInteger(position) && position > 0 ? { position } : {}),
+        ...(typeof hint === "string" && hint.length > 0 ? { hint } : {}),
       };
     }
     current = Reflect.get(current, "cause");
@@ -179,6 +182,7 @@ export function toExecError(error: unknown): DbExecError {
       code: server.code,
       detail: server.detail,
       position: server.position,
+      hint: server.hint,
     });
   }
   return new DbExecError({ message: String(error), code: extractSqlState(error) });
@@ -832,9 +836,7 @@ const acquirePgPoolConnection = (cfg: PgConnInput, { isLocal, dnsResolver }: DbC
         return yield* attempt.pool.pipe(
           Effect.map((pool) => ({ pool, attempt })),
           Scope.provide(attemptScope),
-          Effect.onExit((exit) =>
-            Exit.isSuccess(exit) ? Effect.void : Scope.close(attemptScope, exit),
-          ),
+          Effect.onError((cause) => Scope.close(attemptScope, Exit.failCause(cause))),
         );
       });
     const lastIndex = attempts.length - 1;

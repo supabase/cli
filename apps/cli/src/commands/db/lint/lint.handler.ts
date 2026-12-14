@@ -9,6 +9,7 @@ import { failsOn } from "../../../command-internal/fail-on.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
 import type { DbSession } from "../../../command-internal/db-connection.service.ts";
+import { USER_SCHEMA_EXCLUDED_PATTERNS } from "../../../command-internal/supabase-managed.ts";
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import type { DbLintFlags } from "./lint.command.ts";
@@ -29,10 +30,10 @@ import {
   parseLintResult,
 } from "./lint.format.ts";
 import {
+  CHECK_SCHEMA_ALL_ERRORS_SCRIPT,
   CHECK_SCHEMA_SCRIPT,
   ENABLE_PGSQL_CHECK,
   LIST_SCHEMAS_SQL,
-  MANAGED_SCHEMAS,
 } from "./lint.lint-sql.ts";
 
 const asString = (value: unknown): string =>
@@ -41,7 +42,7 @@ const asString = (value: unknown): string =>
 /** Lists the user schemas — used when `--schema` is omitted. */
 const listUserSchemas = Effect.fn("DbLint.listUserSchemas")(function* (session: DbSession) {
   const rows = yield* session
-    .query(LIST_SCHEMAS_SQL, [MANAGED_SCHEMAS])
+    .query(LIST_SCHEMAS_SQL, [USER_SCHEMA_EXCLUDED_PATTERNS])
     .pipe(
       Effect.mapError(
         (cause) =>
@@ -55,6 +56,7 @@ const listUserSchemas = Effect.fn("DbLint.listUserSchemas")(function* (session: 
 const lintDatabase = Effect.fn("DbLint.lintDatabase")(function* (
   session: DbSession,
   schemaFlags: ReadonlyArray<string>,
+  checkScript: string,
 ) {
   const output = yield* Output;
   const schemas = schemaFlags.length > 0 ? schemaFlags : yield* listUserSchemas(session);
@@ -73,7 +75,7 @@ const lintDatabase = Effect.fn("DbLint.lintDatabase")(function* (
   for (const schema of schemas) {
     yield* output.raw(`Linting schema: ${schema}\n`, "stderr");
     const rows = yield* session
-      .query(CHECK_SCHEMA_SCRIPT, [schema])
+      .query(checkScript, [schema])
       .pipe(
         Effect.mapError(
           (cause) => new DbLintQueryError({ message: `failed to query rows: ${cause.message}` }),
@@ -109,6 +111,8 @@ const runLint = Effect.fnUntraced(function* (flags: DbLintFlags, dnsResolver: "n
   // `flags.schema` is already CSV-parsed and validated by
   // `Flag.mapTryCatch(parseSchemaFlags)` at the command definition.
   const schemaFlags = flags.schema;
+  const checkScript =
+    flags.ignore.length > 0 ? CHECK_SCHEMA_ALL_ERRORS_SCRIPT : CHECK_SCHEMA_SCRIPT;
 
   const lintBody = Effect.gen(function* () {
     const cfg = yield* resolver.resolveConnection({
@@ -137,7 +141,7 @@ const runLint = Effect.fnUntraced(function* (flags: DbLintFlags, dnsResolver: "n
         );
         // Lint never commits — always roll back. A rollback failure is
         // printed to stderr, not fatal.
-        return yield* lintDatabase(session, schemaFlags).pipe(
+        return yield* lintDatabase(session, schemaFlags, checkScript).pipe(
           Effect.ensuring(
             session
               .exec("rollback")
@@ -147,7 +151,7 @@ const runLint = Effect.fnUntraced(function* (flags: DbLintFlags, dnsResolver: "n
       }),
     );
 
-    // Printed when the raw result (before level filtering) is empty; stdout stays
+    // Printed when the raw result (before level/ignore filtering) is empty; stdout stays
     // payload-only, so machine modes additionally emit the empty result envelope.
     if (results.length === 0) {
       yield* output.raw("\nNo schema errors found\n", "stderr");
@@ -157,7 +161,7 @@ const runLint = Effect.fnUntraced(function* (flags: DbLintFlags, dnsResolver: "n
       return;
     }
 
-    const filtered = filterLintResult(results, LINT_LEVEL_ENUM.toEnum(level));
+    const filtered = filterLintResult(results, LINT_LEVEL_ENUM.toEnum(level), flags.ignore);
     yield* Effect.annotateCurrentSpan({ "db.lint.issue_count": filtered.length });
 
     if (output.format === "text") {

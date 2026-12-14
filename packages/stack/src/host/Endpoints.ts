@@ -279,11 +279,8 @@ export const outputsFor = <E>(
       ["internalDatabaseUrl", "supabase_admin", "_supabase"],
     ] as const)
       outputs[name] = address("sql", "runtime").pipe(
-        Effect.flatMap(({ host, port }) =>
-          current.pipe(
-            Effect.flatMap(databasePassword),
-            Effect.map((value) => postgresUrl(host, port, role, value, database)),
-          ),
+        Effect.zipWith(current.pipe(Effect.flatMap(databasePassword)), ({ host, port }, value) =>
+          postgresUrl(host, port, role, value, database),
         ),
       );
   }

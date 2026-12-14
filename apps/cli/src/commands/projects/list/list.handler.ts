@@ -2,16 +2,11 @@ import { operationDefinitions } from "@supabase/api/effect";
 import { Effect, Option } from "effect";
 
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
-import { ProjectRefResolver } from "../../../config/project-ref.service.ts";
-import { ResolvedProject } from "../../../command-internal/command-executor.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { Output } from "../../../shared/output/output.service.ts";
-import { encodeSortedJson } from "../../../command-internal/output.encoders.ts";
 import { resolveLinkedParentRef } from "../../../command-internal/parent-project-ref.ts";
 import {
   type OutputShape,
-  encodeStructToml,
-  encodeStructYaml,
   shapeBool,
   shapeSlice,
   shapeString,
@@ -24,11 +19,7 @@ import {
   ProjectsListNetworkError,
   ProjectsListUnexpectedStatusError,
 } from "../projects.errors.ts";
-import {
-  type LinkedProject,
-  readProjectField,
-  renderProjectsListTable,
-} from "../projects.format.ts";
+import { type LinkedProject, readProjectField } from "../projects.format.ts";
 import type { ProjectsListFlags } from "./list.command.ts";
 
 /**
@@ -57,20 +48,17 @@ const LINKED_PROJECT_SHAPE: OutputShape = shapeStruct([
   ["linked", shapeBool],
 ]);
 
-const PROJECTS_LIST_SHAPE = shapeSlice(LINKED_PROJECT_SHAPE);
+export const PROJECTS_LIST_SHAPE = shapeSlice(LINKED_PROJECT_SHAPE);
 
-const PROJECTS_TOML_WRAPPER_SHAPE = shapeTomlListWrapper("projects", LINKED_PROJECT_SHAPE);
+export const PROJECTS_TOML_WRAPPER_SHAPE = shapeTomlListWrapper("projects", LINKED_PROJECT_SHAPE);
 
-export const projectsList = Effect.fn("projects.list")(function* (_flags: ProjectsListFlags) {
+export const projectsList = Effect.fn("projects.list")(function* (
+  _flags: ProjectsListFlags,
+  linkedRef: Option.Option<string>,
+) {
   const output = yield* Output;
   const outputFlag = yield* OutputFlag;
   const api = yield* CommandPlatformApi;
-  const resolver = yield* ProjectRefResolver;
-  const resolvedProject = yield* ResolvedProject;
-
-  // Loaded purely as a marker for the "linked" column; `resolveOptional` never fails or prompts.
-  const linkedRef = yield* resolver.resolveOptional(Option.none());
-  yield* resolvedProject.record(Option.getOrUndefined(linkedRef));
 
   const fetching =
     output.format === "text" ? yield* output.task("Fetching projects...") : undefined;
@@ -148,30 +136,5 @@ export const projectsList = Effect.fn("projects.list")(function* (_flags: Projec
       message: "--output env flag is not supported",
     });
   }
-  if (outputFlagFormat === "json") {
-    yield* output.raw(encodeSortedJson(projects));
-    return;
-  }
-  if (outputFlagFormat === "yaml") {
-    yield* output.raw(encodeStructYaml(projects, PROJECTS_LIST_SHAPE));
-    return;
-  }
-  if (outputFlagFormat === "toml") {
-    // Passing `undefined` (not an empty array) omits the wrapper entirely when there are no
-    // projects.
-    yield* output.raw(
-      encodeStructToml(
-        { projects: projects.length > 0 ? projects : undefined },
-        PROJECTS_TOML_WRAPPER_SHAPE,
-      ),
-    );
-    return;
-  }
-
-  if (output.format === "json" || output.format === "stream-json") {
-    yield* output.success("", { projects });
-    return;
-  }
-
-  yield* output.raw(renderProjectsListTable(projects));
+  return { output: { projects, message: "" as const } };
 });

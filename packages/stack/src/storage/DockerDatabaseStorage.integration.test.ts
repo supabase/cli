@@ -96,6 +96,10 @@ const fakeHelperEngine = (
     ChildProcessSpawner.makeHandle({
       pid: ChildProcessSpawner.ProcessId(4242),
       exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+      exitStatus: Effect.succeed({
+        _tag: "Exited" as const,
+        code: ChildProcessSpawner.ExitCode(exitCode),
+      }),
       isRunning: Effect.succeed(false),
       kill: () => Effect.void,
       stdin: Sink.drain,
@@ -322,10 +326,9 @@ const ownerDeathScenario = (mode: "instance" | "shared" | "stall-before-start") 
         "--format",
         "{{.ID}}",
       ]).pipe(
-        Effect.flatMap((value) =>
-          value.length > 0
-            ? Effect.succeed(value)
-            : new DockerTestError({ message: "Owner helper was not found" }),
+        Effect.filterOrElse(
+          (value) => value.length > 0,
+          () => new DockerTestError({ message: "Owner helper was not found" }),
         ),
       );
       if (shared)
@@ -414,14 +417,16 @@ describe.runIf(testEngine === "docker")(
                 const existed = yield* Ref.getAndSet(present, false);
                 yield* Ref.update(removals, (all) => [...all, existed]);
               }
+              const exitCode = creating
+                ? Deferred.await(release).pipe(
+                    Effect.andThen(Ref.set(present, true)),
+                    Effect.as(ChildProcessSpawner.ExitCode(0)),
+                  )
+                : Effect.succeed(ChildProcessSpawner.ExitCode(0));
               return ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(0),
-                exitCode: creating
-                  ? Deferred.await(release).pipe(
-                      Effect.andThen(Ref.set(present, true)),
-                      Effect.as(ChildProcessSpawner.ExitCode(0)),
-                    )
-                  : Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+                exitCode,
+                exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
                 isRunning: Effect.succeed(false),
                 kill: () => Effect.void,
                 stdin: Sink.drain,
@@ -495,6 +500,10 @@ describe.runIf(testEngine === "docker")(
               return ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(0),
                 exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(removed ? 1 : 0)),
+                exitStatus: Effect.succeed({
+                  _tag: "Exited" as const,
+                  code: ChildProcessSpawner.ExitCode(removed ? 1 : 0),
+                }),
                 isRunning: Effect.succeed(false),
                 kill: () =>
                   Effect.sync(() => {
@@ -581,6 +590,97 @@ describe.runIf(testEngine === "docker")(
       ),
     );
 
+    for (const [engine, created] of [
+      ["Docker", "2026-12-03T07:40:20.123456789Z"],
+      ["Podman", "2026-12-03 07:40:20.123456789 +0000 UTC"],
+    ] as const)
+      it.effect(
+        `becomes ready from the ${engine} helper log when the attach drops the ready line`,
+        () =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const fs = yield* FileSystem.FileSystem;
+              const path = yield* Path.Path;
+              const crypto = yield* SecureRandom.SecureRandom;
+              const digest = yield* Digest.Digest;
+              const root = yield* fs.makeTempDirectoryScoped({
+                prefix: "docker-helper-lost-attach-",
+              });
+              const commands: string[][] = [];
+              const spawner = ChildProcessSpawner.make((command) =>
+                Effect.gen(function* () {
+                  if (!ChildProcess.isStandardCommand(command))
+                    return yield* Effect.die("Unexpected command");
+                  const args = command.args.map(String);
+                  commands.push(args);
+                  const following = args[0] === "logs" && args[1] === "--follow";
+                  // Both engines take Unix seconds for `--since`; the start replays only from before it.
+                  const since =
+                    args[0] === "events" ? args[args.indexOf("--since") + 1] : undefined;
+                  const replaysStart = /^\d+$/u.test(since ?? "") && Number(since) <= 1796283620;
+                  const encode = (text: string) => Stream.succeed(new TextEncoder().encode(text));
+                  return ChildProcessSpawner.makeHandle({
+                    pid: ChildProcessSpawner.ProcessId(0),
+                    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+                    exitStatus: Effect.succeed({
+                      _tag: "Exited" as const,
+                      code: ChildProcessSpawner.ExitCode(0),
+                    }),
+                    isRunning: Effect.succeed(false),
+                    kill: () => Effect.void,
+                    stdin: Sink.drain,
+                    stdout:
+                      args[0] === "start"
+                        ? Stream.never
+                        : args[0] === "inspect" && args.includes("{{.Created}}")
+                          ? encode(`${created}\n`)
+                          : args[0] === "events" && replaysStart
+                            ? encode("abcdef0123456789\n")
+                            : following
+                              ? encode("supabase-helper-ready\n")
+                              : Stream.empty,
+                    stderr: Stream.empty,
+                    all: Stream.empty,
+                    getInputFd: () => Sink.drain,
+                    getOutputFd: () => Stream.empty,
+                    unref: Effect.succeed(Effect.void),
+                  });
+                }),
+              );
+              const storage = yield* makeDockerDatabaseStorage({
+                runtime: "docker",
+                target: dockerTarget,
+                stackId: "helper-lost-attach",
+                instanceId: "database",
+                instanceRoot: root,
+                root,
+                cacheRoot: path.join(root, "cache"),
+                fs,
+                path,
+                crypto,
+                digest,
+                spawner,
+                container: {
+                  prepare: () => Effect.void,
+                  prepareImage: (image) => Effect.succeed(image),
+                  ensureImage: (image) => Effect.succeed({ image, pulled: false }),
+                  launch: () => Effect.die("unused"),
+                  launchCommand: () => Effect.die("unused"),
+                },
+              });
+              yield* storage.prepare(selection.database);
+
+              yield* storage.removeData(selection.database);
+
+              const startEvents = commands.findIndex((args) => args[0] === "events");
+              expect(
+                commands.findIndex((args) => args[0] === "logs" && args[1] === "--follow"),
+              ).toBeGreaterThan(startEvents);
+              expect(commands.some((args) => args[0] === "exec")).toBe(true);
+            }),
+          ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      );
+
     it.effect("bounds helper creation and still removes the helper by name afterwards", () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -605,12 +705,14 @@ describe.runIf(testEngine === "docker")(
               const create = command.args[0] === "create";
               if (create) yield* Deferred.succeed(creating, undefined);
               const missing = command.args[0] === "rm" && !(yield* Ref.getAndSet(present, false));
+              const exitCode = create
+                ? Effect.never
+                : Effect.succeed(ChildProcessSpawner.ExitCode(missing ? 1 : 0));
               return ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(0),
                 // The daemon never answers the create.
-                exitCode: create
-                  ? Effect.never
-                  : Effect.succeed(ChildProcessSpawner.ExitCode(missing ? 1 : 0)),
+                exitCode,
+                exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
                 isRunning: Effect.succeed(create),
                 kill: () => (create ? Deferred.succeed(killed, undefined) : Effect.void),
                 stdin: Sink.drain,
@@ -1101,11 +1203,8 @@ describe.runIf(testEngine === "docker")(
             "-c",
             'descriptor=$(/usr/bin/busybox find /store -name descriptor.json -print -quit); printf corrupt > "$descriptor"',
           ]);
-          const corrupt = yield* target.restoreSnapshot(selection.database, "roundtrip").pipe(
-            Effect.matchEffect({
-              onFailure: () => Effect.succeed(true),
-              onSuccess: () => Effect.succeed(false),
-            }),
+          const corrupt = yield* Effect.isFailure(
+            target.restoreSnapshot(selection.database, "roundtrip"),
           );
           expect(corrupt).toBe(true);
           yield* source.saveSnapshot(selection.database, "roundtrip");

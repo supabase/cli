@@ -826,6 +826,48 @@ describe("stack shadow databases", () => {
     );
   }
 
+  it.live("refuses webhooks with pg_net excluded before starting a shadow database", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-shadow-preload-" });
+      const roots: string[] = [];
+      yield* fs.makeDirectory(path.join(root, "supabase"), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(root, "supabase", "config.toml"),
+        '[local.services.database]\nexclude_preload_libraries = ["pg_net"]\n',
+      );
+      const context = yield* loadLocalProjectContext(root, (message) => message).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            runtimeInfoLayer,
+            mockCommandSettings({ workdir: root, supabaseHome: root }),
+            cliConfigValuesTestLayer,
+          ),
+        ),
+      );
+      const setup = { ...input(fs, path, root, { webhooksEnabled: true }), context };
+
+      const error = yield* stackWithShadowDatabase(setup, () => Effect.void, {
+        runtime: "native",
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            recordingApi(roots, []),
+            stackCatalogSetupLayer,
+            dbConnectionLayer,
+            runtimeInfoLayer,
+            mockCommandSettings({ workdir: root, supabaseHome: root }),
+            mockOutput().layer,
+          ),
+        ),
+        Effect.flip,
+      );
+
+      expect(error.message).toContain("Database webhooks need pg_net; remove pg_net");
+    }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+  );
+
   it.live("refuses an unpinned OrioleDB version before creating a shadow stack", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

@@ -5,10 +5,7 @@ import { Agent, type Dispatcher } from "undici";
 
 import type { DbConnectError } from "./db-connection.errors.ts";
 
-/**
- * `RequestInit` plus the per-request connection options each runtime honours: Bun reads `tls`,
- * Node's fetch reads an undici `dispatcher`.
- */
+/** `RequestInit` plus the connection options each runtime reads: Bun `tls`, Node `dispatcher`. */
 export interface TlsFetchRequestInit extends RequestInit {
   tls?: { ca?: string; serverName?: string };
   dispatcher?: Dispatcher;
@@ -19,10 +16,7 @@ export const runsOnBun = process.versions.bun !== undefined;
 
 const caAgents = new Map<string, Agent>();
 
-/**
- * Fetch options that make the request trust only `ca`: both Bun's `tls.ca` and Node's `ca` option
- * replace the default roots, so the connection accepts nothing else.
- */
+/** Fetch options that make the request trust only `ca`, replacing the default roots. */
 export function trustCaInit(ca: string): TlsFetchRequestInit {
   if (runsOnBun) return { tls: { ca } };
   let agent = caAgents.get(ca);

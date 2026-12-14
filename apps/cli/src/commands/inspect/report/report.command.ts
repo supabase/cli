@@ -37,14 +37,7 @@ export const inspectReportCommand = Command.make("report", config).pipe(
     compose({ operations: [], noApiEffectFlags: ["output-dir"] }, dbConfig, branchResolution),
   ),
   Command.withHandler((flags) =>
-    inspectReport(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "output-dir": flags.outputDir,
-        },
-      }),
-      withJsonErrorHandling,
-    ),
+    inspectReport(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(Layer.merge(inspectBaseLayer, commandRuntimeLayer(["inspect", "report"]))),
   Command.provide(cliConfigValuesLayer),

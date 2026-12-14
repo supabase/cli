@@ -36,10 +36,7 @@ export default fileURLToPath(new URL("./libpg-query.wasm", import.meta.url));`,
   },
 };
 
-/**
- * Bun resolves `jsonc-parser` to its UMD entry for the Node target, whose relative `require`
- * calls the bundler cannot follow; its ESM entry bundles cleanly.
- */
+/** Bun resolves `jsonc-parser` to a UMD entry that cannot bundle; its ESM entry bundles cleanly. */
 const jsoncParserEsm: Bun.BunPlugin = {
   name: "jsonc-parser-esm",
   setup(build) {

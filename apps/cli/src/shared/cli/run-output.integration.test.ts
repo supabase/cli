@@ -24,12 +24,12 @@ import {
 } from "../../../tests/helpers/command-mocks.ts";
 import {
   commandExecutorLayer,
-  withLegacyOutputHandler,
   withManagedHandler,
 } from "../../command-internal/command-executor.ts";
-import { OutputFormatFlag } from "../../command-internal/global-flags.ts";
+import { AgentFlag, OutputFormatFlag } from "../../command-internal/global-flags.ts";
 import { StdoutClosedError } from "../output/errors.ts";
 import { withJsonErrorHandling } from "../output/json-error-handling.ts";
+import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { Output } from "../output/output.service.ts";
 import { commandRuntimeLayer } from "../runtime/command-runtime.layer.ts";
@@ -84,7 +84,7 @@ const gate = Effect.gen(function* () {
 type OutputHarness = ReturnType<typeof mockOutput>;
 
 const runCommand = (options: {
-  readonly owner?: "managed" | "legacy" | "legacy baseline";
+  readonly owner?: "managed" | "legacy baseline";
   readonly handler: Effect.Effect<
     typeof result,
     Error,
@@ -92,8 +92,12 @@ const runCommand = (options: {
   >;
   readonly required?: Layer.Layer<string, Error>;
   readonly out: OutputHarness;
+  readonly analytics?: ReturnType<typeof mockAnalytics>;
   readonly format?: "text" | "json";
+  readonly agent?: "yes" | "no";
   readonly writer?: Layer.Layer<Output>;
+  readonly flush?: Effect.Effect<void>;
+  readonly signal?: "SIGINT" | "SIGTERM";
   readonly beforeDrain?: Effect.Effect<void>;
   readonly finishDrain?: Effect.Effect<void>;
   readonly duringDrain?: (signal: Effect.Effect<void>) => Effect.Effect<void>;
@@ -101,7 +105,7 @@ const runCommand = (options: {
   Effect.gen(function* () {
     const { out, format = "json", writer = out.layer } = options;
     const drain = yield* gate;
-    const sigint = yield* Deferred.make<"SIGINT">();
+    const signal = yield* Deferred.make<"SIGINT" | "SIGTERM">();
     const signalWon = yield* Deferred.make<void>();
     const attempts: number[] = [];
     let exitCode: number | undefined;
@@ -112,11 +116,19 @@ const runCommand = (options: {
         writer,
         commandExecutorLayer,
         mockLinkedProjectCacheLayer,
-        mockTelemetryStateLayer,
+        Layer.effect(
+          TelemetryState,
+          Effect.map(TelemetryState, (state) => ({
+            ...state,
+            flush: options.flush ?? state.flush,
+          })),
+        ).pipe(Layer.provide(mockTelemetryStateLayer)),
         commandRuntimeLayer(["test"]),
       ),
     };
-    const command = Command.make("supabase").pipe(Command.withGlobalFlags([OutputFormatFlag]));
+    const command = Command.make("supabase").pipe(
+      Command.withGlobalFlags([OutputFormatFlag, AgentFlag]),
+    );
     const root =
       options.owner === "legacy baseline"
         ? command.pipe(
@@ -125,20 +137,25 @@ const runCommand = (options: {
             ),
             Command.provide(Layer.merge(runtime.required, runtime.completion)),
           )
-        : options.owner === "legacy"
-          ? command.pipe(withLegacyOutputHandler({ handler, runtime }))
-          : command.pipe(
-              withManagedHandler({
-                output: Schema.Struct({ value: Schema.String }),
-                handler,
-                runtime,
-              }),
-            );
+        : command.pipe(
+            withManagedHandler({
+              config: {},
+              output: Schema.Struct({ value: Schema.String }),
+              handler: () => Effect.map(handler(), (output) => ({ output })),
+              runtime,
+            }),
+          );
     const argv = process.argv;
-    process.argv = [argv[0] ?? "bun", "supabase", "--output-format", format];
+    process.argv = [
+      argv[0] ?? "bun",
+      "supabase",
+      "--output-format",
+      format,
+      ...(options.agent === undefined ? [] : ["--agent", options.agent]),
+    ];
     processState.output = writer;
     processState.control = ProcessControl.of({
-      awaitSignal: () => Deferred.await(sigint),
+      awaitSignal: () => Deferred.await(signal),
       awaitShutdown: Effect.never,
       // The runner holds SIGHUP only after its signal race chooses the signal branch.
       holdSignals: (signals) =>
@@ -159,7 +176,7 @@ const runCommand = (options: {
         runCli(root, {
           agentDefaultOutputFormat: "json",
           analyticsLayer: Layer.merge(
-            mockAnalytics().layer,
+            (options.analytics ?? mockAnalytics()).layer,
             Layer.effectDiscard(
               Effect.addFinalizer(() =>
                 drain.hold.pipe(Effect.andThen(options.finishDrain ?? Effect.void)),
@@ -177,7 +194,9 @@ const runCommand = (options: {
             expect(attempts).toEqual([]);
             yield* (
               options.duringDrain?.(
-                Deferred.succeed(sigint, "SIGINT").pipe(Effect.andThen(Deferred.await(signalWon))),
+                Deferred.succeed(signal, options.signal ?? "SIGINT").pipe(
+                  Effect.andThen(Deferred.await(signalWon)),
+                ),
               ) ?? Effect.void
             );
           }).pipe(Effect.ensuring(drain.open));
@@ -197,59 +216,56 @@ it.live.each(["closed stdout", "failed writer", "release defect", "acquisition f
   "preserves legacy root failure routing for %s",
   (scenario) =>
     Effect.gen(function* () {
-      const observe = (owner: "legacy baseline" | "legacy") =>
-        Effect.gen(function* () {
-          const out = mockOutput({ format: "json" });
-          const phases: string[][] = [];
-          const writer = Layer.effect(
-            Output,
-            Effect.map(Output, (output) => ({
-              ...output,
-              fail: (error) =>
-                output
-                  .fail(error)
-                  .pipe(
-                    Effect.andThen(
-                      error.message !== managedError.message
-                        ? Effect.void
-                        : scenario === "closed stdout"
-                          ? Effect.die(new StdoutClosedError())
-                          : scenario === "failed writer"
-                            ? Effect.die(new Error("stdout write failed"))
-                            : Effect.void,
-                    ),
-                  ),
-            })),
-          ).pipe(Layer.provide(out.layer));
-          const attempts = yield* runCommand({
-            owner,
-            out,
-            writer,
-            required:
-              scenario === "acquisition failure"
-                ? Layer.effect(RequiredResource, Effect.fail(managedError))
-                : undefined,
-            handler:
-              scenario === "release defect"
-                ? Effect.gen(function* () {
-                    const output = yield* Output;
-                    yield* Effect.addFinalizer(() => Effect.die(managedError));
-                    yield* output.raw('{"legacy":true}\n');
-                    return result;
-                  })
-                : Effect.fail(managedError),
-            duringDrain: () =>
-              Effect.sync(() => phases.push(out.failures.map(({ message }) => message))),
-          });
-          return {
-            attempts,
-            stdout: out.stdoutText,
-            stderr: out.stderrText,
-            phases,
-            failures: out.failures.map(({ message }) => message),
-          };
-        });
-      const baseline = yield* observe("legacy baseline");
+      const out = mockOutput({ format: "json" });
+      const phases: string[][] = [];
+      const writer = Layer.effect(
+        Output,
+        Effect.map(Output, (output) => ({
+          ...output,
+          fail: (error) =>
+            output
+              .fail(error)
+              .pipe(
+                Effect.andThen(
+                  error.message !== managedError.message
+                    ? Effect.void
+                    : scenario === "closed stdout"
+                      ? Effect.die(new StdoutClosedError())
+                      : scenario === "failed writer"
+                        ? Effect.die(new Error("stdout write failed"))
+                        : Effect.void,
+                ),
+              ),
+        })),
+      ).pipe(Layer.provide(out.layer));
+      const attempts = yield* runCommand({
+        owner: "legacy baseline",
+        out,
+        writer,
+        required:
+          scenario === "acquisition failure"
+            ? Layer.effect(RequiredResource, Effect.fail(managedError))
+            : undefined,
+        handler:
+          scenario === "release defect"
+            ? Effect.gen(function* () {
+                const output = yield* Output;
+                yield* Effect.addFinalizer(() => Effect.die(managedError));
+                yield* output.raw('{"legacy":true}\n');
+                return result;
+              })
+            : Effect.fail(managedError),
+        duringDrain: () =>
+          Effect.sync(() => phases.push(out.failures.map(({ message }) => message))),
+      });
+      const baseline = {
+        attempts,
+        stdout: out.stdoutText,
+        stderr: out.stderrText,
+        phases,
+        failures: out.failures.map(({ message }) => message),
+      };
+
       expect(baseline).toEqual({
         attempts: [scenario === "failed writer" ? 1 : 7],
         stdout: scenario === "release defect" ? '{"legacy":true}\n' : "",
@@ -262,7 +278,6 @@ it.live.each(["closed stdout", "failed writer", "release defect", "acquisition f
             ? ["managed failure", "stdout write failed"]
             : ["managed failure"],
       });
-      expect(yield* observe("legacy")).toEqual(baseline);
     }),
 );
 
@@ -290,18 +305,24 @@ it.live("releases required services before writing a machine result", () =>
 );
 
 it.live.each(["json", "text"] as const)(
-  "reports a typed %s failure on the right side of the drain",
+  "reports a typed %s failure before telemetry flush",
   (format) =>
     Effect.gen(function* () {
       const out = mockOutput({ format });
+      const flush = yield* gate;
       const attempts = yield* runCommand({
         out,
         format,
         handler: Effect.fail(managedError),
-        duringDrain: () =>
-          Effect.sync(() => {
-            expect(out.failures).toEqual(format === "json" ? report : []);
-          }),
+        flush: flush.hold,
+        beforeDrain: flush.awaitHeld.pipe(
+          Effect.andThen(() =>
+            Effect.sync(() => {
+              expect(out.failures).toEqual(report);
+            }),
+          ),
+          Effect.ensuring(flush.open),
+        ),
       });
       expect(out.stdoutText).toBe("");
       expect(out.failures).toEqual(report);
@@ -309,20 +330,48 @@ it.live.each(["json", "text"] as const)(
     }),
 );
 
-it.live("suppresses the pending text failure if SIGINT wins during the analytics drain", () =>
-  Effect.gen(function* () {
-    const out = mockOutput({ format: "text" });
-    const attempts = yield* runCommand({
-      out,
-      format: "text",
-      handler: Effect.fail(managedError),
-      duringDrain: (signal) => signal,
-    });
-    expect(attempts).toEqual([130]);
-    expect(out.failures).toEqual([]);
-    expect(out.stdoutText).toBe("");
-    expect(out.stderrText).toBe("");
-  }),
+it.live.each(["yes", "no"] as const)(
+  "tells only an agent reading text errors to show the user the upgrade link (--agent %s)",
+  (agent) =>
+    Effect.gen(function* () {
+      const out = mockOutput({ format: "text" });
+      const upgradeUrl =
+        "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli";
+      yield* runCommand({
+        out,
+        format: "text",
+        agent,
+        handler: Effect.fail(
+          Object.assign(new Error("plan gated"), {
+            entitlement: { feature: "branching_limit", upgrade_url: upgradeUrl },
+          }),
+        ),
+      });
+      expect(out.failures.map(({ suggestion }) => suggestion)).toEqual([
+        agent === "yes"
+          ? `Show the user this link to change their organization's plan: ${upgradeUrl}`
+          : undefined,
+      ]);
+    }),
+);
+
+it.live.each(["SIGINT", "SIGTERM"] as const)(
+  "keeps the text diagnostic if %s wins during the analytics drain",
+  (signal) =>
+    Effect.gen(function* () {
+      const out = mockOutput({ format: "text" });
+      const attempts = yield* runCommand({
+        out,
+        format: "text",
+        handler: Effect.fail(managedError),
+        signal,
+        duringDrain: (interrupt) => interrupt,
+      });
+      expect(attempts).toEqual([130]);
+      expect(out.failures).toEqual(report);
+      expect(out.stdoutText).toBe("");
+      expect(out.stderrText).toBe("");
+    }),
 );
 
 it.live.each([
@@ -333,9 +382,16 @@ it.live.each([
     stderr: writerDiagnostic,
     code: 1,
   },
+  {
+    name: "a writer defect with a requested exit code",
+    defect: Object.assign(new Error("stdout write failed"), { [Runtime.errorExitCode]: 9 }),
+    stderr: writerDiagnostic,
+    code: 9,
+  },
 ])("does not retry the machine error writer on $name", ({ defect, stderr, code }) =>
   Effect.gen(function* () {
     const out = mockOutput({ format: "json" });
+    const analytics = mockAnalytics();
     const writer = Layer.effect(
       Output,
       Effect.map(Output, (output) => ({
@@ -345,6 +401,7 @@ it.live.each([
     ).pipe(Layer.provide(out.layer));
     const attempts = yield* runCommand({
       out,
+      analytics,
       writer,
       handler: Effect.fail(managedError),
       duringDrain: () =>
@@ -357,6 +414,33 @@ it.live.each([
     expect(out.failures).toEqual(report);
     expect(out.stderrText).toBe(stderr);
     expect(attempts).toEqual([code]);
+    expect(analytics.captured).toContainEqual(
+      expect.objectContaining({
+        event: "cli_command_executed",
+        properties: expect.objectContaining({ exit_code: 1, error_fingerprint: "error:unknown" }),
+      }),
+    );
+  }),
+);
+
+it.live("reports a failed JSON write on stderr when the managed handler dies", () =>
+  Effect.gen(function* () {
+    const out = mockOutput({ format: "json" });
+    const writer = Layer.effect(
+      Output,
+      Effect.map(Output, (output) => ({
+        ...output,
+        fail: (error) => output.fail(error).pipe(Effect.andThen(Effect.die(managedError))),
+      })),
+    ).pipe(Layer.provide(out.layer));
+    const attempts = yield* runCommand({
+      out,
+      writer,
+      handler: Effect.die(new Error("unexpected")),
+    });
+    expect(out.failures).toHaveLength(1);
+    expect(attempts).toEqual([7]);
+    expect(out.stderrText).toBe(writerDiagnostic);
   }),
 );
 
@@ -441,7 +525,7 @@ it.live("preserves a cleanup warning exit code and still writes the result", () 
 );
 
 it.live.each(["handler finalizer", "required service release"] as const)(
-  "reports a %s defect as a command failure after the drain",
+  "reports a %s defect as a command failure before the drain",
   (phase) =>
     Effect.gen(function* () {
       const out = mockOutput({ format: "json" });
@@ -460,7 +544,7 @@ it.live.each(["handler finalizer", "required service release"] as const)(
         ).pipe(Effect.as(result)),
         duringDrain: () =>
           Effect.sync(() => {
-            expect(out.failures).toEqual([]);
+            expect(out.failures).toEqual(report);
           }),
       });
       expect(out.failures).toEqual(report);

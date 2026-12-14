@@ -94,6 +94,17 @@ const scenarios: ReadonlyArray<Scenario> = [
     envValue: "https://env.example/hook",
     decodedEnvValue: "https://env.example/hook",
   },
+  {
+    name: "a custom third-party issuer field",
+    key: familyKey("authThirdPartyCustom", "keycloak", "issuer_url"),
+    optional: true,
+    base: '[auth.third_party.custom.keycloak]\nenabled = true\nissuer_url = "https://base.example"\n',
+    remote:
+      '[remotes.staging.auth.third_party.custom.keycloak]\nissuer_url = "https://remote.example"\n',
+    remoteValue: "https://remote.example",
+    envValue: "https://env.example",
+    decodedEnvValue: "https://env.example",
+  },
 ];
 
 const expected = (scenario: Scenario, value: unknown) =>

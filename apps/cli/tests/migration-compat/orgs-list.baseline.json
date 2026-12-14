@@ -1,0 +1,54 @@
+{
+  "revision": "7cfd8db34b4fd7714f205ebb85a636c0d37b6332",
+  "argv": ["orgs", "list", "--output-format", "<format>"],
+  "cases": {
+    "populated/json": {
+      "exitCode": 0,
+      "stdout": "{\"organizations\":[{\"id\":\"fixture-org\",\"slug\":\"fixture-org\",\"name\":\"Fixture Org\"}],\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    },
+    "empty/json": {
+      "exitCode": 0,
+      "stdout": "{\"organizations\":[],\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    },
+    "denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"OrgsListUnexpectedStatusError\",\"message\":\"unexpected list organizations status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    },
+    "env/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"OrgsEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"}}\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    },
+    "populated/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"organizations\":[{\"id\":\"fixture-org\",\"slug\":\"fixture-org\",\"name\":\"Fixture Org\"}],\"message\":\"\"},\"timestamp\":\"2026-12-10T17:30:04.961Z\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    },
+    "empty/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"organizations\":[],\"message\":\"\"},\"timestamp\":\"2026-12-10T17:30:05.061Z\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    },
+    "denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"OrgsListUnexpectedStatusError\",\"message\":\"unexpected list organizations status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-10T17:30:05.161Z\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    },
+    "env/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"OrgsEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-10T17:30:05.269Z\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/organizations"]
+    }
+  }
+}

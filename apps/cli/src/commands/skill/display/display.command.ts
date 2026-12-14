@@ -40,6 +40,10 @@ export const skillDisplayCommand = Command.make("display", config).pipe(
       command: "supabase skill display --output-format json",
       description: "Return the overview in a markdown field",
     },
+    {
+      command: "supabase skill display migrations",
+      description: "Print the schema-change workflow",
+    },
   ]),
   withPermissions({ operations: [] }),
   Command.withHandler(skillDisplayHandler),

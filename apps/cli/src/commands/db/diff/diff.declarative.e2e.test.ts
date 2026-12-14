@@ -65,8 +65,7 @@ const overrideStackPortsIn = (projectDir: string) =>
 // Regression coverage: `filterPublicBuiltInDefaults()` treated PUBLIC's implicit built-in
 // privilege as a no-op on both sides of a diff, so a declarative schema's `REVOKE ... FROM
 // PUBLIC` on a function was silently dropped from the generated migration. Fixed upstream in
-// @supabase/pg-delta@1.0.0-alpha.33. Uses local Docker-stack e2e coverage; see AGENTS.md's "E2e
-// tests" section.
+// @supabase/pg-delta@1.0.0-alpha.33. Uses local Docker-stack e2e coverage.
 describe("supabase db diff (e2e, pg-delta declarative privileges)", () => {
   it.live(
     "keeps REVOKE ... FROM PUBLIC on a function when diffing a declarative schema against local",

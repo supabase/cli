@@ -200,19 +200,17 @@ function generateStackApi(workdir: string) {
     open: () => Effect.succeed(stack),
     discover: () => Effect.die("unused"),
     find: () =>
-      Effect.succeed(
-        Option.some({
-          definition: {
-            id: stack.id,
-            identity,
-            runtime: "native",
-            instances: [],
-            composition,
-            lifetime: "detached" as const,
-          },
-          host: undefined,
-        }),
-      ),
+      Effect.succeedSome({
+        definition: {
+          id: stack.id,
+          identity,
+          runtime: "native",
+          instances: [],
+          composition,
+          lifetime: "detached" as const,
+        },
+        host: undefined,
+      }),
     findDeleted: () => Effect.die("unused"),
   });
 }
@@ -333,7 +331,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
           target,
         } satisfies ResolvedDbConnection;
       }),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
   const runtimeInfo = mockRuntimeInfo({ platform: "linux" });
   const processControl = mockProcessControl();
@@ -577,7 +575,9 @@ describe("db schema declarative generate integration", () => {
       expect(stripAnsi(s.out.stderrText)).toContain(
         "WARNING: found declarative schema files in supabase/database, but the default declarative directory is now supabase/schemas.",
       );
-      expect(stripAnsi(s.out.stderrText)).toContain('declarative_schema_path = "./database"');
+      expect(stripAnsi(s.out.stderrText)).toContain(
+        'Set `experimental.pgdelta.declarative_schema_path` to `"./database"` in supabase/config.jsonc',
+      );
     }).pipe(Effect.provide(s.layer));
   });
 
@@ -1100,6 +1100,7 @@ describe("db schema declarative generate permissions through the real resolver a
   const asLines = (requests: ReadonlyArray<StubbedRequest>) =>
     requests.map(({ method, path }) => `${method} ${path}`);
   const loginRoleRequest = `POST /v1/projects/${VALID_REF}/cli/login-role`;
+  const banListRequest = `POST /v1/projects/${VALID_REF}/network-bans/retrieve`;
   const poolerRequest = `GET /v1/projects/${VALID_REF}/config/database/pooler`;
   const cacheRequest = `GET https://api.supabase.com/v1/projects/${VALID_REF}`;
   const cacheCalls = (calls: ReadonlyArray<{ readonly method: string; readonly url: string }>) =>
@@ -1225,7 +1226,7 @@ describe("db schema declarative generate permissions through the real resolver a
         flags({ remote: Option.some({ _tag: "Ref", ref: VALID_REF } as const) }),
       ).pipe(Effect.provide(s.layer));
       expect(s.engineExportCalls).toHaveLength(1);
-      expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
       assertPermissionDrift({
         command: "db schema declarative generate",
         activeFlags: { remote: VALID_REF },

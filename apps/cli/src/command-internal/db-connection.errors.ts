@@ -65,6 +65,11 @@ export class DbExecError extends Data.TaggedError("DbExecError")<{
    * renders a `^` caret under it.
    */
   readonly position?: number;
+  /**
+   * Postgres `Hint` field of a server error response. Translated with the server locale, but
+   * setting names inside it stay in English.
+   */
+  readonly hint?: string;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.dbFinding;

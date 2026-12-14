@@ -451,21 +451,21 @@ export const makeStorageGateway = Effect.fnUntraced(function* (opts: {
       return HttpClientResponse.stream(
         httpClient.execute(req).pipe(
           Effect.mapError(networkError),
-          Effect.flatMap((response) =>
-            response.status === 200
-              ? Effect.succeed(response)
-              : response.text.pipe(
-                  Effect.mapError(networkError),
-                  Effect.flatMap((body) =>
-                    Effect.fail(
-                      new StorageGatewayStatusError({
-                        status: response.status,
-                        body,
-                        message: `Error status ${response.status}: ${body}`,
-                      }),
-                    ),
+          Effect.filterOrElse(
+            (response) => response.status === 200,
+            (response) =>
+              response.text.pipe(
+                Effect.mapError(networkError),
+                Effect.flatMap((body) =>
+                  Effect.fail(
+                    new StorageGatewayStatusError({
+                      status: response.status,
+                      body,
+                      message: `Error status ${response.status}: ${body}`,
+                    }),
                   ),
                 ),
+              ),
           ),
         ),
       ).pipe(
