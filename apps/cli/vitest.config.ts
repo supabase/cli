@@ -31,8 +31,8 @@ const E2E_EXCLUSIVE_FILES = [
   "src/commands/db/start/start.roles.e2e.test.ts",
 ];
 
-/** E2e files that drive the Node bundle, which only the `e2e-node` project builds against. */
-const NODE_BUNDLE_FILES = ["src/shared/cli/node-bundle.e2e.test.ts"];
+/** E2e files that run the CLI from source under Node, which only the `e2e-node` project covers. */
+const NODE_SOURCE_FILES = ["src/shared/cli/node-source.e2e.test.ts"];
 
 // Workspace packages such as @supabase/config publish a `bun` export condition
 // pointing at their TypeScript source; without it, Vite falls through to `default`
@@ -93,7 +93,7 @@ export default defineConfig({
           name: "e2e",
           env: UNSET_STACK_SELECTORS,
           include: ["**/*.e2e.test.ts"],
-          exclude: [...configDefaults.exclude, ...E2E_EXCLUSIVE_FILES, ...NODE_BUNDLE_FILES],
+          exclude: [...configDefaults.exclude, ...E2E_EXCLUSIVE_FILES, ...NODE_SOURCE_FILES],
           fileParallelism: e2eWorkers > 1,
           maxWorkers: e2eWorkers,
           setupFiles: ["tests/e2e-setup.ts"],
@@ -119,10 +119,10 @@ export default defineConfig({
       },
       {
         test: {
-          // Needs `supabase#build:node` output; CI runs it in its own job.
+          // Runs the CLI from source under Node, with no build; CI runs it in its own job.
           name: "e2e-node",
           env: UNSET_STACK_SELECTORS,
-          include: NODE_BUNDLE_FILES,
+          include: NODE_SOURCE_FILES,
           fileParallelism: false,
           maxWorkers: 1,
           globalSetup: ["../../packages/stack/tests/docker-volume-run.ts"],
