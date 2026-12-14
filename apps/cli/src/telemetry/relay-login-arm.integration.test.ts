@@ -291,6 +291,21 @@ describe("relay login arm", () => {
     }).pipe(Effect.provide(BunServices.layer));
   });
 
+  it.live("leaves the login session off events while the relay switch is off", () => {
+    const server = posthog(variant("relay"));
+    return Effect.gen(function* () {
+      yield* inProcess(
+        Effect.gen(function* () {
+          yield* reportRelayLoginSession({ sessionId: "0b8e6c1e-7f0a-4b7e-9f39-2d0c5a1e4b11" });
+          yield* Analytics.use((analytics) => analytics.capture("cli_login_completed"));
+        }),
+        { http: server.layer },
+      );
+      expect(server.events).toHaveLength(1);
+      expect(server.events[0]?.properties).not.toHaveProperty("login_session_id");
+    }).pipe(Effect.provide(BunServices.layer));
+  });
+
   it.live(
     "puts the login session on the events sent after it is reported, in that run only",
     () => {
@@ -304,9 +319,9 @@ describe("relay login arm", () => {
             yield* Analytics.use((analytics) => analytics.capture("cli_login_completed"));
             yield* sendCommandEvent;
           }),
-          { http: server.layer },
+          { http: server.layer, env: SWITCH_ON },
         );
-        yield* inProcess(sendCommandEvent, { http: server.layer });
+        yield* inProcess(sendCommandEvent, { http: server.layer, env: SWITCH_ON });
         expect(
           server.events.map(({ event, properties }) => [event, properties["login_session_id"]]),
         ).toEqual([

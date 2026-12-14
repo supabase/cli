@@ -397,7 +397,8 @@ export const analyticsLayerFor = (mode: ProjectStateMode) =>
       ).pipe(
         Context.add(RelayLoginArm, {
           read: readRelayLoginArm,
-          reportSession: ({ sessionId }) => Ref.set(loginSessionId, sessionId),
+          reportSession: ({ sessionId }) =>
+            relayLoginEnabled ? Ref.set(loginSessionId, sessionId) : Effect.void,
         }),
       );
     }),
