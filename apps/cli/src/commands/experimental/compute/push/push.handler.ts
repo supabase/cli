@@ -1,6 +1,7 @@
 import { cliConfigFormatForPath } from "@supabase/config/internal";
 import { Effect, FileSystem, Option, Path, type Schedule } from "effect";
 import { Output } from "../../../../shared/output/output.service.ts";
+import { escapeControlCharacters } from "../../../../shared/output/escape-control-characters.ts";
 import { emitSuccessTrailer } from "../../../../shared/cli/success-trailer.ts";
 import { renderComputeDetails } from "../compute.format.ts";
 import {
@@ -18,10 +19,7 @@ import {
   formatBytes,
   packageComputeDirectory,
 } from "../../../../shared/compute/compute-package.ts";
-import {
-  compileComputeExclude,
-  type ComputeExcludeMatcher,
-} from "../../../../shared/compute/compute-exclude.ts";
+import { compileComputeExclude } from "../../../../shared/compute/compute-exclude.ts";
 import { displayPath } from "../../../../shared/compute/compute-paths.ts";
 import type { ComputeEntry } from "../../../../shared/compute/compute-config.ts";
 import {
@@ -271,7 +269,6 @@ const resolveMain = Effect.fnUntraced(function* (options: {
   readonly runtime: string;
   readonly sourceDir: string;
   readonly sourceDisplay: string;
-  readonly exclude: ComputeExcludeMatcher;
 }) {
   if (options.recorded === undefined) {
     return undefined;
@@ -287,16 +284,17 @@ const resolveMain = Effect.fnUntraced(function* (options: {
     });
   }
 
-  const main = options.recorded.trim().replace(/^(\.\/)+/u, "");
+  const main = options.recorded.replace(/^(\.\/)+/u, "");
   const segments = main.split("/");
   if (
     main === "" ||
     main.includes("\\") ||
+    main.includes("\0") ||
     main.startsWith("/") ||
     segments.some((segment) => segment === "" || segment === "." || segment === "..")
   ) {
     return yield* new InvalidComputeMainError({
-      detail: `${options.config.path} records main = "${options.recorded}" for "${options.name}", which is not a path inside ${options.sourceDisplay}.`,
+      detail: `${options.config.path} records main = ${JSON.stringify(options.recorded)} for "${options.name}", which is not a path inside ${options.sourceDisplay}.`,
       suggestion: `Set ${setting} to a path relative to ${options.sourceDisplay}, written with forward slashes, such as "hello/index.ts".`,
     });
   }
@@ -316,15 +314,6 @@ const resolveMain = Effect.fnUntraced(function* (options: {
     return yield* new InvalidComputeMainError({
       detail: `${setting} names ${display}, which is not a file.`,
       suggestion: `Set ${setting} to the file the runtime starts from.`,
-    });
-  }
-  const excluded = segments.some((_, index) =>
-    options.exclude.excludes(segments.slice(0, index + 1).join("/"), index < segments.length - 1),
-  );
-  if (excluded) {
-    return yield* new InvalidComputeMainError({
-      detail: `${setting} names ${display}, which ${settingRef(options.config, options.name, "exclude")} leaves out of the upload.`,
-      suggestion: `Narrow ${settingRef(options.config, options.name, "exclude")} so ${main} is packaged.`,
     });
   }
   return main;
@@ -486,7 +475,6 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
     runtime,
     sourceDir: compute.sourceDir,
     sourceDisplay,
-    exclude,
   });
 
   yield* Effect.annotateCurrentSpan({
@@ -513,7 +501,7 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
     // The excluded count rides along on the same line, and only when patterns are configured:
     // an over-broad pattern is otherwise visible only as a file count nobody had a number to
     // compare against, and by then the archive is already uploaded.
-    const mainNote = main === undefined ? "" : `, main ${main}`;
+    const mainNote = main === undefined ? "" : `, main ${escapeControlCharacters(main)}`;
     const excludedNote = exclude.active
       ? `, excluded ${packaged.excludedCount} ${packaged.excludedCount === 1 ? "path" : "paths"}`
       : "";
@@ -538,6 +526,16 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
         suggestion: excludedSomething
           ? `Narrow ${settingRef(config, name, "exclude")} in ${config.path} so the files the build needs are packaged.`
           : addYourCode(sourceDisplay),
+      });
+    }
+
+    // Checked against the archive rather than the disk: `exclude` can drop the file or a link's
+    // target, and a case-insensitive checkout accepts a spelling the archive doesn't carry.
+    if (main !== undefined && !packaged.containsFile(main)) {
+      const setting = settingRef(config, name, "main");
+      return yield* new InvalidComputeMainError({
+        detail: `${setting} names ${sourceDisplay}/${main}, which is not a file in the packaged upload.`,
+        suggestion: `Check the spelling of ${setting}, and narrow ${settingRef(config, name, "exclude")} if it leaves the file or a link's target out.`,
       });
     }
 
