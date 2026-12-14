@@ -15,11 +15,17 @@ const finding = {
   cache_key: "fixture",
 };
 
+const detailedFinding = {
+  ...finding,
+  categories: [],
+  metadata: { schema: "public", name: "example", type: "table" },
+};
+
 export const dbAdvisors: Scenario = {
   name: "db-advisors",
   argv: ["db", "advisors", "--agent=no", "--output-format", "<format>"],
   cases: formats.flatMap((format) =>
-    ["all", "empty", "threshold", "denied"].map((kind): ScenarioCase => ({
+    ["all", "empty", "threshold", "denied", "details"].map((kind): ScenarioCase => ({
       name: `${format}/${kind}`,
       format,
       exitCode: kind === "threshold" || kind === "denied" ? 1 : 0,
@@ -27,7 +33,7 @@ export const dbAdvisors: Scenario = {
       routes: {
         [`GET ${project}/advisors/security`]: {
           required: true,
-          body: { lints: kind === "empty" ? [] : [finding] },
+          body: { lints: kind === "empty" ? [] : [kind === "details" ? detailedFinding : finding] },
         },
         [`GET ${project}/advisors/performance`]:
           kind === "denied"
@@ -43,40 +49,52 @@ export const dbLint: Scenario = {
   name: "db-lint",
   argv: ["db", "lint", "--agent=no", "--output-format", "<format>", "-s", "public", "<pg>"],
   cases: formats.flatMap((format) =>
-    ["empty", "filtered", "issues", "threshold", "failure"].map((kind): ScenarioCase => ({
-      name: `${format}/${kind}`,
-      format,
-      exitCode: kind === "threshold" || kind === "failure" ? 1 : 0,
-      args:
-        kind === "filtered"
-          ? ["--level", "error"]
-          : kind === "threshold"
-            ? ["--fail-on", "warning"]
-            : [],
-      routes: {},
-      pg:
-        kind === "failure"
-          ? { type: "error", error: { code: "42501", message: "fixture denied" } }
-          : {
-              type: "fixture",
-              fixture: {
-                columns: ["proname", "plpgsql_check_function"],
-                typeOids: [25, 25],
-                rows:
-                  kind === "empty"
-                    ? []
-                    : [
-                        [
-                          "example",
-                          JSON.stringify({
-                            issues: [
-                              { level: "warning", message: "fixture warning", sqlState: "42703" },
-                            ],
-                          }),
+    ["empty", "filtered", "issues", "threshold", "failure", "details"].map(
+      (kind): ScenarioCase => ({
+        name: `${format}/${kind}`,
+        format,
+        exitCode: kind === "threshold" || kind === "failure" ? 1 : 0,
+        args:
+          kind === "filtered"
+            ? ["--level", "error"]
+            : kind === "threshold"
+              ? ["--fail-on", "warning"]
+              : [],
+        routes: {},
+        pg:
+          kind === "failure"
+            ? { type: "error", error: { code: "42501", message: "fixture denied" } }
+            : {
+                type: "fixture",
+                fixture: {
+                  columns: ["proname", "plpgsql_check_function"],
+                  typeOids: [25, 25],
+                  rows:
+                    kind === "empty"
+                      ? []
+                      : [
+                          [
+                            "example",
+                            JSON.stringify({
+                              issues: [
+                                {
+                                  level: "warning",
+                                  message: "fixture warning",
+                                  sqlState: "42703",
+                                  ...(kind === "details"
+                                    ? {
+                                        statement: { lineNumber: "6", text: "RETURN QUERY" },
+                                        query: { position: "8", text: "SELECT missing_column" },
+                                      }
+                                    : {}),
+                                },
+                              ],
+                            }),
+                          ],
                         ],
-                      ],
+                },
               },
-            },
-    })),
+      }),
+    ),
   ),
 };

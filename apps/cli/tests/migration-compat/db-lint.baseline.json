@@ -70,6 +70,18 @@
       "stdout": "{\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0},\"type\":\"error\",\"error\":{\"code\":\"DbLintBeginTxError\",\"message\":\"failed to begin transaction: ERROR: fixture denied (SQLSTATE 42501)\"},\"timestamp\":\"2026-12-14T19:58:54.472Z\"}\n",
       "stderr": "Target: custom Postgres (127.0.0.1:0)\n",
       "requests": []
+    },
+    "json/details": {
+      "exitCode": 0,
+      "stdout": "{\"results\":[{\"function\":\"public.example\",\"issues\":[{\"level\":\"warning\",\"message\":\"fixture warning\",\"statement\":{\"lineNumber\":\"6\",\"text\":\"RETURN QUERY\"},\"query\":{\"position\":\"8\",\"text\":\"SELECT missing_column\"},\"sqlState\":\"42703\"}]}],\"message\":\"db lint\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\nLinting schema: public\n",
+      "requests": []
+    },
+    "stream-json/details": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"results\":[{\"function\":\"public.example\",\"issues\":[{\"level\":\"warning\",\"message\":\"fixture warning\",\"statement\":{\"lineNumber\":\"6\",\"text\":\"RETURN QUERY\"},\"query\":{\"position\":\"8\",\"text\":\"SELECT missing_column\"},\"sqlState\":\"42703\"}]}],\"message\":\"db lint\",\"target\":{\"kind\":\"db-url\",\"host\":\"127.0.0.1\",\"port\":0}},\"timestamp\":\"2026-12-14T21:01:36.879Z\"}\n",
+      "stderr": "Target: custom Postgres (127.0.0.1:0)\nLinting schema: public\n",
+      "requests": []
     }
   }
 }

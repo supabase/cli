@@ -87,6 +87,26 @@
         "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
         "GET /v1/projects/abcdefghijklmnopqrst"
       ]
+    },
+    "json/details": {
+      "exitCode": 0,
+      "stdout": "{\"results\":[{\"name\":\"rls_disabled_in_public\",\"title\":\"RLS disabled\",\"level\":\"ERROR\",\"facing\":\"EXTERNAL\",\"categories\":null,\"description\":\"Fixture description\",\"detail\":\"Fixture detail\",\"remediation\":\"https://example.invalid/docs\",\"metadata\":{\"name\":\"example\",\"schema\":\"public\",\"type\":\"table\"},\"cacheKey\":\"fixture\"}],\"message\":\"db advisors\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\nTarget: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/security",
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/details": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"results\":[{\"name\":\"rls_disabled_in_public\",\"title\":\"RLS disabled\",\"level\":\"ERROR\",\"facing\":\"EXTERNAL\",\"categories\":null,\"description\":\"Fixture description\",\"detail\":\"Fixture detail\",\"remediation\":\"https://example.invalid/docs\",\"metadata\":{\"name\":\"example\",\"schema\":\"public\",\"type\":\"table\"},\"cacheKey\":\"fixture\"}],\"message\":\"db advisors\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-14T21:01:30.364Z\"}\n",
+      "stderr": "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\nTarget: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/security",
+        "GET /v1/projects/abcdefghijklmnopqrst/advisors/performance",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
     }
   }
 }
