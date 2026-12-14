@@ -308,7 +308,7 @@ describe("inspect db specs (per-subcommand correctness)", () => {
           expect(ctx.queryParams).toEqual([]);
         } else {
           const params = ctx.queryParams ?? [];
-          expect(params[0]).toHaveLength(MANAGED_SCHEMA_PATTERNS.length);
+          expect(params[0]).toEqual(MANAGED_SCHEMA_PATTERNS);
           if (testCase.params === "schemas2") {
             expect(params).toHaveLength(2);
             expect(params[1]).toBe("postgres");

@@ -10,6 +10,7 @@ import {
   RESET_KEPT_SCHEMA_PATTERNS,
   USER_SCHEMA_EXCLUDED_PATTERNS,
   likeEscapeSchema,
+  managedSchemasExcept,
   sqlTextArray,
 } from "./supabase-managed.ts";
 
@@ -51,9 +52,7 @@ const LINT_EXCLUDED = [
 describe("managed-schema views", () => {
   it("writes out the data-dump list as the registry minus its exceptions", () => {
     expect(sorted(DATA_DUMP_EXCLUDED_SCHEMAS)).toEqual(
-      sorted(
-        MANAGED_SCHEMAS.filter((schema) => !DATA_DUMP_KEPT_SCHEMAS.some((kept) => kept === schema)),
-      ),
+      sorted(managedSchemasExcept(DATA_DUMP_KEPT_SCHEMAS)),
     );
   });
 
@@ -153,7 +152,21 @@ describe("managed-schema views", () => {
         "_timescaledb_internal",
       ]),
       userSchemas: sorted(LINT_EXCLUDED),
-      reset: sorted([...LINT_EXCLUDED, "extensions", "public"]),
+      reset: sorted([
+        String.raw`information\_schema`,
+        String.raw`pg\_%`,
+        String.raw`\_analytics`,
+        String.raw`\_realtime`,
+        String.raw`\_supavisor`,
+        "extensions",
+        "pgbouncer",
+        "pgmq",
+        "pgsodium",
+        "pgtle",
+        "public",
+        String.raw`supabase\_migrations`,
+        "vault",
+      ]),
       advisory: sorted([
         "information\\_schema",
         "pg\\_%",

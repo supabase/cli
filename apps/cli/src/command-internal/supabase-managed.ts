@@ -1,8 +1,9 @@
 /**
  * Schemas, roles and extensions Supabase manages. Each view below keeps the set its command used
- * before this list existed. Views built with `managedSchemasExcept` pick up a schema added here
- * unless they list it as an exception; the data-dump, `db lint`, migra-fallback and `db reset`
- * lists are written out and need their own update.
+ * before this list existed, except the RLS advisory, which also skips Supabase's internal schemas.
+ * Views built with `managedSchemasExcept` pick up a schema added here unless they list it as an
+ * exception; the data-dump, `db lint`, migra-fallback and `db reset` lists are written out and need
+ * their own update.
  */
 
 const MANAGED = [
@@ -58,8 +59,9 @@ const TIMESCALEDB_SCHEMAS: Partial<Record<ManagedSchema, ReadonlyArray<string>>>
 const withExactTimescaleSchemas = (schemas: ReadonlyArray<ManagedSchema>): ReadonlyArray<string> =>
   schemas.flatMap((schema) => TIMESCALEDB_SCHEMAS[schema] ?? [schema]);
 
-const managedSchemasExcept = (kept: ReadonlyArray<ManagedSchema>): ReadonlyArray<ManagedSchema> =>
-  MANAGED.filter((schema) => !kept.includes(schema));
+export const managedSchemasExcept = (
+  kept: ReadonlyArray<ManagedSchema>,
+): ReadonlyArray<ManagedSchema> => MANAGED.filter((schema) => !kept.includes(schema));
 
 /**
  * Schema dumps and `inspect` (as patterns) and pgAdmin diffs (by exact name) keep their earlier
@@ -169,11 +171,24 @@ export const ADVISORY_EXCLUDED_SCHEMA_PATTERNS = likeEscapeSchema(
   withExactTimescaleSchemas(managedSchemasExcept(["dbdev", "etl", "tiger_data"])),
 );
 
-/** A remote `db reset` keeps its earlier set and drops every other schema before replaying migrations. */
+/**
+ * Schemas a remote `db reset` leaves out of its name-based `DROP SCHEMA` loop. Written out apart
+ * from the `db lint` list so a change to what lint scans cannot change what a reset drops.
+ */
 export const RESET_KEPT_SCHEMA_PATTERNS = likeEscapeSchema([
-  ...USER_SCHEMA_EXCLUDED,
+  "information_schema",
+  "pg_*",
+  "_analytics",
+  "_realtime",
+  "_supavisor",
   "extensions",
+  "pgbouncer",
+  "pgmq",
+  "pgsodium",
+  "pgtle",
   "public",
+  "supabase_migrations",
+  "vault",
 ]);
 
 /** Installed by the image, an older image, or the hosted platform; a reset must not drop them. */
