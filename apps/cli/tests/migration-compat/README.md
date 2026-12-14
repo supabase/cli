@@ -51,3 +51,13 @@ is removed. The exact `ProfileSaveError` record (with the same path and timestam
 empty stderr, request sequence, and exit code 1 still match the capture. The credential was saved
 before profile persistence failed and is not rolled back. Every other login case compares
 against its capture without this adjustment.
+
+## Approved `migration new` difference (CLI-3118)
+
+The historical `migration new` capture stays unchanged. For `json/invalid-name` and
+`stream-json/invalid-name`, the verifier asserts that only the diagnostic text differs. The CLI now
+rejects any name containing `/` or `\`, including names such as `foo/bar` that stay inside the
+migrations directory, so the message changed from `must not escape the supabase/migrations
+directory` to `must not contain "/" or "\"; migrations cannot be nested in subdirectories`. The
+error code, empty stderr, empty request sequence, and exit code 1 still match the capture. Every
+other `migration new` case compares against its capture without this adjustment.

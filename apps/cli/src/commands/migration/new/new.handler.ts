@@ -27,6 +27,7 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
   // subdirectory (or, with "..", escape the directory entirely, CWE-22).
   if (/[/\\]/u.test(flags.migrationName)) {
     return yield* new MigrationNewWriteError({
+      reason: "invalid-name",
       message: `invalid migration name: "${flags.migrationName}" must not contain "/" or "\\"; migrations cannot be nested in subdirectories`,
     });
   }
@@ -36,7 +37,11 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
 
   yield* fs
     .makeDirectory(path.dirname(migrationPath), { recursive: true })
-    .pipe(Effect.mapError((cause) => new MigrationNewWriteError({ message: cause.message })));
+    .pipe(
+      Effect.mapError(
+        (cause) => new MigrationNewWriteError({ reason: "io", message: cause.message }),
+      ),
+    );
 
   // Materializes the empty migration up front rather than relying on an otherwise-unused
   // open handle; the same create-then-append pattern used by db dump and db pull.
@@ -44,6 +49,7 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
     Effect.mapError(
       (cause) =>
         new MigrationNewWriteError({
+          reason: "io",
           message: `failed to open migration file: ${cause.message}`,
         }),
     ),
@@ -59,6 +65,7 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
           Effect.mapError(
             (cause) =>
               new MigrationNewWriteError({
+                reason: "io",
                 message: `failed to open migration file: ${cause.message}`,
               }),
           ),
@@ -68,6 +75,7 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
           Effect.mapError(
             (cause) =>
               new MigrationNewWriteError({
+                reason: "io",
                 message: `failed to copy from stdin: ${cause.message}`,
               }),
           ),
@@ -83,6 +91,7 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
     Effect.mapError(
       (cause) =>
         new MigrationNewWriteError({
+          reason: "io",
           message: `failed to verify migration file: ${cause.message}`,
         }),
     ),
