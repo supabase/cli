@@ -7,7 +7,7 @@
 # adjacent lines, and catalog PRs for neighbouring aliases are often open at the same time.
 FROM supabase/postgres:17.12.0.006 AS pg
 
-FROM supabase/postgres:15.20.0.006 AS pg15
+FROM supabase/postgres:15.20.0.008 AS pg15
 
 # New always-on service alias: extend SERVICE_IMAGE_ALIASES in
 # shared/services/services.shared.ts and DOCKERFILE_ALIAS_BY_SERVICE in
@@ -16,11 +16,11 @@ FROM library/kong:2.8.1 AS kong
 
 FROM axllent/mailpit:v1.31.3 AS mailpit
 
-FROM postgrest/postgrest:v16.7 AS postgrest
+FROM postgrest/postgrest:v16.8 AS postgrest
 
 FROM supabase/postgres-meta:v1.1.1 AS pgmeta
 
-FROM supabase/studio:2026.12.07-sha-9140cc7 AS studio
+FROM supabase/studio:2026.12.14-sha-342e6e2 AS studio
 
 FROM darthsim/imgproxy:v4.0.26 AS imgproxy
 
@@ -32,9 +32,9 @@ FROM supabase/supavisor:2.10.4 AS supavisor
 
 FROM supabase/gotrue:v2.199.0 AS gotrue
 
-FROM supabase/realtime:v2.190.3 AS realtime
+FROM supabase/realtime:v2.190.16 AS realtime
 
-FROM supabase/storage-api:v1.106.5 AS storage
+FROM supabase/storage-api:v1.109.2 AS storage
 
 FROM supabase/logflare:1.50.15 AS logflare
 # One-shot job images (not started as long-running containers); differ's alias

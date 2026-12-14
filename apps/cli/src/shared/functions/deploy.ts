@@ -31,7 +31,7 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClientError from "effect/http/HttpClientError";
 import { bitbucketCloneDir } from "../../command-internal/bitbucket-pipeline.ts";
 import { requireHostedMutationConsent } from "../../command-internal/hosted-consent/hosted-consent.ts";
-import { planGateFromResponse } from "../../command-internal/http-errors.ts";
+import { markPlanGateLink, planGateFromResponse } from "../../command-internal/http-errors.ts";
 import { Output } from "../output/output.service.ts";
 import { supabaseEnvStringWithProjectFallback } from "../../command-internal/supabase-env.ts";
 import { findGitRootPath } from "../git/git-root.ts";
@@ -1802,7 +1802,7 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
   if (response.status !== 201) {
     return yield* new FunctionsApiStatusError({
       status: response.status,
-      message: `unexpected deploy status ${response.status}: ${formatUnexpectedStatusBody(body)}`,
+      message: `unexpected deploy status ${response.status}: ${markPlanGateLink(formatUnexpectedStatusBody(body), response.status, body)}`,
       ...planGateFromResponse(response.status, body),
     });
   }
@@ -1894,7 +1894,7 @@ const bulkUpdateRemoteFunctions = Effect.fn("functions.deploy.bulkUpdateFunction
     }
     return yield* new FunctionsApiStatusError({
       status: response.status,
-      message: `unexpected bulk update status ${response.status}: ${body}`,
+      message: `unexpected bulk update status ${response.status}: ${markPlanGateLink(body, response.status, body)}`,
       ...planGateFromResponse(response.status, body),
     });
   }).pipe(
@@ -1976,7 +1976,7 @@ const upsertBundledFunction = Effect.fn("functions.deploy.upsertFunction")(funct
     }
     return yield* new FunctionsApiStatusError({
       status: response.status,
-      message: `unexpected ${action} function status ${response.status}: ${body}`,
+      message: `unexpected ${action} function status ${response.status}: ${markPlanGateLink(body, response.status, body)}`,
       notFoundIsInvalidInput: yield* Ref.get(shouldUpdateRef),
       ...planGateFromResponse(response.status, body),
     });

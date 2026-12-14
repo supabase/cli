@@ -528,6 +528,57 @@ describe("respondToComplete", () => {
     });
   });
 
+  describe("registered legacy output completion", () => {
+    it.each([
+      { words: ["--output", ""], names: ["json", "table", "csv"] },
+      { words: ["-o", "c"], names: ["csv"] },
+      { words: ["--output=t"], names: ["table"] },
+      { words: ["-o=j"], names: ["json"] },
+      { words: ["-o=c"], names: ["csv"] },
+      { words: ["--output", "y"], names: [] },
+    ])("completes db query $words", ({ words, names }) => {
+      const result = respondToComplete(rootCommand, ["__complete", "db", "query", ...words]);
+      expect(result?.directive).toBe(CompletionDirective.NoFileComp);
+      expect(result?.candidates.map((c) => c.name)).toEqual(names);
+    });
+
+    it("does not offer an attached short output value without equals", () => {
+      const result = respondToComplete(rootCommand, ["__complete", "db", "query", "-oc"]);
+      expect(result?.candidates).toEqual([]);
+    });
+
+    it.each([["-o", ""], ["--output=j"]])("does not suggest whoami values for %s", (...words) => {
+      expect(respondToComplete(rootCommand, ["__complete", "whoami", ...words])).toEqual({
+        candidates: [],
+        directive: CompletionDirective.NoFileComp,
+      });
+    });
+
+    it("rejects a finished whoami -o value without changing --output-format", () => {
+      expect(
+        respondToComplete(rootCommand, ["__complete", "whoami", "-o", "json", "--deb"]),
+      ).toEqual({
+        candidates: [],
+        directive: CompletionDirective.Default,
+      });
+      const result = respondToComplete(rootCommand, [
+        "__complete",
+        "whoami",
+        "--output-format",
+        "json",
+        "--deb",
+      ]);
+      expect(result?.candidates.map((c) => c.name)).toContain("--debug");
+    });
+
+    it("leaves undeclared output value completion unchanged", () => {
+      expect(respondToComplete(rootCommand, ["__complete", "--output", "j"])).toEqual({
+        candidates: [],
+        directive: CompletionDirective.Default,
+      });
+    });
+  });
+
   describe("--output's choice values are validated per-command, not the widened global union (CLI-1965 review)", () => {
     it.each([
       { path: ["issues"], format: "json" },

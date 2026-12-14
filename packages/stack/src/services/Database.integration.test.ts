@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http"; // oxlint-disable-line effecttsgo/node-builtin-import -- raw release fixture server.
 import { SLIM_NATIVE_SUPABASE_S3_MIRROR } from "../Artifacts.ts";
 import { DEFAULT_POSTGRES_ROOT_KEY } from "../Defaults.ts";
+import { failureKind } from "../FailureKind.ts";
 import { makeStandaloneService } from "../../tests/standalone-service.ts";
 import { databaseIdentity, recordDatabaseIdentity } from "../internal/database-reuse.ts";
 import { holdSchemaWriter, readSchemaWriters } from "../internal/schema-writers.ts";
@@ -821,6 +822,155 @@ describe("database component", { timeout: 180_000 }, () => {
         ),
       ),
     );
+
+  it.live("excludes preload libraries and refuses to drop one an installed extension needs", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-preload-" });
+        const database = yield* makeDatabase({
+          stackId: "stack-integration",
+          instanceId: "preload",
+          root,
+          cacheRoot: artifactCacheRoot,
+          runtime: "native",
+        });
+        const excluding = {
+          ...config,
+          // plpgsql is preloaded and always installed, but loads on demand, so the guard skips it.
+          excludedPreloadLibraries: ["plpgsql", "plpgsql_check", "pg_cron", "pg_net"],
+        };
+        const service = yield* makeStandaloneService(database.definition, {
+          id: "database:preload",
+          config: excluding,
+        });
+        yield* service.start;
+        yield* service.ready;
+        const run = <Row extends object = object>(statement: string) =>
+          Effect.flatMap(database.endpoint, (endpoint) =>
+            query<Row>(endpoint, config.databasePassword, statement),
+          );
+        const loaded = run<{ preload: string; workers: string }>(
+          `SELECT current_setting('shared_preload_libraries') AS preload,
+            (SELECT count(*) FROM pg_stat_activity
+              WHERE backend_type ILIKE 'pg_cron%' OR backend_type ILIKE 'pg_net%')::text AS workers`,
+        );
+        const [main] = yield* loaded;
+        expect(main?.workers).toBe("0");
+        expect(main?.preload.split(",")).toContain("supautils");
+        expect(
+          main?.preload
+            .split(",")
+            .filter((library) => excluding.excludedPreloadLibraries.includes(library)),
+        ).toEqual([]);
+        yield* run("CREATE EXTENSION plpgsql_check");
+        yield* run(
+          "CREATE FUNCTION preload_probe() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN missing_column; END $$",
+        );
+        const [report] = yield* run<{ report: string }>(
+          "SELECT plpgsql_check_function('preload_probe()') AS report",
+        );
+        expect(report?.report).toContain("missing_column");
+        yield* service.restart({ ...excluding, stopGraceSeconds: 0 });
+        yield* service.ready;
+        const [shadow] = yield* loaded;
+        expect(`${shadow?.preload},supautils`).toBe(main?.preload);
+        yield* service.restart({ ...config, excludedPreloadLibraries: [] });
+        yield* service.ready;
+        yield* run("CREATE DATABASE app");
+        yield* Effect.flatMap(database.endpoint, (endpoint) =>
+          query(endpoint, config.databasePassword, "CREATE EXTENSION pg_net", "app"),
+        );
+        yield* service.restart(excluding);
+        const refused = yield* Effect.flip(service.ready);
+        expect(String(refused.message)).toContain(
+          "Extensions pg_net (app) are installed but their libraries are excluded",
+        );
+        expect(failureKind(refused)).toBe("preload-excluded");
+        yield* service.restart({ ...config, excludedPreloadLibraries: [] });
+        yield* service.ready;
+        yield* Effect.flatMap(database.endpoint, (endpoint) =>
+          query(endpoint, config.databasePassword, "DROP EXTENSION pg_net", "app"),
+        );
+        yield* run("CREATE DATABASE closed");
+        yield* run("ALTER DATABASE closed ALLOW_CONNECTIONS false");
+        yield* service.restart(excluding);
+        const unchecked = yield* Effect.flip(service.ready);
+        expect(String(unchecked.message)).toContain("Databases closed do not allow connections");
+        expect(failureKind(unchecked)).toBe("preload-excluded");
+        yield* service.destroy;
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+      ),
+    ),
+  );
+
+  it.live("loads plpgsql_check per session or shared as configured", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-plpgsql-check-" });
+        const database = yield* makeDatabase({
+          stackId: "stack-integration",
+          instanceId: "plpgsql-check",
+          root,
+          cacheRoot: artifactCacheRoot,
+          runtime: "native",
+        });
+        const service = yield* makeStandaloneService(database.definition, {
+          id: "database:plpgsql-check",
+          config: { ...config, plpgsqlCheckPreload: "session" },
+        });
+        yield* service.start;
+        yield* service.ready;
+        const run = <Row extends object = object>(statement: string) =>
+          Effect.flatMap(database.endpoint, (endpoint) =>
+            query<Row>(endpoint, config.databasePassword, statement),
+          );
+        const placement = run<{ shared: string; session: string }>(
+          `SELECT current_setting('shared_preload_libraries') AS shared,
+            current_setting('session_preload_libraries') AS session`,
+        );
+        const [session] = yield* placement;
+        expect(session?.shared.split(",").map((library) => library.trim())).not.toContain(
+          "plpgsql_check",
+        );
+        expect(session?.session.split(",").map((library) => library.trim())).toContain(
+          "plpgsql_check",
+        );
+        yield* run("CREATE EXTENSION plpgsql_check");
+        yield* run(
+          "CREATE FUNCTION profiled() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN 1; END $$",
+        );
+        // The profiler only records calls made after its library loaded, so a count proves preload.
+        yield* run(`CREATE FUNCTION profile_once() RETURNS text LANGUAGE plpgsql AS $$
+          BEGIN
+            PERFORM set_config('plpgsql_check.profiler', 'on', false);
+            PERFORM profiled();
+            RETURN (SELECT coalesce(sum(exec_stmts), 0)::text
+              FROM plpgsql_profiler_function_tb('profiled()'));
+          END $$`);
+        const [profile] = yield* run<{ executed: string }>("SELECT profile_once() AS executed");
+        expect(Number(profile?.executed)).toBeGreaterThan(0);
+        yield* service.restart({ ...config, plpgsqlCheckPreload: "shared" });
+        yield* service.ready;
+        const [shared] = yield* placement;
+        expect(shared?.shared.split(",").map((library) => library.trim())).toContain(
+          "plpgsql_check",
+        );
+        expect(shared?.session.split(",").map((library) => library.trim())).not.toContain(
+          "plpgsql_check",
+        );
+        yield* service.destroy;
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+      ),
+    ),
+  );
 
   it.live("bounds the native configuration probe before first boot", () =>
     Effect.scoped(

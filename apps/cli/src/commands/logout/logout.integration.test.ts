@@ -4,12 +4,25 @@ import { Cause, Effect, Exit, Layer } from "effect";
 import { mockOutput, mockStdin, mockTty } from "../../../tests/helpers/mocks.ts";
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import {
+  useTempWorkdir,
+  buildTestRuntime,
+  mockCommandPlatformApi,
+  mockCommandSettings,
   mockCommandCredentialsTracked,
   mockTelemetryStateTracked,
   withConfigEnv,
 } from "../../../tests/helpers/command-mocks.ts";
 import { YesFlag } from "../../command-internal/global-flags.ts";
-import { logout } from "./logout.handler.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
+import { logoutExecution } from "./logout.command.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+
+const logout = () =>
+  CommandExecutor.use((executor) =>
+    executor.run({ owner: "executor", ...logoutExecution }, {}, Layer.empty),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["logout"])]));
+
+const tempRoot = useTempWorkdir("supabase-logout-int-");
 
 interface SetupOpts {
   readonly format?: "text" | "json" | "stream-json";
@@ -32,7 +45,13 @@ function setupLogout(opts: SetupOpts = {}) {
   const telemetry = mockTelemetryStateTracked();
   const credentials = mockCommandCredentialsTracked({ deleteOutcome: opts.deleteOutcome ?? "ok" });
   const layer = Layer.mergeAll(
-    out.layer,
+    buildTestRuntime({
+      out,
+      api: mockCommandPlatformApi({}),
+      cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+      commandPath: ["logout"],
+      telemetry: telemetry.layer,
+    }),
     credentials.layer,
     telemetry.layer,
     Layer.succeed(YesFlag, opts.yes ?? false),
@@ -173,15 +192,22 @@ describe("logout integration", () => {
   });
 
   for (const format of ["json", "stream-json"] as const) {
-    it.effect(`${format} with --yes emits a single success result`, () => {
-      const { layer, out } = setupLogout({ format, yes: true });
-      return Effect.gen(function* () {
-        yield* logout();
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.message).toBe("Access token deleted successfully. You are now logged out.");
-        expect(out.stdoutText).not.toContain("Access token deleted successfully.");
-      }).pipe(Effect.provide(layer));
-    });
+    it.effect(
+      `${format} emits one success result when the credential mock deletes the token`,
+      () => {
+        const { layer, out, credentials } = setupLogout({ format, yes: true, deleteOutcome: "ok" });
+        return Effect.gen(function* () {
+          yield* logout();
+          const result = { message: "Access token deleted successfully. You are now logged out." };
+          expect(credentials.deletedAll).toBe(true);
+          if (format === "json") {
+            expect(JSON.parse(out.stdoutText)).toEqual(result);
+          } else {
+            expect(out.events).toEqual([expect.objectContaining({ type: "result", data: result })]);
+          }
+        }).pipe(Effect.provide(layer));
+      },
+    );
   }
 
   for (const format of ["json", "stream-json"] as const) {
@@ -193,8 +219,8 @@ describe("logout integration", () => {
       });
       return Effect.gen(function* () {
         yield* logout();
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.message).toBe("You were not logged in, nothing to do.");
+        const payload = format === "json" ? JSON.parse(out.stdoutText) : out.events[0]?.data;
+        expect(payload).toEqual({ message: "You were not logged in, nothing to do." });
         expect(credentials.deletedAll).toBe(false);
       }).pipe(Effect.provide(layer));
     });

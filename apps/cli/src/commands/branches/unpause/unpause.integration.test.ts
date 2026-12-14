@@ -195,7 +195,10 @@ describe("branches unpause integration", () => {
       expect(out.failures).toHaveLength(1);
       expect(out.failures[0]).toMatchObject({
         code: "BranchesUnpauseUnexpectedStatusError",
-        entitlement: { feature: "project_restore_size", upgrade_url: upgradeUrl },
+        entitlement: {
+          feature: "project_restore_size",
+          upgrade_url: `${upgradeUrl}?panel=subscriptionPlan&source=cli`,
+        },
       });
     }).pipe(Effect.provide(layer));
   });

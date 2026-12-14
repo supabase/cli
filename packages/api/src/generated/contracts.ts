@@ -12984,12 +12984,6 @@ export const V2CreateWarehouseSetupInput = Schema.Struct({
         description:
           "Complete selection of schemas and individual tables to copy, replacing the previous selection. Schema targets expand to the eligible tables present when the request is processed. An empty array asynchronously disables Warehouse while retaining its data. Prefer DELETE to disable Warehouse; poll setup-status for completion.",
       }),
-      install_fdw: Schema.optionalKey(
-        Schema.Boolean.annotate({
-          description:
-            "Whether to configure and install the Warehouse FDW in the project database. Defaults to false. Ignored when targets is empty.",
-        }),
-      ),
     }),
   }),
 });
@@ -13731,12 +13725,6 @@ export const V2EnableWarehouseInput = Schema.Struct({
               expected: "a string matching the RegExp ^[a-z]+$",
             }),
           ),
-      ),
-      install_fdw: Schema.optionalKey(
-        Schema.Boolean.annotate({
-          description:
-            "Whether to configure and install the Warehouse FDW in the project database. Defaults to false. Ignored when targets is empty.",
-        }),
       ),
       schema: Schema.String.annotate({
         description:
@@ -15490,7 +15478,6 @@ export const V2GetWarehouseSetupInput = Schema.Struct({
         expected: "a string matching the RegExp ^[a-z]+$",
       }),
     ),
-  inspect_fdw: Schema.optionalKey(Schema.Literals(["true", "false"])),
   selection_id: Schema.optionalKey(
     Schema.String.check(
       Schema.isPattern(new RegExp("^[a-f0-9]{64}$", "u")).annotate({
@@ -15551,13 +15538,13 @@ export const V2GetWarehouseSetupOutput = Schema.Struct({
       steps: Schema.Array(
         Schema.Struct({
           name: Schema.Union([
-            Schema.Literals(["warehouse_pipeline", "warehouse_copy", "warehouse_fdw"]).annotate({
+            Schema.Literals(["warehouse_pipeline", "warehouse_copy"]).annotate({
               description: "Observable Warehouse setup phase",
             }),
             OpenString,
           ]),
           status: Schema.Union([
-            Schema.Literals(["waiting", "running", "completed", "skipped", "error"]).annotate({
+            Schema.Literals(["waiting", "running", "completed", "error"]).annotate({
               description: "Derived Warehouse setup step status",
             }),
             OpenString,
@@ -15633,35 +15620,6 @@ export const V2GetWarehouseSetupOutput = Schema.Struct({
           replication_state: Schema.Union([Schema.String, Schema.Null]),
         }),
       ),
-      fdw_status: Schema.Union([
-        Schema.Struct({
-          extension_available: Schema.Boolean.annotate({
-            description:
-              "Whether fdw_warehouse is available to install on the project database instance",
-          }),
-          extension_installed: Schema.Boolean.annotate({
-            description: "Whether the fdw_warehouse extension exists in the project database",
-          }),
-          wrapper_installed: Schema.Boolean.annotate({
-            description:
-              "Whether the Warehouse foreign data wrapper exists in the project database",
-          }),
-          server_configured: Schema.Boolean.annotate({
-            description: "Whether the Warehouse foreign server exists in the project database",
-          }),
-          schema_created: Schema.Boolean.annotate({
-            description: "Whether the local Warehouse schema exists in the project database",
-          }),
-          foreign_schema_imported: Schema.Boolean.annotate({
-            description:
-              "Whether the Warehouse foreign schema import has exposed the Warehouse snapshots table",
-          }),
-        }).annotate({
-          description:
-            "Project database FDW setup markers; null during or after teardown, when setup inspection is inapplicable.",
-        }),
-        Schema.Null,
-      ]),
       status: Schema.Union([
         Schema.Literals(["running", "succeeded", "failed"]).annotate({
           description:
@@ -26087,7 +26045,7 @@ export const operationDefinitions = {
   v2CreateWarehouseSetup: {
     id: "v2CreateWarehouseSetup",
     description:
-      "Replaces the full selection, preserving existing placement and destination settings. Resolves source identities under the mutation lock. Empty selections asynchronously disable Warehouse while retaining data. FDW installation is opt-in. Acceptance does not imply completed synchronization.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Replaces the full selection, preserving existing placement and destination settings. Resolves source identities under the mutation lock. Empty selections asynchronously disable Warehouse while retaining data. Acceptance does not imply completed synchronization.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "POST",
     path: "/v2/projects/{ref}/warehouse/setups",
     pathParams: ["ref"],
@@ -26251,7 +26209,7 @@ export const operationDefinitions = {
   v2DisableWarehouse: {
     id: "v2DisableWarehouse",
     description:
-      "Stops replication and removes the Warehouse publication, FDW and dependent foreign tables, reader group, catalog access and query routing asynchronously. Stored Warehouse data is retained by default. Set delete_data=true to permanently delete the managed catalog schema and dedicated Storage bucket; destination SQL and Storage write permissions are also required. Legacy shared buckets and source Postgres tables are preserved. Reader memberships are not restored on re-enablement. Safe retries return the existing cleanup identity; changing an in-progress data policy returns a conflict. Poll the linked teardown for completion or partial cleanup failures.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Stops replication and removes the Warehouse publication, reader group, catalog access and query routing asynchronously. Stored Warehouse data is retained by default. Set delete_data=true to permanently delete the managed catalog schema and dedicated Storage bucket; destination SQL and Storage write permissions are also required. Legacy shared buckets and source Postgres tables are preserved. Reader memberships are not restored on re-enablement. Safe retries return the existing cleanup identity; changing an in-progress data policy returns a conflict. Poll the linked teardown for completion or partial cleanup failures.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "DELETE",
     path: "/v2/projects/{ref}/warehouse",
     pathParams: ["ref"],
@@ -26403,11 +26361,11 @@ export const operationDefinitions = {
   v2GetWarehouseSetup: {
     id: "v2GetWarehouseSetup",
     description:
-      "Returns setup phases, linked tables, pipeline and routing state, cleanup errors, and optional FDW inspection. Set inspect_fdw=false to skip database FDW inspection. A null table replication_state means no observation is available. Status succeeded requires initial copy, a running pipeline and ready routing; it does not verify query connectivity. Pass the selection_id returned by enable to reject a changed selection while waiting.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Returns setup phases, linked tables, pipeline and routing state, and cleanup errors. A null table replication_state means no observation is available. Status succeeded requires initial copy, a running pipeline and ready routing; it does not verify query connectivity. Pass the selection_id returned by enable to reject a changed selection while waiting.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "GET",
     path: "/v2/projects/{ref}/warehouse/setups/current",
     pathParams: ["ref"],
-    queryParams: ["inspect_fdw", "selection_id"],
+    queryParams: ["selection_id"],
     headerParams: [],
     requestBody: { kind: "none" },
     response: { kind: "json" },
@@ -26417,7 +26375,7 @@ export const operationDefinitions = {
   v2GetWarehouseStatus: {
     id: "v2GetWarehouseStatus",
     description:
-      "Returns provisioning, configured compute, replication, cleanup lifecycle and supported capabilities, including when individual dependencies are unavailable. Enabled Warehouse state is independent of the selected table count. Readiness is inferred from configuration and replication; query connectivity is not checked. Does not inspect the FDW. Observation timestamps are retrieval times, separate from table sync lag, pipeline apply lag and feedback age. Read access remains available without a replication entitlement; mutation endpoints enforce their own entitlements and permissions. Runtime diagnostics classify current failures. Table errors and progress are explicitly current, last-known or unavailable; they do not establish completion of a particular restart or resync. Capabilities describe Management API operations: workload_metrics includes query-stats and capacity; query_explain does not describe SQL EXPLAIN through the Warehouse connection.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Returns provisioning, configured compute, replication, cleanup lifecycle and supported capabilities, including when individual dependencies are unavailable. Enabled Warehouse state is independent of the selected table count. Readiness is inferred from configuration and replication; query connectivity is not checked. Observation timestamps are retrieval times, separate from table sync lag, pipeline apply lag and feedback age. Read access remains available without a replication entitlement; mutation endpoints enforce their own entitlements and permissions. Runtime diagnostics classify current failures. Table errors and progress are explicitly current, last-known or unavailable; they do not establish completion of a particular restart or resync. Capabilities describe Management API operations: workload_metrics includes query-stats and capacity; query_explain does not describe SQL EXPLAIN through the Warehouse connection.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "GET",
     path: "/v2/projects/{ref}/warehouse/status",
     pathParams: ["ref"],
@@ -26473,7 +26431,7 @@ export const operationDefinitions = {
   v2GetWarehouseTeardown: {
     id: "v2GetWarehouseTeardown",
     description:
-      "Reads the current durable cleanup state without contacting ETL or inspecting the FDW. Disabling means cleanup is in progress; disabled means cleanup completed; deletion_failed means cleanup may be partial. The original data policy and failure reason remain available. Optionally supply operation_id to observe a specific disable attempt. Returns a conflict if no cleanup state is available or the supplied identity does not match the current operation.\n\nThis endpoint is currently in its **Alpha** stage.",
+      "Reads the current durable cleanup state without contacting ETL. Disabling means cleanup is in progress; disabled means cleanup completed; deletion_failed means cleanup may be partial. The original data policy and failure reason remain available. Optionally supply operation_id to observe a specific disable attempt. Returns a conflict if no cleanup state is available or the supplied identity does not match the current operation.\n\nThis endpoint is currently in its **Alpha** stage.",
     method: "GET",
     path: "/v2/projects/{ref}/warehouse/teardowns/current",
     pathParams: ["ref"],

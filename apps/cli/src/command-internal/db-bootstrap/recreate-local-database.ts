@@ -18,7 +18,6 @@ import type { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import type { DbConnection } from "../db-connection.service.ts";
 import type { DbConnectError } from "../db-connection.errors.ts";
 import { dockerSupportsHealthStartInterval, isContainerNotFoundMessage } from "../container-cli.ts";
-import { CLI_PROJECT_LABEL } from "../docker-ids.ts";
 import { inspectContainerState } from "../docker-lifecycle.ts";
 import type { DockerRun } from "../docker-run.service.ts";
 import {
@@ -26,7 +25,6 @@ import {
   removeContainer,
   removeVolume,
   createContainer,
-  COMPOSE_PROJECT_LABEL,
   type ContainerRemoveError,
   type ContainerError,
   type ContainerOpts,
@@ -56,6 +54,7 @@ import {
   type RestartServicesError,
 } from "./restart-services.ts";
 import { CliConfigValues } from "../../config/cli-config-values.service.ts";
+import { dockerProjectLabels } from "../../shared/functions/functions-docker.ts";
 
 type Spawner = ChildProcessSpawner["Service"];
 
@@ -122,10 +121,7 @@ export const recreateLocalDatabase = <E>(
     yield* removeContainer(spawner, input.dbContainerId);
     yield* removeVolume(spawner, input.dbContainerId);
 
-    yield* ensureNetwork(spawner, input.networkId, {
-      [CLI_PROJECT_LABEL]: input.projectId,
-      [COMPOSE_PROJECT_LABEL]: input.projectId,
-    });
+    yield* ensureNetwork(spawner, input.networkId, dockerProjectLabels(input.projectId));
 
     yield* output.raw("Recreating database...\n", "stderr");
 

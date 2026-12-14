@@ -285,7 +285,6 @@
     "apps/cli/src/commands/inspect/report/report.queries.ts": 1,
     "apps/cli/src/commands/link/link.errors.ts": 1,
     "apps/cli/src/commands/login/login.errors.ts": 1,
-    "apps/cli/src/commands/logout/logout.handler.ts": 1,
     "apps/cli/src/commands/migration/squash/squash.dump.ts": 1,
     "apps/cli/src/commands/network-restrictions/network-restrictions.cidr.ts": 1,
     "apps/cli/src/commands/notebooks/notebooks.output.ts": 1,
