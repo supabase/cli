@@ -85,6 +85,7 @@ import {
   type SnapshotScope,
 } from "./DatabaseSnapshot.ts";
 import type { DockerHelperRegistry } from "../storage/DockerHelperRegistry.ts";
+import { planPreload } from "../internal/preload.ts";
 import {
   makeDockerDatabaseStorage,
   type DockerDatabaseStorage,
@@ -119,7 +120,57 @@ export const DatabaseConfig = Schema.Struct({
   settings: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])),
   ),
+  /** Libraries removed from the build's `shared_preload_libraries`; protected ones are ignored. */
+  excludedPreloadLibraries: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * `session` moves a shipped, non-excluded plpgsql_check from `shared_preload_libraries` to
+   * `session_preload_libraries`; absent or `shared` keeps the build's placement.
+   */
+  plpgsqlCheckPreload: Schema.optionalKey(Schema.Literals(["session", "shared"])),
 });
+
+/** supautils guards roles; the others back extensions the base schema or an OrioleDB build creates. */
+const PROTECTED_PRELOAD_LIBRARIES: ReadonlySet<string> = new Set([
+  "supautils",
+  "orioledb",
+  "pg_stat_statements",
+  "pgsodium",
+  "supabase_vault",
+]);
+/**
+ * Extensions that stop working once their library leaves `shared_preload_libraries`. An empty list
+ * means nothing breaks: the library loads on demand, backs no extension, or (pg_partman_bgw) only
+ * runs an optional worker. Unlisted libraries fall back to an extension of the same name.
+ */
+const PRELOAD_LIBRARY_EXTENSIONS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  plpgsql: [],
+  plpgsql_check: [],
+  auto_explain: [],
+  plan_filter: [],
+  pg_partman_bgw: [],
+};
+
+const excludedPreloadLibraries = (config: DatabaseConfig): ReadonlyArray<string> =>
+  (config.excludedPreloadLibraries ?? []).filter(
+    (library) => !PROTECTED_PRELOAD_LIBRARIES.has(library),
+  );
+
+const rewritesPreload = (config: DatabaseConfig): boolean =>
+  excludedPreloadLibraries(config).length > 0 || config.plpgsqlCheckPreload === "session";
+
+const planPreloadFor = (
+  probed: { readonly shared: string; readonly session: string },
+  config: DatabaseConfig,
+  extraShared: ReadonlyArray<string>,
+) =>
+  planPreload(
+    probed,
+    {
+      excluded: excludedPreloadLibraries(config),
+      plpgsqlCheckSession: config.plpgsqlCheckPreload === "session",
+    },
+    extraShared,
+  );
 
 // Health reconciles role passwords as supabase_admin, including after a configured password change.
 const NATIVE_HBA_RULES = "local all supabase_admin trust\nlocal all all scram-sha-256\n";
@@ -281,6 +332,48 @@ export const reconcileContainerPassword = Effect.fn("Database.reconcileContainer
 );
 
 /** Idempotent readiness reconciliation, so a session also re-runs it as its probe. */
+/** Fails when an installed extension needs a library the exclusion removed from the preload list. */
+const preloadGuard = Effect.fn("Database.preloadGuard")(function* <E>(
+  client: PgClient.PgClient,
+  guarded: ReadonlyArray<string>,
+  connect: (database: string) => Layer.Layer<PgClient.PgClient, E>,
+) {
+  const installedIn = (database: PgClient.PgClient) =>
+    database.unsafe<{ readonly extname: string }>(
+      "SELECT extname FROM pg_extension WHERE extname = ANY($1)",
+      [guarded],
+    );
+  // template1 seeds every new database, so it counts; template0 never takes extensions.
+  const databases = yield* client.unsafe<{
+    readonly datname: string;
+    readonly datallowconn: boolean;
+  }>("SELECT datname, datallowconn FROM pg_database WHERE datname <> 'template0'");
+  yield* Effect.annotateCurrentSpan({ "preload_guard.database_count": databases.length });
+  const closed = databases.filter(({ datallowconn }) => !datallowconn);
+  if (closed.length > 0)
+    return yield* errorFor(
+      "bootstrap",
+      `Databases ${closed.map(({ datname }) => datname).join(", ")} do not allow connections, so their extensions cannot be checked against [local.services.database] exclude_preload_libraries; allow connections to them or remove the exclusions`,
+      "preload-excluded",
+    );
+  const installed = yield* Effect.forEach(databases, ({ datname }) =>
+    (datname === "postgres"
+      ? installedIn(client)
+      : Effect.scoped(
+          Layer.build(connect(datname)).pipe(
+            Effect.flatMap((other) => installedIn(Context.get(other, PgClient.PgClient))),
+          ),
+        )
+    ).pipe(Effect.map((rows) => rows.map((row) => `${row.extname} (${datname})`))),
+  );
+  if (installed.flat().length > 0)
+    return yield* errorFor(
+      "bootstrap",
+      `Extensions ${installed.flat().join(", ")} are installed but their libraries are excluded by [local.services.database] exclude_preload_libraries; remove them from that list or drop the extensions`,
+      "preload-excluded",
+    );
+});
+
 const health = Effect.fn("Database.health")(function* (
   endpoint: BackendEndpoint,
   config: DatabaseConfig,
@@ -291,6 +384,10 @@ const health = Effect.fn("Database.health")(function* (
     readonly version: string;
     readonly runtime: DatabaseRuntime;
     readonly markInitialized?: Effect.Effect<void, ServiceError>;
+    /** Libraries the exclusion removed from this build's preload list. */
+    readonly removedPreload: ReadonlyArray<string>;
+    /** Set once this launch passes the installed-extension guard, so re-probes skip it. */
+    readonly preloadGuardPassed: Ref.Ref<boolean>;
   },
 ) {
   const host = endpoint.kind === "unix" ? endpoint.path : endpoint.host;
@@ -331,6 +428,23 @@ const health = Effect.fn("Database.health")(function* (
             }),
           );
           const client = Context.get(layer, PgClient.PgClient);
+          const guarded = context.removedPreload.flatMap(
+            (library) => PRELOAD_LIBRARY_EXTENSIONS[library] ?? [library],
+          );
+          if (guarded.length > 0 && !(yield* Ref.get(context.preloadGuardPassed))) {
+            yield* preloadGuard(client, guarded, (database) =>
+              PgClient.layer({
+                host,
+                port: endpoint.port,
+                database,
+                username: "supabase_admin",
+                password: config.databasePassword,
+                connectTimeout: "2 seconds",
+                idleTimeout: "10 seconds",
+              }),
+            );
+            yield* Ref.set(context.preloadGuardPassed, true);
+          }
           const session = makeDatabaseSessionFromSqlClient(client);
           const openInternal = Effect.gen(function* () {
             const internalLayer = yield* Layer.build(
@@ -439,52 +553,64 @@ const sharedPreload = Effect.fn("Database.sharedPreload")(function* (
   dataPath: string,
   settings: ReadonlyArray<string>,
   identity: NativeProcessIdentity,
+  config: DatabaseConfig,
+  withSupautils: boolean,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const probe = yield* spawnNativeProcess(
-    {
-      ...spec,
-      executable: `${artifact.root}/bin/postgres`,
-      args: [
-        ...((yield* fs.exists(`${dataPath}/PG_VERSION`))
-          ? spec.args
-          : [
-              "-D",
-              dataPath,
-              "-c",
-              `config_file=${artifact.root}/share/supabase-cli/config/postgresql.conf.template`,
-              ...settings,
-            ]),
-        "-C",
-        "shared_preload_libraries",
-      ],
-    },
-    defaultNativeProcessLauncher(),
-    identity,
-  );
-  const [stdout, stderr, code] = yield* Effect.all(
-    [
-      probe.stdout.pipe(Stream.decodeText, Stream.mkString),
-      probe.stderr.pipe(
-        Stream.decodeText,
-        Stream.runFold(
-          () => "",
-          (text, chunk) => (text + chunk).slice(-4096),
-        ),
-      ),
-      probe.exitCode,
-    ],
-    { concurrency: "unbounded" },
-  );
-  yield* Effect.annotateCurrentSpan("process.exit_code", Number(code));
-  if (code !== 0)
-    return yield* errorFor(
-      "exit",
-      `${describePostgresExit(Number(code))}: ${stderr.trim() || stdout.trim() || "PostgreSQL configuration probe failed"}`,
+  const initialized = yield* fs.exists(`${dataPath}/PG_VERSION`);
+  const probeSetting = Effect.fn("Database.probeSetting")(function* (setting: string) {
+    const probe = yield* spawnNativeProcess(
+      {
+        ...spec,
+        executable: `${artifact.root}/bin/postgres`,
+        args: [
+          ...(initialized
+            ? spec.args
+            : [
+                "-D",
+                dataPath,
+                "-c",
+                `config_file=${artifact.root}/share/supabase-cli/config/postgresql.conf.template`,
+                ...settings,
+              ]),
+          "-C",
+          setting,
+        ],
+      },
+      defaultNativeProcessLauncher(),
+      identity,
     );
-  const libraries = [stdout.trim(), "supautils"].filter((library) => library !== "").join(",");
-  return ["-c", `shared_preload_libraries=${libraries}`];
-}, Effect.scoped);
+    const [stdout, stderr, code] = yield* Effect.all(
+      [
+        probe.stdout.pipe(Stream.decodeText, Stream.mkString),
+        probe.stderr.pipe(
+          Stream.decodeText,
+          Stream.runFold(
+            () => "",
+            (text, chunk) => (text + chunk).slice(-4096),
+          ),
+        ),
+        probe.exitCode,
+      ],
+      { concurrency: "unbounded" },
+    );
+    yield* Effect.annotateCurrentSpan("process.exit_code", Number(code));
+    if (code !== 0)
+      return yield* errorFor(
+        "exit",
+        `${describePostgresExit(Number(code))}: ${stderr.trim() || stdout.trim() || "PostgreSQL configuration probe failed"}`,
+      );
+    return stdout;
+  }, Effect.scoped);
+  return planPreloadFor(
+    {
+      shared: yield* probeSetting("shared_preload_libraries"),
+      session: rewritesPreload(config) ? yield* probeSetting("session_preload_libraries") : "",
+    },
+    config,
+    withSupautils ? ["supautils"] : [],
+  );
+});
 
 const nativeProcess = (
   artifact: PreparedNativeArtifact,
@@ -505,7 +631,10 @@ const nativeProcess = (
   environment: Environment.NativeEnvironment,
   trustStore: Readonly<Record<string, string>>,
   fs: FileSystem.FileSystem,
-): Effect.Effect<NativeProcess, ServiceError> => {
+): Effect.Effect<
+  { readonly process: NativeProcess; readonly removedPreload: ReadonlyArray<string> },
+  ServiceError
+> => {
   const identity = { stackId, workloadId: instanceId };
   const spec = {
     executable: artifact.executable,
@@ -540,10 +669,19 @@ const nativeProcess = (
     gracefulStopTimeout: "15 seconds",
   } satisfies NativeProcessSpec;
   return Effect.gen(function* () {
+    // Shadows keep the data directory's lists unless the config rewrites them.
     const preload =
-      paths.configPath === undefined
-        ? []
-        : yield* sharedPreload(artifact, spec, paths.dataPath, settings, identity).pipe(
+      paths.configPath === undefined && !rewritesPreload(config)
+        ? { args: [], removed: [] }
+        : yield* sharedPreload(
+            artifact,
+            spec,
+            paths.dataPath,
+            settings,
+            identity,
+            config,
+            paths.configPath !== undefined,
+          ).pipe(
             Effect.timeoutOrElse({
               duration: config.healthTimeoutMs ?? 60_000,
               orElse: () =>
@@ -552,11 +690,12 @@ const nativeProcess = (
                 ),
             }),
           );
-    return yield* spawnNativeProcess(
-      { ...spec, args: [...spec.args, ...preload] },
+    const process = yield* spawnNativeProcess(
+      { ...spec, args: [...spec.args, ...preload.args] },
       defaultNativeProcessLauncher(),
       identity,
     );
+    return { process, removedPreload: preload.removed };
   }).pipe(
     Scope.provide(scope),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -836,6 +975,32 @@ export const makeDatabase = (
       ) {
         yield* dataCommand(config.pin, ["chown", "100:101", "/var/lib/postgresql/data"]);
       }
+      // The image's config, any ALTER SYSTEM value in the data directory and the caller's settings,
+      // as the server reads them. Values travel as arguments, never through the shell script.
+      const probed = rewritesPreload(config)
+        ? (yield* dataCommand(config.pin, [
+            "su",
+            "-s",
+            "/usr/bin/sh",
+            "-c",
+            '"$0" "$@" -C shared_preload_libraries && "$0" "$@" -C session_preload_libraries',
+            // Without `--`, busybox su would parse the postgres arguments as its own options.
+            "--",
+            "postgres",
+            "/opt/postgres/bin/postgres",
+            "-D",
+            "/etc/postgresql",
+            "-c",
+            `data_directory=${
+              storage === undefined ? `${containerInstancePath}/data` : "/var/lib/postgresql/data"
+            }`,
+            ...settings,
+          ])).split("\n")
+        : undefined;
+      const preload =
+        probed === undefined
+          ? { args: [], removed: [] }
+          : planPreloadFor({ shared: probed[0] ?? "", session: probed[1] ?? "" }, config, []);
       const launched = selectedContainer
         .launch({
           image: image.image,
@@ -850,7 +1015,7 @@ export const makeDatabase = (
             POSTGRES_DB: "postgres",
             POSTGRES_PASSWORD: Redacted.value(config.databasePassword),
           },
-          args: ["-p", "5432", "-c", "listen_addresses=*", ...settings],
+          args: ["-p", "5432", "-c", "listen_addresses=*", ...settings, ...preload.args],
           mounts: [
             dataMount,
             {
@@ -880,7 +1045,10 @@ export const makeDatabase = (
             cause instanceof ServiceLaunchError ? cause : errorFor("launch", cause),
           ),
         );
-      return yield* launched.pipe(Scope.provide(context.scope));
+      return {
+        launched: yield* launched.pipe(Scope.provide(context.scope)),
+        removedPreload: preload.removed,
+      };
     });
 
     const launch = Effect.fn("Database.launch")(
@@ -1030,7 +1198,7 @@ export const makeDatabase = (
                   environmentHome: environment.values.HOME,
                 }),
               );
-            const process = yield* nativeProcess(
+            const { process, removedPreload } = yield* nativeProcess(
               artifact,
               config,
               { dataPath, socketPath, hbaPath, rootKeyPath, configPath },
@@ -1060,6 +1228,8 @@ export const makeDatabase = (
               instanceRoot,
               version: config.pin.upstreamVersion,
               runtime: options.runtime,
+              removedPreload,
+              preloadGuardPassed: yield* Ref.make(false),
               markInitialized:
                 storage === undefined
                   ? undefined
@@ -1081,7 +1251,7 @@ export const makeDatabase = (
               ),
             } satisfies RuntimeSession;
           }
-          const launched = yield* openDatabaseContainer(context);
+          const { launched, removedPreload } = yield* openDatabaseContainer(context);
           const port = launched.ports[5432];
           if (port === undefined)
             return yield* errorFor("launch", "Container did not publish PostgreSQL");
@@ -1101,6 +1271,8 @@ export const makeDatabase = (
               instanceRoot,
               version: config.pin.upstreamVersion,
               runtime: options.runtime,
+              removedPreload,
+              preloadGuardPassed: yield* Ref.make(false),
               markInitialized:
                 storage === undefined
                   ? undefined

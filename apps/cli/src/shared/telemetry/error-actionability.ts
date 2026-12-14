@@ -564,6 +564,7 @@ const stackFailureKindActionability = {
     ...actionability.runtimeCrash,
     fingerprint_suffix: "database_bootstrap",
   },
+  "preload-excluded": { ...actionability.invalidConfig, fingerprint_suffix: "stack_configuration" },
   configuration: { ...actionability.invalidConfig, fingerprint_suffix: "stack_configuration" },
   state: { ...actionability.invalidConfig, fingerprint_suffix: "state_file" },
   "filesystem-permission": { ...actionability.permission, fingerprint_suffix: "filesystem" },
