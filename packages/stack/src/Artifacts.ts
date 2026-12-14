@@ -840,23 +840,23 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
   pooler: definition(
     "pooler",
     {
-      upstreamVersion: "v2.10.4",
+      upstreamVersion: "v2.10.5",
       revision: 0,
       image:
-        "ghcr.io/supabase/cli/pooler:v2.10.4-r0@sha256:0bd1a88d0afaca80c5e61b93cba6432f89f258524f0f146a8d3b857c6babe3fd",
-      upstreamImage: "supabase/supavisor:2.10.4",
+        "ghcr.io/supabase/cli/pooler:v2.10.5-r0@sha256:9c3418756958a77eb3d874fa425fd34619d301a6264c11917f17c3132749f36d",
+      upstreamImage: "supabase/supavisor:2.10.5",
       natives: {
         "darwin-arm64": {
-          archive: "e8f957f62688b15f7cdbb78d55c74014bb23f1ebc0d92b97044cff1a3dc3fe3f",
-          manifest: "0609a831f6c97bb50f7db3842ec82befefce36d664c201ceea5319cd0b91f731",
+          archive: "230844073b1e836824c6839d5f9b5b5f576d22675c0f1ae0d45f370eb3587653",
+          manifest: "8215eacae1a79f135fbb63364249597db269bbfb51b1f861121b3c72eda99518",
         },
         "linux-amd64": {
-          archive: "3eada074111937240a29ab5b8862600eb762ea30cb1d9b471e79b0e4e1251bd2",
-          manifest: "c7fa12ed5c882fc53d120bca65168d87272ff3b62b4b8f705a50cddd4bd43f04",
+          archive: "9b610fc904b49c3d2e6b06fada58308e477e27f4c66e988665f2758d86050912",
+          manifest: "2e8916a36835a11ec02de3890d3aced7b204956c6386ce3fb5e4ab235c585301",
         },
         "linux-arm64": {
-          archive: "74ef1fdca8a4c2420b27f009f355031876b4c3317a38aea4e427b6dc7cc90288",
-          manifest: "45cb4e6f5829ba215c1468f54f2587cf323a0ad1d0f7d18e6d142297eae2aada",
+          archive: "e1114a72199a5a780c61720c342f02c47022270fedfd162564e6c0cacefecd45",
+          manifest: "42ef5eb1ebb7efb23a209d4eaf289e2bfd5cab92047941917c7a0b84029e0a83",
         },
       },
     },
