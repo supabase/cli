@@ -1,6 +1,17 @@
 import { parseBoolLiteral } from "../shared/config/config-bool.ts";
 import { legacyProjectStatePaths } from "../shared/config/legacy-project-state.paths.ts";
-import { Config, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
+import {
+  Config,
+  ConfigProvider,
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+} from "effect";
+import { SecureRandom } from "effect/crypto";
 import type { ProjectStateMode } from "../shared/config/project-state-mode.ts";
 import { readProjectLink } from "../shared/config/project-link.ts";
 import { aiToolLayer } from "../shared/telemetry/ai-tool.layer.ts";
@@ -36,8 +47,10 @@ import { telemetrySendsThisRun } from "../shared/telemetry/identity.ts";
 import { scopedPosthogClient } from "../shared/telemetry/posthog-client.ts";
 import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
 import { resolvePosthogConfig } from "../shared/telemetry/posthog-config.ts";
+import { RelayLoginArm } from "../shared/telemetry/relay-login-arm.service.ts";
 import { telemetryRuntimeLayer } from "../shared/telemetry/runtime.layer.ts";
 import { TelemetryRuntime } from "../shared/telemetry/runtime.service.ts";
+import { readRelayLoginArmFor } from "./relay-login-arm.ts";
 
 interface LinkedProjectCacheValue {
   readonly ref: string;
@@ -141,6 +154,12 @@ export const detectEval = Effect.gen(function* () {
   return normalized === "1" || normalized === "true";
 });
 
+/** Off unless `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true, so no build asks PostHog for the relay arm. */
+const detectRelayLoginEnabled = Effect.gen(function* () {
+  const raw = yield* Config.option(Config.String("SUPABASE_EXPERIMENTAL_RELAY_LOGIN"));
+  return Option.isSome(raw) && parseBoolLiteral(raw.value) === true;
+});
+
 function makeLoadLinkedProject(
   fs: FileSystem.FileSystem,
   path: Path.Path,
@@ -189,8 +208,7 @@ function makeLoadLinkedProject(
 
 /** `mode` picks where the linked project's group identity is read from. */
 export const analyticsLayerFor = (mode: ProjectStateMode) =>
-  Layer.effect(
-    Analytics,
+  Layer.effectContext(
     Effect.gen(function* () {
       const runtime = yield* TelemetryRuntime;
       const configProvider = yield* ConfigProvider.ConfigProvider;
@@ -198,15 +216,19 @@ export const analyticsLayerFor = (mode: ProjectStateMode) =>
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const runtimeInfo = yield* RuntimeInfo;
+      const secureRandom = yield* SecureRandom.SecureRandom;
       const posthogConfig = yield* resolvePosthogConfig(configProvider);
 
       if (!telemetrySendsThisRun(runtime) || Option.isNone(posthogConfig.key)) {
-        return Analytics.of({
-          capture: () => Effect.void,
-          identify: () => Effect.void,
-          alias: () => Effect.void,
-          groupIdentify: () => Effect.void,
-        });
+        return Context.make(
+          Analytics,
+          Analytics.of({
+            capture: () => Effect.void,
+            identify: () => Effect.void,
+            alias: () => Effect.void,
+            groupIdentify: () => Effect.void,
+          }),
+        ).pipe(Context.add(RelayLoginArm, { read: Effect.undefined }));
       }
 
       const client = yield* scopedPosthogClient(posthogConfig.key.value, posthogConfig.host);
@@ -240,6 +262,8 @@ export const analyticsLayerFor = (mode: ProjectStateMode) =>
           const linkedProject = yield* loadLinkedProject;
           const groups = resolveGroups(context, linkedProject);
 
+          // Never set `sendFeatureFlags` here: it adds a `/flags` request to every event, and
+          // this runs on every command.
           client.capture({
             event,
             distinctId: context.distinct_id ?? runtime.identity.current() ?? runtime.deviceId,
@@ -285,12 +309,30 @@ export const analyticsLayerFor = (mode: ProjectStateMode) =>
           });
         });
 
-      return Analytics.of({
-        capture,
-        identify,
-        alias,
-        groupIdentify,
-      });
+      const readRelayLoginArm =
+        isAgent && !runtime.isCi && (yield* detectRelayLoginEnabled)
+          ? yield* Effect.cached(
+              readRelayLoginArmFor({
+                client,
+                deviceId: runtime.deviceId,
+                configDir: runtime.configDir,
+              }).pipe(
+                Effect.provideService(FileSystem.FileSystem, fs),
+                Effect.provideService(Path.Path, path),
+                Effect.provideService(SecureRandom.SecureRandom, secureRandom),
+              ),
+            )
+          : Effect.undefined;
+
+      return Context.make(
+        Analytics,
+        Analytics.of({
+          capture,
+          identify,
+          alias,
+          groupIdentify,
+        }),
+      ).pipe(Context.add(RelayLoginArm, { read: readRelayLoginArm }));
     }),
   ).pipe(Layer.provide(telemetryRuntimeLayer), Layer.provide(aiToolLayer));
 
