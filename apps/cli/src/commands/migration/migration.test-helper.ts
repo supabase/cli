@@ -29,9 +29,7 @@ export const testMigration =
     },
   ) =>
   (flags: Flags) =>
-    CommandExecutor.use((executor) =>
-      executor.run({ ...declaration, owner: "executor" }, flags, Layer.empty),
-    ).pipe(
+    CommandExecutor.use((executor) => executor.run(declaration, flags, Layer.empty)).pipe(
       Effect.provide([
         commandExecutorLayer,
         commandProjectLayer,

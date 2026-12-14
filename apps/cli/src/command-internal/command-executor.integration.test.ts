@@ -6,6 +6,8 @@ import { RecordTelemetryValue } from "../telemetry/command-telemetry.ts";
 import { Argument, Command, Flag } from "effect/cli";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
 import { Output } from "../shared/output/output.service.ts";
+import { MachineErrorContext } from "../shared/output/machine-error-context.service.ts";
+import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
 import { mockContextualAnalytics, mockOutput, processEnvLayer } from "../../tests/helpers/mocks.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import {
@@ -27,7 +29,6 @@ import {
   CommandExecutor,
   CommandUX,
   commandExecutorLayer,
-  withLegacyOutputHandler,
   withManagedHandler,
 } from "./command-executor.ts";
 import { ExperimentalRequiredError, requiredExperimentalAccess } from "./experimental-gate.ts";
@@ -54,17 +55,13 @@ it("requires the handler to return the declared result", () => {
     runtime: { required: Layer.empty, completion: Layer.empty },
   });
 });
-it("requires explicit and exclusive result ownership", () => {
+it("requires an output schema, parser config, and service-free result hooks", () => {
   const handler = () => Effect.succeed({ output: { value: "done" } });
   const runtime = { required: Layer.empty, completion: Layer.empty };
   // @ts-expect-error Managed declarations must supply an output schema.
   withManagedHandler({ config: {}, handler, runtime });
   // @ts-expect-error Managed declarations must supply the parser config.
   withManagedHandler({ output, handler, runtime });
-  // @ts-expect-error Legacy declarations cannot supply an output schema.
-  withLegacyOutputHandler({ handler, runtime, output });
-  // @ts-expect-error Legacy declarations cannot supply hooks.
-  withLegacyOutputHandler({ handler, runtime, hooks: { onResultReady: () => Effect.void } });
   withManagedHandler({
     config: {},
     output,
@@ -98,10 +95,6 @@ it("requires project tracking services at the command boundary", () => {
   acceptsNoProjectServices(
     // @ts-expect-error Managed declared tracking requires LinkedProjectCache.
     command.pipe(withManagedHandler({ config, output, resolveProject, handler, runtime })),
-  );
-  acceptsNoProjectServices(
-    // @ts-expect-error Legacy declared tracking requires LinkedProjectCache.
-    command.pipe(withLegacyOutputHandler({ resolveProject, handler, runtime })),
   );
   const register = () =>
     CommandProject.use((project) => project.register("parent")).pipe(Effect.andThen(handler()));
@@ -148,67 +141,50 @@ it("requires project tracking services at the command boundary", () => {
   >().toBeNever();
 });
 
-it.effect.each(["managed", "legacy"] as const)(
-  "%s adapter passes parsed flags and the resolved project to the handler",
-  (adapter) => {
-    const out = mockOutput({ format: "text" });
-    const analytics = mockContextualAnalytics();
-    const args = ["child", "-m=safe"];
-    const runtime = { required: Layer.empty, completion: commandRuntimeLayer(["test"]) };
-    const config = {
-      ref: Argument.String("ref"),
-      mode: Flag.Literals("mode", ["safe"]).pipe(Flag.withAlias("m")),
-    };
-    const command = Command.make("test", config);
-    const configured =
-      adapter === "managed"
-        ? command.pipe(
-            withManagedHandler({
-              config,
-              output,
-              runtime,
-              resolveProject: ({ ref }: Command.Command.Config.Infer<typeof config>) =>
-                Effect.succeed(`parent-${ref}`),
-              handler: ({ ref }, project) =>
-                CommandUX.use((ux) =>
-                  ux
-                    .writeStdoutLine(`${ref}: ${project.toUpperCase()}`)
-                    .pipe(Effect.as({ output: { value: project } })),
-                ),
-            }),
-          )
-        : command.pipe(
-            withLegacyOutputHandler({
-              config,
-              runtime,
-              resolveProject: ({ ref }: Command.Command.Config.Infer<typeof config>) =>
-                Effect.succeedSome(`parent-${ref}`),
-              handler: ({ ref }, project) =>
-                Output.use((writer) =>
-                  writer.raw(`${ref}: ${Option.getOrThrow(project).toUpperCase()}\n`),
-                ),
-            }),
-          );
-    return Effect.gen(function* () {
-      yield* Command.runWith(configured, { version: "0.0.0-test" })(args);
-      expect(out.stdoutText).toBe("child: PARENT-CHILD\n");
-      const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
-      expect(events).toHaveLength(1);
-      expect(events[0]?.properties.flags).toEqual({
-        mode: adapter === "managed" ? "safe" : "<redacted>",
-      });
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          commandExecutorLayer,
-          collaborators(out),
-          analytics.layer,
-          Stdio.layerTest({ args: Effect.succeed(args) }),
+it.effect("passes parsed flags and the resolved project to the handler", () => {
+  const out = mockOutput({ format: "text" });
+  const analytics = mockContextualAnalytics();
+  const args = ["child", "-m=safe"];
+  const runtime = { required: Layer.empty, completion: commandRuntimeLayer(["test"]) };
+  const config = {
+    ref: Argument.String("ref"),
+    mode: Flag.Literals("mode", ["safe"]).pipe(Flag.withAlias("m")),
+  };
+  const command = Command.make("test", config);
+  const configured = command.pipe(
+    withManagedHandler({
+      config,
+      output,
+      runtime,
+      resolveProject: ({ ref }: Command.Command.Config.Infer<typeof config>) =>
+        Effect.succeed(`parent-${ref}`),
+      handler: ({ ref }, project) =>
+        CommandUX.use((ux) =>
+          ux
+            .writeStdoutLine(`${ref}: ${project.toUpperCase()}`)
+            .pipe(Effect.as({ output: { value: project } })),
         ),
+    }),
+  );
+  return Effect.gen(function* () {
+    yield* Command.runWith(configured, { version: "0.0.0-test" })(args);
+    expect(out.stdoutText).toBe("child: PARENT-CHILD\n");
+    const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.properties.flags).toEqual({
+      mode: "safe",
+    });
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        commandExecutorLayer,
+        collaborators(out),
+        analytics.layer,
+        Stdio.layerTest({ args: Effect.succeed(args) }),
       ),
-    );
-  },
-);
+    ),
+  );
+});
 
 it.effect(
   "records managed flag aliases, choices, and explicitly safe values without leaking free-form input",
@@ -254,49 +230,38 @@ it.effect(
   },
 );
 
-it.effect.each(["managed", "legacy"] as const)(
-  "%s propagates resolver failure without entering the handler or caching a ref",
-  (adapter) => {
-    const cache = mockLinkedProjectCacheTracked();
-    const telemetry = mockTelemetryStateTracked();
-    const failure = new Error("project resolution failed");
-    let entries = 0;
-    const declaration = {
-      runtime: { required: Layer.empty, completion: commandRuntimeLayer(["test"]) },
-      resolveProject: () => Effect.fail(failure),
-      handler: () => {
-        entries++;
-        return Effect.succeed({ output: { value: "unexpected" } });
-      },
-    };
-    const command = Command.make("test");
-    const configured =
-      adapter === "managed"
-        ? command.pipe(withManagedHandler({ ...declaration, config: {}, output }))
-        : command.pipe(
-            withLegacyOutputHandler({
-              ...declaration,
-              handler: () => Effect.asVoid(declaration.handler()),
-            }),
-          );
-    return Effect.gen(function* () {
-      const error = yield* Effect.flip(Command.runWith(configured, { version: "test" })([]));
-      expect(error).toBe(failure);
-      expect(entries).toBe(0);
-      expect(cache.cacheCount).toBe(0);
-      expect(telemetry.flushCount).toBe(adapter === "managed" ? 1 : 0);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          commandExecutorLayer,
-          collaborators(mockOutput({ format: "text" })),
-          cache.layer,
-          telemetry.layer,
-        ),
+it.effect("propagates resolver failure without entering the handler or caching a ref", () => {
+  const cache = mockLinkedProjectCacheTracked();
+  const telemetry = mockTelemetryStateTracked();
+  const failure = new Error("project resolution failed");
+  let entries = 0;
+  const declaration = {
+    runtime: { required: Layer.empty, completion: commandRuntimeLayer(["test"]) },
+    resolveProject: () => Effect.fail(failure),
+    handler: () => {
+      entries++;
+      return Effect.succeed({ output: { value: "unexpected" } });
+    },
+  };
+  const command = Command.make("test");
+  const configured = command.pipe(withManagedHandler({ ...declaration, config: {}, output }));
+  return Effect.gen(function* () {
+    const error = yield* Effect.flip(Command.runWith(configured, { version: "test" })([]));
+    expect(error).toBe(failure);
+    expect(entries).toBe(0);
+    expect(cache.cacheCount).toBe(0);
+    expect(telemetry.flushCount).toBe(1);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        commandExecutorLayer,
+        collaborators(mockOutput({ format: "text" })),
+        cache.layer,
+        telemetry.layer,
       ),
-    );
-  },
-);
+    ),
+  );
+});
 
 it.effect.each(["json", "text"] as const)(
   "enforces experimental access before managed acquisition and accounting in %s",
@@ -364,98 +329,9 @@ it.effect.each(["json", "text"] as const)(
   },
 );
 
-it.effect("keeps legacy bytes and waits for scoped release on interruption", () => {
-  const out = mockOutput({ format: "stream-json" });
-  return Effect.gen(function* () {
-    const ready = yield* Deferred.make<void>();
-    const releasing = yield* Deferred.make<void>();
-    const release = yield* Deferred.make<void>();
-    const released = yield* Deferred.make<void>();
-    const handler = (...args: [Record<string, never>]) =>
-      Effect.gen(function* () {
-        expect(args).toEqual([{}]);
-        yield* Effect.acquireRelease(Effect.void, () =>
-          Deferred.succeed(releasing, undefined).pipe(
-            Effect.andThen(Deferred.await(release)),
-            Effect.andThen(Deferred.succeed(released, undefined)),
-          ),
-        );
-        const writer = yield* Output;
-        yield* writer.raw("legacy bytes\n");
-        yield* Deferred.succeed(ready, undefined);
-        return yield* Effect.never;
-      });
-    const fiber = yield* CommandExecutor.use((executor) =>
-      executor.run({ owner: "handler", handler }, {}, Layer.empty),
-    ).pipe(Effect.forkChild);
-    yield* Effect.gen(function* () {
-      yield* Deferred.await(ready);
-      const cancel = yield* Fiber.interrupt(fiber).pipe(Effect.forkChild);
-      yield* Deferred.await(releasing);
-      expect(out.stdoutText).toBe("legacy bytes\n");
-      expect(fiber.pollUnsafe()).toBeUndefined();
-      yield* Deferred.succeed(release, undefined);
-      yield* Fiber.join(cancel);
-      expect(yield* Deferred.isDone(released)).toBe(true);
-      const exit = yield* Fiber.await(fiber);
-      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
-      expect(out.stdoutText).toBe("legacy bytes\n");
-      expect(out.messages).toEqual([]);
-      expect(out.failures).toEqual([]);
-    }).pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
-  }).pipe(Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))));
-});
-
-it.effect("records legacy output before a required layer release defect escapes", () => {
-  const out = mockOutput({ format: "json" });
-  const defect = new Error("required layer release failed");
-  const events: unknown[] = [];
-  const required = Layer.effectDiscard(
-    Effect.addFinalizer(() =>
-      Effect.sync(() => events.push({ release: true })).pipe(Effect.andThen(Effect.die(defect))),
-    ),
-  );
-  const handler = () =>
-    Effect.gen(function* () {
-      yield* Effect.addFinalizer(() => Effect.sync(() => events.push({ handlerReleased: true })));
-      yield* Output.use((writer) => writer.raw('{"legacy":true}\n'));
-    });
-
-  return Effect.gen(function* () {
-    const exit = yield* CommandExecutor.use((executor) =>
-      executor.run({ owner: "handler", handler }, {}, required),
-    ).pipe(Effect.exit);
-    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(defect);
-    expect(out.stdoutText).toBe('{"legacy":true}\n');
-    expect(out.failures).toEqual([]);
-    expect(events).toEqual([
-      { handlerReleased: true },
-      { exitCode: 0, stdout: '{"legacy":true}\n' },
-      { release: true },
-    ]);
-  }).pipe(
-    Effect.provideServiceEffect(
-      Analytics,
-      Analytics.use((sink) =>
-        Effect.succeed({
-          ...sink,
-          capture: (event, properties) =>
-            Effect.sync(() => {
-              if (event === EventCommandExecuted) {
-                events.push({ exitCode: properties?.[PropExitCode], stdout: out.stdoutText });
-              }
-            }),
-        }),
-      ),
-    ),
-    Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))),
-  );
-});
-
 const missingToken = () => new AccessTokenRequiredError({ message: "Access token not provided." });
 
 const failingCommand = (options: {
-  readonly adapter: "managed" | "legacy";
   readonly failsIn: "required layer" | "handler";
   readonly failure: AccessTokenRequiredError;
 }) => {
@@ -473,54 +349,48 @@ const failingCommand = (options: {
       completion: commandRuntimeLayer(["projects", "list"]),
     },
   };
-  const command = Command.make("list", config);
-  return options.adapter === "managed"
-    ? command.pipe(
-        withManagedHandler({ ...declaration, output, handler: () => Effect.fail(options.failure) }),
-      )
-    : command.pipe(
-        withLegacyOutputHandler({ ...declaration, handler: () => Effect.fail(options.failure) }),
-      );
+  return Command.make("list", config).pipe(
+    withManagedHandler({ ...declaration, output, handler: () => Effect.fail(options.failure) }),
+  );
 };
 
-it.effect.each(
-  (["managed", "legacy"] as const).flatMap((adapter) =>
-    (["required layer", "handler"] as const).map((failsIn) => ({ adapter, failsIn })),
-  ),
-)("$adapter records a $failsIn failure once, as the command that ran", ({ adapter, failsIn }) => {
-  const out = mockOutput({ format: "text" });
-  const analytics = mockContextualAnalytics();
-  const failure = missingToken();
-  const args = ["--name", "private-name", "--version", "20240101000000"];
-  return Effect.gen(function* () {
-    const error = yield* Effect.flip(
-      Command.runWith(failingCommand({ adapter, failsIn, failure }), { version: "test" })(args),
-    );
-    expect(error).toBe(failure);
-    const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
-    expect(events).toHaveLength(1);
-    expect(events[0]?.properties).toMatchObject({
-      command: "projects list",
-      command_run_id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-/u),
-      flags: {
-        name: "<redacted>",
-        version: adapter === "managed" ? "20240101000000" : "<redacted>",
-      },
-      [PropExitCode]: 1,
-      error_fingerprint: "tag:AccessTokenRequiredError",
-    });
-    if (failsIn === "required layer") expect([out.messages, out.failures]).toEqual([[], []]);
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        commandExecutorLayer,
-        collaborators(out),
-        analytics.layer,
-        Stdio.layerTest({ args: Effect.succeed(args) }),
+it.effect.each(["required layer", "handler"] as const)(
+  "records a %s failure once, as the command that ran",
+  (failsIn) => {
+    const out = mockOutput({ format: "text" });
+    const analytics = mockContextualAnalytics();
+    const failure = missingToken();
+    const args = ["--name", "private-name", "--version", "20240101000000"];
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        Command.runWith(failingCommand({ failsIn, failure }), { version: "test" })(args),
+      );
+      expect(error).toBe(failure);
+      const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
+      expect(events).toHaveLength(1);
+      expect(events[0]?.properties).toMatchObject({
+        command: "projects list",
+        command_run_id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-/u),
+        flags: {
+          name: "<redacted>",
+          version: "20240101000000",
+        },
+        [PropExitCode]: 1,
+        error_fingerprint: "tag:AccessTokenRequiredError",
+      });
+      if (failsIn === "required layer") expect([out.messages, out.failures]).toEqual([[], []]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          commandExecutorLayer,
+          collaborators(out),
+          analytics.layer,
+          Stdio.layerTest({ args: Effect.succeed(args) }),
+        ),
       ),
-    ),
-  );
-});
+    );
+  },
+);
 
 it.effect("records the required layer failure when the output flag would be rejected too", () => {
   const analytics = mockContextualAnalytics();
@@ -528,7 +398,7 @@ it.effect("records the required layer failure when the output flag would be reje
   const out = mockOutput({ format: "text" });
   return Effect.gen(function* () {
     const error = yield* Effect.flip(
-      Command.runWith(failingCommand({ adapter: "legacy", failsIn: "required layer", failure }), {
+      Command.runWith(failingCommand({ failsIn: "required layer", failure }), {
         version: "test",
       })([]),
     );
@@ -554,9 +424,7 @@ it.effect("records the required layer failure when the output flag would be reje
 });
 
 const run = <E, R>(handler: () => Effect.Effect<{ output: typeof output.Type }, E, R>) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", config: {}, output, handler }, {}, Layer.empty),
-  );
+  CommandExecutor.use((executor) => executor.run({ config: {}, output, handler }, {}, Layer.empty));
 
 it.effect.each(["json", "stream-json"] as const)(
   "emits the agent signup hint before the managed %s error",
@@ -640,9 +508,14 @@ it.effect.each(["interrupt", "defect"] as const)("clears a text task once on %s"
   );
 });
 
-it.effect.each(["text", "json", "stream-json"] as const)(
-  "awaits required release and the result-ready hook in %s",
-  (format) => {
+it.effect.each([
+  { format: "text", raw: false },
+  { format: "json", raw: false },
+  { format: "stream-json", raw: false },
+  { format: "stream-json", raw: true },
+] as const)(
+  "awaits required release and the result-ready hook in $format (raw: $raw)",
+  ({ format, raw }) => {
     const out = mockOutput({ format });
     let hookCalls = 0;
     return Effect.gen(function* () {
@@ -661,7 +534,6 @@ it.effect.each(["text", "json", "stream-json"] as const)(
       const fiber = yield* CommandExecutor.use((executor) =>
         executor.run(
           {
-            owner: "executor",
             config: {},
             output,
             handler: () =>
@@ -676,6 +548,7 @@ it.effect.each(["text", "json", "stream-json"] as const)(
                 }),
               ),
             hooks: {
+              onV3ResultEncode: () => (raw ? "exact bytes\n" : undefined),
               onResultReady: ({ hookData: { label: value } }, { ux }) =>
                 Effect.gen(function* () {
                   hookCalls++;
@@ -713,10 +586,12 @@ it.effect.each(["text", "json", "stream-json"] as const)(
             ? "prefix: Ready: result\n\n  \n   V      \n  --------\n   result \n\n"
             : format === "json"
               ? '{"value":"result"}\n'
-              : "",
+              : raw
+                ? "exact bytes\n"
+                : "",
         );
         expect(out.events).toEqual(
-          format === "stream-json"
+          format === "stream-json" && !raw
             ? [{ type: "result", data: { value: "result" }, timestamp: expect.any(String) }]
             : [],
         );
@@ -757,7 +632,6 @@ it.effect.each([
     const exit = yield* CommandExecutor.use((executor) =>
       executor.run(
         {
-          owner: "executor",
           config: {},
           output,
           resolveProject: () =>
@@ -836,7 +710,6 @@ it.effect.each([
       const exit = yield* CommandExecutor.use((executor) =>
         executor.run(
           {
-            owner: "executor",
             config: {},
             resolveProject: () => Effect.succeed(Option.fromNullishOr(resolved)),
             handler: () => handler,
@@ -868,6 +741,104 @@ it.effect.each([
   },
 );
 
+it.effect.each(["text", "json", "stream-json"] as const)(
+  "fails without a second error when a v3 raw write stops partway in %s",
+  (format) => {
+    const out = mockOutput({ format });
+    const defect = new Error("stdout write failed");
+    let reports = 0;
+    let writerDefects = 0;
+    return Effect.gen(function* () {
+      const exit = yield* CommandExecutor.use((executor) =>
+        executor.run(
+          {
+            config: {},
+            output,
+            handler: () => Effect.succeed({ output: { value: "result" } }),
+            hooks: { onV3ResultEncode: () => "exact bytes\n" },
+          },
+          {},
+          Layer.empty,
+        ),
+      ).pipe(Effect.exit);
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(defect);
+      expect(out.stdoutText).toBe("exact");
+      expect(out.stderrText).toBe("");
+      expect(out.failures).toEqual([]);
+      expect(out.events).toEqual([]);
+      expect(reports).toBe(0);
+      expect(writerDefects).toBe(1);
+    }).pipe(
+      Effect.updateService(Output, (writer) => ({
+        ...writer,
+        raw: (text, stream) =>
+          writer.raw(text.slice(0, 5), stream).pipe(Effect.andThen(Effect.die(defect))),
+      })),
+      Effect.provideService(TerminalResponse, {
+        reportFailure: () =>
+          Effect.sync(() => {
+            reports++;
+          }),
+        markAttempt: Effect.void,
+        markWriterDefect: Effect.sync(() => {
+          writerDefects++;
+        }),
+      }),
+      Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))),
+    );
+  },
+);
+
+it.effect(
+  "preserves the failure cause and reports it once inside the command's error context",
+  () => {
+    const out = mockOutput({ format: "text" });
+    const failure = Object.assign(new Error("Forbidden"), { status: 403, body: "denied" });
+    const context = { target: { kind: "linked", project_ref: "abcdefghijklmnopqrst" } };
+    // A real cell, empty until the handler sets it, so the report must run after the handler.
+    let fields: Record<string, unknown> = {};
+    let reports = 0;
+    return Effect.gen(function* () {
+      const exit = yield* CommandExecutor.use((executor) =>
+        executor.run(
+          {
+            config: {},
+            output,
+            handler: () =>
+              MachineErrorContext.use((cell) => cell.set(context)).pipe(
+                Effect.andThen(Effect.fail(failure)),
+              ),
+          },
+          {},
+          Layer.empty,
+        ),
+      ).pipe(Effect.exit);
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(failure);
+      expect(reports).toBe(1);
+      expect(fields).toEqual(context);
+    }).pipe(
+      Effect.provideService(TerminalResponse, {
+        reportFailure: (cause) =>
+          Effect.gen(function* () {
+            reports++;
+            expect(Cause.squash(cause)).toBe(failure);
+            expect(yield* MachineErrorContext.use((cell) => cell.get)).toEqual(context);
+          }),
+        markAttempt: Effect.void,
+        markWriterDefect: Effect.void,
+      }),
+      Effect.provideService(MachineErrorContext, {
+        get: Effect.sync(() => fields),
+        set: (added) =>
+          Effect.sync(() => {
+            fields = { ...fields, ...added };
+          }),
+      }),
+      Effect.provide(runtime.pipe(Layer.provideMerge(collaborators(out)))),
+    );
+  },
+);
+
 it.effect("caches a registered ref once when the handler is interrupted", () => {
   const out = mockOutput({ format: "json" });
   const cache = mockLinkedProjectCacheTracked();
@@ -877,7 +848,6 @@ it.effect("caches a registered ref once when the handler is interrupted", () => 
     const operation = CommandExecutor.use((executor) =>
       executor.run(
         {
-          owner: "executor",
           config: {},
           output,
           handler: () =>
@@ -922,7 +892,6 @@ it.effect.each(["cache", "flush"] as const)(
     return CommandExecutor.use((executor) =>
       executor.run(
         {
-          owner: "executor",
           config: {},
           output,
           resolveProject: () => Effect.succeed("parent"),

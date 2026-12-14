@@ -267,6 +267,8 @@ describe("PgDeltaNextAdapter", () => {
     const destructiveAlter: Action = {
       sql: 'ALTER TABLE "public"."items" ALTER COLUMN "quantity" TYPE smallint;',
       verb: "alter",
+      subject: { kind: "column", schema: "public", table: "items", name: "quantity" },
+      change: { kind: "attribute", name: "type" },
       produces: [],
       consumes: [],
       destroys: [],
