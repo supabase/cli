@@ -38,6 +38,60 @@ interface PackagedCompute {
    * what sat underneath — an excluded directory is one path, however much it held.
    */
   readonly excludedCount: number;
+  /**
+   * Whether `relativePath`, spelled exactly as given, reaches a regular file inside the archive,
+   * following any symlinks the archive stores, in the path or at its end.
+   */
+  readonly containsFile: (relativePath: string) => boolean;
+}
+
+/** Links followed before a path is treated as a cycle, matching Linux's `MAXSYMLINKS`. */
+const MAX_LINK_HOPS = 40;
+
+/**
+ * Resolves `relativePath` the way the build will see it once the archive is extracted: each
+ * stored symlink in the path is replaced by its target, against the archive's own entries
+ * rather than the local disk, so an excluded target or a case-only spelling difference fails.
+ */
+function archiveContainsFile(entries: ReadonlyArray<TarEntry>, relativePath: string): boolean {
+  const kinds = new Map<string, TarEntry>();
+  for (const entry of entries) {
+    kinds.set(entry.path.endsWith("/") ? entry.path.slice(0, -1) : entry.path, entry);
+  }
+  let pending = relativePath.split("/");
+  let resolved: Array<string> = [];
+  let hops = 0;
+  for (let segment = pending.shift(); segment !== undefined; segment = pending.shift()) {
+    if (segment === "" || segment === ".") {
+      continue;
+    }
+    if (segment === "..") {
+      if (resolved.length === 0) {
+        return false;
+      }
+      resolved = resolved.slice(0, -1);
+      continue;
+    }
+    const candidate = [...resolved, segment].join("/");
+    const entry = kinds.get(candidate);
+    if (entry === undefined) {
+      return false;
+    }
+    if (entry.linkTarget !== undefined) {
+      hops++;
+      if (hops > MAX_LINK_HOPS) {
+        return false;
+      }
+      pending = [...entry.linkTarget.split("/"), ...pending];
+      continue;
+    }
+    if (pending.length > 0 && !entry.path.endsWith("/")) {
+      return false;
+    }
+    resolved = [...resolved, segment];
+  }
+  const last = kinds.get(resolved.join("/"));
+  return last !== undefined && !last.path.endsWith("/") && last.linkTarget === undefined;
 }
 
 /**
@@ -215,6 +269,7 @@ export const packageComputeDirectory = Effect.fn("Compute.package")(function* (
     archive: new Uint8Array(archive),
     fileCount,
     excludedCount: collected.excludedCount,
+    containsFile: (relativePath: string) => archiveContainsFile(collected.entries, relativePath),
   } satisfies PackagedCompute;
 });
 

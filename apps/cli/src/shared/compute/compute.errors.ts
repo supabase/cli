@@ -73,8 +73,8 @@ export class InvalidComputeExcludeError extends Data.TaggedError("InvalidCompute
 }
 
 /**
- * `[compute.<name>] main` names something a catalog runtime cannot start from: a path outside
- * the source directory, a file that is not there, or any value on a compute built from its own
+ * `[compute.<name>] main` names something a catalog runtime cannot start from: a path that is not
+ * a regular file in the packaged build context, or any value on a compute built from its own
  * Dockerfile, whose `ENTRYPOINT` or `CMD` decides how it starts.
  */
 export class InvalidComputeMainError extends Data.TaggedError("InvalidComputeMainError")<{

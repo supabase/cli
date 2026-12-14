@@ -228,6 +228,7 @@ function mockComputeHttp(routes: ComputeHttpRoutes) {
 export function computeResource(options: {
   readonly name: string;
   readonly runtime?: string;
+  readonly main?: string;
   readonly size?: string;
   readonly exposure?: string;
   readonly instances?: number;
@@ -249,6 +250,7 @@ export function computeResource(options: {
     attributes: {
       spec: {
         ...(options.runtime === undefined ? {} : { runtime: options.runtime }),
+        ...(options.main === undefined ? {} : { main: options.main }),
         size: options.size ?? "2gb-1vcpu",
         exposure: options.exposure ?? "public",
         instances: options.instances ?? 1,
