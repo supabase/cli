@@ -31,7 +31,8 @@ export const makeSpec = (): ProcessRecipeSpec<Creation> => ({
       IMGPROXY_AUTO_WEBP: "true",
       IMGPROXY_PRESETS: "default=width:3000/height:8192",
       IMGPROXY_FORMAT_QUALITY: "jpeg=80,avif=62,webp=80",
-      /* IMGPROXY_USE_ETAG is left out: imgproxy treats the legacy "/" like unset (no ETag). */
+      IMGPROXY_USE_ETAG: "false",
+      IMGPROXY_USE_LAST_MODIFIED: "false",
     });
   },
   args: () => Effect.succeed([]),
