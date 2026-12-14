@@ -12304,7 +12304,7 @@
     },
     "/v2/projects/{ref}/warehouse/replication/remove": {
       "post": {
-        "description": "Removes one selected source table or all selected tables in a schema as a batch. Source PostgreSQL rows and existing Warehouse data are retained. The retained copy stops receiving updates. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline stays stopped. Removing an unselected target is unchanged. Removing the last target leaves Warehouse enabled with an empty selection. Publication changes and restart acceptance do not establish observed exclusion by active replication. Failures may have partial effects; inspect the selection and pipeline before retrying.\n\nThis endpoint is currently in its **Alpha** stage.",
+        "description": "Removes one selected source table or all selected tables in a schema as a batch. Source PostgreSQL rows are preserved. Existing Warehouse copies are retained by default. Each retained copy stops receiving updates. With delete_data, the next pipeline startup drops only the selected copies. Repeat with the returned operation_id and the same selector to check completion before re-adding. Historical snapshots and files follow existing retention. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline stays stopped. Removing an unselected target is unchanged. Removing the last target leaves Warehouse enabled with an empty selection. Publication changes and restart acceptance do not establish observed exclusion by active replication. Failures may have partial effects; inspect the selection and pipeline before retrying.\n\nThis endpoint is currently in its **Alpha** stage.",
         "operationId": "v2-remove-warehouse-replication",
         "parameters": [
           {
@@ -12326,7 +12326,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/V2WarehouseReplicationRequest"
+                "$ref": "#/components/schemas/V2WarehouseReplicationRemoveRequest"
               }
             }
           }
@@ -46613,6 +46613,50 @@
         },
         "required": ["error"]
       },
+      "V2WarehouseReplicationRemoveRequest": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "Resource type.",
+                "enum": ["warehouse_replication_change"]
+              },
+              "attributes": {
+                "type": "object",
+                "properties": {
+                  "schema": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Literal source PostgreSQL schema. Omit table to select its current tables."
+                  },
+                  "table": {
+                    "description": "Literal source table name. Omit to select the schema.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "delete_data": {
+                    "description": "Drop only the selected managed Warehouse copies after detaching. Source rows are preserved. Historical files follow snapshot retention.",
+                    "type": "boolean"
+                  },
+                  "operation_id": {
+                    "description": "Idempotency key for delete_data. Repeat with the same selector and ID to read cleanup progress without selecting new copies.",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  }
+                },
+                "required": ["schema"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["type", "attributes"]
+          }
+        },
+        "required": ["data"]
+      },
       "V2WarehouseReplicationRequest": {
         "type": "object",
         "properties": {
@@ -46792,12 +46836,31 @@
                     "enum": [true]
                   },
                   "warehouse_data_retained": {
-                    "type": "boolean",
-                    "enum": [true]
+                    "description": "Whether the request retains existing copies. See cleanup for deletion progress.",
+                    "type": "boolean"
                   },
                   "includes_future_tables": {
                     "type": "boolean",
                     "enum": [false]
+                  },
+                  "cleanup": {
+                    "properties": {
+                      "file_reclamation": {
+                        "enum": ["deferred"],
+                        "type": "string"
+                      },
+                      "operation_id": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": ["completed", "pending", "superseded"],
+                        "type": "string"
+                      }
+                    },
+                    "required": ["file_reclamation", "operation_id", "status"],
+                    "type": "object"
                   }
                 },
                 "required": [

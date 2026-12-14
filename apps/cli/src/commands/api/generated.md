@@ -188,7 +188,7 @@ Adds one eligible source table or the currently eligible tables in a schema to a
 
 Remove source tables from Warehouse replication
 
-Removes one selected source table or all selected tables in a schema as a batch. Source PostgreSQL rows and existing Warehouse data are retained. The retained copy stops receiving updates. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline stays stopped. Removing an unselected target is unchanged. Removing the last target leaves Warehouse enabled with an empty selection. Publication changes and restart acceptance do not establish observed exclusion by active replication. Failures may have partial effects; inspect the selection and pipeline before retrying.
+Removes one selected source table or all selected tables in a schema as a batch. Source PostgreSQL rows are preserved. Existing Warehouse copies are retained by default. Each retained copy stops receiving updates. With delete_data, the next pipeline startup drops only the selected copies. Repeat with the returned operation_id and the same selector to check completion before re-adding. Historical snapshots and files follow existing retention. An active pipeline restarts once, interrupting replication for other tables; their in-progress initial copies may restart from scratch. A stopped pipeline stays stopped. Removing an unselected target is unchanged. Removing the last target leaves Warehouse enabled with an empty selection. Publication changes and restart acceptance do not establish observed exclusion by active replication. Failures may have partial effects; inspect the selection and pipeline before retrying.
 
 - Access: mutation, consent defaults to No (`--yes` when it cannot prompt).
 - Experimental: enable with `experimental.warehouse.enabled` or `SUPABASE_EXPERIMENTAL_WAREHOUSE_ENABLED=1`.
@@ -198,10 +198,12 @@ Removes one selected source table or all selected tables in a schema as a batch.
 
 ### Flags
 
-| Flag                | Type   | Required                                       | Repeatable | Binds to                       |
-| ------------------- | ------ | ---------------------------------------------- | ---------- | ------------------------------ |
-| `--schema <schema>` | string | yes, unless `--body` or `--file` has the field | no         | body `/data/attributes/schema` |
-| `--table <table>`   | string | no                                             | no         | body `/data/attributes/table`  |
+| Flag                            | Type    | Required                                       | Repeatable | Binds to                             |
+| ------------------------------- | ------- | ---------------------------------------------- | ---------- | ------------------------------------ |
+| `--schema <schema>`             | string  | yes, unless `--body` or `--file` has the field | no         | body `/data/attributes/schema`       |
+| `--table <table>`               | string  | no                                             | no         | body `/data/attributes/table`        |
+| `--delete-data`                 | boolean | no                                             | no         | body `/data/attributes/delete_data`  |
+| `--operation-id <operation-id>` | string  | no                                             | no         | body `/data/attributes/operation_id` |
 
 ## `supabase warehouse replication restart`
 
