@@ -716,7 +716,10 @@ export function cliProgramFor<
 class CliNonZeroExit {
   readonly _tag = "CliNonZeroExit";
   readonly name = "CliNonZeroExit";
-  constructor(readonly code: number) {}
+  readonly code: number;
+  constructor(code: number) {
+    this.code = code;
+  }
 }
 
 export const runCli = Effect.fnUntraced(function* <

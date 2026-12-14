@@ -22,11 +22,13 @@ class FakeConnection extends EventEmitter {
   readonly setupErrorListeners: number[] = [];
   readonly dropErrorListeners: number[] = [];
 
-  constructor(
-    readonly id: number,
-    private readonly failure: SetupFailure | undefined,
-  ) {
+  readonly id: number;
+  private readonly failure: SetupFailure | undefined;
+
+  constructor(id: number, failure: SetupFailure | undefined) {
     super();
+    this.id = id;
+    this.failure = failure;
   }
 
   query(stmt: string): Promise<void> {

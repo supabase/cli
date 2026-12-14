@@ -135,13 +135,14 @@ const isWorkerAlreadyRetired = (error: unknown) => {
   return WorkerAlreadyRetired !== undefined && error instanceof WorkerAlreadyRetired;
 };
 
-export enum RequestErrors {
-  MissingAuthHeader = "UNAUTHORIZED_NO_AUTH_HEADER",
-  InvalidLegacyJWT = "UNAUTHORIZED_JWT",
-  InvalidAsymmetricJWT = "UNAUTHORIZED_ASYMMETRIC_JWT",
-  InvalidTokenFormat = "UNAUTHORIZED_INVALID_JWT_FORMAT",
-  UnsupportedTokenAlgorithm = "UNAUTHORIZED_UNSUPPORTED_TOKEN_ALGORITHM",
-}
+export const RequestErrors = {
+  MissingAuthHeader: "UNAUTHORIZED_NO_AUTH_HEADER",
+  InvalidLegacyJWT: "UNAUTHORIZED_JWT",
+  InvalidAsymmetricJWT: "UNAUTHORIZED_ASYMMETRIC_JWT",
+  InvalidTokenFormat: "UNAUTHORIZED_INVALID_JWT_FORMAT",
+  UnsupportedTokenAlgorithm: "UNAUTHORIZED_UNSUPPORTED_TOKEN_ALGORITHM",
+} as const;
+export type RequestErrors = (typeof RequestErrors)[keyof typeof RequestErrors];
 
 interface AuthFailure {
   readonly code: RequestErrors;
