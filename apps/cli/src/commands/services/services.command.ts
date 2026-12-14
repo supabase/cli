@@ -6,15 +6,48 @@ import { linkedServiceVersions } from "../../shared/services/services.shared.ts"
 import { linkedProjectCache } from "../../telemetry/linked-project-cache.layer.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
-import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
+import { Effect, Layer, Schema } from "effect";
+import {
+  withManagedHandler,
+  type V3ResultEncodeContext,
+} from "../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { encodeSortedJson } from "../../command-internal/output.encoders.ts";
+import {
+  encodeStructYaml,
+  encodeStructToml,
+} from "../../command-internal/struct-output.encoders.ts";
+import { renderServicesTable } from "../../shared/services/services.shared.ts";
 import type * as CliCommand from "effect/cli/Command";
-import { services } from "./services.handler.ts";
+import { services, SERVICES_LIST_SHAPE, SERVICES_TOML_WRAPPER_SHAPE } from "./services.handler.ts";
 import { servicesRuntimeLayer } from "./services.layers.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 
 const config = {};
 export type ServicesFlags = CliCommand.Command.Config.Infer<typeof config>;
+
+export const servicesDelivery = {
+  config,
+  handler: services,
+  output: Schema.Struct({
+    services: Schema.Array(
+      Schema.Struct({ name: Schema.String, local: Schema.String, remote: Schema.String }),
+    ),
+    message: Schema.Literal(""),
+  }),
+  hooks: {
+    onV3ResultEncode: (
+      { output: { services: rows } }: Effect.Success<ReturnType<typeof services>>,
+      { format, outputFlag }: V3ResultEncodeContext,
+    ) => {
+      if (outputFlag === "json") return encodeSortedJson(rows);
+      if (outputFlag === "yaml") return encodeStructYaml(rows, SERVICES_LIST_SHAPE);
+      if (outputFlag === "toml")
+        return encodeStructToml({ services: rows }, SERVICES_TOML_WRAPPER_SHAPE);
+      return format === "text" ? renderServicesTable(rows) : undefined;
+    },
+  },
+};
 
 export const servicesCommand = Command.make("services", config).pipe(
   withSidebar({ category: "services" }),
@@ -32,10 +65,13 @@ export const servicesCommand = Command.make("services", config).pipe(
       ),
     ),
   ),
-  Command.withHandler((flags) =>
-    services(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(servicesRuntimeLayer),
+  withManagedHandler({
+    ...servicesDelivery,
+    runtime: {
+      required: Layer.empty,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(servicesRuntimeLayer)),
+    },
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),
