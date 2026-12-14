@@ -5,6 +5,7 @@ import { Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
 
 import { CommandPlatformApiFactory } from "../auth/command-platform-api-factory.service.ts";
 import { CommandPlatformApi } from "../auth/command-platform-api.service.ts";
+import { AccessTokenRequiredError } from "../auth/errors.ts";
 import { useTempWorkdir } from "../../tests/helpers/command-mocks.ts";
 import { mockOutput, mockTty } from "../../tests/helpers/mocks.ts";
 import { commandTargetLayer } from "../shared/output/command-target.layer.ts";
@@ -66,6 +67,7 @@ function makeLayer(opts: {
     region: string;
   }>;
   promptSelectResponses?: ReadonlyArray<string>;
+  platformApiFailure?: AccessTokenRequiredError;
 }) {
   const out = mockOutput({
     format: opts.format ?? "text",
@@ -78,7 +80,10 @@ function makeLayer(opts: {
     Layer.provide(commandTargetLayer.pipe(Layer.provide(out.layer))),
     Layer.provide(
       Layer.succeed(CommandPlatformApiFactory, {
-        make: CommandPlatformApi.pipe(Effect.provide(mockPlatformApi(opts.projects ?? []))),
+        make:
+          opts.platformApiFailure === undefined
+            ? CommandPlatformApi.pipe(Effect.provide(mockPlatformApi(opts.projects ?? [])))
+            : Effect.fail(opts.platformApiFailure),
       }),
     ),
     Layer.provideMerge(BunServices.layer),
@@ -195,6 +200,30 @@ describe("projectRefLayer", () => {
         const errorJson = yield* encodeJson(exit.cause);
         expect(errorJson).toContain("ProjectRefNotLinkedError");
         expect(errorJson).toContain("supabase link");
+        expect(errorJson).toContain(
+          `"suggestion":"Pass --remote=<ref>, or run supabase link <ref>."`,
+        );
+      }
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("suggests --remote when the TTY picker cannot list projects", () => {
+    const { layer } = makeLayer({
+      workdir: tempRoot.current,
+      stdinIsTty: true,
+      platformApiFailure: new AccessTokenRequiredError({ message: "Access token not provided." }),
+    });
+    return Effect.gen(function* () {
+      const { resolve } = yield* ProjectRefResolver;
+      const exit = yield* Effect.exit(resolve(Option.none()));
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        const errorJson = yield* encodeJson(exit.cause);
+        expect(errorJson).toContain("ProjectRefNotLinkedError");
+        expect(errorJson).toContain("failed to retrieve projects");
+        expect(errorJson).toContain(
+          `"suggestion":"Pass --remote=<ref>, or run supabase link <ref>."`,
+        );
       }
     }).pipe(Effect.provide(layer));
   });

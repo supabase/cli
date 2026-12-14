@@ -14,6 +14,7 @@ import {
   INVALID_PROJECT_REF_MESSAGE,
   ProjectRefResolver,
   PROJECT_NOT_LINKED_MESSAGE,
+  PROJECT_NOT_LINKED_SUGGESTION,
   PROJECT_REF_PATTERN,
   type ProjectRefSource,
   type ResolvedProjectRef,
@@ -69,6 +70,7 @@ export const projectRefLayer = Layer.effect(
               message: `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: failed to retrieve projects: ${String(
                 cause,
               )}`,
+              suggestion: PROJECT_NOT_LINKED_SUGGESTION,
             }),
         ),
       );
@@ -79,6 +81,7 @@ export const projectRefLayer = Layer.effect(
               message: `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: failed to retrieve projects: ${String(
                 cause,
               )}`,
+              suggestion: PROJECT_NOT_LINKED_SUGGESTION,
             }),
         ),
       );
@@ -93,6 +96,7 @@ export const projectRefLayer = Layer.effect(
           (cause) =>
             new ProjectRefNotLinkedError({
               message: `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: ${cause.detail}`,
+              suggestion: PROJECT_NOT_LINKED_SUGGESTION,
             }),
         ),
       );
@@ -158,7 +162,10 @@ export const projectRefLayer = Layer.effect(
             ...(picked.name === undefined ? {} : { name: picked.name }),
           };
         } else {
-          return yield* new ProjectRefNotLinkedError({ message: PROJECT_NOT_LINKED_MESSAGE });
+          return yield* new ProjectRefNotLinkedError({
+            message: PROJECT_NOT_LINKED_MESSAGE,
+            suggestion: PROJECT_NOT_LINKED_SUGGESTION,
+          });
         }
       }
       const linked = snapshot ?? (yield* readSnapshotSoft);
