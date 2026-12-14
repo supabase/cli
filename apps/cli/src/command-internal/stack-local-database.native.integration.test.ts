@@ -180,6 +180,11 @@ describe("db start preload settings on the native stack backend", () => {
             expect(guarded.message).toContain("are installed but their libraries are excluded");
             expect((yield* (yield* databaseOf).instance.status).lifecycle).toBe("stopped");
 
+            yield* writeConfig({ exclude: ["pg_net"], webhooks: true });
+            expect((yield* Effect.flip(ensure())).message).toContain(
+              "Database webhooks need pg_net; remove pg_net",
+            );
+
             // Webhooks against a running database that never loaded pg_net.
             yield* writeConfig({ exclude: ["pg_net"] });
             yield* ensure();
