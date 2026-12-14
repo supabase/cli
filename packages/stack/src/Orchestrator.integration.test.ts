@@ -1719,9 +1719,11 @@ describe("admission while the lifecycle gate is held", () => {
           Effect.forkChild({ startImmediately: true }),
         );
         yield* TestClock.adjust("120 seconds");
+        // Polled before the release: the budget must fire while the gate is still held.
+        const failed = waiting.pollUnsafe();
         yield* held.release;
         yield* Fiber.join(held.configuring);
-        expect((yield* Fiber.join(waiting)).message).toBe(
+        expect(failed !== undefined && Exit.isSuccess(failed) && failed.value.message).toBe(
           "api wake budget exceeded while waiting for admission",
         );
       }),

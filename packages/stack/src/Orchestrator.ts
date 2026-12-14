@@ -228,6 +228,12 @@ interface PhaseEntry {
   readonly since: bigint;
 }
 
+/** A published lifecycle state with the phase entry times computed from it. */
+interface PhaseSnapshot {
+  readonly state: LifecycleState;
+  readonly entries: ReadonlyMap<string, PhaseEntry>;
+}
+
 /**
  * Keeps each service's phase entry time, restarting it when its phase name or its launch
  * generation changes, so an immediate retry in the same stage starts a fresh age.
@@ -436,9 +442,11 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
   const admit = options.admit ?? (() => Effect.void);
   // The one lifecycle gate: every reducer step for this owner's graph is applied under it.
   const gate = yield* Semaphore.make(1);
-  const lifecycle = yield* SubscriptionRef.make(initialState(makeGraph([])));
+  const initial = initialState(makeGraph([]));
+  const lifecycle = yield* SubscriptionRef.make(initial);
   // When each service entered its current phase, so a budget error can say how long it stalled.
-  const phaseSince = yield* Ref.make<ReadonlyMap<string, PhaseEntry>>(new Map());
+  // Kept with the state it was computed from, so that error reads both at once without the gate.
+  const phases = yield* Ref.make<PhaseSnapshot>({ state: initial, entries: new Map() });
   const registry = yield* Ref.make<ReadonlyMap<string, Entry>>(new Map());
   const composition = yield* Ref.make<CompositionConfig>({ members: [], dependencies: [] });
   const waiters = yield* Ref.make<ReadonlyMap<number, Waiter>>(new Map());
@@ -507,7 +515,10 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
       command._tag === "AdmitConnection" || command._tag === "FailConnection";
     for (const command of commands) if (!resolvesWaiter(command)) yield* execute(command, after);
     const monotonic = yield* Clock.monotonicTimeNanos;
-    yield* Ref.update(phaseSince, (current) => phaseEntries(current, after, monotonic));
+    yield* Ref.update(phases, ({ entries }) => ({
+      state: after,
+      entries: phaseEntries(entries, after, monotonic),
+    }));
     yield* SubscriptionRef.set(lifecycle, after);
     for (const command of commands) if (resolvesWaiter(command)) yield* execute(command, after);
     return { before, after, commands } satisfies Applied;
@@ -664,10 +675,8 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
    * blocking service's kind, phase and how long it has been in that phase.
    */
   const budgetExceeded = Effect.fnUntraced(function* (id: string, reached: Ref.Ref<boolean>) {
-    // Both are written under the gate, so reading them under it pairs a state with its timings.
-    const [state, entries] = yield* gate.withPermit(
-      Effect.all([SubscriptionRef.get(lifecycle), Ref.get(phaseSince)]),
-    );
+    // Never under the gate: a waiter stuck behind it is exactly what this error reports.
+    const { state, entries } = yield* Ref.get(phases);
     const queued = yield* Ref.get(reached);
     const operation =
       queued && state.services.get(id)?.phase._tag === "Running" ? "readiness" : "wake";
