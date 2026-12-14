@@ -22,7 +22,7 @@ import { blockingSpec } from "./blocking/blocking.query.ts";
 import { callsSpec } from "./calls/calls.query.ts";
 import { dbStatsSpec } from "./db-stats/db-stats.query.ts";
 import { indexStatsSpec } from "./index-stats/index-stats.query.ts";
-import { INTERNAL_SCHEMAS } from "./inspect-schemas.ts";
+import { MANAGED_SCHEMA_PATTERNS } from "../../../command-internal/supabase-managed.ts";
 import { runInspectQuery, type InspectQuerySpec } from "./inspect-query.ts";
 import { locksSpec } from "./locks/locks.query.ts";
 import { longRunningQueriesSpec } from "./long-running-queries/long-running-queries.query.ts";
@@ -308,7 +308,7 @@ describe("inspect db specs (per-subcommand correctness)", () => {
           expect(ctx.queryParams).toEqual([]);
         } else {
           const params = ctx.queryParams ?? [];
-          expect(params[0]).toHaveLength(INTERNAL_SCHEMAS.length);
+          expect(params[0]).toHaveLength(MANAGED_SCHEMA_PATTERNS.length);
           if (testCase.params === "schemas2") {
             expect(params).toHaveLength(2);
             expect(params[1]).toBe("postgres");

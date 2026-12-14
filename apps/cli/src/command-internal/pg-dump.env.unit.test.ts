@@ -3,9 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { PgConnInput } from "./db-connection.service.ts";
 import {
   ALLOWED_CONFIGS,
-  EXCLUDED_SCHEMAS,
-  INTERNAL_SCHEMAS,
-  RESERVED_ROLES,
   buildDataDumpEnv,
   buildRoleDumpEnv,
   buildSchemaDumpEnv,
@@ -14,6 +11,7 @@ import {
   toDumpEnv,
   type DumpOptions,
 } from "./pg-dump.env.ts";
+import { DATA_DUMP_EXCLUDED_SCHEMAS, MANAGED_SCHEMAS, RESERVED_ROLES } from "./supabase-managed.ts";
 
 const CONN: PgConnInput = {
   host: "db.example.supabase.co",
@@ -97,7 +95,7 @@ describe("toDumpEnv", () => {
 describe("buildSchemaDumpEnv", () => {
   it("excludes the internal schemas by default and strips comments", () => {
     const env = buildSchemaDumpEnv(CONN, baseOpt);
-    expect(env["EXCLUDED_SCHEMAS"]).toBe(INTERNAL_SCHEMAS.join("|"));
+    expect(env["EXCLUDED_SCHEMAS"]).toBe(MANAGED_SCHEMAS.join("|"));
     expect(env["EXTRA_FLAGS"]).toBeUndefined();
     expect(env["EXTRA_SED"]).toBe("/^--/d");
   });
@@ -118,7 +116,7 @@ describe("buildDataDumpEnv", () => {
   it("includes all schemas and excludes the platform schemas by default", () => {
     const env = buildDataDumpEnv(CONN, baseOpt);
     expect(env["INCLUDED_SCHEMAS"]).toBe("*");
-    expect(env["EXCLUDED_SCHEMAS"]).toBe(EXCLUDED_SCHEMAS.join("|"));
+    expect(env["EXCLUDED_SCHEMAS"]).toBe(DATA_DUMP_EXCLUDED_SCHEMAS.join("|"));
     expect(env["EXTRA_FLAGS"]).toBe("--column-inserts --rows-per-insert 100000");
   });
 
