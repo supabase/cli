@@ -386,7 +386,7 @@ describe("agent sign-up hint in machine output", () => {
         yield* failWith(new LoginMissingTokenError({ message: "non-TTY" }));
         expect(infoMessages(out)).toEqual([
           [
-            "You can't log in for your human, so stop and:",
+            "You can't log in for your human. If other commands already work, you're logged in and can carry on. Otherwise stop and:",
             "  1. Ask them to run `supabase login --profile supabase-staging` in their own terminal",
             "  2. Continue once they tell you they are logged in",
           ].join("\n"),
@@ -463,7 +463,14 @@ describe("agent sign-up hint in machine output", () => {
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
   });
 
-  it.effect("emits a stream-json log event before the error event", () => {
+  it.effect.each([
+    { name: "a missing login", error: tokenError(), hint: SIGN_UP },
+    {
+      name: "a failed `supabase login`",
+      error: new LoginMissingTokenError({ message: "non-TTY" }),
+      hint: "in their own terminal",
+    },
+  ])("emits a stream-json log event before the error event for $name", ({ error, hint }) => {
     const stdout: Array<string> = [];
     const stdio = Layer.succeed(
       Stdio.Stdio,
@@ -480,12 +487,12 @@ describe("agent sign-up hint in machine output", () => {
       }),
     );
     return Effect.gen(function* () {
-      yield* failWith(tokenError());
+      yield* failWith(error);
       const events = yield* Effect.forEach(stdout.join("").trim().split("\n"), (line) =>
         decodeEvent(line),
       );
       expect(events.map((event) => event.type)).toEqual(["log", "error"]);
-      expect(events[0]?.message).toContain(SIGN_UP);
+      expect(events[0]?.message).toContain(hint);
     }).pipe(
       Effect.provide(
         Layer.merge(streamJsonOutputLayer.pipe(Layer.provide(stdio)), context({ agent: "yes" })),

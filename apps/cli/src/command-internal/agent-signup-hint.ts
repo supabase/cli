@@ -79,7 +79,7 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
   const steps =
     stamped?._tag === "LoginMissingTokenError"
       ? [
-          "You can't log in for your human, so stop and:",
+          "You can't log in for your human. If other commands already work, you're logged in and can carry on. Otherwise stop and:",
           `  1. Ask them to run ${login} in their own terminal`,
           "  2. Continue once they tell you they are logged in",
         ]
