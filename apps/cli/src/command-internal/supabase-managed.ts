@@ -1,7 +1,4 @@
-/**
- * Schemas, roles and extensions Supabase manages. Every command that skips managed schemas derives
- * its list from `MANAGED_SCHEMAS`; each view below states why it differs.
- */
+/** Schemas, roles and extensions Supabase manages; each command's view states why it differs. */
 
 const MANAGED = [
   "information_schema",
@@ -40,10 +37,7 @@ const MANAGED = [
 
 type ManagedSchema = (typeof MANAGED)[number];
 
-/**
- * TimescaleDB's schemas spelled out, for consumers that match exact names or must not catch a user
- * schema that merely shares the prefix.
- */
+/** Exact TimescaleDB names, so a user schema sharing the prefix is not caught. */
 const TIMESCALEDB_SCHEMAS: Partial<Record<ManagedSchema, ReadonlyArray<string>>> = {
   "timescaledb_*": ["timescaledb_experimental", "timescaledb_information"],
   "_timescaledb_*": [
@@ -59,11 +53,11 @@ const TIMESCALEDB_SCHEMAS: Partial<Record<ManagedSchema, ReadonlyArray<string>>>
 const withExactTimescaleSchemas = (schemas: ReadonlyArray<ManagedSchema>): ReadonlyArray<string> =>
   schemas.flatMap((schema) => TIMESCALEDB_SCHEMAS[schema] ?? [schema]);
 
-/** pg_dump `--exclude-schema` syntax: a trailing `*` matches any suffix. */
-export const MANAGED_SCHEMAS: ReadonlyArray<string> = MANAGED;
-
 const managedSchemasExcept = (kept: ReadonlyArray<ManagedSchema>): ReadonlyArray<ManagedSchema> =>
   MANAGED.filter((schema) => !kept.includes(schema));
+
+/** Skipped by schema dumps, pgAdmin diffs and `inspect`; a user can own a `pgroonga` schema. */
+export const MANAGED_SCHEMAS: ReadonlyArray<string> = managedSchemasExcept(["pgroonga"]);
 
 /** Escapes `\` and `_` as `LIKE` literals and turns `*` into `%`. */
 export function likeEscapeSchema(schemas: ReadonlyArray<string>): ReadonlyArray<string> {
@@ -81,34 +75,32 @@ export function likeEscapeSchema(schemas: ReadonlyArray<string>): ReadonlyArray<
   );
 }
 
-/**
- * Renders constant patterns as an inline SQL `text[]`; they never contain a quote. `E''` strings keep
- * the `LIKE` escapes intact even when `standard_conforming_strings` is off.
- */
+/** Inline `text[]` of quote-free patterns; `E''` keeps escapes without `standard_conforming_strings`. */
 export const sqlTextArray = (values: ReadonlyArray<string>): string =>
   `array[${values.map((value) => `E'${value.replaceAll("\\", "\\\\")}'`).join(", ")}]`;
 
 export const MANAGED_SCHEMA_PATTERNS = likeEscapeSchema(MANAGED_SCHEMAS);
 
-/** A data dump keeps the managed schemas that hold user rows: users, objects, jobs, queues. */
+/** A data dump keeps schemas holding user rows and names a user can own (`dbdev`, `pgroonga`). */
 export const DATA_DUMP_EXCLUDED_SCHEMAS: ReadonlyArray<string> = managedSchemasExcept([
   "auth",
   "cron",
+  "dbdev",
   "net",
   "pgmq",
+  "pgroonga",
   "storage",
   "supabase_functions",
 ]);
 
-/**
- * The migra template diffs triggers and RLS in `auth`, `realtime` and `storage`, and extension
- * changes in `extensions`, `pgmq`, `tiger` and `topology`; migra never inspects system schemas.
- */
+/** The migra template diffs the kept managed schemas itself; a user can own `etl` and `dbdev`. */
 export const MIGRA_EXCLUDED_SCHEMAS: ReadonlyArray<string> = withExactTimescaleSchemas(
   managedSchemasExcept([
     "information_schema",
     "pg_*",
     "auth",
+    "dbdev",
+    "etl",
     "realtime",
     "storage",
     "extensions",
@@ -118,22 +110,32 @@ export const MIGRA_EXCLUDED_SCHEMAS: ReadonlyArray<string> = withExactTimescaleS
   ]),
 );
 
-/**
- * For `db lint` and migra's bash fallback. `extensions` is owned by `postgres` and holds user
- * objects, so both still read it.
- */
-export const USER_SCHEMA_EXCLUDED_PATTERNS = likeEscapeSchema(
-  withExactTimescaleSchemas(managedSchemasExcept(["extensions"])),
-);
+/** `db lint` and migra's fallback also skip extension- and `supabase_admin`-owned schemas. */
+const USER_SCHEMA_EXCLUDED: ReadonlyArray<ManagedSchema> = [
+  "information_schema",
+  "pg_*",
+  "_analytics",
+  "_realtime",
+  "_supavisor",
+  "pgbouncer",
+  "pgmq",
+  "pgsodium",
+  "pgtle",
+  "supabase_migrations",
+  "vault",
+];
 
-/** Schemas the RLS advisory skips; user schemas sharing a TimescaleDB prefix are still checked. */
+export const USER_SCHEMA_EXCLUDED_PATTERNS = likeEscapeSchema(USER_SCHEMA_EXCLUDED);
+
+/** The RLS advisory still checks `etl`, `dbdev` and `tiger_data`, which a user can own. */
 export const ADVISORY_EXCLUDED_SCHEMA_PATTERNS = likeEscapeSchema(
-  withExactTimescaleSchemas(MANAGED),
+  withExactTimescaleSchemas(managedSchemasExcept(["dbdev", "etl", "tiger_data"])),
 );
 
-/** Schemas a remote `db reset` keeps; it clears `public` object by object instead. */
+/** A remote `db reset` drops every other user schema so migrations replay onto a clean database. */
 export const RESET_KEPT_SCHEMA_PATTERNS = likeEscapeSchema([
-  ...withExactTimescaleSchemas(MANAGED),
+  ...USER_SCHEMA_EXCLUDED,
+  "extensions",
   "public",
 ]);
 

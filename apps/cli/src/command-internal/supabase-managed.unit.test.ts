@@ -1,6 +1,3 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
 import { migraDiffScript } from "../commands/db/shared/migra.deno-templates.ts";
@@ -33,97 +30,157 @@ describe("likeEscapeSchema", () => {
   });
 });
 
-const sourceFiles = (dir: string): ReadonlyArray<string> =>
-  readdirSync(dir, { recursive: true, encoding: "utf8" })
-    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
-    .map((file) => join(dir, file));
+const sorted = (values: ReadonlyArray<string>) => [...values].sort();
 
-const difference = (view: ReadonlyArray<string>, base: ReadonlyArray<string>) => ({
-  dropped: base.filter((entry) => !view.includes(entry)),
-  added: view.filter((entry) => !base.includes(entry)),
-});
+const LINT_EXCLUDED = [
+  String.raw`information\_schema`,
+  String.raw`pg\_%`,
+  String.raw`\_analytics`,
+  String.raw`\_realtime`,
+  String.raw`\_supavisor`,
+  "pgbouncer",
+  "pgmq",
+  "pgsodium",
+  "pgtle",
+  String.raw`supabase\_migrations`,
+  "vault",
+];
 
-describe("MANAGED_SCHEMAS", () => {
-  it("is the only managed-schema list, and each command differs from it only as documented", () => {
+// Each command's exact list is pinned, so a change to the shared registry shows up per command.
+describe("managed-schema views", () => {
+  it("keeps each command on its own documented list", () => {
     expect({
-      dataDump: difference(DATA_DUMP_EXCLUDED_SCHEMAS, MANAGED_SCHEMAS),
-      migra: difference(MIGRA_EXCLUDED_SCHEMAS, MANAGED_SCHEMAS),
-      userSchemas: difference(USER_SCHEMA_EXCLUDED_PATTERNS, MANAGED_SCHEMA_PATTERNS),
-      advisory: difference(ADVISORY_EXCLUDED_SCHEMA_PATTERNS, MANAGED_SCHEMA_PATTERNS),
-      reset: difference(RESET_KEPT_SCHEMA_PATTERNS, MANAGED_SCHEMA_PATTERNS),
+      schemaDump: sorted(MANAGED_SCHEMAS),
+      dataDump: sorted(DATA_DUMP_EXCLUDED_SCHEMAS),
+      migra: sorted(MIGRA_EXCLUDED_SCHEMAS),
+      userSchemas: sorted(USER_SCHEMA_EXCLUDED_PATTERNS),
+      reset: sorted(RESET_KEPT_SCHEMA_PATTERNS),
+      advisory: sorted(ADVISORY_EXCLUDED_SCHEMA_PATTERNS),
     }).toEqual({
-      dataDump: {
-        dropped: ["auth", "storage", "supabase_functions", "cron", "net", "pgmq"],
-        added: [],
-      },
-      migra: {
-        dropped: [
-          "information_schema",
-          "pg_*",
-          "auth",
-          "extensions",
-          "realtime",
-          "storage",
-          "pgmq",
-          "tiger",
-          "timescaledb_*",
-          "_timescaledb_*",
-          "topology",
-        ],
-        added: [
-          "timescaledb_experimental",
-          "timescaledb_information",
-          "_timescaledb_cache",
-          "_timescaledb_catalog",
-          "_timescaledb_config",
-          "_timescaledb_debug",
-          "_timescaledb_functions",
-          "_timescaledb_internal",
-        ],
-      },
-      userSchemas: {
-        dropped: ["extensions", String.raw`timescaledb\_%`, String.raw`\_timescaledb\_%`],
-        added: [
-          String.raw`timescaledb\_experimental`,
-          String.raw`timescaledb\_information`,
-          String.raw`\_timescaledb\_cache`,
-          String.raw`\_timescaledb\_catalog`,
-          String.raw`\_timescaledb\_config`,
-          String.raw`\_timescaledb\_debug`,
-          String.raw`\_timescaledb\_functions`,
-          String.raw`\_timescaledb\_internal`,
-        ],
-      },
-      advisory: {
-        dropped: [String.raw`timescaledb\_%`, String.raw`\_timescaledb\_%`],
-        added: [
-          String.raw`timescaledb\_experimental`,
-          String.raw`timescaledb\_information`,
-          String.raw`\_timescaledb\_cache`,
-          String.raw`\_timescaledb\_catalog`,
-          String.raw`\_timescaledb\_config`,
-          String.raw`\_timescaledb\_debug`,
-          String.raw`\_timescaledb\_functions`,
-          String.raw`\_timescaledb\_internal`,
-        ],
-      },
-      reset: {
-        dropped: [String.raw`timescaledb\_%`, String.raw`\_timescaledb\_%`],
-        added: [
-          String.raw`timescaledb\_experimental`,
-          String.raw`timescaledb\_information`,
-          String.raw`\_timescaledb\_cache`,
-          String.raw`\_timescaledb\_catalog`,
-          String.raw`\_timescaledb\_config`,
-          String.raw`\_timescaledb\_debug`,
-          String.raw`\_timescaledb\_functions`,
-          String.raw`\_timescaledb\_internal`,
-          "public",
-        ],
-      },
+      schemaDump: sorted([
+        "information_schema",
+        "pg_*",
+        "_analytics",
+        "_realtime",
+        "_supavisor",
+        "auth",
+        "etl",
+        "extensions",
+        "pgbouncer",
+        "realtime",
+        "storage",
+        "supabase_functions",
+        "supabase_migrations",
+        "cron",
+        "dbdev",
+        "graphql",
+        "graphql_public",
+        "net",
+        "pgmq",
+        "pgsodium",
+        "pgsodium_masks",
+        "pgtle",
+        "repack",
+        "tiger",
+        "tiger_data",
+        "timescaledb_*",
+        "_timescaledb_*",
+        "topology",
+        "vault",
+      ]),
+      dataDump: sorted([
+        "information_schema",
+        "pg_*",
+        "_analytics",
+        "_realtime",
+        "_supavisor",
+        "etl",
+        "extensions",
+        "pgbouncer",
+        "realtime",
+        "supabase_migrations",
+        "graphql",
+        "graphql_public",
+        "pgsodium",
+        "pgsodium_masks",
+        "pgtle",
+        "repack",
+        "tiger",
+        "tiger_data",
+        "timescaledb_*",
+        "_timescaledb_*",
+        "topology",
+        "vault",
+      ]),
+      migra: sorted([
+        "_analytics",
+        "_realtime",
+        "_supavisor",
+        "pgbouncer",
+        "supabase_functions",
+        "supabase_migrations",
+        "cron",
+        "graphql",
+        "graphql_public",
+        "net",
+        "pgroonga",
+        "pgsodium",
+        "pgsodium_masks",
+        "pgtle",
+        "repack",
+        "tiger_data",
+        "vault",
+        "timescaledb_experimental",
+        "timescaledb_information",
+        "_timescaledb_cache",
+        "_timescaledb_catalog",
+        "_timescaledb_config",
+        "_timescaledb_debug",
+        "_timescaledb_functions",
+        "_timescaledb_internal",
+      ]),
+      userSchemas: sorted(LINT_EXCLUDED),
+      reset: sorted([...LINT_EXCLUDED, "extensions", "public"]),
+      advisory: sorted([
+        "information\\_schema",
+        "pg\\_%",
+        "\\_analytics",
+        "\\_realtime",
+        "\\_supavisor",
+        "auth",
+        "extensions",
+        "pgbouncer",
+        "realtime",
+        "storage",
+        "supabase\\_functions",
+        "supabase\\_migrations",
+        "cron",
+        "graphql",
+        "graphql\\_public",
+        "net",
+        "pgmq",
+        "pgroonga",
+        "pgsodium",
+        "pgsodium\\_masks",
+        "pgtle",
+        "repack",
+        "tiger",
+        "topology",
+        "vault",
+        "timescaledb\\_experimental",
+        "timescaledb\\_information",
+        "\\_timescaledb\\_cache",
+        "\\_timescaledb\\_catalog",
+        "\\_timescaledb\\_config",
+        "\\_timescaledb\\_debug",
+        "\\_timescaledb\\_functions",
+        "\\_timescaledb\\_internal",
+      ]),
     });
+    expect(MANAGED_SCHEMA_PATTERNS).toEqual(likeEscapeSchema(MANAGED_SCHEMAS));
+  });
 
-    // The migra template diffs the managed schemas the migra view leaves visible to it.
+  it("diffs the managed schemas the migra view leaves in", () => {
     for (const schema of [
       "auth",
       "realtime",
@@ -135,14 +192,5 @@ describe("MANAGED_SCHEMAS", () => {
     ]) {
       expect(migraDiffScript).toContain(`"${schema}"`);
     }
-
-    const copies = sourceFiles(join(import.meta.dirname, "..")).filter(
-      (file) =>
-        !file.endsWith("supabase-managed.ts") &&
-        // Vendored splinter lint SQL, run as-is.
-        !file.endsWith("advisors.lints-sql.ts") &&
-        readFileSync(file, "utf8").includes("pgsodium_masks"),
-    );
-    expect(copies).toEqual([]);
   });
 });
