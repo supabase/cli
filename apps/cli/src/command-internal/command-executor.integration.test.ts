@@ -370,7 +370,9 @@ it.effect.each(["required layer", "handler"] as const)(
       expect(events).toHaveLength(1);
       expect(events[0]?.properties).toMatchObject({
         command: "projects list",
-        command_run_id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-/u),
+        command_run_id: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+        ),
         flags: {
           name: "<redacted>",
           version: "20240101000000",

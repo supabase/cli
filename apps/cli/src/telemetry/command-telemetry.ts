@@ -712,13 +712,16 @@ export function withCommandTelemetry<Flags extends Record<string, unknown>>(
 /**
  * Records a failure from before the handler ran, outside `withCommandTelemetry`, as the command's
  * `cli_command_executed`. It never fails. Flag rejections are skipped: the event records `cause`.
+ * Sends nothing for `analytics: false`, as `withCommandTelemetry` does.
  */
 export const recordFailureBeforeHandler = <E, Flags extends Record<string, unknown> = never>(
   cause: Cause.Cause<E>,
   options?: CommandTelemetryOptions<Flags>,
 ) =>
-  Effect.failCause(cause).pipe(
-    withCommandAnalyticsImplementation(options),
-    Effect.exit,
-    Effect.asVoid,
-  );
+  options?.analytics === false
+    ? Effect.void
+    : Effect.failCause(cause).pipe(
+        withCommandAnalyticsImplementation(options),
+        Effect.exit,
+        Effect.asVoid,
+      );

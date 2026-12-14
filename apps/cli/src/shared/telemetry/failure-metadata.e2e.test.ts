@@ -124,7 +124,9 @@ describe("failed command telemetry", () => {
       const event = events[0];
       expect(event?.properties).toMatchObject({
         command: testCase.command,
-        command_run_id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-/u),
+        command_run_id: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+        ),
         exit_code: 1,
         ...testCase.expected,
       });
@@ -144,6 +146,7 @@ describe("failed command telemetry", () => {
         env: {
           SUPABASE_ACCESS_TOKEN: undefined,
           SUPABASE_TELEMETRY_DISABLED: "1",
+          DO_NOT_TRACK: "0",
           SUPABASE_TELEMETRY_POSTHOG_KEY: "phc_failure_metadata_e2e",
           SUPABASE_TELEMETRY_POSTHOG_HOST: server.url.origin,
         },

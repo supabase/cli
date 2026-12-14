@@ -58,10 +58,21 @@ instead.
 A runtime layer is acquired before the handler, outside this wrapper. When acquisition fails,
 `recordFailureBeforeHandler` sends the command's `cli_command_executed` with the same context, so
 a run that stops at a missing access token still names its command and has its own
-`command_run_id`. The command executor does this for every command it runs, and
-`managementApiRuntimeLayer` for the commands that provide it themselves. `duration_ms` on that
-event does not include the acquisition, as on every other run. Flags are recorded by name with
-redacted values when the layer records the failure, because it has no parsed flags.
+`command_run_id`. Two places do this:
+
+- The command executor, for its command's required layer. It has the command's parsed flags and
+  declarations, so flags are recorded as on the normal path.
+- `managementApiRuntimeLayer`, for the commands that provide it themselves. It has no parsed
+  flags or declarations, so it reads flag names from the arguments: a short flag the command
+  declares, or a flag that takes a value, can be recorded wrongly. The command's own flags have
+  their values redacted. The project flags and safe global flags (`--project-ref`, `--debug`,
+  `-o`) are recorded verbatim, as on the normal path.
+
+Other acquisition failures send nothing. That includes a completion layer that fails for an
+executor command (settings and profile errors, such as an invalid `SUPABASE_API_MAX_RETRIES`)
+and a layer merged beside `managementApiRuntimeLayer` (`pull`, `config pull`). A missing or
+invalid access token fails in the layers above, so it is always recorded. `duration_ms` on the
+event does not include the acquisition, as on every other run.
 
 This is a measurement break for failure series: older clients sent no event for these runs, so
 failure counts and rates rise even if nothing else changed, most of all for
