@@ -114,8 +114,8 @@ const computeEntry = Schema.Struct({
     Schema.Boolean.annotate({
       description: dedent`
         For the \`functions\` runtime only: also upload the files the entry's imports reach
-        outside \`source\`, up to the git root, found the way \`supabase functions deploy\`
-        finds them, including an import map that the \`deno.json\` in \`source\` points to.
+        outside \`source\`, found the way \`supabase functions deploy\` finds them, with the
+        import map it would pick. Those files must be inside the project directory.
         A compatibility mode for Edge Functions that share code outside their folder.
       `,
       examples: [true],

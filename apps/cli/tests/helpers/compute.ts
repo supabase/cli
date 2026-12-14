@@ -45,6 +45,8 @@ interface RecordedRequest {
   readonly body: string;
   /** Byte length of the body, which is what matters for the binary upload. */
   readonly byteLength: number;
+  /** The raw body, for reading back the uploaded archive. */
+  readonly bytes: Uint8Array;
 }
 
 interface StubResponse {
@@ -136,6 +138,7 @@ function mockComputeHttp(routes: ComputeHttpRoutes) {
         ),
         body: new TextDecoder().decode(bytes),
         byteLength: bytes.length,
+        bytes,
       });
 
       const key = `${request.method} ${url.pathname}`;

@@ -1199,16 +1199,40 @@ interface LegacySourceTreeFile {
 }
 
 /**
- * The files `functions deploy` would upload for one function with no static files: its import
- * walk from the entry, bounded by the git root, plus its import map and local import-map
- * targets. Only warnings reach `onWarning`; the per-file upload lines stay with deploy.
+ * The import map `functions deploy` picks for a function with none configured: a `deno.json` or
+ * `deno.jsonc` beside the entry, else the shared `supabase/functions/import_map.json`.
+ */
+const discoverLegacyImportMap = Effect.fnUntraced(function* (
+  projectRoot: string,
+  entrypoint: string,
+) {
+  const path = yield* Path.Path;
+  const candidates = [
+    path.join(path.dirname(entrypoint), "deno.json"),
+    path.join(path.dirname(entrypoint), "deno.jsonc"),
+    path.join(projectRoot, SUPABASE_FUNCTIONS_DIR, "import_map.json"),
+  ];
+  for (const candidate of candidates) {
+    if (yield* isFile(candidate)) {
+      return candidate;
+    }
+  }
+  return "";
+});
+
+/**
+ * The files `functions deploy` would upload for one function with no static files and no
+ * configured import map, minus those under `skipUnder`: its import walk from the entry, bounded
+ * by the git root, plus its import map and local import-map targets. Only warnings reach
+ * `onWarning`; the per-file upload lines stay with deploy.
  */
 export const collectLegacySourceTree = Effect.fn("functions.collectLegacySourceTree")(
   function* (input: {
     readonly name: string;
     readonly projectRoot: string;
     readonly entrypoint: string;
-    readonly importMap: string;
+    /** Forward-slash directory, relative to the project root, whose files the caller already has. */
+    readonly skipUnder: string;
     readonly onWarning: (text: string) => Effect.Effect<void>;
   }) {
     const path = yield* Path.Path;
@@ -1217,7 +1241,7 @@ export const collectLegacySourceTree = Effect.fn("functions.collectLegacySourceT
       slug: input.name,
       enabled: true,
       entrypoint: input.entrypoint,
-      importMap: input.importMap,
+      importMap: yield* discoverLegacyImportMap(input.projectRoot, input.entrypoint),
       staticFiles: [],
       env: {},
     };
@@ -1230,7 +1254,13 @@ export const collectLegacySourceTree = Effect.fn("functions.collectLegacySourceT
     );
     const collected: Array<LegacySourceTreeFile> = [];
     for (const file of files) {
-      const contents = yield* Effect.promise(() => file.arrayBuffer());
+      if (file.name.startsWith(`${input.skipUnder}/`)) {
+        continue;
+      }
+      const contents = yield* Effect.tryPromise({
+        try: () => file.arrayBuffer(),
+        catch: () => new FunctionDeployError({ message: `failed to read file: ${file.name}` }),
+      });
       collected.push({ path: file.name, contents: new Uint8Array(contents) });
     }
     return collected;

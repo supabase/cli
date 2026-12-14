@@ -55,8 +55,15 @@ const MAX_LINK_HOPS = 40;
  */
 function archiveContainsFile(entries: ReadonlyArray<TarEntry>, relativePath: string): boolean {
   const kinds = new Map<string, TarEntry>();
+  // Prefixed and extra files carry no entries for their parent directories.
+  const parents = new Set<string>();
   for (const entry of entries) {
-    kinds.set(entry.path.endsWith("/") ? entry.path.slice(0, -1) : entry.path, entry);
+    const key = entry.path.endsWith("/") ? entry.path.slice(0, -1) : entry.path;
+    kinds.set(key, entry);
+    const segments = key.split("/");
+    for (let index = 1; index < segments.length; index++) {
+      parents.add(segments.slice(0, index).join("/"));
+    }
   }
   let pending = relativePath.split("/");
   let resolved: Array<string> = [];
@@ -75,7 +82,11 @@ function archiveContainsFile(entries: ReadonlyArray<TarEntry>, relativePath: str
     const candidate = [...resolved, segment].join("/");
     const entry = kinds.get(candidate);
     if (entry === undefined) {
-      return false;
+      if (pending.length === 0 || !parents.has(candidate)) {
+        return false;
+      }
+      resolved = [...resolved, segment];
+      continue;
     }
     if (entry.linkTarget !== undefined) {
       hops++;

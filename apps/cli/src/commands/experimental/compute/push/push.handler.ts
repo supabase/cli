@@ -334,11 +334,16 @@ const resolveLegacyBundling = Effect.fnUntraced(function* (options: {
   readonly runtime: string;
 }) {
   const { config, name } = options;
-  const legacy = options.flag || options.entry?.legacy_source_tree_bundling === true;
+  const fromConfig = options.entry?.legacy_source_tree_bundling === true;
+  const legacy = options.flag || fromConfig;
   if (legacy && options.runtime !== "functions") {
+    const requestedBy = [
+      ...(fromConfig ? [settingRef(config, name, "legacy_source_tree_bundling")] : []),
+      ...(options.flag ? ["--legacy-source-tree-bundling"] : []),
+    ].join(" and ");
     return yield* new InvalidComputeLegacyBundlingError({
       detail: `Legacy source-tree bundling was requested for "${name}", which uses the ${options.runtime} runtime.`,
-      suggestion: `Only the functions runtime supports it. Remove ${settingRef(config, name, "legacy_source_tree_bundling")} and --legacy-source-tree-bundling, or set ${settingRef(config, name, "runtime")} to "functions".`,
+      suggestion: `Only the functions runtime supports it. Remove ${requestedBy}, or set ${settingRef(config, name, "runtime")} to "functions".`,
     });
   }
   return legacy;
@@ -388,22 +393,14 @@ const packageLegacySourceTree = Effect.fnUntraced(function* (options: {
     });
   }
 
-  let importMap = "";
-  for (const candidate of ["deno.json", "deno.jsonc"]) {
-    if (yield* fs.exists(path.join(sourceDir, candidate))) {
-      importMap = path.join(sourceDir, candidate);
-      break;
-    }
-  }
-
   const sourcePath = toSlash(path.relative(options.projectRoot, sourceDir));
-  const outside = (yield* collectLegacySourceTree({
+  const outside = yield* collectLegacySourceTree({
     name,
     projectRoot: options.projectRoot,
     entrypoint,
-    importMap,
+    skipUnder: sourcePath,
     onWarning: (text) => output.raw(text, "stderr"),
-  })).filter((file) => !file.path.startsWith(`${sourcePath}/`));
+  });
 
   const sourceSegments = sourcePath.split("/");
   const root = commonParent([
@@ -415,10 +412,11 @@ const packageLegacySourceTree = Effect.fnUntraced(function* (options: {
     prefix: sourceSegments.slice(root.length).join("/"),
     extraFiles: outside.map((file) => ({ path: strip(file.path), contents: file.contents })),
   });
-  const main = strip(toSlash(path.relative(options.projectRoot, entrypoint)));
+  const entry = strip(toSlash(path.relative(options.projectRoot, entrypoint)));
   return {
     packaged,
-    main: main === "index.ts" ? undefined : main,
+    entry,
+    main: entry === "index.ts" ? undefined : entry,
     rootDisplay: root.length === 0 ? "." : root.join("/"),
   };
 });
@@ -596,7 +594,6 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
     "compute.exposure": exposure,
     "compute.instances": instances,
     "compute.secrets_scope": secretsScope,
-    "compute.main_set": recordedMain !== undefined,
     "compute.legacy_source_tree_bundling": legacy,
   });
 
@@ -606,6 +603,9 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
     const packaging = yield* output.task("Packaging compute...");
     let packagedDisplay = sourceDisplay;
     let packaged: Effect.Success<ReturnType<typeof packageComputeDirectory>>;
+    // The file the build starts from, relative to the archive root, when the CLI knows it.
+    let entry = recordedMain;
+    let entryDisplay = `${sourceDisplay}/${recordedMain}`;
     if (legacy) {
       const tree = yield* packageLegacySourceTree({
         projectRoot: project.projectRoot,
@@ -618,6 +618,8 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
       }).pipe(Effect.tapError(() => packaging.fail()));
       packaged = tree.packaged;
       main = tree.main;
+      entry = tree.entry;
+      entryDisplay = `${sourceDisplay}/${recordedMain ?? "index.ts"}`;
       packagedDisplay = `${tree.rootDisplay} with legacy source-tree bundling`;
     } else {
       packaged = yield* packageComputeDirectory(compute.sourceDir, exclude).pipe(
@@ -626,6 +628,7 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
     }
     yield* packaging.clear;
     yield* Effect.annotateCurrentSpan({
+      "compute.main_set": main !== undefined,
       "compute.file_count": packaged.fileCount,
       "compute.excluded_count": packaged.excludedCount,
       "compute.bundle_bytes": packaged.archive.length,
@@ -663,11 +666,15 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
 
     // Checked against the archive rather than the disk: `exclude` can drop the file or a link's
     // target, and a case-insensitive checkout accepts a spelling the archive doesn't carry.
-    if (main !== undefined && !packaged.containsFile(main)) {
+    if (entry !== undefined && !packaged.containsFile(entry)) {
       const setting = settingRef(config, name, "main");
+      const excludeSetting = settingRef(config, name, "exclude");
       return yield* new InvalidComputeMainError({
-        detail: `${setting} names ${sourceDisplay}/${main}, which is not a file in the packaged upload.`,
-        suggestion: `Check the spelling of ${setting}, and narrow ${settingRef(config, name, "exclude")} if it leaves the file or a link's target out.`,
+        detail: `${recordedMain === undefined ? "Legacy source-tree bundling starts from" : `${setting} names`} ${entryDisplay}, which is not a file in the packaged upload.`,
+        suggestion:
+          recordedMain === undefined
+            ? `Narrow ${excludeSetting} so ${entryDisplay} is packaged.`
+            : `Check the spelling of ${setting}, and narrow ${excludeSetting} if it leaves the file or a link's target out.`,
       });
     }
 
