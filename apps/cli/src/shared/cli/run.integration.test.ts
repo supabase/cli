@@ -388,3 +388,78 @@ describe("argv rewrite reaches handlers", () => {
     }),
   );
 });
+
+describe("built-in --completions flag", () => {
+  const tempHome = useTempWorkdir("supabase-run-completions-");
+
+  const projectHomeLayer = () => {
+    const projectHomeDir = `${tempHome.current}/.supabase`;
+    return Layer.succeed(
+      CliProjectHome,
+      CliProjectHome.of({
+        projectRoot: tempHome.current,
+        supabaseDir: `${tempHome.current}/supabase`,
+        projectHomeDir,
+        projectLinkPath: `${projectHomeDir}/project.json`,
+        projectLocalVersionsPath: `${projectHomeDir}/local-versions.json`,
+        ensureCliProjectHomeDir: Effect.void,
+      }),
+    );
+  };
+
+  const runRoot = (args: ReadonlyArray<string>, console: Console.Console) => {
+    const root = Command.make("supabase").pipe(
+      Command.withSubcommands([Command.make("hello", {}, () => Effect.void)]),
+    );
+    return withEnvVar(
+      "SUPABASE_HOME",
+      tempHome.current,
+      cliProgramFor(
+        root,
+        prepareCliArgs(root, args),
+        {
+          beforeParse: Effect.void,
+          agentDefaultOutputFormat: "text",
+          analyticsLayer: mockAnalytics().layer,
+        },
+        "text",
+      ).pipe(Effect.provideService(Console.Console, console)),
+    ).pipe(Effect.provide(projectHomeLayer()), Effect.exit);
+  };
+
+  it.live("`sh` prints the bash script", () =>
+    Effect.gen(function* () {
+      const { console, calls } = fakeConsole();
+      const exit = yield* runRoot(["--completions", "sh"], console);
+
+      expect(Exit.isSuccess(exit)).toBe(true);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain("Static completion script for Bash");
+    }),
+  );
+
+  it.live("rejects a shell the CLI ships no script for", () =>
+    Effect.gen(function* () {
+      const { console, calls } = fakeConsole();
+      const exit = yield* runRoot(["--completions", "powershell"], console);
+
+      expect(calls).toEqual([]);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (!Exit.isFailure(exit)) return;
+      expect(Cause.squash(exit.cause)).toMatchObject({
+        _tag: "InvalidValue",
+        option: "completions",
+        value: "powershell",
+      });
+    }),
+  );
+
+  it.live("help lists the accepted shells", () =>
+    Effect.gen(function* () {
+      const { console, calls } = fakeConsole();
+      yield* runRoot(["--help"], console);
+
+      expect(calls.join("\n")).toContain("--completions <bash|zsh|fish|sh>");
+    }),
+  );
+});
