@@ -247,13 +247,13 @@ catalogs:
 overrides:
   '@launchql/protobufjs>@types/node': 24.10.4
 
-packageExtensionsChecksum: sha256-84QZQ1IS2Qywxqg6+M6lyNeTlrbVFfG7p1kxIncHLAA=
+packageExtensionsChecksum: sha256-v8ALWUSFGDYpv7Dk5pztLhC505veR6QgqsgjPX7zkgE=
 
 patchedDependencies:
   '@effect/platform-node-shared@4.2.1': 1da374044d679eabe3467fa2a63bc4d51526497e1892e2baaa8ca3b8c384827d
   '@effect/vitest@4.2.1': 18783aa645d5c757271cfb84e41f8078f4f3abf7dbfa8228600e00b6d8751ac7
-  '@libpg-query/parser@17.8.0': a0b90745b4ac8ecd015f1f5b422e66b2c943da4aff6743687e9a52190dc453bb
   effect@4.2.1: 7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e
+  libpg-query@18.3.0: 7b24c46dad2045152c482ae9d86c20456399683b7b6f4c616df4c42e6f5e90d6
 
 importers:
 
@@ -1117,9 +1117,6 @@ packages:
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
 
-  '@libpg-query/parser@17.8.0':
-    resolution: {integrity: sha512-et34pvQ2SPX6uD5JmbBh/gZjIVr0bTt582odIaWJAUZM2UM8p2CZtdvWL6glkCs5D7Dg5h/4pfQo7eHuo5mWcQ==}
-
   '@modelcontextprotocol/sdk@1.32.2':
     resolution: {integrity: sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==}
     engines: {node: '>=18'}
@@ -1784,9 +1781,6 @@ packages:
 
   '@pgsql/traverse@18.8.16':
     resolution: {integrity: sha512-YVYP+8urzqF24YdiQCGXi7PIlaOAuufH5rUY+Fk9NOpTE1YK2dmxveiIDyQ86xnV9M1GY4SYJbkiwJ0QfilVcQ==}
-
-  '@pgsql/types@17.6.2':
-    resolution: {integrity: sha512-1UtbELdbqNdyOShhrVfSz3a1gDi0s9XXiQemx+6QqtsrXe62a6zOGU+vjb2GRfG5jeEokI1zBBcfD42enRv0Rw==}
 
   '@pgsql/types@18.0.0':
     resolution: {integrity: sha512-jtAY4JU7jdVYZ/Vv3zlZqVP+FRWZokyCLKPPCnAApiaJAElpyyiMC3HRiquBu29kSrVs+rkqZD50SUIb/zyEGw==}
@@ -5155,10 +5149,6 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
-  '@libpg-query/parser@17.8.0(patch_hash=a0b90745b4ac8ecd015f1f5b422e66b2c943da4aff6743687e9a52190dc453bb)':
-    dependencies:
-      '@pgsql/types': 17.6.2
-
   '@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.6.7)':
     dependencies:
       '@hono/node-server': 2.1.11(hono@4.13.22)
@@ -5587,8 +5577,6 @@ snapshots:
     dependencies:
       '@pgsql/types': 18.0.0
       plpgsql-deparser: 18.3.15
-
-  '@pgsql/types@17.6.2': {}
 
   '@pgsql/types@18.0.0': {}
 
@@ -7359,7 +7347,7 @@ snapshots:
     transitivePeerDependencies:
       - '@clack/prompts'
 
-  libpg-query@18.3.0:
+  libpg-query@18.3.0(patch_hash=7b24c46dad2045152c482ae9d86c20456399683b7b6f4c616df4c42e6f5e90d6):
     dependencies:
       '@pgsql/types': 18.0.0
 
@@ -7877,16 +7865,15 @@ snapshots:
 
   plpgsql-deparser@18.3.15:
     dependencies:
-      '@libpg-query/parser': 17.8.0(patch_hash=a0b90745b4ac8ecd015f1f5b422e66b2c943da4aff6743687e9a52190dc453bb)
       '@pgsql/types': 18.0.0
-      libpg-query: 18.3.0
+      libpg-query: 18.3.0(patch_hash=7b24c46dad2045152c482ae9d86c20456399683b7b6f4c616df4c42e6f5e90d6)
       pgsql-deparser: 18.5.9
 
   plpgsql-parser@18.6.16:
     dependencies:
       '@pgsql/traverse': 18.8.16
       '@pgsql/types': 18.0.0
-      libpg-query: 18.3.0
+      libpg-query: 18.3.0(patch_hash=7b24c46dad2045152c482ae9d86c20456399683b7b6f4c616df4c42e6f5e90d6)
       pgsql-deparser: 18.5.9
       plpgsql-deparser: 18.3.15
 
