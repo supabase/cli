@@ -54,8 +54,10 @@ function setup(workdir: string, opts: SetupOpts = {}) {
       task: (_message, operation) => operation,
       writeStderr: () => Effect.void,
       writeStderrLine: () => Effect.void,
-      writeStdout: (text) => Effect.sync(() => lines.push(text)),
-      writeStdoutLine: (text) => Effect.sync(() => lines.push(`${text}\n`)),
+      writeStdout: (text) =>
+        Effect.sync(() => lines.push(typeof text === "string" ? text : text())),
+      writeStdoutLine: (text) =>
+        Effect.sync(() => lines.push(`${typeof text === "string" ? text : text()}\n`)),
     }),
     mockStdin(opts.isTTY ?? true, opts.piped),
     mockCommandSettings({ workdir }),

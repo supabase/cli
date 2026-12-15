@@ -27,7 +27,7 @@ export const whoamiExecution = {
     onResultReady: (
       { profile }: { profile: Parameters<typeof renderWhoamiTable>[0] },
       { ux }: ResultReadyContext,
-    ) => ux.writeStdoutLine(renderWhoamiTable(profile).replace(/\n$/, "")),
+    ) => ux.writeStdoutLine(() => renderWhoamiTable(profile).replace(/\n$/, "")),
   },
 };
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "@effect/vitest"
 import { Cause, Effect, Exit, FileSystem, Layer, Path, Stdio } from "effect";
 import { CliOutput, Command } from "effect/cli";
 
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
 import { GLOBAL_FLAGS } from "../../../command-internal/global-flags.ts";
 import { RemovedSurfaceError } from "../../../command-internal/removed-command.ts";
 import { PROJECT_NOT_LINKED_MESSAGE } from "../../../config/project-ref.service.ts";
@@ -50,6 +51,7 @@ const runDbPull = (
     const out = mockOutput({ format: opts.format ?? "text" });
     const analytics = mockContextualAnalytics();
     const layer = Layer.mergeAll(
+      commandExecutorLayer,
       CliOutput.layer(textCliOutputFormatter()),
       Layer.succeed(CliArgs, { args: argv }),
       Stdio.layerTest({ args: Effect.succeed(argv) }),

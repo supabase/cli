@@ -80,7 +80,7 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
                 message: `failed to copy from stdin: ${cause.message}`,
               }),
           ),
-          Effect.tapError(() => ux.writeStdoutLine(createdMessage(displayPath))),
+          Effect.tapError(() => ux.writeStdoutLine(() => createdMessage(displayPath))),
         );
       }),
     );
