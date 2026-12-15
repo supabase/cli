@@ -9,6 +9,7 @@ import {
   Layer,
   Option,
   Path,
+  Ref,
   Schema,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -25,6 +26,7 @@ import {
   EnvSignalBooleanKeys,
   EnvSignalPresenceKeys,
   EnvSignalValueKeys,
+  EventFeatureFlagCalled,
   GroupOrganization,
   GroupProject,
   MaxEnvSignalValueLength,
@@ -32,14 +34,20 @@ import {
   PropArch,
   PropCliVersion,
   PropDeviceId,
+  PropEntryPoint,
   PropEnvSignals,
+  PropFeatureFlag,
+  PropFeatureFlagResponse,
+  PropFlagSource,
   PropIsAgent,
   PropIsCi,
   PropIsEval,
   PropIsFirstRun,
   PropIsTty,
+  PropLoginSessionId,
   PropOs,
   PropPlatform,
+  PropRelayLoginArm,
   PropSchemaVersion,
   PropSessionId,
 } from "../shared/telemetry/event-catalog.ts";
@@ -47,10 +55,19 @@ import { telemetrySendsThisRun } from "../shared/telemetry/identity.ts";
 import { scopedPosthogClient } from "../shared/telemetry/posthog-client.ts";
 import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
 import { resolvePosthogConfig } from "../shared/telemetry/posthog-config.ts";
-import { RelayLoginArm } from "../shared/telemetry/relay-login-arm.service.ts";
+import {
+  detectRelayLoginEnabled,
+  RelayLoginArm,
+  type RelayLoginArmValue,
+  type RelayLoginEntryPoint,
+} from "../shared/telemetry/relay-login-arm.service.ts";
 import { telemetryRuntimeLayer } from "../shared/telemetry/runtime.layer.ts";
 import { TelemetryRuntime } from "../shared/telemetry/runtime.service.ts";
-import { readRelayLoginArmFor } from "./relay-login-arm.ts";
+import {
+  RELAY_LOGIN_FLAG_KEY,
+  cachedRelayLoginArmFor,
+  readRelayLoginArmFor,
+} from "./relay-login-arm.ts";
 
 interface LinkedProjectCacheValue {
   readonly ref: string;
@@ -154,12 +171,6 @@ export const detectEval = Effect.gen(function* () {
   return normalized === "1" || normalized === "true";
 });
 
-/** Off unless `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true, so no build asks PostHog for the relay arm. */
-const detectRelayLoginEnabled = Effect.gen(function* () {
-  const raw = yield* Config.option(Config.String("SUPABASE_EXPERIMENTAL_RELAY_LOGIN"));
-  return Option.isSome(raw) && parseBoolLiteral(raw.value) === true;
-});
-
 function makeLoadLinkedProject(
   fs: FileSystem.FileSystem,
   path: Path.Path,
@@ -228,7 +239,12 @@ export const analyticsLayerFor = (mode: ProjectStateMode) =>
             alias: () => Effect.void,
             groupIdentify: () => Effect.void,
           }),
-        ).pipe(Context.add(RelayLoginArm, { read: Effect.undefined }));
+        ).pipe(
+          Context.add(RelayLoginArm, {
+            read: () => Effect.undefined,
+            reportSession: () => Effect.void,
+          }),
+        );
       }
 
       const client = yield* scopedPosthogClient(posthogConfig.key.value, posthogConfig.host);
@@ -256,11 +272,33 @@ export const analyticsLayerFor = (mode: ProjectStateMode) =>
         [PropEnvSignals]: Option.isSome(envSignals) ? envSignals.value : undefined,
       });
 
+      const armCache = { deviceId: runtime.deviceId, configDir: runtime.configDir };
+      const withArmServices = Effect.provide(
+        Context.make(FileSystem.FileSystem, fs).pipe(
+          Context.add(Path.Path, path),
+          Context.add(SecureRandom.SecureRandom, secureRandom),
+        ),
+      );
+      const armReadThisRun = yield* Ref.make(Option.none<RelayLoginArmValue | "unassigned">());
+      // The cache file only: reading the flag here would add a `/flags` request to every event.
+      const cachedArm = yield* Effect.cached(
+        cachedRelayLoginArmFor(armCache).pipe(withArmServices),
+      );
+      const relayLoginEnabled = yield* detectRelayLoginEnabled;
+      const reportedArm = Effect.gen(function* () {
+        if (!relayLoginEnabled) return undefined;
+        const read = yield* Ref.get(armReadThisRun);
+        return Option.isSome(read) ? read.value : yield* cachedArm;
+      });
+
+      const loginSessionId = yield* Ref.make<string | undefined>(undefined);
+
       const capture = (event: string, properties: Record<string, unknown> = {}) =>
         Effect.gen(function* () {
           const context = yield* CurrentAnalyticsContext;
           const linkedProject = yield* loadLinkedProject;
           const groups = resolveGroups(context, linkedProject);
+          const relayLoginArm = yield* reportedArm;
 
           // Never set `sendFeatureFlags` here: it adds a `/flags` request to every event, and
           // this runs on every command.
@@ -271,7 +309,11 @@ export const analyticsLayerFor = (mode: ProjectStateMode) =>
             properties: {
               ...baseProperties,
               ...contextProperties(context),
-              ...stripUndefined(properties),
+              ...stripUndefined({
+                [PropRelayLoginArm]: relayLoginArm,
+                [PropLoginSessionId]: yield* Ref.get(loginSessionId),
+                ...properties,
+              }),
             },
           });
         });
@@ -309,20 +351,35 @@ export const analyticsLayerFor = (mode: ProjectStateMode) =>
           });
         });
 
-      const readRelayLoginArm =
-        isAgent && !runtime.isCi && (yield* detectRelayLoginEnabled)
+      const readArm =
+        isAgent && !runtime.isCi && relayLoginEnabled
           ? yield* Effect.cached(
-              readRelayLoginArmFor({
-                client,
-                deviceId: runtime.deviceId,
-                configDir: runtime.configDir,
-              }).pipe(
-                Effect.provideService(FileSystem.FileSystem, fs),
-                Effect.provideService(Path.Path, path),
-                Effect.provideService(SecureRandom.SecureRandom, secureRandom),
+              readRelayLoginArmFor({ client, ...armCache }).pipe(
+                withArmServices,
+                Effect.tap(({ variant }) =>
+                  Ref.set(armReadThisRun, Option.some(variant ?? "unassigned")),
+                ),
               ),
             )
-          : Effect.undefined;
+          : undefined;
+      // The flag's only exposure event: the SDK's is off, and the SDK sends none on cached reads.
+      const exposureSent = yield* Ref.make(false);
+      const readRelayLoginArm = (options: { readonly entryPoint: RelayLoginEntryPoint }) =>
+        readArm === undefined
+          ? Effect.undefined
+          : Effect.gen(function* () {
+              const { variant, source } = yield* readArm;
+              if (!(yield* Ref.getAndSet(exposureSent, true))) {
+                yield* capture(EventFeatureFlagCalled, {
+                  [PropFeatureFlag]: RELAY_LOGIN_FLAG_KEY,
+                  [PropFeatureFlagResponse]: variant,
+                  [`$feature/${RELAY_LOGIN_FLAG_KEY}`]: variant,
+                  [PropFlagSource]: source,
+                  [PropEntryPoint]: options.entryPoint,
+                }).pipe(Effect.catchDefect(() => Effect.void));
+              }
+              return variant;
+            });
 
       return Context.make(
         Analytics,
@@ -332,7 +389,13 @@ export const analyticsLayerFor = (mode: ProjectStateMode) =>
           alias,
           groupIdentify,
         }),
-      ).pipe(Context.add(RelayLoginArm, { read: readRelayLoginArm }));
+      ).pipe(
+        Context.add(RelayLoginArm, {
+          read: readRelayLoginArm,
+          reportSession: ({ sessionId }) =>
+            relayLoginEnabled ? Ref.set(loginSessionId, sessionId) : Effect.void,
+        }),
+      );
     }),
   ).pipe(Layer.provide(telemetryRuntimeLayer), Layer.provide(aiToolLayer));
 
