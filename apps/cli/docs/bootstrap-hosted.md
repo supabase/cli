@@ -17,10 +17,25 @@ first with `supabase projects create` using explicit `--org-id`, `--region`,
 `--db-password` and `--yes` options. Review the template and target, then run
 `supabase bootstrap <template> --remote=<project-ref> --yes` using its reference.
 
+Hosted catalog URLs must use a full 40-character Git commit SHA in the GitHub
+`tree/<sha>/<path>` URL. Branch names and tags are rejected. Before asking for
+secret values or consent, bootstrap prints the repository, commit and template path.
+The download uses that pinned URL. Automation can additionally require a reviewed
+commit with `--template-sha=<40-character-sha>`. A catalog mismatch stops before
+download or project requests. This flag applies only to hosted templates and is
+optional, including with `--yes`.
+
 Review the template and target before consenting: a new install can apply
 migrations, create Storage buckets and deploy public code. The CLI waits for the
 build and its HTTP readiness check. It prints the app URL when the app is ready, without opening a browser or asking
 whether to open it.
+
+Deployment checks public exposure before packaging. The shared Compute deploy flow
+polls only submissions that are still building. A terminal response is authoritative.
+While building, output omits the prior image, and TOML output omits missing fields
+because TOML has no null value. Hosted output's `readiness_scope = "service"` means
+the named service passed its HTTP check. No build identifier ties that request to
+the submitted build.
 
 Bootstrap keeps no install receipts, locks, pending files or saved launches. It
 does not change your checkout's link. Old bootstrap files are ignored and left
@@ -65,7 +80,7 @@ For template authors, add an entry like this to the `samples` array in
 {
   "name": "my-app",
   "description": "A hosted HTTP starter.",
-  "url": "https://github.com/example/starters/tree/main/my-app",
+  "url": "https://github.com/example/starters/tree/0123456789abcdef0123456789abcdef01234567/my-app",
   "start": "",
   "hosted": {
     "compute": "my-app",
@@ -105,6 +120,9 @@ export default {
   },
 };
 ```
+
+Hosted templates must use `secrets_scope = "none"` or an explicit list of names.
+Broad `"all"` and `"supabase"` scopes are rejected.
 
 For an app that uses Slack credentials, limit its secrets scope to the exact names
 it reads, for example:
