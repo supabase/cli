@@ -23,7 +23,13 @@ import {
   type ConfigEnvOrigin,
   type ConfigEnvOriginLookup,
 } from "../config.format.ts";
-import { detailRows, nextStep, outcomeLine, statusLine } from "../../../shared/output/gutter.ts";
+import {
+  detailRows,
+  drawText,
+  nextStep,
+  outcomeLine,
+  statusLine,
+} from "../../../shared/output/gutter.ts";
 import { byLook } from "../../../shared/output/look.ts";
 import type { ConfigPushTarget } from "./push.branch-target.ts";
 import type { ConfigPushServiceResult } from "./push.types.ts";
@@ -532,10 +538,12 @@ export function pushTerminalSection(
     return [`${warning("~", stream)} ${name}`, `    ${local}  ${muted(`← ${remote}`, stream)}`];
   });
   // Change lines sit under the section name; their values sit under the setting name.
-  return `${emphasis(title, stream)}\n${rows.map((row) => `  ${row}`).join("\n")}\n`
-    .split("\n")
-    .map((line, index) => (index === 0 || line === "" ? line : `  ${line}`))
-    .join("\n");
+  return drawText(
+    `${emphasis(title, stream)}\n${rows.map((row) => `  ${row}`).join("\n")}\n`
+      .split("\n")
+      .map((line, index) => (index === 0 || line === "" ? line : `  ${line}`))
+      .join("\n"),
+  );
 }
 
 /** The terminal title of a resource, e.g. "Auth" or "Network restrictions". */

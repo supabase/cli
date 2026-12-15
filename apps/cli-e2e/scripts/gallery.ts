@@ -25,6 +25,8 @@ interface GalleryRecord {
   tty: RunResult;
   /** The terminal run with `SUPABASE_UI=next`; absent in records captured before both looks. */
   ttyNext?: RunResult;
+  /** The next look with the alternative sets (heavy glyphs, brand colours, dots, radio picker). */
+  ttyNextAlt?: RunResult;
 }
 
 /* ---------- minimal terminal emulator ---------- */
@@ -357,7 +359,11 @@ function card(rec: GalleryRecord): string {
   const terms =
     json || rec.ttyNext === undefined
       ? terminal(rec, rec.tty, "")
-      : terminal(rec, rec.tty, "Current") + terminal(rec, rec.ttyNext, "Next (v4)");
+      : terminal(rec, rec.tty, "Current") +
+        terminal(rec, rec.ttyNext, "Next (v4)") +
+        (rec.ttyNextAlt === undefined
+          ? ""
+          : terminal(rec, rec.ttyNextAlt, "Next · heavy glyphs, brand colours"));
   const nextBadge = rec.ttyNext === undefined || json ? "" : ` ${exitBadge(rec.ttyNext, "next")}`;
   return `<div class="card" data-kind="${kindOf(rec.args)}">
   <div class="head"><div class="title">${esc(rec.test)}</div>

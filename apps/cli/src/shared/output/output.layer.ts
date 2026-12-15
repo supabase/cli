@@ -35,7 +35,14 @@ import { envValue } from "../config/env-option.ts";
 import { muted } from "../../command-internal/colors.ts";
 import { formatDuration } from "../../command-internal/duration.ts";
 import { CLI_VERSION } from "../cli/version.ts";
-import { type Glyph, errorBlock, gutterStream, indentLines, statusLine } from "./gutter.ts";
+import {
+  type Glyph,
+  drawText,
+  errorBlock,
+  gutterStream,
+  indentLines,
+  statusLine,
+} from "./gutter.ts";
 import { pickOne, pickWithSearch } from "./picker.ts";
 import { leaveDebugRun } from "./debug-run.ts";
 import { Tty } from "../runtime/tty.service.ts";
@@ -316,7 +323,7 @@ const makeTextOutput = (header: CommandHeader | undefined) =>
         ? ` ${muted(`[${formatDuration(Math.round(took) * 1_000_000)}]`, process.stderr)}`
         : "";
       yield* write(
-        `${muted(`Supabase CLI ${CLI_VERSION}`, process.stderr)}\n\n${statusLine("context", `${header.description}${timing}`, process.stderr)}`,
+        `${drawText(muted(`Supabase CLI ${CLI_VERSION}`, process.stderr))}\n${statusLine("context", `${header.description}${timing}`, process.stderr)}`,
         "stderr",
       );
     });

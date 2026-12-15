@@ -64,6 +64,18 @@ export function outcomeLine(text: string, stream: ColorStream = process.stdout):
   return `\n${statusLine("success", text, stream)}`;
 }
 
+/** Draws `text` line by line as it is laid out, keeping its own indentation and colours. */
+export function drawText(text: string): string {
+  if (text === "") return "";
+  const lines = text.replace(/\n$/, "").split("\n");
+  return drawLines(
+    lines.map((line) => {
+      const indent = line.length - line.trimStart().length;
+      return textLine(line.trimStart(), indent);
+    }),
+  );
+}
+
 /** Indents every non-empty line of `text` to column 2. */
 export function block(text: string): string {
   if (text === "") return "";
