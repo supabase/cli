@@ -139,12 +139,17 @@ export function dohFetch(opts: DohFetchOptions): typeof globalThis.fetch {
         // Bun's fetch sends `tls.serverName` as the SNI extension and validates
         // the peer certificate against it, not against the IP used as the URL
         // authority.
-        const rewrittenInput = request ? new Request(url, request) : url;
+        // Apply fetch init overrides before rewriting the request URL.
+        const effectiveRequest = request ? new Request(request, init) : undefined;
+        const rewrittenInput = effectiveRequest ? new Request(url, effectiveRequest) : url;
         const rewrittenInit: BunFetchRequestInit = {
           ...init,
           headers,
           tls: { ...init?.tls, serverName },
         };
+        // The effective Request already owns the override body. Forwarding it
+        // again would reuse (and potentially consume) the same stream twice.
+        if (request) delete rewrittenInit.body;
 
         return yield* Effect.promise(() => innerFetch(rewrittenInput, rewrittenInit));
       }),

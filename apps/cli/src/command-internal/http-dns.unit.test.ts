@@ -69,6 +69,12 @@ describe("dohFetch", () => {
     return (_host: string) => Effect.succeed(ips);
   }
 
+  function sentRequest(call: CapturedCall): Request {
+    return call.input instanceof Request
+      ? new Request(call.input, call.init)
+      : new Request(call.input.toString(), call.init);
+  }
+
   it.effect("dials the first resolved IP, sets tls.serverName, and injects Host header", () =>
     Effect.gen(function* () {
       const captured: CapturedCall[] = [];
@@ -173,15 +179,12 @@ describe("dohFetch", () => {
       yield* Effect.promise(() =>
         fetchFn(request, {
           headers: { authorization: "Bearer override", "x-init": "yes" },
-          tls: { serverName: "override.example.com" },
+          tls: { serverName: "override.example.com", rejectUnauthorized: true },
         }),
       );
 
       const call = captured[0]!;
-      const sent =
-        call.input instanceof Request
-          ? new Request(call.input, call.init)
-          : new Request(call.input.toString(), call.init);
+      const sent = sentRequest(call);
       expect(sent.method).toBe("POST");
       expect(sent.url).toBe("https://203.0.113.10/v1/projects");
       expect(sent.body).not.toBeNull();
@@ -195,8 +198,45 @@ describe("dohFetch", () => {
       expect(headers.get("x-init")).toBe("yes");
       expect(headers.get("host")).toBe("api.supabase.com");
       expect(call.init.tls?.serverName).toBe("api.supabase.com");
+      expect(call.init.tls?.rejectUnauthorized).toBe(true);
     });
   });
+
+  it.effect("applies a streamed body override to a locked Request", () =>
+    Effect.gen(function* () {
+      const captured: CapturedCall[] = [];
+      const request = new Request("https://api.supabase.com/v1/projects", {
+        method: "POST",
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("original"));
+            controller.close();
+          },
+        }),
+        duplex: "half",
+      });
+      const fetchFn = dohFetch({
+        dnsResolver: "https",
+        resolver: makeFakeResolver(["203.0.113.10"]),
+        innerFetch: makeFakeFetch(captured),
+      });
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("replacement"));
+          controller.close();
+        },
+      });
+      const reader = request.body!.getReader();
+      yield* Effect.promise(() => fetchFn(request, { method: "PUT", body })).pipe(
+        Effect.ensuring(Effect.sync(() => reader.releaseLock())),
+      );
+
+      const call = captured[0]!;
+      const sent = sentRequest(call);
+      expect(sent.method).toBe("PUT");
+      expect(yield* Effect.promise(() => sent.text())).toBe("replacement");
+    }),
+  );
 
   it.effect("cancels an in-flight DoH resolution when the request signal aborts", () => {
     // Ctrl-C or a caller timeout during the DNS lookup must not leave the
