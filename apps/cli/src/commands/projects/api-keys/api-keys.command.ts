@@ -56,13 +56,7 @@ export const projectsApiKeysCommand = Command.make("api-keys", config).pipe(
     ),
   ),
   Command.withHandler((flags) =>
-    projectsApiKeys(flags).pipe(
-      // `reveal` is intentionally not in `safeFlags`: it is a boolean flag, and
-      // boolean values are always logged verbatim by the instrumentation. Only
-      // string flags that are telemetry-safe belong in `safeFlags`.
-      withCommandTelemetry({ flags }),
-      withJsonErrorHandling,
-    ),
+    projectsApiKeys(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
   ),
   Command.provide(managementApiRuntimeLayer(["projects", "api-keys"])),
   withTargetPolicy({ group: "hosted", consent: "none" }),

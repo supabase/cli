@@ -1,0 +1,144 @@
+{
+  "revision": "ef6eb0bfea70fa0b465e1bb981fbcdaa57e00451",
+  "argv": ["projects", "create"],
+  "cases": {
+    "success/json": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"abcdefghijklmnopqrst\",\"organization_id\":\"fixture-org\",\"organization_slug\":\"acme\",\"name\":\"demo\",\"region\":\"us-east-1\",\"extra\":\"preserved\",\"message\":\"Created project\"}\n",
+      "stderr": "Confirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/abcdefghijklmnopqrst\n",
+      "requests": ["POST /v1/projects", "GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "consent/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Create project \\\"demo\\\" in organization acme. This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsCreateUnexpectedStatusError\",\"message\":\"Unexpected error creating project: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Confirmed by --yes: Create project \"demo\" in organization acme\n",
+      "requests": ["POST /v1/projects"]
+    },
+    "agent/json": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"abcdefghijklmnopqrst\",\"organization_id\":\"fixture-org\",\"organization_slug\":\"acme\",\"name\":\"demo\",\"region\":\"us-east-1\",\"extra\":\"preserved\",\"message\":\"Created project\"}\n",
+      "stderr": "Confirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/abcdefghijklmnopqrst\nNext steps:\n  - Project API URL: https://abcdefghijklmnopqrst.example.invalid\n  - Get the project's API keys: supabase projects api-keys --remote=abcdefghijklmnopqrst\n  - If the app needs server-side logic, deploy it: supabase functions deploy <function-name> --remote=abcdefghijklmnopqrst\n",
+      "requests": ["POST /v1/projects", "GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "missing/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsCreateMissingArgError\",\"message\":\"non-interactive mode requires the following to be set: project name, --org-id, --db-password, --region\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "malformed/json": {
+      "exitCode": 0,
+      "stdout": "{\"message\":\"Created project\"}\n",
+      "stderr": "Confirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/\n",
+      "requests": ["POST /v1/projects"]
+    },
+    "success/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"abcdefghijklmnopqrst\",\"organization_id\":\"fixture-org\",\"organization_slug\":\"acme\",\"name\":\"demo\",\"region\":\"us-east-1\",\"extra\":\"preserved\",\"message\":\"Created project\"},\"timestamp\":\"2026-12-15T18:21:20.209Z\"}\n",
+      "stderr": "Confirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/abcdefghijklmnopqrst\n",
+      "requests": ["POST /v1/projects", "GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "consent/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Create project \\\"demo\\\" in organization acme. This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-15T18:21:20.320Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectsCreateUnexpectedStatusError\",\"message\":\"Unexpected error creating project: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-15T18:21:20.425Z\"}\n",
+      "stderr": "Confirmed by --yes: Create project \"demo\" in organization acme\n",
+      "requests": ["POST /v1/projects"]
+    },
+    "agent/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"log\",\"level\":\"info\",\"message\":\"Next steps:\\n  - Project API URL: https://abcdefghijklmnopqrst.example.invalid\\n  - Get the project's API keys: supabase projects api-keys --remote=abcdefghijklmnopqrst\\n  - If the app needs server-side logic, deploy it: supabase functions deploy <function-name> --remote=abcdefghijklmnopqrst\",\"timestamp\":\"2026-12-15T18:21:20.536Z\"}\n{\"type\":\"result\",\"data\":{\"id\":\"abcdefghijklmnopqrst\",\"organization_id\":\"fixture-org\",\"organization_slug\":\"acme\",\"name\":\"demo\",\"region\":\"us-east-1\",\"extra\":\"preserved\",\"message\":\"Created project\"},\"timestamp\":\"2026-12-15T18:21:20.536Z\"}\n",
+      "stderr": "Confirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/abcdefghijklmnopqrst\n",
+      "requests": ["POST /v1/projects", "GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "missing/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectsCreateMissingArgError\",\"message\":\"non-interactive mode requires the following to be set: project name, --org-id, --db-password, --region\"},\"timestamp\":\"2026-12-15T18:21:20.647Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "malformed/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"Created project\"},\"timestamp\":\"2026-12-15T18:21:20.753Z\"}\n",
+      "stderr": "Confirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/\n",
+      "requests": ["POST /v1/projects"]
+    },
+    "legacy/pretty": {
+      "exitCode": 0,
+      "stdout": "\n  \n   ORG ID | REFERENCE ID         | NAME | REGION                   | CREATED AT (UTC) \n  --------|----------------------|------|--------------------------|------------------\n   acme   | abcdefghijklmnopqrst | demo | East US (North Virginia) |                  \n\n",
+      "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/abcdefghijklmnopqrst\n",
+      "requests": ["POST /v1/projects", "GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "legacy/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"extra\": \"preserved\",\n  \"id\": \"abcdefghijklmnopqrst\",\n  \"name\": \"demo\",\n  \"organization_id\": \"fixture-org\",\n  \"organization_slug\": \"acme\",\n  \"region\": \"us-east-1\"\n}\n",
+      "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/abcdefghijklmnopqrst\n",
+      "requests": ["POST /v1/projects", "GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "legacy/yaml": {
+      "exitCode": 0,
+      "stdout": "createdat: \"\"\nid: abcdefghijklmnopqrst\nname: demo\norganizationid: fixture-org\norganizationslug: acme\nref: \"\"\nregion: us-east-1\nstatus: \"\"\n",
+      "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/abcdefghijklmnopqrst\n",
+      "requests": ["POST /v1/projects", "GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "legacy/toml": {
+      "exitCode": 0,
+      "stdout": "CreatedAt = \"\"\nId = \"abcdefghijklmnopqrst\"\nName = \"demo\"\nOrganizationId = \"fixture-org\"\nOrganizationSlug = \"acme\"\nRef = \"\"\nRegion = \"us-east-1\"\nStatus = \"\"\n",
+      "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/abcdefghijklmnopqrst\n",
+      "requests": ["POST /v1/projects", "GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "legacy/env": {
+      "exitCode": 0,
+      "stdout": "EXTRA=\"preserved\"\nID=\"abcdefghijklmnopqrst\"\nNAME=\"demo\"\nORGANIZATION_ID=\"fixture-org\"\nORGANIZATION_SLUG=\"acme\"\nREGION=\"us-east-1\"\n",
+      "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/abcdefghijklmnopqrst\n",
+      "requests": ["POST /v1/projects", "GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "mixed/pretty-stream": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"abcdefghijklmnopqrst\",\"organization_id\":\"fixture-org\",\"organization_slug\":\"acme\",\"name\":\"demo\",\"region\":\"us-east-1\",\"extra\":\"preserved\",\"message\":\"Created project\"},\"timestamp\":\"2026-12-15T18:21:21.451Z\"}\n",
+      "stderr": "Confirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/abcdefghijklmnopqrst\n",
+      "requests": ["POST /v1/projects", "GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "denied/text": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\nUnexpected error creating project: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": ["POST /v1/projects"]
+    },
+    "denied/legacy-json": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\nUnexpected error creating project: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": ["POST /v1/projects"]
+    },
+    "denied/pretty": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\nUnexpected error creating project: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": ["POST /v1/projects"]
+    },
+    "denied/yaml-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsCreateUnexpectedStatusError\",\"message\":\"Unexpected error creating project: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\n",
+      "requests": ["POST /v1/projects"]
+    },
+    "denied/yaml-stream": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectsCreateUnexpectedStatusError\",\"message\":\"Unexpected error creating project: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-15T18:48:22.391Z\"}\n",
+      "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\n",
+      "requests": ["POST /v1/projects"]
+    }
+  }
+}

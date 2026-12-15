@@ -1,0 +1,108 @@
+{
+  "revision": "ef6eb0bfea70fa0b465e1bb981fbcdaa57e00451",
+  "argv": ["orgs", "create"],
+  "cases": {
+    "success/json": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"fixture-org\",\"slug\":\"acme\",\"name\":\"Acme\",\"message\":\"Created organization\"}\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "consent/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Create organization \\\"Acme\\\". This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"OrgsCreateUnexpectedStatusError\",\"message\":\"unexpected create organization status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "success/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"fixture-org\",\"slug\":\"acme\",\"name\":\"Acme\",\"message\":\"Created organization\"},\"timestamp\":\"2026-12-15T18:21:13.197Z\"}\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "consent/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Create organization \\\"Acme\\\". This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-15T18:21:13.302Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"OrgsCreateUnexpectedStatusError\",\"message\":\"unexpected create organization status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-15T18:21:13.415Z\"}\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "legacy/pretty": {
+      "exitCode": 0,
+      "stdout": "Created organization: fixture-org\n\n  \n   ID          | NAME \n  -------------|------\n   fixture-org | Acme \n\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "legacy/json": {
+      "exitCode": 0,
+      "stdout": "Created organization: fixture-org\n{\n  \"id\": \"fixture-org\",\n  \"name\": \"Acme\",\n  \"slug\": \"acme\"\n}\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "legacy/yaml": {
+      "exitCode": 0,
+      "stdout": "Created organization: fixture-org\nid: fixture-org\nname: Acme\nslug: acme\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "legacy/toml": {
+      "exitCode": 0,
+      "stdout": "Created organization: fixture-org\nId = \"fixture-org\"\nName = \"Acme\"\nSlug = \"acme\"\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "legacy/env": {
+      "exitCode": 0,
+      "stdout": "Created organization: fixture-org\nID=\"fixture-org\"\nNAME=\"Acme\"\nSLUG=\"acme\"\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "mixed/pretty-stream": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"fixture-org\",\"slug\":\"acme\",\"name\":\"Acme\",\"message\":\"Created organization\"},\"timestamp\":\"2026-12-15T18:21:14.090Z\"}\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "denied/text": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\nunexpected create organization status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "denied/legacy-json": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\nunexpected create organization status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "denied/pretty": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\nunexpected create organization status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "denied/yaml-json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"OrgsCreateUnexpectedStatusError\",\"message\":\"unexpected create organization status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "denied/yaml-stream": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"OrgsCreateUnexpectedStatusError\",\"message\":\"unexpected create organization status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-15T18:48:14.767Z\"}\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    }
+  }
+}

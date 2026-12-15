@@ -40,7 +40,11 @@ import { IdentityStitch } from "../command-internal/identity-stitch.ts";
 import { OutputFlagPolicy } from "../command-internal/output-flag-policy.ts";
 import { RemovedSurfaceError } from "../command-internal/removed-command.ts";
 import { TargetPolicy, type TargetGroup } from "../command-internal/target/target-policy.ts";
-import { recordFailureBeforeHandler, withCommandTelemetry } from "./command-telemetry.ts";
+import {
+  RecordTelemetryValue,
+  recordFailureBeforeHandler,
+  withCommandTelemetry,
+} from "./command-telemetry.ts";
 import { recordCommandTelemetry } from "./command-telemetry-attributes.ts";
 import { stackBackendLayer } from "../command-internal/stack-backend.ts";
 import {
@@ -688,13 +692,13 @@ describe("withCommandTelemetry", () => {
     );
   });
 
-  it.live("passes safeFlags values through verbatim", () => {
+  it.live("records an annotated org-id verbatim", () => {
     const analytics = mockContextualAnalytics();
 
     return Effect.void.pipe(
       withCommandTelemetry({
-        flags: { projectRef: Option.some("abcdefghijklmnopqrst") },
-        safeFlags: ["project-ref"],
+        flags: { orgId: Option.some("fixture-org") },
+        config: { orgId: Flag.String("org-id").pipe(Flag.annotate(RecordTelemetryValue, true)) },
       }),
       Effect.provide(
         Layer.mergeAll(
@@ -702,16 +706,16 @@ describe("withCommandTelemetry", () => {
           mockProcessControl().layer,
           mockOutput({ format: "text" }).layer,
           Stdio.layerTest({
-            args: Effect.succeed(["link", "--project-ref", "abcdefghijklmnopqrst"]),
+            args: Effect.succeed(["projects", "create", "--org-id", "fixture-org"]),
           }),
-          commandRuntimeLayer(["link"]).pipe(Layer.provide(BunCrypto.layer)),
+          commandRuntimeLayer(["projects", "create"]).pipe(Layer.provide(BunCrypto.layer)),
         ),
       ),
       Effect.tap(() =>
         Effect.sync(() => {
           const event = analytics.captured[0];
           expect(event?.properties.flags).toEqual({
-            "project-ref": "abcdefghijklmnopqrst",
+            "org-id": "fixture-org",
           });
         }),
       ),
@@ -727,7 +731,7 @@ describe("withCommandTelemetry", () => {
       args: ReadonlyArray<string>,
       options?: {
         readonly flags: Record<string, unknown>;
-        readonly safeFlags?: ReadonlyArray<string>;
+        readonly config?: Parameters<typeof withCommandTelemetry>[0]["config"];
       },
     ) => {
       const analytics = mockContextualAnalytics();
@@ -823,7 +827,10 @@ describe("withCommandTelemetry", () => {
             ["--remote", "--password", "s3cret", "--version", "20240101000000"],
             {
               flags: { password: Option.some("s3cret"), version: "20240101000000" },
-              safeFlags: ["version"],
+              config: {
+                password: Flag.String("password"),
+                version: Flag.String("version").pipe(Flag.annotate(RecordTelemetryValue, true)),
+              },
             },
           );
           expect(recorded).toEqual({
