@@ -4,6 +4,7 @@ import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { Stdin } from "../../../shared/runtime/stdin.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { bold } from "../../../command-internal/colors.ts";
+import { sanitizeInlineName } from "../../../command-internal/http-errors.ts";
 import {
   formatMigrationTimestamp,
   getMigrationPath,
@@ -23,22 +24,25 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
   const path = yield* Path.Path;
 
   yield* Effect.annotateCurrentSpan({ "migration.stdin_piped": !stdin.isTTY });
-  const timestamp = formatMigrationTimestamp(yield* Clock.currentTimeMillis);
-  const migrationPath = getMigrationPath(path, cliSettings.workdir, timestamp, flags.migrationName);
-
-  // `path.join` collapses ".." segments, so a name like "../../../foo" would
-  // resolve outside the migrations dir (CWE-22); reject it, since real names are
-  // simple identifiers.
-  const migrationsDir = path.join(cliSettings.workdir, "supabase", "migrations");
-  if (!migrationPath.startsWith(migrationsDir + path.sep)) {
+  // Migrations live flat in `supabase/migrations`. A separator would create a
+  // subdirectory (or, with "..", escape the directory entirely, CWE-22).
+  if (/[/\\]/u.test(flags.migrationName)) {
     return yield* new MigrationNewWriteError({
-      message: `invalid migration name: "${flags.migrationName}" must not escape the ${path.join("supabase", "migrations")} directory`,
+      reason: "invalid-name",
+      message: `invalid migration name: "${sanitizeInlineName(flags.migrationName)}" must not contain "/" or "\\"; migrations cannot be nested in subdirectories`,
     });
   }
 
+  const timestamp = formatMigrationTimestamp(yield* Clock.currentTimeMillis);
+  const migrationPath = getMigrationPath(path, cliSettings.workdir, timestamp, flags.migrationName);
+
   yield* fs
     .makeDirectory(path.dirname(migrationPath), { recursive: true })
-    .pipe(Effect.mapError((cause) => new MigrationNewWriteError({ message: cause.message })));
+    .pipe(
+      Effect.mapError(
+        (cause) => new MigrationNewWriteError({ reason: "io", message: cause.message }),
+      ),
+    );
 
   // Materializes the empty migration up front rather than relying on an otherwise-unused
   // open handle; the same create-then-append pattern used by db dump and db pull.
@@ -46,6 +50,7 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
     Effect.mapError(
       (cause) =>
         new MigrationNewWriteError({
+          reason: "io",
           message: `failed to open migration file: ${cause.message}`,
         }),
     ),
@@ -61,6 +66,7 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
           Effect.mapError(
             (cause) =>
               new MigrationNewWriteError({
+                reason: "io",
                 message: `failed to open migration file: ${cause.message}`,
               }),
           ),
@@ -70,6 +76,7 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
           Effect.mapError(
             (cause) =>
               new MigrationNewWriteError({
+                reason: "io",
                 message: `failed to copy from stdin: ${cause.message}`,
               }),
           ),
@@ -85,6 +92,7 @@ export const migrationNew = Effect.fn("migration.new")(function* (flags: Migrati
     Effect.mapError(
       (cause) =>
         new MigrationNewWriteError({
+          reason: "io",
           message: `failed to verify migration file: ${cause.message}`,
         }),
     ),

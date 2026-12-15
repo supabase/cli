@@ -22,6 +22,7 @@ import { inventoryVariants } from "./inventory-variants.scenario.ts";
 import { orgsList, orgsListRaw } from "./orgs-list.scenario.ts";
 import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import { secretsSet, secretsUnset } from "./secrets.scenario.ts";
+import { servicesInventory } from "./services-inventory.scenario.ts";
 import { storage } from "./storage.scenario.ts";
 import type { Scenario } from "./scenario.ts";
 
@@ -60,6 +61,7 @@ export const scenarios: readonly Scenario[] = [
   unlink,
   whoami,
   storage,
+  servicesInventory,
   {
     name: "storage-gate",
     argv: ["--output-format", "<format>", "storage"],
