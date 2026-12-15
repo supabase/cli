@@ -58,6 +58,13 @@ const KEYWORDS = ["local", "migrations", "remote"];
 
 const KEYWORD_TYPO_EDITS = 2;
 
+/**
+ * The suggestion for `--from=remote`/`--to=remote` with no linked project. Replaces the resolver's
+ * generic `--remote=<ref>` hint, since explicit mode rejects `--remote`.
+ */
+export const unlinkedRemoteSuggestion = (flag: "--from" | "--to"): string =>
+  `Pass ${flag}=<ref>, or run supabase link <ref>.`;
+
 /** The suggestion for a `--from`/`--to` value read as a branch name that no branch matches. */
 export const unresolvedBranchSuggestion = (flag: "--from" | "--to", value: string): string => {
   const accepted = `${flag} accepts local, migrations, remote, a project ref, a branch of the linked project, or a postgresql:// URL.`;

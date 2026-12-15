@@ -32,6 +32,7 @@ import {
   readLock,
   StackError,
   type EndpointPortChange,
+  type ListenAddress,
   type PlanOptions,
   type ServiceCreation,
   type ServiceCreationInput,
@@ -346,6 +347,9 @@ const fakeStack = (
   let created = 0;
   let composed = 0;
   let catalogApplied = 0;
+  /** What the running owner binds; undefined while none runs. It is never saved, so a stop forgets it. */
+  let ownerAddress: ListenAddress | undefined;
+  const listenAddressRequests: Array<ListenAddress | undefined> = [];
   const catalogOverlays: Array<boolean> = [];
   let compositionStarts = 0;
   let lifecycle: "stopped" | "running" = "stopped";
@@ -389,6 +393,7 @@ const fakeStack = (
         return Effect.succeed(members);
       },
     },
+    listenAddress: { get: Effect.sync(() => ownerAddress ?? "127.0.0.1") },
     apiTls: { get: Effect.undefined },
     credentials: {
       get: Effect.sync(() => savedCredentials),
@@ -469,6 +474,7 @@ const fakeStack = (
     startupEndpointChanges: Effect.sync(() => pendingStartupChanges),
     stop: Effect.sync(() => {
       hostStopped += 1;
+      ownerAddress = undefined;
     }),
     destroy: Effect.sync(() => {
       hostDestroyed += 1;
@@ -493,6 +499,31 @@ const fakeStack = (
     create() {
       created += 1;
       return this.stack;
+    },
+    /**
+     * Records the address a create or open asked for. A launched owner binds it (loopback when
+     * none is given); a running owner keeps its own and rejects a different request.
+     */
+    requestListenAddress(
+      operation: "create" | "open",
+      requested: ListenAddress | undefined,
+    ): Effect.Effect<void, StackError> {
+      listenAddressRequests.push(requested);
+      if (ownerAddress === undefined) {
+        ownerAddress = requested ?? "127.0.0.1";
+        return Effect.void;
+      }
+      return requested !== undefined && requested !== ownerAddress
+        ? Effect.fail(
+            new StackError({
+              operation,
+              message: `The stack is running and listening on ${ownerAddress}; stop it before starting it on ${requested}`,
+            }),
+          )
+        : Effect.void;
+    },
+    get listenAddressRequests() {
+      return listenAddressRequests;
     },
     get created() {
       return created;
@@ -620,6 +651,7 @@ const layers = (
   explicitWorkdir = false,
   // Fixtures request the native runtime, so pin a host that ships native artifacts.
   runtimeInfo = mockRuntimeInfo({ platform: "linux", arch: "x64" }),
+  runtime: "native" | "docker" | "podman" = "native",
 ) => {
   const telemetry = mockTelemetryStateTracked();
   const target = Layer.succeed(StackTargetResolver, {
@@ -631,17 +663,23 @@ const layers = (
           ? {}
           : { name: input.stack }),
         ...(existing ? { id: fixture.stack.id } : {}),
-        runtime: "native" as const,
+        runtime,
         hostRunning: existing && fixture.hostRunning,
       }),
   });
   const api = Layer.succeed(StackApi, {
-    create: () => Effect.sync(() => fixture.create()),
-    open: (options) => {
-      if (options.requestedCreations !== undefined)
-        fixture.applyStartupReplan(options.requestedCreations);
-      return Effect.succeed(fixture.stack);
-    },
+    create: (options) =>
+      fixture
+        .requestListenAddress("create", options.listenAddress)
+        .pipe(Effect.map(() => fixture.create())),
+    open: (options) =>
+      fixture.requestListenAddress("open", options.listenAddress).pipe(
+        Effect.map(() => {
+          if (options.requestedCreations !== undefined)
+            fixture.applyStartupReplan(options.requestedCreations);
+          return fixture.stack;
+        }),
+      ),
     discover: () => Effect.succeed([]),
     find: () => Effect.die("identity not used"),
     findDeleted: () => Effect.die("identity not used"),
@@ -1120,6 +1158,220 @@ describe("experimental stack start", () => {
         expect(created).toBe(false);
       }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
+
+  describe("listen address", () => {
+    const WIDE_WARNING = "The stack listens on every network interface (0.0.0.0)";
+    const wideWarnings = (output: ReturnType<typeof mockOutput>) =>
+      output.messages.filter(
+        ({ type, message }) => type === "warn" && message.includes(WIDE_WARNING),
+      );
+    const project = (config: string) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-listen-" });
+        yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+        yield* fs.writeFileString(
+          `${root}/supabase/config.toml`,
+          `project_id = "listen-address"\n${config}`,
+        );
+        return root;
+      });
+
+    it.effect(
+      "binds [local] listen_address for as long as the owner runs and warns only while it is wide",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const root = yield* project("");
+          const fixture = fakeStack();
+          const first = mockOutput();
+          yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture, first, false)));
+          // A native start without the setting asks for loopback, rather than leaving it unset.
+          expect(fixture.listenAddressRequests).toEqual(["127.0.0.1"]);
+          expect(wideWarnings(first)).toEqual([]);
+
+          // A stopped stack launches its next owner on the configured address.
+          yield* fs.writeFileString(
+            `${root}/supabase/config.toml`,
+            'project_id = "listen-address"\n[local]\nlisten_address = "0.0.0.0"\n',
+          );
+          yield* fixture.stack.composition.stop;
+          yield* fixture.stack.stop;
+          const wide = mockOutput();
+          yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture, wide)));
+          expect(fixture.listenAddressRequests).toEqual(["127.0.0.1", "0.0.0.0"]);
+          expect(wideWarnings(wide)).toHaveLength(1);
+
+          // Dropping the setting cannot narrow the running owner: it asks for loopback and fails.
+          yield* fs.writeFileString(
+            `${root}/supabase/config.toml`,
+            'project_id = "listen-address"\n',
+          );
+          yield* fixture.stack.composition.stop;
+          const refused = yield* stackStart(flags()).pipe(
+            Effect.provide(layers(root, fixture, mockOutput())),
+            Effect.flip,
+          );
+          expect(refused.message).toContain(
+            "The stack is running and listening on 0.0.0.0; stop it before starting it on 127.0.0.1",
+          );
+
+          // Once the owner is stopped, the same start binds loopback.
+          yield* fixture.stack.stop;
+          const reverted = mockOutput();
+          yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture, reverted)));
+          expect(fixture.listenAddressRequests).toEqual([
+            "127.0.0.1",
+            "0.0.0.0",
+            "127.0.0.1",
+            "127.0.0.1",
+          ]);
+          expect(wideWarnings(reverted)).toEqual([]);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "lets SUPABASE_LOCAL_LISTEN_ADDRESS override the file and keeps the JSON payload apart from the warning",
+      () =>
+        Effect.gen(function* () {
+          const root = yield* project('[local]\nlisten_address = "127.0.0.1"\n');
+          const fixture = fakeStack();
+          const output = mockOutput({ format: "json" });
+          yield* withConfigEnv(
+            { SUPABASE_LOCAL_LISTEN_ADDRESS: "0.0.0.0" },
+            stackStart(flags()).pipe(Effect.provide(layers(root, fixture, output, false))),
+          );
+          expect(fixture.listenAddressRequests).toEqual(["0.0.0.0"]);
+          expect(wideWarnings(output)).toHaveLength(1);
+          expect(output.messages.find(({ data }) => data !== undefined)?.data).toMatchObject({
+            id: fixture.stack.id,
+            runtime: "native",
+          });
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect("widens a native stack from SUPABASE_LOCAL_LISTEN_ADDRESS alone", () =>
+      Effect.gen(function* () {
+        const root = yield* project("");
+        const fixture = fakeStack();
+        const output = mockOutput();
+        yield* withConfigEnv(
+          { SUPABASE_LOCAL_LISTEN_ADDRESS: "0.0.0.0" },
+          stackStart(flags()).pipe(Effect.provide(layers(root, fixture, output, false))),
+        );
+        expect(fixture.listenAddressRequests).toEqual(["0.0.0.0"]);
+        expect(wideWarnings(output)).toHaveLength(1);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect("rejects an unsupported listen address before creating a stack", () =>
+      Effect.gen(function* () {
+        const root = yield* project("");
+        const fixture = fakeStack();
+        const error = yield* withConfigEnv(
+          { SUPABASE_LOCAL_LISTEN_ADDRESS: "localhost" },
+          stackStart(flags()).pipe(
+            Effect.provide(layers(root, fixture, mockOutput(), false)),
+            Effect.flip,
+          ),
+        );
+        expect(error).toMatchObject({
+          reason: "invalid-config",
+          message: expect.stringContaining("listen_address"),
+        });
+        expect(fixture.created).toBe(0);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "passes the configured address to a container-engine stack as is and never warns about it",
+      () =>
+        Effect.gen(function* () {
+          const unset = fakeStack();
+          const unsetOutput = mockOutput();
+          const plainRoot = yield* project("");
+          yield* stackStart(flags()).pipe(
+            Effect.provide(
+              layers(plainRoot, unset, unsetOutput, false, false, undefined, "docker"),
+            ),
+          );
+          // The engine always listens on every interface, so there is nothing to ask for.
+          expect(unset.listenAddressRequests).toEqual([undefined]);
+
+          const wide = fakeStack();
+          const wideOutput = mockOutput();
+          const wideRoot = yield* project('[local]\nlisten_address = "0.0.0.0"\n');
+          yield* stackStart(flags()).pipe(
+            Effect.provide(layers(wideRoot, wide, wideOutput, false, false, undefined, "podman")),
+          );
+          expect(wide.listenAddressRequests).toEqual(["0.0.0.0"]);
+          expect(wideWarnings(unsetOutput)).toEqual([]);
+          expect(wideWarnings(wideOutput)).toEqual([]);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "fails a Docker stack configured for loopback with the setting to change, before it writes the lock or registers a stack",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const root = yield* project('[local]\nlisten_address = "127.0.0.1"\n');
+          const fixture = fakeStack();
+          const error = yield* stackStart(flags()).pipe(
+            Effect.provide(layers(root, fixture, mockOutput(), false, false, undefined, "docker")),
+            Effect.flip,
+          );
+          expect(error).toMatchObject({
+            reason: "invalid-config",
+            configIssue: "project-config",
+            message: expect.stringContaining("127.0.0.1 only is not supported for Docker"),
+            suggestion: expect.stringContaining("[local] listen_address"),
+          });
+          expect(fixture.created).toBe(0);
+          expect(yield* fs.exists(`${root}/supabase/supabase.lock`)).toBe(false);
+
+          // The same start with a supported address does write the lock, so its absence above is the check's doing.
+          yield* fs.writeFileString(
+            `${root}/supabase/config.toml`,
+            'project_id = "listen-address"\n[local]\nlisten_address = "0.0.0.0"\n',
+          );
+          yield* stackStart(flags()).pipe(
+            Effect.provide(layers(root, fixture, mockOutput(), false, false, undefined, "docker")),
+          );
+          expect(yield* fs.exists(`${root}/supabase/supabase.lock`)).toBe(true);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "fails a start whose config no longer loads, even against a running stack, and never reaches the stack",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const root = yield* project('[local]\nlisten_address = "0.0.0.0"\n');
+          const fixture = fakeStack();
+          yield* stackStart(flags()).pipe(
+            Effect.provide(layers(root, fixture, mockOutput(), false)),
+          );
+          expect(fixture.hostRunning).toBe(true);
+
+          yield* fs.writeFileString(
+            `${root}/supabase/config.toml`,
+            'project_id = "listen-address"\n[local]\nlisten_address = "localhost"\n',
+          );
+          const error = yield* stackStart(flags()).pipe(
+            Effect.provide(layers(root, fixture, mockOutput())),
+            Effect.flip,
+          );
+          expect(error).toMatchObject({
+            reason: "invalid-config",
+            configIssue: "project-config",
+            message: expect.stringContaining("listen_address"),
+          });
+          // The failed start never reached the stack.
+          expect(fixture.listenAddressRequests).toEqual(["0.0.0.0"]);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+  });
 
   it.effect(
     "creates and reports a Podman stack when automatic selection skips a stopped Docker",
@@ -1686,40 +1938,42 @@ describe("experimental stack start", () => {
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
-  it.effect("skips invalid config while running and reports it after stop", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const root = yield* fs.makeTempDirectoryScoped({
-        prefix: "stack-start-invalid-key-rotation-",
-      });
-      yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
-      yield* fs.writeFileString(
-        `${root}/supabase/config.toml`,
-        'project_id = "invalid-key-rotation"\n',
-      );
-      const fixture = fakeStack();
-      yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
+  it.effect(
+    "reattaches to a running stack despite an unreadable signing-key file, then fails once it stops",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({
+          prefix: "stack-start-invalid-key-rotation-",
+        });
+        yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+        yield* fs.writeFileString(
+          `${root}/supabase/config.toml`,
+          'project_id = "invalid-key-rotation"\n',
+        );
+        const fixture = fakeStack();
+        yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
 
-      yield* fs.writeFileString(
-        `${root}/supabase/config.toml`,
-        'project_id = "invalid-key-rotation"\n[auth]\nsigning_keys_path = "missing-keys.json"\n',
-      );
-      yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
-      expect(fixture.composed).toBe(1);
-      expect(fixture.stopped).toBe(0);
+        yield* fs.writeFileString(
+          `${root}/supabase/config.toml`,
+          'project_id = "invalid-key-rotation"\n[auth]\nsigning_keys_path = "missing-keys.json"\n',
+        );
+        // A running stack only needs the config for the address it asks for, not its keys.
+        yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
+        expect(fixture.composed).toBe(1);
+        expect(fixture.stopped).toBe(0);
 
-      yield* fixture.stack.composition.stop;
-      const error = yield* stackStart(flags()).pipe(
-        Effect.provide(layers(root, fixture)),
-        Effect.flip,
-      );
-      expect(error).toMatchObject({ reason: "invalid-config" });
-      expect(fixture.composed).toBe(1);
-      expect(fixture.stopped).toBe(1);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+        yield* fixture.stack.composition.stop;
+        const stopped = yield* stackStart(flags()).pipe(
+          Effect.provide(layers(root, fixture)),
+          Effect.flip,
+        );
+        expect(stopped).toMatchObject({ reason: "invalid-config" });
+        expect(fixture.composed).toBe(1);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
-  it.effect("rejects a partially active stack before reading changed config", () =>
+  it.effect("rejects a partially active stack", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-partial-state-" });
@@ -1735,7 +1989,7 @@ describe("experimental stack start", () => {
       fixture.setMemberStatus(auth.id, { lifecycle: "stopped", wakeEnabled: true });
       yield* fs.writeFileString(
         `${root}/supabase/config.toml`,
-        'project_id = "partial-state"\n[auth]\nsigning_keys_path = "missing-keys.json"\n',
+        'project_id = "partial-state"\n[auth]\nsite_url = "http://localhost:3999"\n',
       );
 
       const error = yield* stackStart(flags()).pipe(
@@ -1751,7 +2005,7 @@ describe("experimental stack start", () => {
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
-  it.effect("rejects a stack whose database alone was started before reading changed config", () =>
+  it.effect("rejects a stack whose database alone was started", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-start-db-only-" });
@@ -1764,7 +2018,7 @@ describe("experimental stack start", () => {
           fixture.setMemberStatus(member.id, { lifecycle: "stopped", wakeEnabled: false });
       yield* fs.writeFileString(
         `${root}/supabase/config.toml`,
-        'project_id = "db-only"\n[auth]\nsigning_keys_path = "missing-keys.json"\n',
+        'project_id = "db-only"\n[auth]\nsite_url = "http://localhost:3999"\n',
       );
 
       const error = yield* stackStart(flags(["studio"])).pipe(
@@ -1814,7 +2068,7 @@ describe("experimental stack start", () => {
         );
         yield* fs.writeFileString(
           `${root}/supabase/config.toml`,
-          'project_id = "resume"\n[auth]\nsigning_keys_path = "missing-keys.json"\n',
+          'project_id = "resume"\n[auth]\nsite_url = "http://localhost:3999"\n',
         );
         const output = mockOutput();
 

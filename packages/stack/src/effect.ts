@@ -121,7 +121,8 @@ export type {
   SupabaseCompositionOptions,
 } from "./composition/Supabase.ts";
 export { StackIdSchema as StackId } from "./identity/StackId.ts";
-export type { SavedStack } from "./StackNamespace.ts";
+export type { ListenAddress, SavedStack } from "./StackNamespace.ts";
+export { defaultListenAddress } from "./StackNamespace.ts";
 export type { StackCredentials, StackKeysInput };
 export type { EndpointPortChange, Observation } from "./Rpc.ts";
 export type { LogPosition, LogRecord, StackLogRecord };
@@ -155,18 +156,63 @@ export interface CreateOptions extends StackLocations {
    * interrupted launch leaves no registration behind. Session stacks always do this.
    */
   readonly startOwner?: boolean;
+  /**
+   * The address the owner this call launches binds its listeners to: `127.0.0.1` (the native
+   * default) or every interface with `0.0.0.0`. It lives as long as that owner and is never
+   * saved: once the owner stops, a later launch without an address binds the runtime default.
+   * Without a launched owner (a detached stack created without `startOwner`) it has no effect.
+   * Container engines always bind every interface, so `127.0.0.1` for them fails; `0.0.0.0`
+   * changes nothing.
+   */
+  readonly listenAddress?: StackNamespace.ListenAddress;
 }
 /** Opens a previously registered stack. */
-export interface OpenOptions extends StackLocations {
+export type OpenOptions = StackLocations & {
   readonly id: string;
-  readonly startOwner?: boolean;
   /**
    * Endpoint intents a spawned owner re-plans against the saved state before it binds the saved
    * endpoints, applying a changed endpoint's port instead of keeping the saved one. Only a freshly
    * spawned owner acts on this; an already-running owner is unaffected.
    */
   readonly requestedCreations?: ReadonlyArray<CatalogServiceCreationInput>;
-}
+} & (
+    | { readonly startOwner?: false; readonly listenAddress?: never }
+    | {
+        readonly startOwner: true;
+        /**
+         * Requires `startOwner`. An owner this open launches binds it for as long as it runs and
+         * never saves it, so a later launch without an address binds the runtime default (as a
+         * restart does). Attaching to a running owner that listens on a different address fails:
+         * stop the stack first. See {@link CreateOptions.listenAddress}.
+         */
+        readonly listenAddress?: StackNamespace.ListenAddress;
+      }
+  );
+
+/** A container engine's owner always binds every interface, which a loopback-only request cannot get. */
+const loopbackOnEngine = (
+  runtime: SavedStack["runtime"],
+  requested: StackNamespace.ListenAddress | undefined,
+) => runtime !== "native" && requested === "127.0.0.1";
+
+const engineListenAddressMessage =
+  "Listening on 127.0.0.1 only is not supported for Docker or Podman stacks, which always listen on every interface";
+
+/**
+ * The address the stack's live owner binds, from the holder it published; undefined when no owner
+ * holds the lease. An owner from an earlier release published none and bound its runtime default.
+ */
+const liveListenAddress = (
+  state: StackNamespace.Interface,
+  stack: Pick<SavedStack, "id" | "runtime">,
+) =>
+  Effect.gen(function* () {
+    if (!(yield* state.leased(stack.id))) return undefined;
+    const holder = yield* state.readHolder(stack.id);
+    return holder?.role === "owner"
+      ? (holder.listenAddress ?? StackNamespace.defaultListenAddress(stack.runtime))
+      : undefined;
+  });
 
 /** No owner serves the stack: nothing holds its lease, or a sweeper is cleaning it up. */
 const ownerAbsent = hasReason("not-running", "sweeping");
@@ -311,6 +357,14 @@ export interface Stack {
   readonly credentials: {
     readonly get: Effect.Effect<StackCredentials | undefined, StackError>;
   };
+  /**
+   * The address the running owner's listeners bind, `0.0.0.0` once a native stack listens on every
+   * interface. It belongs to the owner and is never saved: with no owner running it is the
+   * address a launch without one would bind, the runtime default.
+   */
+  readonly listenAddress: {
+    readonly get: Effect.Effect<StackNamespace.ListenAddress, StackError>;
+  };
   /** The certificate the API port serves HTTPS with since the last start, for host clients. */
   readonly apiTls: {
     readonly get: Effect.Effect<{ readonly cert: string } | undefined, StackError>;
@@ -382,13 +436,16 @@ const ownerGone = (cause: unknown) =>
       Predicate.hasProperty(cause.reason.cause.response, "status") &&
       cause.reason.cause.response.status === 401));
 
-/** An HTTP transport failure, such as a reset, that `ownerGone` does not count as a missing owner. */
+/**
+ * A connection lost before the response headers (`TransportError`) or during the body read
+ * (`DecodeError`); the HTTP RPC protocol reports frame-parse failures as `RpcClientDefect`.
+ */
 const lostMidCall = (cause: unknown) =>
   Schema.is(RpcClientError)(cause) &&
   !ownerGone(cause) &&
   cause.reason._tag === "HttpError" &&
   Predicate.hasProperty(cause.reason, "kind") &&
-  cause.reason.kind === "TransportError";
+  (cause.reason.kind === "TransportError" || cause.reason.kind === "DecodeError");
 
 interface Connection {
   readonly access: HostAccess;
@@ -599,6 +656,12 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
         return yield* run(current.rpc).pipe(Effect.tapError(dropIfGone(current)));
       }),
     ).pipe(Effect.retry({ times: 1, while: ownerGone }), Effect.provideContext(services));
+  const ownerFailure = (operation: string, cause: unknown, access: HostAccess | undefined) =>
+    Effect.gen(function* () {
+      const detail =
+        lostMidCall(cause) && access !== undefined ? yield* observeLostOwner(access) : undefined;
+      return yield* failure(operation, cause, undefined, detail);
+    });
   const call = <A, E, R>(
     operation: string,
     run: (rpc: Client) => Effect.Effect<A, E, R>,
@@ -608,14 +671,7 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
       const reached = yield* Ref.make<HostAccess | undefined>(undefined);
       return yield* invoke(run, reach, reached).pipe(
         Effect.catch((cause) =>
-          Effect.gen(function* () {
-            const access = yield* Ref.get(reached);
-            const detail =
-              lostMidCall(cause) && access !== undefined
-                ? yield* observeLostOwner(access)
-                : undefined;
-            return yield* failure(operation, cause, undefined, detail);
-          }),
+          Ref.get(reached).pipe(Effect.flatMap((access) => ownerFailure(operation, cause, access))),
         ),
       );
     });
@@ -848,7 +904,9 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
               started = true;
             }),
           ),
-          Stream.mapError((cause) => failure("command", cause)),
+          Stream.catch((cause) =>
+            Stream.fromEffect(ownerFailure("command", cause, current.access)),
+          ),
           Stream.runForEach((event): Effect.Effect<void, E | StackError, R> =>
             Match.valueTags(event, {
               Attached: () =>
@@ -959,6 +1017,12 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
         Effect.mapError((cause) => failure("credentials", cause)),
       ),
     },
+    listenAddress: {
+      get: liveListenAddress(state, saved).pipe(
+        Effect.map((live) => live ?? StackNamespace.defaultListenAddress(saved.runtime)),
+        Effect.mapError((cause) => failure("listenAddress", cause)),
+      ),
+    },
     apiTls: {
       get: state.read(saved.id).pipe(
         Effect.map((current) =>
@@ -1026,6 +1090,8 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
 export const create = Effect.fn("Stack.create")(
   function* (options: CreateOptions) {
     const state = yield* stateFor(options.stateRoot);
+    if (loopbackOnEngine(options.runtime, options.listenAddress))
+      return yield* failure("create", engineListenAddressMessage, "configuration");
     const identity = yield* resolveStackIdentity(options);
     const id = yield* deriveStackId(identity);
     const saved: SavedStack = {
@@ -1057,6 +1123,7 @@ export const create = Effect.fn("Stack.create")(
         stackId: id,
         register: saved,
         lifeline: session,
+        ...(options.listenAddress === undefined ? {} : { listenAddress: options.listenAddress }),
       });
       return yield* makeHandle(state, saved, locations, { access, creator: true });
     }
@@ -1078,6 +1145,8 @@ export const open = Effect.fn("Stack.open")(
     const state = yield* stateFor(options.stateRoot);
     const saved = yield* state.read(options.id);
     if (saved === undefined) return yield* failure("open", "Stack does not exist", "state");
+    if (loopbackOnEngine(saved.runtime, options.listenAddress))
+      return yield* failure("open", engineListenAddressMessage, "configuration");
     const locations = { stateRoot: options.stateRoot, cacheRoot: options.cacheRoot };
     const access = !options.startOwner
       ? undefined
@@ -1089,7 +1158,21 @@ export const open = Effect.fn("Stack.open")(
             ...(options.requestedCreations === undefined
               ? {}
               : { requestedCreations: options.requestedCreations }),
+            ...(options.listenAddress === undefined
+              ? {}
+              : { listenAddress: options.listenAddress }),
           });
+    // A freshly launched owner publishes the requested address before it reports ready, so a
+    // different one belongs to the running owner this start attached to.
+    if (access !== undefined && options.listenAddress !== undefined) {
+      const effective = yield* liveListenAddress(state, saved);
+      if (effective !== undefined && effective !== options.listenAddress)
+        return yield* failure(
+          "open",
+          `The stack is running and listening on ${effective}; stop it before starting it on ${options.listenAddress}`,
+          "configuration",
+        );
+    }
     return yield* makeHandle(state, saved, locations, { access });
   },
   Effect.mapError((cause) => failure("open", cause)),

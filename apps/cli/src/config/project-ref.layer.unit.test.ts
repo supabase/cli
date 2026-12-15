@@ -5,17 +5,35 @@ import { Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
 
 import { CommandPlatformApiFactory } from "../auth/command-platform-api-factory.service.ts";
 import { CommandPlatformApi } from "../auth/command-platform-api.service.ts";
+import { AccessTokenRequiredError } from "../auth/errors.ts";
 import { useTempWorkdir } from "../../tests/helpers/command-mocks.ts";
 import { mockOutput, mockTty } from "../../tests/helpers/mocks.ts";
 import { commandTargetLayer } from "../shared/output/command-target.layer.ts";
+import { NonInteractiveError } from "../shared/output/errors.ts";
+import { Output } from "../shared/output/output.service.ts";
 import { CommandSettings } from "./command-settings.service.ts";
-import { ProjectRefResolver } from "./project-ref.service.ts";
+import type { ProjectRefNotLinkedError } from "./project-ref.errors.ts";
+import {
+  ProjectRefResolver,
+  PROJECT_NOT_LINKED_MESSAGE,
+  PROJECT_NOT_LINKED_SUGGESTION,
+} from "./project-ref.service.ts";
 import { projectRefLayer } from "./project-ref.layer.ts";
 
 const VALID_REF = "abcdefghijklmnopqrst";
 const ANOTHER_REF = "qrstuvwxyzabcdefghij";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+const PROMPT_FAILURE = new NonInteractiveError({
+  detail: "Cannot prompt in JSON output mode",
+  suggestion: "Provide all required values via flags",
+});
+
+function expectNotLinked(error: { readonly _tag: string }): ProjectRefNotLinkedError {
+  expect(error._tag).toBe("ProjectRefNotLinkedError");
+  return error as ProjectRefNotLinkedError;
+}
 
 function mockCliSettings(opts: { workdir: string; projectId?: string }) {
   return Layer.succeed(CommandSettings, {
@@ -66,19 +84,35 @@ function makeLayer(opts: {
     region: string;
   }>;
   promptSelectResponses?: ReadonlyArray<string>;
+  platformApiFailure?: AccessTokenRequiredError;
+  promptSelectFailure?: NonInteractiveError;
 }) {
   const out = mockOutput({
     format: opts.format ?? "text",
     promptSelectResponses: opts.promptSelectResponses,
   });
+  const { promptSelectFailure } = opts;
+  const outputLayer =
+    promptSelectFailure === undefined
+      ? out.layer
+      : Layer.effect(
+          Output,
+          Effect.gen(function* () {
+            const output = yield* Output;
+            return Output.of({ ...output, promptSelect: () => Effect.fail(promptSelectFailure) });
+          }),
+        ).pipe(Layer.provide(out.layer));
   const layer = projectRefLayer.pipe(
     Layer.provide(mockCliSettings(opts)),
     Layer.provide(mockTty({ stdinIsTty: opts.stdinIsTty ?? false, stdoutIsTty: false })),
-    Layer.provide(out.layer),
-    Layer.provide(commandTargetLayer.pipe(Layer.provide(out.layer))),
+    Layer.provide(outputLayer),
+    Layer.provide(commandTargetLayer.pipe(Layer.provide(outputLayer))),
     Layer.provide(
       Layer.succeed(CommandPlatformApiFactory, {
-        make: CommandPlatformApi.pipe(Effect.provide(mockPlatformApi(opts.projects ?? []))),
+        make:
+          opts.platformApiFailure === undefined
+            ? CommandPlatformApi.pipe(Effect.provide(mockPlatformApi(opts.projects ?? [])))
+            : Effect.fail(opts.platformApiFailure),
       }),
     ),
     Layer.provideMerge(BunServices.layer),
@@ -189,13 +223,41 @@ describe("projectRefLayer", () => {
     const { layer } = makeLayer({ workdir: tempRoot.current });
     return Effect.gen(function* () {
       const { resolve } = yield* ProjectRefResolver;
-      const exit = yield* Effect.exit(resolve(Option.none()));
-      expect(Exit.isFailure(exit)).toBe(true);
-      if (Exit.isFailure(exit)) {
-        const errorJson = yield* encodeJson(exit.cause);
-        expect(errorJson).toContain("ProjectRefNotLinkedError");
-        expect(errorJson).toContain("supabase link");
-      }
+      const error = expectNotLinked(yield* resolve(Option.none()).pipe(Effect.flip));
+      expect(error.message).toBe(PROJECT_NOT_LINKED_MESSAGE);
+      expect(error.suggestion).toBe(PROJECT_NOT_LINKED_SUGGESTION);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("suggests --remote when the TTY picker prompt fails", () => {
+    const { layer } = makeLayer({
+      workdir: tempRoot.current,
+      stdinIsTty: true,
+      promptSelectFailure: PROMPT_FAILURE,
+    });
+    return Effect.gen(function* () {
+      const { resolve } = yield* ProjectRefResolver;
+      const error = expectNotLinked(yield* resolve(Option.none()).pipe(Effect.flip));
+      expect(error.message).toBe(
+        `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: ${PROMPT_FAILURE.detail}`,
+      );
+      expect(error.suggestion).toBe(PROJECT_NOT_LINKED_SUGGESTION);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("does not suggest --remote when the TTY picker cannot reach the API", () => {
+    const { layer } = makeLayer({
+      workdir: tempRoot.current,
+      stdinIsTty: true,
+      platformApiFailure: new AccessTokenRequiredError({ message: "Access token not provided." }),
+    });
+    return Effect.gen(function* () {
+      const { resolve } = yield* ProjectRefResolver;
+      const error = expectNotLinked(yield* resolve(Option.none()).pipe(Effect.flip));
+      expect(error.message).toContain(
+        `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: failed to retrieve projects:`,
+      );
+      expect(error.suggestion).toBeUndefined();
     }).pipe(Effect.provide(layer));
   });
 
@@ -333,6 +395,42 @@ describe("projectRefLayer", () => {
         if (Exit.isFailure(exit)) {
           expect(yield* encodeJson(exit.cause)).toContain("InvalidProjectRefError");
         }
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("does not suggest --remote when the TTY picker prompt fails", () => {
+      const { layer } = makeLayer({
+        workdir: tempRoot.current,
+        stdinIsTty: true,
+        promptSelectFailure: PROMPT_FAILURE,
+      });
+      return Effect.gen(function* () {
+        const { resolveForLink } = yield* ProjectRefResolver;
+        const error = expectNotLinked(yield* resolveForLink(Option.none()).pipe(Effect.flip));
+        expect(error.message).toBe(
+          `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: ${PROMPT_FAILURE.detail}`,
+        );
+        expect(error.suggestion).toBeUndefined();
+      }).pipe(Effect.provide(layer));
+    });
+  });
+
+  describe("promptProjectRef", () => {
+    it.effect("does not suggest --remote when the picker prompt fails", () => {
+      const { layer } = makeLayer({
+        workdir: tempRoot.current,
+        stdinIsTty: true,
+        promptSelectFailure: PROMPT_FAILURE,
+      });
+      return Effect.gen(function* () {
+        const { promptProjectRef } = yield* ProjectRefResolver;
+        const error = expectNotLinked(
+          yield* promptProjectRef("Which project do you want to delete?").pipe(Effect.flip),
+        );
+        expect(error.message).toBe(
+          `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: ${PROMPT_FAILURE.detail}`,
+        );
+        expect(error.suggestion).toBeUndefined();
       }).pipe(Effect.provide(layer));
     });
   });

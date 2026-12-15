@@ -9,7 +9,7 @@ import { projectApiKeys } from "../../../command-internal/get-api-keys.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
-import { Effect, Layer, Schema } from "effect";
+import { Layer, Schema, type Effect } from "effect";
 import { V1GetProjectApiKeysOutput } from "@supabase/api/effect";
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import {

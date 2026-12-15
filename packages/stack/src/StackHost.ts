@@ -82,6 +82,11 @@ export interface StackHostOptions {
    * endpoints' ports through its normal binding.
    */
   readonly requestedCreations?: ReadonlyArray<ServiceCreationInput>;
+  /**
+   * The address this owner's listeners bind for as long as it runs. It is published with the
+   * owner's lease holder and never saved, so a later launch without one binds the runtime default.
+   */
+  readonly listenAddress?: StackNamespace.ListenAddress;
   readonly release?: string;
   readonly onReady?: (access: HostAccess) => Effect.Effect<void, StackHostError>;
 }
@@ -481,7 +486,9 @@ export const runStackHost = Effect.fn("StackHost.run")(
           );
         const draining = yield* Deferred.make<void>();
         const started = yield* Effect.gen(function* () {
-          const registered = yield* state.read(id);
+          const registered = yield* state
+            .read(id)
+            .pipe(Effect.mapError((cause) => hostError("startup", cause)));
           if (registered === undefined)
             return yield* hostError("startup", "Stack is not registered");
           // A concurrent launcher that loses the lease race never reaches this, and attaches to
@@ -511,6 +518,10 @@ export const runStackHost = Effect.fn("StackHost.run")(
                   ),
                 ).pipe(Effect.mapError((cause) => hostError("startup", cause)));
           const saved = replan?.saved ?? registered;
+          // The address belongs to this owner alone: its launcher's request, else the runtime's
+          // default. It is published with the lease holder and never saved.
+          const listenAddress =
+            options.listenAddress ?? StackNamespace.defaultListenAddress(saved.runtime);
           const control = yield* bindControl();
           const dataRoot = yield* StackNamespace.resolveStackDataRoot(options.stateRoot, saved.id);
           const project = projectSegmentFor(saved.identity, path);
@@ -545,6 +556,7 @@ export const runStackHost = Effect.fn("StackHost.run")(
               Owner.layer({
                 draining: Deferred.isDone(draining),
                 saved,
+                listenAddress,
                 root: dataRoot,
                 cacheRoot: options.cacheRoot,
                 hostGateway,
@@ -605,6 +617,7 @@ export const runStackHost = Effect.fn("StackHost.run")(
             pid: endpoint.pid,
             release: endpoint.release,
             lifetime: saved.lifetime,
+            listenAddress,
             startedAt: DateTime.formatIso(yield* DateTime.now),
           });
           if (saved.lifetime === "session")

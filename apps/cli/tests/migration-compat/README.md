@@ -67,9 +67,22 @@ is not a compatibility contract, so two failure paths differ on purpose:
 
 Every other case in both scenarios compares against its capture without adjustment.
 
-## Project API Key Failures (CLI-3403)
+## Approved project API key failure differences (CLI-3403)
 
 For `projects-api-keys`, the `json/denied` and `stream-json/denied` cases use `-o yaml`.
 Their 403 errors gain only the leading `target` field. The verifier checks that addition
-against the original captures. Without `-o yaml`, both captures already include `target`
-and need no adjustment.
+against the original captures. The `json/denied-plain` and `stream-json/denied-plain` captures
+omit `-o yaml` and already include `target`, so they need no adjustment.
+
+For `json/unlinked` and `stream-json/unlinked`, the verifier expects the `suggestion` field
+added to `ProjectRefNotLinkedError` in #8116. All other fields match the original captures.
+
+## Approved `migration new` difference (CLI-3118)
+
+The historical `migration new` capture stays unchanged. For `json/invalid-name` and
+`stream-json/invalid-name`, the verifier asserts that only the diagnostic text differs. The CLI now
+rejects any name containing `/` or `\`, including names such as `foo/bar` that stay inside the
+migrations directory, so the message changed from `must not escape the supabase/migrations
+directory` to `must not contain "/" or "\"; migrations cannot be nested in subdirectories`. The
+error code, empty stderr, empty request sequence, and exit code 1 still match the capture. Every
+other `migration new` case compares against its capture without this adjustment.

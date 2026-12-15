@@ -8,6 +8,7 @@ import {
 } from "@supabase/stack/defaults";
 import {
   apiTlsContext,
+  type ListenAddress,
   type ServiceCreationInput as ServiceCreationType,
 } from "@supabase/stack/effect";
 import { type ArtifactSelection } from "@supabase/stack/internal/artifacts";
@@ -62,6 +63,8 @@ import {
   KONG_LOCAL_TLS_KEY,
 } from "../commands/start/templates/kong-local-tls.ts";
 import { recordOrioleDbTelemetry } from "./db-image.ts";
+import { containerLoopbackRejection } from "./stack-listen-address.ts";
+import type { StackRuntime } from "./stack-runtime.ts";
 import {
   resolveRemoteJwksSources,
   resolveThirdPartyIssuers,
@@ -103,6 +106,8 @@ interface StackStartConfig {
     { readonly cert: string; readonly key: string } | undefined,
     StackConfigError
   >;
+  /** `[local] listen_address` (or its env override); `undefined` when neither sets it. */
+  readonly listenAddress: ListenAddress | undefined;
   readonly projectEnvValues: Readonly<Record<string, string>>;
   readonly originAt: CliConfigMaterialized["originAt"];
   /** Re-fetches remote JWKS for `functions serve`, warning about and skipping each issuer that fails. */
@@ -159,6 +164,8 @@ interface StackConfigOptions<E, R> {
   readonly frozen?: boolean;
   /** Marks `selection` as publishing the lock, so the local auth keys must validate before it runs. */
   readonly publishesLock?: boolean;
+  /** The runtime the command starts a stack on; Docker and Podman reject `listen_address = "127.0.0.1"` before `selection` runs. */
+  readonly runtime?: StackRuntime;
 }
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -351,6 +358,11 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
       const validationError = configValidationError(validatedConfig);
       if (validationError !== undefined)
         return yield* new StackConfigError({ message: validationError });
+      const loopback =
+        opts?.runtime === undefined || opts.runtime === "native"
+          ? undefined
+          : containerLoopbackRejection(validatedConfig.local?.listen_address);
+      if (loopback !== undefined) return yield* new StackConfigError(loopback);
       if (!resolvedConfig.hasConfigFile)
         yield* rejectFrozenWithoutConfig(projectRoot, opts?.frozen === true);
       const externalProviders = yield* Effect.try({
@@ -919,6 +931,7 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
         source: validatedConfig,
         document,
         apiTls,
+        listenAddress: validatedConfig.local?.listen_address,
         projectEnvValues,
         originAt,
         remoteJwks,

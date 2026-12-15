@@ -40,6 +40,6 @@ export const inspectDbDeclaration = (leaf: string) => ({
     ) =>
       "buildTable" in hookData
         ? ux.table(hookData.buildTable)
-        : ux.writeStdoutLine(hookData.render().replace(/\n$/, "")),
+        : ux.writeStdoutLine(() => hookData.render().replace(/\n$/, "")),
   },
 });

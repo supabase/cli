@@ -1,3 +1,4 @@
+import { dbAdvisors, dbLint } from "./db-diagnostics.scenario.ts";
 import { branchesDelete } from "./branches-delete.scenario.ts";
 import {
   functionsDeploy,
@@ -22,6 +23,7 @@ import { orgsList, orgsListRaw } from "./orgs-list.scenario.ts";
 import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
 import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import { secretsSet, secretsUnset } from "./secrets.scenario.ts";
+import { servicesInventory } from "./services-inventory.scenario.ts";
 import { storage } from "./storage.scenario.ts";
 import type { Scenario } from "./scenario.ts";
 
@@ -31,6 +33,8 @@ import { whoami } from "./whoami.scenario.ts";
 
 export const scenarios: readonly Scenario[] = [
   branchesDelete,
+  dbAdvisors,
+  dbLint,
   functionsDelete,
   functionsDeploy,
   functionsDownload,
@@ -59,6 +63,7 @@ export const scenarios: readonly Scenario[] = [
   unlink,
   whoami,
   storage,
+  servicesInventory,
   {
     name: "storage-gate",
     argv: ["--output-format", "<format>", "storage"],
