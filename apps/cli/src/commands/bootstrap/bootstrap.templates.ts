@@ -172,7 +172,7 @@ export const templateServiceLayer = Layer.effect(
         const owner = parts[1] ?? "";
         const repo = parts[2] ?? "";
         const ref = parts[4] ?? "";
-        const root = parts.slice(5).join("/");
+        const root = parts.slice(5).join("/").replace(/\/+$/, "");
 
         const downloads: Array<{ readonly localPath: string; readonly remoteUrl: string }> = [];
         const queue: Array<string> = [root];

@@ -155,9 +155,13 @@ describe("bootstrap template service", () => {
     }).pipe(Effect.provide(s.layer));
   });
 
-  it.effect.each(["main", "a".repeat(40)])(
-    "downloads a template tree using ref %s for every directory",
-    (ref) => {
+  it.effect.each([
+    { ref: "main", trailingSlash: "" },
+    { ref: "a".repeat(40), trailingSlash: "" },
+    { ref: "a".repeat(40), trailingSlash: "/" },
+  ])(
+    "downloads root and nested files using ref $ref with trailing slash '$trailingSlash'",
+    ({ ref, trailingSlash }) => {
       const s = setupDownload({
         "examples/app": [
           { type: "file", path: "examples/app/a.txt", download_url: "https://files.test/a.txt" },
@@ -178,7 +182,10 @@ describe("bootstrap template service", () => {
           prefix: "supabase-bootstrap-tpl-dl-",
         });
         const service = yield* TemplateService;
-        yield* service.download(`https://github.com/o/r/tree/${ref}/examples/app`, targetDir);
+        yield* service.download(
+          `https://github.com/o/r/tree/${ref}/examples/app${trailingSlash}`,
+          targetDir,
+        );
         expect(s.refs).toEqual([ref, ref]);
         expect(yield* fs.readFileString(path.join(targetDir, "a.txt"))).toBe("content of /a.txt");
         expect(yield* fs.readFileString(path.join(targetDir, "sub", "b.txt"))).toBe(
