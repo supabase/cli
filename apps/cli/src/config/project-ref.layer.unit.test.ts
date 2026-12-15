@@ -364,6 +364,44 @@ describe("projectRefLayer", () => {
         }
       }).pipe(Effect.provide(layer));
     });
+
+    it.effect("does not suggest --remote when the TTY picker cannot list projects", () => {
+      const { layer } = makeLayer({
+        workdir: tempRoot.current,
+        stdinIsTty: true,
+        platformApiFailure: new AccessTokenRequiredError({ message: "Access token not provided." }),
+      });
+      return Effect.gen(function* () {
+        const { resolveForLink } = yield* ProjectRefResolver;
+        const exit = yield* Effect.exit(resolveForLink(Option.none()));
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const errorJson = yield* encodeJson(exit.cause);
+          expect(errorJson).toContain("failed to retrieve projects");
+          expect(errorJson).not.toContain("--remote");
+        }
+      }).pipe(Effect.provide(layer));
+    });
+  });
+
+  describe("promptProjectRef", () => {
+    it.effect("does not suggest --remote when the picker cannot list projects", () => {
+      const { layer } = makeLayer({
+        workdir: tempRoot.current,
+        stdinIsTty: true,
+        platformApiFailure: new AccessTokenRequiredError({ message: "Access token not provided." }),
+      });
+      return Effect.gen(function* () {
+        const { promptProjectRef } = yield* ProjectRefResolver;
+        const exit = yield* Effect.exit(promptProjectRef("Which project do you want to delete?"));
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const errorJson = yield* encodeJson(exit.cause);
+          expect(errorJson).toContain("failed to retrieve projects");
+          expect(errorJson).not.toContain("--remote");
+        }
+      }).pipe(Effect.provide(layer));
+    });
   });
 
   describe("resolveRef", () => {

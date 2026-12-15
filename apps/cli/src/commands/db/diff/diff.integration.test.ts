@@ -90,6 +90,7 @@ import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts"
 import {
   ProjectRefResolver,
   PROJECT_NOT_LINKED_MESSAGE,
+  PROJECT_NOT_LINKED_SUGGESTION,
 } from "../../../config/project-ref.service.ts";
 import {
   DbConfigIpv6Error,
@@ -550,7 +551,10 @@ function setup(workdir: string, opts: SetupOpts = {}) {
               Option.isSome(flagValue) && flagValue.value.length > 0
                 ? { ref: flagValue.value, source: "flag" as const, matchesLinkedRef: false }
                 : opts.linkedFails === true
-                  ? yield* new ProjectRefNotLinkedError({ message: PROJECT_NOT_LINKED_MESSAGE })
+                  ? yield* new ProjectRefNotLinkedError({
+                      message: PROJECT_NOT_LINKED_MESSAGE,
+                      suggestion: PROJECT_NOT_LINKED_SUGGESTION,
+                    })
                   : {
                       ref: opts.linkedRef ?? VALID_REF,
                       source: "file" as const,
@@ -2594,6 +2598,27 @@ describe("db diff", () => {
       expect(s.explicitDiffCalls[0]?.toml?.majorVersion).toBe(15);
     }).pipe(Effect.provide(s.layer));
   });
+
+  it.effect.each([
+    { from: "remote", to: "migrations", flag: "--from" },
+    { from: "migrations", to: "remote", flag: "--to" },
+  ] as const)(
+    "explicit $flag=remote with no linked project suggests $flag=<ref>, not --remote",
+    ({ from, to, flag }) => {
+      const s = setup(tmp.current, { isLocal: false, linkedFails: true });
+      return Effect.gen(function* () {
+        const error = yield* dbDiff(flags({ from: Option.some(from), to: Option.some(to) })).pipe(
+          Effect.flip,
+        );
+        expect(error).toMatchObject({
+          _tag: "ProjectRefNotLinkedError",
+          message: PROJECT_NOT_LINKED_MESSAGE,
+          suggestion: `Pass ${flag}=<ref>, or run supabase link <ref>.`,
+        });
+        expect(s.explicitDiffCalls).toEqual([]);
+      }).pipe(Effect.provide(s.layer));
+    },
+  );
 
   it.effect("empty --from/--to (shell vars) fall through to the normal diff", () => {
     // `--from "" --to ""` is unset and runs the normal local diff, not an
