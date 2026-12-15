@@ -10,6 +10,14 @@ patches/*.patch text eol=lf
 # can't leave a trailing `\r` on every entry and make every tag mismatch.
 apps/cli/src/shared/telemetry/__fixtures__/error-tags.txt text eol=lf
 
+# scripts/generate-embedded-content.ts embeds these sources byte for byte, and a unit test compares
+# the committed modules with a fresh render. Pin both sides to LF so a CRLF checkout on Windows
+# renders the same modules.
+apps/cli/src/shared/compute/stacks/** text eol=lf
+apps/cli/src/shared/services/Dockerfile text eol=lf
+apps/cli/src/commands/skill/content/*.md text eol=lf
+apps/cli/src/**/*.generated.ts text eol=lf
+
 # Generated artifacts. `linguist-generated` keeps these out of GitHub's language
 # statistics and collapses them in pull request diffs -- they are build output to
 # be regenerated, not code to review, and together they outweigh the hand-written
