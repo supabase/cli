@@ -39,6 +39,22 @@ export const PG_DELTA_NEXT_SKIPPED_STATEMENT_CODE = "skipped_statement";
  */
 export const PG_DELTA_NEXT_SCHEMA_SCOPE_EXCLUDED_CODE = "schema_scope_excluded";
 
+/**
+ * pg-delta codes for a user routine whose body is invalid (`invalid_routine_body`) or whose
+ * check could not run (`routine_body_not_validated`). Postgres accepts such routines with
+ * `check_function_bodies` off, so they warn by default and fail under `--strict-function-bodies`.
+ * `invalid_seeded_routine_body` (platform routines) is not listed: the user cannot act
+ * on it, so it stays debug-only.
+ */
+export const PG_DELTA_NEXT_ROUTINE_BODY_CODES: ReadonlySet<string> = new Set([
+  "invalid_routine_body",
+  "routine_body_not_validated",
+]);
+
+function isRoutineBodyWarning(diagnostic: PgDeltaNextDiagnostic): boolean {
+  return diagnostic.severity === "warning" && PG_DELTA_NEXT_ROUTINE_BODY_CODES.has(diagnostic.code);
+}
+
 function isCoverageDiagnostic(diagnostic: PgDeltaNextDiagnostic): boolean {
   return (
     STRICT_COVERAGE_CODES.has(diagnostic.code) ||
@@ -160,6 +176,12 @@ function pgDeltaNextSchemaScopeExcludedMessage(
   return `The --schema filter left out changes to ${count} to no schema: ${subjects.join(", ")}. ${operationConsequence[operation]} Run without --schema to include them.`;
 }
 
+/** Aggregate line for routine bodies pg-delta flagged without failing, pointing at the strict flag. */
+function pgDeltaNextRoutineBodiesMessage(count: number): string {
+  const bodies = count === 1 ? "1 function body is" : `${count} function bodies are`;
+  return `${bodies} invalid or could not be validated. Postgres accepts routines with check_function_bodies off, so a bad body only fails when the routine runs. Rerun with --strict-function-bodies to fail instead.`;
+}
+
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
@@ -204,6 +226,7 @@ export const reportPgDeltaNextDiagnostics = Effect.fnUntraced(function* (
     const renderDetail =
       verboseDiagnostics ||
       diagnostic.severity === "error" ||
+      isRoutineBodyWarning(diagnostic) ||
       (strictCoverage && isCoverageDiagnostic(diagnostic));
     if (!renderDetail) {
       yield* debug.debug(message);
@@ -234,6 +257,11 @@ export const reportPgDeltaNextDiagnostics = Effect.fnUntraced(function* (
   );
   if (skipped.length > 0) {
     yield* output.warn(pgDeltaNextSkippedStatementsMessage(operation, skipped, strictCoverage));
+  }
+
+  const routineBodyWarnings = report.diagnostics.filter(isRoutineBodyWarning);
+  if (routineBodyWarnings.length > 0) {
+    yield* output.warn(pgDeltaNextRoutineBodiesMessage(routineBodyWarnings.length));
   }
 
   const scopeExcluded = report.diagnostics.filter(

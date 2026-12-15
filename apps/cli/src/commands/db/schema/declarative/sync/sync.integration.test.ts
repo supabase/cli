@@ -474,6 +474,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
 const flags = (over: Partial<DbSchemaDeclarativeSyncFlags> = {}): DbSchemaDeclarativeSyncFlags => ({
   noCache: over.noCache ?? false,
   strictCoverage: over.strictCoverage ?? false,
+  strictFunctionBodies: over.strictFunctionBodies ?? false,
   schema: over.schema ?? [],
   file: over.file ?? Option.none(),
   name: over.name ?? Option.none(),

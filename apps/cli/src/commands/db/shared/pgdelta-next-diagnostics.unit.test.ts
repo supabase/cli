@@ -6,6 +6,7 @@ import { mockOutput } from "../../../../tests/helpers/mocks.ts";
 import { DebugLogger } from "../../../shared/output/debug-logger.service.ts";
 import type { PgDeltaNextDiagnostic } from "./pgdelta-next-adapter.service.ts";
 import {
+  PG_DELTA_NEXT_ROUTINE_BODY_CODES,
   PG_DELTA_NEXT_SCHEMA_SCOPE_EXCLUDED_CODE,
   PG_DELTA_NEXT_SKIPPED_STATEMENT_CODE,
   pgDeltaNextDiagnosticMessage,
@@ -132,6 +133,59 @@ describe("pg-delta next diagnostic coverage policy", () => {
       expect(debugMessages.some((message) => message.includes("s3cret"))).toBe(true);
     }).pipe(Effect.provide(Layer.mergeAll(out.layer, debugLayer(debugMessages))));
   });
+
+  const routineBody = (code: string, subject: string, message: string): PgDeltaNextDiagnostic => ({
+    origin: "declarativeLoad",
+    code,
+    severity: "warning",
+    subject,
+    message,
+    context: { sqlstate: "42703" },
+  });
+
+  it.effect(
+    "warns about invalid or unvalidated routine bodies without --debug, keeping platform routines debug-only",
+    () => {
+      const out = mockOutput();
+      const debugMessages: string[] = [];
+      expect([...PG_DELTA_NEXT_ROUTINE_BODY_CODES]).toEqual([
+        "invalid_routine_body",
+        "routine_body_not_validated",
+      ]);
+      return Effect.gen(function* () {
+        yield* reportPgDeltaNextDiagnostics(
+          "declarativePlan",
+          [
+            routineBody("invalid_routine_body", "function:public.f()", 'column "x" does not exist'),
+            routineBody("routine_body_not_validated", "function:public.g()", "check did not run"),
+            routineBody("invalid_seeded_routine_body", "function:auth.uid()", "platform body"),
+          ],
+          false,
+        );
+
+        expect(out.messages.filter(({ type }) => type === "warn")).toEqual([
+          {
+            type: "warn",
+            message:
+              'pg-delta next diagnostic: origin=declarativeLoad code=invalid_routine_body subject=function:public.f() message=column "x" does not exist',
+          },
+          {
+            type: "warn",
+            message:
+              "pg-delta next diagnostic: origin=declarativeLoad code=routine_body_not_validated subject=function:public.g() message=check did not run",
+          },
+          {
+            type: "warn",
+            message:
+              "2 function bodies are invalid or could not be validated. Postgres accepts routines with check_function_bodies off, so a bad body only fails when the routine runs. Rerun with --strict-function-bodies to fail instead.",
+          },
+        ]);
+        expect(debugMessages).toEqual([
+          "pg-delta next diagnostic: origin=declarativeLoad code=invalid_seeded_routine_body subject=function:auth.uid() message=platform body",
+        ]);
+      }).pipe(Effect.provide(Layer.mergeAll(out.layer, debugLayer(debugMessages))));
+    },
+  );
 
   const scopeExcluded = (subject: string): PgDeltaNextDiagnostic => ({
     origin: "plan",
