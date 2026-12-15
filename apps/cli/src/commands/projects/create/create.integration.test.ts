@@ -1,10 +1,15 @@
 import type { OrganizationResponseV1_Output, V1CreateAProjectOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema, Stdio } from "effect";
 import { CliError, CliOutput, Command } from "effect/cli";
 
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
-import { mockOutput, mockTelemetryRuntime, mockTty } from "../../../../tests/helpers/mocks.ts";
+import {
+  mockContextualAnalytics,
+  mockOutput,
+  mockTelemetryRuntime,
+  mockTty,
+} from "../../../../tests/helpers/mocks.ts";
 import { ExperimentalRequiredError } from "../../../command-internal/experimental-gate.ts";
 import {
   AgentFlag,
@@ -34,8 +39,11 @@ import {
 } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
 import { organizationPicker } from "../../../command-internal/organization-picker.ts";
-import { projectsCreateCommand, type ProjectsCreateFlags } from "./create.command.ts";
-import { projectsCreateDelivery } from "./create.command.ts";
+import {
+  projectsCreateCommand,
+  projectsCreateDelivery,
+  type ProjectsCreateFlags,
+} from "./create.command.ts";
 import {
   CommandExecutor,
   commandExecutorLayer,
@@ -868,6 +876,47 @@ describe("projects create integration", () => {
       expect(telemetry.flushed).toBe(true);
       expect(cache.cached).toBe(false);
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("records the parsed org-id and redacts the database password", () => {
+    const root = Command.make("supabase").pipe(
+      Command.withSubcommands([
+        Command.make("projects").pipe(Command.withSubcommands([projectsCreateCommand])),
+      ]),
+      Command.withGlobalFlags(GLOBAL_FLAGS),
+    );
+    const args = [
+      "projects",
+      "create",
+      "alpha",
+      "--org-id",
+      "acme",
+      "--db-password",
+      "fixture-password",
+    ];
+    const analytics = mockContextualAnalytics();
+    const { layer } = setup();
+    return Effect.gen(function* () {
+      // Omit the required region so validation stops the command before any hosted request.
+      yield* Effect.flip(Command.runWith(root, { version: "test" })(args));
+      expect(
+        analytics.captured.find(({ event }) => event === "cli_command_executed")?.properties.flags,
+      ).toMatchObject({
+        "org-id": "acme",
+        "db-password": "<redacted>",
+      });
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layer,
+          commandExecutorLayer,
+          CliOutput.layer(textCliOutputFormatter()),
+          mockTelemetryRuntime({ configDir: `${tempRoot.current}/.supabase` }),
+          analytics.layer,
+          Stdio.layerTest({ args: Effect.succeed(args) }),
+        ),
+      ),
+    );
   });
 
   it.effect("rejects --size nano at flag-parse time", () => {

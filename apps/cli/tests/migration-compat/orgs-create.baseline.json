@@ -103,6 +103,18 @@
       "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"OrgsCreateUnexpectedStatusError\",\"message\":\"unexpected create organization status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-15T18:48:14.767Z\"}\n",
       "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
       "requests": ["POST /v1/organizations"]
+    },
+    "mixed/yaml-json": {
+      "exitCode": 0,
+      "stdout": "Created organization: fixture-org\nid: fixture-org\nname: Acme\nslug: acme\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
+    },
+    "mixed/yaml-stream-json": {
+      "exitCode": 0,
+      "stdout": "Created organization: fixture-org\nid: fixture-org\nname: Acme\nslug: acme\n",
+      "stderr": "Confirmed by --yes: Create organization \"Acme\"\n",
+      "requests": ["POST /v1/organizations"]
     }
   }
 }

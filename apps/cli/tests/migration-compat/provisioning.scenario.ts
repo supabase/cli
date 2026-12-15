@@ -57,6 +57,13 @@ function provisioning(family: "orgs" | "projects"): Scenario {
         exitCode: 0,
         routes: success,
       },
+      {
+        name: `mixed/yaml-${format}`,
+        format: "yaml",
+        args: [...args, "--yes", "-o", "yaml", ...machine],
+        exitCode: 0,
+        routes: success,
+      },
       { name: `consent/${format}`, format, args: [...args, ...machine], exitCode: 1, routes: {} },
       {
         name: `denied/${format}`,

@@ -139,6 +139,18 @@
       "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectsCreateUnexpectedStatusError\",\"message\":\"Unexpected error creating project: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-15T18:48:22.391Z\"}\n",
       "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\n",
       "requests": ["POST /v1/projects"]
+    },
+    "mixed/yaml-json": {
+      "exitCode": 0,
+      "stdout": "createdat: \"\"\nid: abcdefghijklmnopqrst\nname: demo\norganizationid: fixture-org\norganizationslug: acme\nref: \"\"\nregion: us-east-1\nstatus: \"\"\n",
+      "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/abcdefghijklmnopqrst\n",
+      "requests": ["POST /v1/projects", "GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "mixed/yaml-stream-json": {
+      "exitCode": 0,
+      "stdout": "createdat: \"\"\nid: abcdefghijklmnopqrst\nname: demo\norganizationid: fixture-org\norganizationslug: acme\nref: \"\"\nregion: us-east-1\nstatus: \"\"\n",
+      "stderr": "Creating project:    demo\nConfirmed by --yes: Create project \"demo\" in organization acme\nCreated a new project at https://supabase.com/dashboard/project/abcdefghijklmnopqrst\n",
+      "requests": ["POST /v1/projects", "GET /v1/projects/abcdefghijklmnopqrst"]
     }
   }
 }
