@@ -32,9 +32,10 @@ For managed commands, the executor runs `hooks.onResultReady` and writes the mac
 | Interface                | Responsibility                                                                                                                                                                                                                               |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `withManagedHandler`     | Connect parsed inputs to the handler and declare the result schema in `output`.                                                                                                                                                              |
-| `handler`                | Run the command's operation. Return `{ output: data }` for the executor to deliver.                                                                                                                                                          |
+| `handler`                | Run the command's operation. Return `{ output: data }` for the executor to deliver. Only `output` is encoded.                                                                                                                                |
 | `CommandUX`              | Show tasks, request hosted mutation consent, and write human-facing messages. Its stdout helpers emit text only in text mode.                                                                                                                |
 | `hooks.onFlagsParsed`    | Check parsed input before required services are built. Return `Effect.fail(error)` to skip project resolution and the handler and use normal failure delivery.                                                                               |
+| `result.exitReason`      | Optionally include a typed error when a completed report requires a non-zero exit. After delivery, the executor raises that error in text mode or sets exit code 1 without writing another machine record.                                   |
 | `hooks.onResultReady`    | Present a managed result after required cleanup succeeds and before machine output is written. Use this for final text, not for encoding the result.                                                                                         |
 | `hooks.onV3ResultEncode` | v3 compatibility only. Return the exact stdout a shipped command wrote where standard delivery would change the bytes, or `undefined` for standard delivery. The executor does the write. Removed in v4; new commands use standard delivery. |
 | `CommandExecutor.run`    | Coordinate project resolution, handler execution, cleanup, and telemetry. For managed commands, encode and deliver the machine result and report failures.                                                                                   |
@@ -73,8 +74,13 @@ This does not change the ordering for commands that use `resolveProject`.
 
 For final text that should appear only after required cleanup succeeds, use `hooks.onResultReady`
 with `ux.writeStdoutLine`, as in [`migration new`](../src/commands/migration/new/new.command.ts).
-The executor runs the hook before writing the machine result. Legacy handlers own their writes
-and do not use this hook.
+The executor runs the hook before writing the machine result. Both `ux.writeStdout` (exact text)
+and `ux.writeStdoutLine` (appends one newline) accept a string or a `() => string`. Pass literals
+and already-computed result fields directly; put text-only formatting, styling, and serialization
+in a callback so they run only when the write effect runs in text mode. If a handler prepares
+`hookData` for a text-only write, return the data or a renderer rather than a preformatted string.
+Keep I/O and other side effects outside these callbacks: JSON and stream-JSON skip them entirely.
+This does not change stderr. Legacy handlers own their writes and do not use this hook.
 
 ## Dependency Direction
 

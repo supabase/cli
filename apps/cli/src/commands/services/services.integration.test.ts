@@ -40,9 +40,16 @@ import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
 import { processControlLayer } from "../../shared/runtime/process-control.layer.ts";
 import { TelemetryRuntime } from "../../shared/telemetry/runtime.service.ts";
 import { makeTelemetryIdentity } from "../../shared/telemetry/identity.ts";
-import { servicesCommand } from "./services.command.ts";
-import { services } from "./services.handler.ts";
+import { servicesCommand, servicesDelivery } from "./services.command.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 import { cliConfigValuesTestLayer } from "../../../tests/helpers/config-values-layer.ts";
+
+const services = (flags: Record<string, never>) =>
+  CommandExecutor.use((executor) =>
+    executor.run(servicesDelivery, flags, commandProjectLayer),
+  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["services"])]));
 
 const LOCAL_POSTGRES_VERSION = dockerfileServiceImageRaw("pg").split(":")[1] ?? "";
 
@@ -113,6 +120,9 @@ function setup(
       }),
       out.layer,
       telemetry.layer,
+      mockAnalytics().layer,
+      processControlLayer,
+      BunCrypto.layer,
       Layer.succeed(OutputFlag, opts.outputFlag ?? Option.none()),
       Layer.succeed(
         CommandSettings,
@@ -245,8 +255,8 @@ function expectFailureTag(exit: Exit.Exit<unknown, unknown>, tag: string) {
 }
 
 describe("services", () => {
-  it.effect("surfaces credential storage permission failures", () => {
-    const { layer } = setup({
+  it.effect("caches the linked ref once on credential storage permission failure", () => {
+    const { layer, cachedRefs } = setup({
       accessTokenFailure: PlatformError.systemError({
         _tag: "PermissionDenied",
         module: "FileSystem",
@@ -256,9 +266,12 @@ describe("services", () => {
     });
 
     return Effect.gen(function* () {
+      const ref = "abcdefghijklmnopqrst";
+      yield* writeTempFile(defaultWorkdir.current, "project-ref", ref);
       const exit = yield* services({}).pipe(Effect.provide(layer), Effect.exit);
       expectFailureTag(exit, "PlatformError");
-    });
+      expect(cachedRefs).toEqual([ref]);
+    }).pipe(Effect.provide(BunServices.layer));
   });
 
   // `it.live`: the command wiring drives real timeouts, so it needs the live clock.
@@ -278,6 +291,7 @@ describe("services", () => {
         CliOutput.layer(textCliOutputFormatter()),
         out.layer,
         analytics.layer,
+        commandExecutorLayer,
         processEnvLayer({ SUPABASE_HOME: workdir, SUPABASE_NO_KEYRING: "1" }),
         mockRuntimeInfo({ cwd: workdir, homeDir: workdir }),
         mockTty({ stdinIsTty: false, stdoutIsTty: false }),
@@ -799,8 +813,8 @@ major_version = 15
     return Effect.gen(function* () {
       yield* services({}).pipe(Effect.provide(layer));
 
-      const success = out.messages.find((message) => message.type === "success");
-      expect(success?.data).toMatchObject({
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
+        message: "",
         services: expect.arrayContaining([
           expect.objectContaining({
             name: "supabase/postgres",
@@ -817,8 +831,9 @@ major_version = 15
     return Effect.gen(function* () {
       yield* services({}).pipe(Effect.provide(layer));
 
-      const success = out.messages.find((message) => message.type === "success");
-      expect(success?.data).toMatchObject({
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
+      expect(out.events.find((event) => event.type === "result")?.data).toMatchObject({
+        message: "",
         services: expect.arrayContaining([
           expect.objectContaining({
             name: "supabase/postgres",

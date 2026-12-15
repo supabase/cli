@@ -46,6 +46,7 @@ import type { PortConflict } from "./Ports.ts";
 import { Conflict, StackRpc } from "./Rpc.ts";
 import { ServiceCreationInput } from "./services/Catalog.ts";
 import {
+  ListenAddress,
   SavedStack,
   type Interface as StateInterface,
   type NamespaceError,
@@ -415,6 +416,7 @@ export const shutdownHost = Effect.fn("HostProcess.shutdownHost")(function* (
 export const HostStartupPayload = Schema.Struct({
   register: Schema.optionalKey(SavedStack),
   requestedCreations: Schema.optionalKey(Schema.Array(Schema.toCodecJson(ServiceCreationInput))),
+  listenAddress: Schema.optionalKey(ListenAddress),
 });
 export interface HostStartupPayload extends Schema.Schema.Type<typeof HostStartupPayload> {}
 
@@ -429,6 +431,8 @@ export interface LaunchOptions {
   readonly register?: SavedStack;
   /** Endpoint intents a stopped stack's owner re-plans before it starts. */
   readonly requestedCreations?: ReadonlyArray<ServiceCreationInput>;
+  /** The address the spawned owner binds for as long as it runs; never saved. */
+  readonly listenAddress?: ListenAddress;
   /** Ties a spawned owner to the enclosing scope, whose closure destroys the stack. */
   readonly lifeline?: boolean;
 }
@@ -674,6 +678,7 @@ const withStartupPayload = Effect.fn("HostProcess.withStartupPayload")(function*
     ...(options.requestedCreations === undefined
       ? {}
       : { requestedCreations: options.requestedCreations }),
+    ...(options.listenAddress === undefined ? {} : { listenAddress: options.listenAddress }),
   };
   if (Object.keys(payload).length === 0) return yield* use([]);
   const ownerDir = path.dirname(state.ownerLog(options.stackId));

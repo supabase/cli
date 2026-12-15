@@ -148,18 +148,18 @@ describe("db start preload settings on the native stack backend", () => {
 
             // Rebind after a preload change: the instance and its data stay.
             yield* writeConfig({});
-            expect(yield* ensure({ createSelected: true })).toBe("started");
+            expect((yield* ensure({ createSelected: true })).status).toBe("started");
             expect(yield* preload).toContain("pg_cron");
             const first = yield* databaseOf;
             yield* stopDatabase;
             yield* writeConfig({ exclude: ["pg_cron"] });
-            expect(yield* ensure()).toBe("started");
+            expect((yield* ensure()).status).toBe("started");
             expect(yield* preload).not.toContain("pg_cron");
             expect((yield* databaseOf).instance.id).toBe(first.instance.id);
 
             // A running database keeps its preload list and points at the stop command.
             yield* writeConfig({ exclude: ["pg_cron", "pg_tle"] });
-            expect(yield* ensure()).toBe("already-running");
+            expect((yield* ensure()).status).toBe("already-running");
             expect(yield* preload).not.toContain("pg_cron");
             expect(
               fixture.output.messages.some(
@@ -205,6 +205,103 @@ describe("db start preload settings on the native stack backend", () => {
           }),
         ).pipe(Effect.provide(fixture.layer));
       }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+    { timeout: 300_000 },
+  );
+
+  it.live(
+    "launches the owner on the configured listen address, which lives only as long as that owner",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-local-database-listen-" });
+        yield* fs.makeDirectory(path.join(root, "supabase"), { recursive: true });
+        const writeConfig = (listenAddress?: "127.0.0.1" | "0.0.0.0") =>
+          fs.writeFileString(
+            path.join(root, "supabase", "config.toml"),
+            `${baseConfig}${listenAddress === undefined ? "" : `\n[local]\nlisten_address = "${listenAddress}"\n`}`,
+          );
+        const fixture = makeLayers(root);
+        yield* Effect.ensuring(
+          Effect.gen(function* () {
+            const api = yield* StackApi;
+            const stateRoot = path.join(root, "stacks");
+            const open = Effect.gen(function* () {
+              const [definition] = yield* api.discover({ stateRoot });
+              if (definition === undefined) return yield* Effect.die("stack missing");
+              return yield* api.open({
+                id: definition.definition.id,
+                stateRoot,
+                cacheRoot: path.join(root, "cache", "stack"),
+              });
+            });
+            const listening = open.pipe(
+              Effect.flatMap((stack) => stack.listenAddress.get),
+              Effect.scoped,
+            );
+            const stopOwner = open.pipe(
+              Effect.flatMap((stack) => stack.stop),
+              Effect.scoped,
+            );
+            // The config service memoizes a resolved config, so each start reads a fresh one.
+            const ensure = (options?: {
+              readonly createSelected?: boolean;
+              readonly adoptRunningOwner?: boolean;
+            }) =>
+              stackEnsurePostgresOnlyStarted(options).pipe(
+                Effect.provide(configValuesLayer()),
+                Effect.scoped,
+              );
+
+            // A new stack picks Docker when it answers, so register the native one up front.
+            yield* api
+              .create({
+                projectRoot: root,
+                stateRoot,
+                cacheRoot: path.join(root, "cache", "stack"),
+                runtime: "native",
+              })
+              .pipe(Effect.scoped);
+            yield* writeConfig("0.0.0.0");
+            const wide = yield* ensure();
+            expect(wide.warning).toContain("0.0.0.0");
+            expect(yield* listening).toBe("0.0.0.0");
+
+            // The running owner keeps its address: dropping the setting cannot narrow it.
+            yield* writeConfig();
+            expect((yield* Effect.flip(ensure())).message).toContain(
+              "The stack is running and listening on 0.0.0.0; stop it before starting it on 127.0.0.1",
+            );
+            yield* writeConfig("0.0.0.0");
+            const again = yield* ensure();
+            expect(again.status).toBe("already-running");
+            expect(again.warning).toContain("0.0.0.0");
+
+            // A command that only needs the database up adopts the running owner as it is.
+            yield* writeConfig();
+            const adopted = yield* ensure({ adoptRunningOwner: true });
+            expect(adopted.status).toBe("already-running");
+            expect(adopted.warning).toContain("0.0.0.0");
+            expect(yield* listening).toBe("0.0.0.0");
+
+            // Nothing is saved: once the owner stops, a start without the setting binds loopback.
+            yield* stopOwner;
+            yield* writeConfig();
+            const narrow = yield* ensure();
+            expect(narrow.status).toBe("started");
+            expect(narrow.warning).toBeUndefined();
+            expect(yield* listening).toBe("127.0.0.1");
+          }),
+          Effect.gen(function* () {
+            const api = yield* StackApi;
+            yield* destroyTestStacks(
+              api,
+              path.join(root, "stacks"),
+              path.join(root, "cache", "stack"),
+            );
+          }),
+        ).pipe(Effect.provide(fixture.layer));
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     { timeout: 300_000 },
   );
 });

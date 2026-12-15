@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import { NodePath, NodeServices } from "@effect/platform-node";
 import {
+  Cause,
   Effect,
   Exit,
+  Fiber,
   FileSystem,
   Layer,
   Option,
@@ -12,11 +14,13 @@ import {
   Schema,
   Tracer,
 } from "effect";
+import { TestClock } from "effect/testing";
 import { beforeEach, vi } from "vitest";
 
 import { DebugFlag, ProfileFlag, WorkdirFlag } from "../command-internal/global-flags.ts";
 import { useTempWorkdir } from "../../tests/helpers/command-mocks.ts";
-import { mockRuntimeInfo, processEnvLayer } from "../../tests/helpers/mocks.ts";
+import { mockOutput, mockRuntimeInfo, processEnvLayer } from "../../tests/helpers/mocks.ts";
+import type { Output } from "../shared/output/output.service.ts";
 import { commandSettingsLayer } from "../config/command-settings.layer.ts";
 import { debugLoggerLayer } from "../command-internal/debug-logger.layer.ts";
 import { commandCredentialsLayer } from "./command-credentials.layer.ts";
@@ -36,30 +40,83 @@ const withTargetCalls: string[] = [];
 const getPasswordCalls: string[] = [];
 const opaqueAccounts = new Set<string>();
 let throwOnFindCredentials = false;
+/* Accounts whose native store cannot open: the constructor throws before any Keychain access. */
+const throwOnOpenAccounts = new Set<string>();
+/* Holds AsyncEntry calls (only `method` ones when set) until approved, like a pending macOS Keychain dialog. */
+let heldKeychainRead:
+  | {
+      readonly started: PromiseWithResolvers<void>;
+      readonly approved: PromiseWithResolvers<void>;
+      readonly method?: string;
+    }
+  | undefined;
+let asyncReadCount = 0;
+let lastKeychainSignal: AbortSignal | undefined;
 
+async function awaitKeychain(signal: AbortSignal | undefined, method: string): Promise<void> {
+  lastKeychainSignal = signal;
+  if (heldKeychainRead !== undefined && (heldKeychainRead.method ?? method) === method) {
+    heldKeychainRead.started.resolve();
+    await heldKeychainRead.approved.promise;
+  }
+}
+
+function openMockEntry(service: string, account: string): string {
+  if (throwOnOpenAccounts.has(`${service}/${account}`))
+    throw new Error("Keyring store unavailable");
+  return `${service}/${account}`;
+}
+
+function readMockPassword(key: string): string | null {
+  getPasswordCalls.push(key);
+  if (throwOnGetPasswordAccounts.has(key)) {
+    throw new Error("Keyring unavailable");
+  }
+  return passwords.get(key) ?? null;
+}
+
+function deleteMockCredential(key: string): boolean {
+  if (throwOnDeleteAccounts.has(key)) throw new Error("Keyring delete failed");
+  if (failDeleteAccounts.has(key)) return false;
+  if (!passwords.has(key)) throw new Error("not found");
+  passwords.delete(key);
+  return true;
+}
+
+function findMockCredentials(service: string, target?: string) {
+  if (throwOnFindCredentials) throw new Error("CredEnumerate failed");
+  const targetName = (key: string) => key.split("/")[0]!;
+  const matchesFilter = (key: string): boolean => {
+    if (target === undefined) return targetName(key) === service;
+    if (target.endsWith("*")) return targetName(key).startsWith(target.slice(0, -1));
+    return targetName(key) === target;
+  };
+  const matches = Array.from(passwords.entries()).filter(([key]) => matchesFilter(key));
+  if (matches.some(([key]) => opaqueAccounts.has(key))) {
+    throw new Error("BadEncoding: invalid UTF-8 data in secure storage");
+  }
+  return matches.map(([key, password]) => ({
+    account: key.split("/").at(-1)!,
+    password,
+  }));
+}
+
+/* Entry only keeps what the win32 target paths use, so a plain-entry sync call fails loudly. */
 vi.mock("@napi-rs/keyring", () => ({
   findCredentials: (service: string, target?: string) => {
-    if (throwOnFindCredentials) throw new Error("CredEnumerate failed");
-    const targetName = (key: string) => key.split("/")[0]!;
-    const matchesFilter = (key: string): boolean => {
-      if (target === undefined) return targetName(key) === service;
-      if (target.endsWith("*")) return targetName(key).startsWith(target.slice(0, -1));
-      return targetName(key) === target;
-    };
-    const matches = Array.from(passwords.entries()).filter(([key]) => matchesFilter(key));
-    if (matches.some(([key]) => opaqueAccounts.has(key))) {
-      throw new Error("BadEncoding: invalid UTF-8 data in secure storage");
-    }
-    return matches.map(([key, password]) => ({
-      account: key.split("/").at(-1)!,
-      password,
-    }));
+    if (target === undefined) throw new Error("plain entries are only enumerated asynchronously");
+    return findMockCredentials(service, target);
+  },
+  findCredentialsAsync: async (service: string, target?: string, signal?: AbortSignal) => {
+    await awaitKeychain(signal, "findCredentials");
+    return findMockCredentials(service, target);
   },
   Entry: class Entry {
     service: string;
     account: string;
     target?: string;
     constructor(service: string, account: string, target?: string) {
+      if (target === undefined) openMockEntry(service, account);
       this.service = service;
       this.account = account;
       this.target = target;
@@ -75,29 +132,32 @@ vi.mock("@napi-rs/keyring", () => ({
         ? `${this.service}/${this.account}`
         : `${this.target}/${this.service}/${this.account}`;
     }
-    getPassword(): string | null {
-      const key = this.key();
-      getPasswordCalls.push(key);
-      if (throwOnGetPasswordAccounts.has(key)) {
-        throw new Error("Keyring unavailable");
-      }
-      return passwords.get(key) ?? null;
-    }
-    setPassword(value: string): void {
-      if (throwOnSetPassword) throw new Error("Keyring unavailable");
-      passwords.set(this.key(), value);
-    }
     setSecret(value: Uint8Array): void {
       if (throwOnSetSecret) throw new Error("Keyring unavailable");
       passwords.set(this.key(), Buffer.from(value).toString("utf8"));
     }
     deleteCredential(): boolean {
-      const key = this.key();
-      if (throwOnDeleteAccounts.has(key)) throw new Error("Keyring delete failed");
-      if (failDeleteAccounts.has(key)) return false;
-      if (!passwords.has(key)) throw new Error("not found");
-      passwords.delete(key);
-      return true;
+      return deleteMockCredential(this.key());
+    }
+  },
+  AsyncEntry: class AsyncEntry {
+    key: string;
+    constructor(service: string, account: string) {
+      this.key = openMockEntry(service, account);
+    }
+    async getPassword(signal?: AbortSignal): Promise<string | null> {
+      asyncReadCount++;
+      await awaitKeychain(signal, "getPassword");
+      return readMockPassword(this.key);
+    }
+    async setPassword(value: string, signal?: AbortSignal): Promise<void> {
+      await awaitKeychain(signal, "setPassword");
+      if (throwOnSetPassword) throw new Error("Keyring unavailable");
+      passwords.set(this.key, value);
+    }
+    async deleteCredential(signal?: AbortSignal): Promise<boolean> {
+      await awaitKeychain(signal, "deleteCredential");
+      return deleteMockCredential(this.key);
     }
   },
 }));
@@ -111,6 +171,7 @@ function makeLayer(
     platform?: NodeJS.Platform;
     debug?: boolean;
     fs?: Layer.Layer<FileSystem.FileSystem>;
+    output?: Layer.Layer<Output>;
   } = {},
 ) {
   const home = opts.home ?? tempHome.current;
@@ -133,6 +194,7 @@ function makeLayer(
   return commandCredentialsLayer.pipe(
     Layer.provide(cliSettingsLayer),
     Layer.provide(debugLoggerLayer),
+    Layer.provide(opts.output ?? mockOutput().layer),
     Layer.provide(Layer.succeed(DebugFlag, opts.debug ?? false)),
     Layer.provide(runtimeInfoLayer),
     Layer.provide(opts.fs ?? NodeServices.layer),
@@ -152,6 +214,10 @@ beforeEach(() => {
   opaqueAccounts.clear();
   failDeleteAccounts.clear();
   throwOnFindCredentials = false;
+  throwOnOpenAccounts.clear();
+  heldKeychainRead = undefined;
+  asyncReadCount = 0;
+  lastKeychainSignal = undefined;
 });
 
 const VALID_TOKEN = "sbp_" + "a".repeat(40);
@@ -235,6 +301,97 @@ describe("commandCredentialsLayer.getAccessToken", () => {
       const token = yield* getAccessToken;
       expectSomeToken(token, VALID_TOKEN);
     }).pipe(Effect.provide(makeLayer()));
+  });
+
+  it.effect("names the Keychain dialog on macOS while the read waits, then uses the token", () => {
+    passwords.set("Supabase CLI/supabase", VALID_TOKEN);
+    const held = (heldKeychainRead = {
+      started: Promise.withResolvers<void>(),
+      approved: Promise.withResolvers<void>(),
+    });
+    const out = mockOutput();
+    return Effect.gen(function* () {
+      const { getAccessToken } = yield* CommandCredentials;
+      const fiber = yield* Effect.forkChild(getAccessToken);
+      yield* Effect.promise(() => held.started.promise);
+      yield* TestClock.adjust("1999 millis");
+      expect(out.stderrText).toBe("");
+      yield* TestClock.adjust("1 millis");
+      expect(out.stderrText).toBe(
+        "Waiting for macOS Keychain access. Click Always Allow in the Keychain dialog, or set SUPABASE_ACCESS_TOKEN to skip the Keychain.\n",
+      );
+      held.approved.resolve();
+      expectSomeToken(yield* Fiber.join(fiber), VALID_TOKEN);
+      expect(out.stdoutText).toBe("");
+    }).pipe(Effect.provide(makeLayer({ platform: "darwin", output: out.layer })));
+  });
+
+  it.effect("drops the hint once a fast macOS read finishes", () => {
+    passwords.set("Supabase CLI/supabase", VALID_TOKEN);
+    const held = (heldKeychainRead = {
+      started: Promise.withResolvers<void>(),
+      approved: Promise.withResolvers<void>(),
+    });
+    const out = mockOutput();
+    return Effect.gen(function* () {
+      const { getAccessToken } = yield* CommandCredentials;
+      const fiber = yield* Effect.forkChild(getAccessToken);
+      yield* Effect.promise(() => held.started.promise);
+      yield* TestClock.adjust("1999 millis");
+      held.approved.resolve();
+      yield* TestClock.adjust("1 minute");
+      expectSomeToken(yield* Fiber.join(fiber), VALID_TOKEN);
+      expect(out.rawChunks).toEqual([]);
+    }).pipe(Effect.provide(makeLayer({ platform: "darwin", output: out.layer })));
+  });
+
+  it.effect("cancels the Keychain read on Ctrl-C and does not reopen it in finalizers", () => {
+    passwords.set("Supabase CLI/supabase", VALID_TOKEN);
+    const held = (heldKeychainRead = {
+      started: Promise.withResolvers<void>(),
+      approved: Promise.withResolvers<void>(),
+    });
+    let finalizerRead: Exit.Exit<unknown, unknown> | undefined;
+    return Effect.gen(function* () {
+      const { getAccessToken } = yield* CommandCredentials;
+      const fiber = yield* Effect.forkChild(
+        getAccessToken.pipe(
+          Effect.ensuring(
+            Effect.exit(getAccessToken).pipe(
+              Effect.map((exit) => {
+                finalizerRead = exit;
+              }),
+            ),
+          ),
+        ),
+      );
+      yield* Effect.promise(() => held.started.promise);
+      yield* Fiber.interrupt(fiber);
+      expect(lastKeychainSignal?.aborted).toBe(true);
+      expect(finalizerRead !== undefined && Exit.hasInterrupts(finalizerRead)).toBe(true);
+      expect(asyncReadCount).toBe(1);
+      held.approved.resolve();
+      expectSomeToken(yield* getAccessToken, VALID_TOKEN);
+      expect(asyncReadCount).toBe(2);
+    }).pipe(Effect.provide(makeLayer({ platform: "darwin" })));
+  });
+
+  it.effect("stays quiet while a keyring read waits on other platforms", () => {
+    passwords.set("Supabase CLI/supabase", VALID_TOKEN);
+    const held = (heldKeychainRead = {
+      started: Promise.withResolvers<void>(),
+      approved: Promise.withResolvers<void>(),
+    });
+    const out = mockOutput();
+    return Effect.gen(function* () {
+      const { getAccessToken } = yield* CommandCredentials;
+      const fiber = yield* Effect.forkChild(getAccessToken);
+      yield* Effect.promise(() => held.started.promise);
+      yield* TestClock.adjust("1 minute");
+      held.approved.resolve();
+      expectSomeToken(yield* Fiber.join(fiber), VALID_TOKEN);
+      expect(out.rawChunks).toEqual([]);
+    }).pipe(Effect.provide(makeLayer({ platform: "linux", output: out.layer })));
   });
 
   it.effect("reads the keychain once per command until the stored token changes", () => {
@@ -426,6 +583,38 @@ describe("commandCredentialsLayer.getAccessToken", () => {
       const token = yield* getAccessToken;
       expectSomeToken(token, VALID_TOKEN);
     }).pipe(Effect.provide(makeLayer()));
+  });
+
+  it.effect("falls back to the filesystem when the keyring store cannot open", () => {
+    throwOnOpenAccounts.add("Supabase CLI/supabase");
+    throwOnOpenAccounts.add("Supabase CLI/access-token");
+    const supaDir = path.join(tempHome.current, ".supabase");
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.makeDirectory(supaDir, { recursive: true });
+      yield* fs.writeFileString(path.join(supaDir, "access-token"), VALID_TOKEN, { mode: 0o600 });
+      const { getAccessToken } = yield* CommandCredentials;
+      expectSomeToken(yield* getAccessToken, VALID_TOKEN);
+    }).pipe(Effect.provide(makeLayer()));
+  });
+
+  it.effect("win32: a keyring store that cannot open skips the legacy target search", () => {
+    throwOnOpenAccounts.add("Supabase CLI/supabase");
+    throwOnOpenAccounts.add("Supabase CLI/access-token");
+    passwords.set(windowsKey("supabase"), encodeWindowsPassword(VALID_OAUTH_TOKEN));
+    const fallbackPath = path.join(tempHome.current, ".supabase", "access-token");
+    /* Only the fallback file exists, so the WSL probe reports a non-WSL host everywhere. */
+    const fsLayer = Layer.succeed(
+      FileSystem.FileSystem,
+      FileSystem.makeNoop({
+        exists: (file) => Effect.succeed(file === fallbackPath),
+        readFileString: () => Effect.succeed(VALID_TOKEN),
+      }),
+    );
+    return Effect.gen(function* () {
+      const { getAccessToken } = yield* CommandCredentials;
+      expectSomeToken(yield* getAccessToken, VALID_TOKEN);
+    }).pipe(Effect.provide(makeLayer({ platform: "win32", fs: fsLayer })));
   });
 });
 
@@ -681,6 +870,7 @@ describe("commandCredentialsLayer.deleteAccessToken", () => {
     const layer = commandCredentialsLayer.pipe(
       Layer.provide(cliSettingsLayer),
       Layer.provide(debugLoggerLayer),
+      Layer.provide(mockOutput().layer),
       Layer.provide(Layer.succeed(DebugFlag, false)),
       Layer.provide(runtimeInfoLayer),
       Layer.provide(fsLayer),
@@ -791,6 +981,18 @@ describe("commandCredentialsLayer.deleteAccessToken", () => {
       expect(passwords.has("Supabase CLI/supabase")).toBe(false);
     }).pipe(Effect.provide(makeLayer()));
   });
+
+  it.effect("a keyring store that cannot open fails logout instead of 'not logged in'", () => {
+    throwOnOpenAccounts.add("Supabase CLI/supabase");
+    throwOnOpenAccounts.add("Supabase CLI/access-token");
+    return Effect.gen(function* () {
+      const { deleteAccessToken } = yield* CommandCredentials;
+      const exit = yield* Effect.exit(deleteAccessToken);
+      expect(Exit.isFailure(exit) && String(Cause.squash(exit.cause))).toContain(
+        "Keyring store unavailable",
+      );
+    }).pipe(Effect.provide(makeLayer()));
+  });
 });
 
 describe("commandCredentialsLayer.deleteAllProjectCredentials", () => {
@@ -878,4 +1080,99 @@ describe("commandCredentialsLayer.deleteProjectCredential", () => {
       }).pipe(Effect.provide(makeLayer({ platform: "win32" })));
     },
   );
+
+  it.effect("a keyring store that cannot open fails unlink instead of reporting success", () => {
+    throwOnOpenAccounts.add("Supabase CLI/abcdefghijklmnopqrs1");
+    return Effect.gen(function* () {
+      const { deleteProjectCredential } = yield* CommandCredentials;
+      const exit = yield* Effect.exit(deleteProjectCredential("abcdefghijklmnopqrs1"));
+      expect(Exit.isFailure(exit) && String(Cause.squash(exit.cause))).toContain(
+        "Keyring store unavailable",
+      );
+    }).pipe(Effect.provide(makeLayer()));
+  });
+});
+
+describe("commandCredentialsLayer on a pending macOS Keychain dialog", () => {
+  const PROJECT_REF = "abcdefghijklmnopqrs1";
+  const HINT = "Waiting for macOS Keychain access. Click Always Allow in the Keychain dialog.\n";
+  const operations: ReadonlyArray<{
+    readonly name: string;
+    readonly run: (credentials: CommandCredentials["Service"]) => Effect.Effect<unknown, Error>;
+    readonly approved: () => void;
+    readonly deletes?: true;
+  }> = [
+    {
+      name: "login over an existing item",
+      run: (credentials) => credentials.saveAccessToken(VALID_TOKEN),
+      approved: () => expect(passwords.get("Supabase CLI/supabase")).toBe(VALID_TOKEN),
+    },
+    {
+      name: "logout",
+      deletes: true,
+      run: (credentials) => credentials.deleteAccessToken,
+      approved: () => expect(passwords.has("Supabase CLI/supabase")).toBe(false),
+    },
+    {
+      name: "the logout project credential sweep",
+      deletes: true,
+      run: (credentials) => credentials.deleteAllProjectCredentials,
+      approved: () => expect(passwords.has(`Supabase CLI/${PROJECT_REF}`)).toBe(false),
+    },
+    {
+      name: "unlink",
+      deletes: true,
+      run: (credentials) => credentials.deleteProjectCredential(PROJECT_REF),
+      approved: () => expect(passwords.has(`Supabase CLI/${PROJECT_REF}`)).toBe(false),
+    },
+  ];
+  const holdKeychain = (method?: string) => {
+    passwords.set("Supabase CLI/supabase", VALID_OAUTH_TOKEN);
+    passwords.set(`Supabase CLI/${PROJECT_REF}`, "db-password");
+    return (heldKeychainRead = {
+      started: Promise.withResolvers<void>(),
+      approved: Promise.withResolvers<void>(),
+      method,
+    });
+  };
+
+  for (const operation of operations) {
+    it.effect(`names the dialog after 2 seconds, then finishes ${operation.name}`, () => {
+      const held = holdKeychain();
+      const out = mockOutput();
+      return Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(operation.run(yield* CommandCredentials));
+        yield* Effect.promise(() => held.started.promise);
+        yield* TestClock.adjust("1999 millis");
+        expect(out.stderrText).toBe("");
+        yield* TestClock.adjust("1 millis");
+        expect(out.stderrText).toBe(HINT);
+        held.approved.resolve();
+        expect(Exit.isSuccess(yield* Fiber.await(fiber))).toBe(true);
+        operation.approved();
+        expect(out.stdoutText).toBe("");
+      }).pipe(Effect.provide(makeLayer({ platform: "darwin", output: out.layer })));
+    });
+
+    /* Holding only the delete proves the delete itself, not just its probe, takes the signal. */
+    for (const method of operation.deletes ? [undefined, "deleteCredential"] : [undefined]) {
+      const step = method === undefined ? operation.name : `the delete in ${operation.name}`;
+      /* The native call may still land once approved, so assert the abort and no file fallback. */
+      it.effect(`aborts ${step} on Ctrl-C without a file fallback`, () => {
+        const held = holdKeychain(method);
+        return Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(operation.run(yield* CommandCredentials));
+          yield* Effect.promise(() => held.started.promise);
+          yield* Fiber.interrupt(fiber);
+          expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
+          expect(lastKeychainSignal?.aborted).toBe(true);
+          const fs = yield* FileSystem.FileSystem;
+          expect(yield* fs.exists(path.join(tempHome.current, ".supabase", "access-token"))).toBe(
+            false,
+          );
+          held.approved.resolve();
+        }).pipe(Effect.provide(makeLayer({ platform: "darwin" })));
+      });
+    }
+  }
 });

@@ -14,6 +14,7 @@ import {
   INVALID_PROJECT_REF_MESSAGE,
   ProjectRefResolver,
   PROJECT_NOT_LINKED_MESSAGE,
+  PROJECT_NOT_LINKED_SUGGESTION,
   PROJECT_REF_PATTERN,
   type ProjectRefSource,
   type ResolvedProjectRef,
@@ -61,14 +62,17 @@ export const projectRefLayer = Layer.effect(
     const readSnapshot = readLinkSnapshot(fs, path, cliSettings.workdir);
     const readSnapshotSoft = readLinkSnapshotSoft(fs, path, cliSettings.workdir);
 
-    const pickProject = Effect.fnUntraced(function* (title: string) {
+    // Only `resolveRef` passes a suggestion: it backs the commands that take `--remote`, while
+    // `link` and `projects delete` reach the picker too but accept no such flag. It is attached
+    // only when the prompt itself fails.
+    const pickProject = Effect.fnUntraced(function* (title: string, suggestion?: string) {
+      // The API failures below are about credentials or the network, not a missing target, so
+      // they carry no suggestion: `--remote=<ref>` would hit the same API.
       const api = yield* platformApi.make.pipe(
         Effect.mapError(
           (cause) =>
             new ProjectRefNotLinkedError({
-              message: `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: failed to retrieve projects: ${String(
-                cause,
-              )}`,
+              message: `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: failed to retrieve projects: ${String(cause)}`,
             }),
         ),
       );
@@ -76,9 +80,7 @@ export const projectRefLayer = Layer.effect(
         Effect.mapError(
           (cause) =>
             new ProjectRefNotLinkedError({
-              message: `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: failed to retrieve projects: ${String(
-                cause,
-              )}`,
+              message: `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: failed to retrieve projects: ${String(cause)}`,
             }),
         ),
       );
@@ -93,6 +95,7 @@ export const projectRefLayer = Layer.effect(
           (cause) =>
             new ProjectRefNotLinkedError({
               message: `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: ${cause.detail}`,
+              ...(suggestion === undefined ? {} : { suggestion }),
             }),
         ),
       );
@@ -151,14 +154,17 @@ export const projectRefLayer = Layer.effect(
         if (Option.isSome(snapshot.ref)) {
           resolved = { ref: yield* assertValid(snapshot.ref.value), source: "file" };
         } else if (tty.stdinIsTty && output.interactive) {
-          const picked = yield* pickProject("Select a project:");
+          const picked = yield* pickProject("Select a project:", PROJECT_NOT_LINKED_SUGGESTION);
           resolved = {
             ref: yield* assertValid(picked.ref),
             source: "picker",
             ...(picked.name === undefined ? {} : { name: picked.name }),
           };
         } else {
-          return yield* new ProjectRefNotLinkedError({ message: PROJECT_NOT_LINKED_MESSAGE });
+          return yield* new ProjectRefNotLinkedError({
+            message: PROJECT_NOT_LINKED_MESSAGE,
+            suggestion: PROJECT_NOT_LINKED_SUGGESTION,
+          });
         }
       }
       const linked = snapshot ?? (yield* readSnapshotSoft);

@@ -95,6 +95,7 @@ function makeDatabaseStack(sqlPort: number, credentials: StackCredentials): Stac
       get: () => Effect.succeed(databaseInstance),
       list: Effect.succeed([databaseInstance]),
     },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
     apiTls: { get: Effect.undefined },
     credentials: { get: Effect.succeed(credentials) },
     composition: {

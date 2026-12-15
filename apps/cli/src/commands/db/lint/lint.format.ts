@@ -7,7 +7,7 @@
  * `level` / `message` have no `omitempty` and are always present.
  */
 
-import { Option, Predicate } from "effect";
+import { Option, Predicate, Schema } from "effect";
 
 import { encodeHtmlSafeJsonIndented } from "../../../command-internal/html-safe-json.ts";
 import { makeLevelEnum } from "../../../command-internal/fail-on.ts";
@@ -18,35 +18,29 @@ export const LINT_ALLOWED_LEVELS = ["warning", "error"] as const;
 /** Prefix match over the allowed levels. */
 export const LINT_LEVEL_ENUM = makeLevelEnum(LINT_ALLOWED_LEVELS, "prefix");
 
-/** A single statement reference within a lint issue. */
-interface LintStatement {
-  readonly lineNumber: string;
-  readonly text: string;
-}
+const LintStatementSchema = Schema.Struct({ lineNumber: Schema.String, text: Schema.String });
+const LintQuerySchema = Schema.Struct({ position: Schema.String, text: Schema.String });
 
-/** A single query reference within a lint issue. */
-interface LintQuery {
-  readonly position: string;
-  readonly text: string;
-}
+/** A single lint issue, with fields in the established output-contract order. */
+const LintIssueSchema = Schema.Struct({
+  level: Schema.String,
+  message: Schema.String,
+  statement: Schema.optionalKey(LintStatementSchema),
+  query: Schema.optionalKey(LintQuerySchema),
+  hint: Schema.optionalKey(Schema.String),
+  detail: Schema.optionalKey(Schema.String),
+  context: Schema.optionalKey(Schema.String),
+  sqlState: Schema.optionalKey(Schema.String),
+});
 
-/** A single lint issue — fields in the established output-contract order. */
-interface LintIssue {
-  readonly level: string;
-  readonly message: string;
-  readonly statement?: LintStatement;
-  readonly query?: LintQuery;
-  readonly hint?: string;
-  readonly detail?: string;
-  readonly context?: string;
-  readonly sqlState?: string;
-}
-
-/** The lint result for a single function. */
-export interface LintResult {
-  readonly function: string;
-  readonly issues: ReadonlyArray<LintIssue>;
-}
+export const LintResultSchema = Schema.Struct({
+  function: Schema.String,
+  issues: Schema.Array(LintIssueSchema),
+});
+type LintStatement = typeof LintStatementSchema.Type;
+type LintQuery = typeof LintQuerySchema.Type;
+type LintIssue = typeof LintIssueSchema.Type;
+export type LintResult = typeof LintResultSchema.Type;
 
 /**
  * Decodes a JSON value into a plain string field of the issue/statement/query

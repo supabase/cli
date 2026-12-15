@@ -28,6 +28,7 @@ import {
   type DbSession,
   type PgConnInput,
 } from "./db-connection.service.ts";
+import { envValue } from "../shared/config/env-option.ts";
 import { Output } from "../shared/output/output.service.ts";
 import { resolveHostsOverHttps } from "./db-dns.ts";
 
@@ -526,12 +527,16 @@ export function buildRawPgConfig(
   port: number,
   sslOption: boolean | ConnectionOptions | undefined,
   connectTimeoutSeconds: number,
+  envAppName?: string,
 ): Pg.ClientConfig {
   const hasOptions = mergedConnectionOptions(cfg) !== undefined;
+  const appName = cfg.runtimeParams?.application_name ?? envAppName;
   return {
     ...(hasOptions
       ? { connectionString: buildConnectionUrl(cfg, host, port) }
       : { host, port, user: cfg.user, password: cfg.password, database: cfg.database }),
+    /* a startup application_name beats `-c application_name` in options, so set it here */
+    ...(appName ? { application_name: appName } : {}),
     ...(sslOption === undefined ? {} : { ssl: sslOption }),
     connectionTimeoutMillis: connectTimeoutSeconds * 1000,
     keepAlive: true,
@@ -554,12 +559,14 @@ export function buildPoolConfig(
   sslOption: boolean | ConnectionOptions | undefined,
   connectTimeoutSeconds: number,
   stepDownRequired: boolean,
+  envAppName?: string,
 ): Pg.PoolConfig {
+  const rawConfig = buildRawPgConfig(cfg, host, port, sslOption, connectTimeoutSeconds, envAppName);
   return {
-    ...buildRawPgConfig(cfg, host, port, sslOption, connectTimeoutSeconds),
+    ...rawConfig,
     idleTimeoutMillis: 0,
     max: 1,
-    application_name: "@effect/sql-pg",
+    application_name: rawConfig.application_name || "@effect/sql-pg",
     ...(stepDownRequired ? { verify: poolStepDownVerify } : {}),
   };
 }
@@ -709,6 +716,7 @@ const acquirePgPoolConnection = (cfg: PgConnInput, { isLocal, dnsResolver }: DbC
     const connectTimeoutSeconds = cfg.connectTimeoutSeconds ?? (isLocal ? 2 : 10);
     // Whether the remote step-down runs on this connection; local connections never step down.
     const stepDownRequired = !isLocal && needsRoleStepDown(cfg.user);
+    const envAppName = yield* envValue("PGAPPNAME");
     // Uses a self-managed `pg.Pool` rather than `PgClient.make` for two pool behaviors it
     // doesn't expose: `idleTimeoutMillis: 0` (see {@link buildPoolConfig}) and the
     // per-connection step-down `verify` hook (see {@link poolStepDownVerify}). `probe` below
@@ -729,6 +737,7 @@ const acquirePgPoolConnection = (cfg: PgConnInput, { isLocal, dnsResolver }: DbC
               sslOption,
               connectTimeoutSeconds,
               stepDownRequired,
+              envAppName,
             ),
           ),
         connectTimeoutSeconds,
@@ -814,7 +823,7 @@ const acquirePgPoolConnection = (cfg: PgConnInput, { isLocal, dnsResolver }: DbC
         // that is rejected too ends the chain instead of moving on to the next host.
         triedTls: configs.slice(0, index + 1).some(isTlsConfig),
         isTlsDowngrade: index > 0 && !isTlsConfig(ssl) && isTlsConfig(configs[index - 1]),
-        rawConfig: buildRawPgConfig(cfg, dialHost, port, ssl, connectTimeoutSeconds),
+        rawConfig: buildRawPgConfig(cfg, dialHost, port, ssl, connectTimeoutSeconds, envAppName),
       })),
     );
 

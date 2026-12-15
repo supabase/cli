@@ -1761,6 +1761,26 @@ describe("start integration", () => {
       }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     );
 
+    it.effect("rejects listen_address 127.0.0.1 before touching Docker", () =>
+      Effect.gen(function* () {
+        const { layer, child } = yield* setup({
+          configContents: 'project_id = "demo"\n[local]\nlisten_address = "127.0.0.1"\n',
+        });
+
+        const exit = yield* Effect.exit(start(flags()).pipe(Effect.provide(layer)));
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+          expect(normalizeCliError(error)).toMatchObject({
+            code: "StartInvalidConfigError",
+            message: expect.stringContaining("127.0.0.1 only is not supported for Docker"),
+            suggestion: expect.stringContaining("[local] listen_address"),
+          });
+        }
+        expect(child.spawned).toEqual([]);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
     it.effect("reports a config.json and config.jsonc conflict without an error-class prefix", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;

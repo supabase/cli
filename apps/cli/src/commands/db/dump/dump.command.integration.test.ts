@@ -11,6 +11,7 @@ import {
   mockTelemetryRuntime,
   mockTty,
 } from "../../../../tests/helpers/mocks.ts";
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
 import { GLOBAL_FLAGS } from "../../../command-internal/global-flags.ts";
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
 import { commandTargetLayer } from "../../../shared/output/command-target.layer.ts";
@@ -40,6 +41,7 @@ it.effect("records db dump -x as exclude without disclosing the table name", () 
     yield* Command.runWith(root, { version: "test" })(argv).pipe(
       Effect.provide(
         Layer.mergeAll(
+          commandExecutorLayer,
           CliOutput.layer(textCliOutputFormatter()),
           Layer.succeed(CliArgs, { args: argv }),
           Stdio.layerTest({ args: Effect.succeed(argv) }),

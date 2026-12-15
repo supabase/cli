@@ -8,7 +8,7 @@ import * as net from "node:net";
 import * as tls from "node:tls";
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Duration, Effect, FileSystem, Layer, Path } from "effect";
+import { ConfigProvider, Deferred, Duration, Effect, FileSystem, Layer, Path } from "effect";
 
 import {
   KONG_LOCAL_TLS_CERT,
@@ -16,6 +16,7 @@ import {
 } from "../commands/start/templates/kong-local-tls.ts";
 import { mockOutput } from "../../tests/helpers/mocks.ts";
 import { SUGGEST_ENV_VAR, SUGGEST_LOCAL_STACK } from "./connect-errors.ts";
+import { parseConnectionString } from "./db-config.parse.ts";
 import type { DbConnectError, DbExecError } from "./db-connection.errors.ts";
 import { type DbSession, type PgConnInput, DbConnection } from "./db-connection.service.ts";
 import { acquirePgPool, dbConnectionLayer, PgBatchQuery } from "./db-connection.sql-pg.layer.ts";
@@ -167,10 +168,12 @@ const fakeStartupServer = (
   readonly close: () => void;
   readonly sawSslRequest: () => boolean;
   readonly connectionCount: () => number;
+  readonly startupParams: () => Record<string, string>;
 }> =>
   Effect.callback((resume) => {
     let sawSslRequest = false;
     let connectionCount = 0;
+    let startupParams: Record<string, string> = {};
     const server = net.createServer((socket) => {
       connectionCount += 1;
       let sawStartup = false;
@@ -232,6 +235,10 @@ const fakeStartupServer = (
               return;
             } else {
               sawStartup = true;
+              const fields = pending.toString("utf8", 8, length - 1).split("\0");
+              startupParams = {};
+              for (let i = 0; i + 1 < fields.length; i += 2)
+                startupParams[fields[i] ?? ""] = fields[i + 1] ?? "";
               socket.write(Buffer.concat([AUTHENTICATION_OK, READY_FOR_QUERY]));
             }
             pending = pending.subarray(length);
@@ -244,6 +251,16 @@ const fakeStartupServer = (
           pending = pending.subarray(length + 1);
           if (type === "Q") {
             socket.write(Buffer.concat([commandComplete("SELECT 1"), READY_FOR_QUERY]));
+          } else if (type === "S") {
+            socket.write(
+              Buffer.concat([
+                PARSE_COMPLETE,
+                BIND_COMPLETE,
+                NO_DATA,
+                commandComplete("SELECT 0"),
+                READY_FOR_QUERY,
+              ]),
+            );
           }
         }
       });
@@ -260,6 +277,7 @@ const fakeStartupServer = (
           close: () => server.close(),
           sawSslRequest: () => sawSslRequest,
           connectionCount: () => connectionCount,
+          startupParams: () => startupParams,
         }),
       );
     });
@@ -942,6 +960,82 @@ describe("acquirePgPool", () => {
         expect(acquired?.ending).toBe(true);
         expect(acquired?.ended).toBe(true);
       }).pipe(Effect.ensuring(Effect.sync(server.close)));
+    }),
+  );
+
+  it.live("names the session from PGAPPNAME when the connection sets no name", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeStartupServer();
+      yield* acquirePgPool(
+        {
+          host: "127.0.0.1",
+          port: server.port,
+          user: "postgres",
+          password: "postgres",
+          database: "postgres",
+          sslmode: "disable",
+        },
+        { isLocal: true, dnsResolver: "native" },
+      ).pipe(
+        Effect.scoped,
+        Effect.provide([
+          BunServices.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "my-probe" } })),
+        ]),
+        Effect.ensuring(Effect.sync(server.close)),
+      );
+      expect(server.startupParams().application_name).toBe("my-probe");
+    }),
+  );
+
+  it.live("names the session from the connection string over PGAPPNAME", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeStartupServer();
+      yield* Effect.gen(function* () {
+        const parsed = yield* parseConnectionString(
+          `postgres://postgres:postgres@127.0.0.1:${server.port}/postgres?sslmode=disable&application_name=url-probe`,
+          (name) => (name === "PGAPPNAME" ? "env-probe" : undefined),
+        );
+        if (parsed === undefined) return expect.unreachable("the URL should parse");
+        yield* acquirePgPool(parsed, { isLocal: true, dnsResolver: "native" }).pipe(Effect.scoped);
+      }).pipe(
+        Effect.provide([
+          BunServices.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "env-probe" } })),
+        ]),
+        Effect.ensuring(Effect.sync(server.close)),
+      );
+      expect(server.startupParams().application_name).toBe("url-probe");
+    }),
+  );
+
+  it.live("names the raw query session from PGAPPNAME too", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeStartupServer();
+      yield* Effect.gen(function* () {
+        const conn = yield* DbConnection;
+        const session = yield* conn.connect(
+          {
+            host: "127.0.0.1",
+            port: server.port,
+            user: "postgres",
+            password: "postgres",
+            database: "postgres",
+            sslmode: "disable",
+          },
+          { isLocal: true, dnsResolver: "native" },
+        );
+        yield* session.queryRaw("select 1");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide([
+          dbConnectionLayer.pipe(Layer.provide(BunServices.layer)),
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "raw-probe" } })),
+        ]),
+        Effect.ensuring(Effect.sync(server.close)),
+      );
+      expect(server.connectionCount()).toBe(2);
+      expect(server.startupParams().application_name).toBe("raw-probe");
     }),
   );
 });

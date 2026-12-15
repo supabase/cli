@@ -146,7 +146,6 @@ const analyticsTarget = (port: Effect.Effect<number>) =>
         endpoint: () =>
           port.pipe(
             Effect.map((current) => ({
-              kind: "tcp" as const,
               host: "127.0.0.1" as const,
               port: current,
             })),

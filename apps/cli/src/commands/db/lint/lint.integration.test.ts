@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
 import { CliOutput, Command } from "effect/cli";
@@ -14,7 +14,12 @@ vi.mock("node:net", (importOriginal) =>
 import { cliConfigValuesTestLayer } from "../../../../tests/helpers/config-values-layer.ts";
 import { describeDbTargetSelection } from "../../../../tests/helpers/db-target-selection.ts";
 import { branchListApi } from "../../../../tests/helpers/remote-selection.ts";
-import { emptyEnv, mockOutput, mockProcessControl } from "../../../../tests/helpers/mocks.ts";
+import {
+  emptyEnv,
+  mockAnalytics,
+  mockOutput,
+  mockProcessControl,
+} from "../../../../tests/helpers/mocks.ts";
 import {
   VALID_REF,
   VALID_TOKEN,
@@ -52,7 +57,15 @@ import {
 } from "../../../command-internal/db-connection.service.ts";
 import { DbLintFailOnError } from "./lint.errors.ts";
 import { encodeLintResults, parseLintResult } from "./lint.format.ts";
-import { dbLint } from "./lint.handler.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { Output } from "../../../shared/output/output.service.ts";
+import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
+import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 import {
   CHECK_SCHEMA_ALL_ERRORS_SCRIPT,
   CHECK_SCHEMA_SCRIPT,
@@ -61,7 +74,17 @@ import {
 } from "./lint.lint-sql.ts";
 import { rootCommandForFeatures } from "../../../cli/root.ts";
 import { normalizeCliError } from "../../../shared/output/normalize-error.ts";
-import { dbLintCommand, type DbLintFlags } from "./lint.command.ts";
+import { dbLintCommand, dbLintDeclaration, type DbLintFlags } from "./lint.command.ts";
+
+const dbLint = (flags: DbLintFlags) =>
+  CommandExecutor.use((executor) => executor.run(dbLintDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      commandRuntimeLayer(["db", "lint"]).pipe(Layer.provide(NodeCrypto.layer)),
+      mockAnalytics().layer,
+    ]),
+  );
 
 const LOCAL_CONN: PgConnInput = {
   host: "127.0.0.1",
@@ -551,9 +574,7 @@ describe("db lint", () => {
           failOn: Option.some("error"),
         }),
       );
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({ type: "success", message: "db lint", data: { results: [] } }),
-      );
+      expect(JSON.parse(out.stdoutText)).toEqual({ results: [], message: "db lint" });
       expect(processControl.exitCode).toBeUndefined();
     }).pipe(Effect.provide(layer));
   });
@@ -618,14 +639,10 @@ describe("db lint", () => {
     });
     return Effect.gen(function* () {
       yield* dbLint(flags({ schema: ["public"] }));
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          message: "db lint",
-          data: { results: [{ function: "public.f1", issues: [ERROR_ISSUE] }] },
-        }),
-      );
-      expect(out.stdoutText).toBe("");
+      expect(JSON.parse(out.stdoutText)).toEqual({
+        results: [{ function: "public.f1", issues: [ERROR_ISSUE] }],
+        message: "db lint",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -633,11 +650,55 @@ describe("db lint", () => {
     const { layer, out } = setup({ format: "json", checkRows: { public: [] } });
     return Effect.gen(function* () {
       yield* dbLint(flags({ schema: ["public"] }));
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({ type: "success", message: "db lint", data: { results: [] } }),
-      );
+      expect(JSON.parse(out.stdoutText)).toEqual({ results: [], message: "db lint" });
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect.each([
+    { queryFails: false, order: ["rollback", "release", "result", "cache", "flush"] },
+    { queryFails: true, order: ["rollback", "release", "cache", "failure", "flush"] },
+  ])(
+    "orders cleanup, delivery and linked cache when queryFails=$queryFails",
+    ({ queryFails, order }) => {
+      const { layer, out } = setup({ format: "json", queryFails });
+      return Effect.gen(function* () {
+        const db = yield* DbConnection;
+        const output = yield* Output;
+        const telemetry = yield* TelemetryState;
+        const calls: Array<string> = [];
+        const record = (step: string) =>
+          Effect.sync(() => {
+            calls.push(step);
+          });
+        const exit = yield* dbLint(flags({ schema: ["public"], linked: true })).pipe(
+          Effect.provideService(DbConnection, {
+            connect: (conn, opts) =>
+              db.connect(conn, opts).pipe(
+                Effect.tap(() => Effect.addFinalizer(() => record("release"))),
+                Effect.map((session) => ({
+                  ...session,
+                  exec: (sql: string) =>
+                    (sql === "rollback" ? record("rollback") : Effect.void).pipe(
+                      Effect.andThen(session.exec(sql)),
+                    ),
+                })),
+              ),
+          }),
+          Effect.provideService(LinkedProjectCache, { cache: () => record("cache") }),
+          Effect.provideService(Output, {
+            ...output,
+            result: (data) => record("result").pipe(Effect.andThen(output.result(data))),
+            fail: (error) => record("failure").pipe(Effect.andThen(output.fail(error))),
+          }),
+          Effect.provideService(TelemetryState, { ...telemetry, flush: record("flush") }),
+          Effect.exit,
+        );
+        expect(Exit.isFailure(exit)).toBe(queryFails);
+        expect(calls).toEqual(order);
+        expect(out.failures).toHaveLength(queryFails ? 1 : 0);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.effect("emits a result event in stream-json mode", () => {
     const { layer, out } = setup({
@@ -646,9 +707,15 @@ describe("db lint", () => {
     });
     return Effect.gen(function* () {
       yield* dbLint(flags({ schema: ["public"] }));
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({ type: "success", message: "db lint" }),
-      );
+      expect(out.events).toEqual([
+        expect.objectContaining({
+          type: "result",
+          data: {
+            results: [{ function: "public.f1", issues: [ERROR_ISSUE] }],
+            message: "db lint",
+          },
+        }),
+      ]);
     }).pipe(Effect.provide(layer));
   });
 

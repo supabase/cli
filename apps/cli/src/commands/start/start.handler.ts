@@ -25,6 +25,7 @@ import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import { resolveStudioApiUrl } from "../../command-internal/api-url.ts";
 import { isBitbucketPipeline } from "../../command-internal/bitbucket-pipeline.ts";
 import { aqua, yellow } from "../../command-internal/colors.ts";
+import { containerLoopbackRejection } from "../../command-internal/stack-listen-address.ts";
 import {
   apiTlsCertReadErrorMessage,
   apiTlsKeyReadErrorMessage,
@@ -458,6 +459,9 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       context.resolvedConfig.hasConfigFile ? context.resolvedConfig.loaded.path : undefined,
     ).pipe(Effect.mapError(startConfigError));
     const { config, projectId, projectEnvValues } = context;
+    // Docker publishes every port on every interface, so a loopback-only request cannot be met.
+    const loopback = containerLoopbackRejection(config.local?.listen_address);
+    if (loopback !== undefined) return yield* new StartInvalidConfigError(loopback);
     const configFile = configFileRefOf(path, cliSettings.workdir, context.resolvedConfig);
     // Resolved here (project `.env` aware) so it can be threaded through to `startDatabase`'s
     // own `setup.experimental` below.

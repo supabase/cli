@@ -1,9 +1,10 @@
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Exit, FileSystem, Layer, Option, Path, PlatformError } from "effect";
+import { Effect, FileSystem, Layer, Option, Path, PlatformError } from "effect";
 
 import { cleanSchemaPath, loadDeclaredSchemas } from "./shadow-source.ts";
 import type { PgDeltaConfig } from "../../../command-internal/db-config.read.ts";
+import { DeclarativeShadowDbError } from "./pgdelta.errors.ts";
 
 function pgDelta(overrides: Partial<PgDeltaConfig> = {}): PgDeltaConfig {
   return {
@@ -162,10 +163,11 @@ describe("loadDeclaredSchemas", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const workdir = yield* makeWorkdir;
-      const exit = yield* loadDeclaredSchemas(fs, path, workdir, ["missing.sql"], pgDelta()).pipe(
-        Effect.exit,
+      const error = yield* loadDeclaredSchemas(fs, path, workdir, ["missing.sql"], pgDelta()).pipe(
+        Effect.flip,
       );
-      expect(Exit.isFailure(exit)).toBe(true);
+      expect(error).toBeInstanceOf(DeclarativeShadowDbError);
+      expect(error.message).toContain("no files matched pattern: supabase/missing.sql");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -179,8 +181,11 @@ describe("loadDeclaredSchemas", () => {
         path.join(workdir, "supabase", "migrations", "001_init.sql"),
         "select 1;\n",
       );
-      const exit = yield* loadDeclaredSchemas(fs, path, workdir, [""], pgDelta()).pipe(Effect.exit);
-      expect(Exit.isFailure(exit)).toBe(true);
+      const error = yield* loadDeclaredSchemas(fs, path, workdir, [""], pgDelta()).pipe(
+        Effect.flip,
+      );
+      expect(error).toBeInstanceOf(DeclarativeShadowDbError);
+      expect(error.message).toBe("no files matched pattern: ");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -473,14 +478,15 @@ describe("loadDeclaredSchemas", () => {
                 : real.stat(statPath),
           })),
         ).pipe(Layer.provideMerge(NodeServices.layer));
-        const exit = yield* Effect.gen(function* () {
+        const error = yield* Effect.gen(function* () {
           const failingFs = yield* FileSystem.FileSystem;
           const failingPath = yield* Path.Path;
           return yield* loadDeclaredSchemas(failingFs, failingPath, workdir, [], pgDelta()).pipe(
-            Effect.exit,
+            Effect.flip,
           );
         }).pipe(Effect.provide(statFs));
-        expect(Exit.isFailure(exit)).toBe(true);
+        expect(error).toBeInstanceOf(DeclarativeShadowDbError);
+        expect(error.message).toContain("simulated stat failure");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

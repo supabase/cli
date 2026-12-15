@@ -164,7 +164,6 @@
     "apps/cli/src/cli/boolean-flag-defaults.unit.test.ts": 1,
     "apps/cli/src/cli/complete.ts": 1,
     "apps/cli/src/command-internal/advisors/advisors.errors.ts": 1,
-    "apps/cli/src/command-internal/advisors/advisors.format.ts": 1,
     "apps/cli/src/command-internal/argv-flag-reconcile.ts": 1,
     "apps/cli/src/command-internal/branch-ref.resolver.ts": 1,
     "apps/cli/src/command-internal/branch-target.ts": 1,

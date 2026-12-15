@@ -338,6 +338,7 @@ const fixture = (
           >;
         },
       },
+      listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
       apiTls: {
         get: Effect.succeed(options.apiTls === true ? { cert: "saved-cert" } : undefined),
       },
