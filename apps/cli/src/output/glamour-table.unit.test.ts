@@ -1,4 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stripVTControlCharacters } from "node:util";
+import { Effect } from "effect";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { preparePrinter } from "../ui/active.ts";
 
 import { setLook } from "../shared/output/look.ts";
 import { renderGlamourTable } from "./glamour-table.ts";
@@ -42,6 +46,8 @@ describe("renderGlamourTable", () => {
 describe("renderGlamourTable on a terminal in the next look", () => {
   const terminal = { isTTY: true, hasColors: () => true };
 
+  beforeAll(() => Effect.runPromise(preparePrinter()));
+
   beforeEach(() => {
     setLook("next");
     vi.stubEnv("NO_COLOR", "");
@@ -72,9 +78,9 @@ describe("renderGlamourTable on a terminal in the next look", () => {
       terminal,
     );
 
-    expect(out).toBe(
+    expect(stripVTControlCharacters(out)).toBe(
       "\n" +
-        "  \u001b[1m\u001b[34mID                            Name\u001b[39m\u001b[22m\n" +
+        "  ID                            Name\n" +
         "  supabase                      Supabase\n" +
         "  conservative-purple-3w52ch0   Supabase Dev\n",
     );
@@ -85,7 +91,7 @@ describe("renderGlamourTable on a terminal in the next look", () => {
 
     const out = renderGlamourTable(["ID", "NAME"], [["supabase", "Supabase"]], terminal);
 
-    expect(out).toBe("\n  ID         Name\n  supabase   Supabase\n");
+    expect(stripVTControlCharacters(out)).toBe("\n  ID         Name\n  supabase   Supabase\n");
   });
 
   it("sizes columns by visible width when cells carry colour", () => {
@@ -93,6 +99,6 @@ describe("renderGlamourTable on a terminal in the next look", () => {
       isTTY: true,
     });
 
-    expect(out).toBe("\n  Name   Status\n  \u001b[32mweb\u001b[39m    ● Ok\n");
+    expect(stripVTControlCharacters(out)).toBe("\n  Name   Status\n  web    ● Ok\n");
   });
 });

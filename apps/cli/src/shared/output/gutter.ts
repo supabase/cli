@@ -1,13 +1,11 @@
 import { stripVTControlCharacters } from "node:util";
 
-import {
-  type ColorStream,
-  command,
-  error,
-  muted,
-  success,
-  warning,
-} from "../../command-internal/colors.ts";
+import type { TerminalTheme } from "@supabase/ui-terminal";
+
+import type { ColorStream } from "../../command-internal/colors.ts";
+import { drawLines, uiGlyph } from "../../ui/active.ts";
+import type { Line } from "../../ui/layout.ts";
+import { segmentsOf } from "../../ui/rich.ts";
 
 /**
  * The terminal layout every unframed command shares: column 0 holds a glyph or a space and
@@ -23,36 +21,42 @@ const TRUNCATED_VALUE_MAX = 48;
 /** The column-0 glyph for each kind of status line. */
 export type Glyph = "success" | "warning" | "error" | "prompt" | "context" | "none";
 
-const renderGlyph = (glyph: Glyph, stream: ColorStream): string => {
-  switch (glyph) {
-    case "success":
-      return success("✓", stream);
-    case "warning":
-      return warning("!", stream);
-    case "error":
-      return error("✗", stream);
-    case "prompt":
-      return muted("?", stream);
-    case "context":
-      return success("➜", stream);
-    case "none":
-      return " ";
-  }
+const GLYPH_TONE: Readonly<Record<Exclude<Glyph, "none">, TerminalTheme.Tone>> = {
+  success: "success",
+  warning: "warning",
+  error: "danger",
+  prompt: "muted",
+  context: "success",
 };
+
+const glyphCell = (glyph: Glyph): Line["glyph"] =>
+  glyph === "none"
+    ? { text: " ", tone: "default" }
+    : { text: uiGlyph(glyph), tone: GLYPH_TONE[glyph] };
+
+const textLine = (text: string, indent: number): Line =>
+  text === "" ? { indent: 0, cells: [] } : { indent, cells: [{ segments: segmentsOf(text) }] };
+
+/** The glyph a status line of `glyph` shows, as plain text, for stream transforms. */
+const renderGlyph = (glyph: Glyph, _stream: ColorStream): string =>
+  glyph === "none" ? " " : uiGlyph(glyph);
 
 /** Renders a status line: the glyph in column 0, the text and its continuation lines from column 2. */
 export function statusLine(
   glyph: Glyph,
   text: string,
-  stream: ColorStream = process.stdout,
+  _stream: ColorStream = process.stdout,
 ): string {
-  const [first = "", ...rest] = text.split("\n");
-  return `${renderGlyph(glyph, stream)} ${first}\n${block(rest.join("\n"))}`;
+  const [first = "", ...rest] = text.replace(/\n$/, "").split("\n");
+  return drawLines([
+    { glyph: glyphCell(glyph), indent: 0, cells: [{ segments: segmentsOf(first) }] },
+    ...rest.map((line) => textLine(line, GUTTER.length)),
+  ]);
 }
 
 /** A muted note on its own line, for an empty result such as "No banned IPs". */
-export function emptyNote(text: string, stream: ColorStream = process.stdout): string {
-  return `\n${GUTTER}${muted(text, stream)}\n`;
+export function emptyNote(text: string, _stream: ColorStream = process.stdout): string {
+  return `\n${drawLines([{ indent: GUTTER.length, cells: [{ segments: [{ text, tone: "muted" }] }] }])}`;
 }
 
 /** A `✓` outcome line with a blank line above it, as a terminal shows a command's result. */
@@ -63,12 +67,12 @@ export function outcomeLine(text: string, stream: ColorStream = process.stdout):
 /** Indents every non-empty line of `text` to column 2. */
 export function block(text: string): string {
   if (text === "") return "";
-  return text
-    .replace(/\n$/, "")
-    .split("\n")
-    .map((line) => (line === "" ? "" : `${GUTTER}${line}`))
-    .join("\n")
-    .concat("\n");
+  return drawLines(
+    text
+      .replace(/\n$/, "")
+      .split("\n")
+      .map((line) => textLine(line, GUTTER.length)),
+  );
 }
 
 /** A label/value row; `middle` shortens a long value with ` … ` in the middle. */
@@ -121,13 +125,14 @@ export function detailRows(
     TRUNCATED_VALUE_MAX,
     Math.max(20, (stream.columns ?? 80) - GUTTER.length - LABEL_WIDTH),
   );
-  return block(
-    rows
-      .map(([label, value, truncate]) => {
-        const shown = truncate === "middle" ? truncateMiddle(value, valueWidth) : value;
-        return `${label.padEnd(labelWidth - 1)} ${shown}`;
-      })
-      .join("\n"),
+  return drawLines(
+    rows.map(([label, value, truncate]) => ({
+      indent: GUTTER.length,
+      cells: [
+        { segments: segmentsOf(label), width: labelWidth },
+        { segments: segmentsOf(truncate === "middle" ? truncateMiddle(value, valueWidth) : value) },
+      ],
+    })),
   );
 }
 
@@ -138,9 +143,12 @@ export function detailRows(
 export function nextStep(
   benefit: string,
   next: string,
-  stream: ColorStream = process.stdout,
+  _stream: ColorStream = process.stdout,
 ): string {
-  return `\n${block(`${benefit}:\n${GUTTER}${command(next, stream)}`)}`;
+  return `\n${drawLines([
+    textLine(`${benefit}:`, GUTTER.length),
+    { indent: GUTTER.length * 2, cells: [{ segments: [{ text: next, tone: "accent" }] }] },
+  ])}`;
 }
 
 /** A failure as people read it: a headline, optional detail, and an optional way to recover. */
@@ -156,19 +164,35 @@ export interface ErrorView {
  * Renders an error: `✗` and the headline in column 0, detail lines from column 2, then after a
  * blank line the suggestion, or a recovery instruction with its command on the next line.
  */
-export function errorBlock(view: ErrorView, stream: ColorStream = process.stderr): string {
+export function errorBlock(view: ErrorView, _stream: ColorStream = process.stderr): string {
   const [headline = "", ...more] = view.message.split("\n");
   const detail = [...more, ...(view.detail === undefined ? [] : view.detail.split("\n"))]
     .map((line) => line.trim())
     .filter((line) => line !== "");
-  const head = `${renderGlyph("error", stream)} ${headline}\n${block(detail.map((line) => muted(line, stream)).join("\n"))}`;
-  const guidance =
+  const guidance: ReadonlyArray<Line> =
     view.suggestion !== undefined
-      ? block(view.suggestion.replace(/^\s+/gm, ""))
+      ? view.suggestion
+          .replace(/^\s+/gm, "")
+          .replace(/\n$/, "")
+          .split("\n")
+          .map((line) => textLine(line, GUTTER.length))
       : view.recovery !== undefined
-        ? block(`${view.recovery.instruction}:\n${GUTTER}${command(view.recovery.command, stream)}`)
-        : "";
-  return guidance === "" ? head : `${head}\n${guidance}`;
+        ? [
+            textLine(`${view.recovery.instruction}:`, GUTTER.length),
+            {
+              indent: GUTTER.length * 2,
+              cells: [{ segments: [{ text: view.recovery.command, tone: "accent" }] }],
+            },
+          ]
+        : [];
+  return drawLines([
+    { glyph: glyphCell("error"), indent: 0, cells: [{ segments: segmentsOf(headline) }] },
+    ...detail.map((line): Line => ({
+      indent: GUTTER.length,
+      cells: [{ segments: [{ text: line, tone: "muted" }] }],
+    })),
+    ...(guidance.length === 0 ? [] : [{ indent: 0, cells: [] }, ...guidance]),
+  ]);
 }
 
 // clack draws prompt and spinner glyphs in column 0 followed by two spaces; the gutter keeps the

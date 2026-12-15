@@ -480,10 +480,16 @@ export const printer = Effect.fn("Terminal.printer")(function* (options?: Printe
           finish: () => {},
         }),
       );
-      Effect.runSync(
-        Effect.scoped(Renderer.mount(component, props, tui.root).pipe(Effect.provide(services))),
+      // Painted before the scope closes: closing it unmounts the tree.
+      const rows = Effect.runSync(
+        Effect.scoped(
+          Renderer.mount(component, props, tui.root).pipe(
+            Effect.provide(services),
+            Effect.andThen(Effect.sync(() => tui.paint(columns))),
+          ),
+        ),
       );
-      return tui.paint(columns).join("\n");
+      return rows.join("\n");
     } finally {
       tui.dispose();
     }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Writable } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
-import { afterEach, beforeEach, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, vi } from "vitest";
 import {
   Cause,
   ConfigProvider,
@@ -31,6 +31,7 @@ import { commandTargetLayer } from "./command-target.layer.ts";
 import { machineErrorContextLayer } from "./machine-error-context.layer.ts";
 import { MachineErrorContext } from "./machine-error-context.service.ts";
 import { setLook } from "./look.ts";
+import { preparePrinter } from "../../ui/active.ts";
 import { upgradeHint } from "./normalize-error.ts";
 import { Output } from "./output.service.ts";
 import {
@@ -188,6 +189,7 @@ function getFailError(exit: Exit.Exit<unknown, unknown>): unknown {
 
 describe("Output", () => {
   describe("text layer", () => {
+    beforeAll(() => Effect.runPromise(preparePrinter()));
     beforeEach(() => setLook("next"));
     afterEach(() => setLook("current"));
     const layer = textOutputLayer.pipe(

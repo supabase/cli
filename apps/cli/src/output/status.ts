@@ -1,4 +1,5 @@
 import { type ColorStream, error, muted, success, warning } from "../command-internal/colors.ts";
+import { uiGlyph } from "../ui/active.ts";
 
 type Tone = "good" | "busy" | "bad" | "off";
 
@@ -52,12 +53,12 @@ export function formatStatus(raw: string, stream: ColorStream = process.stdout):
   const [label, tone] = KNOWN[code] ?? [sentenceCase(code), guessTone(code)];
   switch (tone) {
     case "good":
-      return `${success("●", stream)} ${label}`;
+      return `${success(uiGlyph("status"), stream)} ${label}`;
     case "busy":
-      return `${warning("●", stream)} ${label}`;
+      return `${warning(uiGlyph("status"), stream)} ${label}`;
     case "bad":
-      return `${error("●", stream)} ${label}`;
+      return `${error(uiGlyph("status"), stream)} ${label}`;
     case "off":
-      return muted(`● ${label}`, stream);
+      return muted(`${uiGlyph("status")} ${label}`, stream);
   }
 }

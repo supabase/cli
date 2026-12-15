@@ -1,10 +1,13 @@
 import { stripVTControlCharacters } from "node:util";
 
-import { type ColorStream, emphasis, heading, muted } from "../command-internal/colors.ts";
+import { type ColorStream, emphasis, muted } from "../command-internal/colors.ts";
 import { formatStatus } from "./status.ts";
 import { formatAge } from "../command-internal/age.format.ts";
 import { GUTTER, detailRows, emptyNote } from "../shared/output/gutter.ts";
 import { nextLookOn } from "../shared/output/look.ts";
+import { drawLines } from "../ui/active.ts";
+import type { Cell } from "../ui/layout.ts";
+import { type Segment, segmentsOf } from "../ui/rich.ts";
 
 /**
  * What a column holds, which decides its terminal styling (see docs/adr/0035-cli-colour-system.md):
@@ -221,21 +224,22 @@ function renderTerminalTable(
       return styleCell(fitted, kinds[index]);
     }),
   );
-  const renderRow = (cells: ReadonlyArray<string>): string =>
-    cells
-      .map((cell, columnIndex) =>
-        columnIndex === cells.length - 1
-          ? cell
-          : cell + " ".repeat(Math.max(0, (widths[columnIndex] ?? 0) - displayWidth(cell))),
-      )
-      .join(TERMINAL_COLUMN_GAP)
-      .trimEnd();
-
-  const lines = [
-    TERMINAL_INDENT + heading(renderRow(headers), stream),
-    ...rows.map((row) => TERMINAL_INDENT + renderRow(row)),
-  ];
-  return `\n${lines.join("\n")}\n`;
+  const cellsOf = (cells: ReadonlyArray<ReadonlyArray<Segment>>): Array<Cell> =>
+    cells.map((segments, columnIndex) =>
+      columnIndex === cells.length - 1
+        ? { segments }
+        : { segments, width: (widths[columnIndex] ?? 0) + TERMINAL_COLUMN_GAP.length },
+    );
+  return `\n${drawLines([
+    {
+      indent: TERMINAL_INDENT.length,
+      cells: cellsOf(headers.map((header) => [{ text: header, tone: "info", bold: true }])),
+    },
+    ...rows.map((row) => ({
+      indent: TERMINAL_INDENT.length,
+      cells: cellsOf(row.map((cell) => segmentsOf(cell))),
+    })),
+  ])}`;
 }
 
 /**

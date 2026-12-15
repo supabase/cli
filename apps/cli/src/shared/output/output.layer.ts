@@ -46,6 +46,9 @@ import { type PlanGateEntitlement, upgradeHint } from "./normalize-error.ts";
 import { Output } from "./output.service.ts";
 import type { OutputFormat, StreamEvent } from "./types.ts";
 import { nextLookOn } from "./look.ts";
+import { TerminalHost, TerminalTheme } from "@supabase/ui-terminal";
+import { uiSets, uiSpinnerFrames, uiTheme } from "../../ui/active.ts";
+import { select as radioSelect } from "../../ui/prompt.ts";
 import { currentTextOutputLayer } from "./output-current.layer.ts";
 
 const TASK_SPINNER_DELAY_MS = 200;
@@ -413,6 +416,21 @@ const makeTextOutput = (header: CommandHeader | undefined) =>
         // caller explicitly asks for stderr.
         const clackOutput = behavior.stream === "stderr" ? process.stderr : undefined;
         const prompted = promptOutput(clackOutput);
+        const [firstOption, ...otherOptions] = options;
+        const toRadio = (option: (typeof options)[number]) => ({
+          value: option.value,
+          label: option.label,
+          ...(option.hint === undefined ? {} : { hint: option.hint }),
+        });
+        if (gutter && uiSets().picker === "radio" && firstOption !== undefined) {
+          return yield* radioSelect({
+            message,
+            options: [toRadio(firstOption), ...otherOptions.map(toRadio)],
+          }).pipe(
+            Effect.provide(Layer.merge(TerminalHost.layerProcess, TerminalTheme.layer(uiTheme()))),
+            Effect.catchTag("NonInteractive", () => Effect.interrupt),
+          );
+        }
         if (gutter) {
           const picked = yield* (effectiveMode === "autocomplete" ? pickWithSearch : pickOne)(
             message,
@@ -586,7 +604,7 @@ const makeTextOutput = (header: CommandHeader | undefined) =>
               return;
             }
             shownSpinner = {
-              handle: spinner(promptOutput()),
+              handle: spinner({ ...promptOutput(), frames: [...uiSpinnerFrames()] }),
               message: currentMessage,
               pauses: 0,
             };

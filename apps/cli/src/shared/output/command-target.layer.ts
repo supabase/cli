@@ -11,6 +11,7 @@ import { Output } from "./output.service.ts";
 import { detailRows } from "./gutter.ts";
 import { muted, warning } from "../../command-internal/colors.ts";
 import { nextLookOn } from "./look.ts";
+import { uiGlyph } from "../../ui/active.ts";
 
 interface AnnouncedTargets {
   readonly texts: ReadonlyArray<string>;
@@ -35,8 +36,12 @@ const viewRow = (view: TargetView, hint?: string): string => {
     view.name ?? view.id,
     view.name === undefined || view.id === undefined ? undefined : muted(view.id, process.stderr),
     view.branch === undefined ? undefined : `branch ${view.branch}`,
-    view.production === true ? warning("▲ Production", process.stderr) : undefined,
-    view.preview === true ? warning("▲ Preview", process.stderr) : undefined,
+    view.production === true
+      ? warning(`${uiGlyph("environment")} Production`, process.stderr)
+      : undefined,
+    view.preview === true
+      ? warning(`${uiGlyph("environment")} Preview`, process.stderr)
+      : undefined,
     view.note === undefined ? undefined : muted(view.note, process.stderr),
     hint === undefined ? undefined : muted(hint, process.stderr),
   ]

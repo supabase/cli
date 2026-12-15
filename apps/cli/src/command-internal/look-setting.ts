@@ -2,7 +2,9 @@ import { Effect, FileSystem, Option, Path, Schema } from "effect";
 
 import { TelemetryRuntime } from "../shared/telemetry/runtime.service.ts";
 import { envValue } from "../shared/config/env-option.ts";
-import { LOOKS, type Look } from "../shared/output/look.ts";
+import { LOOKS, type Look, setLook } from "../shared/output/look.ts";
+import { preparePrinter, setUiSets } from "../ui/active.ts";
+import { COLOR_SETS, GLYPH_SETS, PICKER_SETS, SPINNER_SETS, type UiSets } from "../ui/sets.ts";
 import { UiFlag } from "./global-flags.ts";
 
 const LookFile = Schema.fromJsonString(Schema.Struct({ look: Schema.Literals(LOOKS) }));
@@ -68,3 +70,30 @@ const lookFlagFromArgs = (args: ReadonlyArray<string>): Option.Option<Look> => {
 /** {@link resolveLookWith} from raw argv, so output built before parsing uses the same look. */
 export const resolveLookFromArgs = (args: ReadonlyArray<string>) =>
   resolveLookWith(lookFlagFromArgs(args));
+
+const setFromEnv = <const Names extends ReadonlyArray<string>>(name: string, names: Names) =>
+  Effect.map(envValue(name), (raw): Names[number] => {
+    const value = raw?.trim();
+    return value !== undefined && names.includes(value) ? value : (names[0] as Names[number]);
+  });
+
+/**
+ * The parts of the next look for this run, each from its own variable so they can be mixed:
+ * `SUPABASE_UI_GLYPHS`, `SUPABASE_UI_COLORS`, `SUPABASE_UI_SPINNER` and `SUPABASE_UI_PICKER`.
+ * An unset or unknown value keeps the first set.
+ */
+const resolveUiSets = Effect.gen(function* () {
+  return {
+    glyphs: yield* setFromEnv("SUPABASE_UI_GLYPHS", GLYPH_SETS),
+    colors: yield* setFromEnv("SUPABASE_UI_COLORS", COLOR_SETS),
+    spinner: yield* setFromEnv("SUPABASE_UI_SPINNER", SPINNER_SETS),
+    picker: yield* setFromEnv("SUPABASE_UI_PICKER", PICKER_SETS),
+  } satisfies UiSets;
+});
+
+/** Applies `look` for this run: its sets and, for the next look, the printer it draws with. */
+export const applyLook = Effect.fn("Look.apply")(function* (look: Look) {
+  setLook(look);
+  setUiSets(yield* resolveUiSets);
+  if (look === "next") yield* preparePrinter();
+});

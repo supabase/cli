@@ -72,8 +72,7 @@ import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
 import { extractCommandPath, type CliRootCommand } from "../shared/cli/run.ts";
 import { commandHeaderFor } from "../shared/cli/command-docs.ts";
-import { resolveLook } from "../command-internal/look-setting.ts";
-import { setLook } from "../shared/output/look.ts";
+import { applyLook, resolveLook } from "../command-internal/look-setting.ts";
 import { isBuiltInTextRequest, resolveAgentOutputFormat } from "../shared/cli/agent-output.ts";
 import type { OutputFormat } from "../shared/output/types.ts";
 import {
@@ -228,7 +227,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           const resourceOutput = yield* OutputFlag;
           const agent = yield* AgentFlag;
           const cliArgs = yield* CliArgs;
-          setLook(yield* resolveLook);
+          yield* applyLook(yield* resolveLook);
 
           const aiTool = yield* AiTool.pipe(Effect.provide(aiToolLayer));
           // An explicit --output is a complete format choice (even `-o pretty` keeps its

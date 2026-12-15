@@ -9,6 +9,7 @@ export const Tone = Schema.Literals([
   "warning",
   "danger",
   "info",
+  "highlight",
 ]);
 export type Tone = typeof Tone.Type;
 export const isTone = Schema.is(Tone);
@@ -58,6 +59,7 @@ export const defaultTheme: ThemeSpec = {
     warning: { ansi16: "yellow" },
     danger: { ansi16: "red" },
     info: { ansi16: "blue" },
+    highlight: { ansi16: "magenta" },
   },
 };
 
