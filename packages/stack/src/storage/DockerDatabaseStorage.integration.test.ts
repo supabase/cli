@@ -594,7 +594,7 @@ describe.runIf(testEngine === "docker")(
       ["Docker", "2026-12-03T07:40:20.123456789Z"],
       ["Podman", "2026-12-03 07:40:20.123456789 +0000 UTC"],
     ] as const)
-      it.effect(
+      it.live(
         `becomes ready from the ${engine} helper log when the attach drops the ready line`,
         () =>
           Effect.scoped(
@@ -617,7 +617,12 @@ describe.runIf(testEngine === "docker")(
                   // Both engines take Unix seconds for `--since`; the start replays only from before it.
                   const since =
                     args[0] === "events" ? args[args.indexOf("--since") + 1] : undefined;
-                  const replaysStart = /^\d+$/u.test(since ?? "") && Number(since) <= 1796283620;
+                  const helper = commands.find((spawned) => spawned[0] === "create");
+                  const replaysStart =
+                    /^\d+$/u.test(since ?? "") &&
+                    Number(since) <= 1796283620 &&
+                    args.includes(`container=${helper?.[helper.indexOf("--name") + 1]}`) &&
+                    args.includes("event=start");
                   const encode = (text: string) => Stream.succeed(new TextEncoder().encode(text));
                   return ChildProcessSpawner.makeHandle({
                     pid: ChildProcessSpawner.ProcessId(0),
@@ -635,7 +640,11 @@ describe.runIf(testEngine === "docker")(
                         : args[0] === "inspect" && args.includes("{{.Created}}")
                           ? encode(`${created}\n`)
                           : args[0] === "events" && replaysStart
-                            ? encode("abcdef0123456789\n")
+                            ? encode("abcdef0123456789\n").pipe(
+                                Stream.tap(() =>
+                                  Effect.sync(() => commands.push(["<start read>"])),
+                                ),
+                              )
                             : following
                               ? encode("supabase-helper-ready\n")
                               : Stream.empty,
@@ -670,13 +679,14 @@ describe.runIf(testEngine === "docker")(
               });
               yield* storage.prepare(selection.database);
 
-              yield* storage.removeData(selection.database);
+              // A start event the gate never sees would otherwise leave the helper waiting forever.
+              yield* storage.removeData(selection.database).pipe(Effect.timeout("10 seconds"));
 
-              const startEvents = commands.findIndex((args) => args[0] === "events");
-              expect(startEvents).toBeGreaterThanOrEqual(0);
+              const startRead = commands.findIndex((args) => args[0] === "<start read>");
+              expect(startRead).toBeGreaterThanOrEqual(0);
               expect(
                 commands.findIndex((args) => args[0] === "logs" && args[1] === "--follow"),
-              ).toBeGreaterThan(startEvents);
+              ).toBeGreaterThan(startRead);
               expect(commands.some((args) => args[0] === "exec")).toBe(true);
             }),
           ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
