@@ -185,7 +185,7 @@ describe("loadDeclaredSchemas", () => {
         Effect.flip,
       );
       expect(error).toBeInstanceOf(DeclarativeShadowDbError);
-      expect(error.message).toContain("no files matched pattern: ");
+      expect(error.message).toBe("no files matched pattern: ");
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
