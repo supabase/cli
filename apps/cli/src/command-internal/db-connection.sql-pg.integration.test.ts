@@ -16,6 +16,7 @@ import {
 } from "../commands/start/templates/kong-local-tls.ts";
 import { mockOutput } from "../../tests/helpers/mocks.ts";
 import { SUGGEST_ENV_VAR, SUGGEST_LOCAL_STACK } from "./connect-errors.ts";
+import { parseConnectionString } from "./db-config.parse.ts";
 import type { DbConnectError, DbExecError } from "./db-connection.errors.ts";
 import { type DbSession, type PgConnInput, DbConnection } from "./db-connection.service.ts";
 import { acquirePgPool, dbConnectionLayer, PgBatchQuery } from "./db-connection.sql-pg.layer.ts";
@@ -973,6 +974,27 @@ describe("acquirePgPool", () => {
         Effect.ensuring(Effect.sync(server.close)),
       );
       expect(server.startupParams().application_name).toBe("my-probe");
+    }),
+  );
+
+  it.live("names the session from the connection string over PGAPPNAME", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeStartupServer();
+      yield* Effect.gen(function* () {
+        const parsed = yield* parseConnectionString(
+          `postgres://postgres:postgres@127.0.0.1:${server.port}/postgres?sslmode=disable&application_name=url-probe`,
+          (name) => (name === "PGAPPNAME" ? "env-probe" : undefined),
+        );
+        if (parsed === undefined) return expect.unreachable("the URL should parse");
+        yield* acquirePgPool(parsed, { isLocal: true, dnsResolver: "native" }).pipe(Effect.scoped);
+      }).pipe(
+        Effect.provide([
+          BunServices.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "env-probe" } })),
+        ]),
+        Effect.ensuring(Effect.sync(server.close)),
+      );
+      expect(server.startupParams().application_name).toBe("url-probe");
     }),
   );
 });
