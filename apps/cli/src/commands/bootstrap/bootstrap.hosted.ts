@@ -12,7 +12,10 @@ import { DnsResolverFlag } from "../../command-internal/global-flags.ts";
 import { ensureLogin } from "../../command-internal/ensure-login.ts";
 import { getProjectApiKeys } from "../../command-internal/get-api-keys.ts";
 import { extractServiceKeys } from "../../command-internal/tenant-keys.ts";
-import { requireHostedMutationConsent } from "../../command-internal/hosted-consent/hosted-consent.ts";
+import {
+  announcedTarget,
+  requireHostedMutationConsent,
+} from "../../command-internal/hosted-consent/hosted-consent.ts";
 import { resolveProjectTarget } from "../../command-internal/target/resolve-project-target.ts";
 import { projectCreateCore } from "../../command-internal/project-create-core.ts";
 import { makeStorageGateway } from "../../command-internal/storage-gateway.ts";
@@ -326,8 +329,11 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           "stderr",
         );
       const policy = yield* TargetPolicy;
+      let action = `Deploy hosted template ${starter.name}`;
+      if (projectRef === undefined) action += " in a new project";
+      else if (Option.isNone(yield* announcedTarget)) action += ` on project ${projectRef}`;
       const consent = yield* requireHostedMutationConsent({
-        action: `Launch hosted template ${starter.name}${projectRef === undefined ? " in a new project" : ` in project ${projectRef}`}`,
+        action,
         details: [
           `Deploy public compute ${manifest.compute} with secrets scope ${JSON.stringify(entry.secrets_scope)}`,
           ...pendingInputs.map(({ name }) => `Store missing project secret ${name}`),

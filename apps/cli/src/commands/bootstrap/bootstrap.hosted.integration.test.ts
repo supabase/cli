@@ -24,6 +24,7 @@ import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
 import { DbConnection } from "../../command-internal/db-connection.service.ts";
 import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
 import { legacyProjectStateLayer } from "../../shared/config/legacy-project-state.layer.ts";
+import { CommandTarget } from "../../shared/output/command-target.service.ts";
 import { commandTargetLayer } from "../../shared/output/command-target.layer.ts";
 import {
   AgentFlag,
@@ -486,6 +487,29 @@ describe("hosted bootstrap", () => {
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
+  it.effect.each(["explicit", "linked"] as const)(
+    "announces the %s project once in deployment consent",
+    (target) =>
+      Effect.gen(function* () {
+        const test = yield* fixture(deploymentRoutes());
+        yield* Effect.gen(function* () {
+          const commandTarget = yield* CommandTarget;
+          if (target === "explicit")
+            yield* commandTarget.announce({
+              text: `project ${COMPUTE_PROJECT_REF}`,
+              json: { kind: "linked", project_ref: COMPUTE_PROJECT_REF, environment: "production" },
+            });
+          yield* bootstrap(flags(target === "linked" ? { remote: Option.none() } : {}));
+        }).pipe(Effect.provide(test.layer));
+        const confirmation = test.out.stderrText
+          .split("\n")
+          .find((line) => line.startsWith("Confirmed by --yes:"));
+        expect(confirmation).toBe(
+          `Confirmed by --yes: Deploy hosted template ${STARTER.name} on project ${COMPUTE_PROJECT_REF}`,
+        );
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
   it.effect("deploys the catalog entry then reports its existing app without redeploying", () =>
     Effect.gen(function* () {
       const test = yield* fixture(deploymentRoutes());
@@ -613,6 +637,9 @@ describe("hosted bootstrap", () => {
         const createFlags = flags({ newProject: true, remote: Option.none() });
         yield* bootstrap(createFlags, Schedule.recurs(2)).pipe(Effect.provide(test.layer));
         expect(test.opened).toEqual([]);
+        expect(test.out.stderrText).toContain(
+          `Confirmed by --yes: Deploy hosted template ${STARTER.name} in a new project`,
+        );
         expect(test.out.messages).toContainEqual(
           expect.objectContaining({
             type: "success",
