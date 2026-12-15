@@ -20,6 +20,8 @@ import {
   suggestRevertHistory,
 } from "../../../command-internal/migration-history.ts";
 import {
+  ERR_MISSING_LOCAL,
+  ERR_MISSING_REMOTE,
   findPendingMigrations,
   includeAllPending,
   suggestIgnoreFlag,
@@ -69,7 +71,7 @@ export const migrationUp = Effect.fn("migration.up")(function* (flags: Migration
           "missing-local": (result) =>
             Effect.fail(
               new MigrationMissingLocalError({
-                message: "Remote migration versions not found in local migrations directory.",
+                message: ERR_MISSING_LOCAL,
                 suggestion: suggestRevertHistory(result.versions, flagsForTarget(target)),
               }),
             ),
@@ -77,8 +79,7 @@ export const migrationUp = Effect.fn("migration.up")(function* (flags: Migration
             if (!flags.includeAll) {
               return Effect.fail(
                 new MigrationMissingRemoteError({
-                  message:
-                    "Found local migration files to be inserted before the last migration on remote database.",
+                  message: ERR_MISSING_REMOTE,
                   suggestion: suggestIgnoreFlag(result.paths),
                 }),
               );

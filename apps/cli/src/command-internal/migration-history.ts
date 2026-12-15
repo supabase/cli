@@ -328,8 +328,12 @@ export const loadLocalVersions = (
     ),
   );
 
-/** Basename of a path, handling both `/` and `\` separators (keeps the helper pure). */
-const baseName = (filePath: string): string => filePath.split(/[\\/]/u).pop() ?? filePath;
+/** Extracts a migration version using host platform path rules. */
+export function migrationVersionFromPath(filePath: string): string {
+  const normalized = process.platform === "win32" ? filePath.replaceAll("\\", "/") : filePath;
+  const filename = normalized.slice(normalized.lastIndexOf("/") + 1);
+  return MIGRATE_FILE_PATTERN.exec(filename)?.[1] ?? "";
+}
 
 /**
  * Orders local migration paths by version so they line up with `schema_migrations`
@@ -342,8 +346,8 @@ export function sortMigrationPathsByVersion(
   localPaths: ReadonlyArray<string>,
 ): ReadonlyArray<string> {
   return [...localPaths].sort((a, b) => {
-    const versionA = MIGRATE_FILE_PATTERN.exec(baseName(a))?.[1] ?? "";
-    const versionB = MIGRATE_FILE_PATTERN.exec(baseName(b))?.[1] ?? "";
+    const versionA = migrationVersionFromPath(a);
+    const versionB = migrationVersionFromPath(b);
     return compareMigrationVersions(versionA, versionB);
   });
 }
