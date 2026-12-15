@@ -787,7 +787,7 @@ describe("hosted bootstrap", () => {
       Effect.gen(function* () {
         const starter = {
           ...STARTER,
-          hosted: { ...STARTER.hosted, storage: [{ name: "uploads" }] },
+          hosted: { ...STARTER.hosted, storage: [{ name: "missing" }, { name: "uploads" }] },
         };
         const test = yield* fixture(
           {

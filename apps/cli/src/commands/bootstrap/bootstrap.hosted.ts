@@ -388,17 +388,18 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           userAgent: settings.userAgent,
         });
         const buckets = yield* gateway.listBuckets;
+        const bucketsByName = new Map(buckets.map((bucket) => [bucket.name, bucket]));
         for (const bucket of manifest.storage) {
-          const existingBucket = buckets.find(
-            (existingBucket) => existingBucket.name === bucket.name,
-          );
+          const existingBucket = bucketsByName.get(bucket.name);
           if (existingBucket !== undefined) {
             if (existingBucket.public !== (bucket.public ?? false))
               return yield* invalid(
                 `Storage bucket ${bucket.name} visibility differs from this template. Choose a different project or reconcile the bucket before retrying.`,
               );
-            continue;
           }
+        }
+        for (const bucket of manifest.storage) {
+          if (bucketsByName.has(bucket.name)) continue;
           yield* gateway
             .createBucket(bucket.name, {
               public: bucket.public ?? false,
