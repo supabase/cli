@@ -2,6 +2,7 @@ import { Data } from "effect";
 import {
   actionability,
   type CliErrorActionabilityDeclaration,
+  CliSuggestionType,
   ErrorActionabilityId,
 } from "../../../shared/telemetry/error-actionability.ts";
 
@@ -15,5 +16,19 @@ export class MigrationNewWriteError extends Data.TaggedError("MigrationNewWriteE
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return this.reason === "invalid-name" ? actionability.invalidInput : actionability.permission;
+  }
+}
+
+/** The generated migration path is already taken; the existing file is left untouched. */
+export class MigrationNewFileExistsError extends Data.TaggedError("MigrationNewFileExistsError")<{
+  readonly message: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return {
+      ...actionability.invalidInput,
+      has_suggestion: true,
+      suggestion_type: CliSuggestionType.RunCommand,
+    };
   }
 }

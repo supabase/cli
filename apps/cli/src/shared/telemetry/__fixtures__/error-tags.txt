@@ -226,12 +226,14 @@ DockerRemoveAllListError
 DockerRemoveAllNetworkPruneError
 DockerRemoveAllStopError
 DockerRemoveAllVolumePruneError
+DockerResourceCreateError
 DockerRunError
 DomainsCnameError
 DomainsNetworkError
 DomainsUnexpectedStatusError
 DuplicateRemoteProjectIdError
 EdgeRuntimeContainerCrashedError
+EdgeRuntimeDockerStepError
 EdgeRuntimeLogStreamLostError
 EdgeRuntimeScriptError
 EncryptionNetworkError
@@ -256,6 +258,7 @@ FeedbackInvalidTokenError
 FeedbackMessageTooLongError
 FeedbackNotFoundError
 FileWatcherError
+FunctionDeployDockerNotRunningError
 FunctionDownloadNotFoundError
 FunctionImportNotDirectoryError
 FunctionNotFoundError
@@ -367,6 +370,7 @@ MigrationLastTooLargeError
 MigrationLastZeroError
 MigrationMissingLocalError
 MigrationMissingRemoteError
+MigrationNewFileExistsError
 MigrationNewWriteError
 MigrationRepairUpdateError
 MigrationSeedError
@@ -478,6 +482,9 @@ SecretsUnsetUnexpectedStatusError
 SeedConfigLoadError
 SeedMissingProjectConfigError
 SeedWorkdirError
+ServeConfigError
+ServeEnvError
+ServeFilesystemError
 ServeLocalDbInspectError
 ServeLocalDbNotRunningError
 ServiceVersionNotFoundError
@@ -538,6 +545,7 @@ StackRuntimeUnavailableError
 StackStorageCapabilityError
 StackStorageUnavailableError
 StartBackupVolumeExistsError
+StartBucketFileSizeLimitError
 StartConfigLoadError
 StartInvalidConfigError
 StartPostgresMajorMismatchError
