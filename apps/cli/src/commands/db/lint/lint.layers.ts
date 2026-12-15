@@ -6,6 +6,7 @@ import { httpClientLayer } from "../../../auth/http-debug.layer.ts";
 import { commandPlatformApiFactoryLayer } from "../../../auth/command-platform-api-factory.layer.ts";
 import { commandSettingsLayer } from "../../../config/command-settings.layer.ts";
 import { projectRefLayer } from "../../../config/project-ref.layer.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 import { dbConfigLayer } from "../../../command-internal/db-config.layer.ts";
 import { dbConnectionLayer } from "../../../command-internal/db-connection.sql-pg.layer.ts";
 import { debugLoggerLayer } from "../../../command-internal/debug-logger.layer.ts";
@@ -61,7 +62,7 @@ const dbConfig = dbConfigLayer.pipe(
   Layer.provide(identityStitchLayer),
 );
 
-export const dbLintRuntimeLayer = Layer.mergeAll(
+const completion = Layer.mergeAll(
   dbConfig,
   dbConnectionLayer,
   cliSettings,
@@ -75,3 +76,8 @@ export const dbLintRuntimeLayer = Layer.mergeAll(
   telemetryStateLayer,
   commandRuntimeLayer(["db", "lint"]),
 );
+
+export const dbLintRuntime = {
+  required: Layer.empty,
+  completion: commandProjectLayer.pipe(Layer.provideMerge(completion)),
+};

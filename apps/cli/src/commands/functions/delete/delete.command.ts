@@ -39,7 +39,8 @@ export const deleteExecution = {
   hooks: {
     onResultReady: ({ output }: { output: typeof resultSchema.Type }, { ux }: ResultReadyContext) =>
       ux.writeStdoutLine(
-        `Deleted Function ${aqua(output.function_slug, process.stdout)} from project ${aqua(output.project_ref, process.stdout)}.`,
+        () =>
+          `Deleted Function ${aqua(output.function_slug, process.stdout)} from project ${aqua(output.project_ref, process.stdout)}.`,
       ),
   },
 };
