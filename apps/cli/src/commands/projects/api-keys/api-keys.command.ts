@@ -8,6 +8,8 @@ import { projectTargetFlags } from "../../../command-internal/target/target-flag
 import { projectApiKeys } from "../../../command-internal/get-api-keys.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
+import { OutputFlag } from "../../../command-internal/global-flags.ts";
+import { isMachineResourceFormat } from "../../../shared/output/resource-format.ts";
 import { machineErrorContextLayer } from "../../../shared/output/machine-error-context.layer.ts";
 import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
 import { Effect, Layer, Schema } from "effect";
@@ -116,8 +118,14 @@ export const projectsApiKeysCommand = Command.make("api-keys", config).pipe(
   withManagedHandler({
     ...apiKeysDelivery,
     runtime: {
-      // Keep target announcements on success without adding target fields to v3 failures.
-      required: Layer.merge(runtime.required, Layer.fresh(machineErrorContextLayer)),
+      // Raw -o formats historically omitted the target from failures; plain machine output includes it.
+      required: Layer.unwrap(
+        Effect.map(OutputFlag, (flag) =>
+          isMachineResourceFormat(flag)
+            ? Layer.merge(runtime.required, machineErrorContextLayer)
+            : runtime.required,
+        ),
+      ),
       completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
     },
   }),

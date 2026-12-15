@@ -142,6 +142,24 @@
       "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"csv\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
       "stderr": "",
       "requests": []
+    },
+    "json/denied-plain": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsApiKeysUnexpectedStatusError\",\"message\":\"unexpected get api keys status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/denied-plain": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"ProjectsApiKeysUnexpectedStatusError\",\"message\":\"unexpected get api keys status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-15T16:34:50.334Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
     }
   }
 }

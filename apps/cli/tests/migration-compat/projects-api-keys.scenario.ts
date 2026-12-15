@@ -27,6 +27,13 @@ export const projectsApiKeys: Scenario = {
         exitCode: 0,
       })),
       {
+        name: `${format}/denied-plain`,
+        format,
+        args: [remote, "--output-format", format],
+        routes: routes(false, { message: "Forbidden" }, 403),
+        exitCode: 1,
+      },
+      {
         name: `${format}/denied`,
         format,
         args: [remote, "--output-format", format, "-o", "yaml"],
