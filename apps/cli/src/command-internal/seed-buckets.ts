@@ -611,11 +611,13 @@ const planHostedWrites = Effect.fnUntraced(function* (
 
   if (config.storage.analytics.enabled) {
     const declared = Object.keys(config.storage.analytics.buckets);
-    const present = [...new Set(yield* gateway.listAnalyticsBuckets)];
+    const present = yield* gateway.listAnalyticsBuckets;
     const { toCreate: created, toDelete: pruned } = bucketChanges(declared, present);
     if (created.size > 0) details.push(`Create analytics buckets: ${joinNames([...created])}`);
     if (pruned.length > 0) {
-      details.push(`Delete analytics buckets not declared in ${configPath}: ${joinNames(pruned)}`);
+      details.push(
+        `Delete analytics buckets not declared in ${configPath}: ${joinNames([...new Set(pruned)])}`,
+      );
     }
   }
 
