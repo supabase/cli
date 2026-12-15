@@ -82,7 +82,6 @@ const tryKeyringRead = (
 ): Effect.Effect<Option.Option<string>> =>
   openEntry(module, account).pipe(
     Effect.flatMap(readEntryPassword),
-    Effect.orElseSucceed(() => null),
     Effect.map((value) => {
       if (value && value.length > 0) return Option.some(normalizeKeyringToken(value));
 
@@ -95,6 +94,8 @@ const tryKeyringRead = (
 
       return Option.none<string>();
     }),
+    /* A store that cannot open skips the win32 target probe too. */
+    Effect.orElseSucceed(() => Option.none<string>()),
   );
 
 const tryKeyringWrite = (

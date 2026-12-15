@@ -103,7 +103,10 @@ function findMockCredentials(service: string, target?: string) {
 
 /* Entry only keeps what the win32 target paths use, so a plain-entry sync call fails loudly. */
 vi.mock("@napi-rs/keyring", () => ({
-  findCredentials: findMockCredentials,
+  findCredentials: (service: string, target?: string) => {
+    if (target === undefined) throw new Error("plain entries are only enumerated asynchronously");
+    return findMockCredentials(service, target);
+  },
   findCredentialsAsync: async (service: string, target?: string, signal?: AbortSignal) => {
     await awaitKeychain(signal, "findCredentials");
     return findMockCredentials(service, target);
@@ -593,6 +596,25 @@ describe("commandCredentialsLayer.getAccessToken", () => {
       const { getAccessToken } = yield* CommandCredentials;
       expectSomeToken(yield* getAccessToken, VALID_TOKEN);
     }).pipe(Effect.provide(makeLayer()));
+  });
+
+  it.effect("win32: a keyring store that cannot open skips the legacy target search", () => {
+    throwOnOpenAccounts.add("Supabase CLI/supabase");
+    throwOnOpenAccounts.add("Supabase CLI/access-token");
+    passwords.set(windowsKey("supabase"), encodeWindowsPassword(VALID_OAUTH_TOKEN));
+    const fallbackPath = path.join(tempHome.current, ".supabase", "access-token");
+    /* Only the fallback file exists, so the WSL probe reports a non-WSL host everywhere. */
+    const fsLayer = Layer.succeed(
+      FileSystem.FileSystem,
+      FileSystem.makeNoop({
+        exists: (file) => Effect.succeed(file === fallbackPath),
+        readFileString: () => Effect.succeed(VALID_TOKEN),
+      }),
+    );
+    return Effect.gen(function* () {
+      const { getAccessToken } = yield* CommandCredentials;
+      expectSomeToken(yield* getAccessToken, VALID_TOKEN);
+    }).pipe(Effect.provide(makeLayer({ platform: "win32", fs: fsLayer })));
   });
 });
 
