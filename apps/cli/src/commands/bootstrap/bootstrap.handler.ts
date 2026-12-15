@@ -396,29 +396,32 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
         yield* configValues.load({ workdir, projectRef: Option.some(projectRef) }),
         { workdir, ref: projectRef },
       );
-      yield* dbPushCore({
-        workdir,
-        projectRef,
-        conn,
-        isLocal: false,
-        repairTargetFlags: "--remote",
-        dryRun: false,
-        includeAll: false,
-        includeRoles: true,
-        includeSeed: true,
-        seed,
-        includeVault: true,
-        dnsResolver,
-        toml,
-        preapproved: Option.some(consent),
-        emitStructuredResult: false,
-        connectRetry: bootstrapRetrySchedule<DbConnectError>(
-          retrySchedule,
-          debug,
-          output,
-          (error) => error.retryable === true,
-        ),
-      }).pipe(Effect.withSpan("bootstrap.pushMigrations"));
+      yield* Effect.useSpan("bootstrap.pushMigrations", (span) =>
+        dbPushCore({
+          workdir,
+          projectRef,
+          conn,
+          isLocal: false,
+          repairTargetFlags: "--remote",
+          dryRun: false,
+          includeAll: false,
+          includeRoles: true,
+          includeSeed: true,
+          seed,
+          includeVault: true,
+          dnsResolver,
+          toml,
+          preapproved: Option.some(consent),
+          emitStructuredResult: false,
+          connectRetry: bootstrapRetrySchedule<DbConnectError>(
+            retrySchedule,
+            debug,
+            output,
+            (error) => error.retryable === true || error.projectNotReady === true,
+            span,
+          ),
+        }).pipe(Effect.withParentSpan(span)),
+      );
 
       if (isText) {
         const suggestion = suggestAppStart(path, runtimeInfo.cwd, workdir, starter.start, aqua);

@@ -57,6 +57,7 @@ import {
 } from "../../shared/config/project-state-mode.ts";
 import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
 import { DbConnectError, DbExecError } from "../../command-internal/db-connection.errors.ts";
+import { toConnectError } from "../../command-internal/db-connection.sql-pg.layer.ts";
 import { DbConnection, type PgConnInput } from "../../command-internal/db-connection.service.ts";
 import { rootCaBundle } from "../../command-internal/supabase-tls.ts";
 import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
@@ -106,6 +107,7 @@ interface SetupOpts {
   readonly samples?: ReadonlyArray<StarterTemplate>;
   readonly apiKeysFailTimes?: number;
   readonly pushConnectFailTimes?: number;
+  readonly pushConnectFailure?: unknown;
   readonly pushConnectNonRetryable?: boolean;
   readonly failMigrationExec?: boolean;
   /**
@@ -198,10 +200,12 @@ function fakeDbConnection(opts: SetupOpts) {
         // wrap), succeeding after, mirroring `apiKeysFailTimes` above.
         if (pushConnectCalls.length <= (opts.pushConnectFailTimes ?? 0)) {
           return Effect.fail(
-            new DbConnectError({
-              message: "connection refused",
-              retryable: opts.pushConnectNonRetryable !== true,
-            }),
+            opts.pushConnectFailure === undefined
+              ? new DbConnectError({
+                  message: "connection refused",
+                  retryable: opts.pushConnectNonRetryable !== true,
+                })
+              : toConnectError(conn, false, opts.pushConnectFailure),
           );
         }
         return Effect.succeed({
@@ -737,6 +741,29 @@ describe("bootstrap integration", () => {
       // (`debug: true` above) catches both attempts with only 2 failures here.
       const retryLines = s.out.stderrText.match(/connection refused\nRetry \(\d\/8\): /g) ?? [];
       expect(retryLines.length).toBe(2);
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.live.each([
+    { name: "DNS lookup failure", cause: { code: "ENOTFOUND" } },
+    { name: "temporary DNS failure", cause: { code: "EAI_AGAIN" } },
+    {
+      name: "missing tenant or user",
+      cause: { message: "Tenant or user not found", code: "XX000", severity: "FATAL" },
+    },
+  ])("retries a transient push connection failure: $name", ({ cause }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const s = setup(path, {
+        pushConnectFailTimes: 1,
+        pushConnectFailure: cause,
+        debug: true,
+      });
+      yield* bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
+        Effect.provide(s.layer),
+      );
+      expect(s.pushConnectCalls).toHaveLength(2);
+      expect(s.out.stderrText).toContain("Retry (1/8):");
     }).pipe(Effect.provide(BunServices.layer)),
   );
 

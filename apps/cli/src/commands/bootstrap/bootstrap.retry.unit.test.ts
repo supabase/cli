@@ -6,34 +6,27 @@ import { bootstrapBackoff, bootstrapRetrySchedule } from "./bootstrap.retry.ts";
 import { Output } from "../../shared/output/output.service.ts";
 
 // Drives the schedule's step function directly (no real sleeping): each call returns the next
-// delay, and an artificial `now` advances by that delay so the max-elapsed gate sees virtual
-// time pass.
+// delay, and an artificial `now` advances by that delay.
 const collectDelays = (maxAttempts: number) =>
   Effect.gen(function* () {
     const step = yield* Schedule.toStep(bootstrapBackoff);
     const delays: Array<number> = [];
     let now = 0;
-    let stopped = false;
     for (let i = 0; i < maxAttempts; i++) {
-      const result = yield* step(now, undefined).pipe(
-        Effect.map((output) => ({ kind: "delay" as const, delay: output[1] })),
-        Pull.catchDone(() => Effect.succeed({ kind: "done" as const })),
+      const output = yield* step(now, undefined).pipe(
+        Pull.catchDone(() => Effect.die("unexpected schedule completion")),
       );
-      if (result.kind === "done") {
-        stopped = true;
-        break;
-      }
-      const ms = Duration.toMillis(result.delay);
+      const ms = Duration.toMillis(output[1]);
       delays.push(ms);
       now += ms;
     }
-    return { delays, stopped };
+    return delays;
   });
 
 describe("bootstrapBackoff", () => {
   it.effect("caps each delay at the 60s max interval (plus 50% jitter)", () =>
     Effect.gen(function* () {
-      const { delays } = yield* collectDelays(40);
+      const delays = yield* collectDelays(40);
       for (const ms of delays) {
         expect(ms).toBeGreaterThan(0);
         expect(ms).toBeLessThanOrEqual(90_000);
@@ -43,17 +36,34 @@ describe("bootstrapBackoff", () => {
 
   it.effect("jitters the 3s initial interval into [1.5s, 4.5s]", () =>
     Effect.gen(function* () {
-      const { delays } = yield* collectDelays(1);
+      const delays = yield* collectDelays(1);
       expect(delays[0]).toBeGreaterThanOrEqual(1_500);
       expect(delays[0]).toBeLessThanOrEqual(4_500);
     }),
   );
 
-  it.effect("stops at the 15m max-elapsed cap, independent of the 8-retry limit", () =>
+  it.effect("counts the terminal failure at the 15m limit and prints no terminal notice", () =>
     Effect.gen(function* () {
-      const { delays, stopped } = yield* collectDelays(60);
-      expect(stopped).toBe(true);
-      expect(delays.length).toBeGreaterThan(8);
+      const out = mockOutput({ format: "text" });
+      yield* Effect.useSpan("bootstrap.pushMigrations", (span) =>
+        Effect.gen(function* () {
+          const output = yield* Output;
+          const step = yield* Schedule.toStep(
+            bootstrapRetrySchedule(bootstrapBackoff, true, output, undefined, span),
+          );
+          yield* step(0, BOOM).pipe(
+            Pull.catchDone(() => Effect.die("unexpected first completion")),
+          );
+          const terminal = yield* step(900_001, BOOM).pipe(
+            Effect.as(false),
+            Pull.catchDone(() => Effect.succeed(true)),
+          );
+          expect(terminal).toBe(true);
+          expect(span.attributes.get("retry.failure_count")).toBe(2);
+        }).pipe(Effect.withSpan("DbPush.run"), Effect.withParentSpan(span)),
+      ).pipe(Effect.provide(out.layer));
+      expect(out.stderrText).toContain("Retry (1/8): ");
+      expect(out.stderrText).not.toContain("Retry (2/8): ");
     }),
   );
 });

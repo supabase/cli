@@ -508,3 +508,12 @@ export function isIPv6ConnectivityErrorCause(error: unknown): boolean {
 
   return isIPv6ConnectivityError(error instanceof Error ? error.message : String(error));
 }
+
+/** Fresh hosted projects can briefly fail DNS resolution or pooler tenant lookup. */
+export function isProjectNotReadyConnectError(error: unknown): boolean {
+  const cause = deepestConnectCause(error);
+  return (
+    (hasStringCode(cause) && (cause.code === "ENOTFOUND" || cause.code === "EAI_AGAIN")) ||
+    collectConnectErrorText(error).includes("Tenant or user not found")
+  );
+}

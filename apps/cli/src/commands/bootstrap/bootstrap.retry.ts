@@ -1,4 +1,4 @@
-import { Duration, Effect, Random, Schedule } from "effect";
+import { Duration, Effect, Random, Schedule, type Tracer } from "effect";
 
 import type { Output } from "../../shared/output/output.service.ts";
 
@@ -7,14 +7,7 @@ const BOOTSTRAP_MAX_RETRIES = 8;
 
 const MAX_INTERVAL = Duration.seconds(60);
 
-/**
- * Backoff for API keys, health checks and the initial push connection:
- *
- *  - 3s initial interval, multiplier `1.5`
- *  - Capped at 60s before jitter is applied, so an individual delay can reach ~90s
- *  - Jittered into `[0.5x, 1.5x]` of the (possibly capped) interval
- *  - Bounded to 15 minutes total elapsed time, though the 8-retry cap always trips first
- */
+// Cap the exponential delay before jitter, so the longest wait is 90 seconds.
 export const bootstrapBackoff = Schedule.exponential("3 seconds", 1.5).pipe(
   Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, MAX_INTERVAL))),
   Schedule.modifyDelay(({ duration }) =>
@@ -22,7 +15,6 @@ export const bootstrapBackoff = Schedule.exponential("3 seconds", 1.5).pipe(
       Effect.map((random) => Duration.millis(Duration.toMillis(duration) * (0.5 + random))),
     ),
   ),
-  Schedule.upTo({ duration: "15 minutes" }),
 );
 
 // Each retry driver starts its own attempt count. Count the terminal failure too,
@@ -32,10 +24,15 @@ export const bootstrapRetrySchedule = <E = unknown>(
   debug: boolean,
   output: Output["Service"],
   shouldRetry: (error: E) => boolean = () => true,
+  span?: Tracer.Span,
 ) =>
   retrySchedule.pipe(
-    Schedule.tap(({ attempt }) => Effect.annotateCurrentSpan("retry.failure_count", attempt)),
-    Schedule.upTo({ times: BOOTSTRAP_MAX_RETRIES }),
+    Schedule.tap(({ attempt }) =>
+      span === undefined
+        ? Effect.annotateCurrentSpan("retry.failure_count", attempt)
+        : Effect.sync(() => span.attribute("retry.failure_count", attempt)),
+    ),
+    Schedule.upTo({ times: BOOTSTRAP_MAX_RETRIES, duration: "15 minutes" }),
     Schedule.while(({ input }) => shouldRetry(input)),
     Schedule.tap(({ input, attempt }) =>
       !debug && attempt <= 2
