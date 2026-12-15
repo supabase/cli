@@ -7,7 +7,7 @@ import {
   type DbBatchStatement,
 } from "../../command-internal/db-connection.service.ts";
 import { DbExecError } from "../../command-internal/db-connection.errors.ts";
-import { applyHostedMigrations } from "./bootstrap.migrations.ts";
+import { applyHostedMigrations, prepareHostedMigrations } from "./bootstrap.migrations.ts";
 
 const filename = "20260101000000_fixture.sql";
 const sql = "create table public.hosted_fixture (id integer);";
@@ -79,17 +79,22 @@ const fixture = Effect.fn("HostedMigrationFixture")(function* (
     batches,
     executed,
     queries,
-    apply: applyHostedMigrations({
-      workdir,
-      conn: {
-        host: "db.example",
-        port: 5432,
-        user: "postgres",
-        password: "",
-        database: "postgres",
-      },
-      dnsResolver: "native",
-    }).pipe(Effect.provide(layer)),
+    apply: prepareHostedMigrations(workdir).pipe(
+      Effect.flatMap((migrations) =>
+        applyHostedMigrations({
+          migrations,
+          conn: {
+            host: "db.example",
+            port: 5432,
+            user: "postgres",
+            password: "",
+            database: "postgres",
+          },
+          dnsResolver: "native",
+        }),
+      ),
+      Effect.provide(layer),
+    ),
   };
 });
 
@@ -133,6 +138,18 @@ describe("hosted migration history", () => {
       const error = yield* test.apply.pipe(Effect.flip);
       expect(error._tag).toBe("BootstrapInvalidTemplateError");
       expect(test.executed.some((op) => op.sql === statements[0])).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("rejects a later history conflict before applying an earlier pending migration", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture({
+        files: { "20250101000000_pending.sql": "select 1;", [filename]: sql },
+        history: [{ ...historyRow, name: "changed" }],
+      });
+      const error = yield* test.apply.pipe(Effect.flip);
+      expect(error.message).toContain("conflicts with the database migration history");
+      expect(test.batches).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 

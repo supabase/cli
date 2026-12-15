@@ -21,47 +21,53 @@ import { BootstrapInvalidTemplateError } from "./bootstrap.errors.ts";
 
 const invalid = (message: string) => new BootstrapInvalidTemplateError({ message });
 
+export const prepareHostedMigrations = Effect.fn("bootstrap.hosted.prepareMigrations")(function* (
+  workdir: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const files = yield* listLocalMigrations(fs, path, path.join(workdir, "supabase", "migrations"));
+  const migrations = yield* Effect.forEach(sortMigrationPathsByVersion(files), (file) =>
+    Effect.gen(function* () {
+      const sql = yield* fs.readFileString(file);
+      const parsed = parseMigrationContent(sql);
+      if (
+        parsed.transactionMode !== "transactional" ||
+        parsed.statements.some(
+          (statement) => hasTransactionControl(statement) || isPipelineIncompatible(statement),
+        )
+      ) {
+        return yield* invalid(
+          `Hosted migration ${path.basename(file)} must run inside one transaction.`,
+        );
+      }
+      const [, version, name] = MIGRATE_FILE_PATTERN.exec(path.basename(file))!;
+      return {
+        file,
+        version: version!,
+        name: name!,
+        statements: parsed.statements,
+      };
+    }),
+  );
+  if (new Set(migrations.map((migration) => migration.version)).size !== migrations.length) {
+    return yield* invalid("Hosted migrations must have unique migration versions.");
+  }
+  return migrations;
+});
+
+type HostedMigrations = Effect.Success<ReturnType<typeof prepareHostedMigrations>>;
+
 export const applyHostedMigrations = Effect.fn("bootstrap.hosted.applyMigrations")(
   function* (input: {
-    readonly workdir: string;
+    readonly migrations: HostedMigrations;
     readonly conn: PgConnInput;
     readonly dnsResolver: "native" | "https";
   }) {
-    const fs = yield* FileSystem.FileSystem;
+    const migrations = input.migrations;
+    if (migrations.length === 0) return;
     const path = yield* Path.Path;
     const database = yield* DbConnection;
-    const files = yield* listLocalMigrations(
-      fs,
-      path,
-      path.join(input.workdir, "supabase", "migrations"),
-    );
-    const migrations = yield* Effect.forEach(sortMigrationPathsByVersion(files), (file) =>
-      Effect.gen(function* () {
-        const sql = yield* fs.readFileString(file);
-        const parsed = parseMigrationContent(sql);
-        if (
-          parsed.transactionMode !== "transactional" ||
-          parsed.statements.some(
-            (statement) => hasTransactionControl(statement) || isPipelineIncompatible(statement),
-          )
-        ) {
-          return yield* invalid(
-            `Hosted migration ${path.basename(file)} must run inside one transaction.`,
-          );
-        }
-        const [, version, name] = MIGRATE_FILE_PATTERN.exec(path.basename(file))!;
-        return {
-          file,
-          version: version!,
-          name: name!,
-          statements: parsed.statements,
-        };
-      }),
-    );
-    if (migrations.length === 0) return;
-    if (new Set(migrations.map((migration) => migration.version)).size !== migrations.length) {
-      return yield* invalid("Hosted migrations must have unique migration versions.");
-    }
     const session = yield* database.connect(input.conn, {
       isLocal: false,
       dnsResolver: input.dnsResolver,
@@ -70,8 +76,9 @@ export const applyHostedMigrations = Effect.fn("bootstrap.hosted.applyMigrations
     const history = yield* session.query(
       "SELECT version, name, statements FROM supabase_migrations.schema_migrations ORDER BY version",
     );
+    const historyByVersion = new Map(history.map((row) => [row["version"], row]));
     for (const migration of migrations) {
-      const previous = history.find((row) => row["version"] === migration.version);
+      const previous = historyByVersion.get(migration.version);
       if (previous !== undefined) {
         const statements = previous["statements"];
         const matches =
@@ -85,6 +92,9 @@ export const applyHostedMigrations = Effect.fn("bootstrap.hosted.applyMigrations
           );
         }
       }
+    }
+    for (const migration of migrations) {
+      const previous = historyByVersion.get(migration.version);
       const operations: Array<DbBatchStatement> = [
         { sql: "BEGIN" },
         { sql: "SET LOCAL lock_timeout = '4s'" },

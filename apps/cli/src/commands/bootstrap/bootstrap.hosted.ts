@@ -40,7 +40,7 @@ import {
 import { loadLiteralCliConfig } from "../../config/cli-config-literal.ts";
 import { parseComputeSecretsScope } from "../../shared/compute/compute-runtimes.ts";
 import { waitForProjectHealth } from "./bootstrap.health.ts";
-import { applyHostedMigrations } from "./bootstrap.migrations.ts";
+import { applyHostedMigrations, prepareHostedMigrations } from "./bootstrap.migrations.ts";
 import type { BootstrapFlags } from "./bootstrap.command.ts";
 
 import { collectHostedInputs, applyHostedInputs } from "./bootstrap.inputs.ts";
@@ -300,6 +300,8 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         exposure: Option.none(),
         secretsScope: Option.none(),
       });
+      const migrations =
+        manifest.migrations === true ? yield* prepareHostedMigrations(workdir) : [];
       const pendingInputs = yield* collectHostedInputs({
         projectRef,
         secretsScope: entry.secrets_scope,
@@ -315,7 +317,10 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
               `Create or reuse compatible ${manifest.storage?.find((bucket) => bucket.name === name)?.public === true ? "public" : "private"} storage bucket ${name}`,
           ),
           ...(manifest.migrations === true
-            ? ["Apply the template's pending migrations without roles, seeds or vault changes"]
+            ? [
+                "Run pending template migration SQL with the connected database role's privileges",
+                "Skip separate roles.sql and seed files and Vault setup",
+              ]
             : []),
         ],
       }).pipe(
@@ -438,7 +443,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           },
         );
         yield* applyHostedMigrations({
-          workdir,
+          migrations,
           conn,
           dnsResolver,
         });

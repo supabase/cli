@@ -80,6 +80,7 @@ function fixture(
     readonly password?: boolean;
     readonly config?: string;
     readonly source?: string;
+    readonly migrationSql?: string;
     readonly env?: Readonly<Record<string, string>>;
     readonly linked?: boolean;
     readonly promptSelectResponses?: ReadonlyArray<string>;
@@ -113,7 +114,7 @@ function fixture(
           yield* fs.makeDirectory(path.join(dir, "supabase", "migrations"), { recursive: true });
           yield* fs.writeFileString(
             path.join(dir, "supabase", "migrations", "20260101000000_fixture.sql"),
-            "create table public.hosted_fixture (id integer);",
+            options.migrationSql ?? "create table public.hosted_fixture (id integer);",
           );
           yield* fs.writeFileString(
             path.join(dir, "supabase", "roles.sql"),
@@ -270,6 +271,45 @@ describe("hosted bootstrap", () => {
       expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
       expect(test.statements).toEqual([]);
       expect(test.opened).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("discloses migration privileges and separate skipped setup before consent", () =>
+    Effect.gen(function* () {
+      const starter = { ...STARTER, hosted: { ...STARTER.hosted, migrations: true } };
+      const test = yield* fixture(deploymentRoutes(), true, starter, true, undefined, {
+        yes: false,
+      });
+      const output = mockOutput({ interactive: true, promptConfirmResponses: [false] });
+      yield* bootstrapHosted(starter, flags()).pipe(
+        Effect.provide(Layer.mergeAll(test.layer, output.layer)),
+        Effect.flip,
+      );
+      expect(output.stderrText).toContain("connected database role's privileges");
+      expect(output.stderrText).toContain("Skip separate roles.sql and seed files and Vault setup");
+      expect(output.stderrText).not.toContain("without roles, seeds or vault changes");
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("rejects local migration transaction control before prompts or hosted writes", () =>
+    Effect.gen(function* () {
+      const starter = { ...STARTER, hosted: { ...STARTER.hosted, migrations: true } };
+      const test = yield* fixture(deploymentRoutes(), true, starter, true, undefined, {
+        yes: false,
+        migrationSql: "BEGIN; SELECT 1; COMMIT;",
+      });
+      const error = yield* bootstrapHosted(starter, flags()).pipe(
+        Effect.provide(test.layer),
+        Effect.flip,
+      );
+      expect(error).toMatchObject({
+        _tag: "BootstrapInvalidTemplateError",
+        message: expect.stringContaining("must run inside one transaction"),
+      });
+      expect(test.out.promptConfirmCalls).toEqual([]);
+      expect(test.out.promptTextCalls).toEqual([]);
+      expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
+      expect(test.statements).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
