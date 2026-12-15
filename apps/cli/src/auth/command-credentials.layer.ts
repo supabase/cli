@@ -1,4 +1,5 @@
 import {
+  Cause,
   Config,
   ConfigProvider,
   Duration,
@@ -29,7 +30,7 @@ const WSL_OSRELEASE_PATH = "/proc/sys/kernel/osrelease";
 const NOT_LOGGED_IN_MESSAGE = "You were not logged in, nothing to do.";
 
 type KeyringModule = typeof import("@napi-rs/keyring");
-type KeyringEntry = InstanceType<KeyringModule["Entry"]>;
+type KeyringEntry = InstanceType<KeyringModule["AsyncEntry"]>;
 type RuntimePlatform = NodeJS.Platform;
 
 const detectWsl = (fs: FileSystem.FileSystem): Effect.Effect<boolean> =>
@@ -42,14 +43,45 @@ const detectWsl = (fs: FileSystem.FileSystem): Effect.Effect<boolean> =>
     return content.includes("WSL") || content.includes("Microsoft");
   });
 
+/* Best-effort paths treat a store that cannot open like an empty one. */
+const openEntry = (
+  module: KeyringModule,
+  account: string,
+): Effect.Effect<KeyringEntry, Cause.UnknownError> =>
+  Effect.try(() => new module.AsyncEntry(KEYRING_SERVICE, account));
+
+/* Async so a pending macOS Keychain dialog blocks no thread and Ctrl-C aborts the wait. */
+const readEntryPassword = (entry: KeyringEntry): Effect.Effect<string | null> =>
+  Effect.tryPromise((signal) => entry.getPassword(signal)).pipe(Effect.orElseSucceed(() => null));
+
+const deleteEntry = (entry: KeyringEntry): Effect.Effect<boolean, Cause.UnknownError> =>
+  Effect.tryPromise((signal) => entry.deleteCredential(signal));
+
+/* An upgraded ad hoc signed binary blocks on a Keychain dialog with no output; name it. */
+const keychainHint =
+  (platform: RuntimePlatform, output: typeof Output.Service, escapeHatch = "") =>
+  <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> =>
+    platform !== "darwin"
+      ? effect
+      : output
+          .raw(
+            `Waiting for macOS Keychain access. Click Always Allow in the Keychain dialog${escapeHatch}.\n`,
+            "stderr",
+          )
+          .pipe(
+            Effect.delay("2 seconds"),
+            Effect.forkScoped,
+            Effect.andThen(effect),
+            Effect.scoped,
+          );
+
 const tryKeyringRead = (
   module: KeyringModule,
   account: string,
   platform: RuntimePlatform,
 ): Effect.Effect<Option.Option<string>> =>
-  Effect.tryPromise((signal) =>
-    new module.AsyncEntry(KEYRING_SERVICE, account).getPassword(signal),
-  ).pipe(
+  openEntry(module, account).pipe(
+    Effect.flatMap(readEntryPassword),
     Effect.orElseSucceed(() => null),
     Effect.map((value) => {
       if (value && value.length > 0) return Option.some(normalizeKeyringToken(value));
@@ -71,51 +103,35 @@ const tryKeyringWrite = (
   token: string,
   platform: RuntimePlatform,
 ): Effect.Effect<boolean> =>
-  Effect.try({
-    try: () => {
-      if (platform === "win32") {
-        return writeWindowsTarget(module, account, token);
-      }
-
-      const entry = new module.Entry(KEYRING_SERVICE, account);
-      entry.setPassword(token);
-      return true;
-    },
-    catch: () => false,
-  }).pipe(Effect.orElseSucceed(() => false));
+  platform === "win32"
+    ? Effect.sync(() => writeWindowsTarget(module, account, token))
+    : Effect.tryPromise((signal) =>
+        new module.AsyncEntry(KEYRING_SERVICE, account).setPassword(token, signal),
+      ).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
 
 const tryKeyringDelete = (
   module: KeyringModule,
   account: string,
   platform: RuntimePlatform,
 ): Effect.Effect<boolean> =>
-  Effect.try({
-    try: () => {
-      let deleted = false;
+  Effect.gen(function* () {
+    let deleted = false;
 
-      const entry = new module.Entry(KEYRING_SERVICE, account);
-      const value = readEntryPassword(entry);
-      if (value) {
-        entry.deleteCredential();
-        deleted = true;
-      }
+    const entry = yield* openEntry(module, account);
+    if (yield* readEntryPassword(entry)) {
+      yield* deleteEntry(entry);
+      deleted = true;
+    }
 
-      if (platform === "win32" && probeWindowsTarget(module, account) !== "absent") {
-        deleted = deleteWindowsTarget(module, account) || deleted;
-      }
+    if (platform === "win32" && probeWindowsTarget(module, account) !== "absent") {
+      deleted = deleteWindowsTarget(module, account) || deleted;
+    }
 
-      return deleted;
-    },
-    catch: () => false,
+    return deleted;
   }).pipe(Effect.orElseSucceed(() => false));
-
-function readEntryPassword(entry: KeyringEntry): string | null {
-  try {
-    return entry.getPassword();
-  } catch {
-    return null;
-  }
-}
 
 function windowsCredentialTarget(account: string): string {
   return `${KEYRING_SERVICE}:${account}`;
@@ -222,17 +238,17 @@ const deleteKeyringEntryStrict = (
   Effect.gen(function* () {
     let deleted = false;
 
-    const plain = new module.Entry(KEYRING_SERVICE, account);
-    if (readEntryPassword(plain)) {
-      yield* Effect.try({
-        try: () => {
-          plain.deleteCredential();
-        },
-        catch: (cause) =>
-          new CredentialDeleteError({
-            message: `failed to delete project credential: ${String(cause)}`,
-          }),
-      });
+    /* Opened outside the probe so a store that cannot open still fails the delete. */
+    const plain = new module.AsyncEntry(KEYRING_SERVICE, account);
+    if (yield* readEntryPassword(plain)) {
+      yield* deleteEntry(plain).pipe(
+        Effect.mapError(
+          (error) =>
+            new CredentialDeleteError({
+              message: `failed to delete project credential: ${String(error.cause)}`,
+            }),
+        ),
+      );
       deleted = true;
     }
 
@@ -261,17 +277,17 @@ const deleteProfileKeyringEntry = (
   Effect.gen(function* () {
     let found = false;
 
-    const plain = new module.Entry(KEYRING_SERVICE, account);
-    if (readEntryPassword(plain)) {
-      yield* Effect.try({
-        try: () => {
-          plain.deleteCredential();
-        },
-        catch: (cause) =>
-          new DeleteTokenError({
-            message: `failed to delete access token from keyring: ${String(cause)}`,
-          }),
-      });
+    /* Opened outside the probe so a store that cannot open still fails the delete. */
+    const plain = new module.AsyncEntry(KEYRING_SERVICE, account);
+    if (yield* readEntryPassword(plain)) {
+      yield* deleteEntry(plain).pipe(
+        Effect.mapError(
+          (error) =>
+            new DeleteTokenError({
+              message: `failed to delete access token from keyring: ${String(error.cause)}`,
+            }),
+        ),
+      );
       found = true;
     }
 
@@ -297,31 +313,33 @@ const deleteAllKeyringEntries = (
   module: KeyringModule,
   platform: RuntimePlatform,
 ): Effect.Effect<void> =>
-  Effect.sync(() => {
+  Effect.gen(function* () {
     if (platform === "win32") {
-      try {
-        const entries = module.findCredentials(KEYRING_SERVICE, `${windowsCredentialTarget("")}*`);
-        for (const { account } of entries) {
-          deleteWindowsTarget(module, account);
+      yield* Effect.sync(() => {
+        try {
+          const entries = module.findCredentials(
+            KEYRING_SERVICE,
+            `${windowsCredentialTarget("")}*`,
+          );
+          for (const { account } of entries) {
+            deleteWindowsTarget(module, account);
+          }
+        } catch {
+          // best-effort
         }
-      } catch {
-        // best-effort
-      }
+      });
     }
 
-    let entries: ReadonlyArray<{ account: string }>;
-    try {
-      entries = module.findCredentials(KEYRING_SERVICE);
-    } catch {
-      return;
-    }
-    for (const { account } of entries) {
-      try {
-        new module.Entry(KEYRING_SERVICE, account).deleteCredential();
-      } catch {
-        // best-effort per entry
-      }
-    }
+    const entries = yield* Effect.tryPromise((signal) =>
+      module.findCredentialsAsync(KEYRING_SERVICE, undefined, signal),
+    ).pipe(Effect.option);
+    if (Option.isNone(entries)) return;
+    /* best-effort per entry */
+    yield* Effect.forEach(
+      entries.value,
+      ({ account }) => openEntry(module, account).pipe(Effect.flatMap(deleteEntry), Effect.ignore),
+      { discard: true },
+    );
   });
 
 // `SUPABASE_NO_KEYRING=1` disables the OS keyring entirely; without it, unconditional keyring
@@ -364,14 +382,9 @@ const lookupKeyringForAccount = (
       );
       return Option.map(legacyResult, (value): KeyringToken => ({ value, account: "legacy" }));
     });
-    if (platform !== "darwin") return yield* reads;
-    /* An upgraded ad hoc signed binary blocks on a Keychain dialog with no output; name it. */
-    return yield* output
-      .raw(
-        "Waiting for macOS Keychain access. Click Always Allow in the Keychain dialog, or set SUPABASE_ACCESS_TOKEN to skip the Keychain.\n",
-        "stderr",
-      )
-      .pipe(Effect.delay("2 seconds"), Effect.forkScoped, Effect.andThen(reads), Effect.scoped);
+    return yield* reads.pipe(
+      keychainHint(platform, output, ", or set SUPABASE_ACCESS_TOKEN to skip the Keychain"),
+    );
   });
 
 const logKeyringSource = (
@@ -477,6 +490,7 @@ const makeCommandCredentials = Effect.gen(function* () {
 
   const keyringModule = yield* loadKeyringModule(fs, noKeyring);
   yield* Effect.annotateCurrentSpan({ "keyring.enabled": Option.isSome(keyringModule) });
+  const keychainWait = keychainHint(runtimeInfo.platform, output);
 
   /* Read the keychain once per command: on macOS each read by an untrusted binary prompts. */
   const [lookupKeyring, invalidateKeyring] = yield* Effect.cachedInvalidateWithTTL(
@@ -537,7 +551,7 @@ const makeCommandCredentials = Effect.gen(function* () {
           profileAccount,
           token,
           runtimeInfo.platform,
-        ).pipe(Effect.ensuring(invalidateKeyring));
+        ).pipe(keychainWait, Effect.ensuring(invalidateKeyring));
         if (ok) {
           yield* Effect.annotateCurrentSpan({ "credential.destination": "keyring" });
           return;
@@ -565,22 +579,23 @@ const makeCommandCredentials = Effect.gen(function* () {
         ),
       );
 
-      // Best-effort delete of the legacy `access-token` keyring account; errors here don't
-      // affect the result.
-      if (Option.isSome(keyringModule)) {
-        yield* tryKeyringDelete(keyringModule.value, LEGACY_KEYRING_ACCOUNT, runtimeInfo.platform);
-      }
-
-      // Deleting the profile keyring account decides the outcome; no keyring backend (WSL,
-      // `SUPABASE_NO_KEYRING`, unsupported) maps to `NotLoggedInError`.
+      // No keyring backend (WSL, `SUPABASE_NO_KEYRING`, unsupported) maps to `NotLoggedInError`.
       if (Option.isNone(keyringModule)) {
         return yield* new NotLoggedInError({ message: NOT_LOGGED_IN_MESSAGE });
       }
-      const outcome = yield* deleteProfileKeyringEntry(
+      // Best-effort delete of the legacy `access-token` keyring account, whose errors don't
+      // affect the result; deleting the profile keyring account decides the outcome.
+      const outcome = yield* tryKeyringDelete(
         keyringModule.value,
-        profileAccount,
+        LEGACY_KEYRING_ACCOUNT,
         runtimeInfo.platform,
-      ).pipe(Effect.ensuring(invalidateKeyring));
+      ).pipe(
+        Effect.andThen(
+          deleteProfileKeyringEntry(keyringModule.value, profileAccount, runtimeInfo.platform),
+        ),
+        keychainWait,
+        Effect.ensuring(invalidateKeyring),
+      );
       if (outcome === "notFound") {
         return yield* new NotLoggedInError({ message: NOT_LOGGED_IN_MESSAGE });
       }
@@ -589,6 +604,7 @@ const makeCommandCredentials = Effect.gen(function* () {
     deleteAllProjectCredentials: Effect.gen(function* () {
       if (Option.isNone(keyringModule)) return;
       yield* deleteAllKeyringEntries(keyringModule.value, runtimeInfo.platform).pipe(
+        keychainWait,
         Effect.ensuring(invalidateKeyring),
       );
     }).pipe(Effect.withSpan("CommandCredentials.deleteAllProjectCredentials")),
@@ -598,7 +614,11 @@ const makeCommandCredentials = Effect.gen(function* () {
     ) {
       // WSL or no keyring module: no-op success, nothing to delete.
       if (Option.isNone(keyringModule)) return false;
-      return yield* deleteKeyringEntryStrict(keyringModule.value, projectRef, runtimeInfo.platform);
+      return yield* deleteKeyringEntryStrict(
+        keyringModule.value,
+        projectRef,
+        runtimeInfo.platform,
+      ).pipe(keychainWait);
     }),
   });
 }).pipe(Effect.withSpan("CommandCredentials.load"));
