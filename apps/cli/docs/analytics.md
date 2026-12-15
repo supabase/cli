@@ -212,9 +212,11 @@ Reporting the arm reads the cache file only. No event asks for flags.
 An ID with no saved key on this machine is omitted, so a mistyped `--session` value is never sent.
 The private key, the access token and the `--code` value are never sent.
 
-On a not-logged-in error, from a command's handler or its runtime layer, the flag is read before
-`cli_command_executed` is sent, so that event carries `relay_login_arm` and the exposure event
-carries the command.
+When the hint reads the flag for a not-logged-in error that is recorded as the command's failure,
+from its handler or its runtime layer, the read happens before `cli_command_executed` is sent, so
+that event carries `relay_login_arm` and the exposure event carries the command. A failure that
+is not recorded, such as `bootstrap`'s missing access token, sends no `cli_command_executed`, and
+its exposure event names no command.
 
 ## Shared Properties and Identity
 
