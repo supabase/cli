@@ -41,6 +41,8 @@ export interface HttpRoute {
   readonly freshWrites?: boolean;
   /** Leaves CORS, preflights included, to the upstream, like Edge Functions on the platform. */
   readonly upstreamCors?: boolean;
+  /** Answers 403 to any peer that is not loopback, so a wide listener never exposes the route to the LAN. */
+  readonly localOnly?: boolean;
 }
 
 /** Answers plain GET from this process, with no CORS headers or backend; `undefined` is a 404. */
@@ -979,7 +981,10 @@ export const makeHttpProxy = (options: {
                 else yield* serveFile(request, response, sent, route);
                 return;
               }
-              if (request.method === "OPTIONS" && route?.upstreamCors !== true) {
+              if (route?.localOnly === true && !loopbackPeer(request.socket.remoteAddress)) {
+                setCors(response);
+                respond(response, sent, 403, "Forbidden");
+              } else if (request.method === "OPTIONS" && route?.upstreamCors !== true) {
                 setPreflightCors(response, request);
                 respond(response, sent, 200);
               } else if (route === undefined) {
@@ -1064,20 +1069,25 @@ export const makeHttpProxy = (options: {
                   socket.destroy();
                   return 404;
                 })
-              : yield* Effect.scoped(upgrade(request, socket, head, route, handshake)).pipe(
-                  Effect.as(502),
-                  Effect.tapError((cause) =>
-                    cause._tag === "HttpProxyDisconnected"
-                      ? Effect.void
-                      : Effect.logError(`Route ${route.id} upgrade failed`, cause),
-                  ),
-                  Effect.catch((cause) =>
-                    Effect.sync(() => {
-                      socket.destroy();
-                      return cause._tag === "HttpProxyDisconnected" ? 499 : 502;
-                    }),
-                  ),
-                );
+              : route.localOnly === true && !loopbackPeer(request.socket.remoteAddress)
+                ? yield* Effect.sync(() => {
+                    socket.destroy();
+                    return 403;
+                  })
+                : yield* Effect.scoped(upgrade(request, socket, head, route, handshake)).pipe(
+                    Effect.as(502),
+                    Effect.tapError((cause) =>
+                      cause._tag === "HttpProxyDisconnected"
+                        ? Effect.void
+                        : Effect.logError(`Route ${route.id} upgrade failed`, cause),
+                    ),
+                    Effect.catch((cause) =>
+                      Effect.sync(() => {
+                        socket.destroy();
+                        return cause._tag === "HttpProxyDisconnected" ? 499 : 502;
+                      }),
+                    ),
+                  );
           yield* Deferred.succeed(handshake, outcome);
           if (recorded !== undefined) yield* Fiber.join(recorded);
         }),

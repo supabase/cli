@@ -244,7 +244,10 @@ describe("db start preload settings on the native stack backend", () => {
               Effect.scoped,
             );
             // The config service memoizes a resolved config, so each start reads a fresh one.
-            const ensure = (options?: { readonly createSelected?: boolean }) =>
+            const ensure = (options?: {
+              readonly createSelected?: boolean;
+              readonly adoptRunningOwner?: boolean;
+            }) =>
               stackEnsurePostgresOnlyStarted(options).pipe(
                 Effect.provide(configValuesLayer()),
                 Effect.scoped,
@@ -273,6 +276,13 @@ describe("db start preload settings on the native stack backend", () => {
             const again = yield* ensure();
             expect(again.status).toBe("already-running");
             expect(again.warning).toContain("0.0.0.0");
+
+            // A command that only needs the database up adopts the running owner as it is.
+            yield* writeConfig();
+            const adopted = yield* ensure({ adoptRunningOwner: true });
+            expect(adopted.status).toBe("already-running");
+            expect(adopted.warning).toContain("0.0.0.0");
+            expect(yield* listening).toBe("0.0.0.0");
 
             // Nothing is saved: once the owner stops, a start without the setting binds loopback.
             yield* stopOwner;

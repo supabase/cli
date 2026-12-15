@@ -4626,7 +4626,7 @@
       "type": "object",
       "properties": {
         "listen_address": {
-          "description": "Address the native local stack binds to. Defaults to `127.0.0.1` (this machine only). `0.0.0.0` makes the stack's public service ports (the API, Studio, the database and the pooler) reachable by anything that can reach this machine, so use it only on trusted networks. The address applies to the stack while it runs: a stopped stack started without the setting, or restarted, listens on `127.0.0.1` on the native runtime. The Docker and Podman runtimes and the Docker-based `supabase start` always listen on every interface and reject `127.0.0.1`.",
+          "description": "Address the native local stack binds to. Defaults to `127.0.0.1` (this machine only). `0.0.0.0` makes the stack's public service ports (the API, Studio, the database and the pooler) reachable by anything that can reach this machine, so use it only on trusted networks. The address applies to the stack while it runs: a stopped stack started without the setting, or restarted, listens on `127.0.0.1` on the native runtime. The Docker and Podman runtimes and the Docker-based `supabase start` and `supabase db start` always listen on every interface and reject `127.0.0.1`.",
           "examples": ["127.0.0.1", "0.0.0.0"],
           "anyOf": [
             {

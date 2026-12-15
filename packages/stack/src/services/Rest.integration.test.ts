@@ -106,7 +106,7 @@ describe("service catalog", () => {
                 enabled: Ref.get(databaseActive),
                 backend: databaseRecipe.endpoint("sql").pipe(
                   Effect.flatMap((endpoint) =>
-                    endpoint.kind === "tcp" && endpoint.host !== undefined
+                    endpoint.host !== undefined
                       ? Effect.succeed({ host: endpoint.host, port: endpoint.port })
                       : Effect.fail(new ProxyError({ message: "Database endpoint is not TCP" })),
                   ),
@@ -172,7 +172,7 @@ describe("service catalog", () => {
                 enabled: Ref.get(restActive),
                 backend: restRecipe.endpoint("http").pipe(
                   Effect.flatMap((endpoint) =>
-                    endpoint.kind !== "tcp" || endpoint.host === undefined
+                    endpoint.host === undefined
                       ? Effect.fail(new ProxyError({ message: "REST endpoint has no host" }))
                       : Effect.succeed({ host: endpoint.host, port: endpoint.port }),
                   ),

@@ -26,6 +26,7 @@ type RouteContribution =
       | "forwardedPrefix"
       | "keyRewrite"
       | "upstreamCors"
+      | "localOnly"
     > &
       Partial<Pick<HttpRoute, "target">>)
   | Pick<HttpFileRoute, "prefix" | "file">;
@@ -577,8 +578,9 @@ export const layer = (options: {
   /** Receives the shared API listener's completed requests. */
   readonly onAccess?: HttpAccessSink;
   /**
-   * The address every owner listener of a native stack binds, for as long as this network lives;
-   * loopback by default. Container engines always bind every interface.
+   * The bind address of a native stack's shared API listener and public dedicated endpoints, for
+   * as long as this network lives; loopback by default. Its other endpoints stay on loopback, and
+   * container engines always bind every interface.
    */
   readonly listenAddress?: StackNamespace.ListenAddress;
 }) =>

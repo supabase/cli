@@ -2207,6 +2207,7 @@ describe("db start stack backend", () => {
     let otherMemberIds: ReadonlyArray<string> = [];
     /** What the running owner binds; undefined while none runs. It is never saved. */
     let ownerAddress: ListenAddress | undefined;
+    let ownerStops = 0;
     const launches: Array<{
       readonly operation: "create" | "open";
       readonly startOwner: boolean;
@@ -2304,7 +2305,9 @@ describe("db start stack backend", () => {
         restart: Effect.succeed([]),
       },
       startupEndpointChanges: Effect.succeed([]),
-      stop: Effect.void,
+      stop: Effect.sync(() => {
+        ownerStops += 1;
+      }),
       destroy: Effect.void,
       gateway: unusedGateway,
       commands: { run: () => Effect.die("unused") },
@@ -2313,6 +2316,8 @@ describe("db start stack backend", () => {
       stack,
       state,
       launches,
+      /** How many times a command stopped the owner. */
+      ownerStops: () => ownerStops,
       withOtherMembers: (ids: ReadonlyArray<string>) => {
         otherMemberIds = ids;
       },
@@ -2353,6 +2358,7 @@ describe("db start stack backend", () => {
     existing: boolean,
     createdNames: Array<string | undefined> = [],
     runtime: "native" | "docker" = "native",
+    hostRunning = false,
   ) =>
     Layer.succeed(StackApi, {
       create: (options) => {
@@ -2373,7 +2379,15 @@ describe("db start stack backend", () => {
                   lifetime: "detached" as const,
                   composition: { members: [], dependencies: [] },
                 },
-                host: undefined,
+                host: hostRunning
+                  ? {
+                      stackId,
+                      identity: { projectRoot: root, branchContext: "main", stackName: "default" },
+                      pid: 1,
+                      port: 1,
+                      release: "test",
+                    }
+                  : undefined,
               })
             : Option.none(),
         ),
@@ -2593,6 +2607,62 @@ describe("db start stack backend", () => {
       expect(Exit.isFailure(exit)).toBe(true);
       expect(fixture.state.running).toBe(false);
       expect(catalogApplied).toEqual([]);
+    });
+  });
+
+  describe("a failed start", () => {
+    const database15Fixture = () => stackFixture(true, false, false, database15);
+    const failedStart = (hostRunning: boolean) => {
+      const { layer } = setup({ recordCatalog: true });
+      const fixture = database15Fixture();
+      return {
+        fixture,
+        run: dbStart(DEFAULT_FLAGS).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              layer,
+              stackBackendLayer("stack"),
+              stackLayer(tempRoot.current, fixture, true, [], "native", hostRunning),
+            ),
+          ),
+          Effect.exit,
+        ),
+      };
+    };
+
+    it.effect("stops the owner this command launched", () => {
+      const { fixture, run } = failedStart(false);
+      return Effect.gen(function* () {
+        expect(Exit.isFailure(yield* run)).toBe(true);
+        expect(fixture.ownerStops()).toBe(1);
+      });
+    });
+
+    it.effect("leaves an owner it only attached to running", () => {
+      const { fixture, run } = failedStart(true);
+      return Effect.gen(function* () {
+        expect(Exit.isFailure(yield* run)).toBe(true);
+        expect(fixture.ownerStops()).toBe(0);
+      });
+    });
+
+    it.effect("stops the owner of a stack it created when catalog setup fails", () => {
+      const { layer } = setup({ catalogFails: true });
+      const fixture = stackFixture(false);
+      return Effect.gen(function* () {
+        const exit = yield* dbStart(DEFAULT_FLAGS).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              layer,
+              stackBackendLayer("stack"),
+              stackLayer(tempRoot.current, fixture, false),
+            ),
+          ),
+          Effect.exit,
+        );
+        expect(Exit.isFailure(exit)).toBe(true);
+        expect(fixture.ownerStops()).toBe(1);
+      });
     });
   });
 

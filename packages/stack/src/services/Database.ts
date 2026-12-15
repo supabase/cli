@@ -212,7 +212,6 @@ export interface DatabaseCreation extends Schema.Schema.Type<typeof DatabaseCrea
 export type DatabaseRuntime = "native" | "docker" | "podman";
 
 export interface BackendEndpoint {
-  readonly kind: "tcp";
   readonly host: "127.0.0.1";
   readonly port: number;
 }
@@ -1318,7 +1317,7 @@ export const makeDatabase = (
             const { native: process, removedPreload, port, stderrTail, stderrDrained } = started;
             // Health logs in over the socket, where only supabase_admin is trusted; everything else
             // reaches the database through the password-protected loopback endpoint.
-            const loopback: BackendEndpoint = { kind: "tcp", host: "127.0.0.1", port };
+            const loopback: BackendEndpoint = { host: "127.0.0.1", port };
             yield* Ref.set(endpoint, loopback);
             const setup = health({ host: socketPath, port }, config, Effect.void, {
               fs,
@@ -1352,7 +1351,7 @@ export const makeDatabase = (
           const port = launched.ports[5432];
           if (port === undefined)
             return yield* errorFor("launch", "Container did not publish PostgreSQL");
-          const selectedEndpoint: BackendEndpoint = { kind: "tcp", host: "127.0.0.1", port };
+          const selectedEndpoint: BackendEndpoint = { host: "127.0.0.1", port };
           yield* Ref.set(endpoint, selectedEndpoint);
           yield* publishLogs(launched, publish, context.scope);
           const session = runtimeFromContainer(launched, config.stopGraceSeconds === 0);

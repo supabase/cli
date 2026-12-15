@@ -231,39 +231,40 @@ const stackAcquireError = (
   });
 };
 
+const startConfigError = (error: { readonly message: string }) =>
+  new StackCommandStartError({
+    ...(Schema.is(LockResolutionError)(error)
+      ? { reason: "lock" as const }
+      : { reason: "invalid-config" as const, configIssue: "project-config" as const }),
+    message: error.message,
+    suggestion: stackConfigSuggestion(error),
+    cause: error,
+  });
+
 const loadStartConfig = Effect.fn("experimental.stack.start.loadConfig")(
-  function* (
+  (
     projectRoot: string,
-    fs: FileSystem.FileSystem,
-    path: Path.Path,
     selection: ReturnType<typeof lockedSelection>,
     frozen: boolean,
     runtime: StackRuntime,
-  ) {
-    const config = yield* loadStackConfig(projectRoot, {
-      selection,
-      frozen,
-      publishesLock: true,
-      runtime,
-    });
-    const keys = yield* config.keys;
-    const toml = yield* readDbConfig(fs, path, projectRoot);
-    /* The pair is read and checked here, before a stack or owner exists. */
-    const apiTls = yield* config.apiTls;
-    return { config, keys, toml, apiTls };
-  },
-  Effect.mapError(
-    (error) =>
-      new StackCommandStartError({
-        ...(Schema.is(LockResolutionError)(error)
-          ? { reason: "lock" as const }
-          : { reason: "invalid-config" as const, configIssue: "project-config" as const }),
-        message: error.message,
-        suggestion: stackConfigSuggestion(error),
-        cause: error,
-      }),
-  ),
+    publishesLock: boolean,
+  ) => loadStackConfig(projectRoot, { selection, frozen, publishesLock, runtime }),
+  Effect.mapError(startConfigError),
 );
+
+/** What a start that applies its configuration reads beyond the config itself: keys, TLS and the TOML. */
+const resolveStartInputs = Effect.fn("experimental.stack.start.resolveInputs")(function* (
+  config: Effect.Success<ReturnType<typeof loadStartConfig>>,
+  projectRoot: string,
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+) {
+  const keys = yield* config.keys;
+  const toml = yield* readDbConfig(fs, path, projectRoot);
+  /* The pair is read and checked here, before a stack or owner exists. */
+  const apiTls = yield* config.apiTls;
+  return { keys, toml, apiTls };
+}, Effect.mapError(startConfigError));
 
 const sameKinds = (
   left: ReadonlyArray<{ readonly service: string }>,
@@ -630,22 +631,21 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       StepDown: (stepDown) => output.info(stepDown.message),
       NotNeeded: () => Effect.void,
     });
-    // Resolving the lock may rewrite it, so the start config loads at most once.
-    const startConfig = yield* Effect.cached(
-      loadStartConfig(
-        target.projectRoot,
-        fs,
-        path,
-        lockedSelection({ frozen: flags.frozen, output }),
-        flags.frozen,
-        selectedRuntime,
-      ),
+    // Resolving the lock may rewrite it, so the config loads once. Every start needs it for the
+    // listen address; a start that attaches to a running owner reads its keys, TLS pair and TOML
+    // only if it ends up applying them.
+    const attaching = target.id !== undefined && target.hostRunning;
+    const config = yield* loadStartConfig(
+      target.projectRoot,
+      lockedSelection({ frozen: flags.frozen, output }),
+      flags.frozen,
+      selectedRuntime,
+      !attaching,
     );
-    if (target.id === undefined || !target.hostRunning) yield* startConfig;
+    const readInputs = resolveStartInputs(config, target.projectRoot, fs, path);
+    const preloadedInputs = attaching ? undefined : yield* readInputs;
     // Buckets are seeded only into an empty composition, so only such a start checks their limits.
-    const checkSeededBucketLimits = (
-      config: Effect.Success<ReturnType<typeof loadStartConfig>>["config"],
-    ) =>
+    const checkSeededBucketLimits = () =>
       config.source.storage.enabled && !exclusions.includes("storage")
         ? checkBucketFileSizeLimits({ config: config.source, document: config.document }).pipe(
             Effect.mapError(
@@ -660,7 +660,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
           )
         : Effect.void;
     if (target.id === undefined) {
-      yield* checkSeededBucketLimits((yield* startConfig).config);
+      yield* checkSeededBucketLimits();
       yield* ensurePostgresUser;
       const others = yield* otherBranchStacks(target.projectRoot, target.name);
       if (others !== undefined)
@@ -670,11 +670,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
     }
     const stateRoot = path.join(settings.supabaseHome, "stacks");
     const cacheRoot = path.join(settings.supabaseHome, "cache", "stack");
-    const resolveRequested = (
-      stackId: string,
-      config: Effect.Success<ReturnType<typeof loadStartConfig>>["config"],
-      warn = true,
-    ) =>
+    const resolveRequested = (stackId: string, warn = true) =>
       Effect.gen(function* () {
         const creations = yield* config.creations(stackId).pipe(
           Effect.mapError(
@@ -709,34 +705,24 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
     // configuration whose creations cannot resolve only fails a start whose owner was not running;
     // a lock failure fails either way, and so does a config that does not load (see the listen
     // address below).
-    const resolveForReplan = (stackId: string) =>
-      Effect.gen(function* () {
-        const loaded = yield* startConfig;
-        /* A running owner ignores these creations, so this resolve stays silent. A start that
-           applies the env under that owner resolves it again below and warns there. */
-        return yield* resolveRequested(stackId, loaded.config, !target.hostRunning);
-      });
     const requestedForReplan =
       target.id === undefined
         ? undefined
         : target.hostRunning
-          ? yield* resolveForReplan(target.id).pipe(
+          ? // A running owner ignores these creations, so this resolve stays silent. A start that
+            // applies the env under that owner resolves it again below and warns there.
+            yield* resolveRequested(target.id, false).pipe(
               Effect.catchIf(
                 (error) => error.reason !== "lock",
                 () => Effect.void,
               ),
             )
-          : yield* resolveForReplan(target.id);
-    // The listen address is the one setting every start applies, even to a running owner, so a
-    // config that cannot load fails the start whatever the owner's state: without it the start
-    // cannot know the address the user asked for. (`startConfig` is cached, so this surfaces the
-    // load failure `requestedForReplan` set aside.) The address belongs to the owner this start
-    // launches and is never saved. A native start without the setting asks for loopback, so it
-    // fails against a running owner that listens on every interface until that owner is stopped.
-    const listenAddress = requestedListenAddress(
-      selectedRuntime,
-      (yield* startConfig).config.listenAddress,
-    );
+          : yield* resolveRequested(target.id);
+    // The listen address is the one setting every start applies, even to a running owner. It
+    // belongs to the owner this start launches and is never saved. A native start without the
+    // setting asks for loopback, so it fails against a running owner that listens on every
+    // interface until that owner is stopped.
+    const listenAddress = requestedListenAddress(selectedRuntime, config.listenAddress);
     const startupComplete = yield* Ref.make(false);
     const stack = yield* Effect.acquireRelease(
       target.id === undefined
@@ -942,15 +928,15 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
         message: "A standalone database exists outside the saved stack composition",
         suggestion: "Destroy the standalone database before starting this stack.",
       });
-    const { config, keys, toml, apiTls } = yield* startConfig;
+    const { keys, toml, apiTls } = preloadedInputs ?? (yield* readInputs);
     if (target.id !== undefined && composition.members.length === 0)
-      yield* checkSeededBucketLimits(config);
+      yield* checkSeededBucketLimits();
     // Reuses the creations resolved for a fresh owner's re-plan above instead of reading the
     // Functions dotenv a second time. A new stack has none yet, and a live owner's were resolved
     // silently, so both resolve here with warnings.
     const requested =
       requestedForReplan === undefined || target.hostRunning
-        ? yield* resolveRequested(stack.id, config)
+        ? yield* resolveRequested(stack.id)
         : requestedForReplan;
     if (studioNeedsRest(requested))
       return yield* new StackCommandStartError({

@@ -1208,7 +1208,6 @@ describe("database component", { timeout: 180_000 }, () => {
           yield* service.start;
           yield* service.ready;
           let firstEndpoint = yield* first.endpoint;
-          expect(firstEndpoint.kind).toBe("tcp");
           yield* query(
             firstEndpoint,
             config.databasePassword,
@@ -1278,7 +1277,6 @@ describe("database component", { timeout: 180_000 }, () => {
           yield* reopenedService.start;
           yield* reopenedService.ready;
           const reopenedEndpoint = yield* reopened.endpoint;
-          expect(reopenedEndpoint.kind).toBe("tcp");
           expect(yield* query(reopenedEndpoint, config.databasePassword, derivation)).toEqual(
             firstKey,
           );
@@ -1305,7 +1303,6 @@ describe("database component", { timeout: 180_000 }, () => {
           yield* secondService.start;
           yield* secondService.ready;
           const secondEndpoint = yield* second.endpoint;
-          expect(secondEndpoint.kind).toBe("tcp");
           yield* query(
             secondEndpoint,
             config.databasePassword,
@@ -1362,7 +1359,6 @@ describe("database component", { timeout: 180_000 }, () => {
           yield* service.start;
           yield* service.ready;
           const endpoint = yield* database.endpoint;
-          expect(endpoint.kind).toBe("tcp");
           yield* query(
             endpoint,
             databaseConfig.databasePassword,
@@ -1513,7 +1509,6 @@ describe("database component", { timeout: 180_000 }, () => {
         yield* service.start;
         yield* service.ready;
         const endpoint = yield* database.endpoint;
-        if (endpoint.kind !== "tcp") return yield* Effect.die("Expected a TCP endpoint");
         const listed = yield* runEngine([
           ...engineTarget.argv,
           "ps",

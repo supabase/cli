@@ -17,7 +17,6 @@ export class CatalogError extends Data.TaggedError("CatalogError")<{
 }> {}
 
 export interface ServiceEndpoint {
-  readonly kind: "tcp";
   readonly host?: "127.0.0.1";
   readonly port: number;
 }

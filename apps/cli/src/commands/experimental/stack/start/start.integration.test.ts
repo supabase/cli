@@ -1938,41 +1938,39 @@ describe("experimental stack start", () => {
     }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
-  it.effect("fails an invalid config while the stack runs and after it stops", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const root = yield* fs.makeTempDirectoryScoped({
-        prefix: "stack-start-invalid-key-rotation-",
-      });
-      yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
-      yield* fs.writeFileString(
-        `${root}/supabase/config.toml`,
-        'project_id = "invalid-key-rotation"\n',
-      );
-      const fixture = fakeStack();
-      yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
+  it.effect(
+    "reattaches to a running stack despite an unreadable signing-key file, then fails once it stops",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({
+          prefix: "stack-start-invalid-key-rotation-",
+        });
+        yield* fs.makeDirectory(`${root}/supabase`, { recursive: true });
+        yield* fs.writeFileString(
+          `${root}/supabase/config.toml`,
+          'project_id = "invalid-key-rotation"\n',
+        );
+        const fixture = fakeStack();
+        yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
 
-      yield* fs.writeFileString(
-        `${root}/supabase/config.toml`,
-        'project_id = "invalid-key-rotation"\n[auth]\nsigning_keys_path = "missing-keys.json"\n',
-      );
-      // A running stack still needs the config for the address it asks for, so it fails too.
-      const running = yield* stackStart(flags()).pipe(
-        Effect.provide(layers(root, fixture)),
-        Effect.flip,
-      );
-      expect(running).toMatchObject({ reason: "invalid-config" });
-      expect(fixture.composed).toBe(1);
-      expect(fixture.stopped).toBe(0);
+        yield* fs.writeFileString(
+          `${root}/supabase/config.toml`,
+          'project_id = "invalid-key-rotation"\n[auth]\nsigning_keys_path = "missing-keys.json"\n',
+        );
+        // A running stack only needs the config for the address it asks for, not its keys.
+        yield* stackStart(flags()).pipe(Effect.provide(layers(root, fixture)));
+        expect(fixture.composed).toBe(1);
+        expect(fixture.stopped).toBe(0);
 
-      yield* fixture.stack.composition.stop;
-      const stopped = yield* stackStart(flags()).pipe(
-        Effect.provide(layers(root, fixture)),
-        Effect.flip,
-      );
-      expect(stopped).toMatchObject({ reason: "invalid-config" });
-      expect(fixture.composed).toBe(1);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+        yield* fixture.stack.composition.stop;
+        const stopped = yield* stackStart(flags()).pipe(
+          Effect.provide(layers(root, fixture)),
+          Effect.flip,
+        );
+        expect(stopped).toMatchObject({ reason: "invalid-config" });
+        expect(fixture.composed).toBe(1);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
   it.effect("rejects a partially active stack", () =>

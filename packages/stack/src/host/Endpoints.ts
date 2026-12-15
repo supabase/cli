@@ -185,7 +185,9 @@ export const sharedRoutes = (
 
 /**
  * Shared-listener routes a dedicated HTTP endpoint also serves while its service runs, like
- * legacy Kong's: Studio's MCP server, postgres-meta, Logflare and Supavisor's API.
+ * legacy Kong's: Studio's MCP server, postgres-meta, Logflare and Supavisor's API. The last three
+ * reach internal services (pg-meta runs SQL as `supabase_admin`) and answer loopback peers only,
+ * so a wide listen address never exposes them.
  */
 export const joinRoutes = (
   creation: Pick<ServiceCreation, "service">,
@@ -196,11 +198,11 @@ export const joinRoutes = (
     case "studio":
       return [{ prefix: "/mcp", upstreamPrefix: "/api/mcp", forwardedPrefix: "/mcp" }];
     case "pgmeta":
-      return [{ prefix: "/pg", upstreamPrefix: "/" }];
+      return [{ prefix: "/pg", upstreamPrefix: "/", localOnly: true }];
     case "analytics":
-      return [{ prefix: "/analytics/v1", upstreamPrefix: "/" }];
+      return [{ prefix: "/analytics/v1", upstreamPrefix: "/", localOnly: true }];
     case "pooler":
-      return [{ prefix: "/pooler/v2", upstreamPrefix: "/v2" }];
+      return [{ prefix: "/pooler/v2", upstreamPrefix: "/v2", localOnly: true }];
     default:
       return undefined;
   }

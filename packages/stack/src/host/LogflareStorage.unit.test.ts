@@ -6,7 +6,7 @@ it.effect("drops host and TLS parameters meant for the runtime's address of a bo
   Effect.gen(function* () {
     const { url } = yield* analyticsDatabase(
       "postgresql://supabase_admin:secret@db-runtime:5432/postgres?host=/run/sock&sslmode=verify-full&sslrootcert=/ca.pem&application_name=analytics",
-      { kind: "tcp", host: "127.0.0.1", port: 54322 },
+      { host: "127.0.0.1", port: 54322 },
     );
 
     expect(url).toBe(

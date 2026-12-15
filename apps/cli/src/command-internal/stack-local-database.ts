@@ -61,8 +61,8 @@ const unavailable = (cause: { readonly message: string; readonly suggestion?: st
         ...(cause.suggestion === undefined ? {} : { suggestion: cause.suggestion }),
         cause,
       });
-const startFailed = (cause: { readonly message: string }) => {
-  const suggestion = sharedMemorySuggestion(cause.message);
+const startFailed = (cause: { readonly message: string; readonly suggestion?: string }) => {
+  const suggestion = cause.suggestion ?? sharedMemorySuggestion(cause.message);
   return new LocalDbRunningError({
     message: `failed to start local database: ${cause.message}`,
     ...(suggestion === undefined ? {} : { suggestion }),
@@ -107,7 +107,12 @@ const stackForProject = Effect.fn("StackLocalDatabase.stackForProject")(function
       ? selectedNotRunning(named, "does not exist for this project")
       : new LocalDbRunningError(unmatched);
   }
-  return { name: target.name, named, saved: target.definition };
+  return {
+    name: target.name,
+    named,
+    saved: target.definition,
+    hostRunning: target.hostRunning,
+  };
 });
 
 const openProjectStack = Effect.fn("StackLocalDatabase.openProject")(function* () {
@@ -319,10 +324,16 @@ export const startDatabaseOrStop = (database: Pick<DatabaseInstance, "start" | "
  * stack that does not exist yet is created only with `createSelected` (`db start`). The owner is
  * launched here on the configured `[local] listen_address` (loopback on native when unset), and
  * the result carries the wide-listen warning for the caller to print after its own success output.
+ * A command that only needs the database up passes `adoptRunningOwner` to use a running owner on
+ * whatever address it listens on, instead of failing when that differs from the configured one.
+ * When the start fails or is interrupted, an owner this call launched is stopped; one it attached
+ * to is left running.
  */
 export const stackEnsurePostgresOnlyStarted = Effect.fn(
   "StackLocalDatabase.ensurePostgresOnlyStarted",
-)(function* (options: { readonly createSelected?: boolean } = {}) {
+)(function* (
+  options: { readonly createSelected?: boolean; readonly adoptRunningOwner?: boolean } = {},
+) {
   const api = yield* StackApi;
   const settings = yield* CommandSettings;
   const path = yield* Path.Path;
@@ -333,6 +344,7 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
     name,
     named,
     saved: existing,
+    hostRunning,
   } = yield* stackForProject(options).pipe(
     Effect.mapError((cause) =>
       cause instanceof StackTargetError && cause.reason !== "flags"
@@ -362,7 +374,25 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
   const experimental = yield* resolveExperimentalWithProjectEnv({ ...toml.projectEnv });
   const keys =
     existing === undefined ? yield* config.keys.pipe(Effect.mapError(startFailed)) : undefined;
-  const listenAddress = requestedListenAddress(runtime, config.listenAddress);
+  const listenAddress =
+    options.adoptRunningOwner === true && hostRunning
+      ? undefined
+      : requestedListenAddress(runtime, config.listenAddress);
+  /* A stack that already exists resolves its services before an owner launches, so a database
+     disabled in the config never leaves one behind. */
+  const resolveCreations = (stackId: string) =>
+    Effect.gen(function* () {
+      const creations = yield* config.creations(stackId);
+      const databaseCreation = creations.find(
+        (creation): creation is Extract<ServiceCreationInput, { service: "database" }> =>
+          creation.service === "database",
+      );
+      if (databaseCreation === undefined)
+        return yield* startFailed({ message: "database is disabled in the local configuration" });
+      return { creations, databaseCreation };
+    }).pipe(Effect.mapError(startFailed));
+  const resolvedBeforeLaunch =
+    existing === undefined ? undefined : yield* resolveCreations(existing.id);
   const stack =
     existing === undefined
       ? yield* api
@@ -385,149 +415,163 @@ export const stackEnsurePostgresOnlyStarted = Effect.fn(
             ...(listenAddress === undefined ? {} : { listenAddress }),
           })
           .pipe(Effect.mapError(startFailed));
-  if (existing === undefined) {
-    const notice = automaticRuntimeNotice(
-      undefined,
-      runtime,
-      named === undefined ? "" : ` ${named.flags}`,
-    );
-    if (notice !== undefined) yield* output.info(notice);
-  }
-  // Read before the start, so a failed read cannot follow the caller's success output.
-  const warning = yield* wideListenAddressWarning(stack, runtime).pipe(
-    Effect.mapError(startFailed),
-  );
-  const creations = yield* config.creations(stack.id).pipe(Effect.mapError(startFailed));
-  const databaseCreation = creations.find(
-    (creation): creation is Extract<ServiceCreationInput, { service: "database" }> =>
-      creation.service === "database",
-  );
-  if (databaseCreation === undefined)
-    return yield* startFailed({ message: "database is disabled in the local configuration" });
-  const currentDatabase = yield* databaseFromStack(stack).pipe(Effect.mapError(startFailed));
-  if (currentDatabase !== undefined) {
-    const planned = yield* stack.composition
-      .plan([databaseCreation])
-      .pipe(Effect.mapError(startFailed));
-    if (
-      planned.some(
-        (entry) =>
-          entry.id === currentDatabase.id &&
-          entry.change === "incompatible" &&
-          entry.paths.includes("pin"),
-      )
-    )
-      return yield* startFailed({
-        message: `The requested database version does not match the saved stack binding. Recreate the local database: supabase stack destroy --stack ${stack.id}`,
-      });
-    const savedCredentials = yield* stack.credentials.get.pipe(Effect.mapError(startFailed));
-    if (
-      savedCredentials !== undefined &&
-      ((databaseCreation.config.jwtSecret !== undefined &&
-        Redacted.value(databaseCreation.config.jwtSecret) !== savedCredentials.jwtSecret) ||
-        (databaseCreation.config.rootKey !== undefined &&
-          Redacted.value(databaseCreation.config.rootKey) !== savedCredentials.postgresRootKey))
-    )
-      return yield* startFailed({
-        message: "The configured credentials conflict with the saved stack credentials",
-      });
-    // Read from the saved creation: an incompatible plan lists only the endpoint paths.
-    const savedCreation = existing?.instances.find(({ id }) => id === currentDatabase.id)?.creation;
-    const preloadKey = (config: {
-      readonly excludedPreloadLibraries?: ReadonlyArray<string> | undefined;
-      readonly plpgsqlCheckPreload?: string | undefined;
-    }) =>
-      JSON.stringify([
-        config.excludedPreloadLibraries ?? [],
-        config.plpgsqlCheckPreload ?? "shared",
-      ]);
-    const preloadChanged =
-      savedCreation?.service === "database" &&
-      preloadKey(savedCreation.config) !== preloadKey(databaseCreation.config);
-    if (Option.isSome(yield* databaseReady(stack).pipe(Effect.mapError(startFailed)))) {
-      if (preloadChanged)
-        yield* output.info(
-          `The preload settings changed but the running database keeps the ones it started with. Run \`supabase stack stop --stack ${stack.id}\`, then \`supabase stack start --stack ${stack.id}\` to apply them.`,
-        );
-      yield* applyStackWebhooksOnly(currentDatabase, toml.webhooksEnabled, stack.id).pipe(
-        Effect.mapError(startFailed),
+  const launchedOwner = existing === undefined || !hostRunning;
+  const proceed = Effect.gen(function* () {
+    if (existing === undefined) {
+      const notice = automaticRuntimeNotice(
+        undefined,
+        runtime,
+        named === undefined ? "" : ` ${named.flags}`,
       );
-      return { status: "already-running" as const, warning };
+      if (notice !== undefined) yield* output.info(notice);
     }
-    if (
-      preloadChanged &&
-      planned.some((entry) => entry.id === currentDatabase.id && entry.change === "incompatible")
-    )
-      return yield* startFailed({
-        message: `The database port and its preload settings ([local.services.database] exclude_preload_libraries, plpgsql_check_preload) changed together. Run \`supabase stack stop --stack ${stack.id}\`, then \`supabase stack start --stack ${stack.id}\` to apply both.`,
-      });
-    const rebind =
-      preloadChanged ||
-      planned.some(
-        (entry) =>
-          entry.id === currentDatabase.id &&
-          entry.change === "changed" &&
-          entry.paths.includes("pin"),
-      );
-    // A stopped database starts the selected pin and preload list; the instance id and its data stay.
-    const database = rebind
-      ? databaseFor(
-          yield* stack.composition
-            .supabase([databaseCreation], {
-              reuseIds: [currentDatabase.id],
-              retainMembers: true,
-            })
-            .pipe(Effect.mapError(startFailed)),
-        )
-      : currentDatabase;
-    if (database === undefined)
-      return yield* startFailed({ message: "stack did not rebind the database instance" });
-    yield* startDatabaseOrStop(database).pipe(Effect.mapError(startFailed));
-    yield* applyStackWebhooksOnly(database, toml.webhooksEnabled, stack.id).pipe(
+    // Read before the start, so a failed read cannot follow the caller's success output.
+    const warning = yield* wideListenAddressWarning(stack, runtime).pipe(
       Effect.mapError(startFailed),
     );
-    return { status: "started" as const, warning };
-  }
-  const existingDatabase = yield* stack.services.list.pipe(Effect.mapError(startFailed));
-  if (databaseFor(existingDatabase) !== undefined)
-    return yield* startFailed({
-      message:
-        "A standalone database exists outside the saved stack composition. Destroy the standalone database before starting this stack.",
-    });
-  const effectiveKeys = keys ?? (yield* config.keys.pipe(Effect.mapError(startFailed)));
-  const [database] = yield* stack.composition
-    .supabase([databaseCreation], { keys: effectiveKeys })
-    .pipe(Effect.mapError(startFailed));
-  if (database === undefined || database.service !== "database")
-    return yield* startFailed({ message: "stack did not create a database instance" });
-  return yield* Effect.gen(function* () {
-    yield* database.start.pipe(Effect.mapError(startFailed));
-    yield* database.ready.pipe(Effect.mapError(startFailed));
-    const credentials = yield* stack.credentials.get.pipe(Effect.mapError(startFailed));
-    if (credentials === undefined)
-      return yield* startFailed({ message: "stack credentials were not saved" });
-    yield* initializeStackDatabase({
-      target: {
-        stack,
-        database,
-        databaseServices: catalogDatabaseServices(creations),
-        selection: config.selection,
-      },
-      overlay: projectCatalogOverlay(toml, settings.workdir),
-      migrations: { workdir: settings.workdir, toml, experimental },
-    }).pipe(Effect.mapError(startFailed));
-    return { status: "started" as const, warning };
-  }).pipe(
-    Effect.onError(() =>
-      database.destroy.pipe(
-        Effect.tapError((cause) =>
-          output.raw(
-            `Failed to destroy newly created database ${database.id}: ${cause.message}. Run supabase stack destroy --stack ${stack.id} to remove the incomplete stack before retrying.\n`,
-            "stderr",
+    const { creations, databaseCreation } =
+      resolvedBeforeLaunch ?? (yield* resolveCreations(stack.id));
+    const currentDatabase = yield* databaseFromStack(stack).pipe(Effect.mapError(startFailed));
+    if (currentDatabase !== undefined) {
+      const planned = yield* stack.composition
+        .plan([databaseCreation])
+        .pipe(Effect.mapError(startFailed));
+      if (
+        planned.some(
+          (entry) =>
+            entry.id === currentDatabase.id &&
+            entry.change === "incompatible" &&
+            entry.paths.includes("pin"),
+        )
+      )
+        return yield* startFailed({
+          message: `The requested database version does not match the saved stack binding. Recreate the local database: supabase stack destroy --stack ${stack.id}`,
+        });
+      const savedCredentials = yield* stack.credentials.get.pipe(Effect.mapError(startFailed));
+      if (
+        savedCredentials !== undefined &&
+        ((databaseCreation.config.jwtSecret !== undefined &&
+          Redacted.value(databaseCreation.config.jwtSecret) !== savedCredentials.jwtSecret) ||
+          (databaseCreation.config.rootKey !== undefined &&
+            Redacted.value(databaseCreation.config.rootKey) !== savedCredentials.postgresRootKey))
+      )
+        return yield* startFailed({
+          message: "The configured credentials conflict with the saved stack credentials",
+        });
+      // Read from the saved creation: an incompatible plan lists only the endpoint paths.
+      const savedCreation = existing?.instances.find(
+        ({ id }) => id === currentDatabase.id,
+      )?.creation;
+      const preloadKey = (config: {
+        readonly excludedPreloadLibraries?: ReadonlyArray<string> | undefined;
+        readonly plpgsqlCheckPreload?: string | undefined;
+      }) =>
+        JSON.stringify([
+          config.excludedPreloadLibraries ?? [],
+          config.plpgsqlCheckPreload ?? "shared",
+        ]);
+      const preloadChanged =
+        savedCreation?.service === "database" &&
+        preloadKey(savedCreation.config) !== preloadKey(databaseCreation.config);
+      if (Option.isSome(yield* databaseReady(stack).pipe(Effect.mapError(startFailed)))) {
+        if (preloadChanged)
+          yield* output.info(
+            `The preload settings changed but the running database keeps the ones it started with. Run \`supabase stack stop --stack ${stack.id}\`, then \`supabase stack start --stack ${stack.id}\` to apply them.`,
+          );
+        yield* applyStackWebhooksOnly(currentDatabase, toml.webhooksEnabled, stack.id).pipe(
+          Effect.mapError(startFailed),
+        );
+        return { status: "already-running" as const, warning };
+      }
+      if (
+        preloadChanged &&
+        planned.some((entry) => entry.id === currentDatabase.id && entry.change === "incompatible")
+      )
+        return yield* startFailed({
+          message: `The database port and its preload settings ([local.services.database] exclude_preload_libraries, plpgsql_check_preload) changed together. Run \`supabase stack stop --stack ${stack.id}\`, then \`supabase stack start --stack ${stack.id}\` to apply both.`,
+        });
+      const rebind =
+        preloadChanged ||
+        planned.some(
+          (entry) =>
+            entry.id === currentDatabase.id &&
+            entry.change === "changed" &&
+            entry.paths.includes("pin"),
+        );
+      // A stopped database starts the selected pin and preload list; the instance id and its data stay.
+      const database = rebind
+        ? databaseFor(
+            yield* stack.composition
+              .supabase([databaseCreation], {
+                reuseIds: [currentDatabase.id],
+                retainMembers: true,
+              })
+              .pipe(Effect.mapError(startFailed)),
+          )
+        : currentDatabase;
+      if (database === undefined)
+        return yield* startFailed({ message: "stack did not rebind the database instance" });
+      yield* startDatabaseOrStop(database).pipe(Effect.mapError(startFailed));
+      yield* applyStackWebhooksOnly(database, toml.webhooksEnabled, stack.id).pipe(
+        Effect.mapError(startFailed),
+      );
+      return { status: "started" as const, warning };
+    }
+    const existingDatabase = yield* stack.services.list.pipe(Effect.mapError(startFailed));
+    if (databaseFor(existingDatabase) !== undefined)
+      return yield* startFailed({
+        message:
+          "A standalone database exists outside the saved stack composition. Destroy the standalone database before starting this stack.",
+      });
+    const effectiveKeys = keys ?? (yield* config.keys.pipe(Effect.mapError(startFailed)));
+    const [database] = yield* stack.composition
+      .supabase([databaseCreation], { keys: effectiveKeys })
+      .pipe(Effect.mapError(startFailed));
+    if (database === undefined || database.service !== "database")
+      return yield* startFailed({ message: "stack did not create a database instance" });
+    return yield* Effect.gen(function* () {
+      yield* database.start.pipe(Effect.mapError(startFailed));
+      yield* database.ready.pipe(Effect.mapError(startFailed));
+      const credentials = yield* stack.credentials.get.pipe(Effect.mapError(startFailed));
+      if (credentials === undefined)
+        return yield* startFailed({ message: "stack credentials were not saved" });
+      yield* initializeStackDatabase({
+        target: {
+          stack,
+          database,
+          databaseServices: catalogDatabaseServices(creations),
+          selection: config.selection,
+        },
+        overlay: projectCatalogOverlay(toml, settings.workdir),
+        migrations: { workdir: settings.workdir, toml, experimental },
+      }).pipe(Effect.mapError(startFailed));
+      return { status: "started" as const, warning };
+    }).pipe(
+      Effect.onError(() =>
+        database.destroy.pipe(
+          Effect.tapError((cause) =>
+            output.raw(
+              `Failed to destroy newly created database ${database.id}: ${cause.message}. Run supabase stack destroy --stack ${stack.id} to remove the incomplete stack before retrying.\n`,
+              "stderr",
+            ),
+          ),
+          Effect.ignore,
+        ),
+      ),
+    );
+  });
+  return yield* launchedOwner
+    ? proceed.pipe(
+        Effect.onError(() =>
+          stack.stop.pipe(
+            Effect.catch((cause) =>
+              output.raw(
+                `Failed to stop stack host ${stack.id}: ${cause.message}. Run supabase stack stop --stack ${stack.id} to stop it.\n`,
+                "stderr",
+              ),
+            ),
           ),
         ),
-        Effect.ignore,
-      ),
-    ),
-  );
+      )
+    : proceed;
 });

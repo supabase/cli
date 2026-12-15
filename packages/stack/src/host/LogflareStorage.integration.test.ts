@@ -131,7 +131,6 @@ describe("LogflareStorage", { timeout: 180_000 }, () => {
       const relay = yield* portRelay(port);
       const location = yield* Ref.make(
         yield* LogflareStorage.analyticsDatabase(databaseUrl, {
-          kind: "tcp",
           host: "127.0.0.1",
           port: relay.port,
         }),
