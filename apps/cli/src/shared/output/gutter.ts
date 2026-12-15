@@ -6,6 +6,7 @@ import type { ColorStream } from "../../command-internal/colors.ts";
 import { drawLines, uiGlyph } from "../../ui/active.ts";
 import type { Line } from "../../ui/layout.ts";
 import { segmentsOf } from "../../ui/rich.ts";
+import { glyphSets, spinnerSets } from "../../ui/sets.ts";
 
 /**
  * The terminal layout every unframed command shares: column 0 holds a glyph or a space and
@@ -108,7 +109,11 @@ export function truncateEnd(text: string, width: number): string {
   return text.length <= width ? text : `${text.slice(0, Math.max(0, width - 1))}…`;
 }
 
-const GLYPHS = new Set(["✓", "!", "✗", "?", "▸", "➜", "◒", "◐", "◓", "◑"]);
+// Every set's glyphs and spinner frames, so a line led by any of them stays in column 0.
+const GLYPHS = new Set([
+  ...Object.values(glyphSets).flatMap((set) => Object.values(set).map((glyph) => glyph.unicode)),
+  ...Object.values(spinnerSets).flatMap((frames) => frames.map((frame) => frame.unicode)),
+]);
 
 /**
  * Puts every line on the gutter: a line that starts at column 0 without a glyph moves to column 2.
