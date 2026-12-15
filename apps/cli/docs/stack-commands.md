@@ -483,6 +483,27 @@ one of them has none.
 
 Host listener assignment for `supabase stack` is documented in [Port intents](./supabase-home.md#port-intents).
 
+## Host firewall
+
+With rootful Docker Engine on Linux, service containers reach the stack's host listeners through
+the bridge gateway (`host.supabase.internal`, `172.17.0.1` on the default `docker0` bridge). A
+host firewall that drops incoming traffic, such as ufw's default `deny (incoming)`, makes service
+setup fail (realtime logs `tcp connect (host.supabase.internal:<port>): timeout`). Allow the
+bridge to reach the automatic port range and the ports a plain `supabase init` writes:
+
+```sh
+sudo ufw allow in on docker0 from 172.17.0.0/16 to 172.17.0.1 port 20000:32767 proto tcp
+sudo ufw allow in on docker0 from 172.17.0.0/16 to 172.17.0.1 port 54320:54329 proto tcp
+```
+
+Containers connect to the database, API and other service ports, not only the port in the error,
+so allow any other port your project config sets the same way. The destination is the address
+`host.supabase.internal` resolves to. For rootful Podman (`podman0`) or a custom bridge, use its
+interface and subnet. These rules let any container on the bridge reach any host service on those
+ports; if you run untrusted containers there, allow only the ports your stack uses, which can
+change after `supabase stack destroy`. A stack on the native runtime (`--runtime native`) does not
+use the bridge.
+
 ## Service selection and shutdown
 
 With the current defaults, enabled non-database services with endpoints are lazy and stop after

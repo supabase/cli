@@ -79,7 +79,10 @@ import {
   type DbSession,
 } from "../../../../command-internal/db-connection.service.ts";
 import { writeProjectLink } from "../../../../shared/config/project-link.ts";
-import { StackCatalogSetup } from "../../../../command-internal/stack-catalog-setup.ts";
+import {
+  StackCatalogSetup,
+  StackCatalogSetupError,
+} from "../../../../command-internal/stack-catalog-setup.ts";
 import { DebugFlag, ExperimentalFlag, YesFlag } from "../../../../command-internal/global-flags.ts";
 import { CommandPlatformApiFactory } from "../../../../auth/command-platform-api-factory.service.ts";
 import { causeDeclaration } from "../../../../shared/telemetry/error-actionability.ts";
@@ -1489,6 +1492,30 @@ describe("experimental stack start", () => {
           ),
         });
       }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("keeps the catalog setup's firewall advice when initialization fails", () =>
+    Effect.gen(function* () {
+      const root = yield* lockProject();
+      const error = yield* stackStart(flags()).pipe(
+        Effect.provideService(StackCatalogSetup, {
+          apply: () =>
+            Effect.fail(
+              new StackCatalogSetupError({
+                message: "realtime.initialize exited with code 1",
+                suggestion: "check the host firewall",
+              }),
+            ),
+        }),
+        Effect.provide(layers(root, fakeStack())),
+        Effect.flip,
+      );
+      expect(error).toBeInstanceOf(StackCommandStartError);
+      expect(error).toMatchObject({
+        message: "realtime.initialize exited with code 1",
+        suggestion: "check the host firewall",
+      });
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
   it.effect("loads Functions env only when Functions are selected", () =>

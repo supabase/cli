@@ -570,7 +570,12 @@ function setup(opts: SetupOpts = {}) {
     Layer.succeed(StackCatalogSetup, {
       apply: (input) =>
         opts.catalogFails === true
-          ? Effect.fail(new StackCatalogSetupError({ message: "catalog setup failed" }))
+          ? Effect.fail(
+              new StackCatalogSetupError({
+                message: "catalog setup failed",
+                suggestion: "check the host firewall",
+              }),
+            )
           : Effect.sync(() => {
               catalogApplied.push({ serviceCount: input.target.databaseServices.length });
             }),
@@ -2368,11 +2373,11 @@ describe("db start stack backend", () => {
     });
   });
 
-  it.effect("destroys a newly created database when catalog setup fails", () => {
+  it.effect("destroys a new database and keeps firewall advice when catalog setup fails", () => {
     const { layer } = setup({ catalogFails: true });
     const fixture = stackFixture(false);
     return Effect.gen(function* () {
-      const exit = yield* dbStart(DEFAULT_FLAGS).pipe(
+      const error = yield* dbStart(DEFAULT_FLAGS).pipe(
         Effect.provide(
           Layer.mergeAll(
             layer,
@@ -2380,9 +2385,9 @@ describe("db start stack backend", () => {
             stackLayer(tempRoot.current, fixture, false),
           ),
         ),
-        Effect.exit,
+        Effect.flip,
       );
-      expect(Exit.isFailure(exit)).toBe(true);
+      expect(error).toMatchObject({ suggestion: "check the host firewall" });
       expect(fixture.state.destroyed).toBe(true);
       expect((yield* fixture.stack.composition.describe).members).toHaveLength(0);
     });
