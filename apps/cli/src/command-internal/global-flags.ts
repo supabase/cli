@@ -139,14 +139,10 @@ export const CompletionsFlag = GlobalFlag.Action({
   }),
 });
 
-/** The parser's built-in global flags, in precedence order: upstream's, with `--completions` swapped for ours. */
-export const CLI_BUILT_INS: ReadonlyArray<GlobalFlag.BuiltIn> = [
-  GlobalFlag.Help,
-  GlobalFlag.Version,
-  GlobalFlag.Wizard,
-  CompletionsFlag,
-  GlobalFlag.LogLevel,
-];
+/** The parser's built-in global flags: upstream's, in its order, with `--completions` swapped for ours. */
+export const CLI_BUILT_INS: ReadonlyArray<GlobalFlag.BuiltIn> = GlobalFlag.BuiltIns.map((flag) =>
+  flag === GlobalFlag.Completions ? CompletionsFlag : flag,
+);
 
 /**
  * Every global flag declared above. A value-taking one must also join `PERSISTENT_VALUE_FLAG_NAMES`

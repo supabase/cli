@@ -656,9 +656,9 @@ function globalFlagValueError(cause: Cause.Cause<unknown>): CliError.InvalidValu
  * TODO: remove once https://github.com/Effect-TS/effect/issues/6313 is fixed upstream.
  */
 export function withoutParseErrorHelpDump<A, E, R>(
-  effect: Effect.Effect<A, E | CliError.CliError, R>,
+  effect: Effect.Effect<A, E, R>,
   context: CliErrorSuggestionContext,
-): Effect.Effect<A, E | CliError.CliError, R> {
+): Effect.Effect<A, E | CliError.InvalidValue, R> {
   return Effect.gen(function* () {
     const sink: Array<BufferedConsoleWrite> = [];
     const exit = yield* effect.pipe(
