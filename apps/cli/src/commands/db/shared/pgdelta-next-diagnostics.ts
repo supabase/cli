@@ -178,7 +178,7 @@ function pgDeltaNextSchemaScopeExcludedMessage(
 
 /** Aggregate line for routine bodies pg-delta flagged without failing, pointing at the strict flag. */
 function pgDeltaNextRoutineBodiesMessage(count: number): string {
-  const bodies = count === 1 ? "1 function body is" : `${count} function bodies are`;
+  const bodies = count === 1 ? "1 routine body is" : `${count} routine bodies are`;
   return `${bodies} invalid or could not be validated. Postgres accepts routines with check_function_bodies off, so a bad body only fails when the routine runs. Rerun with --strict-function-bodies to fail instead.`;
 }
 

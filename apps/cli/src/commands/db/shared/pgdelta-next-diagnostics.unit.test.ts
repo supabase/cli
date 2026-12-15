@@ -177,7 +177,7 @@ describe("pg-delta next diagnostic coverage policy", () => {
           {
             type: "warn",
             message:
-              "2 function bodies are invalid or could not be validated. Postgres accepts routines with check_function_bodies off, so a bad body only fails when the routine runs. Rerun with --strict-function-bodies to fail instead.",
+              "2 routine bodies are invalid or could not be validated. Postgres accepts routines with check_function_bodies off, so a bad body only fails when the routine runs. Rerun with --strict-function-bodies to fail instead.",
           },
         ]);
         expect(debugMessages).toEqual([
