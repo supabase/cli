@@ -8,9 +8,31 @@ import { projectTargetFlags } from "../../../command-internal/target/target-flag
 import { projectApiKeys } from "../../../command-internal/get-api-keys.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { Layer, Schema, type Effect } from "effect";
+import { V1GetProjectApiKeysOutput } from "@supabase/api/effect";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import {
+  withManagedHandler,
+  type V3ResultEncodeContext,
+} from "../../../command-internal/command-executor.ts";
+import { apiKeysToEnv } from "../../../command-internal/api-keys.format.ts";
+import {
+  encodeEnv,
+  encodeSortedJson,
+  encodeToml,
+} from "../../../command-internal/output.encoders.ts";
+import {
+  encodeStructYaml,
+  shapeAny,
+  shapeMap,
+  shapeNullable,
+  shapeSlice,
+  shapeString,
+  shapeStruct,
+  shapeTime,
+} from "../../../command-internal/struct-output.encoders.ts";
+import { renderProjectApiKeysTable } from "../projects.format.ts";
 import { projectsApiKeys } from "./api-keys.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 
@@ -22,6 +44,41 @@ const config = {
   ),
 };
 export type ProjectsApiKeysFlags = CliCommand.Command.Config.Infer<typeof config>;
+
+const keysShape = shapeSlice(
+  shapeStruct([
+    ["api_key", shapeNullable(shapeString)],
+    ["description", shapeNullable(shapeString)],
+    ["hash", shapeNullable(shapeString)],
+    ["id", shapeNullable(shapeString)],
+    ["inserted_at", shapeNullable(shapeTime)],
+    ["name", shapeString],
+    ["prefix", shapeNullable(shapeString)],
+    ["secret_jwt_template", shapeNullable(shapeMap(shapeAny))],
+    ["type", shapeNullable(shapeString)],
+    ["updated_at", shapeNullable(shapeTime)],
+  ]),
+);
+
+export const apiKeysDelivery = {
+  config,
+  handler: projectsApiKeys,
+  output: Schema.Struct({ keys: V1GetProjectApiKeysOutput, message: Schema.Literal("") }),
+  hooks: {
+    onV3ResultEncode: (
+      { output: { keys } }: Effect.Success<ReturnType<typeof projectsApiKeys>>,
+      { format, outputFlag }: V3ResultEncodeContext,
+    ) => {
+      if (outputFlag === "toml") return encodeToml(apiKeysToEnv(keys)) + "\n";
+      if (outputFlag === "env") return encodeEnv(apiKeysToEnv(keys)) + "\n";
+      if (outputFlag === "json") return encodeSortedJson(keys);
+      if (outputFlag === "yaml") return encodeStructYaml(keys, keysShape);
+      return format === "text" ? renderProjectApiKeysTable(keys) : undefined;
+    },
+  },
+};
+
+const runtime = managementApiRuntime(["projects", "api-keys"]);
 
 export const projectsApiKeysCommand = Command.make("api-keys", config).pipe(
   withSidebar({ title: "Show API keys for a project" }),
@@ -55,9 +112,12 @@ export const projectsApiKeysCommand = Command.make("api-keys", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    projectsApiKeys(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["projects", "api-keys"])),
+  withManagedHandler({
+    ...apiKeysDelivery,
+    runtime: {
+      required: runtime.required,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
   withTargetPolicy({ group: "hosted", consent: "none" }),
 );
