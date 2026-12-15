@@ -426,7 +426,7 @@ describe("hosted bootstrap", () => {
       expect(test.out.messages).toContainEqual(
         expect.objectContaining({
           type: "success",
-          message: expect.stringContaining("Hosted app ready"),
+          message: expect.stringContaining("Compute service web ready"),
         }),
       );
       expect(test.out.promptTextCalls).toEqual([]);
@@ -543,7 +543,7 @@ describe("hosted bootstrap", () => {
         expect(test.out.messages).toContainEqual(
           expect.objectContaining({
             type: "success",
-            message: expect.stringContaining("Hosted app ready"),
+            message: expect.stringContaining("Compute service web ready"),
           }),
         );
         const healthRoute = `GET /v1/projects/${COMPUTE_PROJECT_REF}/health`;
@@ -552,8 +552,12 @@ describe("hosted bootstrap", () => {
           test.http.requests
             .filter((request) => new URL(request.url).pathname.endsWith("/health"))
             .filter((request) => new URL(request.url).pathname.startsWith("/v1/projects/"))
-            .map((request) => request.urlParams),
-        ).toEqual([1, 2, 3].map(() => ({ services: "storage" })));
+            .map((request) =>
+              new URLSearchParams(
+                request.queryEntries.map(([key, value]): [string, string] => [key, value]),
+              ).getAll("services"),
+            ),
+        ).toEqual([1, 2, 3].map(() => ["db", "storage"]));
         const healthyIndex = test.http.routeKeys.lastIndexOf(healthRoute);
         expect(test.http.routeKeys.indexOf(`GET ${computeRoute()}`)).toBeGreaterThan(healthyIndex);
         const bucketIndex = test.http.routeKeys.indexOf("POST /storage/v1/bucket");
@@ -571,6 +575,98 @@ describe("hosted bootstrap", () => {
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
+  it.effect("checks Compute only for the selected project", () =>
+    Effect.gen(function* () {
+      const otherRef = "zzzzzzzzzzzzzzzzzzzz";
+      const projects = [COMPUTE_PROJECT_REF, otherRef].map((id) => ({
+        id,
+        ref: id,
+        name: id,
+        organization_id: "org-1",
+        organization_slug: "org-1",
+        region: "us-east-1",
+        status: "ACTIVE_HEALTHY",
+        created_at: "2026-01-01T00:00:00Z",
+        database: {
+          host: `db.${id}.supabase.co`,
+          version: "17",
+          postgres_engine: "17",
+          release_channel: "ga",
+        },
+      }));
+      const test = yield* fixture(
+        {
+          "GET /v1/projects": { status: 200, body: projects },
+          [`GET ${computeRoute()}`]: {
+            status: 200,
+            body: { data: [computeResource({ name: "web" })] },
+          },
+        },
+        true,
+        STARTER,
+        true,
+        undefined,
+        { linked: false, promptSelectResponses: [COMPUTE_PROJECT_REF] },
+      );
+      yield* bootstrapHosted(STARTER, flags({ remote: Option.none() })).pipe(
+        Effect.provide(test.layer),
+      );
+      expect(test.http.routeKeys.filter((route) => route.includes("/compute"))).toEqual([
+        `GET ${computeRoute()}`,
+      ]);
+      expect(test.http.requests.some((request) => request.url.includes(otherRef))).toBe(false);
+      expect(JSON.stringify(test.out.promptSelectCalls)).toContain("Compute access required");
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("identifies a created project when Compute access is unavailable", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(
+        {
+          "GET /v1/organizations": {
+            status: 200,
+            body: [{ id: "org-1", slug: "org-1", name: "Fixture" }],
+          },
+          "POST /v1/projects": {
+            status: 201,
+            body: {
+              id: COMPUTE_PROJECT_REF,
+              ref: COMPUTE_PROJECT_REF,
+              name: "hosted-demo",
+              organization_id: "org-1",
+              organization_slug: "org-1",
+              region: "us-east-1",
+              status: "ACTIVE_HEALTHY",
+            },
+          },
+          [`GET /v1/projects/${COMPUTE_PROJECT_REF}/health`]: {
+            status: 200,
+            body: [{ name: "db", healthy: true, status: "ACTIVE_HEALTHY" }],
+          },
+          [`GET ${computeRoute()}`]: { status: 404, body: { message: "Compute unavailable" } },
+        },
+        true,
+        STARTER,
+        true,
+        undefined,
+        { yes: false },
+      );
+      const error = yield* bootstrapHosted(
+        STARTER,
+        flags({ newProject: true, remote: Option.none() }),
+        { projectReadinessSchedule: IMMEDIATE },
+      ).pipe(Effect.provide(test.layer), Effect.flip);
+      expect(error).toMatchObject({
+        _tag: "ComputeUnavailableError",
+        detail: expect.stringContaining(`Project ${COMPUTE_PROJECT_REF} was created`),
+        suggestion: expect.stringContaining(`--remote=${COMPUTE_PROJECT_REF}`),
+      });
+      expect(test.out.stderrText).toContain("requires Compute access");
+      expect(test.http.routeKeys.filter((route) => route === "POST /v1/projects")).toHaveLength(1);
+      expect(test.http.routeKeys).not.toContain(`POST ${computeRoute("/web/deploy")}`);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
   it.effect("prints the launch path only for a newly deployed app", () =>
     Effect.gen(function* () {
       const starter = { ...STARTER, hosted: { ...STARTER.hosted, launchPath: "/welcome" } };
@@ -579,6 +675,7 @@ describe("hosted bootstrap", () => {
       expect(JSON.parse(test.out.stdoutText)).toMatchObject({
         url: `https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web/welcome`,
         ready: true,
+        readiness_scope: "service",
       });
       const existing = yield* fixture(
         {
@@ -1192,23 +1289,31 @@ describe("stateless hosted bootstrap", () => {
 });
 
 describe("hosted bootstrap failures", () => {
-  it.effect("keeps an app closed when its first HTTP readiness check fails", () =>
-    Effect.gen(function* () {
-      const test = yield* fixture({
-        ...deploymentRoutes(),
-        "GET /compute/v1/web/health": { status: 503 },
-      });
-      const error = yield* bootstrapHosted(STARTER, flags(), { readinessSchedule: IMMEDIATE }).pipe(
-        Effect.provide(test.layer),
-        Effect.flip,
-      );
-      expect(error).toBeInstanceOf(BootstrapHealthError);
-      expect(test.opened).toEqual([]);
-      expect(test.out.messages.some((message) => message.type === "success")).toBe(false);
-      expect(
-        test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
-      ).toHaveLength(1);
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  it.effect.each([{ status: 503 }, { transportError: "connection refused" }])(
+    "reports recovery when HTTP readiness fails (%s)",
+    (failure) =>
+      Effect.gen(function* () {
+        const test = yield* fixture({
+          ...deploymentRoutes(),
+          "GET /compute/v1/web/health": failure,
+        });
+        const error = yield* bootstrapHosted(STARTER, flags(), {
+          readinessSchedule: IMMEDIATE,
+        }).pipe(Effect.provide(test.layer), Effect.flip);
+        expect(error).toBeInstanceOf(BootstrapHealthError);
+        expect(error).toMatchObject("status" in failure ? { status: 503 } : { transport: true });
+        expect(error.message).toContain(
+          `https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web`,
+        );
+        expect(error.message).toContain(
+          `supabase compute status web --remote=${COMPUTE_PROJECT_REF}`,
+        );
+        expect(test.opened).toEqual([]);
+        expect(test.out.messages.some((message) => message.type === "success")).toBe(false);
+        expect(
+          test.http.routeKeys.filter((route) => route === `POST ${computeRoute("/web/deploy")}`),
+        ).toHaveLength(1);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
   it.effect.each([400, 408, 500, 201])(

@@ -21,6 +21,7 @@ import { resolveExperimentalFeature } from "../../shared/config/experimental-fea
 import { TargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { canPrompt } from "../../command-internal/hosted-consent/hosted-consent.prompt.ts";
+import { ComputeUnavailableError } from "../../shared/compute/compute.errors.ts";
 import { listCompute, type ComputeRecord } from "../../shared/compute/compute-api.ts";
 import { computeUrl } from "../../shared/compute/compute-url.ts";
 import { readComputeSection } from "../../shared/compute/compute-config.ts";
@@ -148,27 +149,10 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
               `Select an existing hosted project with \`supabase bootstrap ${starter.name} --remote=<ref> --yes\` after reviewing the template and target. If you need a new project, create it first with \`supabase projects create\` using explicit --org-id, --region, --db-password and --yes options, then use its reference with the same bootstrap command.`,
             );
           const projects = yield* api.v1.listAllProjects();
-          const eligible = yield* Effect.filter(
-            projects,
-            (project) =>
-              listCompute(api, project.id).pipe(
-                Effect.as(true),
-                Effect.catchTag("ComputeUnavailableError", () => Effect.succeed(false)),
-                Effect.catch(() =>
-                  output
-                    .raw(
-                      `Could not check Compute availability for project ${project.id}; skipping it.\n`,
-                      "stderr",
-                    )
-                    .pipe(Effect.as(false)),
-                ),
-              ),
-            { concurrency: 5 },
-          );
           const selected = yield* output.promptSelect(
-            "Select a project for this hosted template:",
+            "Select a project for this hosted template (Compute access required):",
             [
-              ...eligible.map((project) => ({
+              ...projects.map((project) => ({
                 value: project.id,
                 label: project.name,
                 hint: project.id,
@@ -213,6 +197,15 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
             schedule: options.readinessSchedule ?? Schedule.spaced("2 seconds"),
             times: 60,
           }),
+          Effect.mapError(
+            (error) =>
+              new BootstrapHealthError({
+                message: `Compute deployment completed, but HTTP readiness could not be confirmed. App URL: ${url}. Inspect \`supabase compute status ${manifest.compute} --remote=${projectRef}\` before retrying. ${error instanceof BootstrapHealthError ? error.message : "The readiness request failed without a usable HTTP response."}`,
+                ...(error instanceof BootstrapHealthError
+                  ? { status: error.status }
+                  : { transport: true }),
+              }),
+          ),
           Effect.withSpan("bootstrap.hosted.awaitReady"),
         );
         const result = {
@@ -221,9 +214,11 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           compute_name: manifest.compute,
           url,
           ready: true,
+          readiness_scope: "service",
         };
         if (yield* emitComputeMachineOutput(result)) return;
-        if (output.format === "text") yield* output.success(`Hosted app ready: ${url}`);
+        if (output.format === "text")
+          yield* output.success(`Compute service ${manifest.compute} ready: ${url}`);
         else yield* output.success("", result);
       });
       const existing = projectRef === undefined ? [] : yield* listCompute(api, projectRef);
@@ -306,6 +301,11 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         projectRef,
         secretsScope: entry.secrets_scope,
       });
+      if (projectRef === undefined)
+        yield* output.raw(
+          "Deploying this template requires Compute access for the new project's organization. If Compute is unavailable, the created project will remain and bootstrap will stop.\n",
+          "stderr",
+        );
       const policy = yield* TargetPolicy;
       const consent = yield* requireHostedMutationConsent({
         action: `Launch hosted template ${starter.name}${projectRef === undefined ? " in a new project" : ` in project ${projectRef}`}`,
@@ -370,7 +370,16 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           options.projectReadinessSchedule,
           bucketNames.length > 0 ? ["db", "storage"] : ["db"],
         );
-        const existing = yield* listCompute(api, projectRef);
+        const existing = yield* listCompute(api, projectRef).pipe(
+          Effect.catchTag("ComputeUnavailableError", (error) =>
+            Effect.fail(
+              new ComputeUnavailableError({
+                detail: `Project ${projectRef} was created, but Compute is unavailable.`,
+                suggestion: `${error.suggestion} Once access is available, retry with --remote=${projectRef}.`,
+              }),
+            ),
+          ),
+        );
         if (existing.some((compute) => compute.name === manifest.compute))
           return yield* invalid(
             "The newly created project already contains the template's compute name. Inspect it before continuing.",
