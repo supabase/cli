@@ -408,7 +408,19 @@ jobs:
 
       # Lets installers such as aqua and mise verify each asset with `gh attestation verify`; the
       # unversioned tarball aliases share their versioned twin's digest, so they are covered too.
+      # Sigstore's transparency log sometimes answers 500, so a failed attempt gets one retry.
       - name: Attest release assets
+        id: attest
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/supabase_${{ inputs.version }}_*
+            dist/checksums.txt
+            install
+
+      - name: Retry attesting release assets
+        if: steps.attest.outcome == 'failure'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |

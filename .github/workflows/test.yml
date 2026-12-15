@@ -146,6 +146,19 @@ jobs:
           sticky-disks: "true"
           docker-images: "true"
 
+      # Stack tests pull a missing image inside their stall deadlines, where a busy registry fails
+      # them; this covers images bumped since the last develop fill saved the image disk.
+      - name: Pull stack images missing from the image disk
+        if: matrix.package == '@supabase/stack'
+        run: |
+          images="$(pnpm --silent --filter @supabase/stack prepare:test-artifacts --images)"
+          printf '%s\n' "$images" |
+            while read -r image; do
+              docker image inspect "$image" >/dev/null 2>&1 || echo "$image"
+            done |
+            xargs --no-run-if-empty --max-procs 4 --max-args 1 \
+              bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" -- docker pull --quiet
+
       - name: Run integration tests
         run: >-
           pnpm --filter "${{ matrix.package }}" test:integration:run
