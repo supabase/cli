@@ -31,7 +31,7 @@ import type {
 import type { ProjectRefReadError } from "../../shared/config/legacy-project-state.service.ts";
 import { DbConfigLoadError } from "../db-config.errors.ts";
 import { checkDbConfig } from "../db-config.read.ts";
-import { CLI_PROJECT_LABEL, localDbContainerId } from "../docker-ids.ts";
+import { localDbContainerId } from "../docker-ids.ts";
 import { DockerRun, type DockerRunOpts } from "../docker-run.service.ts";
 import { migrateAndSeed } from "../migrate-and-seed.ts";
 import { MigrationApplyError, execSqlFile } from "../migration-apply.ts";
@@ -42,11 +42,11 @@ import { ramInBytes } from "../size-units.ts";
 import { MigrationVaultError, type VaultSecret, upsertVaultSecrets } from "../vault.ts";
 import { ensureImagesCached, type ImagePrepullError } from "./image-prepull.ts";
 import { resolvePinnedImage } from "./pinned-image.ts";
-import { COMPOSE_PROJECT_LABEL } from "./container-lifecycle.ts";
 import { REALTIME_TENANT_ID, buildRealtimeEnv } from "./realtime-env.ts";
 import { START_DB_WEBHOOK_SQL } from "./templates/db-webhook.sql.ts";
 import { startInternalDbPassword, startInternalDbUrl } from "./internal-db-connection.ts";
 import { CliConfigValues } from "../../config/cli-config-values.service.ts";
+import { dockerProjectLabels } from "../../shared/functions/functions-docker.ts";
 
 type Spawner = ChildProcessSpawner["Service"];
 
@@ -360,10 +360,7 @@ const runStartMigrateJob = Effect.fn("DbSetup.runMigrateJob")(function* (
     securityOpt: [],
     extraHosts,
     network: { _tag: "named", name: opts.networkId },
-    labels: {
-      [CLI_PROJECT_LABEL]: opts.projectId,
-      [COMPOSE_PROJECT_LABEL]: opts.projectId,
-    },
+    labels: dockerProjectLabels(opts.projectId),
     // Already resolved above; the ambient-only resolver doesn't see `opts.projectEnvValues`.
     skipImageResolve: true,
   };

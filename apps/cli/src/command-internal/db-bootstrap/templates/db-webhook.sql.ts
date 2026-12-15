@@ -132,7 +132,8 @@ GRANT supabase_functions_admin TO postgres;
 const WEBHOOK_UPDATE_GRANTS_SQL = `INSERT INTO supabase_functions.migrations (version) VALUES ('20210809183423_update_grants');
 
 ALTER function supabase_functions.http_request() SECURITY DEFINER;
-ALTER function supabase_functions.http_request() SET search_path = supabase_functions;
+-- pg_temp goes last so a caller's temporary types cannot shadow the casts in this definer body.
+ALTER function supabase_functions.http_request() SET search_path = supabase_functions, pg_temp;
 REVOKE ALL ON FUNCTION supabase_functions.http_request() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION supabase_functions.http_request() TO postgres, anon, authenticated, service_role;
 

@@ -69,6 +69,7 @@ import {
 } from "./deploy.ts";
 import {
   containerArchiveBytes,
+  dockerComposeServiceLabels,
   dockerProjectLabels,
   edgeRuntimeCacheVolume,
   ensureDockerNamedVolume,
@@ -1695,7 +1696,11 @@ export const startEdgeRuntimeContainer = Effect.fn("functions.startEdgeRuntimeCo
       const multilineEnvDir = "/root/.supabase/multiline-env";
       const dockerMultilineEnv = dockerMultilineEnvFiles(multilineDockerEnv, multilineEnvDir);
 
-      const labels = dockerProjectLabels(projectId);
+      const networkAlias = "edge_runtime";
+      const labels = {
+        ...dockerProjectLabels(projectId),
+        ...dockerComposeServiceLabels(networkAlias),
+      };
       const serveMainFile = `${serveMainDir}/index.ts`;
       const runtimeCommand = [
         "edge-runtime",
@@ -1732,16 +1737,13 @@ export const startEdgeRuntimeContainer = Effect.fn("functions.startEdgeRuntimeCo
         "--network",
         networkMode,
         "--network-alias",
-        "edge_runtime",
+        networkAlias,
         ...(hasBindUnder(aggregatedBinds, containerProjectRoot)
           ? ["--workdir", containerProjectRoot]
           : []),
         "--ulimit",
         nofile.arg,
-        "--label",
-        `com.supabase.cli.project=${labels["com.supabase.cli.project"]}`,
-        "--label",
-        `com.docker.compose.project=${labels["com.docker.compose.project"]}`,
+        ...Object.entries(labels).flatMap(([key, value]) => ["--label", `${key}=${value}`]),
         "--label",
         `${dockerWorkdirLabel}=${input.projectRoot}`,
         ...binds.flatMap((bind) => ["-v", formatDockerBind(bind)]),
