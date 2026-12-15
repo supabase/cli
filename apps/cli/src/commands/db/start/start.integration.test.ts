@@ -2534,7 +2534,7 @@ describe("db start stack backend", () => {
           ]);
           expect(wideWarnings(out)).toEqual([]);
           expect(wideWarnings(supported.out)).toEqual([]);
-        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+        }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
       },
     );
   });

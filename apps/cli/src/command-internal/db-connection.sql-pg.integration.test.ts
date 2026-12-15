@@ -979,7 +979,7 @@ describe("acquirePgPool", () => {
       ).pipe(
         Effect.scoped,
         Effect.provide([
-          BunServices.layer,
+          NodeServices.layer,
           ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "my-probe" } })),
         ]),
         Effect.ensuring(Effect.sync(server.close)),
@@ -1000,7 +1000,7 @@ describe("acquirePgPool", () => {
         yield* acquirePgPool(parsed, { isLocal: true, dnsResolver: "native" }).pipe(Effect.scoped);
       }).pipe(
         Effect.provide([
-          BunServices.layer,
+          NodeServices.layer,
           ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "env-probe" } })),
         ]),
         Effect.ensuring(Effect.sync(server.close)),
@@ -1029,7 +1029,7 @@ describe("acquirePgPool", () => {
       }).pipe(
         Effect.scoped,
         Effect.provide([
-          dbConnectionLayer.pipe(Layer.provide(BunServices.layer)),
+          dbConnectionLayer.pipe(Layer.provide(NodeServices.layer)),
           ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "raw-probe" } })),
         ]),
         Effect.ensuring(Effect.sync(server.close)),

@@ -301,7 +301,7 @@ describe("db start preload settings on the native stack backend", () => {
             );
           }),
         ).pipe(Effect.provide(fixture.layer));
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     { timeout: 300_000 },
   );
 });

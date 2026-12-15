@@ -1778,7 +1778,7 @@ describe("start integration", () => {
           });
         }
         expect(child.spawned).toEqual([]);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
     );
 
     it.effect("reports a config.json and config.jsonc conflict without an error-class prefix", () =>

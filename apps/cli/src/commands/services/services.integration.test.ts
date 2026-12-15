@@ -122,7 +122,7 @@ function setup(
       telemetry.layer,
       mockAnalytics().layer,
       processControlLayer,
-      BunCrypto.layer,
+      NodeCrypto.layer,
       Layer.succeed(OutputFlag, opts.outputFlag ?? Option.none()),
       Layer.succeed(
         CommandSettings,
@@ -271,7 +271,7 @@ describe("services", () => {
       const exit = yield* services({}).pipe(Effect.provide(layer), Effect.exit);
       expectFailureTag(exit, "PlatformError");
       expect(cachedRefs).toEqual([ref]);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(NodeServices.layer));
   });
 
   // `it.live`: the command wiring drives real timeouts, so it needs the live clock.
