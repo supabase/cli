@@ -60,6 +60,8 @@ export type BoxStyle = LayoutStyle & {
   readonly gap?: number | undefined;
   readonly padding?: number | undefined;
   readonly paddingX?: number | undefined;
+  readonly paddingLeft?: number | undefined;
+  readonly paddingTop?: number | undefined;
   readonly border?: BorderStyle | undefined;
   readonly borderTone?: Tone | undefined;
 };

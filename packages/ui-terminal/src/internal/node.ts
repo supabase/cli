@@ -121,6 +121,12 @@ export const applyProp = (element: ElementNode, name: string, value: unknown): v
     case "paddingX":
       yoga.setPadding(Edge.Horizontal, value === undefined ? undefined : cells(value));
       break;
+    case "paddingLeft":
+      yoga.setPadding(Edge.Left, value === undefined ? undefined : cells(value));
+      break;
+    case "paddingTop":
+      yoga.setPadding(Edge.Top, value === undefined ? undefined : cells(value));
+      break;
     case "flexGrow":
       yoga.setFlexGrow(cells(value));
       break;
