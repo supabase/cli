@@ -39,6 +39,7 @@ export class StartConfigLoadError extends Data.TaggedError("StartConfigLoadError
  */
 export class StartInvalidConfigError extends Data.TaggedError("StartInvalidConfigError")<{
   readonly message: string;
+  readonly suggestion?: string;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.invalidConfig;

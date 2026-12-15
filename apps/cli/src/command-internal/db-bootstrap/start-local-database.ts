@@ -26,6 +26,7 @@ import { parseDuration, resolveHealthTimeoutSeconds } from "../duration.ts";
 import { ramInBytes } from "../size-units.ts";
 import { parseUrl } from "../storage-url.ts";
 import { loadLocalProjectContext } from "../local-project-context.ts";
+import { containerLoopbackRejection } from "../stack-listen-address.ts";
 import { cliProjectFilterValue, localDbContainerId } from "../docker-ids.ts";
 import { isBitbucketPipeline } from "../bitbucket-pipeline.ts";
 import { dockerSupportsHealthStartInterval } from "../container-cli.ts";
@@ -97,6 +98,9 @@ const startLocalDatabaseInScope = Effect.fn("DbBootstrap.startLocalDatabase")(fu
   // `preloadedContext`; that function returns the same context back verbatim.
   // `hostnameForValidation` here still feeds the discarded `resolveLocalConfigValues` call below.
   const { config, resolvedConfig, hostname: hostnameForValidation } = context;
+  // Docker publishes every port on every interface, so a loopback-only request cannot be met.
+  const loopback = containerLoopbackRejection(config.local?.listen_address);
+  if (loopback !== undefined) return yield* new DbConfigLoadError(loopback);
   const document = resolvedConfig.loaded.document ?? {};
 
   // Every duration config field is decoded in this same unconditional pass, before Docker is
