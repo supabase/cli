@@ -3,7 +3,6 @@ import { Effect, FileSystem, Match, Option, Path } from "effect";
 import { DnsResolverFlag } from "../../../command-internal/global-flags.ts";
 import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
-import { bold } from "../../../command-internal/colors.ts";
 import { readDbConfig } from "../../../command-internal/db-config.read.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
@@ -16,21 +15,20 @@ import {
   applyMigrationFile,
 } from "../../../command-internal/migration-apply.ts";
 import {
-  findPendingMigrations,
   listLocalMigrationPaths,
   listRemoteMigrations,
-  sortMigrationPathsByVersion,
   suggestRevertHistory,
 } from "../../../command-internal/migration-history.ts";
+import {
+  findPendingMigrations,
+  includeAllPending,
+  suggestIgnoreFlag,
+} from "../../../command-internal/migration-pending.ts";
 import { resolveTargetAndRegisterLinkedProject } from "../../../command-internal/target/resolve-target.ts";
 import { flagsForTarget } from "../../../command-internal/target/target-flags.ts";
 import { upsertVaultSecrets } from "../../../command-internal/vault.ts";
 import type { MigrationUpFlags } from "./up.command.ts";
 import { MigrationMissingLocalError, MigrationMissingRemoteError } from "./up.errors.ts";
-
-const suggestIgnoreFlag = (paths: ReadonlyArray<string>): string =>
-  "\nRerun the command with --include-all flag to apply these migrations:\n" +
-  `${bold(paths.join("\n"))}\n`;
 
 export const migrationUp = Effect.fn("migration.up")(function* (flags: MigrationUpFlags) {
   const ux = yield* CommandUX;
@@ -85,15 +83,9 @@ export const migrationUp = Effect.fn("migration.up")(function* (flags: Migration
                 }),
               );
             }
-            // Slices the same version-ordered list `result.paths` was taken from; indexing
-            // a name-ordered list with this offset would skip a pending migration and
-            // re-apply an already-applied one.
-            return Effect.succeed([
-              ...result.paths,
-              ...sortMigrationPathsByVersion(local).slice(remote.length + result.paths.length),
-            ]);
+            return Effect.succeed(includeAllPending(local, remote.length, result.paths));
           },
-          pending: (result) => Effect.succeed(result.paths),
+          ok: (result) => Effect.succeed(result.pending),
         }),
       );
 

@@ -348,55 +348,6 @@ export function sortMigrationPathsByVersion(
   });
 }
 
-/** Outcome of `findPendingMigrations`. */
-export type PendingMigrations =
-  | { readonly kind: "pending"; readonly paths: ReadonlyArray<string> }
-  // Remote versions absent from the local directory.
-  | { readonly kind: "missing-local"; readonly versions: ReadonlyArray<string> }
-  // Out-of-order local migrations before the last remote.
-  | { readonly kind: "missing-remote"; readonly paths: ReadonlyArray<string> };
-
-/**
- * A two-pointer walk over local paths + remote versions. Returns the pending local paths, or
- * flags a remote version missing from local (`missing-local`) or an out-of-order local migration
- * (`missing-remote`). `localPaths` are full paths whose basenames match `<version>_<name>.sql`;
- * `remoteVersions` are sorted. Both sides must agree on ordering, so `localPaths` is re-sorted by
- * version.
- */
-export function findPendingMigrations(
-  localPaths: ReadonlyArray<string>,
-  remoteVersions: ReadonlyArray<string>,
-): PendingMigrations {
-  const sortedLocal = sortMigrationPathsByVersion(localPaths);
-  const unapplied: Array<string> = [];
-  const missing: Array<string> = [];
-  let i = 0;
-  let j = 0;
-  while (i < remoteVersions.length && j < sortedLocal.length) {
-    const remote = remoteVersions[i]!;
-    // `listLocalMigrations` guarantees the basename matches the pattern.
-    const local = MIGRATE_FILE_PATTERN.exec(baseName(sortedLocal[j]!))?.[1] ?? "";
-    if (remote === local) {
-      i++;
-      j++;
-    } else if (remote < local) {
-      missing.push(remote);
-      i++;
-    } else {
-      // Out-of-order local migration (older than an applied remote one).
-      unapplied.push(sortedLocal[j]!);
-      j++;
-    }
-  }
-  // Any remote versions past the end of local are also missing.
-  if (j === sortedLocal.length) {
-    for (let k = i; k < remoteVersions.length; k++) missing.push(remoteVersions[k]!);
-  }
-  if (missing.length > 0) return { kind: "missing-local", versions: missing };
-  if (unapplied.length > 0) return { kind: "missing-remote", paths: unapplied };
-  return { kind: "pending", paths: sortedLocal.slice(remoteVersions.length) };
-}
-
 /**
  * Loads local migration paths whose version is `<= version` (or all when `version` is empty).
  * Version comparison is lexical, matching zero-padded timestamp ordering.
