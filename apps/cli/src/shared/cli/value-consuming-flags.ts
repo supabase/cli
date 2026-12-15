@@ -88,6 +88,7 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   ...GEN_TYPES_LANGUAGE_VALUE_FLAG_NAMES,
   "tail",
   "template",
+  "template-sha",
   "timestamp",
   "to",
   "token",
