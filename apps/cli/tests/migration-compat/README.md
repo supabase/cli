@@ -66,3 +66,10 @@ is not a compatibility contract, so two failure paths differ on purpose:
   and exit code still match the capture.
 
 Every other case in both scenarios compares against its capture without adjustment.
+
+## Project API Key Failures (CLI-3403)
+
+For `projects-api-keys`, the `json/denied` and `stream-json/denied` cases use `-o yaml`.
+Their 403 errors gain only the leading `target` field. The verifier checks that addition
+against the original captures. Without `-o yaml`, both captures already include `target`
+and need no adjustment.
