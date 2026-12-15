@@ -3,6 +3,7 @@ import { BunPath, BunServices } from "@effect/platform-bun";
 import {
   Effect,
   Exit,
+  Fiber,
   FileSystem,
   Layer,
   Option,
@@ -12,11 +13,13 @@ import {
   Schema,
   Tracer,
 } from "effect";
+import { TestClock } from "effect/testing";
 import { beforeEach, vi } from "vitest";
 
 import { DebugFlag, ProfileFlag, WorkdirFlag } from "../command-internal/global-flags.ts";
 import { useTempWorkdir } from "../../tests/helpers/command-mocks.ts";
-import { mockRuntimeInfo, processEnvLayer } from "../../tests/helpers/mocks.ts";
+import { mockOutput, mockRuntimeInfo, processEnvLayer } from "../../tests/helpers/mocks.ts";
+import type { Output } from "../shared/output/output.service.ts";
 import { commandSettingsLayer } from "../config/command-settings.layer.ts";
 import { debugLoggerLayer } from "../command-internal/debug-logger.layer.ts";
 import { commandCredentialsLayer } from "./command-credentials.layer.ts";
@@ -36,6 +39,20 @@ const withTargetCalls: string[] = [];
 const getPasswordCalls: string[] = [];
 const opaqueAccounts = new Set<string>();
 let throwOnFindCredentials = false;
+/* Holds AsyncEntry reads until approved, like a pending macOS Keychain dialog. */
+let heldKeychainRead:
+  | { readonly started: PromiseWithResolvers<void>; readonly approved: PromiseWithResolvers<void> }
+  | undefined;
+let asyncReadCount = 0;
+let lastReadSignal: AbortSignal | undefined;
+
+function readMockPassword(key: string): string | null {
+  getPasswordCalls.push(key);
+  if (throwOnGetPasswordAccounts.has(key)) {
+    throw new Error("Keyring unavailable");
+  }
+  return passwords.get(key) ?? null;
+}
 
 vi.mock("@napi-rs/keyring", () => ({
   findCredentials: (service: string, target?: string) => {
@@ -76,12 +93,7 @@ vi.mock("@napi-rs/keyring", () => ({
         : `${this.target}/${this.service}/${this.account}`;
     }
     getPassword(): string | null {
-      const key = this.key();
-      getPasswordCalls.push(key);
-      if (throwOnGetPasswordAccounts.has(key)) {
-        throw new Error("Keyring unavailable");
-      }
-      return passwords.get(key) ?? null;
+      return readMockPassword(this.key());
     }
     setPassword(value: string): void {
       if (throwOnSetPassword) throw new Error("Keyring unavailable");
@@ -100,6 +112,21 @@ vi.mock("@napi-rs/keyring", () => ({
       return true;
     }
   },
+  AsyncEntry: class AsyncEntry {
+    key: string;
+    constructor(service: string, account: string) {
+      this.key = `${service}/${account}`;
+    }
+    async getPassword(signal?: AbortSignal): Promise<string | null> {
+      asyncReadCount++;
+      lastReadSignal = signal;
+      if (heldKeychainRead !== undefined) {
+        heldKeychainRead.started.resolve();
+        await heldKeychainRead.approved.promise;
+      }
+      return readMockPassword(this.key);
+    }
+  },
 }));
 
 const tempHome = useTempWorkdir("supabase-creds-");
@@ -111,6 +138,7 @@ function makeLayer(
     platform?: NodeJS.Platform;
     debug?: boolean;
     fs?: Layer.Layer<FileSystem.FileSystem>;
+    output?: Layer.Layer<Output>;
   } = {},
 ) {
   const home = opts.home ?? tempHome.current;
@@ -133,6 +161,7 @@ function makeLayer(
   return commandCredentialsLayer.pipe(
     Layer.provide(cliSettingsLayer),
     Layer.provide(debugLoggerLayer),
+    Layer.provide(opts.output ?? mockOutput().layer),
     Layer.provide(Layer.succeed(DebugFlag, opts.debug ?? false)),
     Layer.provide(runtimeInfoLayer),
     Layer.provide(opts.fs ?? BunServices.layer),
@@ -152,6 +181,9 @@ beforeEach(() => {
   opaqueAccounts.clear();
   failDeleteAccounts.clear();
   throwOnFindCredentials = false;
+  heldKeychainRead = undefined;
+  asyncReadCount = 0;
+  lastReadSignal = undefined;
 });
 
 const VALID_TOKEN = "sbp_" + "a".repeat(40);
@@ -235,6 +267,97 @@ describe("commandCredentialsLayer.getAccessToken", () => {
       const token = yield* getAccessToken;
       expectSomeToken(token, VALID_TOKEN);
     }).pipe(Effect.provide(makeLayer()));
+  });
+
+  it.effect("names the Keychain dialog on macOS while the read waits, then uses the token", () => {
+    passwords.set("Supabase CLI/supabase", VALID_TOKEN);
+    const held = (heldKeychainRead = {
+      started: Promise.withResolvers<void>(),
+      approved: Promise.withResolvers<void>(),
+    });
+    const out = mockOutput();
+    return Effect.gen(function* () {
+      const { getAccessToken } = yield* CommandCredentials;
+      const fiber = yield* Effect.forkChild(getAccessToken);
+      yield* Effect.promise(() => held.started.promise);
+      yield* TestClock.adjust("1999 millis");
+      expect(out.stderrText).toBe("");
+      yield* TestClock.adjust("1 millis");
+      expect(out.stderrText).toBe(
+        "Waiting for macOS Keychain access. Click Always Allow in the Keychain dialog, or set SUPABASE_ACCESS_TOKEN to skip the Keychain.\n",
+      );
+      held.approved.resolve();
+      expectSomeToken(yield* Fiber.join(fiber), VALID_TOKEN);
+      expect(out.stdoutText).toBe("");
+    }).pipe(Effect.provide(makeLayer({ platform: "darwin", output: out.layer })));
+  });
+
+  it.effect("drops the hint once a fast macOS read finishes", () => {
+    passwords.set("Supabase CLI/supabase", VALID_TOKEN);
+    const held = (heldKeychainRead = {
+      started: Promise.withResolvers<void>(),
+      approved: Promise.withResolvers<void>(),
+    });
+    const out = mockOutput();
+    return Effect.gen(function* () {
+      const { getAccessToken } = yield* CommandCredentials;
+      const fiber = yield* Effect.forkChild(getAccessToken);
+      yield* Effect.promise(() => held.started.promise);
+      yield* TestClock.adjust("1999 millis");
+      held.approved.resolve();
+      yield* TestClock.adjust("1 minute");
+      expectSomeToken(yield* Fiber.join(fiber), VALID_TOKEN);
+      expect(out.rawChunks).toEqual([]);
+    }).pipe(Effect.provide(makeLayer({ platform: "darwin", output: out.layer })));
+  });
+
+  it.effect("cancels the Keychain read on Ctrl-C and does not reopen it in finalizers", () => {
+    passwords.set("Supabase CLI/supabase", VALID_TOKEN);
+    const held = (heldKeychainRead = {
+      started: Promise.withResolvers<void>(),
+      approved: Promise.withResolvers<void>(),
+    });
+    let finalizerRead: Exit.Exit<unknown, unknown> | undefined;
+    return Effect.gen(function* () {
+      const { getAccessToken } = yield* CommandCredentials;
+      const fiber = yield* Effect.forkChild(
+        getAccessToken.pipe(
+          Effect.ensuring(
+            Effect.exit(getAccessToken).pipe(
+              Effect.map((exit) => {
+                finalizerRead = exit;
+              }),
+            ),
+          ),
+        ),
+      );
+      yield* Effect.promise(() => held.started.promise);
+      yield* Fiber.interrupt(fiber);
+      expect(lastReadSignal?.aborted).toBe(true);
+      expect(finalizerRead !== undefined && Exit.hasInterrupts(finalizerRead)).toBe(true);
+      expect(asyncReadCount).toBe(1);
+      held.approved.resolve();
+      expectSomeToken(yield* getAccessToken, VALID_TOKEN);
+      expect(asyncReadCount).toBe(2);
+    }).pipe(Effect.provide(makeLayer({ platform: "darwin" })));
+  });
+
+  it.effect("stays quiet while a keyring read waits on other platforms", () => {
+    passwords.set("Supabase CLI/supabase", VALID_TOKEN);
+    const held = (heldKeychainRead = {
+      started: Promise.withResolvers<void>(),
+      approved: Promise.withResolvers<void>(),
+    });
+    const out = mockOutput();
+    return Effect.gen(function* () {
+      const { getAccessToken } = yield* CommandCredentials;
+      const fiber = yield* Effect.forkChild(getAccessToken);
+      yield* Effect.promise(() => held.started.promise);
+      yield* TestClock.adjust("1 minute");
+      held.approved.resolve();
+      expectSomeToken(yield* Fiber.join(fiber), VALID_TOKEN);
+      expect(out.rawChunks).toEqual([]);
+    }).pipe(Effect.provide(makeLayer({ platform: "linux", output: out.layer })));
   });
 
   it.effect("reads the keychain once per command until the stored token changes", () => {
@@ -681,6 +804,7 @@ describe("commandCredentialsLayer.deleteAccessToken", () => {
     const layer = commandCredentialsLayer.pipe(
       Layer.provide(cliSettingsLayer),
       Layer.provide(debugLoggerLayer),
+      Layer.provide(mockOutput().layer),
       Layer.provide(Layer.succeed(DebugFlag, false)),
       Layer.provide(runtimeInfoLayer),
       Layer.provide(fsLayer),

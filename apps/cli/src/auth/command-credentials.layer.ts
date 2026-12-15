@@ -16,6 +16,7 @@ import type { PlatformError } from "effect/PlatformError";
 import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
 import { normalizeKeyringToken } from "../shared/auth/keyring-token.ts";
 import { DebugLogger, type DebugLoggerShape } from "../shared/output/debug-logger.service.ts";
+import { Output } from "../shared/output/output.service.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
 import { ACCESS_TOKEN_PATTERN, validateAccessToken } from "./access-token.ts";
 import { CommandCredentials } from "./command-credentials.service.ts";
@@ -46,10 +47,11 @@ const tryKeyringRead = (
   account: string,
   platform: RuntimePlatform,
 ): Effect.Effect<Option.Option<string>> =>
-  Effect.try({
-    try: () => {
-      const entry = new module.Entry(KEYRING_SERVICE, account);
-      const value = readEntryPassword(entry);
+  Effect.tryPromise((signal) =>
+    new module.AsyncEntry(KEYRING_SERVICE, account).getPassword(signal),
+  ).pipe(
+    Effect.orElseSucceed(() => null),
+    Effect.map((value) => {
       if (value && value.length > 0) return Option.some(normalizeKeyringToken(value));
 
       if (platform === "win32") {
@@ -60,9 +62,8 @@ const tryKeyringRead = (
       }
 
       return Option.none<string>();
-    },
-    catch: () => Option.none<string>(),
-  }).pipe(Effect.orElseSucceed(() => Option.none<string>()));
+    }),
+  );
 
 const tryKeyringWrite = (
   module: KeyringModule,
@@ -347,19 +348,30 @@ const lookupKeyringForAccount = (
   keyringModule: Option.Option<KeyringModule>,
   profileAccount: string,
   platform: RuntimePlatform,
+  output: typeof Output.Service,
 ): Effect.Effect<Option.Option<KeyringToken>> =>
   Effect.gen(function* () {
     if (Option.isNone(keyringModule)) return Option.none<KeyringToken>();
-    const profileResult = yield* tryKeyringRead(keyringModule.value, profileAccount, platform);
-    if (Option.isSome(profileResult)) {
-      return Option.some({ value: profileResult.value, account: "profile" });
-    }
-    const legacyResult = yield* tryKeyringRead(
-      keyringModule.value,
-      LEGACY_KEYRING_ACCOUNT,
-      platform,
-    );
-    return Option.map(legacyResult, (value) => ({ value, account: "legacy" }));
+    const reads = Effect.gen(function* () {
+      const profileResult = yield* tryKeyringRead(keyringModule.value, profileAccount, platform);
+      if (Option.isSome(profileResult)) {
+        return Option.some<KeyringToken>({ value: profileResult.value, account: "profile" });
+      }
+      const legacyResult = yield* tryKeyringRead(
+        keyringModule.value,
+        LEGACY_KEYRING_ACCOUNT,
+        platform,
+      );
+      return Option.map(legacyResult, (value): KeyringToken => ({ value, account: "legacy" }));
+    });
+    if (platform !== "darwin") return yield* reads;
+    /* An upgraded ad hoc signed binary blocks on a Keychain dialog with no output; name it. */
+    return yield* output
+      .raw(
+        "Waiting for macOS Keychain access. Click Always Allow in the Keychain dialog, or set SUPABASE_ACCESS_TOKEN to skip the Keychain.\n",
+        "stderr",
+      )
+      .pipe(Effect.delay("2 seconds"), Effect.forkScoped, Effect.andThen(reads), Effect.scoped);
   });
 
 const logKeyringSource = (
@@ -420,7 +432,12 @@ export const accessTokenForProfile = Effect.fn("CommandCredentials.accessTokenFo
     );
     const keyringModule = yield* loadKeyringModule(fs, noKeyring);
     const keyringValue = yield* logKeyringSource(
-      yield* lookupKeyringForAccount(keyringModule, profileAccount, runtimeInfo.platform),
+      yield* lookupKeyringForAccount(
+        keyringModule,
+        profileAccount,
+        runtimeInfo.platform,
+        yield* Output,
+      ),
       profileAccount,
       debugLogger,
     );
@@ -451,6 +468,7 @@ const makeCommandCredentials = Effect.gen(function* () {
     configProvider,
   );
   const debugLogger = yield* DebugLogger;
+  const output = yield* Output;
   const profileAccount = cliSettings.profile;
 
   // <SUPABASE_HOME or ~/.supabase>/access-token — fallback file path
@@ -462,7 +480,7 @@ const makeCommandCredentials = Effect.gen(function* () {
 
   /* Read the keychain once per command: on macOS each read by an untrusted binary prompts. */
   const [lookupKeyring, invalidateKeyring] = yield* Effect.cachedInvalidateWithTTL(
-    lookupKeyringForAccount(keyringModule, profileAccount, runtimeInfo.platform).pipe(
+    lookupKeyringForAccount(keyringModule, profileAccount, runtimeInfo.platform, output).pipe(
       Effect.tap((token) =>
         Effect.annotateCurrentSpan({
           "keyring.entry": Option.match(token, {
@@ -475,7 +493,8 @@ const makeCommandCredentials = Effect.gen(function* () {
     ),
     Duration.infinity,
   );
-  const readKeyring = lookupKeyring.pipe(
+  /* Interruptible even in a finalizer and on a cache hit, so a Ctrl-C'd command never reopens the dialog. */
+  const readKeyring = Effect.interruptible(lookupKeyring).pipe(
     Effect.flatMap((token) => logKeyringSource(token, profileAccount, debugLogger)),
   );
 
