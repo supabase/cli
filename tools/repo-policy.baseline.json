@@ -234,7 +234,6 @@
     "apps/cli/src/commands/api/api-command.model.ts": 1,
     "apps/cli/src/commands/bootstrap/bootstrap.errors.ts": 1,
     "apps/cli/src/commands/bootstrap/bootstrap.pgconfig.ts": 1,
-    "apps/cli/src/commands/bootstrap/bootstrap.retry.ts": 1,
     "apps/cli/src/commands/config/config.format.ts": 1,
     "apps/cli/src/commands/config/diff/diff.format.ts": 1,
     "apps/cli/src/commands/config/pull/pull.errors.ts": 1,

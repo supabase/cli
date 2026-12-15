@@ -9,7 +9,12 @@ import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service
 import { Analytics } from "../../shared/telemetry/analytics.service.ts";
 import { identifyProjectGroups } from "../../shared/telemetry/identify-project-groups.ts";
 import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
-import { DnsResolverFlag, WorkdirFlag, resolveYes } from "../../command-internal/global-flags.ts";
+import {
+  DebugFlag,
+  DnsResolverFlag,
+  WorkdirFlag,
+  resolveYes,
+} from "../../command-internal/global-flags.ts";
 import {
   emitSuccessTrailer,
   setSuccessWorkingDirectory,
@@ -58,11 +63,8 @@ import {
 } from "./bootstrap.errors.ts";
 import { deriveDbConfig } from "./bootstrap.pgconfig.ts";
 import { suggestAppStart } from "./bootstrap.suggest.ts";
-import {
-  BOOTSTRAP_MAX_RETRIES,
-  bootstrapBackoff,
-  bootstrapRetryNotify,
-} from "./bootstrap.retry.ts";
+import type { DbConnectError } from "../../command-internal/db-connection.errors.ts";
+import { bootstrapBackoff, bootstrapRetrySchedule } from "./bootstrap.retry.ts";
 import { type StarterTemplate, TemplateService } from "./bootstrap.templates.ts";
 import type { BootstrapFlags } from "./bootstrap.command.ts";
 
@@ -95,7 +97,8 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
   const configValues = yield* CliConfigValues;
 
   const isText = output.format === "text";
-  const retry = { schedule: retrySchedule, times: BOOTSTRAP_MAX_RETRIES } as const;
+  const debug = yield* DebugFlag;
+  const retry = bootstrapRetrySchedule(retrySchedule, debug, output);
 
   // Restores the original cwd once bootstrap returns, since `process.chdir` below is a global
   // process mutation; every step reads its own `workdir` var, never `process.cwd()`, so nothing
@@ -237,13 +240,10 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
       yield* Ref.set(createdRef, projectRef.length > 0 ? projectRef : undefined);
       yield* Effect.annotateCurrentSpan("project.ref", projectRef);
 
-      // A fresh notifier per retry block keeps this step's "Retry (n/8)" counter independent of
-      // the health-poll and push retries below.
-      const apiKeysNotify = yield* bootstrapRetryNotify;
       const keys = yield* Effect.gen(function* () {
         if (isText) yield* output.raw("Linking project...\n", "stderr");
         return yield* getProjectApiKeys(projectRef);
-      }).pipe(apiKeysNotify, Effect.retry(retry), Effect.withSpan("bootstrap.fetchApiKeys"));
+      }).pipe(Effect.retry(retry), Effect.withSpan("bootstrap.fetchApiKeys"));
       const { anon } = extractServiceKeys(keys);
 
       // Config load must run before link/health/`.env` steps: a malformed config.toml aborts here
@@ -298,7 +298,6 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
         });
       }
 
-      const healthNotify = yield* bootstrapRetryNotify;
       yield* Effect.gen(function* () {
         if (isText) yield* output.raw("Checking project health...\n", "stderr");
         const services = yield* api.v1
@@ -323,7 +322,6 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
         }
       }).pipe(
         Effect.withTracerEnabled(false),
-        healthNotify,
         Effect.retry(retry),
         Effect.withSpan("bootstrap.waitHealthy"),
       );
@@ -394,7 +392,6 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
       // Passes workdir/projectRef/toml through directly rather than calling the full `dbPush`
       // command, since its CommandSettings-based resolvers would be stale after this handler's
       // own chdir above.
-      const pushNotify = yield* bootstrapRetryNotify;
       const seed = yield* planDbSeed(
         yield* configValues.load({ workdir, projectRef: Option.some(projectRef) }),
         { workdir, ref: projectRef },
@@ -415,7 +412,13 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
         toml,
         preapproved: Option.some(consent),
         emitStructuredResult: false,
-      }).pipe(pushNotify, Effect.retry(retry), Effect.withSpan("bootstrap.pushMigrations"));
+        connectRetry: bootstrapRetrySchedule<DbConnectError>(
+          retrySchedule,
+          debug,
+          output,
+          (error) => error.retryable === true,
+        ),
+      }).pipe(Effect.withSpan("bootstrap.pushMigrations"));
 
       if (isText) {
         const suggestion = suggestAppStart(path, runtimeInfo.cwd, workdir, starter.start, aqua);

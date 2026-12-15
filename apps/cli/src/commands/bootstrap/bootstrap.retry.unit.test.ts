@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Duration, Effect, Layer, Pull, Schedule } from "effect";
+import { Duration, Effect, Pull, Schedule } from "effect";
 
 import { mockOutput } from "../../../tests/helpers/mocks.ts";
-import { DebugFlag } from "../../command-internal/global-flags.ts";
-import { bootstrapBackoff, bootstrapRetryNotify } from "./bootstrap.retry.ts";
+import { bootstrapBackoff, bootstrapRetrySchedule } from "./bootstrap.retry.ts";
+import { Output } from "../../shared/output/output.service.ts";
 
 // Drives the schedule's step function directly (no real sleeping): each call returns the next
 // delay, and an artificial `now` advances by that delay so the max-elapsed gate sees virtual
@@ -64,13 +64,14 @@ const BOOM = new Error("boom");
 const runNotify = (opts: { debug: boolean; error?: unknown }) => {
   const out = mockOutput({ format: "text" });
   return Effect.gen(function* () {
-    const notify = yield* bootstrapRetryNotify;
-    yield* Effect.fail(opts.error ?? BOOM).pipe(notify, Effect.retry({ times: 8 }), Effect.exit);
+    const output = yield* Output;
+    const schedule = bootstrapRetrySchedule(Schedule.forever, opts.debug, output);
+    yield* Effect.fail(opts.error ?? BOOM).pipe(Effect.retry(schedule), Effect.exit);
     return out;
-  }).pipe(Effect.provide(Layer.mergeAll(out.layer, Layer.succeed(DebugFlag, opts.debug))));
+  }).pipe(Effect.provide(out.layer));
 };
 
-describe("bootstrapRetryNotify", () => {
+describe("bootstrapRetrySchedule", () => {
   it.effect("routes failures 1-2 to the debug logger (suppressed without --debug)", () =>
     Effect.gen(function* () {
       const out = yield* runNotify({ debug: false });
@@ -99,7 +100,10 @@ describe("bootstrapRetryNotify", () => {
 
   it.effect("stringifies a non-Error failure value", () =>
     Effect.gen(function* () {
-      const out = yield* runNotify({ debug: true, error: "plain string failure" });
+      const out = yield* runNotify({
+        debug: true,
+        error: "plain string failure",
+      });
       expect(out.stderrText).toContain("plain string failure\nRetry (1/8): ");
     }),
   );
