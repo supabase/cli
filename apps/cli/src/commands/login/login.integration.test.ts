@@ -1,6 +1,6 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Redacted } from "effect";
+import { Cause, ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Path, Redacted } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { TestClock } from "effect/testing";
 
@@ -90,6 +90,8 @@ interface SetupOpts {
   readonly argv?: ReadonlyArray<string>;
   readonly aiTool?: string;
   readonly relayArm?: RelayLoginArmValue;
+  /** `SUPABASE_EXPERIMENTAL_RELAY_LOGIN`; on unless set to false. */
+  readonly relaySwitch?: boolean;
   readonly apiUrl?: string;
   readonly dashboardUrl?: string;
 }
@@ -168,6 +170,12 @@ function setupLogin(opts: SetupOpts = {}) {
         }),
       reportSession: ({ sessionId }) => Effect.sync(() => relayArm.sessions.push(sessionId)),
     }),
+    Layer.succeed(
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.fromEnvRecord(
+        opts.relaySwitch === false ? {} : { SUPABASE_EXPERIMENTAL_RELAY_LOGIN: "1" },
+      ),
+    ),
     ...(opts.argv !== undefined ? [Layer.succeed(CliArgs, { args: opts.argv })] : []),
   );
   return { layer, out, credentials, crypto, loginApi, telemetry, analytics, httpApi, relayArm };
@@ -186,6 +194,16 @@ describe("login integration", () => {
       expect(out.stderrText).toBe("");
       expect(analytics.captured.filter((c) => c.event === EventLoginCompleted)).toEqual([
         { event: EventLoginCompleted, properties: { login_method: "token" } },
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("leaves login_method off cli_login_completed while the relay switch is off", () => {
+    const { layer, analytics } = setupLogin({ relaySwitch: false });
+    return Effect.gen(function* () {
+      yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
+      expect(analytics.captured.filter((c) => c.event === EventLoginCompleted)).toEqual([
+        { event: EventLoginCompleted, properties: {} },
       ]);
     }).pipe(Effect.provide(layer));
   });
@@ -364,7 +382,9 @@ describe("login integration", () => {
         yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
         expect(telemetry.clearedDistinctId).toBe(true);
         expect(telemetry.stitchedDistinctId).toBeUndefined();
-        expect(analytics.captured.map((c) => c.event)).toContain(EventLoginCompleted);
+        expect(analytics.captured.filter((c) => c.event === EventLoginCompleted)).toEqual([
+          { event: EventLoginCompleted, properties: { login_method: "token" } },
+        ]);
         expect(out.stdoutText).toContain("You are now logged in. Happy coding!");
       }).pipe(Effect.provide(layer));
     },

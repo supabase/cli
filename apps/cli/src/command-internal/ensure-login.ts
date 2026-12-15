@@ -10,6 +10,7 @@ import { Tty } from "../shared/runtime/tty.service.ts";
 import { Analytics } from "../shared/telemetry/analytics.service.ts";
 import { withAnalyticsContext } from "../shared/telemetry/analytics-context.ts";
 import { EventLoginCompleted, PropLoginMethod } from "../shared/telemetry/event-catalog.ts";
+import { detectRelayLoginEnabled } from "../shared/telemetry/relay-login-arm.service.ts";
 import { LoginApi, type LoginApiSessionResponse } from "../commands/login/login-api.service.ts";
 import { LoginCrypto } from "../commands/login/login-crypto.service.ts";
 import { suggestClaudePlugin } from "../commands/login/login-claude-hint.ts";
@@ -36,7 +37,7 @@ export const postLoginTelemetry = Effect.fn("Login.postTelemetry")(function* (op
   readonly method: "browser" | "token" | "relay";
 }) {
   const { token } = options;
-  const properties = { [PropLoginMethod]: options.method };
+  const properties = (yield* detectRelayLoginEnabled) ? { [PropLoginMethod]: options.method } : {};
   const loginApi = yield* LoginApi;
   const telemetryState = yield* TelemetryState;
   const analytics = yield* Analytics;

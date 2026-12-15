@@ -1,4 +1,12 @@
-import { Context, Effect, Option } from "effect";
+import { Config, Context, Effect, Option } from "effect";
+
+import { parseBoolLiteral } from "../config/config-bool.ts";
+
+/** Off unless `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true, so no build asks PostHog for the relay arm. */
+export const detectRelayLoginEnabled = Effect.gen(function* () {
+  const raw = yield* Config.option(Config.String("SUPABASE_EXPERIMENTAL_RELAY_LOGIN"));
+  return Option.isSome(raw) && parseBoolLiteral(raw.value) === true;
+});
 
 export type RelayLoginArmValue = "control" | "relay";
 

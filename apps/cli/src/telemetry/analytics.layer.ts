@@ -56,6 +56,7 @@ import { scopedPosthogClient } from "../shared/telemetry/posthog-client.ts";
 import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
 import { resolvePosthogConfig } from "../shared/telemetry/posthog-config.ts";
 import {
+  detectRelayLoginEnabled,
   RelayLoginArm,
   type RelayLoginArmValue,
   type RelayLoginEntryPoint,
@@ -168,12 +169,6 @@ export const detectEval = Effect.gen(function* () {
   if (Option.isNone(raw)) return false;
   const normalized = raw.value.trim().toLowerCase();
   return normalized === "1" || normalized === "true";
-});
-
-/** Off unless `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true, so no build asks PostHog for the relay arm. */
-const detectRelayLoginEnabled = Effect.gen(function* () {
-  const raw = yield* Config.option(Config.String("SUPABASE_EXPERIMENTAL_RELAY_LOGIN"));
-  return Option.isSome(raw) && parseBoolLiteral(raw.value) === true;
 });
 
 function makeLoadLinkedProject(

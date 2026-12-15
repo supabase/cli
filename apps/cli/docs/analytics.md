@@ -165,8 +165,9 @@ by whether the client includes this change. Historical events are not backfilled
 
 Current milestone events include:
 
-- `cli_login_completed`, with `login_method`: `browser` (the terminal prompt), `token` (`--token`,
-  `SUPABASE_ACCESS_TOKEN` or piped stdin) or `relay` (`--session` with `--code`)
+- `cli_login_completed`, with `login_method` while `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true:
+  `browser` (the terminal prompt), `token` (`--token`, `SUPABASE_ACCESS_TOKEN` or piped stdin) or
+  `relay` (`--session` with `--code`)
 - `cli_project_linked`
 - `cli_stack_started`
 - `cli_upgrade_suggested`
