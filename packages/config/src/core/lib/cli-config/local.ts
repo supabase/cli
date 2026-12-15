@@ -171,6 +171,14 @@ const services = Schema.Struct({
 
 /** `[local]` — settings for the local stack only; hosted commands never read it. */
 export const local = Schema.Struct({
+  listen_address: Schema.optionalKey(
+    Schema.Literals(["127.0.0.1", "0.0.0.0"]).annotate({
+      description:
+        "Address the native local stack binds to. Defaults to `127.0.0.1` (this machine only). `0.0.0.0` makes the stack's public service ports (the API, Studio, the database and the pooler) reachable by anything that can reach this machine, so use it only on trusted networks. The address applies to the stack while it runs: a stopped stack started without the setting, or restarted, listens on `127.0.0.1` on the native runtime. The Docker and Podman runtimes and the Docker-based `supabase start` and `supabase db start` always listen on every interface and reject `127.0.0.1`.",
+      examples: ["127.0.0.1", "0.0.0.0"],
+      tags,
+    }),
+  ),
   services: Schema.optionalKey(services),
 }).annotate({
   description: "Local-stack-only settings; hosted commands never read this section.",
