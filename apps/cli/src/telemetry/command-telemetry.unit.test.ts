@@ -12,6 +12,9 @@ import {
   WorkdirFlag,
 } from "../command-internal/global-flags.ts";
 import { Analytics } from "../shared/telemetry/analytics.service.ts";
+import { RelayLoginArm } from "../shared/telemetry/relay-login-arm.service.ts";
+import { CurrentAnalyticsContext } from "../shared/telemetry/analytics-context.ts";
+import { AccessTokenRequiredError } from "../auth/errors.ts";
 import {
   PropConfigKey,
   PropErrorCategory,
@@ -1101,6 +1104,89 @@ describe("withCommandTelemetry", () => {
         }),
       ),
       Effect.asVoid,
+    );
+  });
+
+  describe("relay login arm", () => {
+    const runAsAgent = (options: {
+      readonly program: Effect.Effect<void, AccessTokenRequiredError | DbDumpRunError>;
+      readonly agent: "yes" | "no";
+      readonly armRead?: Effect.Effect<"relay">;
+    }) => {
+      const analytics = mockContextualAnalytics();
+      const arm = Layer.succeed(RelayLoginArm, {
+        read: ({ entryPoint }) =>
+          options.armRead ??
+          Effect.gen(function* () {
+            const context = yield* CurrentAnalyticsContext;
+            analytics.captured.push({
+              event: "$feature_flag_called",
+              properties: { ...context, entry_point: entryPoint },
+            });
+            return "relay" as const;
+          }),
+        reportSession: () => Effect.void,
+      });
+      return withCommandTelemetry()(options.program).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            analytics.layer,
+            arm,
+            mockProcessControl().layer,
+            mockOutput({ format: "text" }).layer,
+            Stdio.layerTest({ args: Effect.succeed(["projects", "list"]) }),
+            commandRuntimeLayer(["projects", "list"]).pipe(Layer.provide(BunCrypto.layer)),
+            Layer.succeed(AgentFlag, options.agent),
+          ),
+        ),
+        Effect.exit,
+        Effect.as(analytics.captured),
+      );
+    };
+    const notLoggedIn = Effect.failSync(
+      () => new AccessTokenRequiredError({ message: "no token" }),
+    );
+
+    it.live("reads the arm at an agent's not-logged-in error, before the command event", () =>
+      Effect.gen(function* () {
+        const captured = yield* runAsAgent({ program: notLoggedIn, agent: "yes" });
+        expect(captured.map(({ event }) => event)).toEqual([
+          "$feature_flag_called",
+          "cli_command_executed",
+        ]);
+        expect(captured[0]?.properties).toMatchObject({
+          entry_point: "hint",
+          command: "projects list",
+          command_run_id: captured[1]?.properties["command_run_id"],
+        });
+      }),
+    );
+
+    it.live("still sends the command event when the arm read dies", () =>
+      Effect.gen(function* () {
+        const captured = yield* runAsAgent({
+          program: notLoggedIn,
+          agent: "yes",
+          armRead: Effect.die(new Error("flags exploded")),
+        });
+        expect(captured.map(({ event }) => event)).toEqual(["cli_command_executed"]);
+        expect(captured[0]?.properties.exit_code).toBe(1);
+      }),
+    );
+
+    it.live.each([
+      { name: "a person's not-logged-in error", program: notLoggedIn, agent: "no" as const },
+      {
+        name: "an agent's other failure",
+        program: Effect.fail(new DbDumpRunError({ message: "boom" })),
+        agent: "yes" as const,
+      },
+      { name: "an agent's successful command", program: Effect.void, agent: "yes" as const },
+    ])("does not read the arm on $name", ({ program, agent }) =>
+      Effect.gen(function* () {
+        const captured = yield* runAsAgent({ program, agent });
+        expect(captured.map(({ event }) => event)).toEqual(["cli_command_executed"]);
+      }),
     );
   });
 

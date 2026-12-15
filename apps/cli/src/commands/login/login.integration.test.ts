@@ -1,6 +1,16 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Redacted } from "effect";
+import {
+  Cause,
+  ConfigProvider,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Redacted,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import { TestClock } from "effect/testing";
 
@@ -90,6 +100,8 @@ interface SetupOpts {
   readonly argv?: ReadonlyArray<string>;
   readonly aiTool?: string;
   readonly relayArm?: RelayLoginArmValue;
+  /** `SUPABASE_EXPERIMENTAL_RELAY_LOGIN`; on unless set to false. */
+  readonly relaySwitch?: boolean;
   readonly apiUrl?: string;
   readonly dashboardUrl?: string;
 }
@@ -134,7 +146,7 @@ function setupLogin(opts: SetupOpts = {}) {
         : Option.none(),
   });
   const tty = mockTty({ stdinIsTty: isTTY, stdoutIsTty: opts.stdoutIsTty ?? false });
-  const relayArm = { reads: 0 };
+  const relayArm = { reads: 0, entryPoints: [] as string[], sessions: [] as string[] };
   const layer = Layer.mergeAll(
     buildTestRuntime({
       out,
@@ -160,11 +172,20 @@ function setupLogin(opts: SetupOpts = {}) {
     Layer.succeed(ProfileFlag, opts.profileFlag ?? "supabase"),
     Layer.succeed(AiTool, { name: Option.fromUndefinedOr(opts.aiTool) }),
     Layer.succeed(RelayLoginArm, {
-      read: Effect.sync(() => {
-        relayArm.reads += 1;
-        return opts.relayArm;
-      }),
+      read: ({ entryPoint }) =>
+        Effect.sync(() => {
+          relayArm.reads += 1;
+          relayArm.entryPoints.push(entryPoint);
+          return opts.relayArm;
+        }),
+      reportSession: ({ sessionId }) => Effect.sync(() => relayArm.sessions.push(sessionId)),
     }),
+    Layer.succeed(
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.fromEnvRecord(
+        opts.relaySwitch === false ? {} : { SUPABASE_EXPERIMENTAL_RELAY_LOGIN: "1" },
+      ),
+    ),
     ...(opts.argv !== undefined ? [Layer.succeed(CliArgs, { args: opts.argv })] : []),
   );
   return { layer, out, credentials, crypto, loginApi, telemetry, analytics, httpApi, relayArm };
@@ -181,26 +202,40 @@ describe("login integration", () => {
       expect(credentials.savedToken).toBe(VALID_TOKEN);
       expect(out.stdoutText).toBe(loggedIn);
       expect(out.stderrText).toBe("");
-      expect(analytics.captured.filter((c) => c.event === EventLoginCompleted)).toHaveLength(1);
+      expect(analytics.captured.filter((c) => c.event === EventLoginCompleted)).toEqual([
+        { event: EventLoginCompleted, properties: { login_method: "token" } },
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("leaves login_method off cli_login_completed while the relay switch is off", () => {
+    const { layer, analytics } = setupLogin({ relaySwitch: false });
+    return Effect.gen(function* () {
+      yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
+      expect(analytics.captured.filter((c) => c.event === EventLoginCompleted)).toEqual([
+        { event: EventLoginCompleted, properties: {} },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
   it.effect("saves the token from SUPABASE_ACCESS_TOKEN env when no flag is given", () => {
-    const { layer, credentials } = setupLogin({ accessTokenEnv: VALID_TOKEN });
+    const { layer, credentials, analytics } = setupLogin({ accessTokenEnv: VALID_TOKEN });
     return Effect.gen(function* () {
       yield* login(flags());
       expect(credentials.savedToken).toBe(VALID_TOKEN);
+      expect(analytics.captured[0]?.properties).toEqual({ login_method: "token" });
     }).pipe(Effect.provide(layer));
   });
 
   it.effect("saves the token piped via stdin in non-TTY", () => {
-    const { layer, credentials } = setupLogin({
+    const { layer, credentials, analytics } = setupLogin({
       isTTY: false,
       pipedStdin: VALID_TOKEN,
     });
     return Effect.gen(function* () {
       yield* login(flags());
       expect(credentials.savedToken).toBe(VALID_TOKEN);
+      expect(analytics.captured[0]?.properties).toEqual({ login_method: "token" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -231,7 +266,7 @@ describe("login integration", () => {
   });
 
   it.effect("browser flow: generates link, opens browser, decrypts, saves, prints created", () => {
-    const { layer, out, credentials } = setupLogin({ isTTY: true, stdoutIsTty: true });
+    const { layer, out, credentials, analytics } = setupLogin({ isTTY: true, stdoutIsTty: true });
     return withEnvVar(
       "CLAUDECODE",
       "1",
@@ -247,6 +282,9 @@ describe("login integration", () => {
           "Enter your verification code: ",
         ]);
         expect(credentials.savedToken).toBe(VALID_TOKEN);
+        expect(analytics.captured.filter((c) => c.event === EventLoginCompleted)).toEqual([
+          { event: EventLoginCompleted, properties: { login_method: "browser" } },
+        ]);
       }).pipe(Effect.provide(layer)),
     );
   });
@@ -354,7 +392,9 @@ describe("login integration", () => {
         yield* runLogin(flags({ token: Option.some(VALID_TOKEN) }));
         expect(telemetry.clearedDistinctId).toBe(true);
         expect(telemetry.stitchedDistinctId).toBeUndefined();
-        expect(analytics.captured.map((c) => c.event)).toContain(EventLoginCompleted);
+        expect(analytics.captured.filter((c) => c.event === EventLoginCompleted)).toEqual([
+          { event: EventLoginCompleted, properties: { login_method: "token" } },
+        ]);
         expect(out.stdoutText).toContain("You are now logged in. Happy coding!");
       }).pipe(Effect.provide(layer));
     },
@@ -776,7 +816,7 @@ describe("login integration", () => {
       return Effect.gen(function* () {
         const error = yield* Effect.flip(login(flags()));
         expect(error._tag).toBe("LoginMissingTokenError");
-        expect(relayArm.reads).toBe(1);
+        expect(relayArm.entryPoints).toEqual(["login_error"]);
       }).pipe(Effect.provide(layer));
     });
 
@@ -809,6 +849,7 @@ describe("login integration", () => {
         );
         yield* runLogin(flags()).pipe(Effect.provide(started.layer));
         expect((yield* fs.stat(sessionPath)).mode & 0o777).toBe(0o600);
+        expect(started.relayArm.sessions).toEqual(["test-session-id"]);
 
         yield* runLogin(
           flags({ session: Option.some("test-session-id"), code: Option.some(" a3f91c07 ") }),
@@ -819,9 +860,10 @@ describe("login integration", () => {
         );
         expect(finished.out.promptTextCalls).toEqual([]);
         expect(finished.relayArm.reads).toBe(0);
-        expect(
-          finished.analytics.captured.filter((c) => c.event === EventLoginCompleted),
-        ).toHaveLength(1);
+        expect(finished.relayArm.sessions).toEqual(["test-session-id"]);
+        expect(finished.analytics.captured.filter((c) => c.event === EventLoginCompleted)).toEqual([
+          { event: EventLoginCompleted, properties: { login_method: "relay" } },
+        ]);
         expect(yield* fs.exists(sessionPath)).toBe(false);
       }).pipe(Effect.provide(BunServices.layer));
     });
@@ -1010,7 +1052,7 @@ describe("login integration", () => {
     });
 
     it.effect("--session cannot name a key file outside the sessions directory", () => {
-      const { layer, loginApi } = setupLogin({ aiTool: "claude-code" });
+      const { layer, loginApi, relayArm } = setupLogin({ aiTool: "claude-code" });
       return Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -1030,6 +1072,7 @@ describe("login integration", () => {
         );
         expect(error._tag).toBe("LoginRelaySessionError");
         expect(loginApi.loginCallCount).toBe(0);
+        expect(relayArm.sessions).toEqual([]);
         expect(yield* fs.readFileString(path.join(home, "escape.json"))).toBe(record);
 
         // The same record inside the directory is accepted, so the rejection above is the path.
@@ -1042,7 +1085,7 @@ describe("login integration", () => {
     });
 
     it.effect("--session with no saved key says to start over, without prompting", () => {
-      const { layer, out, loginApi } = setupLogin({ aiTool: "claude-code" });
+      const { layer, out, loginApi, relayArm } = setupLogin({ aiTool: "claude-code" });
       return Effect.gen(function* () {
         for (const session of ["unknown-session", "../access-token"]) {
           const error = yield* Effect.flip(
@@ -1053,6 +1096,7 @@ describe("login integration", () => {
         }
         expect(loginApi.loginCallCount).toBe(0);
         expect(out.promptTextCalls).toEqual([]);
+        expect(relayArm.sessions).toEqual([]);
       }).pipe(Effect.provide(layer));
     });
 
@@ -1074,6 +1118,7 @@ describe("login integration", () => {
         );
         expect(finished.out.promptTextCalls).toEqual([]);
         expect(finished.credentials.savedToken).toBeUndefined();
+        expect(finished.relayArm.sessions).toEqual(["test-session-id"]);
 
         yield* finish("a3f91c07");
         expect(finished.credentials.savedToken).toBe(VALID_TOKEN);
