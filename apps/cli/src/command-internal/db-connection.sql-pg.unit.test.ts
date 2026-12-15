@@ -377,6 +377,15 @@ describe("buildRawPgConfig", () => {
     expect(c.ssl).toBe(false);
   });
 
+  it("names the raw session from the connection string first, then PGAPPNAME", () => {
+    const appName = (cfg: PgConnInput, env: string | undefined) =>
+      buildRawPgConfig(cfg, "h", 5432, false, 2, env).application_name;
+    const named = { ...base, runtimeParams: { application_name: "url-probe" } };
+    expect(appName(named, "env-probe")).toBe("url-probe");
+    expect(appName(base, "env-probe")).toBe("env-probe");
+    expect(appName(base, undefined)).toBeUndefined();
+  });
+
   it("omits the ssl field entirely when the ssl option is undefined", () => {
     const c = buildRawPgConfig({ ...base }, "h", 5432, undefined, 5);
     expect("ssl" in c).toBe(false);

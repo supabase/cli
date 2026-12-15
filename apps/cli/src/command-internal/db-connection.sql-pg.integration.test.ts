@@ -173,7 +173,7 @@ const fakeStartupServer = (
   Effect.callback((resume) => {
     let sawSslRequest = false;
     let connectionCount = 0;
-    const startupParams: Record<string, string> = {};
+    let startupParams: Record<string, string> = {};
     const server = net.createServer((socket) => {
       connectionCount += 1;
       let sawStartup = false;
@@ -236,6 +236,7 @@ const fakeStartupServer = (
             } else {
               sawStartup = true;
               const fields = pending.toString("utf8", 8, length - 1).split("\0");
+              startupParams = {};
               for (let i = 0; i + 1 < fields.length; i += 2)
                 startupParams[fields[i] ?? ""] = fields[i + 1] ?? "";
               socket.write(Buffer.concat([AUTHENTICATION_OK, READY_FOR_QUERY]));
@@ -250,6 +251,16 @@ const fakeStartupServer = (
           pending = pending.subarray(length + 1);
           if (type === "Q") {
             socket.write(Buffer.concat([commandComplete("SELECT 1"), READY_FOR_QUERY]));
+          } else if (type === "S") {
+            socket.write(
+              Buffer.concat([
+                PARSE_COMPLETE,
+                BIND_COMPLETE,
+                NO_DATA,
+                commandComplete("SELECT 0"),
+                READY_FOR_QUERY,
+              ]),
+            );
           }
         }
       });
@@ -995,6 +1006,36 @@ describe("acquirePgPool", () => {
         Effect.ensuring(Effect.sync(server.close)),
       );
       expect(server.startupParams().application_name).toBe("url-probe");
+    }),
+  );
+
+  it.live("names the raw query session from PGAPPNAME too", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeStartupServer();
+      yield* Effect.gen(function* () {
+        const conn = yield* DbConnection;
+        const session = yield* conn.connect(
+          {
+            host: "127.0.0.1",
+            port: server.port,
+            user: "postgres",
+            password: "postgres",
+            database: "postgres",
+            sslmode: "disable",
+          },
+          { isLocal: true, dnsResolver: "native" },
+        );
+        yield* session.queryRaw("select 1");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide([
+          dbConnectionLayer.pipe(Layer.provide(BunServices.layer)),
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "raw-probe" } })),
+        ]),
+        Effect.ensuring(Effect.sync(server.close)),
+      );
+      expect(server.connectionCount()).toBe(2);
+      expect(server.startupParams().application_name).toBe("raw-probe");
     }),
   );
 });

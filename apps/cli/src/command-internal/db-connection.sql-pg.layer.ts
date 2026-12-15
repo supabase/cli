@@ -527,12 +527,16 @@ export function buildRawPgConfig(
   port: number,
   sslOption: boolean | ConnectionOptions | undefined,
   connectTimeoutSeconds: number,
+  envAppName?: string,
 ): Pg.ClientConfig {
   const hasOptions = mergedConnectionOptions(cfg) !== undefined;
+  const appName = cfg.runtimeParams?.application_name ?? envAppName;
   return {
     ...(hasOptions
       ? { connectionString: buildConnectionUrl(cfg, host, port) }
       : { host, port, user: cfg.user, password: cfg.password, database: cfg.database }),
+    /* a startup application_name beats `-c application_name` in options, so set it here */
+    ...(appName ? { application_name: appName } : {}),
     ...(sslOption === undefined ? {} : { ssl: sslOption }),
     connectionTimeoutMillis: connectTimeoutSeconds * 1000,
     keepAlive: true,
@@ -557,12 +561,12 @@ export function buildPoolConfig(
   stepDownRequired: boolean,
   envAppName?: string,
 ): Pg.PoolConfig {
+  const rawConfig = buildRawPgConfig(cfg, host, port, sslOption, connectTimeoutSeconds, envAppName);
   return {
-    ...buildRawPgConfig(cfg, host, port, sslOption, connectTimeoutSeconds),
+    ...rawConfig,
     idleTimeoutMillis: 0,
     max: 1,
-    /* a startup application_name beats `-c application_name` in options, so set it here */
-    application_name: (cfg.runtimeParams?.application_name ?? envAppName) || "@effect/sql-pg",
+    application_name: rawConfig.application_name || "@effect/sql-pg",
     ...(stepDownRequired ? { verify: poolStepDownVerify } : {}),
   };
 }
@@ -819,7 +823,7 @@ const acquirePgPoolConnection = (cfg: PgConnInput, { isLocal, dnsResolver }: DbC
         // that is rejected too ends the chain instead of moving on to the next host.
         triedTls: configs.slice(0, index + 1).some(isTlsConfig),
         isTlsDowngrade: index > 0 && !isTlsConfig(ssl) && isTlsConfig(configs[index - 1]),
-        rawConfig: buildRawPgConfig(cfg, dialHost, port, ssl, connectTimeoutSeconds),
+        rawConfig: buildRawPgConfig(cfg, dialHost, port, ssl, connectTimeoutSeconds, envAppName),
       })),
     );
 
