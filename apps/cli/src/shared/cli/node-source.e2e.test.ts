@@ -2,7 +2,8 @@
 // erasable TypeScript. The shipped binary never executes on Node, so this covers startup, the
 // stack owner process re-spawned through the source entrypoint, and the libpg-query wasm parser.
 import { NodeServices } from "@effect/platform-node";
-import { Effect, FileSystem, Path, Schema } from "effect";
+import { Config, Effect, FileSystem, Path, Schema } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { describe, expect, test } from "vitest";
 import {
   makeTempHome,
@@ -10,6 +11,7 @@ import {
   runSupabaseEffect,
   type RunResult,
 } from "../../../tests/helpers/cli.ts";
+import { withoutBunNodeShim } from "../../../tests/helpers/node-path.ts";
 
 const COMMAND_TIMEOUT_MS = 3 * 60_000;
 const TEST_TIMEOUT_MS = 8 * 60_000;
@@ -48,6 +50,22 @@ const succeeded = (result: RunResult, command: string) =>
   });
 
 describe("node source (e2e)", () => {
+  // The suite runs under `bun --bun`, whose `node` shim would run every command here on Bun.
+  test("runs its commands on Node rather than Bun", { timeout: COMMAND_TIMEOUT_MS }, () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const runtime = yield* spawner.string(
+          ChildProcess.make("node", ["-p", "process.versions.bun === undefined ? 'node' : 'bun'"], {
+            env: { PATH: withoutBunNodeShim(yield* Config.String("PATH")) },
+            extendEnv: false,
+          }),
+        );
+        expect(runtime.trim()).toBe("node");
+      }).pipe(Effect.provide(NodeServices.layer)),
+    ),
+  );
+
   test("prints its version and help", { timeout: COMMAND_TIMEOUT_MS }, () =>
     Effect.runPromise(
       Effect.gen(function* () {

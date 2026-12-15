@@ -7,18 +7,12 @@ import { Config, Effect, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { withoutBunNodeShim } from "../../tests/helpers/node-path.ts";
 import { collectText } from "./container-cli.ts";
 
 const fetchTlsUrl = pathToFileURL(fileURLToPath(new URL("./fetch-tls.ts", import.meta.url))).href;
 const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
-// `bun --bun` prepends a `node` shim that runs Bun; drop it so the child is the real Node.
-const realNodePath = Effect.gen(function* () {
-  const path = yield* Config.String("PATH");
-  return path
-    .split(":")
-    .filter((entry) => !entry.includes("bun-node"))
-    .join(":");
-});
+const realNodePath = Effect.map(Config.String("PATH"), withoutBunNodeShim);
 
 const NodeFetchResult = Schema.fromJsonString(
   Schema.Struct({

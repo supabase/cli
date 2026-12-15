@@ -26,6 +26,7 @@ import {
   registerTempHome,
   registerTempStackProject,
 } from "./stack-e2e-cleanup.ts";
+import { withoutBunNodeShim } from "./node-path.ts";
 import { activeStackPortPaths, setConfigValues } from "./jsonc-config.ts";
 
 export { stripAnsi } from "./ansi.ts";
@@ -682,6 +683,9 @@ const spawnSupabaseProgram = Effect.fnUntraced(function* (
     if (value !== undefined) env[key] = value;
   }
   const nodeSource = options?.nodeSource === true;
+  if (nodeSource && env["PATH"] !== undefined) {
+    env["PATH"] = withoutBunNodeShim(env["PATH"]);
+  }
   if (!nodeSource) {
     const artifactsExist =
       (yield* pathExists(fs, SHIM_PATH)) && (yield* pathExists(fs, BINARY_PATH));
