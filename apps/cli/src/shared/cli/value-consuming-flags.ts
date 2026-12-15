@@ -32,6 +32,7 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "algorithm",
   "attribute-mapping-file",
   "auth",
+  "code",
   "config",
   "custom-hostname",
   "db-allow-cidr",
@@ -79,6 +80,7 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "search",
   "secrets-scope",
   "secrets-scope:custom",
+  "session",
   "size",
   "source",
   "sql",
@@ -91,6 +93,7 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "timestamp",
   "to",
   "token",
+  "trace-id",
   "valid-for",
   "version",
   // Built by `issueOptionalTextFlag`, invisible to the static scan.

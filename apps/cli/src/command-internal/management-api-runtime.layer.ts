@@ -25,6 +25,7 @@ import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 import { telemetryStateLayer } from "../telemetry/telemetry-state.layer.ts";
 import { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
+import { recordFailureBeforeHandler } from "../telemetry/command-telemetry.ts";
 
 function managementApiRuntimeParts(subcommand: ReadonlyArray<string>) {
   const settings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
@@ -120,6 +121,9 @@ export function managementApiRuntimeLayer(subcommand: ReadonlyArray<string>) {
     // Exposed at the top level so handlers can log a swallowed, non-fatal error directly
     // (e.g. `secrets set`).
     debugLoggerLayer,
+  ).pipe(
+    Layer.tapCause((cause) => recordFailureBeforeHandler(cause)),
+    Layer.provide(runtime),
   );
 
   // Compile-time guarantee that the merged layer exposes every service a Management-API handler

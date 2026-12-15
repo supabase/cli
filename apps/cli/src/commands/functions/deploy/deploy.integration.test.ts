@@ -82,9 +82,9 @@ import {
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
 
 const functionsDeploy = (flags: FunctionsDeployFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...deployExecution }, flags, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "deploy"])]));
+  CommandExecutor.use((executor) => executor.run(deployExecution, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "deploy"])]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 

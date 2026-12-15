@@ -554,6 +554,13 @@ describe("respondToComplete", () => {
       });
     });
 
+    it("does not suggest legacy output formats for logs sources", () => {
+      expect(respondToComplete(rootCommand, ["__complete", "logs", "sources", "-o", ""])).toEqual({
+        candidates: [],
+        directive: CompletionDirective.NoFileComp,
+      });
+    });
+
     it("rejects a finished whoami -o value without changing --output-format", () => {
       expect(
         respondToComplete(rootCommand, ["__complete", "whoami", "-o", "json", "--deb"]),

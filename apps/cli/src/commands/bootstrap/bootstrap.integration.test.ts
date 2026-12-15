@@ -657,7 +657,7 @@ describe("bootstrap integration", () => {
       expect(s.loginApi.gotrueCallCount).toBe(1);
       expect(s.out.stdoutText).toContain(
         "Hello from Supabase! Press Enter to open browser and login automatically.\n" +
-          "Here is your login link in case browser did not open https://supabase.com/dashboard/cli/login?session_id=test-session-id&token_name=cli_test@host_123&public_key=04abcd\n\n" +
+          "Here is your login link in case browser did not open https://supabase.com/dashboard/cli/login?session_id=test-session-id&token_name=cli_test%40host_123&public_key=04abcd\n\n" +
           "Token cli_test@host_123 created successfully.\n\nYou are now logged in. Happy coding!\n",
       );
       expect(

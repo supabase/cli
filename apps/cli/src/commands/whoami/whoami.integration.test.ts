@@ -25,9 +25,7 @@ import {
 import { whoamiCommand, whoamiExecution, type WhoamiFlags } from "./whoami.command.ts";
 import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
 const whoami = (flags: WhoamiFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...whoamiExecution }, flags, Layer.empty),
-  ).pipe(
+  CommandExecutor.use((executor) => executor.run(whoamiExecution, flags, Layer.empty)).pipe(
     Effect.provideService(
       OutputFlagPolicy,
       Option.getOrThrow(Context.getOption(whoamiCommand.annotations, OutputFlagPolicy)),

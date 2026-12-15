@@ -2,7 +2,7 @@ import { DateTime, Option, Schema } from "effect";
 
 import { findNodeAtLocation, parseTree } from "jsonc-parser";
 
-export type MachineFormat = "json" | "stream-json" | "yaml" | "toml";
+export type MachineFormat = "json" | "stream-json" | "yaml" | "toml" | "env" | "text";
 
 export const MachineOutput = Schema.Struct({
   exitCode: Schema.Int,
@@ -40,7 +40,7 @@ export function normalizePgPort(format: MachineFormat, stdout: string, port: num
 const parseJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 export function normalizeStdout(format: MachineFormat, stdout: string, jsonSequence = false) {
-  if (format === "yaml" || format === "toml") return stdout;
+  if (format !== "json" && format !== "stream-json") return stdout;
   if (!stdout.endsWith("\n")) throw new Error("stdout must end with a newline");
   const body = stdout.slice(0, -1);
   if (format === "json") {

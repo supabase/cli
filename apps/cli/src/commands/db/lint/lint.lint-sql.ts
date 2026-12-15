@@ -8,12 +8,10 @@
  *   - `CHECK_SCHEMA_ALL_ERRORS_SCRIPT` — the same mass-check with
  *     `fatal_errors:=false`, used with `--ignore` so an ignored first error
  *     cannot hide later errors in the same function.
- *   - `LIST_SCHEMAS_SQL` + `MANAGED_SCHEMAS` — lists user
- *     schemas, used when `--schema` is omitted. The query is shared with the
- *     migra bash fallback and defined once in `db/shared/migra.ts`
- *     (`listSchemasSql`), re-exported here under this module's
- *     established constant name. The `\_` / `pg\_%` escapes are preserved
- *     exactly — they are `LIKE` patterns.
+ *   - `LIST_SCHEMAS_SQL` — lists user schemas, used when `--schema` is
+ *     omitted. The query is shared with the migra bash fallback and defined
+ *     once in `db/shared/migra.ts` (`listSchemasSql`), re-exported here under
+ *     this module's established constant name.
  */
 
 export { listSchemasSql as LIST_SCHEMAS_SQL } from "../shared/migra.ts";
@@ -35,22 +33,3 @@ export const CHECK_SCHEMA_SCRIPT = checkSchemaScript("format:='json'");
 export const CHECK_SCHEMA_ALL_ERRORS_SCRIPT = checkSchemaScript(
   "format:='json', fatal_errors:=false",
 );
-
-/**
- * Postgres-managed schemas excluded from the user-schema listing. These are
- * `LIKE` patterns bound as the `$1` text[] parameter — the `\_` / `pg\_%`
- * escapes are intentional.
- */
-export const MANAGED_SCHEMAS: ReadonlyArray<string> = [
-  String.raw`information\_schema`,
-  String.raw`pg\_%`,
-  String.raw`\_analytics`,
-  String.raw`\_realtime`,
-  String.raw`\_supavisor`,
-  "pgbouncer",
-  "pgmq",
-  "pgsodium",
-  "pgtle",
-  String.raw`supabase\_migrations`,
-  "vault",
-];

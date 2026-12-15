@@ -64,9 +64,9 @@ import {
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 
 const functionsDownload = (flags: FunctionsDownloadFlags, required = Layer.empty) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...downloadExecution }, flags, required),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "download"])]));
+  CommandExecutor.use((executor) => executor.run(downloadExecution, flags, required)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "download"])]),
+  );
 
 const PROJECT_ID = "abcdefghijklmnopqrst";
 

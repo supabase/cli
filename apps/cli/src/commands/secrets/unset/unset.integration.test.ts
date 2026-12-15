@@ -33,9 +33,9 @@ import {
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
 
 const secretsUnset = (flags: SecretsUnsetFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...secretsUnsetDeclaration }, flags, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["secrets", "unset"])]));
+  CommandExecutor.use((executor) => executor.run(secretsUnsetDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["secrets", "unset"])]),
+  );
 
 type SecretsList = typeof V1ListAllSecretsOutput.Type;
 
