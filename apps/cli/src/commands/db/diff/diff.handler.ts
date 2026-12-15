@@ -364,12 +364,16 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
                 );
               }
               return yield* hostedEndpoint(projectRefTarget ?? { _tag: "Linked" }).pipe(
+                // Swap the resolver's `--remote=<ref>` hint, which explicit mode rejects. An error
+                // without a hint (an auth or API failure) is left as it is.
                 Effect.catchTag("ProjectRefNotLinkedError", (error) =>
                   Effect.fail(
-                    new ProjectRefNotLinkedError({
-                      message: error.message,
-                      suggestion: unlinkedRemoteSuggestion(flag),
-                    }),
+                    error.suggestion === undefined
+                      ? error
+                      : new ProjectRefNotLinkedError({
+                          message: error.message,
+                          suggestion: unlinkedRemoteSuggestion(flag),
+                        }),
                   ),
                 ),
               );
