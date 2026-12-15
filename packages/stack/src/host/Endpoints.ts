@@ -231,6 +231,15 @@ const postgresUrl = (
 ) =>
   `postgresql://${encodeURIComponent(role)}:${encodeURIComponent(password)}@${host}:${port}/${database}`;
 
+const databaseUrlOutputs = [
+  ["databaseUrl", "supabase_admin", "postgres"],
+  ["functionsDatabaseUrl", "postgres", "postgres"],
+  ["authenticatorUrl", "authenticator", "postgres"],
+  ["authDatabaseUrl", "supabase_auth_admin", "postgres"],
+  ["storageDatabaseUrl", "supabase_storage_admin", "postgres"],
+  ["internalDatabaseUrl", "supabase_admin", "_supabase"],
+] as const;
+
 interface EndpointAddress {
   readonly host: string;
   readonly port: number;
@@ -270,14 +279,7 @@ export const outputsFor = <E>(
       Effect.map(({ host, port }) => `smtp://${host}:${port}`),
     );
   if (creation.service === "database" && endpointNames(creation).includes("sql")) {
-    for (const [name, role, database] of [
-      ["databaseUrl", "supabase_admin", "postgres"],
-      ["functionsDatabaseUrl", "postgres", "postgres"],
-      ["authenticatorUrl", "authenticator", "postgres"],
-      ["authDatabaseUrl", "supabase_auth_admin", "postgres"],
-      ["storageDatabaseUrl", "supabase_storage_admin", "postgres"],
-      ["internalDatabaseUrl", "supabase_admin", "_supabase"],
-    ] as const)
+    for (const [name, role, database] of databaseUrlOutputs)
       outputs[name] = address("sql", "runtime").pipe(
         Effect.zipWith(current.pipe(Effect.flatMap(databasePassword)), ({ host, port }, value) =>
           postgresUrl(host, port, role, value, database),
@@ -316,14 +318,7 @@ export const credentialsFor = Effect.fn("Endpoints.credentialsFor")(function* <E
   if (creation.service === "database" && endpointNames(creation).includes("sql")) {
     const { host, port } = yield* address("sql", from);
     const value = yield* databasePassword(creation);
-    for (const [name, role, database] of [
-      ["databaseUrl", "supabase_admin", "postgres"],
-      ["functionsDatabaseUrl", "postgres", "postgres"],
-      ["authenticatorUrl", "authenticator", "postgres"],
-      ["authDatabaseUrl", "supabase_auth_admin", "postgres"],
-      ["storageDatabaseUrl", "supabase_storage_admin", "postgres"],
-      ["internalDatabaseUrl", "supabase_admin", "_supabase"],
-    ] as const)
+    for (const [name, role, database] of databaseUrlOutputs)
       credentials[name] = postgresUrl(host, port, role, value, database);
   }
   return credentials;
