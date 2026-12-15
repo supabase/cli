@@ -63,7 +63,7 @@ export interface ProjectCreateInput {
    * `bootstrap` suppresses it since it emits its own top-level result instead.
    */
   readonly emitStructuredResult: boolean;
-  readonly emitResult?: boolean;
+  readonly emitProjectToStdout?: boolean;
   /** Shows coding agents follow-up commands; `bootstrap` leaves it off and continues its own setup. */
   readonly showAgentNextSteps?: boolean;
   /** Proof the caller already confirmed the create; without it the core asks before the POST. */
@@ -185,7 +185,7 @@ export const projectCreateCore = Effect.fn("ProjectCreate.run")(function* (
     yield* emitNudge(renderProjectCreateNextSteps(id, cliSettings.projectHost));
   }
 
-  if (input.emitResult === false) return result;
+  if (input.emitProjectToStdout === false) return result;
 
   const outputFlagFormat = Option.getOrUndefined(outputFlag);
   if (outputFlagFormat === "json") {
