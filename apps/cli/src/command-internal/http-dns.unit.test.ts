@@ -51,14 +51,15 @@ describe("buildDohRequest", () => {
 
 describe("dohFetch", () => {
   type CapturedCall = {
+    input: string | URL | Request;
     url: string;
-    init: RequestInit & { tls?: { serverName: string } };
+    init: BunFetchRequestInit;
   };
 
   function makeFakeFetch(captured: CapturedCall[]): typeof globalThis.fetch {
-    const fn = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const fn = (input: string | URL | Request, init?: BunFetchRequestInit): Promise<Response> => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      captured.push({ url, init: (init ?? {}) as CapturedCall["init"] });
+      captured.push({ input, url, init: init ?? {} });
       return Promise.resolve(new Response("ok", { status: 200 }));
     };
     return fn as typeof globalThis.fetch;
@@ -151,6 +152,51 @@ describe("dohFetch", () => {
       expect(headers.get("host")).toBe("api.supabase.com");
     }),
   );
+
+  it.effect("preserves Request options and applies explicit init overrides", () => {
+    const controller = new AbortController();
+
+    return Effect.gen(function* () {
+      const captured: CapturedCall[] = [];
+      const request = new Request("https://api.supabase.com/v1/projects", {
+        method: "POST",
+        body: "sample",
+        headers: { authorization: "Bearer request", "x-request": "yes" },
+        signal: controller.signal,
+      });
+      const fetchFn = dohFetch({
+        dnsResolver: "https",
+        resolver: makeFakeResolver(["203.0.113.10"]),
+        innerFetch: makeFakeFetch(captured),
+      });
+
+      yield* Effect.promise(() =>
+        fetchFn(request, {
+          headers: { authorization: "Bearer override", "x-init": "yes" },
+          tls: { serverName: "override.example.com" },
+        }),
+      );
+
+      const call = captured[0]!;
+      const sent =
+        call.input instanceof Request
+          ? new Request(call.input, call.init)
+          : new Request(call.input.toString(), call.init);
+      expect(sent.method).toBe("POST");
+      expect(sent.url).toBe("https://203.0.113.10/v1/projects");
+      expect(sent.body).not.toBeNull();
+      expect(yield* Effect.promise(() => sent.text())).toBe("sample");
+      expect(sent.signal.aborted).toBe(false);
+      controller.abort();
+      expect(sent.signal.aborted).toBe(true);
+      const headers = new Headers(call.init.headers);
+      expect(headers.get("authorization")).toBe("Bearer override");
+      expect(headers.get("x-request")).toBe(null);
+      expect(headers.get("x-init")).toBe("yes");
+      expect(headers.get("host")).toBe("api.supabase.com");
+      expect(call.init.tls?.serverName).toBe("api.supabase.com");
+    });
+  });
 
   it.effect("cancels an in-flight DoH resolution when the request signal aborts", () => {
     // Ctrl-C or a caller timeout during the DNS lookup must not leave the

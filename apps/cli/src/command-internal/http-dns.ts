@@ -57,7 +57,7 @@ export function buildDohRequest(originalUrl: string, resolvedIp: string): DohReq
  * `preconnect` namespace member, so tests can pass a plain function as
  * `innerFetch` without stubbing `preconnect`.
  */
-type FetchFn = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+type FetchFn = (input: string | URL | Request, init?: BunFetchRequestInit) => Promise<Response>;
 
 /** Options for `dohFetch`. All fields are injectable for testing. */
 export interface DohFetchOptions {
@@ -133,20 +133,20 @@ export function dohFetch(opts: DohFetchOptions): typeof globalThis.fetch {
         // (supabase-js), or an entries array; spreading a `Headers` instance yields
         // zero entries, so rebuild through the constructor. A `Request` input with
         // no `init.headers` carries its headers on the request itself.
-        const headers = new Headers(
-          init?.headers ?? (input instanceof Request ? input.headers : undefined),
-        );
+        const request = input instanceof Request ? input : undefined;
+        const headers = new Headers(init?.headers ?? request?.headers);
         headers.set("Host", hostHeader);
         // Bun's fetch sends `tls.serverName` as the SNI extension and validates
         // the peer certificate against it, not against the IP used as the URL
         // authority.
+        const rewrittenInput = request ? new Request(url, request) : url;
         const rewrittenInit: BunFetchRequestInit = {
           ...init,
           headers,
-          tls: { serverName },
+          tls: { ...init?.tls, serverName },
         };
 
-        return yield* Effect.promise(() => innerFetch(url, rewrittenInit));
+        return yield* Effect.promise(() => innerFetch(rewrittenInput, rewrittenInit));
       }),
     );
 
