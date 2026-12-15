@@ -195,9 +195,10 @@ const decodeRpcTag = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ tag: Schema.String })),
 );
 
-const noBodyTimeoutAgent = new Agent({ bodyTimeout: 0 });
+// The owner sends a stream's headers with its first record, so a quiet stream needs no header timeout either.
+const noIdleTimeoutAgent = new Agent({ bodyTimeout: 0, headersTimeout: 0 });
 
-/** Bun's `timeout` and Node's undici body timeout each fail a response idle for minutes, but a stream such as a running command can be silent longer. */
+/** Bun's `timeout` and Node's undici header and body timeouts each fail a response idle for minutes, but a stream such as a running command can be silent longer. */
 const withoutIdleTimeoutForStreams = <A, E, R>(
   response: Effect.Effect<A, E, R>,
   request: HttpClientRequest.HttpClientRequest,
@@ -213,7 +214,7 @@ const withoutIdleTimeoutForStreams = <A, E, R>(
         } = {
           ...Option.getOrUndefined(init),
           timeout: false,
-          dispatcher: noBodyTimeoutAgent,
+          dispatcher: noIdleTimeoutAgent,
         };
         return Effect.provideService(response, FetchHttpClient.RequestInit, noIdleTimeout);
       })
