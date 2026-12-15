@@ -20,6 +20,7 @@ import { logsSources } from "./logs-sources.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
 import { inventoryVariants } from "./inventory-variants.scenario.ts";
 import { orgsList, orgsListRaw } from "./orgs-list.scenario.ts";
+import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
 import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import { secretsSet, secretsUnset } from "./secrets.scenario.ts";
 import { servicesInventory } from "./services-inventory.scenario.ts";
@@ -51,6 +52,7 @@ export const scenarios: readonly Scenario[] = [
   hostedInventory,
   inventoryVariants,
   logsSources,
+  projectsApiKeys,
   projectsList,
   projectsListRaw,
   secretsSet,
