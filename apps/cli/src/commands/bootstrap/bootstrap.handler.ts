@@ -98,7 +98,7 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
 
   const isText = output.format === "text";
   const debug = yield* DebugFlag;
-  const retry = bootstrapRetrySchedule(retrySchedule, debug, output);
+  const retry = bootstrapRetrySchedule({ schedule: retrySchedule, debug, output });
 
   // Restores the original cwd once bootstrap returns, since `process.chdir` below is a global
   // process mutation; every step reads its own `workdir` var, never `process.cwd()`, so nothing
@@ -413,13 +413,13 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
           toml,
           preapproved: Option.some(consent),
           emitStructuredResult: false,
-          connectRetry: bootstrapRetrySchedule<DbConnectError>(
-            retrySchedule,
+          connectRetry: bootstrapRetrySchedule<DbConnectError>({
+            schedule: retrySchedule,
             debug,
             output,
-            (error) => error.retryable === true || error.projectNotReady === true,
+            shouldRetry: (error) => error.retryable === true || error.projectNotReady === true,
             span,
-          ),
+          }),
         }).pipe(Effect.withParentSpan(span)),
       );
 

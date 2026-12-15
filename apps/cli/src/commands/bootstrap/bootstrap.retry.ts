@@ -19,14 +19,15 @@ export const bootstrapBackoff = Schedule.exponential("3 seconds", 1.5).pipe(
 
 // Each retry driver starts its own attempt count. Count the terminal failure too,
 // but only print a notice when another attempt will actually run.
-export const bootstrapRetrySchedule = <E = unknown>(
-  retrySchedule: Schedule.Schedule<unknown, E>,
-  debug: boolean,
-  output: Output["Service"],
-  shouldRetry: (error: E) => boolean = () => true,
-  span?: Tracer.Span,
-) =>
-  retrySchedule.pipe(
+export const bootstrapRetrySchedule = <E = unknown>(options: {
+  readonly schedule: Schedule.Schedule<unknown, E>;
+  readonly debug: boolean;
+  readonly output: Output["Service"];
+  readonly shouldRetry?: (error: E) => boolean;
+  readonly span?: Tracer.Span;
+}) => {
+  const { schedule, debug, output, shouldRetry = () => true, span } = options;
+  return schedule.pipe(
     Schedule.tap(({ attempt }) =>
       span === undefined
         ? Effect.annotateCurrentSpan("retry.failure_count", attempt)
@@ -43,6 +44,7 @@ export const bootstrapRetrySchedule = <E = unknown>(
           ),
     ),
   );
+};
 
 function stringifyError(error: unknown): string {
   if (typeof error === "object" && error !== null && "message" in error) {

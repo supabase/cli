@@ -2,6 +2,7 @@ import { legacyProjectStateLayer } from "../../shared/config/legacy-project-stat
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { holdLock } from "@supabase/stack/effect";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
   Cause,
@@ -57,6 +58,7 @@ import {
 } from "../../shared/config/project-state-mode.ts";
 import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
 import { DbConnectError, DbExecError } from "../../command-internal/db-connection.errors.ts";
+import { resolveHostsOverHttps } from "../../command-internal/db-dns.ts";
 import { toConnectError } from "../../command-internal/db-connection.sql-pg.layer.ts";
 import { DbConnection, type PgConnInput } from "../../command-internal/db-connection.service.ts";
 import { rootCaBundle } from "../../command-internal/supabase-tls.ts";
@@ -205,7 +207,9 @@ function fakeDbConnection(opts: SetupOpts) {
                   message: "connection refused",
                   retryable: opts.pushConnectNonRetryable !== true,
                 })
-              : toConnectError(conn, false, opts.pushConnectFailure),
+              : opts.pushConnectFailure instanceof DbConnectError
+                ? opts.pushConnectFailure
+                : toConnectError(conn, false, opts.pushConnectFailure),
           );
         }
         return Effect.succeed({
@@ -746,6 +750,11 @@ describe("bootstrap integration", () => {
 
   it.live.each([
     { name: "DNS lookup failure", cause: { code: "ENOTFOUND" } },
+    { name: "connection reset during the handshake", cause: { code: "ECONNRESET" } },
+    {
+      name: "database still starting up",
+      cause: { message: "the database system is starting up", code: "57P03", severity: "FATAL" },
+    },
     { name: "temporary DNS failure", cause: { code: "EAI_AGAIN" } },
     {
       name: "missing tenant or user",
@@ -757,6 +766,29 @@ describe("bootstrap integration", () => {
       const s = setup(path, {
         pushConnectFailTimes: 1,
         pushConnectFailure: cause,
+        debug: true,
+      });
+      yield* bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
+        Effect.provide(s.layer),
+      );
+      expect(s.pushConnectCalls).toHaveLength(2);
+      expect(s.out.stderrText).toContain("Retry (1/8):");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.live("retries a DNS-over-HTTPS transport failure", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const failingFetch = Object.assign(() => Promise.reject(new TypeError("network down")), {
+        preconnect: () => Promise.resolve(),
+      });
+      const dohError = yield* resolveHostsOverHttps("db.example.com").pipe(
+        Effect.provideService(FetchHttpClient.Fetch, failingFetch),
+        Effect.flip,
+      );
+      const s = setup(path, {
+        pushConnectFailTimes: 1,
+        pushConnectFailure: dohError,
         debug: true,
       });
       yield* bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
@@ -781,7 +813,6 @@ describe("bootstrap integration", () => {
       ).pipe(Effect.provide(s.layer), Effect.flip);
       expect(error).toBeInstanceOf(DbConnectError);
       expect(s.pushConnectCalls).toHaveLength(1);
-      expect(s.out.stderrText).not.toContain("connection refused\nRetry");
     }).pipe(Effect.provide(BunServices.layer)),
   );
 

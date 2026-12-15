@@ -49,7 +49,7 @@ describe("bootstrapBackoff", () => {
         Effect.gen(function* () {
           const output = yield* Output;
           const step = yield* Schedule.toStep(
-            bootstrapRetrySchedule(bootstrapBackoff, true, output, undefined, span),
+            bootstrapRetrySchedule({ schedule: bootstrapBackoff, debug: true, output, span }),
           );
           yield* step(0, BOOM).pipe(
             Pull.catchDone(() => Effect.die("unexpected first completion")),
@@ -75,7 +75,11 @@ const runNotify = (opts: { debug: boolean; error?: unknown }) => {
   const out = mockOutput({ format: "text" });
   return Effect.gen(function* () {
     const output = yield* Output;
-    const schedule = bootstrapRetrySchedule(Schedule.forever, opts.debug, output);
+    const schedule = bootstrapRetrySchedule({
+      schedule: Schedule.forever,
+      debug: opts.debug,
+      output,
+    });
     yield* Effect.fail(opts.error ?? BOOM).pipe(Effect.retry(schedule), Effect.exit);
     return out;
   }).pipe(Effect.provide(out.layer));

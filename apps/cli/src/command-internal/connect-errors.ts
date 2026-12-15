@@ -509,11 +509,18 @@ export function isIPv6ConnectivityErrorCause(error: unknown): boolean {
   return isIPv6ConnectivityError(error instanceof Error ? error.message : String(error));
 }
 
-/** Fresh hosted projects can briefly fail DNS resolution or pooler tenant lookup. */
+/**
+ * Fresh hosted projects can briefly fail DNS resolution, reset the pooler handshake, report
+ * `cannot_connect_now`, or fail pooler tenant lookup. Only the bootstrap connect retry reads this.
+ */
 export function isProjectNotReadyConnectError(error: unknown): boolean {
   const cause = deepestConnectCause(error);
   return (
-    (hasStringCode(cause) && (cause.code === "ENOTFOUND" || cause.code === "EAI_AGAIN")) ||
+    (hasStringCode(cause) &&
+      (cause.code === "ENOTFOUND" ||
+        cause.code === "EAI_AGAIN" ||
+        cause.code === "ECONNRESET" ||
+        cause.code === "57P03")) ||
     collectConnectErrorText(error).includes("Tenant or user not found")
   );
 }

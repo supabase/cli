@@ -64,14 +64,14 @@ export function resolveHostsOverHttps(host: string): Effect.Effect<string[], DbC
       HttpClientRequest.get(`${CF_DOH_URL}?name=${encodeURIComponent(host)}`).pipe(
         HttpClientRequest.setHeader("accept", "application/dns-json"),
       ),
-    ).pipe(Effect.mapError((error) => resolveError(error.reason.cause)));
+    ).pipe(Effect.mapError((error) => resolveError(error.reason.cause, true)));
     yield* Effect.annotateCurrentSpan("http.response.status_code", response.status);
     if (response.status !== 200) {
       const projectNotReady = response.status === 429 || response.status >= 500;
       return yield* resolveError(`unexpected DNS query status ${response.status}`, projectNotReady);
     }
     const body = yield* response.arrayBuffer.pipe(
-      Effect.mapError((error) => resolveError(error.reason.cause)),
+      Effect.mapError((error) => resolveError(error.reason.cause, true)),
     );
     const payload = yield* Effect.tryPromise({
       try: (): Promise<unknown> => new Response(body).json(),
