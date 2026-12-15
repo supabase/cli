@@ -211,10 +211,9 @@ Reporting the arm reads the cache file only. No event asks for flags.
 An ID with no saved key on this machine is omitted, so a mistyped `--session` value is never sent.
 The private key, the access token and the `--code` value are never sent.
 
-When the not-logged-in error comes from a command's handler, the flag is read before
+On a not-logged-in error, from a command's handler or its runtime layer, the flag is read before
 `cli_command_executed` is sent, so that event carries `relay_login_arm` and the exposure event
-carries the command. When it comes from the command's runtime layer, such as a missing access
-token, there is no `cli_command_executed` event and the exposure event names no command.
+carries the command.
 
 ## Shared Properties and Identity
 
