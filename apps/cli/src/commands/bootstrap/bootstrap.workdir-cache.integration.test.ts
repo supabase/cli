@@ -269,6 +269,7 @@ describe("bootstrap linked-project cache location", () => {
           remote: Option.none(),
           projectRef: Option.none(),
           newProject: false,
+          templateSha: Option.none(),
           password: Option.some("s3cret"),
         };
 

@@ -99,8 +99,8 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       for (const [label, value] of [
         ["readinessPath", readinessPath],
         ["launchPath", launchPath],
-      ]) {
-        if (value === undefined || !isAppPath(value))
+      ] as const) {
+        if (!isAppPath(value))
           return yield* invalid(
             `Hosted ${label} must be an absolute path without a host, query, fragment or traversal segments.`,
           );
@@ -110,8 +110,20 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         catch: () => invalid("Hosted templates require a valid GitHub source URL."),
       });
       if (!isGithubTemplateUrl(templateUrl)) {
-        return yield* invalid("Hosted templates require an HTTPS GitHub tree source URL.");
+        return yield* invalid(
+          "Hosted templates require an HTTPS GitHub tree source URL pinned to a full 40-character commit SHA.",
+        );
       }
+      const [, , , , commit] = templateUrl.pathname.split("/");
+      if (
+        Option.isSome(flags.templateSha) &&
+        (!/^[a-f0-9]{40}$/i.test(flags.templateSha.value) ||
+          flags.templateSha.value.toLowerCase() !== commit?.toLowerCase())
+      )
+        return yield* invalid(
+          "Hosted template source does not match the approved --template-sha commit.",
+        );
+      const sourceDescription = `Hosted source: ${templateUrl.href}`;
       const bucketNames = (manifest.storage ?? []).map((bucket) => bucket.name);
       if (
         new Set(bucketNames).size !== bucketNames.length ||
@@ -275,12 +287,15 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       }
       if (entry.secrets_scope === undefined)
         return yield* invalid("Hosted compute must explicitly configure secrets_scope.");
-      if (
-        parseComputeSecretsScope(
-          typeof entry.secrets_scope === "string" ? entry.secrets_scope : [...entry.secrets_scope],
-        ) === undefined
-      )
+      const secretsScope = parseComputeSecretsScope(
+        typeof entry.secrets_scope === "string" ? entry.secrets_scope : [...entry.secrets_scope],
+      );
+      if (secretsScope === undefined)
         return yield* invalid("Hosted compute must configure a valid secrets_scope.");
+      if (secretsScope === "all" || secretsScope === "supabase")
+        return yield* invalid(
+          'Hosted compute secrets_scope must be "none" or an explicit list of names.',
+        );
       const project = {
         projectRoot: workdir,
         supabaseDir: path.join(workdir, "supabase"),
@@ -297,6 +312,10 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       });
       const migrations =
         manifest.migrations === true ? yield* prepareHostedMigrations(workdir) : [];
+      yield* output.raw(
+        `${sourceDescription}\nHosted secrets scope: ${JSON.stringify(secretsScope)}\n`,
+        "stderr",
+      );
       const pendingInputs = yield* collectHostedInputs({
         projectRef,
         secretsScope: entry.secrets_scope,
@@ -543,7 +562,7 @@ const isAppPath = (value: string): boolean => {
 
 const isGithubTemplateUrl = (url: URL): boolean => {
   const trustedHost = url.protocol === "https:" && url.hostname === "github.com";
-  const treePath = /^\/[^/]+\/[^/]+\/tree\/[^/]+\/.+/.test(url.pathname);
+  const treePath = /^\/[^/]+\/[^/]+\/tree\/[a-f0-9]{40}\/[^/]+(?:\/[^/]+)*\/?$/i.test(url.pathname);
   const anonymousUrl = url.username.length === 0 && url.password.length === 0;
-  return trustedHost && treePath && anonymousUrl;
+  return trustedHost && treePath && anonymousUrl && url.search === "" && url.hash === "";
 };

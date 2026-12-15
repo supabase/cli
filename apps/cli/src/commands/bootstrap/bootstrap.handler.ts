@@ -119,6 +119,12 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
       });
     }
 
+    if (Option.isSome(flags.templateSha)) {
+      return yield* new BootstrapInvalidTemplateError({
+        message: "--template-sha applies only to hosted templates.",
+      });
+    }
+
     if (flags.newProject || Option.isSome(flags.remote) || Option.isSome(flags.projectRef)) {
       return yield* new BootstrapInvalidTemplateError({
         message: "Project selectors and --new-project apply only to hosted templates.",

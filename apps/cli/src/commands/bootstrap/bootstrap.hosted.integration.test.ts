@@ -53,7 +53,7 @@ const IMMEDIATE = Schedule.recurs(1);
 const STARTER: StarterTemplate & { readonly hosted: HostedTemplateManifest } = {
   name: "hosted-demo",
   description: "Hosted fixture",
-  url: "https://github.com/example/starters/tree/main/demo",
+  url: "https://github.com/example/starters/tree/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/demo",
   start: "echo must-never-run",
   hosted: { compute: "web", migrations: false, readinessPath: "/health" },
 };
@@ -64,6 +64,7 @@ function flags(overrides: Partial<BootstrapFlags> = {}): BootstrapFlags {
     remote: Option.some({ _tag: "Ref", ref: COMPUTE_PROJECT_REF }),
     projectRef: Option.none(),
     newProject: false,
+    templateSha: Option.none(),
     password: Option.none(),
     ...overrides,
   };
@@ -105,11 +106,13 @@ function fixture(
     const opened: string[] = [];
     const statements: string[] = [];
     const batches: string[][] = [];
+    const downloadUrls: string[] = [];
     const downloads: string[] = [];
     const templates = Layer.succeed(TemplateService, {
       listSamples: Effect.succeed([starter]),
       download: Effect.fn("HostedFixture.download")(function* (_url: string, dir: string) {
         downloads.push(dir);
+        downloadUrls.push(_url);
         if (starter.hosted.migrations) {
           yield* fs.makeDirectory(path.join(dir, "supabase", "migrations"), { recursive: true });
           yield* fs.writeFileString(
@@ -143,6 +146,7 @@ function fixture(
       ...compute,
       project,
       downloads,
+      downloadUrls,
       opened,
       statements,
       batches,
@@ -250,6 +254,70 @@ function deploymentRoutes(name = "web", projectRef = COMPUTE_PROJECT_REF): Compu
 }
 
 describe("hosted bootstrap", () => {
+  it.effect.each(["main", "abc123", "a".repeat(39)])(
+    "rejects mutable source %s before download",
+    (ref) =>
+      Effect.gen(function* () {
+        const starter = { ...STARTER, url: `https://github.com/example/starters/tree/${ref}/demo` };
+        const test = yield* fixture({}, true, starter);
+        const error = yield* bootstrapHosted(starter, flags()).pipe(
+          Effect.provide(test.layer),
+          Effect.flip,
+        );
+        expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(test.downloads).toEqual([]);
+        expect(test.http.requests).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("rejects a catalog commit different from the approved SHA", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture();
+      const error = yield* bootstrapHosted(
+        STARTER,
+        flags({ templateSha: Option.some("b".repeat(40)) }),
+      ).pipe(Effect.provide(test.layer), Effect.flip);
+      expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+      expect(error.message).toContain("approved");
+      expect(test.downloads).toEqual([]);
+      expect(test.http.requests).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("rejects approved source flag for a legacy starter", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture();
+      const error = yield* bootstrap(
+        flags({
+          template: Option.some("scratch"),
+          templateSha: Option.some("a".repeat(40)),
+          remote: Option.none(),
+        }),
+      ).pipe(Effect.provide(test.layer), Effect.flip);
+      expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+      expect(error.message).toContain("only to hosted");
+      expect(test.downloads).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect.each(["all", "supabase", " ALL ", " SUPABASE "])(
+    "rejects broad hosted secrets scope %s",
+    (scope) =>
+      Effect.gen(function* () {
+        const test = yield* fixture(deploymentRoutes(), true, STARTER, true, undefined, {
+          config: `[compute.web]\nruntime = "node"\nsize = "2gb"\nexposure = "public"\nsecrets_scope = "${scope}"\n`,
+        });
+        const error = yield* bootstrapHosted(STARTER, flags()).pipe(
+          Effect.provide(test.layer),
+          Effect.flip,
+        );
+        expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
+        expect(error.message).toContain("explicit list");
+        expect(test.out.promptConfirmCalls).toEqual([]);
+        expect(test.http.requests.every((request) => request.method === "GET")).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
   it.effect("defaults existing-project consent to no and leaves a declined workdir untouched", () =>
     Effect.gen(function* () {
       const test = yield* fixture(deploymentRoutes(), true, STARTER, true, undefined, {
@@ -421,7 +489,9 @@ describe("hosted bootstrap", () => {
   it.effect("deploys the catalog entry then reports its existing app without redeploying", () =>
     Effect.gen(function* () {
       const test = yield* fixture(deploymentRoutes());
-      yield* bootstrap(flags()).pipe(Effect.provide(test.layer));
+      yield* bootstrap(flags({ templateSha: Option.some("A".repeat(40)) })).pipe(
+        Effect.provide(test.layer),
+      );
       expect(test.opened).toEqual([]);
       expect(test.out.messages).toContainEqual(
         expect.objectContaining({
@@ -431,6 +501,9 @@ describe("hosted bootstrap", () => {
       );
       expect(test.out.promptTextCalls).toEqual([]);
       expect(test.downloads).toHaveLength(1);
+      expect(test.downloadUrls).toEqual([STARTER.url]);
+      expect(test.out.stderrText).toContain(`Hosted source: ${STARTER.url}`);
+      expect(test.out.stderrText).toContain('Hosted secrets scope: "none"');
       expect(test.http.routeKeys).toContain("PUT /context.tar.gz");
       const firstRequests = test.http.requests.length;
       yield* bootstrap(flags()).pipe(Effect.provide(test.layer));

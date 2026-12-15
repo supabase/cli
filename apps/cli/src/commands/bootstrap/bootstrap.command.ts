@@ -28,6 +28,10 @@ const config = {
     Argument.withDescription("Name of the starter template to bootstrap from."),
     Argument.optional,
   ),
+  templateSha: Flag.String("template-sha").pipe(
+    Flag.withDescription("Require the hosted template source to match this full Git commit SHA."),
+    Flag.optional,
+  ),
   newProject: Flag.Boolean("new-project").pipe(
     Flag.withDescription("Create a new project for a hosted template."),
     Flag.withDefault(false),
@@ -95,7 +99,7 @@ export const bootstrapCommand = Command.make("bootstrap", config).pipe(
               "the new project's direct database host is unreachable (IPv4-only network): the migration push connects through the pooler URL this call saves, and without it fails",
           },
         ],
-        noApiEffectFlags: ["password", "new-project"],
+        noApiEffectFlags: ["password", "new-project", "template-sha"],
       },
       withContext(dbConfigNamedProject, "applying hosted template migrations"),
       organizationPicker,

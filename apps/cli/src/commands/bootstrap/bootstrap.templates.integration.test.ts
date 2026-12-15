@@ -66,6 +66,7 @@ interface DownloadEntry {
 }
 
 function setupDownload(listings: Readonly<Record<string, ReadonlyArray<DownloadEntry>>>) {
+  const refs: Array<string | null> = [];
   const httpLayer = Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request: HttpClientRequest.HttpClientRequest) => {
@@ -78,6 +79,7 @@ function setupDownload(listings: Readonly<Record<string, ReadonlyArray<DownloadE
           ),
         );
       }
+      refs.push(url.searchParams.get("ref"));
       const contentPath = decodeURIComponent(
         url.pathname.replace(/^\/repos\/[^/]+\/[^/]+\/contents\/?/, ""),
       );
@@ -99,7 +101,7 @@ function setupDownload(listings: Readonly<Record<string, ReadonlyArray<DownloadE
     Layer.provide(mockOutput().layer),
     Layer.provide(BunServices.layer),
   );
-  return { layer };
+  return { layer, refs };
 }
 
 describe("bootstrap template service", () => {
@@ -153,28 +155,38 @@ describe("bootstrap template service", () => {
     }).pipe(Effect.provide(s.layer));
   });
 
-  it.effect("downloads a template tree below its root into the target directory", () => {
-    const s = setupDownload({
-      "examples/app": [
-        { type: "file", path: "examples/app/a.txt", download_url: "https://files.test/a.txt" },
-        { type: "dir", path: "examples/app/sub" },
-      ],
-      "examples/app/sub": [
-        { type: "file", path: "examples/app/sub/b.txt", download_url: "https://files.test/b.txt" },
-      ],
-    });
-    return Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const targetDir = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-bootstrap-tpl-dl-" });
-      const service = yield* TemplateService;
-      yield* service.download("https://github.com/o/r/tree/main/examples/app", targetDir);
-      expect(yield* fs.readFileString(path.join(targetDir, "a.txt"))).toBe("content of /a.txt");
-      expect(yield* fs.readFileString(path.join(targetDir, "sub", "b.txt"))).toBe(
-        "content of /b.txt",
-      );
-    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(s.layer, BunServices.layer)));
-  });
+  it.effect.each(["main", "a".repeat(40)])(
+    "downloads a template tree using ref %s for every directory",
+    (ref) => {
+      const s = setupDownload({
+        "examples/app": [
+          { type: "file", path: "examples/app/a.txt", download_url: "https://files.test/a.txt" },
+          { type: "dir", path: "examples/app/sub" },
+        ],
+        "examples/app/sub": [
+          {
+            type: "file",
+            path: "examples/app/sub/b.txt",
+            download_url: "https://files.test/b.txt",
+          },
+        ],
+      });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const targetDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "supabase-bootstrap-tpl-dl-",
+        });
+        const service = yield* TemplateService;
+        yield* service.download(`https://github.com/o/r/tree/${ref}/examples/app`, targetDir);
+        expect(s.refs).toEqual([ref, ref]);
+        expect(yield* fs.readFileString(path.join(targetDir, "a.txt"))).toBe("content of /a.txt");
+        expect(yield* fs.readFileString(path.join(targetDir, "sub", "b.txt"))).toBe(
+          "content of /b.txt",
+        );
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(s.layer, BunServices.layer)));
+    },
+  );
 
   it.effect("rejects a listing entry that escapes the target directory", () => {
     const s = setupDownload({
