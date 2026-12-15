@@ -79,8 +79,13 @@
         "no-restricted-globals": [
           "error",
           {
-            "name": "Bun",
-            "message": "Runtime code uses Node APIs so it runs on Node and Bun; Bun APIs are allowed only in tests and build scripts."
+            "checkGlobalObject": true,
+            "globals": [
+              {
+                "name": "Bun",
+                "message": "Runtime code uses Node APIs so it runs on Node and Bun; Bun APIs are allowed only in tests and build scripts."
+              }
+            ]
           }
         ]
       }
