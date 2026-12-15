@@ -910,6 +910,7 @@ function mockResetStackApi(opts: {
       },
       list: Effect.succeed(members),
     },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
     apiTls: { get: Effect.undefined },
     credentials: { get: Effect.succeed(RESET_STACK_CREDENTIALS) },
     composition: {

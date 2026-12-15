@@ -8,7 +8,12 @@ import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts"
 import { Output } from "../shared/output/output.service.ts";
 import { MachineErrorContext } from "../shared/output/machine-error-context.service.ts";
 import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
-import { mockContextualAnalytics, mockOutput, processEnvLayer } from "../../tests/helpers/mocks.ts";
+import {
+  mockContextualAnalytics,
+  mockOutput,
+  mockProcessControl,
+  processEnvLayer,
+} from "../../tests/helpers/mocks.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import {
   buildTestRuntime,
@@ -18,7 +23,7 @@ import {
   mockTelemetryStateTracked,
 } from "../../tests/helpers/command-mocks.ts";
 import { Analytics } from "../shared/telemetry/analytics.service.ts";
-import { EventCommandExecuted } from "../shared/telemetry/event-catalog.ts";
+import { EventCommandExecuted, PropExitCode } from "../shared/telemetry/event-catalog.ts";
 import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 import { CommandProject, commandProjectLayer } from "./command-project.service.ts";
@@ -70,6 +75,48 @@ it("requires an output schema, parser config, and service-free result hooks", ()
     // @ts-expect-error Hook effects cannot ask for operation services.
     hooks: { onResultReady: () => Effect.asVoid(LinkedProjectCache) },
   });
+});
+
+class ReportExit extends Schema.TaggedError<ReportExit, { readonly brand: unique symbol }>()(
+  "ReportExit",
+  {},
+) {}
+
+it("infers only defined exit reasons from managed results", () => {
+  const data = { value: "done" };
+  const normal = { output: data };
+  const annotated: { output: typeof data; exitReason?: ReportExit } = normal;
+  const conditional = (includeReason: boolean) =>
+    includeReason ? { ...normal, exitReason: new ReportExit() } : normal;
+  const config = {};
+  const declaration = { config, output };
+  const omitted = () => Effect.succeed(normal);
+  const undefinedReason = () => Effect.succeed({ ...normal, exitReason: undefined });
+  const optionalReason = () => Effect.succeed(annotated);
+  const unionReason = () => Effect.succeed(conditional(true));
+
+  const execute = (executor: CommandExecutor["Service"]) => ({
+    normal: executor.run({ ...declaration, handler: omitted }, {}, Layer.empty),
+    undefinedReason: executor.run({ ...declaration, handler: undefinedReason }, {}, Layer.empty),
+    optionalReason: executor.run({ ...declaration, handler: optionalReason }, {}, Layer.empty),
+    unionReason: executor.run({ ...declaration, handler: unionReason }, {}, Layer.empty),
+  });
+  type Runs = ReturnType<typeof execute>;
+  type RunError = Effect.Error<Runs["normal"]>;
+  expectTypeOf<RunError>().not.toBeUnknown();
+  expectTypeOf<Extract<RunError, ReportExit>>().toBeNever();
+  expectTypeOf<Effect.Error<Runs["undefinedReason"]>>().toEqualTypeOf<RunError>();
+  expectTypeOf<Effect.Error<Runs["optionalReason"]>>().toEqualTypeOf<RunError | ReportExit>();
+  expectTypeOf<Effect.Error<Runs["unionReason"]>>().toEqualTypeOf<RunError | ReportExit>();
+
+  const command = Command.make("test");
+  const runtime = { required: Layer.empty, completion: Layer.empty };
+  const plain = command.pipe(withManagedHandler({ ...declaration, runtime, handler: omitted }));
+  const annotatedCommand = command.pipe(
+    withManagedHandler({ ...declaration, runtime, handler: optionalReason }),
+  );
+  expectTypeOf<Command.Error<typeof plain>>().toEqualTypeOf<RunError>();
+  expectTypeOf<Command.Error<typeof annotatedCommand>>().toEqualTypeOf<RunError | ReportExit>();
 });
 
 it("requires project tracking services at the command boundary", () => {
@@ -161,7 +208,7 @@ it.effect("passes parsed flags and the resolved project to the handler", () => {
       handler: ({ ref }, project) =>
         CommandUX.use((ux) =>
           ux
-            .writeStdoutLine(`${ref}: ${project.toUpperCase()}`)
+            .writeStdoutLine(() => `${ref}: ${project.toUpperCase()}`)
             .pipe(Effect.as({ output: { value: project } })),
         ),
     }),
@@ -329,8 +376,196 @@ it.effect.each(["json", "text"] as const)(
   },
 );
 
+const missingToken = () => new AccessTokenRequiredError({ message: "Access token not provided." });
+
+const failingCommand = (options: {
+  readonly failsIn: "required layer" | "handler";
+  readonly failure: AccessTokenRequiredError;
+}) => {
+  const config = {
+    name: Flag.String("name").pipe(Flag.optional),
+    version: Flag.String("version").pipe(Flag.annotate(RecordTelemetryValue, true), Flag.optional),
+  };
+  const declaration = {
+    config,
+    runtime: {
+      required:
+        options.failsIn === "required layer"
+          ? Layer.effectDiscard(Effect.fail(options.failure))
+          : Layer.empty,
+      completion: commandRuntimeLayer(["projects", "list"]),
+    },
+  };
+  return Command.make("list", config).pipe(
+    withManagedHandler({ ...declaration, output, handler: () => Effect.fail(options.failure) }),
+  );
+};
+
+it.effect.each(["required layer", "handler"] as const)(
+  "records a %s failure once, as the command that ran",
+  (failsIn) => {
+    const out = mockOutput({ format: "text" });
+    const analytics = mockContextualAnalytics();
+    const failure = missingToken();
+    const args = ["--name", "private-name", "--version", "20240101000000"];
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        Command.runWith(failingCommand({ failsIn, failure }), { version: "test" })(args),
+      );
+      expect(error).toBe(failure);
+      const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
+      expect(events).toHaveLength(1);
+      expect(events[0]?.properties).toMatchObject({
+        command: "projects list",
+        command_run_id: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+        ),
+        flags: {
+          name: "<redacted>",
+          version: "20240101000000",
+        },
+        [PropExitCode]: 1,
+        error_fingerprint: "tag:AccessTokenRequiredError",
+      });
+      if (failsIn === "required layer") expect([out.messages, out.failures]).toEqual([[], []]);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          commandExecutorLayer,
+          collaborators(out),
+          analytics.layer,
+          Stdio.layerTest({ args: Effect.succeed(args) }),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect("records the required layer failure when the output flag would be rejected too", () => {
+  const analytics = mockContextualAnalytics();
+  const failure = missingToken();
+  const out = mockOutput({ format: "text" });
+  return Effect.gen(function* () {
+    const error = yield* Effect.flip(
+      Command.runWith(failingCommand({ failsIn: "required layer", failure }), {
+        version: "test",
+      })([]),
+    );
+    expect(error).toBe(failure);
+    expect(analytics.captured.map(({ properties }) => properties.error_fingerprint)).toEqual([
+      "tag:AccessTokenRequiredError",
+    ]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        commandExecutorLayer,
+        buildTestRuntime({
+          out,
+          api: mockCommandPlatformApi({}),
+          cliSettings: mockCommandSettings({ workdir: "/unused" }),
+          // A `db query` format, outside the resource formats this command accepts.
+          outputFlag: Option.some("csv"),
+        }),
+        analytics.layer,
+      ),
+    ),
+  );
+});
+
 const run = <E, R>(handler: () => Effect.Effect<{ output: typeof output.Type }, E, R>) =>
   CommandExecutor.use((executor) => executor.run({ config: {}, output, handler }, {}, Layer.empty));
+
+it.effect("presents the text result before reporting its typed exit reason", () => {
+  const out = mockOutput({ format: "text" });
+  const process = mockProcessControl();
+  const exitReason = new ReportExit();
+  const reported: unknown[] = [];
+  return Effect.gen(function* () {
+    const error = yield* CommandExecutor.use((executor) =>
+      executor.run(
+        {
+          config: {},
+          output,
+          handler: () => Effect.succeed({ output: { value: "done" }, exitReason }),
+          hooks: { onResultReady: (result, { ux }) => ux.writeStdoutLine(result.output.value) },
+        },
+        {},
+        Layer.empty,
+      ),
+    ).pipe(Effect.flip);
+    expect(error).toBe(exitReason);
+    expect(reported).toEqual([exitReason]);
+    expect(process.exitCode).toBeUndefined();
+  }).pipe(
+    Effect.provideService(TerminalResponse, {
+      reportFailure: (cause) =>
+        Effect.sync(() => {
+          expect(out.stdoutText).toBe("done\n");
+          reported.push(Cause.squash(cause));
+        }),
+      markAttempt: Effect.void,
+      markWriterDefect: Effect.void,
+    }),
+    Effect.provide(
+      Layer.merge(runtime.pipe(Layer.provideMerge(collaborators(out))), process.layer),
+    ),
+  );
+});
+
+it.effect.each([
+  { format: "json", outcome: "normal" },
+  { format: "json", outcome: "findings" },
+  { format: "stream-json", outcome: "findings" },
+  { format: "json", outcome: "failed write" },
+] as const)(
+  "delivers the machine result before applying exit status ($format: $outcome)",
+  ({ format, outcome }) => {
+    const out = mockOutput({ format });
+    const process = mockProcessControl();
+    const data = { value: "done" };
+    const exitReason = new ReportExit();
+    const defect = new Error("stdout write failed");
+    const failedWrite = outcome === "failed write";
+    return Effect.gen(function* () {
+      const exit = yield* CommandExecutor.use((executor) =>
+        executor.run(
+          {
+            config: {},
+            output,
+            handler: () =>
+              Effect.succeed(
+                outcome === "normal" ? { output: data } : { output: data, exitReason },
+              ),
+          },
+          {},
+          Layer.empty,
+        ),
+      ).pipe(Effect.exit);
+      if (failedWrite) {
+        expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(defect);
+        expect(out.stdoutText).toBe("");
+      } else {
+        expect(Exit.isSuccess(exit)).toBe(true);
+        if (format === "json") expect(out.stdoutText).toBe('{"value":"done"}\n');
+        else expect(out.events).toEqual([{ type: "result", data, timestamp: expect.any(String) }]);
+      }
+      expect(out.failures).toEqual([]);
+      expect(process.exitCode).toBe(outcome === "findings" ? 1 : undefined);
+    }).pipe(
+      Effect.updateService(Output, (writer) => ({
+        ...writer,
+        result: (data) =>
+          Effect.suspend(() => {
+            expect(process.exitCode).toBeUndefined();
+            return failedWrite ? Effect.die(defect) : writer.result(data);
+          }),
+      })),
+      Effect.provide(
+        Layer.merge(runtime.pipe(Layer.provideMerge(collaborators(out))), process.layer),
+      ),
+    );
+  },
+);
 
 it.effect.each(["json", "stream-json"] as const)(
   "emits the agent signup hint before the managed %s error",
@@ -426,6 +661,8 @@ it.effect.each([
     let hookCalls = 0;
     return Effect.gen(function* () {
       let tablesBuilt = 0;
+      let stdoutCalls = 0;
+      let stdoutLineCalls = 0;
       const releaseStarted = yield* Deferred.make<void>();
       const allowRelease = yield* Deferred.make<void>();
       const hookStarted = yield* Deferred.make<void>();
@@ -450,6 +687,12 @@ it.effect.each([
                   yield* ux.writeStderrLine(".");
                   yield* ux.writeStderrLine("", { suppressInMachineMode: true });
                   yield* ux.writeStdout("prefix: ");
+                  const write = ux.writeStdout(() => {
+                    stdoutCalls++;
+                    return "working\n";
+                  });
+                  expect(stdoutCalls).toBe(0);
+                  yield* write;
                   return { output: { value: "result" }, hookData: { label: "result" } };
                 }),
               ),
@@ -460,7 +703,12 @@ it.effect.each([
                   hookCalls++;
                   yield* Deferred.succeed(hookStarted, undefined);
                   yield* Deferred.await(allowHook);
-                  yield* ux.writeStdoutLine(`Ready: ${value}`);
+                  const write = ux.writeStdoutLine(() => {
+                    stdoutLineCalls++;
+                    return `Ready: ${value}\n`;
+                  });
+                  expect(stdoutLineCalls).toBe(0);
+                  yield* write;
                   yield* ux.table(() => {
                     tablesBuilt++;
                     return { headers: ["V"], rows: [[value]] };
@@ -475,8 +723,10 @@ it.effect.each([
       yield* Effect.gen(function* () {
         yield* Deferred.await(releaseStarted);
         expect(out.stderrText).toBe(format === "text" ? "Working in text mode.\n\n" : "Working.\n");
-        const prefix = format === "text" ? "prefix: " : "";
+        const prefix = format === "text" ? "prefix: working\n" : "";
         expect(out.stdoutText).toBe(prefix);
+        expect(stdoutCalls).toBe(format === "text" ? 1 : 0);
+        expect(stdoutLineCalls).toBe(0);
         expect(out.events).toEqual([]);
         expect(hookCalls).toBe(0);
         yield* Deferred.succeed(allowRelease, undefined);
@@ -487,9 +737,11 @@ it.effect.each([
         yield* Fiber.join(fiber);
         expect(hookCalls).toBe(1);
         expect(tablesBuilt).toBe(format === "text" ? 1 : 0);
+        expect(stdoutCalls).toBe(format === "text" ? 1 : 0);
+        expect(stdoutLineCalls).toBe(format === "text" ? 1 : 0);
         expect(out.stdoutText).toBe(
           format === "text"
-            ? "prefix: Ready: result\n\n  \n   V      \n  --------\n   result \n\n"
+            ? `${prefix}Ready: result\n\n\n  \n   V      \n  --------\n   result \n\n`
             : format === "json"
               ? '{"value":"result"}\n'
               : raw

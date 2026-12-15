@@ -1,7 +1,6 @@
 import { Effect, FileSystem, Path } from "effect";
 
 import { DnsResolverFlag } from "../../../command-internal/global-flags.ts";
-import { Output } from "../../../shared/output/output.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { renderGlamourTable } from "../../../output/glamour-table.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
@@ -22,7 +21,6 @@ const listHeaders = (target: ResolvedTarget) =>
   ["Local", target.kind === "local" ? "Local DB" : "Remote", "Time (UTC)"] as const;
 
 export const migrationList = Effect.fn("migration.list")(function* (flags: MigrationListFlags) {
-  const output = yield* Output;
   const resolver = yield* DbConfigResolver;
   const connection = yield* DbConnection;
   const cliSettings = yield* CommandSettings;
@@ -62,9 +60,6 @@ export const migrationList = Effect.fn("migration.list")(function* (flags: Migra
   });
   return {
     output: { migrations: rows, message: "Migrations listed" as const },
-    hookData:
-      output.format === "text"
-        ? renderGlamourTable(listHeaders(target), migrationListTableCells(rows))
-        : undefined,
+    hookData: () => renderGlamourTable(listHeaders(target), migrationListTableCells(rows)),
   };
 });

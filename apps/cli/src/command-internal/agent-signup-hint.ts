@@ -1,6 +1,11 @@
 import { Config, ConfigProvider, Effect, Option, Predicate } from "effect";
 
 import { CommandSettings } from "../config/command-settings.service.ts";
+import { Tty } from "../shared/runtime/tty.service.ts";
+import {
+  type RelayLoginArmValue,
+  readRelayLoginArm,
+} from "../shared/telemetry/relay-login-arm.service.ts";
 import { emitNudge } from "./nudge.ts";
 import { dashboardUrl } from "./profile.ts";
 
@@ -33,6 +38,24 @@ export const isMissingLoginError = (error: unknown): boolean =>
   missingLoginError(error) !== undefined;
 
 const hinted = new WeakSet<object>();
+const relayArms = new WeakMap<object, RelayLoginArmValue | undefined>();
+
+// `supabase login` prints the link only when stdin is not a terminal, so the hint must not
+// promise one to an agent whose stdin is.
+const readRelayArmForHint = Effect.gen(function* () {
+  const tty = yield* Effect.serviceOption(Tty);
+  if (Option.isSome(tty) && tty.value.stdinIsTty) return undefined;
+  return yield* readRelayLoginArm({ entryPoint: "hint" });
+});
+
+export const resolveRelayArmForHint = Effect.fnUntraced(function* (options: {
+  readonly error: unknown;
+}) {
+  const { error } = options;
+  if (!Predicate.isObject(error) || relayArms.has(error)) return;
+  if (missingLoginError(error)?._tag === "LoginMissingTokenError") return;
+  relayArms.set(error, yield* readRelayArmForHint);
+});
 
 const signUpUrl = (dashboard: string): string => {
   const url = URL.canParse(dashboard) ? new URL(dashboard) : new URL(dashboardUrl("supabase"));
@@ -76,18 +99,29 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
       : profile === "supabase" && !envNamesProfile
         ? "`supabase login`"
         : `\`supabase login --profile ${profile}\``;
-  const steps =
-    stamped?._tag === "LoginMissingTokenError"
-      ? [
-          "You can't log in for your human. If other commands already work, you're logged in and can carry on. Otherwise stop and:",
-          `  1. Ask them to run ${login} in their own terminal`,
-          "  2. Continue once they tell you they are logged in",
-        ]
-      : [
-          "This needs a Supabase account. You can't sign up or log in for your human, so stop and:",
-          `  1. If your human has no Supabase account, ask them to sign up at ${signUpUrl(dashboard)}`,
-          `  2. Ask them to run ${login} in their own terminal`,
-          "  3. Re-run your command",
-        ];
-  yield* emitNudge(steps.join("\n")).pipe(Effect.catchDefect(() => Effect.void));
+  if (stamped?._tag === "LoginMissingTokenError") {
+    yield* emitNudge(
+      [
+        "You can't log in for your human. If other commands already work, you're logged in and can carry on. Otherwise stop and:",
+        `  1. Ask them to run ${login} in their own terminal`,
+        "  2. Continue once they tell you they are logged in",
+      ].join("\n"),
+    ).pipe(Effect.catchDefect(() => Effect.void));
+    return;
+  }
+  const arm =
+    Predicate.isObject(error) && relayArms.has(error)
+      ? relayArms.get(error)
+      : yield* readRelayArmForHint;
+  const relay = arm === "relay";
+  yield* emitNudge(
+    [
+      "This needs a Supabase account. You can't sign up or log in for your human, so stop and:",
+      `  1. If your human has no Supabase account, ask them to sign up at ${signUpUrl(dashboard)}`,
+      relay
+        ? `  2. Run ${login} and give your human the link it prints`
+        : `  2. Ask them to run ${login} in their own terminal`,
+      "  3. Re-run your command",
+    ].join("\n"),
+  ).pipe(Effect.catchDefect(() => Effect.void));
 });

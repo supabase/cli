@@ -232,7 +232,7 @@ export const ssoUpdate = Effect.fn("sso.update")(function* (flags: SsoUpdateFlag
     const reconciledTokenForAux =
       reconciledTokenCached === undefined
         ? Effect.as(Effect.void, undefined)
-        : Effect.orElseSucceed(reconciledTokenCached, () =>
+        : Effect.orElseSucceed(Effect.interruptible(reconciledTokenCached), () =>
             Option.none<Redacted.Redacted<string>>(),
           );
 

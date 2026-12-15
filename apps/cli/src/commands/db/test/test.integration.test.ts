@@ -44,6 +44,7 @@ import {
 } from "../../../../tests/helpers/permission-real-layers.ts";
 import { cliConfigValuesTestLayer } from "../../../../tests/helpers/config-values-layer.ts";
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
 import { commandTargetLayer } from "../../../shared/output/command-target.layer.ts";
 import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
@@ -336,6 +337,7 @@ describe("db test (alias) integration", () => {
       const analytics = mockContextualAnalytics();
       const out = mockOutput({ format: "text" });
       const layer = Layer.mergeAll(
+        commandExecutorLayer,
         cliConfigValuesTestLayer,
         unusedStackServices,
         BunServices.layer,

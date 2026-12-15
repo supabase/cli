@@ -66,3 +66,13 @@ is not a compatibility contract, so two failure paths differ on purpose:
   and exit code still match the capture.
 
 Every other case in both scenarios compares against its capture without adjustment.
+
+## Approved `migration new` difference (CLI-3118)
+
+The historical `migration new` capture stays unchanged. For `json/invalid-name` and
+`stream-json/invalid-name`, the verifier asserts that only the diagnostic text differs. The CLI now
+rejects any name containing `/` or `\`, including names such as `foo/bar` that stay inside the
+migrations directory, so the message changed from `must not escape the supabase/migrations
+directory` to `must not contain "/" or "\"; migrations cannot be nested in subdirectories`. The
+error code, empty stderr, empty request sequence, and exit code 1 still match the capture. Every
+other `migration new` case compares against its capture without this adjustment.

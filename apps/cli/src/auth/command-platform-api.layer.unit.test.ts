@@ -297,7 +297,7 @@ describe("commandPlatformApiLayer", () => {
     });
   });
 
-  it.effect("stamps the profile when the token disappears after the auth gate", () => {
+  it.effect("reads the stored token once while building the API", () => {
     const http = captureRequests();
     let reads = 0;
     const credentials = Layer.succeed(CommandCredentials, {
@@ -322,20 +322,12 @@ describe("commandPlatformApiLayer", () => {
       withBaseDeps(),
     );
     return Effect.gen(function* () {
-      const error = yield* Effect.flip(
-        Effect.gen(function* () {
-          const api = yield* CommandPlatformApi;
-          return yield* api.v1.listAllProjects();
-        }).pipe(Effect.provide(layer)),
-      );
-      expect(reads).toBe(2);
-      expect(error).toMatchObject({
-        _tag: "AccessTokenRequiredError",
-        profile: "acme",
-        dashboardUrl: "https://dash.acme.dev",
-        profileSource: "file",
-      });
-    });
+      const api = yield* CommandPlatformApi;
+      yield* api.v1.listAllProjects();
+      expect(reads).toBe(1);
+      expect(http.requests).toHaveLength(1);
+      expect(http.requests[0]?.headers.authorization).toBe(`Bearer ${VALID_TOKEN}`);
+    }).pipe(Effect.provide(layer));
   });
 
   it.effect("fails with the invalid-token error when the env token is malformed", () => {
@@ -454,7 +446,7 @@ describe("commandPlatformApiLayer", () => {
       const output = stderr.mock.calls.map(([chunk]) => String(chunk)).join("");
       expect(output).toContain("Supabase CLI ");
       expect(output).toContain("Using profile: supabase-staging (supabase.red)\n");
-      expect(output.match(/Using access token from env var\.\.\.\n/g)).toHaveLength(2);
+      expect(output.match(/Using access token from env var\.\.\.\n/g)).toHaveLength(1);
       expect(output).toMatch(
         /\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2} HTTP GET: https:\/\/api\.supabase\.green\/v1\/projects\n/,
       );

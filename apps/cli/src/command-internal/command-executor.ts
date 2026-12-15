@@ -20,7 +20,7 @@ import { TerminalResponse } from "../shared/cli/terminal-response.service.ts";
 import { failureBesideClosedStdout, ignoreStdoutClosed } from "../shared/output/errors.ts";
 import { normalizeCliError } from "../shared/output/normalize-error.ts";
 import { Output } from "../shared/output/output.service.ts";
-import type { ProcessControl } from "../shared/runtime/process-control.service.ts";
+import { ProcessControl } from "../shared/runtime/process-control.service.ts";
 import type { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
 import type { Analytics } from "../shared/telemetry/analytics.service.ts";
 import {
@@ -32,7 +32,10 @@ import { emitAgentSignupHint, isMissingLoginError } from "./agent-signup-hint.ts
 import type { InvalidOutputFormatError } from "./output-formats.ts";
 import { requireHostedMutationConsent } from "./hosted-consent/hosted-consent.ts";
 import type { RemovedSurfaceError } from "./removed-command.ts";
-import { withCommandTelemetry } from "../telemetry/command-telemetry.ts";
+import {
+  recordFailureBeforeHandler,
+  withCommandTelemetry,
+} from "../telemetry/command-telemetry.ts";
 import { CommandProject } from "./command-project.service.ts";
 import { LinkedProjectCache } from "../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
@@ -41,6 +44,8 @@ export interface TableData {
   readonly headers: ReadonlyArray<string>;
   readonly rows: ReadonlyArray<ReadonlyArray<string>>;
 }
+
+type StdoutText = string | (() => string);
 
 interface CommandUXShape {
   /** Builds and writes a table only in text mode. */
@@ -57,9 +62,9 @@ interface CommandUXShape {
   ) => Effect.Effect<void>;
   /** Same suppression policy as writeStderr; appends a newline when emitted. */
   readonly writeStderrLine: CommandUXShape["writeStderr"];
-  /** Writes text unchanged in text mode and writes nothing in machine modes. */
-  readonly writeStdout: (text: string) => Effect.Effect<void>;
-  /** Appends a newline in text mode and writes nothing in machine modes. */
+  /** Writes text unchanged. A callback runs only when this effect runs in text mode. */
+  readonly writeStdout: (text: StdoutText) => Effect.Effect<void>;
+  /** Same text-only policy as writeStdout; always appends one newline when emitted. */
   readonly writeStdoutLine: CommandUXShape["writeStdout"];
 }
 
@@ -106,10 +111,15 @@ export interface V3ResultEncodeContext {
   readonly outputFlag: (typeof GLOBAL_OUTPUT_FORMATS)[number] | undefined;
 }
 
+// Intersect with the defined values so an explicitly undefined reason adds no error.
+type DefinedReason<Reason> = Reason & ({} | null);
+
 type ResultSchema = Schema.Codec<unknown, unknown>;
-interface ManagedResult<S extends ResultSchema> {
+interface ManagedResult<S extends ResultSchema, Reason = unknown> {
   readonly output: S["Type"];
   readonly hookData?: unknown;
+  /** After delivery, fail with this reason in text mode or set exit code 1 in machine mode. */
+  readonly exitReason?: Reason | undefined;
 }
 
 type ProjectRef = string | Option.Option<string> | { readonly projectRef: string };
@@ -140,7 +150,8 @@ type Declaration<
   R,
   PE,
   PR,
-> = Handler<Flags, Project, A, E, R, PE, PR> & {
+  Reason,
+> = Handler<Flags, Project, A & ManagedResult<S, Reason>, E, R, PE, PR> & {
   readonly output: S;
   readonly config: Readonly<Record<string, Param.Any>>;
   readonly hooks?: ManagedHooks<Flags, NoInfer<A>, E>;
@@ -170,15 +181,22 @@ interface CommandExecutorShape {
     PE = never,
     PR = never,
     Resolve = undefined,
+    Reason = never,
   >(
-    declaration: Declaration<Flags, Project, S, A, E, R, PE, PR> & {
+    declaration: Declaration<Flags, Project, S, A, E, R, PE, PR, Reason> & {
       readonly resolveProject?: Resolve;
     },
     flags: Flags,
     required: Layer.Layer<LA, LE, LR>,
   ) => Effect.Effect<
     void,
-    E | PE | LE | UnsupportedOutputFlagError | InvalidOutputFormatError | RemovedSurfaceError,
+    | E
+    | DefinedReason<Reason>
+    | PE
+    | LE
+    | UnsupportedOutputFlagError
+    | InvalidOutputFormatError
+    | RemovedSurfaceError,
     | Exclude<Exclude<Exclude<R | PR, CommandUX>, Scope.Scope>, LA>
     | LR
     | ExecutionServices
@@ -195,8 +213,12 @@ const isMachine = (output: Output["Service"]) => output.format !== "text";
 // TODO(CLI-3186): Share stderr and task primitives with Output. Until then, delegate to
 // Output so messages pause the same spinner that legacy commands use.
 const commandUX = (output: Output["Service"]): CommandUXShape => {
-  const writeStdout: CommandUXShape["writeStdout"] = (text) =>
-    isMachine(output) ? Effect.void : output.raw(text);
+  const writeText = (text: StdoutText, suffix: string) =>
+    isMachine(output)
+      ? Effect.void
+      : typeof text === "string"
+        ? output.raw(text + suffix)
+        : Effect.suspend(() => output.raw(text() + suffix));
   const writeStderr: CommandUXShape["writeStderr"] = (text, options) =>
     options?.suppressInMachineMode && isMachine(output) ? Effect.void : output.raw(text, "stderr");
   return {
@@ -226,8 +248,8 @@ const commandUX = (output: Output["Service"]): CommandUXShape => {
             const { headers, rows } = build();
             return output.raw(renderGlamourTable(headers, rows));
           }),
-    writeStdout,
-    writeStdoutLine: (text) => writeStdout(`${text}\n`),
+    writeStdout: (text) => writeText(text, ""),
+    writeStdoutLine: (text) => writeText(text, "\n"),
     writeStderr,
     writeStderrLine: (text, options) => writeStderr(`${text}\n`, options),
   };
@@ -240,6 +262,7 @@ const flushTelemetry = bestEffort(TelemetryState.use((state) => state.flush));
 const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
   Effect.gen(function* () {
     const requiredScope = yield* Scope.fork(yield* Scope.Scope);
+    const telemetry = { flags, config: declaration.config };
     // Acquire before instrumentation, as with Command.provide. Do not borrow a memoized scope
     // that could retain a required layer past the delivery boundary.
     const onFlagsParsed = declaration.hooks?.onFlagsParsed;
@@ -250,7 +273,9 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
       parsed && Exit.isFailure(parsed)
         ? Effect.failCause(parsed.cause)
         : Effect.succeed(
-            yield* Layer.buildWithMemoMap(required, Layer.makeMemoMapUnsafe(), requiredScope),
+            yield* Layer.buildWithMemoMap(required, Layer.makeMemoMapUnsafe(), requiredScope).pipe(
+              Effect.tapCause((cause) => recordFailureBeforeHandler(cause, telemetry)),
+            ),
           );
     const output = yield* Output;
     // The conditional requirement applies only to declarations with a resolver. Keep the
@@ -304,7 +329,7 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
     const instrument = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
       operation.pipe(
         Effect.ensuring(Effect.suspend(() => finalize)),
-        withCommandTelemetry({ flags, config: declaration.config }),
+        withCommandTelemetry(telemetry),
       );
 
     const response = yield* TerminalResponse;
@@ -349,6 +374,11 @@ const run: CommandExecutorShape["run"] = (declaration, flags, required) =>
           Effect.orDie,
         );
         yield* writeTerminal(() => output.result(encoded));
+      }
+      const { exitReason } = result;
+      if (exitReason !== undefined) {
+        if (!isMachine(output)) return yield* Effect.fail(exitReason);
+        yield* (yield* ProcessControl).setExitCode(1);
       }
     }).pipe(
       Effect.tapCause((cause) =>
@@ -412,8 +442,9 @@ export const withManagedHandler = <
   PE = never,
   PR = never,
   Resolve = undefined,
+  Reason = never,
 >(
-  declaration: Declaration<Flags, Project, S, A, E, R, PE, PR> & {
+  declaration: Declaration<Flags, Project, S, A, E, R, PE, PR, Reason> & {
     readonly resolveProject?: Resolve;
     readonly runtime: ExecutionRuntime<LA, LE, LR, CA, CE, CR>;
   },
@@ -421,7 +452,7 @@ export const withManagedHandler = <
   flow(
     Command.withHandler((flags: Flags) =>
       CommandExecutor.use((executor) =>
-        executor.run<Flags, Project, S, A, E, R, LA, LE, LR, PE, PR, Resolve>(
+        executor.run<Flags, Project, S, A, E, R, LA, LE, LR, PE, PR, Resolve, Reason>(
           declaration,
           flags,
           declaration.runtime.required,

@@ -10,6 +10,7 @@ import { mockStdin } from "../../../../tests/helpers/mocks.ts";
 import { Stdin } from "../../../shared/runtime/stdin.service.ts";
 import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { requireHostedMutationConsent } from "../../../command-internal/hosted-consent/hosted-consent.ts";
+import { classifyCliErrorActionability } from "../../../shared/telemetry/error-actionability.ts";
 import { MigrationNewWriteError } from "./new.errors.ts";
 import { migrationNew } from "./new.handler.ts";
 
@@ -53,8 +54,10 @@ function setup(workdir: string, opts: SetupOpts = {}) {
       task: (_message, operation) => operation,
       writeStderr: () => Effect.void,
       writeStderrLine: () => Effect.void,
-      writeStdout: (text) => Effect.sync(() => lines.push(text)),
-      writeStdoutLine: (text) => Effect.sync(() => lines.push(`${text}\n`)),
+      writeStdout: (text) =>
+        Effect.sync(() => lines.push(typeof text === "string" ? text : text())),
+      writeStdoutLine: (text) =>
+        Effect.sync(() => lines.push(`${typeof text === "string" ? text : text()}\n`)),
     }),
     mockStdin(opts.isTTY ?? true, opts.piped),
     mockCommandSettings({ workdir }),
@@ -157,6 +160,7 @@ describe("migration new", () => {
     return Effect.gen(function* () {
       const error = yield* migrationNew({ migrationName: "missing" }).pipe(Effect.flip);
       expect(error).toBeInstanceOf(MigrationNewWriteError);
+      expect(classifyCliErrorActionability(error).error_category).toBe("permission");
       expect(error.message).toContain("failed to verify migration file");
       expect(yield* listMigrations(tmp.current)).toEqual([]);
       expect(lines).toEqual([]);
@@ -171,6 +175,7 @@ describe("migration new", () => {
       yield* fs.writeFileString(yield* projectPath(tmp.current), "not a directory");
       const error = yield* migrationNew({ migrationName: "doomed" }).pipe(Effect.flip);
       expect(error).toBeInstanceOf(MigrationNewWriteError);
+      expect(classifyCliErrorActionability(error).error_category).toBe("permission");
       expect(yield* pathExists(yield* migrationsDir(tmp.current))).toBe(false);
       expect(lines).toEqual([]);
     }).pipe(Effect.provide(layer));
@@ -181,7 +186,33 @@ describe("migration new", () => {
     return Effect.gen(function* () {
       const error = yield* migrationNew({ migrationName: "../../../escapes" }).pipe(Effect.flip);
       expect(error).toBeInstanceOf(MigrationNewWriteError);
+      expect(classifyCliErrorActionability(error).error_category).toBe("invalid_input");
       expect(yield* pathExists(yield* projectPath(tmp.current))).toBe(false);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("rejects names containing a path separator and creates no directories", () => {
+    const { layer } = setup(tmp.current);
+    return Effect.gen(function* () {
+      const names = ["foo/bar", "foo\\bar", "/abs", "\\abs", "trailing/", "trailing\\"];
+      for (const migrationName of names) {
+        const error = yield* migrationNew({ migrationName }).pipe(Effect.flip);
+        expect(error).toBeInstanceOf(MigrationNewWriteError);
+        expect(classifyCliErrorActionability(error).error_category).toBe("invalid_input");
+        expect(yield* pathExists(yield* projectPath(tmp.current))).toBe(false);
+      }
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("sanitizes control characters in an invalid-name diagnostic", () => {
+    const { layer } = setup(tmp.current);
+    return Effect.gen(function* () {
+      const error = yield* migrationNew({
+        migrationName: "nested/\u001b[2Jbad\r\n\t\u009bname",
+      }).pipe(Effect.flip);
+      expect(error).toBeInstanceOf(MigrationNewWriteError);
+      expect(classifyCliErrorActionability(error).error_category).toBe("invalid_input");
+      expect(error.message).toContain('invalid migration name: "nested/[2Jbad name"');
     }).pipe(Effect.provide(layer));
   });
 
@@ -221,6 +252,7 @@ describe("migration new", () => {
           Effect.flip,
         );
         expect(error).toBeInstanceOf(MigrationNewWriteError);
+        expect(classifyCliErrorActionability(error).error_category).toBe("permission");
         expect(error.message).toContain("failed to copy from stdin");
         const file = yield* onlyMigration(tmp.current);
         expect(yield* readMigration(tmp.current, file)).toBe("select 1;\n");

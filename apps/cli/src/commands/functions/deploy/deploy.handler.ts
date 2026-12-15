@@ -51,11 +51,14 @@ export const functionsDeploy = Effect.fn("functions.deploy")(function* (
           ? ux.writeStderrLine(nothingToDeployMessage.value, { suppressInMachineMode: true })
           : ux
               .writeStdoutLine(
-                `Deployed Functions on project ${aqua(project.projectRef, process.stdout)}: ${slugs.join(", ")}`,
+                () =>
+                  `Deployed Functions on project ${aqua(project.projectRef, process.stdout)}: ${slugs.join(", ")}`,
               )
               .pipe(
                 Effect.andThen(
-                  ux.writeStdoutLine(`You can inspect your deployment in the Dashboard: ${url}`),
+                  ux.writeStdoutLine(
+                    () => `You can inspect your deployment in the Dashboard: ${url}`,
+                  ),
                 ),
               ),
     },

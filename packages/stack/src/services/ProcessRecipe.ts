@@ -157,7 +157,6 @@ export const startupEndpointsFor = <C extends RecipeCreation<ServiceKind, unknow
       .map(([name, port]) => [
         name,
         {
-          kind: "tcp" as const,
           host: "127.0.0.1" as const,
           port: context.container ? (spec.containerPort?.(creation, name, port) ?? port) : 0,
         },
@@ -297,7 +296,7 @@ class NativePortCollision extends Data.TaggedError("NativePortCollision")<{
 /** Another process accepting on a port the exited attempt was given means that attempt lost the bind. */
 const anotherListenerHolds = (endpoints: ReadonlyMap<string, ServiceEndpoint>) =>
   Effect.forEach(
-    [...endpoints.values()].filter((endpoint) => endpoint.kind === "tcp"),
+    [...endpoints.values()],
     (endpoint) => accepts(endpoint.host ?? "127.0.0.1", endpoint.port),
     { concurrency: "unbounded" },
   ).pipe(Effect.map((accepted) => accepted.some(Boolean)));
@@ -521,7 +520,6 @@ export const makeProcessRecipe = <C extends RecipeCreation<ServiceKind, unknown>
             if (reservation === undefined)
               return yield* serviceError("launch", `Native ${name} port was not reserved`);
             selected.set(name, {
-              kind: "tcp",
               host: "127.0.0.1",
               port: reservation.port,
             });
@@ -736,7 +734,6 @@ export const makeProcessRecipe = <C extends RecipeCreation<ServiceKind, unknown>
           yield* Ref.update(excludedByKey, (current) => {
             const next = new Map(current);
             for (const [name, endpoint] of attempt.selected) {
-              if (endpoint.kind !== "tcp") continue;
               const key = keyFor(name);
               next.set(key, new Set([...(next.get(key) ?? []), endpoint.port]));
             }
@@ -893,7 +890,7 @@ export const makeProcessRecipe = <C extends RecipeCreation<ServiceKind, unknown>
             failure: serviceError("launch", `Container did not publish ${name}`),
             runtime: runtimeFromContainer(launched),
           });
-        selected.set(name, { kind: "tcp", host: "127.0.0.1", port: published });
+        selected.set(name, { host: "127.0.0.1", port: published });
       }
       yield* Ref.set(endpoints, selected);
       yield* publishProcessLogs(launched, yield* output.part, context.scope);

@@ -34,7 +34,7 @@ export const migrationNewCommand = Command.make("new", config).pipe(
     runtime: migrationNewRuntime,
     hooks: {
       onResultReady: ({ hookData }, { ux }) =>
-        ux.writeStdoutLine(createdMessage(hookData.displayPath)),
+        ux.writeStdoutLine(() => createdMessage(hookData.displayPath)),
     },
   }),
   withTargetPolicy({ group: "local-only", consent: "none" }),

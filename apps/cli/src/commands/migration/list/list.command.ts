@@ -49,7 +49,7 @@ export const migrationListDeclaration = {
     onResultReady: (
       { hookData }: Effect.Success<ReturnType<typeof migrationList>>,
       { ux }: ResultReadyContext,
-    ) => (hookData === undefined ? Effect.void : ux.writeStdout(hookData)),
+    ) => ux.writeStdout(hookData),
   },
 };
 
