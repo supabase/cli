@@ -28,11 +28,11 @@ FROM supabase/edge-runtime:v1.81.0 AS edgeruntime
 
 FROM timberio/vector:0.58.0-alpine AS vector
 
-FROM supabase/supavisor:2.10.5 AS supavisor
+FROM supabase/supavisor:2.10.6 AS supavisor
 
 FROM supabase/gotrue:v2.199.0 AS gotrue
 
-FROM supabase/realtime:v2.190.16 AS realtime
+FROM supabase/realtime:v2.190.20 AS realtime
 
 FROM supabase/storage-api:v1.110.0 AS storage
 

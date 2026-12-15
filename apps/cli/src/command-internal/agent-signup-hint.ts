@@ -44,7 +44,7 @@ const relayArms = new WeakMap<object, RelayLoginArmValue | undefined>();
 const readRelayArmForHint = Effect.gen(function* () {
   const tty = yield* Effect.serviceOption(Tty);
   if (Option.isSome(tty) && tty.value.stdinIsTty) return undefined;
-  return yield* readRelayLoginArm;
+  return yield* readRelayLoginArm({ entryPoint: "hint" });
 });
 
 export const resolveRelayArmForHint = Effect.fnUntraced(function* (options: {

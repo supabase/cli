@@ -91,7 +91,9 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
       Effect.map((token) => ({ token })),
       Effect.catchTag("LoginMissingTokenError", (error) =>
         Effect.gen(function* () {
-          const inRelayArm = (yield* agentDetected) && (yield* readRelayLoginArm) === "relay";
+          const inRelayArm =
+            (yield* agentDetected) &&
+            (yield* readRelayLoginArm({ entryPoint: "login_error" })) === "relay";
           if (!inRelayArm) return yield* error;
           return {
             link: yield* startRelayLogin({ tokenName: flags.name }).pipe(
@@ -133,7 +135,7 @@ export const login = Effect.fn("login")(function* (flags: LoginFlags) {
             ),
           ),
         );
-      yield* postLoginTelemetry(token);
+      yield* postLoginTelemetry({ token, method: "token" });
     } else {
       if (output.format !== "text") {
         return yield* new LoginMissingTokenError({

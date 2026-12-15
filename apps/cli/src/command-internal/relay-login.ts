@@ -7,6 +7,7 @@ import { LoginCrypto } from "../commands/login/login-crypto.service.ts";
 import { LoginFailedError, LoginRelaySessionError } from "../commands/login/login.errors.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
 import { Output } from "../shared/output/output.service.ts";
+import { reportRelayLoginSession } from "../shared/telemetry/relay-login-arm.service.ts";
 import { cliLoginUrl, postLoginTelemetry } from "./ensure-login.ts";
 
 const SESSIONS_DIR = "login-sessions";
@@ -98,6 +99,7 @@ export const startRelayLogin = Effect.fn("Login.relayStart")(function* (options:
         Effect.andThen(fs.rename(tmpPath, sessionPath)),
         Effect.ensuring(fs.remove(tmpPath, { force: true }).pipe(Effect.ignore)),
       );
+    yield* reportRelayLoginSession({ sessionId });
     return {
       sessionId,
       loginUrl: cliLoginUrl({
@@ -136,6 +138,7 @@ export const finishRelayLogin = Effect.fn("Login.relayFinish")(function* (option
         Effect.orElseSucceed(() => undefined),
       )
     : undefined;
+  if (saved !== undefined) yield* reportRelayLoginSession({ sessionId });
   const age = saved === undefined ? -1 : now - saved.created_at;
   if (saved === undefined || age < 0 || age > SESSION_TTL_MILLIS) {
     return yield* new LoginRelaySessionError({
@@ -182,7 +185,7 @@ export const finishRelayLogin = Effect.fn("Login.relayFinish")(function* (option
         output.warn(`Logged in, but could not delete ${sessionPath}: ${cause.message}. Delete it.`),
       ),
     );
-  yield* postLoginTelemetry(token);
+  yield* postLoginTelemetry({ token, method: "relay" });
 
   return saved.token_name;
 });
