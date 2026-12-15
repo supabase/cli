@@ -63,42 +63,42 @@ export const projectRefLayer = Layer.effect(
     const readSnapshotSoft = readLinkSnapshotSoft(fs, path, cliSettings.workdir);
 
     // Only `resolveRef` passes a suggestion: it backs the commands that take `--remote`, while
-    // `link` and `projects delete` reach the picker too but accept no such flag.
+    // `link` and `projects delete` reach the picker too but accept no such flag. It is attached
+    // only when the prompt itself fails.
     const pickProject = Effect.fnUntraced(function* (title: string, suggestion?: string) {
-      const notLinked = (message: string) =>
-        new ProjectRefNotLinkedError({
-          message,
-          ...(suggestion === undefined ? {} : { suggestion }),
-        });
+      // The API failures below are about credentials or the network, not a missing target, so
+      // they carry no suggestion: `--remote=<ref>` would hit the same API.
       const api = yield* platformApi.make.pipe(
-        Effect.mapError((cause) =>
-          notLinked(
-            `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: failed to retrieve projects: ${String(cause)}`,
-          ),
+        Effect.mapError(
+          (cause) =>
+            new ProjectRefNotLinkedError({
+              message: `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: failed to retrieve projects: ${String(cause)}`,
+            }),
         ),
       );
-      const projects = yield* api.v1
-        .listAllProjects()
-        .pipe(
-          Effect.mapError((cause) =>
-            notLinked(
-              `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: failed to retrieve projects: ${String(cause)}`,
-            ),
-          ),
-        );
+      const projects = yield* api.v1.listAllProjects().pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProjectRefNotLinkedError({
+              message: `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: failed to retrieve projects: ${String(cause)}`,
+            }),
+        ),
+      );
       const names = new Map(projects.map((project) => [project.id, project.name] as const));
       const options = projects.map((project) => ({
         value: project.id,
         label: project.id,
         hint: `name: ${project.name}, org: ${project.organization_slug}, region: ${project.region}`,
       }));
-      const chosen = yield* output
-        .promptSelect(title, options)
-        .pipe(
-          Effect.mapError((cause) =>
-            notLinked(`${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: ${cause.detail}`),
-          ),
-        );
+      const chosen = yield* output.promptSelect(title, options).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProjectRefNotLinkedError({
+              message: `${PROJECT_NOT_LINKED_MESSAGE}\n  Reason: ${cause.detail}`,
+              ...(suggestion === undefined ? {} : { suggestion }),
+            }),
+        ),
+      );
       // In text mode `output.info` writes to stderr; in json/stream-json modes it's a no-op.
       yield* output.info(`Selected project: ${chosen}`);
       return { ref: chosen, name: names.get(chosen) };
