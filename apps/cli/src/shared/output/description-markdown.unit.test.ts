@@ -57,10 +57,10 @@ describe("description authoring contract", () => {
     },
   );
 
-  it("decodes numeric references and leaves out-of-range ones as written", () => {
-    expect(renderDescriptionMarkdown("&#65;&#x42; &#1114112; &#x110000;", false)).toBe(
-      "AB &#1114112; &#x110000;",
-    );
+  it("decodes numeric references and replaces invalid code points with U+FFFD", () => {
+    expect(
+      renderDescriptionMarkdown("&#65;&#x42; &#0; &#xD800; &#1114112; &#x110000;", false),
+    ).toBe("AB \uFFFD \uFFFD \uFFFD \uFFFD");
   });
 
   it("preserves source containing tabs rather than changing executable code", () => {

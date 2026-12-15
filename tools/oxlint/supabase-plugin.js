@@ -90,14 +90,23 @@ const attributeKey = (attribute) => attribute.key?.name ?? attribute.key?.value;
 const isNonJsonAttribute = (attribute) =>
   attributeKey(attribute) !== "type" || attribute.value?.value !== "json";
 
-// Reads the `with` object of a dynamic `import(specifier, { with: { ... } })` call.
+// Reads the `with` object of a dynamic `import(specifier, { with: { ... } })` call. Options the
+// rule cannot read statically (a variable, a spread, a computed `with`) count as non-JSON.
+const UNVERIFIABLE = [{}];
 const dynamicImportAttributes = (node) => {
   const options = node.options;
-  if (options?.type !== "ObjectExpression") return [];
+  if (options === null || options === undefined) return [];
+  if (options.type !== "ObjectExpression") return UNVERIFIABLE;
+  if (options.properties.some((property) => property.type !== "Property" || property.computed))
+    return UNVERIFIABLE;
   const withProperty = options.properties.find(
     (property) => property.key?.name === "with" || property.key?.value === "with",
   );
-  return withProperty?.value?.type === "ObjectExpression" ? withProperty.value.properties : [];
+  if (withProperty === undefined) return [];
+  return withProperty.value?.type === "ObjectExpression" &&
+    withProperty.value.properties.every((property) => property.type === "Property")
+    ? withProperty.value.properties
+    : UNVERIFIABLE;
 };
 
 const noImportAttributeExceptJson = {

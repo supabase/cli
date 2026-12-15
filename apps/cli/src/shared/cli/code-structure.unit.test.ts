@@ -75,7 +75,11 @@ function isSourceFile(filePath: string): boolean {
 const CONFIG_FOUNDATION_FILE = /^(?:config|shared\/config)\/cli-config-[^/]*\.ts$/;
 
 /** Modules emitted by `scripts/generate-embedded-content.ts`: embedded text, not code. */
-const GENERATED_CONTENT_FILE = /\.generated\.ts$/;
+const GENERATED_CONTENT_FILES: ReadonlySet<string> = new Set([
+  "shared/compute/compute-stacks.generated.ts",
+  "shared/services/service-images-dockerfile.generated.ts",
+  "commands/skill/content/topic-bodies.generated.ts",
+]);
 
 const registryEnvNames: ReadonlySet<string> = new Set([
   ...cliConfigRegistry.keys.flatMap((key) => key.env),
@@ -371,7 +375,7 @@ layer(NodeServices.layer)("code structure", (it) => {
       const files = (yield* walk(srcDir)).filter(isSourceFile);
       const violations = yield* scanSource(files, (relativePath, source) =>
         CONFIG_FOUNDATION_FILE.test(relativePath) ||
-        GENERATED_CONTENT_FILE.test(relativePath) ||
+        GENERATED_CONTENT_FILES.has(relativePath) ||
         relativePath in REGISTRY_NAME_EXEMPT
           ? []
           : findRegistryEnvReads(source),
@@ -385,7 +389,7 @@ layer(NodeServices.layer)("code structure", (it) => {
       const files = (yield* walk(srcDir)).filter(isSourceFile);
       const violations = yield* scanSource(files, (relativePath, source) =>
         CONFIG_FOUNDATION_FILE.test(relativePath) ||
-        GENERATED_CONTENT_FILE.test(relativePath) ||
+        GENERATED_CONTENT_FILES.has(relativePath) ||
         AMBIENT_ENV_EXEMPT.some((exempt) => exempt.test(relativePath))
           ? []
           : findAmbientEnvEscapes(source),

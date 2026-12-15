@@ -25,7 +25,7 @@ const NodeFetchResult = Schema.fromJsonString(
 // Node's fetch honours an undici `dispatcher`; Bun substitutes its own `undici` and ignores it, so the
 // pinner runs in a Node child process.
 const nodeScript = `
-import { Config, Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { createAddressPinner } from ${JSON.stringify(fetchTlsUrl)};
 
 const [url, mode] = process.argv.slice(1);
