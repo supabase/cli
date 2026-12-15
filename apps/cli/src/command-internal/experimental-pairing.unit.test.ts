@@ -51,9 +51,7 @@ const policy = Effect.fnUntraced(function* (checker: Checker, member: ts.Propert
 
 const handlerInstaller = (arg: ts.Node) =>
   ts.isCallExpression(arg) &&
-  ["Command.withHandler", "withManagedHandler", "withLegacyOutputHandler"].includes(
-    arg.expression.getText(),
-  );
+  ["Command.withHandler", "withManagedHandler"].includes(arg.expression.getText());
 
 const aliasedCheckPolicy = Effect.fnUntraced(function* (checker: Checker, ref: ts.Identifier) {
   const alias = yield* declaration(checker, ref);

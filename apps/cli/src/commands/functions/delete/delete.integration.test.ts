@@ -30,9 +30,9 @@ import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.lay
 import { deleteExecution, type FunctionsDeleteFlags } from "./delete.command.ts";
 
 const functionsDelete = (flags: FunctionsDeleteFlags) =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...deleteExecution }, flags, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "delete"])]));
+  CommandExecutor.use((executor) => executor.run(deleteExecution, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "delete"])]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 

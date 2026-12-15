@@ -43,9 +43,9 @@ import { CommandExecutor, commandExecutorLayer } from "../../command-internal/co
 import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
 
 const unlink = () =>
-  CommandExecutor.use((executor) =>
-    executor.run({ owner: "executor", ...unlinkExecution }, {}, Layer.empty),
-  ).pipe(Effect.provide([commandExecutorLayer, commandRuntimeLayer(["unlink"])]));
+  CommandExecutor.use((executor) => executor.run(unlinkExecution, {}, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["unlink"])]),
+  );
 
 const tempRoot = useTempWorkdir("supabase-unlink-int-");
 

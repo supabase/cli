@@ -1,5 +1,5 @@
 import { inspectPlainText, inspectText, type InspectQuerySpec } from "../inspect-query.ts";
-import { INTERNAL_SCHEMAS, likeEscapeSchema } from "../inspect-schemas.ts";
+import { MANAGED_SCHEMA_PATTERNS } from "../../../../command-internal/supabase-managed.ts";
 
 const SQL = `WITH table_opts AS (
   SELECT
@@ -73,7 +73,7 @@ ORDER BY
 export const vacuumStatsSpec: InspectQuerySpec = {
   name: "vacuum-stats",
   sql: SQL,
-  params: () => [likeEscapeSchema(INTERNAL_SCHEMAS)],
+  params: () => [MANAGED_SCHEMA_PATTERNS],
   headers: [
     "Table",
     "Last Vacuum",

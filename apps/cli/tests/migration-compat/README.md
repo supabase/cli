@@ -52,6 +52,21 @@ empty stderr, request sequence, and exit code 1 still match the capture. The cre
 before profile persistence failed and is not rolled back. Every other login case compares
 against its capture without this adjustment.
 
+## Approved inventory failure differences (CLI-3402)
+
+The historical `hosted-inventory` and `inventory-variants` captures stay unchanged. Error output
+is not a compatibility contract, so two failure paths differ on purpose:
+
+- For `branches/env/*`, `functions/env/*`, `secrets/env/*`, and `branches/denied/yaml-stream-json`,
+  the verifier asserts that the JSON
+  error envelope gains only a leading `target` field. Exit code, stderr, request sequence, and the
+  remaining envelope bytes still match the capture.
+- For `logs/alias-before-legacy-output/*`, the verifier asserts empty stderr. The `-o` rejection
+  now runs before the handler prints the `--stack-id` deprecation line. Stdout, request sequence,
+  and exit code still match the capture.
+
+Every other case in both scenarios compares against its capture without adjustment.
+
 ## Approved `migration new` difference (CLI-3118)
 
 The historical `migration new` capture stays unchanged. For `json/invalid-name` and
