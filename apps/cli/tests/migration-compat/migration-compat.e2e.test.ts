@@ -10,6 +10,7 @@ import { runCase, type ScenarioCase } from "./scenario.ts";
 import { migrationHistoryFailures } from "./migration-history.scenario.ts";
 import { scenarios } from "./scenarios.ts";
 import { login } from "./association.scenario.ts";
+import { migrationNew } from "./migration-new.scenario.ts";
 import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
@@ -190,6 +191,20 @@ for (const scenario of scenarios) {
             };
             expect(normalizeStdout(testCase.format, actual.stdout)).toBe(
               historical.replace(/^\{/, `{"target":${JSON.stringify(target)},`),
+            );
+          } else if (scenario === migrationNew && testCase.name.endsWith("/invalid-name")) {
+            // See README.md's approved `migration new` difference. Only the diagnostic text changed.
+            const oldText = "must not escape the supabase/migrations directory";
+            const newText = JSON.stringify(
+              'must not contain "/" or "\\"; migrations cannot be nested in subdirectories',
+            ).slice(1, -1);
+            expect(expected.stdout).toContain(oldText);
+            expect(normalizeStdout(testCase.format, actual.stdout, testCase.jsonSequence)).toBe(
+              normalizeStdout(
+                testCase.format,
+                expected.stdout.replace(oldText, newText),
+                testCase.jsonSequence,
+              ),
             );
           } else {
             expect(normalizeStdout(testCase.format, actual.stdout, testCase.jsonSequence)).toBe(
