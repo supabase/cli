@@ -1,4 +1,5 @@
-import { Effect, Schema } from "effect";
+import { V1UpdateABranchConfigOutput } from "@supabase/api/effect";
+import { Effect, Option, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -23,7 +24,6 @@ import {
 import { BRANCH_RESPONSE_SHAPE } from "../branches.response-shape.ts";
 import { renderBranchesListTable } from "../branches.format.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
-import { Option } from "effect";
 import { branchesUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
@@ -69,7 +69,10 @@ export type BranchesUpdateFlags = CliCommand.Command.Config.Infer<typeof config>
 type BranchResult = Effect.Success<ReturnType<typeof branchesUpdate>>;
 export const branchesUpdateDeclaration = {
   config,
-  output: Schema.Record(Schema.String, Schema.Unknown),
+  output: V1UpdateABranchConfigOutput.mapFields((fields) => ({
+    ...fields,
+    message: Schema.Literal("Updated preview branch"),
+  })),
   handler: branchesUpdate,
   resolveProject: (flags: BranchesUpdateFlags) => resolveProjectTarget(flags, { parent: true }),
   hooks: {

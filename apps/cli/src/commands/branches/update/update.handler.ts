@@ -57,5 +57,5 @@ export const branchesUpdate = Effect.fn("branches.update")(function* (
       }),
     )
     .pipe(Effect.catch(mapUpdateError));
-  return { output: { ...updated, message: "Updated preview branch" }, hookData: updated };
+  return { output: { ...updated, message: "Updated preview branch" as const }, hookData: updated };
 });

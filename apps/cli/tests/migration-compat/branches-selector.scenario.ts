@@ -33,7 +33,7 @@ const project = {
 
 function selectorCase(
   command: "update" | "pause" | "unpause",
-  mode: "json" | "stream-json",
+  mode: "json" | "stream-json" | undefined,
   status: number,
   legacy?: "json" | "yaml" | "toml" | "env" | "pretty",
 ): ScenarioCase {
@@ -42,21 +42,20 @@ function selectorCase(
     ? `PATCH /v1/branches/${ref}`
     : `POST /v1/projects/${ref}/${command === "pause" ? "pause" : "restore"}`;
   return {
-    name: `${command}/${mode}/${status}/${legacy ?? "plain"}`,
+    name: `${command}/${mode ?? "default"}/${status}/${legacy ?? "plain"}`,
     format:
       status === 200 && !update
         ? "text"
         : status === 200 && legacy && legacy !== "pretty"
           ? legacy
-          : mode,
+          : (mode ?? "text"),
     args: [
       command,
       ref,
       `--remote=${parent}`,
       "--yes",
       ...(update ? ["--name", "renamed"] : []),
-      "--output-format",
-      mode,
+      ...(mode ? ["--output-format", mode] : []),
       ...(legacy ? ["-o", legacy] : []),
     ],
     exitCode: status === 200 ? 0 : 1,
@@ -81,6 +80,12 @@ export const branchesSelector = {
     selectorCase("pause", mode, 200, "yaml"),
     selectorCase("unpause", mode, 200, "yaml"),
   ]),
+} satisfies Scenario;
+
+export const branchesUpdateStandalone = {
+  name: "branches-update-standalone",
+  argv: ["branches"],
+  cases: [selectorCase("update", undefined, 200), selectorCase("update", undefined, 200, "json")],
 } satisfies Scenario;
 
 export const branchesSelectorFailures = {

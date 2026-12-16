@@ -237,7 +237,7 @@ describe("branches update integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits success event for --output-format=json", () => {
+  it.effect("writes the updated branch and confirmation message as JSON", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* runBranchesUpdate({
