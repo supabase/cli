@@ -155,7 +155,6 @@ export const services = Effect.fn("services")(function* (_flags: ServicesFlags) 
     const localImageOptions = {
       slim: yield* slimImagesEnabled,
       imageOverrides,
-      normalizeVersionTags: false,
       serviceVersions,
       slimCurrentPinOnly: true,
     };

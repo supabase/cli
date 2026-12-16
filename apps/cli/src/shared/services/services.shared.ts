@@ -61,7 +61,6 @@ export interface LocalServiceImageOptions {
   /** The resolved `SUPABASE_USE_SLIM_IMAGES` flag. */
   readonly slim: boolean;
   readonly imageOverrides?: LocalServiceImageOverrides;
-  readonly normalizeVersionTags?: boolean;
   readonly serviceVersions?: LocalServiceVersionOverrides;
   /**
    * Legacy `.temp` pins only slim-translate when they match the current
@@ -182,7 +181,6 @@ export function isUsableServiceVersionTag(
 function localServiceImagesForOptions(
   options: LocalServiceImageOptions,
 ): ReadonlyArray<ServiceImageSpec> {
-  const normalizeVersionTags = options.normalizeVersionTags ?? true;
   const slim = options.slim;
   return LOCAL_SERVICE_IMAGES.map((service) => {
     // Explicit overrides are used verbatim; the caller decides slim vs docker.io.
@@ -192,11 +190,7 @@ function localServiceImagesForOptions(
     if (version === undefined || version.trim().length === 0) {
       return baseImage === service.image ? service : { ...service, image: baseImage };
     }
-    // `slim-images.ts`'s `imageForPin` doesn't trim (its own callers already do), so this
-    // path — the only one that skips `tagForServiceVersion`'s trim — trims here.
-    const pin = normalizeVersionTags
-      ? tagForServiceVersion(service.localService, version)
-      : version.trim();
+    const pin = tagForServiceVersion(service.localService, version);
     if (override === undefined && slim) {
       return {
         ...service,
