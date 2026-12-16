@@ -1,7 +1,6 @@
 import * as net from "node:net";
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import {
-  Crypto,
   Duration,
   Effect,
   FileSystem,
@@ -12,6 +11,7 @@ import {
   Redacted,
   Struct,
 } from "effect";
+import { Digest } from "effect/crypto";
 
 import { CommandPlatformApiFactory } from "../auth/command-platform-api-factory.service.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
@@ -33,12 +33,17 @@ import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
 import { Tty } from "../shared/runtime/tty.service.ts";
 import { Analytics } from "../shared/telemetry/analytics.service.ts";
 import { TelemetryRuntime } from "../shared/telemetry/runtime.service.ts";
-import { type ConnectSuggestionContext, SUGGEST_ENV_VAR } from "./connect-errors.ts";
+import {
+  type ConnectSuggestionContext,
+  SUGGEST_CA_VERIFICATION,
+  SUGGEST_ENV_VAR,
+  suggestNetworkRestrictions,
+} from "./connect-errors.ts";
 import { DbConnection, type PgConnInput } from "./db-connection.service.ts";
 import { IdentityStitch } from "./identity-stitch.ts";
 import {
-  linkedDbResolverRuntimeLayer,
-  type LinkedDbResolverRuntimeRequirements,
+  lazyManagementApiRuntimeLayer,
+  type LazyManagementApiRuntimeRequirements,
 } from "./management-api-runtime.layer.ts";
 import * as Errors from "./db-config.errors.ts";
 import {
@@ -49,7 +54,7 @@ import {
   redactConnectionString,
 } from "./db-config.parse.ts";
 import { DbConfigResolver, type DbConfigError } from "./db-config.service.ts";
-import { loadProjectEnvValues, readDbToml } from "./db-config.toml-read.ts";
+import { loadProjectEnvValues, readDbConfig } from "./db-config.read.ts";
 import type { DbConnectionInput } from "./db-config.types.ts";
 import { DebugLogger } from "../shared/output/debug-logger.service.ts";
 import { getHostname } from "./hostname.ts";
@@ -57,10 +62,17 @@ import { mapHttpError } from "./http-errors.ts";
 import { currentStackBackend } from "./stack-backend.ts";
 import { StackApi, stackApiLayer } from "./stack-api.ts";
 import { stackLocalDatabaseConn } from "./stack-local-database.ts";
+import { pinSupabaseTls } from "./supabase-tls.ts";
 import { block, type OperationEntry } from "./command-permissions/model.ts";
 import { renderDbUrlTarget, renderLocalTarget } from "./target/target-identity.ts";
 import { isCheckoutLinked } from "../shared/config/link-snapshot.ts";
 import { rejectTargetPassword } from "./target/target-password.ts";
+import {
+  captureStackSelectorFlags,
+  passedStackSelectorFlag,
+  STACK_SELECTOR_FLAG_NAMES,
+  StackEnvSelection,
+} from "./stack-target.ts";
 
 const loginRoleEntry = {
   operationId: "v1-create-login-role",
@@ -83,14 +95,14 @@ const networkBanEntries = [
     kind: "best-effort",
     when: [{ flag: "password", present: false }],
     context:
-      "after three failed attempts to connect through the pooler as the temporary login role",
+      "before minting the temporary login role for a pooler connection, and again after three failed attempts to connect as it",
   },
   {
     operationId: "v1-delete-network-bans",
     kind: "best-effort",
     when: [{ flag: "password", present: false }],
     context:
-      "after three failed attempts to connect through the pooler as the temporary login role",
+      "under --yes and not --dry-run, after three failed attempts to connect through the pooler as the temporary login role, for bans that appeared since the first listing",
   },
 ] as const satisfies ReadonlyArray<Omit<OperationEntry, "source">>;
 
@@ -127,6 +139,7 @@ export const dbConfig = block(
     ...entry,
     when: [{ dbTarget: ["linked" as const] }, ...(entry.when ?? [])],
   })),
+  STACK_SELECTOR_FLAG_NAMES,
 );
 
 const poolerFallbackEntries: ReadonlyArray<Omit<OperationEntry, "source">> = [
@@ -147,13 +160,15 @@ const poolerFallbackEntries: ReadonlyArray<Omit<OperationEntry, "source">> = [
     operationId: "v1-list-all-network-bans",
     kind: "best-effort",
     when: [{ flag: "password", present: false }],
-    context: "the same retry, after three failed attempts to connect as the temporary login role",
+    context:
+      "the same retry, before minting the temporary login role and again after three failed attempts to connect as it",
   },
   {
     operationId: "v1-delete-network-bans",
     kind: "best-effort",
     when: [{ flag: "password", present: false }],
-    context: "the same retry, after three failed attempts to connect as the temporary login role",
+    context:
+      "the same retry, under --yes and not --dry-run, after three failed attempts to connect as the temporary login role, for bans that appeared since the first listing",
   },
 ];
 
@@ -178,12 +193,19 @@ export const dbConfigPoolerFallback = block(
   })),
 );
 
+/** How the temp-role retry treats bans that appear while connecting: remove, ask for `--yes`, or never touch. */
+export type NetworkBanHandling = "remove" | "require-yes" | "dry-run";
+
 /**
- * Only a `--yes`-sourced approval may clear bans; a prompt answer never does, since removal clears
- * every listed address.
+ * A dry run never removes bans. Otherwise only a `--yes`-sourced approval may; a prompt answer never
+ * does, since removal lifts the ban for the whole project.
  */
-const canRemoveNetworkBans = (input: DbConnectionInput): boolean =>
-  Option.exists(input.networkBanRemoval, (approval) => approval.via === "yes");
+const networkBanHandling = (input: DbConnectionInput): NetworkBanHandling =>
+  input.dryRun === true
+    ? "dry-run"
+    : Option.exists(input.networkBanRemoval, (approval) => approval.via === "yes")
+      ? "remove"
+      : "require-yes";
 
 const DIRECT_PORT = 5432;
 const TCP_PROBE_TIMEOUT = Duration.seconds(5);
@@ -197,6 +219,19 @@ const loginRoleErrorMapper = mapHttpError({
   networkMessage: (cause) => `failed to initialise login role: ${cause}`,
   statusMessage: (status, body) => `unexpected login role status ${status}: ${body}`,
 });
+
+// The Management API surfaces Postgres 42501 from `ALTER ROLE`, which on these projects means
+// `supabase_privileged_role` was never granted to the login-role creator.
+const isMissingPrivilegedRole = (error: Errors.DbConfigLoginRoleStatusError): boolean =>
+  error.status === 400 && /permission denied to alter role/i.test(error.body);
+
+const missingPrivilegedRoleError = (ref: string, error: Errors.DbConfigLoginRoleStatusError) =>
+  new Errors.DbConfigLoginRoleMissingPrivilegedRoleError({
+    projectRef: ref,
+    message: `failed to create a temporary login role, likely because the project database is missing supabase_privileged_role: ${error.body}`,
+    suggestion:
+      "Connect with your database password instead, which skips the temporary login role: --password where the command supports it, SUPABASE_DB_PASSWORD for the linked project, or a Postgres URL that includes the password (--db-url, or --from/--to for db diff). Contact support at https://supabase.com/dashboard/support/new to repair the project's roles.",
+  });
 
 const listBansErrorMapper = mapHttpError({
   networkError: Errors.DbConfigListBansNetworkError,
@@ -264,9 +299,12 @@ const initLoginRole = Effect.fn("DbConfig.initLoginRole")(function* (
   const api = yield* (yield* CommandPlatformApiFactory).make;
   // Written to stderr unconditionally (not gated on --debug).
   yield* output.raw("Initialising login role...\n", "stderr");
-  const role = yield* api.v1
-    .createLoginRole({ ref, read_only: false })
-    .pipe(Effect.catch(loginRoleErrorMapper));
+  const role = yield* api.v1.createLoginRole({ ref, read_only: false }).pipe(
+    Effect.catch(loginRoleErrorMapper),
+    Effect.catchTag("DbConfigLoginRoleStatusError", (error) =>
+      Effect.fail(isMissingPrivilegedRole(error) ? missingPrivilegedRoleError(ref, error) : error),
+    ),
+  );
   return { ...conn, user: role.role, password: role.password };
 });
 
@@ -285,27 +323,86 @@ const removeBans = Effect.fnUntraced(function* (ref: string, addrs: ReadonlyArra
     .pipe(Effect.catch(unbanErrorMapper));
 });
 
-const networkBannedError = (ref: string, addrs: ReadonlyArray<string>) =>
-  new Errors.LinkedDbNetworkBannedError({
-    message: `Network bans (${addrs.join(", ")}) may be blocking the connection. Removing them clears every listed address, so it needs --yes.`,
-    suggestion: `Re-run with --yes to remove them, or run supabase network-bans remove --db-unban-ip ${addrs.join(",")} --experimental --yes --remote=${ref}`,
+const networkBannedError = (ref: string, bans: BanState, handling: NetworkBanHandling) => {
+  if (bans.added.length > 0) {
+    const addrs = bans.added;
+    return handling === "dry-run"
+      ? new Errors.LinkedDbNetworkBannedError({
+          message: `Network bans (${addrs.join(", ")}) may be blocking the connection. A dry run never removes them.`,
+          suggestion: `Run supabase network-bans remove --db-unban-ip ${addrs.join(",")} --experimental --yes --remote=${ref}, then re-run the dry run.`,
+        })
+      : new Errors.LinkedDbNetworkBannedError({
+          message: `Network bans (${addrs.join(", ")}) may be blocking the connection. Removing them clears every listed address, so it needs --yes.`,
+          suggestion: `Re-run with --yes to remove them, or run supabase network-bans remove --db-unban-ip ${addrs.join(",")} --experimental --yes --remote=${ref}`,
+        });
+  }
+  const addrs = bans.preexisting;
+  return new Errors.LinkedDbNetworkBannedError({
+    message: bans.baselineKnown
+      ? `Network bans (${addrs.join(", ")}) may be blocking the connection. They were already on the project before this command connected, so it does not remove them.`
+      : `Network bans (${addrs.join(", ")}) may be blocking the connection. This command could not list the bans before it connected, so it does not remove any.`,
+    suggestion: `If they should be lifted, run supabase network-bans remove --db-unban-ip ${addrs.join(",")} --experimental --yes --remote=${ref}`,
   });
+};
 
+/** `added` appeared after the baseline listing; `preexisting` was there before or has no baseline. */
 interface BanState {
-  readonly listed: ReadonlyArray<string>;
+  readonly added: ReadonlyArray<string>;
+  readonly preexisting: ReadonlyArray<string>;
+  readonly baselineKnown: boolean;
   readonly failure: Option.Option<DbConfigError>;
 }
 
-const NO_BANS: BanState = { listed: [], failure: Option.none() };
+const NO_BANS: BanState = {
+  added: [],
+  preexisting: [],
+  baselineKnown: false,
+  failure: Option.none(),
+};
+
+const classifyBans = (
+  baseline: Option.Option<ReadonlySet<string>>,
+  listed: ReadonlyArray<string>,
+): BanState =>
+  Option.match(baseline, {
+    onNone: () => ({ ...NO_BANS, preexisting: listed }),
+    onSome: (known) => ({
+      added: listed.filter((addr) => !known.has(addr)),
+      preexisting: listed.filter((addr) => known.has(addr)),
+      baselineKnown: true,
+      failure: Option.none(),
+    }),
+  });
+
+const snapshotBans = Effect.fn("DbConfig.snapshotBans")(function* (ref: string) {
+  const debug = yield* DebugLogger;
+  const baseline = yield* listBans(ref).pipe(
+    Effect.map((addrs): Option.Option<ReadonlySet<string>> => Option.some(new Set(addrs))),
+    Effect.catch((listError) =>
+      debug.debug(listError.message).pipe(Effect.as(Option.none<ReadonlySet<string>>())),
+    ),
+  );
+  if (Option.isSome(baseline)) {
+    yield* Effect.annotateCurrentSpan("network_bans.baseline_count", baseline.value.size);
+  }
+  return baseline;
+});
 
 // Verify-connect with backoff while the pooler refreshes the temp password. From attempt 3 on, look
-// for network bans on the project: with approval they are removed and a failed removal is what the
-// run reports if the retries run out; without it the last listing is reported instead.
+// for network bans that appeared since `baseline`: with approval only those are removed and a failed
+// removal is what the run reports if the retries run out; without it the last listing is reported
+// instead. Bans already in the baseline, or any ban when the baseline is unknown, are never removed.
+// A rejected server certificate or an IP rejected by the project's network restrictions ends the
+// loop at once: neither changes between attempts, and bans do not cause them. Every other failure
+// keeps retrying, dial failures included, because a ban surfaces as a dial failure and only the
+// retry path lists bans.
 const waitForTempRole = Effect.fn("DbConfig.waitForTempRole")(function* (
   ref: string,
   conn: PgConnInput,
   dnsResolver: "native" | "https",
-  removeNetworkBans: boolean,
+  networkBans: NetworkBanHandling,
+  baseline: Option.Option<ReadonlySet<string>>,
+  dashboardUrl: string,
 ) {
   const dbConn = yield* DbConnection;
   const debug = yield* DebugLogger;
@@ -318,13 +415,29 @@ const waitForTempRole = Effect.fn("DbConfig.waitForTempRole")(function* (
     Effect.scoped(dbConn.connect(conn, { isLocal: false, dnsResolver }).pipe(Effect.asVoid)).pipe(
       Effect.ensuring(Effect.annotateCurrentSpan("retry.attempt_count", n)),
       Effect.catch((cause) => {
+        if (cause.certificateRejected === true) {
+          return Effect.fail(
+            new Errors.DbConfigConnectTempRoleError({
+              message: `failed to connect as temp role: ${cause.message}`,
+              suggestion: SUGGEST_CA_VERIFICATION,
+            }),
+          );
+        }
+        if (cause.networkRestricted === true) {
+          return Effect.fail(
+            new Errors.DbConfigConnectTempRoleError({
+              message: `failed to connect as temp role: ${cause.message}`,
+              suggestion: suggestNetworkRestrictions(dashboardUrl),
+            }),
+          );
+        }
         // 8 retries after the initial attempt allows 9 total attempts. `n` is 1-based, so give
         // up only after attempt 9 (`n > MAX_RETRIES`), not at attempt 8.
         if (n > MAX_RETRIES) {
           if (Option.isSome(bans.failure)) return Effect.fail(bans.failure.value);
           return Effect.fail(
-            bans.listed.length > 0
-              ? networkBannedError(ref, bans.listed)
+            bans.added.length + bans.preexisting.length > 0
+              ? networkBannedError(ref, bans, networkBans)
               : new Errors.DbConfigConnectTempRoleError({
                   message: `failed to connect as temp role: ${cause.message}`,
                   suggestion: SUGGEST_ENV_VAR,
@@ -351,20 +464,28 @@ const waitForTempRole = Effect.fn("DbConfig.waitForTempRole")(function* (
                       BanState,
                       DbConfigError,
                       CommandPlatformApiFactory | Output
-                    > =>
-                      addrs.length > 0 && removeNetworkBans
-                        ? removeBans(ref, addrs).pipe(
-                            Effect.as(NO_BANS),
+                    > => {
+                      const state = classifyBans(baseline, addrs);
+                      return state.added.length > 0 && networkBans === "remove"
+                        ? removeBans(ref, state.added).pipe(
+                            Effect.tap(() =>
+                              Effect.annotateCurrentSpan(
+                                "network_bans.removed_count",
+                                state.added.length,
+                              ),
+                            ),
+                            Effect.as<BanState>({ ...state, added: [] }),
                             Effect.catch((removeError) =>
                               debug.debug(removeError.message).pipe(
                                 Effect.as<BanState>({
-                                  listed: addrs,
+                                  ...state,
                                   failure: Option.some(removeError),
                                 }),
                               ),
                             ),
                           )
-                        : Effect.succeed({ listed: addrs, failure: Option.none() }),
+                        : Effect.succeed(state);
+                    },
                   ),
                   Effect.catch((listError) => debug.debug(listError.message).pipe(Effect.as(bans))),
                 );
@@ -496,6 +617,7 @@ const fetchApiPoolerUrl = Effect.fn("DbConfig.fetchApiPoolerUrl")(
 const resolvePoolerConn = Effect.fn("DbConfig.resolvePoolerConn")(function* (
   ref: string,
   workdir: string,
+  profile: string,
   poolerHost: string,
   dnsResolver: "native" | "https",
   password: string,
@@ -507,7 +629,8 @@ const resolvePoolerConn = Effect.fn("DbConfig.resolvePoolerConn")(function* (
   // `ref` from the Management API instead.
   ignoreSavedUrl = false,
   resolveVaultSecrets = true,
-  removeNetworkBans: boolean,
+  networkBans: NetworkBanHandling,
+  dashboardUrl: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -515,7 +638,7 @@ const resolvePoolerConn = Effect.fn("DbConfig.resolvePoolerConn")(function* (
   // on the main linked branch rather than validating base config. For an ad-hoc `--project-ref`,
   // skip the saved workdir pooler URL because it belongs to the linked project, not necessarily
   // the explicit ref.
-  yield* readDbToml(fs, path, workdir, ref, {
+  yield* readDbConfig(fs, path, workdir, ref, {
     resolveVaultSecrets,
   });
   let connectionString = ignoreSavedUrl ? undefined : Option.getOrUndefined(savedPoolerUrl);
@@ -535,14 +658,15 @@ const resolvePoolerConn = Effect.fn("DbConfig.resolvePoolerConn")(function* (
     }
   }
   if (Option.isNone(pooler)) return Option.none<PgConnInput>();
-  const poolerConn = pooler.value;
+  const poolerConn = pinSupabaseTls(pooler.value, profile);
   if (password.length > 0) return Option.some({ ...poolerConn, password });
   // Mint a temp role; preserve Supavisor's `<user>.<ref>` tenant suffix.
   const originalUser = poolerConn.user;
+  const baseline = yield* snapshotBans(ref);
   const withRole = yield* initLoginRole(ref, poolerConn);
   const finalUser = originalUser.endsWith(`.${ref}`) ? `${withRole.user}.${ref}` : withRole.user;
   const tempConn = { ...withRole, user: finalUser };
-  yield* waitForTempRole(ref, tempConn, dnsResolver, removeNetworkBans);
+  yield* waitForTempRole(ref, tempConn, dnsResolver, networkBans, baseline, dashboardUrl);
   return Option.some(tempConn);
 });
 
@@ -562,13 +686,16 @@ const resolvePoolerConn = Effect.fn("DbConfig.resolvePoolerConn")(function* (
 export const resolveLinkedConn = Effect.fn("DbConfig.resolveLinkedConn")(function* (
   ref: string,
   workdir: string,
+  profile: string,
   projectHost: string,
   poolerHost: string,
   dnsResolver: "native" | "https",
   explicitPassword: Option.Option<string>,
   options: {
-    /** Whether the temp-role retry may clear listed bans; only a `--yes` approval sets it. */
-    readonly removeNetworkBans: boolean;
+    /** How the temp-role retry treats listed bans. */
+    readonly networkBans: NetworkBanHandling;
+    /** The active profile's dashboard, linked from the network restrictions hint. */
+    readonly dashboardUrl: string;
     readonly adHocProjectRef?: boolean;
     readonly resolveVaultSecrets?: boolean;
     /** The pooler URL the link recorded for `ref`, used when the direct host is unreachable. */
@@ -588,7 +715,8 @@ export const resolveLinkedConn = Effect.fn("DbConfig.resolveLinkedConn")(functio
     resolveVaultSecrets = true,
     fetchPoolerFromApi = false,
     hasPasswordFlag = false,
-    removeNetworkBans,
+    networkBans,
+    dashboardUrl,
     poolerUrl = Option.none<string>(),
   } = options;
   const dbPassword = yield* resolveLinkedPassword(ref, workdir, explicitPassword, hasPasswordFlag);
@@ -605,24 +733,28 @@ export const resolveLinkedConn = Effect.fn("DbConfig.resolveLinkedConn")(functio
   yield* Effect.annotateCurrentSpan("db.direct_reachable", reachable);
   if (reachable) {
     /* Same libpq TLS and timeout precedence as the pooler URL; host, port, role and database stay
-       pinned. The empty `passfile=` skips a `.pgpass` read for a password that is discarded. */
+       pinned. The empty `passfile=` skips a `.pgpass` read for a password that is discarded. Absent an
+       explicit `sslmode`/`sslrootcert`, the Supabase CA is pinned, as on the pooler path. */
     const parsed = yield* parseConnectionString(
       `postgresql://postgres@${host}:${DIRECT_PORT}/postgres?passfile=`,
     );
     if (parsed === undefined) {
       return yield* new Errors.DbConfigLibpqEnvError({ message: LIBPQ_ENV_MESSAGE });
     }
-    const direct = {
-      ...base,
-      ...Struct.pick(parsed, [
-        "sslmode",
-        "sslrootcert",
-        "sslcert",
-        "sslkey",
-        "sslpassword",
-        "connectTimeoutSeconds",
-      ]),
-    };
+    const direct = pinSupabaseTls(
+      {
+        ...base,
+        ...Struct.pick(parsed, [
+          "sslmode",
+          "sslrootcert",
+          "sslcert",
+          "sslkey",
+          "sslpassword",
+          "connectTimeoutSeconds",
+        ]),
+      },
+      profile,
+    );
     if (direct.password.length > 0) return direct;
     return yield* initLoginRole(ref, direct);
   }
@@ -633,6 +765,7 @@ export const resolveLinkedConn = Effect.fn("DbConfig.resolveLinkedConn")(functio
   const poolerConn = yield* resolvePoolerConn(
     ref,
     workdir,
+    profile,
     poolerHost,
     dnsResolver,
     base.password,
@@ -640,7 +773,8 @@ export const resolveLinkedConn = Effect.fn("DbConfig.resolveLinkedConn")(functio
     adHocProjectRef || fetchPoolerFromApi,
     adHocProjectRef,
     resolveVaultSecrets,
-    removeNetworkBans,
+    networkBans,
+    dashboardUrl,
   );
   if (Option.isNone(poolerConn)) {
     return yield* new Errors.DbConfigIpv6Error({
@@ -663,7 +797,7 @@ export const dbConfigResolverLayer = Layer.effect(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const runtimeInfo = yield* RuntimeInfo;
-    const crypto = yield* Crypto.Crypto;
+    const crypto = yield* Digest.Digest;
     const debug = yield* DebugLogger;
     const output = yield* Output;
     const dbConn = yield* DbConnection;
@@ -674,7 +808,7 @@ export const dbConfigResolverLayer = Layer.effect(
     // directly from its own ambient context). Calling them from here would otherwise leak those
     // services into `resolveConnection`/`resolvePoolerFallback`'s R (the interface promises
     // `never`), so every call site below re-closes the gap by additionally providing this layer of
-    // already-resolved values alongside `linkedDbResolverRuntimeLayer`.
+    // already-resolved values alongside `lazyManagementApiRuntimeLayer`.
     const localAmbientServices = Layer.mergeAll(
       Layer.succeed(FileSystem.FileSystem, fs),
       Layer.succeed(Path.Path, path),
@@ -705,7 +839,7 @@ export const dbConfigResolverLayer = Layer.effect(
       Layer.succeed(WorkdirFlag, yield* WorkdirFlag),
       Layer.succeed(OutputFlag, yield* OutputFlag),
       Layer.succeed(DebugFlag, yield* DebugFlag),
-      // `linkedDbResolverRuntimeLayer`'s platform-API factory provides a DoH fetch layer that
+      // `lazyManagementApiRuntimeLayer`'s platform-API factory provides a DoH fetch layer that
       // reads `DnsResolverFlag`; snapshot it so the lazily built linked stack stays fully
       // self-provided (`resolveConnection`'s R stays `never`).
       Layer.succeed(DnsResolverFlag, yield* DnsResolverFlag),
@@ -726,18 +860,20 @@ export const dbConfigResolverLayer = Layer.effect(
         onSome: (value) => Layer.succeed(CliArgs, value),
       }),
       BunServices.layer,
+      BunCrypto.layerSecureRandom,
     );
-    // Compile-time guard: if `linkedDbResolverRuntimeLayer`'s requirements ever
+    // Compile-time guard: if `lazyManagementApiRuntimeLayer`'s requirements ever
     // grow a service not captured above, this assignment fails to type-check (the
     // lazy `Effect.provide` in the `--linked` branch would otherwise leak that
     // service into `resolveConnection`'s R and only surface as a runtime panic). Mirrors the
     // `_serviceCoverageCheck` pattern in `management-api-runtime.layer.ts`.
-    const _ambientCoverageCheck: Layer.Layer<LinkedDbResolverRuntimeRequirements, never, never> =
+    const _ambientCoverageCheck: Layer.Layer<LazyManagementApiRuntimeRequirements, never, never> =
       ambientLayer;
-    void _ambientCoverageCheck;
 
     // `resolveConnection`'s R is `never`, so capture StackApi at layer build.
+    const provideStackSelector = yield* captureStackSelectorFlags;
     const stackDatabaseConn = stackLocalDatabaseConn.pipe(
+      provideStackSelector,
       Effect.provideService(CommandSettings, cliSettings),
       Effect.provideService(StackApi, stackApi),
       Effect.provideService(FileSystem.FileSystem, fs),
@@ -759,7 +895,7 @@ export const dbConfigResolverLayer = Layer.effect(
         Effect.provideService(RuntimeInfo, runtimeInfo),
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, path),
-        Effect.provideService(Crypto.Crypto, crypto),
+        Effect.provideService(Digest.Digest, crypto),
         Effect.catchTag("CliConfigLoadError", (error) =>
           Effect.fail(new Errors.DbConfigLoadError({ message: error.message })),
         ),
@@ -768,7 +904,7 @@ export const dbConfigResolverLayer = Layer.effect(
 
     const resolveDbUrl = (dbUrl: string, localHost: string, resolveVaultSecrets: boolean) =>
       Effect.gen(function* () {
-        const tomlValues = yield* readDbToml(fs, path, cliSettings.workdir, undefined, {
+        const tomlValues = yield* readDbConfig(fs, path, cliSettings.workdir, undefined, {
           resolveVaultSecrets,
         });
         // The project `.env*` files populate the environment that the libpq `PG*` fallbacks
@@ -793,32 +929,50 @@ export const dbConfigResolverLayer = Layer.effect(
           isLocalDatabase(conn.host, localHost, conn.port, tomlValues.port, tomlValues.shadowPort);
         // The stack backend publishes its database on a runtime-assigned port rather than
         // `[db].port`, so a URL naming the running stack's SQL endpoint is local too.
+        const onStackBackend = (yield* currentStackBackend).kind === "stack";
         const stackConn =
-          singleHost &&
-          (yield* currentStackBackend).kind === "stack" &&
-          mayBeStackDatabaseHost(conn.host, localHost)
-            ? Option.getOrUndefined(yield* Effect.option(stackDatabaseConn))
+          singleHost && onStackBackend && mayBeStackDatabaseHost(conn.host, localHost)
+            ? Option.getOrUndefined(
+                yield* Effect.option(
+                  stackDatabaseConn.pipe(Effect.provideService(StackEnvSelection, false)),
+                ),
+              )
             : undefined;
         const onStack = stackConn?.host === conn.host && stackConn.port === conn.port;
-        const isLocal = legacyLocal || onStack;
+        /* Under `--stack`, `[db].port` is local only when the selected stack listens on it. A URL is an
+           explicit target, so `SUPABASE_STACK` never changes how it resolves. */
+        const selectsAnother =
+          legacyLocal && onStackBackend && stackConn?.port !== conn.port
+            ? (yield* passedStackSelectorFlag.pipe(provideStackSelector)) !== undefined
+            : false;
+        const isLocal = onStack || (legacyLocal && !selectsAnother);
         // A local direct URL fills an empty password from the local database's own
         // credentials, so a passwordless DSN like `postgresql://postgres@127.0.0.1:54322/postgres`
         // still authenticates.
         const localPassword = onStack ? stackConn.password : tomlValues.password;
         return {
-          conn: isLocal && conn.password.length === 0 ? { ...conn, password: localPassword } : conn,
+          conn: isLocal
+            ? conn.password.length === 0
+              ? { ...conn, password: localPassword }
+              : conn
+            : pinSupabaseTls(conn, cliSettings.profile),
           isLocal,
+          exposedSchemas: tomlValues.exposedSchemas,
         };
       });
 
     const resolveLocalStack = (localHost: string, resolveVaultSecrets: boolean) =>
       Effect.gen(function* () {
-        const tomlValues = yield* readDbToml(fs, path, cliSettings.workdir, undefined, {
+        const tomlValues = yield* readDbConfig(fs, path, cliSettings.workdir, undefined, {
           resolveVaultSecrets,
         });
         const backend = yield* currentStackBackend;
         if (backend.kind === "stack") {
-          return { conn: yield* stackDatabaseConn, isLocal: true };
+          return {
+            conn: yield* stackDatabaseConn,
+            isLocal: true,
+            exposedSchemas: tomlValues.exposedSchemas,
+          };
         }
         return {
           conn: {
@@ -829,6 +983,7 @@ export const dbConfigResolverLayer = Layer.effect(
             database: "postgres",
           },
           isLocal: true,
+          exposedSchemas: tomlValues.exposedSchemas,
         };
       });
 
@@ -843,17 +998,18 @@ export const dbConfigResolverLayer = Layer.effect(
         readonly resolveVaultSecrets: boolean;
         readonly adHocProjectRef: boolean;
         readonly hasPasswordFlag: boolean;
-        readonly removeNetworkBans: boolean;
+        readonly networkBans: NetworkBanHandling;
         readonly poolerUrl: Option.Option<string>;
       },
     ) =>
       Effect.gen(function* () {
-        yield* readDbToml(fs, path, cliSettings.workdir, ref, {
+        yield* readDbConfig(fs, path, cliSettings.workdir, ref, {
           resolveVaultSecrets: options.resolveVaultSecrets,
         });
         return yield* resolveLinkedConn(
           ref,
           cliSettings.workdir,
+          cliSettings.profile,
           cliSettings.projectHost,
           cliSettings.poolerHost,
           options.dnsResolver,
@@ -863,8 +1019,9 @@ export const dbConfigResolverLayer = Layer.effect(
             resolveVaultSecrets: options.resolveVaultSecrets,
             fetchPoolerFromApi: true,
             hasPasswordFlag: options.hasPasswordFlag,
-            removeNetworkBans: options.removeNetworkBans,
+            networkBans: options.networkBans,
             poolerUrl: options.poolerUrl,
+            dashboardUrl: cliSettings.dashboardUrl,
           },
         );
       });
@@ -875,7 +1032,7 @@ export const dbConfigResolverLayer = Layer.effect(
       effect.pipe(
         Effect.provide(
           Layer.mergeAll(
-            linkedDbResolverRuntimeLayer(["test", "db"]).pipe(Layer.provide(ambientLayer)),
+            lazyManagementApiRuntimeLayer(["test", "db"]).pipe(Layer.provide(ambientLayer)),
             localAmbientServices,
           ),
         ),
@@ -888,7 +1045,15 @@ export const dbConfigResolverLayer = Layer.effect(
           target.kind === "local" &&
           (yield* isCheckoutLinked(fs, path, cliSettings.workdir, cliSettings.projectId));
         if (target.kind !== "linked") {
-          yield* rejectTargetPassword(target.kind, input.password, linkedCheckout);
+          yield* rejectTargetPassword(
+            target.kind,
+            input.password,
+            linkedCheckout,
+            cliSettings.workdir,
+          ).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+          );
         }
         const resolveVaultSecrets = input.resolveVaultSecrets ?? true;
         if (target.kind === "linked") {
@@ -899,7 +1064,7 @@ export const dbConfigResolverLayer = Layer.effect(
               resolveVaultSecrets,
               adHocProjectRef: !target.matchesLinkedRef,
               hasPasswordFlag: input.hasPasswordFlag ?? false,
-              removeNetworkBans: canRemoveNetworkBans(input),
+              networkBans: networkBanHandling(input),
               poolerUrl: Option.fromNullishOr(target.poolerUrl),
             }),
           );
@@ -946,6 +1111,7 @@ export const dbConfigResolverLayer = Layer.effect(
           return yield* resolvePoolerConn(
             target.ref,
             cliSettings.workdir,
+            cliSettings.profile,
             cliSettings.poolerHost,
             input.dnsResolver,
             password,
@@ -953,12 +1119,13 @@ export const dbConfigResolverLayer = Layer.effect(
             true,
             !target.matchesLinkedRef,
             input.resolveVaultSecrets ?? true,
-            canRemoveNetworkBans(input),
+            networkBanHandling(input),
+            cliSettings.dashboardUrl,
           );
         }).pipe(
           Effect.provide(
             Layer.mergeAll(
-              linkedDbResolverRuntimeLayer(["db", "dump"]).pipe(Layer.provide(ambientLayer)),
+              lazyManagementApiRuntimeLayer(["db", "dump"]).pipe(Layer.provide(ambientLayer)),
               localAmbientServices,
             ),
           ),

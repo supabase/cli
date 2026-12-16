@@ -1,4 +1,4 @@
-import { Clock, Effect, FileSystem, Option, Path, Ref } from "effect";
+import { Clock, Effect, FileSystem, Option, Path, Predicate, Ref } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import {
@@ -14,12 +14,13 @@ import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
+import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts";
 import { aqua, yellow } from "../../../command-internal/colors.ts";
 import {
-  readDbToml,
+  readDbConfig,
   resolveDeclarativeDir,
-  type DbTomlValues,
-} from "../../../command-internal/db-config.toml-read.ts";
+  type DbConfigValues,
+} from "../../../command-internal/db-config.read.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { hostedMutationPreapproval } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import {
@@ -54,11 +55,15 @@ import {
   stackRejectNativeDockerDiffEngine,
 } from "../../../command-internal/stack-local-database.ts";
 import {
+  passedStackSelectorFlag,
+  rejectStackSelectorOnLegacy,
+} from "../../../command-internal/stack-target.ts";
+import {
   stackPrepareShadowSource,
   stackWithShadowDatabase,
 } from "../../../command-internal/stack-shadow.ts";
 import { isLocalDbRunning } from "../../../command-internal/db-bootstrap/local-db-running.ts";
-import { waitForHealthyServices } from "../../../command-internal/db-bootstrap/health-check.ts";
+import { waitForPostgresReady } from "../../../command-internal/db-bootstrap/health-check.ts";
 import { withShadowDatabase } from "../../../command-internal/db-bootstrap/shadow-cache.ts";
 import {
   createShadowDatabase,
@@ -95,6 +100,7 @@ import {
   explicitDeprecationMessages,
   explicitIpv6Error,
   explicitSelectorError,
+  unlinkedRemoteSuggestion,
   unresolvedBranchSuggestion,
 } from "./diff.explicit.ts";
 import {
@@ -196,6 +202,17 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
           message: "--remote doesn't apply with --from/--to; use --from=remote or --to=remote.",
         });
       }
+      yield* rejectStackSelectorOnLegacy;
+      const stackFlag = yield* passedStackSelectorFlag;
+      if (
+        stackFlag !== undefined &&
+        !Predicate.isTagged(classifyExplicitRef(from), "Local") &&
+        !Predicate.isTagged(classifyExplicitRef(to), "Local")
+      ) {
+        return yield* new DbDiffExplicitFlagsError({
+          message: `${stackFlag} selects a local stack, but neither --from nor --to is local.`,
+        });
+      }
       const { selection, deprecations } = yield* Effect.fromResult(parseTargetSelector(flags)).pipe(
         Effect.mapError(explicitSelectorError),
       );
@@ -225,18 +242,20 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
       let mergedLinkedRef: string | undefined;
       // The first migrations endpoint resolved wins: the engine provisions a single migrations
       // shadow/catalog, so only refs resolved before that point should influence it.
-      let migrationsToml: DbTomlValues | undefined;
+      let migrationsToml: DbConfigValues | undefined;
       // The project `remote` names resolves once, so `--from remote --to remote` announces it once.
       let linkedTarget: LinkedTarget | undefined;
       const namedTargets = new Map<string, LinkedTarget>();
       // Each hosted resolution mints a temporary login role that invalidates the previous one for
       // that project, so every ref to a project shares a single connection.
       const hostedEndpoints = new Map<string, PgDeltaDatabaseEndpoint>();
-      let loadedCfg: { readonly ref: string | undefined; readonly toml: DbTomlValues } | undefined;
+      let loadedCfg:
+        | { readonly ref: string | undefined; readonly toml: DbConfigValues }
+        | undefined;
       const loadCfg = Effect.fnUntraced(function* () {
         const ref = mergedLinkedRef;
         if (loadedCfg !== undefined && loadedCfg.ref === ref) return loadedCfg.toml;
-        const toml = yield* readDbToml(fs, path, cliSettings.workdir, ref);
+        const toml = yield* readDbConfig(fs, path, cliSettings.workdir, ref);
         loadedCfg = { ref, toml };
         return toml;
       });
@@ -344,7 +363,20 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
                   `${flag} linked is deprecated and will be removed in v4. Use ${flag}=remote instead`,
                 );
               }
-              return yield* hostedEndpoint(projectRefTarget ?? { _tag: "Linked" });
+              return yield* hostedEndpoint(projectRefTarget ?? { _tag: "Linked" }).pipe(
+                // Swap the resolver's `--remote=<ref>` hint, which explicit mode rejects. An error
+                // without a hint (an auth or API failure) is left as it is.
+                Effect.catchTag("ProjectRefNotLinkedError", (error) =>
+                  Effect.fail(
+                    error.suggestion === undefined
+                      ? error
+                      : new ProjectRefNotLinkedError({
+                          message: error.message,
+                          suggestion: unlinkedRemoteSuggestion(flag),
+                        }),
+                  ),
+                ),
+              );
             case "Ref":
               return yield* hostedEndpoint(explicit);
             case "Branch":
@@ -462,7 +494,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
       // fallible) resolve, so the project cache is still written even if a later step fails.
       yield* Ref.set(linkedRefForCache, Option.some(linkedRef));
     }
-    const cfg = yield* readDbToml(fs, path, cliSettings.workdir, linkedRef);
+    const cfg = yield* readDbConfig(fs, path, cliSettings.workdir, linkedRef);
     if (cfg.appliedRemote !== undefined) {
       yield* output.raw(`Loading config override: [remotes.${cfg.appliedRemote}]\n`, "stderr");
     }
@@ -486,7 +518,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
       debug,
       // So the shadow's own container spec (image/JWT secret/root key/db.settings/service
       // enabled-for-setup flags) reflects the matching `[remotes.<ref>]` override too, same
-      // as `cfg` above (`readDbToml(..., linkedRef)`).
+      // as `cfg` above (`readDbConfig(..., linkedRef)`).
       linkedRef,
     );
 
@@ -515,7 +547,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
     });
     // pg-delta ignores schema_paths when building its migrations baseline.
     if (useDelta && cfg.schemaPaths !== undefined && cfg.schemaPaths.length > 0) {
-      yield* output.raw(schemaPathsTransitionWarning, "stderr");
+      yield* output.raw(schemaPathsTransitionWarning(cfg.configFile), "stderr");
     }
 
     // pgAdmin's own text-mode status lines go to stdout, not stderr, unlike the migra/pg-delta
@@ -588,7 +620,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
           createShadowDatabase(spawner, shadowBase),
           (handle) =>
             Effect.gen(function* () {
-              yield* waitForHealthyServices(spawner, [handle.containerId], {
+              yield* waitForPostgresReady(spawner, handle.containerId, shadowConnConfig, {
                 timeoutSeconds: shadowBase.healthTimeoutSeconds,
               });
               yield* migrateShadowDatabase(spawner, {
@@ -636,7 +668,7 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
         migrationMode,
         // `cfg.schemaPathPatterns`, not `localInputs.context.config.db.migrations.schema_paths`:
         // the latter is the raw `@supabase/config` field, which never applies the
-        // `SUPABASE_DB_MIGRATIONS_SCHEMA_PATHS` env override that `cfg` (`readDbToml`) resolves.
+        // `SUPABASE_DB_MIGRATIONS_SCHEMA_PATHS` env override that `cfg` (`readDbConfig`) resolves.
         schemaPaths: cfg.schemaPathPatterns,
         pgDelta: cfg.pgDelta,
       };

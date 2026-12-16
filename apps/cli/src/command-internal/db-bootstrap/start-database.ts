@@ -1,8 +1,9 @@
 /**
  * The single bring-up sequence for the local Postgres container, shared by `supabase start` and
- * `db start`: volume probe, image resolve and network ensure, create and start, health wait
- * (swallowed only for `fromBackup`), fresh-volume setup (skipped for `fromBackup`), then
- * `initCurrentBranch`. `--ignore-health-check` and rollback are the caller's concern.
+ * `db start`: volume probe, image resolve and network ensure, create (probing a reused volume's
+ * data directory before start) and start, health wait (swallowed only for `fromBackup`), setup
+ * when the volume is new or its data directory was never initialised (skipped for `fromBackup`),
+ * then `initCurrentBranch`. `--ignore-health-check` and rollback are the caller's concern.
  *
  * `resolvePostgresImage` and `setup.jwks` are caller-supplied `Effect`s because `db start`
  * resolves them lazily while `supabase start` threads values it already resolved.
@@ -22,13 +23,11 @@ import {
 import { aqua } from "../colors.ts";
 import { DbConnection } from "../db-connection.service.ts";
 import type { DbConnectError } from "../db-connection.errors.ts";
-import { CLI_PROJECT_LABEL } from "../docker-ids.ts";
 import type { DockerRun } from "../docker-run.service.ts";
 import {
   ensureNetwork,
   createContainer,
   volumeExists,
-  COMPOSE_PROJECT_LABEL,
   type ContainerCreateError,
   type ContainerOpts,
   type ContainerStartError,
@@ -44,12 +43,15 @@ import {
   type StartSetupLocalDatabaseError,
 } from "./db-setup.ts";
 import type { ImagePrepullError } from "./image-prepull.ts";
-import { waitForHealthyServices, type HealthCheckTimeoutError } from "./health-check.ts";
+import { probePostgresDataDir } from "./pgdata-snapshot.ts";
+import { waitForPostgresReady, type HealthCheckTimeoutError } from "./health-check.ts";
+import { startInternalDbPassword } from "./internal-db-connection.ts";
 import {
   buildPostgresStartContainerSpec,
   type PostgresStartServiceInput,
 } from "./postgres.service.ts";
 import { CliConfigValues } from "../../config/cli-config-values.service.ts";
+import { dockerProjectLabels } from "../../shared/functions/functions-docker.ts";
 
 const START_STARTING_DATABASE_MESSAGE = "Starting database...\n";
 // Printed when an existing volume is reused; unrelated to `--from-backup`.
@@ -72,11 +74,40 @@ class StartBackupVolumeExistsError extends Data.TaggedError("StartBackupVolumeEx
   }
 }
 
+/** The refusal for `--from-backup` against an existing data volume. */
+export const backupVolumeExistsError = () =>
+  new StartBackupVolumeExistsError({
+    message: "backup volume already exists",
+    suggestion: `Run ${aqua("supabase stop --no-backup")} to remove existing docker volumes.`,
+  });
+
+/**
+ * An existing data volume was initialised by a different Postgres major than the image that will run,
+ * which that image cannot open. Refused before `docker start` so the container never crash-loops.
+ */
+export class StartPostgresMajorMismatchError extends Data.TaggedError(
+  "StartPostgresMajorMismatchError",
+)<{
+  readonly message: string;
+  readonly suggestion?: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.stopStack;
+  }
+}
+
+const postgresMajorMismatchError = (dataMajor: number, runningMajor: number) =>
+  new StartPostgresMajorMismatchError({
+    message: `The local database was initialized by Postgres ${dataMajor}, but this project now runs Postgres ${runningMajor}.`,
+    suggestion: `To keep your local data, switch back to Postgres ${dataMajor} and export it with ${aqua("supabase db dump --local --data-only -f local-data.sql")} first. To start fresh, run ${aqua("supabase stop --no-backup")} (all local data is lost), then ${aqua("supabase start")} to recreate the database from your migrations.`,
+  });
+
 /** Every failure {@link startDatabase} itself can produce, independent of the caller's own `E`. */
 export type StartDatabaseError =
   | NetworkCreateError
   | VolumeInspectError
   | StartBackupVolumeExistsError
+  | StartPostgresMajorMismatchError
   | VolumeCreateError
   | ContainerCreateError
   | ContainerStartError
@@ -98,6 +129,8 @@ export interface StartDatabaseInput<E> {
   readonly containerOpts: ContainerOpts;
   /** Fed straight to `buildPostgresStartContainerSpec` — `fromBackup` (if set) drives both the restore-entrypoint variant and the backup-volume-exists guard below. */
   readonly postgresSpec: Omit<PostgresStartServiceInput, "image">;
+  /** Postgres major of the image that will run, compared with an existing data volume's `PG_VERSION`. */
+  readonly postgresMajorVersion: number;
   /**
    * Lazy — evaluated right here rather than pre-resolved. See this module's header. Fixed to
    * `ImagePrepullError` (not generic `E`) since both callers' real implementations either never
@@ -109,9 +142,10 @@ export interface StartDatabaseInput<E> {
   readonly webhooksEnabled: boolean;
   readonly setup: FreshDbSetupInput<E>;
   /**
-   * Reports whether the volume was freshly created, for the caller's own rollback logic. Fired
-   * once after the pre-create refuse guards pass, so rollback never treats a leftover sibling
-   * volume as this run's fresh data.
+   * Reports whether the volume holds no initialised data, for the caller's own rollback logic.
+   * Fires `false` for an existing volume once the pre-create refuse guards pass, so rollback never
+   * treats a leftover sibling volume as this run's fresh data, then `true` if the container's data
+   * directory turns out to be uninitialised.
    */
   readonly onFreshVolumeResolved: (isFreshVolume: boolean) => void;
 }
@@ -142,57 +176,81 @@ export const startDatabase = <E>(
     // `docker network create` are idempotent, so creating either first would make "did this
     // volume already exist" unobservable and could leave a network behind for a request the
     // guard below is about to reject.
-    const isFreshVolume = !(yield* volumeExists(spawner, input.dbContainerId));
+    const volumeExisted = yield* volumeExists(spawner, input.dbContainerId);
     const fromBackup = input.postgresSpec.fromBackup;
     yield* Effect.annotateCurrentSpan({
-      "db.fresh_volume": isFreshVolume,
+      "db.volume_existed": volumeExisted,
       "db.from_backup": fromBackup !== undefined,
     });
 
-    if (!isFreshVolume && fromBackup !== undefined) {
+    if (volumeExisted && fromBackup !== undefined) {
       // Refused before any container or network is created, and before freshness is published,
       // so rollback cannot prune it.
-      return yield* new StartBackupVolumeExistsError({
-        message: "backup volume already exists",
-        suggestion: `Run ${aqua("supabase stop --no-backup")} to remove existing docker volumes.`,
-      });
+      return yield* backupVolumeExistsError();
     }
 
     // Print this before image resolve so a flag-off cold/failed pull still
     // follows the established progress order.
     yield* output.raw(
-      isFreshVolume ? START_STARTING_DATABASE_MESSAGE : START_STARTING_DATABASE_FROM_BACKUP_MESSAGE,
+      volumeExisted ? START_STARTING_DATABASE_FROM_BACKUP_MESSAGE : START_STARTING_DATABASE_MESSAGE,
       "stderr",
     );
 
     const resolvedPostgresImage = yield* input.resolvePostgresImage;
 
-    input.onFreshVolumeResolved(isFreshVolume);
+    input.onFreshVolumeResolved(!volumeExisted);
 
     // Runs once per `start` run rather than once per container — see `ensureNetwork`'s own doc
     // comment — but kept after the volume probe/guard above, never before it.
-    yield* ensureNetwork(spawner, input.networkId, {
-      [CLI_PROJECT_LABEL]: input.projectId,
-      [COMPOSE_PROJECT_LABEL]: input.projectId,
-    });
+    yield* ensureNetwork(spawner, input.networkId, dockerProjectLabels(input.projectId));
 
     const postgresSpec = buildPostgresStartContainerSpec({
       ...input.postgresSpec,
       image: resolvedPostgresImage,
     });
-    yield* createContainer(spawner, postgresSpec, input.containerOpts);
-
-    const postgresHealthResult = yield* waitForHealthyServices(
+    // A reused volume with no `PG_VERSION` was never initialised, so it still needs the
+    // fresh-volume setup. Published before `docker start` so a failed start rolls the volume back.
+    // A reused volume initialised by another major is refused here, with `onFreshVolumeResolved`
+    // still `false`, so rollback removes the stopped container but never the data volume.
+    let dataInitialized = true;
+    yield* createContainer(
       spawner,
-      [postgresSpec.containerName],
+      postgresSpec,
+      input.containerOpts,
+      volumeExisted
+        ? (containerId) =>
+            probePostgresDataDir(spawner, containerId).pipe(
+              Effect.flatMap(({ initialized, major }) => {
+                if (major !== undefined && major !== input.postgresMajorVersion) {
+                  return Effect.fail(postgresMajorMismatchError(major, input.postgresMajorVersion));
+                }
+                dataInitialized = initialized;
+                if (!initialized) input.onFreshVolumeResolved(true);
+                return Effect.void;
+              }),
+            )
+        : undefined,
+    );
+    const isFreshVolume = !volumeExisted || !dataInitialized;
+    yield* Effect.annotateCurrentSpan({ "db.fresh_volume": isFreshVolume });
+
+    // A host connect, not Docker's HEALTHCHECK: that needs `docker exec`, which nested or
+    // sandboxed Docker cannot do.
+    const postgresHealthResult = yield* waitForPostgresReady(
+      spawner,
+      postgresSpec.containerName,
       {
-        timeoutSeconds: input.dbHealthTimeoutSeconds,
-        images: new Map([[postgresSpec.containerName, resolvedPostgresImage]]),
+        host: input.hostname,
+        port: input.dbPort,
+        user: "postgres",
+        password: startInternalDbPassword(input.setup.dbUrl),
+        database: "postgres",
       },
+      { timeoutSeconds: input.dbHealthTimeoutSeconds, image: resolvedPostgresImage },
     ).pipe(Effect.result);
     if (Result.isFailure(postgresHealthResult)) {
       // Discarded only when `fromBackup` is set — the log dump to stderr already happened
-      // inside `waitForHealthyServices` regardless. Any other failure propagates bare; see this
+      // inside `waitForPostgresReady` regardless. Any other failure propagates bare; see this
       // module's header for why `--ignore-health-check` is entirely the caller's concern.
       if (fromBackup === undefined) {
         return yield* postgresHealthResult.failure;

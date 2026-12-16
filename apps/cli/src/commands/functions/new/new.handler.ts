@@ -1,3 +1,9 @@
+import {
+  applyConfigEdits,
+  parseCliConfigDocumentFile,
+  type ParsedCliConfigDocument,
+  writeCliConfigDocumentText,
+} from "@supabase/config/internal";
 import { defaultPublishableKey } from "../../../shared/stack-constants.ts";
 import { Effect, FileSystem, Option, Path } from "effect";
 
@@ -13,8 +19,8 @@ import { Tty } from "../../../shared/runtime/tty.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { bold } from "../../../command-internal/colors.ts";
+import { configDisplayPath } from "../../../command-internal/config-advice.ts";
 import { validateWorkdirIsDirectory } from "../../../command-internal/workdir-validation.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import type { FunctionsNewFlags } from "./new.command.ts";
 import {
   FunctionsNewFileExistsError,
@@ -54,6 +60,22 @@ function hasFunctionConfigDeclaration(contents: string, slug: string): boolean {
   return pattern.test(contents);
 }
 
+const locateJsonConfig = Effect.fnUntraced(function* (workdir: string) {
+  const parsed = yield* parseCliConfigDocumentFile(workdir, { search: false }).pipe(Effect.option);
+  return Option.isSome(parsed) && parsed.value !== null && parsed.value.format === "json"
+    ? parsed.value
+    : undefined;
+});
+
+function jsonDeclaredFunctionSlugs(document: ParsedCliConfigDocument): ReadonlySet<string> {
+  const functions = document.rawDocument?.["functions"];
+  return new Set(
+    typeof functions === "object" && functions !== null && !Array.isArray(functions)
+      ? Object.keys(functions)
+      : [],
+  );
+}
+
 const listExistingFunctionSlugs = Effect.fn("functions.new.listExistingSlugs")(function* (
   workdir: string,
 ) {
@@ -76,11 +98,18 @@ const listExistingFunctionSlugs = Effect.fn("functions.new.listExistingSlugs")(f
     }
   }
 
-  const configPath = path.join(workdir, "supabase", "config.toml");
-  const configContents = yield* fs.readFileString(configPath).pipe(Effect.option);
-  if (Option.isSome(configContents)) {
-    for (const slug of readDeclaredFunctionSlugs(configContents.value)) {
+  const jsonConfig = yield* locateJsonConfig(workdir);
+  if (jsonConfig !== undefined) {
+    for (const slug of jsonDeclaredFunctionSlugs(jsonConfig)) {
       slugs.add(slug);
+    }
+  } else {
+    const configPath = path.join(workdir, "supabase", "config.toml");
+    const configContents = yield* fs.readFileString(configPath).pipe(Effect.option);
+    if (Option.isSome(configContents)) {
+      for (const slug of readDeclaredFunctionSlugs(configContents.value)) {
+        slugs.add(slug);
+      }
     }
   }
 
@@ -131,6 +160,50 @@ const promptForIdeSettings = Effect.fn("functions.new.promptIdeSettings")(functi
   }
 });
 
+const writeJsonFunctionConfig = Effect.fn("functions.new.writeJsonConfig")(function* (
+  workdir: string,
+  document: ParsedCliConfigDocument,
+  slug: string,
+  verifyJwt: boolean,
+) {
+  const path = yield* Path.Path;
+  const output = yield* Output;
+  const relPath = configDisplayPath(path, workdir, document.path);
+
+  if (jsonDeclaredFunctionSlugs(document).has(slug)) {
+    yield* output.raw(`functions.${slug} is already declared in ${bold(relPath)}\n`, "stderr");
+    return;
+  }
+
+  const outcome = applyConfigEdits(document.rawText, "json", [
+    {
+      path: ["functions", slug],
+      value: {
+        enabled: true,
+        verify_jwt: verifyJwt,
+        import_map: `./functions/${slug}/deno.json`,
+        entrypoint: `./functions/${slug}/index.ts`,
+      },
+    },
+  ]);
+  if (outcome.kind === "refused") {
+    return yield* new FunctionsNewWriteError({
+      path: relPath,
+      message: `failed to update config: ${outcome.refusal.detail}`,
+    });
+  }
+
+  yield* writeCliConfigDocumentText(document.path, outcome.text).pipe(
+    Effect.mapError(
+      (cause) =>
+        new FunctionsNewWriteError({
+          path: relPath,
+          message: `failed to update config: ${cause.message}`,
+        }),
+    ),
+  );
+});
+
 const appendFunctionConfig = Effect.fnUntraced(function* (
   workdir: string,
   slug: string,
@@ -139,6 +212,12 @@ const appendFunctionConfig = Effect.fnUntraced(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const output = yield* Output;
+
+  const jsonConfig = yield* locateJsonConfig(workdir);
+  if (jsonConfig !== undefined) {
+    return yield* writeJsonFunctionConfig(workdir, jsonConfig, slug, verifyJwt);
+  }
+
   const relPath = path.join("supabase", "config.toml");
   const configPath = path.join(workdir, relPath);
   const existing = yield* fs.readFileString(configPath).pipe(Effect.option);
@@ -167,106 +246,102 @@ const appendFunctionConfig = Effect.fnUntraced(function* (
 export const functionsNew = Effect.fn("functions.new")(function* (flags: FunctionsNewFlags) {
   const output = yield* Output;
   const cliSettings = yield* CommandSettings;
-  const telemetryState = yield* TelemetryState;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const tty = yield* Tty;
 
-  yield* Effect.gen(function* () {
-    yield* validateWorkdirIsDirectory(cliSettings.workdir, fs).pipe(
-      Effect.mapError((error) => new FunctionsNewWorkdirError({ message: error.message })),
-    );
+  yield* validateWorkdirIsDirectory(cliSettings.workdir, fs).pipe(
+    Effect.mapError((error) => new FunctionsNewWorkdirError({ message: error.message })),
+  );
 
-    const invalidSlugMessage = validateFunctionSlugMessage(flags.functionName);
-    if (invalidSlugMessage !== undefined) {
-      return yield* new FunctionsNewInvalidSlugError({
-        message: invalidSlugMessage,
-        detail: invalidFunctionSlugDetail,
-      });
-    }
+  const invalidSlugMessage = validateFunctionSlugMessage(flags.functionName);
+  if (invalidSlugMessage !== undefined) {
+    return yield* new FunctionsNewInvalidSlugError({
+      message: invalidSlugMessage,
+      detail: invalidFunctionSlugDetail,
+    });
+  }
 
-    const existingSlugs = yield* listExistingFunctionSlugs(cliSettings.workdir);
-    const isFirstFunction = existingSlugs.size === 0;
-    const authMode: FunctionsNewAuthMode = flags.auth;
+  const existingSlugs = yield* listExistingFunctionSlugs(cliSettings.workdir);
+  const isFirstFunction = existingSlugs.size === 0;
+  const authMode: FunctionsNewAuthMode = flags.auth;
 
-    const relFunctionDir = path.join("supabase", "functions", flags.functionName);
-    const relEntrypoint = path.join(relFunctionDir, "index.ts");
-    const functionDir = path.join(cliSettings.workdir, relFunctionDir);
-    const entrypointPath = path.join(cliSettings.workdir, relEntrypoint);
+  const relFunctionDir = path.join("supabase", "functions", flags.functionName);
+  const relEntrypoint = path.join(relFunctionDir, "index.ts");
+  const functionDir = path.join(cliSettings.workdir, relFunctionDir);
+  const entrypointPath = path.join(cliSettings.workdir, relEntrypoint);
 
-    const templateInputs = yield* resolveTemplateInputs(cliSettings, flags.functionName);
+  const templateInputs = yield* resolveTemplateInputs(cliSettings, flags.functionName);
 
-    yield* fs.makeDirectory(functionDir, { recursive: true }).pipe(
+  yield* fs.makeDirectory(functionDir, { recursive: true }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new FunctionsNewWriteError({
+          path: relFunctionDir,
+          message: String(cause),
+        }),
+    ),
+  );
+
+  const entrypointExists = yield* fs.exists(entrypointPath).pipe(Effect.orElseSucceed(() => false));
+  if (entrypointExists) {
+    return yield* new FunctionsNewFileExistsError({
+      path: relEntrypoint,
+      message: "failed to create entrypoint: file already exists",
+      suggestion: `Remove ${relEntrypoint} or use a different Function name.`,
+    });
+  }
+
+  yield* fs
+    .writeFileString(entrypointPath, renderFunctionsNewEntrypoint(authMode, templateInputs))
+    .pipe(
       Effect.mapError(
         (cause) =>
           new FunctionsNewWriteError({
-            path: relFunctionDir,
-            message: String(cause),
+            path: relEntrypoint,
+            message: `failed to write entrypoint: ${String(cause)}`,
           }),
       ),
     );
 
-    const entrypointExists = yield* fs
-      .exists(entrypointPath)
-      .pipe(Effect.orElseSucceed(() => false));
-    if (entrypointExists) {
-      return yield* new FunctionsNewFileExistsError({
-        path: relEntrypoint,
-        message: "failed to create entrypoint: file already exists",
-        suggestion: `Remove ${relEntrypoint} or use a different Function name.`,
-      });
-    }
+  yield* appendFunctionConfig(cliSettings.workdir, flags.functionName, authMode === "user");
 
-    yield* fs
-      .writeFileString(entrypointPath, renderFunctionsNewEntrypoint(authMode, templateInputs))
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new FunctionsNewWriteError({
-              path: relEntrypoint,
-              message: `failed to write entrypoint: ${String(cause)}`,
-            }),
-        ),
-      );
+  yield* fs.writeFileString(path.join(functionDir, "deno.json"), FUNCTIONS_NEW_DENO_JSON).pipe(
+    Effect.mapError(
+      (cause) =>
+        new FunctionsNewWriteError({
+          path: path.join(relFunctionDir, "deno.json"),
+          message: `failed to create deno.json config: ${String(cause)}`,
+        }),
+    ),
+  );
+  yield* fs.writeFileString(path.join(functionDir, ".npmrc"), FUNCTIONS_NEW_NPMRC).pipe(
+    Effect.mapError(
+      (cause) =>
+        new FunctionsNewWriteError({
+          path: path.join(relFunctionDir, ".npmrc"),
+          message: `failed to create .npmrc config: ${String(cause)}`,
+        }),
+    ),
+  );
 
-    yield* appendFunctionConfig(cliSettings.workdir, flags.functionName, authMode === "user");
-
-    yield* fs.writeFileString(path.join(functionDir, "deno.json"), FUNCTIONS_NEW_DENO_JSON).pipe(
-      Effect.mapError(
-        (cause) =>
-          new FunctionsNewWriteError({
-            path: path.join(relFunctionDir, "deno.json"),
-            message: `failed to create deno.json config: ${String(cause)}`,
-          }),
-      ),
+  if (output.format === "text") {
+    yield* output.raw(
+      `Created new Function at ${tty.stdoutIsTty ? bold(relFunctionDir) : relFunctionDir}\n`,
     );
-    yield* fs.writeFileString(path.join(functionDir, ".npmrc"), FUNCTIONS_NEW_NPMRC).pipe(
-      Effect.mapError(
-        (cause) =>
-          new FunctionsNewWriteError({
-            path: path.join(relFunctionDir, ".npmrc"),
-            message: `failed to create .npmrc config: ${String(cause)}`,
-          }),
-      ),
-    );
+  }
 
-    if (output.format === "text") {
-      yield* output.raw(
-        `Created new Function at ${tty.stdoutIsTty ? bold(relFunctionDir) : relFunctionDir}\n`,
-      );
-    }
+  // Text mode only: json/stream-json runs stay payload-only.
+  if (isFirstFunction && output.format === "text") {
+    yield* promptForIdeSettings(cliSettings.workdir);
+  }
 
-    // Text mode only: json/stream-json runs stay payload-only.
-    if (isFirstFunction && output.format === "text") {
-      yield* promptForIdeSettings(cliSettings.workdir);
-    }
-
-    if (output.format === "json" || output.format === "stream-json") {
-      yield* output.success("", {
-        path: relFunctionDir,
-        function_name: flags.functionName,
-        auth: authMode,
-      });
-    }
-  }).pipe(Effect.ensuring(telemetryState.flush));
+  return {
+    output: {
+      path: relFunctionDir,
+      function_name: flags.functionName,
+      auth: authMode,
+      message: "",
+    },
+  } as const;
 });

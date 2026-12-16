@@ -1,7 +1,7 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Path } from "effect";
-import { runSupabaseEffect } from "../../../tests/helpers/cli.ts";
+import { Deferred, Effect, Fiber, FileSystem, Path } from "effect";
+import { makeTempHome, runSupabaseEffect, spawnSupabase } from "../../../tests/helpers/cli.ts";
 
 /**
  * Only a genuine subprocess run proves the shipped binary's real OS exit code — the
@@ -132,12 +132,12 @@ describe("CLI upgrade notice (#5853)", () => {
 });
 
 /** Only a real pipe whose reader has exited reproduces the broken-pipe write. */
-describe("CLI output to a closed stdout", () => {
+describe("CLI output to a closed pipe", () => {
   it.live.each(["text", "json"])("ends quietly with exit 0 in %s output", (format) =>
     Effect.gen(function* () {
       const { exitCode, stderr, timedOutAfterMs } = yield* runSupabaseEffect(
         ["gen", "signing-key", "--algorithm", "ES256", "--output-format", format],
-        { closeStdout: true },
+        { closeStream: "stdout" },
       );
       expect(timedOutAfterMs).toBeUndefined();
       expect(exitCode).toBe(0);
@@ -155,12 +155,73 @@ describe("CLI output to a closed stdout", () => {
   ])("keeps exit 1 for $name whose JSON error cannot be written", ({ args }) =>
     Effect.gen(function* () {
       const { exitCode, stderr, timedOutAfterMs } = yield* runSupabaseEffect(args, {
-        closeStdout: true,
+        closeStream: "stdout",
         env: { SUPABASE_ACCESS_TOKEN: undefined },
       });
       expect(timedOutAfterMs).toBeUndefined();
       expect(exitCode).toBe(1);
       expect(stderr).not.toContain("StdoutClosedError");
     }),
+  );
+
+  it.live("finishes with exit 0 once a direct `--debug` write met a closed stderr", () =>
+    Effect.gen(function* () {
+      const { exitCode, stdout, timedOutAfterMs } = yield* runSupabaseEffect(
+        ["--debug", "gen", "signing-key", "--algorithm", "ES256"],
+        { closeStream: "stderr" },
+      );
+      expect(timedOutAfterMs).toBeUndefined();
+      expect(exitCode).toBe(0);
+      expect(stdout).toContain('"alg":"ES256"');
+    }),
+  );
+});
+
+/** Terminal Ctrl-C reaches the shim's group and is forwarded again, so the binary sees repeats. */
+describe("CLI interrupt", () => {
+  it.live("exits 130 when Ctrl-C keeps arriving until the process ends", () =>
+    Effect.gen(function* () {
+      const home = yield* makeTempHome;
+      const fs = yield* FileSystem.FileSystem;
+      const requested = yield* Deferred.make<void>();
+      const unanswered = Promise.withResolvers<Response>();
+      const server = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch: () => {
+              Deferred.doneUnsafe(requested, Effect.void);
+              return unanswered.promise;
+            },
+          }),
+        ),
+        (running) => Effect.promise(() => running.stop(true)),
+      );
+      const profile = `${home.dir}/profile.yaml`;
+      yield* fs.writeFileString(
+        profile,
+        `name: interrupt-e2e\napi_url: ${server.url.origin}\ndashboard_url: ${server.url.origin}\nproject_host: example.invalid\n`,
+      );
+      const child = yield* spawnSupabase(["projects", "list", "--output-format", "json"], {
+        cwd: home.dir,
+        home: home.dir,
+        env: { SUPABASE_ACCESS_TOKEN: `sbp_${"a".repeat(40)}`, SUPABASE_PROFILE: profile },
+      });
+      const exited = yield* Effect.forkScoped(child.waitForExit());
+      const exitedEarly = yield* Effect.raceFirst(
+        Deferred.await(requested).pipe(Effect.as(undefined)),
+        Fiber.join(exited),
+      );
+      expect(exitedEarly, "the CLI exited before calling the API").toBeUndefined();
+
+      const interrupted = yield* Effect.raceFirst(
+        Fiber.join(exited),
+        Effect.forever(child.kill("SIGINT").pipe(Effect.andThen(Effect.yieldNow))),
+      );
+
+      expect(interrupted.exitFailure).toBeUndefined();
+      expect(interrupted.exitCode).toBe(130);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 });

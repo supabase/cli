@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
 import { vi } from "vitest";
@@ -51,13 +51,20 @@ import type {
 } from "../../../command-internal/db-config.types.ts";
 import { DbExecError } from "../../../command-internal/db-connection.errors.ts";
 import { type DbSession, DbConnection } from "../../../command-internal/db-connection.service.ts";
-import { MigrationDropError } from "../../../command-internal/drop-objects.ts";
+import {
+  dropObjectsEachSql,
+  dropObjectsSql,
+  MigrationDropError,
+} from "../../../command-internal/drop-objects.ts";
 import { MigrationSeedError } from "../../../command-internal/seed.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { MigrationLastTooLargeError, MigrationLastZeroError } from "./down.errors.ts";
-import { migrationDown } from "./down.handler.ts";
+import { testMigration } from "../migration.test-helper.ts";
+import { migrationDownDeclaration } from "./down.command.ts";
 import type { MigrationDownFlags } from "./down.command.ts";
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
+
+const migrationDown = testMigration("down", migrationDownDeclaration);
 
 const LIST_SQL = "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version";
 
@@ -71,6 +78,10 @@ interface SetupOpts {
   readonly remote?: ReadonlyArray<string>;
   readonly failResolve?: boolean;
   readonly failDrop?: boolean;
+  /** Fails these exact statements with the given SQLSTATE. */
+  readonly failStatements?: Readonly<
+    Record<string, { readonly code: string; readonly message: string; readonly hint?: string }>
+  >;
   readonly failSeed?: boolean;
   readonly seedTable?: ReadonlyArray<{ path: string; hash: string }>;
   readonly args?: ReadonlyArray<string>;
@@ -99,7 +110,7 @@ function fakeDatabase(opts: SetupOpts = {}) {
         target: input.target,
       } satisfies ResolvedDbConnection);
     },
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 
   const connection = Layer.succeed(DbConnection, {
@@ -108,6 +119,8 @@ function fakeDatabase(opts: SetupOpts = {}) {
         exec: (sql: string) =>
           Effect.suspend(() => {
             execs.push(sql);
+            const failure = opts.failStatements?.[sql];
+            if (failure !== undefined) return Effect.fail(new DbExecError(failure));
             if (opts.failDrop === true && sql.startsWith("do $$")) {
               return Effect.fail(new DbExecError({ message: "permission denied" }));
             }
@@ -168,7 +181,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
             source: Option.isSome(flagValue) ? ("flag" as const) : ("file" as const),
             matchesLinkedRef: Option.isNone(flagValue),
           }),
-    resolveOptional: () => Effect.succeed(Option.some(VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(VALID_REF),
     promptProjectRef: () => Effect.succeed(VALID_REF),
   });
 
@@ -201,10 +214,13 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     Layer.succeed(YesFlag, opts.yes ?? false),
     Layer.succeed(OutputFlag, Option.none()),
     Layer.succeed(CliArgs, { args: opts.args ?? [] }),
-    commandRuntimeLayer(["migration", "down"]).pipe(Layer.provide(BunServices.layer)),
+    commandRuntimeLayer(["migration", "down"]).pipe(
+      Layer.provide([BunServices.layer, BunCrypto.layer]),
+    ),
     mockTty({ stdinIsTty: interactive, stdoutIsTty: interactive }),
     branchApi.layer,
     BunServices.layer,
+    BunCrypto.layer,
   );
   return {
     layer,
@@ -338,13 +354,11 @@ describe("migration down", () => {
     return Effect.gen(function* () {
       yield* seed(tmp.current, "20240101000000_a.sql");
       yield* migrationDown(flags({ last: 1 }));
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({
-          type: "success",
-          message: "Migrations reverted",
-          data: { version: "20240101000000", last: 1 },
-        }),
-      );
+      expect(JSON.parse(out.stdoutText)).toEqual({
+        version: "20240101000000",
+        last: 1,
+        message: "Migrations reverted",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -359,6 +373,65 @@ describe("migration down", () => {
       expect(error).toBeInstanceOf(MigrationDropError);
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect("drops object by object when the transaction runs out of locks", () => {
+    const { layer, out, execs, queries } = setup(tmp.current, {
+      remote: ["20240101000000", "20240102000000"],
+      failStatements: {
+        [dropObjectsSql]: {
+          code: "53200",
+          message: "out of shared memory",
+          hint: "You might need to increase max_locks_per_transaction.",
+        },
+      },
+    });
+    return Effect.gen(function* () {
+      yield* seed(tmp.current, "20240101000000_a.sql");
+      yield* migrationDown(flags({ last: 1 }));
+      expect(execs).toContain(dropObjectsEachSql);
+      expect(stripAnsi(out.stderrText)).toContain(
+        "If this stops partway, run supabase db reset --version 20240101000000",
+      );
+      expect(queries.some((q) => q.sql.includes("INSERT INTO supabase_migrations"))).toBe(true);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "says the linked project is partly reset and how to finish when one object still exhausts the lock table",
+    () => {
+      const { layer } = setup(tmp.current, {
+        interactive: true,
+        remote: ["20240101000000", "20240102000000"],
+        failStatements: {
+          [dropObjectsSql]: {
+            code: "53200",
+            message: "out of shared memory",
+            hint: "You might need to increase max_locks_per_transaction.",
+          },
+          [dropObjectsEachSql]: {
+            code: "53200",
+            message: "out of shared memory",
+            hint: "You might need to increase max_locks_per_transaction.",
+          },
+        },
+      });
+      return Effect.gen(function* () {
+        yield* seed(tmp.current, "20240101000000_a.sql");
+        const error = yield* migrationDown(
+          flags({ last: 1, remote: Option.some({ _tag: "Linked" }) }),
+        ).pipe(Effect.flip);
+        expect(error).toBeInstanceOf(MigrationDropError);
+        const suggestion = stripAnsi(
+          error instanceof MigrationDropError ? (error.suggestion ?? "") : "",
+        );
+        expect(suggestion).toContain("The database may be partly reset");
+        expect(suggestion).toContain(
+          `--remote=${VALID_REF} --config max_locks_per_transaction=1024`,
+        );
+        expect(suggestion).toContain("supabase db reset --version 20240101000000");
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   it.effect("seeds data from a new seed file and records its hash", () => {
     const { layer, out, queries } = setup(tmp.current, {
@@ -452,6 +525,7 @@ describe("migration down", () => {
       expect(ctx.out.stderrText).toContain("Resetting database to version: 20240101000000");
       expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+        `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
         `POST /v1/projects/${VALID_REF}/cli/login-role`,
       ]);
       expect(ctx.http.calls.map(({ method, url }) => `${method} ${url}`)).toEqual([

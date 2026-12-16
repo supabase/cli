@@ -1,4 +1,4 @@
-/** Embedded byte-for-byte into the Postgres container's entrypoint heredoc for PG >= 15. */
+/** Embedded byte-for-byte into the Postgres container's entrypoint heredoc. */
 export const START_DB_SCHEMA_SQL = `\\set pgpass \`echo "$PGPASSWORD"\`
 \\set jwt_secret \`echo "$JWT_SECRET"\`
 \\set jwt_exp \`echo "$JWT_EXP"\`

@@ -17,11 +17,9 @@ import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { aqua, yellow } from "../../../command-internal/colors.ts";
 import { resetLocalDatabase } from "../../../command-internal/db-bootstrap/reset-local-database.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
-import {
-  checkDbToml,
-  loadProjectEnvValues,
-} from "../../../command-internal/db-config.toml-read.ts";
+import { checkDbConfig, loadProjectEnvValues } from "../../../command-internal/db-config.read.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
+import { dropUserSchemas } from "../../../command-internal/drop-objects.ts";
 import {
   experimentalSchemaPathsIgnoredWarning,
   ignoresExperimentalSchemaPaths,
@@ -34,7 +32,6 @@ import { getPendingSeeds, seedData } from "../../../command-internal/seed-ops.ts
 import { upsertVaultSecrets } from "../../../command-internal/vault.ts";
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
-import { dropUserSchemas } from "../shared/drop-schemas.ts";
 import type { DbResetFlags } from "./reset.command.ts";
 import {
   DbResetApplyError,
@@ -197,7 +194,7 @@ export const dbReset = Effect.fn("db.reset")(function* (flags: DbResetFlags) {
     // Decodes the whole config with env-expansion and weak-typed boolean parsing, applies
     // `SUPABASE_*` overrides, merges a matching `[remotes.<ref>]` block, and decrypts every
     // `encrypted:` secret — aborting here, before the destructive prompt, on any invalid config.
-    const toml = yield* checkDbToml(fs, path, workdir, linkedRef);
+    const toml = yield* checkDbConfig(fs, path, workdir, linkedRef);
     if (toml.appliedRemote !== undefined) {
       yield* output.raw(`Loading config override: [remotes.${toml.appliedRemote}]\n`, "stderr");
     }
@@ -217,7 +214,7 @@ export const dbReset = Effect.fn("db.reset")(function* (flags: DbResetFlags) {
         schemaPaths: toml.schemaPaths,
       })
     ) {
-      yield* output.raw(experimentalSchemaPathsIgnoredWarning, "stderr");
+      yield* output.raw(experimentalSchemaPathsIgnoredWarning(toml.configFile), "stderr");
     }
 
     // Takes the schema-files branch when `--experimental`/`SUPABASE_EXPERIMENTAL` is set, no
@@ -250,7 +247,7 @@ export const dbReset = Effect.fn("db.reset")(function* (flags: DbResetFlags) {
       Effect.gen(function* () {
         const session = yield* dbConn.connect(cfg.conn, { isLocal: false, dnsResolver });
         // Reset everything: drop user schemas → upsert vault → migrate + seed.
-        yield* dropUserSchemas(session, applyError);
+        yield* dropUserSchemas(session, { target, isLocal: cfg.isLocal, mapError: applyError });
         yield* upsertVaultSecrets(session, vaultSecrets);
 
         if (useSchemaFiles) {

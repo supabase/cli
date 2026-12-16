@@ -6,10 +6,15 @@ import {
   DEFAULT_LOCAL_S3_SECRET_ACCESS_KEY,
   DEFAULT_SIGNING_KEY,
 } from "@supabase/stack/defaults";
-import { type ServiceCreationInput as ServiceCreationType } from "@supabase/stack/effect";
+import {
+  apiTlsContext,
+  type ListenAddress,
+  type ServiceCreationInput as ServiceCreationType,
+} from "@supabase/stack/effect";
 import { type ArtifactSelection } from "@supabase/stack/internal/artifacts";
-import { Crypto, Effect, Data, FileSystem, Option, Path, Redacted, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Data, FileSystem, Option, Path, Redacted, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 
 import { CliConfigKeys, type AnyCliConfigKey } from "../config/cli-config-keys.ts";
 import { resolveConfigSubtree } from "../config/cli-config-subtree.ts";
@@ -20,15 +25,18 @@ import type {
 import { RuntimeInfo } from "../shared/runtime/runtime-info.service.ts";
 import { CLI_VERSION } from "../shared/cli/version.ts";
 import { decryptSecretMap } from "../shared/config/vault-decrypt.ts";
+import { toEdgeRuntimeSecretsEnv } from "../shared/functions/functions-config.ts";
 import {
+  configLoadFailureSuggestion,
   describeConfigLoadFailure,
   loadResolvedConfigContext,
   resolvePasskeyWebauthn,
 } from "./resolved-config-context.ts";
 import { resolveAuthConfig } from "./stack-auth-config.ts";
-import { resolveSmtpEnabled } from "./smtp-enabled.ts";
+import { smtpOn } from "./local-config-helpers.ts";
 import { parseDuration } from "./duration.ts";
 import { parseFileSizeLimit } from "./storage-bucket-config.ts";
+import { ramInBytes } from "./size-units.ts";
 import { stackArtifactSelection } from "./stack-artifact-selection.ts";
 import {
   type LockRequest,
@@ -37,16 +45,31 @@ import {
 } from "./stack-lock.ts";
 
 import {
-  resolveJwtSecret,
   resolveConfiguredSigningKeys,
   resolveAuthExternalProviders,
 } from "./local-config-values.ts";
 import { generateAsymmetricLocalJwt } from "./local-jwt.ts";
-import { recordOrioleDbTelemetry } from "./db-image.ts";
 import {
-  resolveRemoteJwks,
-  resolveThirdPartyIssuerUrl,
-  thirdPartyIssuerUrlUnchecked,
+  apiTlsCertReadErrorMessage,
+  apiTlsKeyReadErrorMessage,
+  apiTlsPairErrorMessage,
+  resolveApiTlsPath,
+  resolveEmailTemplatePaths,
+  resolveJwtSecret,
+  validateApiTlsPresence,
+} from "./config-validate.ts";
+import {
+  KONG_LOCAL_TLS_CERT,
+  KONG_LOCAL_TLS_KEY,
+} from "../commands/start/templates/kong-local-tls.ts";
+import { recordOrioleDbTelemetry } from "./db-image.ts";
+import { containerLoopbackRejection } from "./stack-listen-address.ts";
+import type { StackRuntime } from "./stack-runtime.ts";
+import {
+  resolveRemoteJwksSources,
+  resolveThirdPartyIssuers,
+  skippedRemoteJwksWarning,
+  thirdPartyIssuersUnchecked,
   toPublicJwk,
 } from "../shared/auth/jwks.ts";
 import {
@@ -58,11 +81,16 @@ import {
 /** A config error suitable for a stack command's user-facing boundary. */
 export class StackConfigError extends Data.TaggedError("StackConfigError")<{
   readonly message: string;
+  readonly suggestion?: string;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.invalidConfig;
   }
 }
+
+/** The remediation a stack config failure carries, for the command error that reports it. */
+export const stackConfigSuggestion = (error: unknown): string | undefined =>
+  error instanceof StackConfigError ? error.suggestion : undefined;
 
 interface StackStartConfig {
   /** The artifact pins every creation of this command carries. */
@@ -71,9 +99,21 @@ interface StackStartConfig {
     stackId: string,
   ) => Effect.Effect<ReadonlyArray<ServiceCreationType>, StackConfigError>;
   readonly source: CliConfig;
+  /** The raw (post-`env()`) config document, for keys the decoded config cannot show as set. */
+  readonly document: Record<string, unknown> | undefined;
+  /** Reads the PEM pair the API listener serves HTTPS with, when `[api.tls]` is enabled. */
+  readonly apiTls: Effect.Effect<
+    { readonly cert: string; readonly key: string } | undefined,
+    StackConfigError
+  >;
+  /** `[local] listen_address` (or its env override); `undefined` when neither sets it. */
+  readonly listenAddress: ListenAddress | undefined;
   readonly projectEnvValues: Readonly<Record<string, string>>;
   readonly originAt: CliConfigMaterialized["originAt"];
-  readonly remoteJwks: Effect.Effect<string | undefined, StackConfigError>;
+  /** Re-fetches remote JWKS for `functions serve`, warning about and skipping each issuer that fails. */
+  readonly remoteJwks: (
+    warn: (line: string) => Effect.Effect<void>,
+  ) => Effect.Effect<string | undefined, StackConfigError>;
   readonly keys: Effect.Effect<
     {
       readonly publishableKey?: string;
@@ -96,7 +136,7 @@ type StackConfigEffect<E, R> = Effect.Effect<
   | FileSystem.FileSystem
   | Path.Path
   | RuntimeInfo
-  | Crypto.Crypto
+  | SecureRandom.SecureRandom
   | CommandSettings
   | CliConfigValues
   | R
@@ -118,12 +158,14 @@ interface StackConfigOptions<E, R> {
   ) => Effect.Effect<
     ArtifactSelection,
     StackConfigError | LockResolutionError | E,
-    FileSystem.FileSystem | Path.Path | Crypto.Crypto | R
+    FileSystem.FileSystem | Path.Path | SecureRandom.SecureRandom | R
   >;
   /** Fails with `frozen-missing` when there is no `supabase/config.toml` to lock. */
   readonly frozen?: boolean;
   /** Marks `selection` as publishing the lock, so the local auth keys must validate before it runs. */
   readonly publishesLock?: boolean;
+  /** The runtime the command starts a stack on; Docker and Podman reject `listen_address = "127.0.0.1"` before `selection` runs. */
+  readonly runtime?: StackRuntime;
 }
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -163,10 +205,37 @@ const endpointKeysByServiceEndpoint: Readonly<Record<string, StackEndpointKey>> 
 export const stackEndpointKey = (service: string, endpoint: string): StackEndpointKey | undefined =>
   endpointKeysByServiceEndpoint[`${service}.${endpoint}`];
 
+/**
+ * The non-default `[local.services.database]` preload options for the database creation and the
+ * shadow cache key. Defaults are omitted so existing stacks keep their saved creation and cache key.
+ * The exclusions are deduplicated and sorted so a reordered list does not restart the database.
+ */
+export const stackPreloadOptions = (
+  config: Pick<CliConfig, "local"> | undefined,
+): {
+  readonly excludedPreloadLibraries?: ReadonlyArray<string>;
+  readonly plpgsqlCheckPreload?: "session";
+} => {
+  const database = config?.local?.services?.database;
+  const excluded = [...new Set(database?.exclude_preload_libraries)].sort();
+  return {
+    ...(excluded.length === 0 ? {} : { excludedPreloadLibraries: excluded }),
+    ...(database?.plpgsql_check_preload === "session" ? { plpgsqlCheckPreload: "session" } : {}),
+  };
+};
+
+/** Shared by the local database and every shadow, whose webhook setting can also come from flags. */
+export const stackPreloadConflict = (
+  excluded: ReadonlyArray<string> | undefined,
+  webhooksEnabled: boolean,
+): string | undefined =>
+  webhooksEnabled && excluded?.includes("pg_net") === true
+    ? "Database webhooks need pg_net; remove pg_net from local.services.database.exclude_preload_libraries or disable experimental.webhooks"
+    : undefined;
+
 export const stackMajorVersionKey: StackEndpointKey = CliConfigKeys.db.majorVersion;
 
 const unsupportedConfigPaths = [
-  { path: "api.tls", active: (config: CliConfig) => config.api.enabled },
   { path: "analytics.gcp_project_id", active: (config: CliConfig) => config.analytics.enabled },
   {
     path: "analytics.gcp_project_number",
@@ -174,7 +243,6 @@ const unsupportedConfigPaths = [
   },
   { path: "analytics.gcp_jwt_path", active: (config: CliConfig) => config.analytics.enabled },
   { path: "edge_runtime.deno_version", active: (config: CliConfig) => config.edge_runtime.enabled },
-  { path: "storage.analytics", active: (config: CliConfig) => config.storage.enabled },
   ...(["s3_host", "s3_region", "s3_access_key", "s3_secret_key"] as const).map((key) => ({
     path: `experimental.${key}`,
     // Legacy Compose forwards these to OrioleDB; the stack does not, so fail rather than drop them.
@@ -231,14 +299,6 @@ const firstDifference = (left: unknown, right: unknown, path: string): string | 
 
 const configValidationError = (config: CliConfig): string | undefined => {
   const defaults = getDefaultCliConfig();
-  if (config.auth.enabled) {
-    for (const [name, template] of Object.entries(config.auth.email.template))
-      if (template.content_path !== "")
-        return `auth.email.template.${name}.content_path requires template serving, which is not supported by the experimental stack`;
-    for (const [name, notification] of Object.entries(config.auth.email.notification))
-      if (notification.enabled && notification.content_path !== "")
-        return `auth.email.notification.${name}.content_path requires template serving, which is not supported by the experimental stack`;
-  }
   for (const { path, active } of unsupportedConfigPaths) {
     if (!active(config)) continue;
     const value = pathValue(config, path);
@@ -248,14 +308,13 @@ const configValidationError = (config: CliConfig): string | undefined => {
   }
   if (config.analytics.enabled && config.analytics.backend !== "postgres")
     return "analytics.backend must be postgres for the experimental stack";
-  if (
-    config.storage.enabled &&
-    config.storage.vector.enabled &&
-    Object.keys(config.storage.vector.buckets).length > 0
-  )
-    return "storage.vector settings are unsupported by the experimental stack";
   if (config.db.major_version !== 15 && config.db.major_version !== 17)
     return "db.major_version must be 15 or 17 for the experimental stack";
+  const preloadConflict = stackPreloadConflict(
+    stackPreloadOptions(config).excludedPreloadLibraries,
+    config.experimental.webhooks?.enabled === true,
+  );
+  if (preloadConflict !== undefined) return preloadConflict;
 
   return undefined;
 };
@@ -284,7 +343,11 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
         Option.fromNullishOr(opts?.projectRef),
       ).pipe(
         Effect.mapError(
-          (cause) => new StackConfigError({ message: describeConfigLoadFailure(cause) }),
+          (cause) =>
+            new StackConfigError({
+              message: describeConfigLoadFailure(cause),
+              suggestion: configLoadFailureSuggestion(cause),
+            }),
         ),
       );
       const { originAt } = resolvedConfig.materialized;
@@ -295,6 +358,11 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
       const validationError = configValidationError(validatedConfig);
       if (validationError !== undefined)
         return yield* new StackConfigError({ message: validationError });
+      const loopback =
+        opts?.runtime === undefined || opts.runtime === "native"
+          ? undefined
+          : containerLoopbackRejection(validatedConfig.local?.listen_address);
+      if (loopback !== undefined) return yield* new StackConfigError(loopback);
       if (!resolvedConfig.hasConfigFile)
         yield* rejectFrozenWithoutConfig(projectRoot, opts?.frozen === true);
       const externalProviders = yield* Effect.try({
@@ -314,7 +382,10 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
         validatedConfig.auth,
         validatedConfig.local_smtp,
         {
-          smtpEnabled: resolveSmtpEnabled(resolvedConfig),
+          smtpEnabled: smtpOn(
+            resolvedConfig.materialized.config,
+            resolvedConfig.loaded.document ?? {},
+          ),
           authExternalUrl,
           apiExternalUrl: validatedConfig.api.external_url,
           externalProviders,
@@ -325,39 +396,89 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
       );
       const path = yield* Path.Path;
       const { supabaseHome } = yield* CommandSettings;
+      /* Like legacy: both configured paths, joined to `supabase/`, else the embedded local pair. */
+      const tls = validatedConfig.api.tls;
+      const certPath = tls.cert_path ?? "";
+      const keyPath = tls.key_path ?? "";
+      const fs = yield* FileSystem.FileSystem;
+      const readTls = (file: string, message: (cause: unknown) => string) =>
+        fs
+          .readFileString(resolveApiTlsPath(path, projectRoot, file))
+          .pipe(
+            Effect.mapError(
+              (cause) => new StackConfigError({ message: message(cause.reason.cause ?? cause) }),
+            ),
+          );
+      /* Read only by the start that applies TLS; other commands use the pair saved at start. */
+      const apiTls = Effect.gen(function* () {
+        if (!tls.enabled) return undefined;
+        /* Like legacy, a disabled `[api]` still serves https, on the embedded pair. */
+        if (!validatedConfig.api.enabled)
+          return { cert: KONG_LOCAL_TLS_CERT, key: KONG_LOCAL_TLS_KEY };
+        yield* Effect.try({
+          try: () => validateApiTlsPresence(tls.cert_path, tls.key_path),
+          catch: (cause) =>
+            new StackConfigError({
+              message: cause instanceof Error ? cause.message : String(cause),
+            }),
+        });
+        if (certPath === "") return { cert: KONG_LOCAL_TLS_CERT, key: KONG_LOCAL_TLS_KEY };
+        const pair = {
+          cert: yield* readTls(certPath, apiTlsCertReadErrorMessage),
+          key: yield* readTls(keyPath, apiTlsKeyReadErrorMessage),
+        };
+        /* Proven usable here, so start never fails on it after binding. */
+        yield* apiTlsContext(pair).pipe(
+          Effect.mapError(
+            (error) =>
+              new StackConfigError({
+                message: apiTlsPairErrorMessage(
+                  resolveApiTlsPath(path, projectRoot, certPath),
+                  resolveApiTlsPath(path, projectRoot, keyPath),
+                  error.cause,
+                ),
+              }),
+          ),
+        );
+        return pair;
+      });
       const auth = validatedConfig.auth;
-      const issuer = yield* Effect.try({
-        try: () => {
-          const resolved = auth.enabled
-            ? resolveThirdPartyIssuerUrl(auth.third_party)
-            : thirdPartyIssuerUrlUnchecked(auth.third_party);
-          return resolved === undefined || resolved.length === 0 ? undefined : resolved;
-        },
+      const issuers = yield* Effect.try({
+        try: () =>
+          auth.enabled
+            ? resolveThirdPartyIssuers(auth.third_party)
+            : thirdPartyIssuersUnchecked(auth.third_party),
         catch: (cause) =>
           new StackConfigError({
             message: cause instanceof Error ? cause.message : String(cause),
           }),
       });
+      const stackKeyError = (cause: unknown) =>
+        cause instanceof StackConfigError
+          ? cause
+          : new StackConfigError({
+              message: cause instanceof Error ? cause.message : String(cause),
+            });
       const localKeys = yield* Effect.cached(
-        Effect.try({
-          try: () => {
-            const configured = (value: string | undefined) =>
-              value === undefined || value === "" ? undefined : value;
-            const publishableKey = configured(auth.publishable_key);
-            const secretKey = configured(auth.secret_key);
-            const configuredAnonKey = configured(auth.anon_key);
-            const configuredServiceRoleKey = configured(auth.service_role_key);
-            const configuredSigningKeys = resolveConfiguredSigningKeys(
-              validatedConfig,
-              projectRoot,
-            );
-            const signingKeys =
-              configuredSigningKeys ??
-              (auth.signing_keys_path === undefined || auth.signing_keys_path.length === 0
-                ? undefined
-                : [DEFAULT_SIGNING_KEY]);
-            const signingKey = signingKeys?.[0];
-            return {
+        Effect.gen(function* () {
+          const configured = (value: string | undefined) =>
+            value === undefined || value === "" ? undefined : value;
+          const publishableKey = configured(auth.publishable_key);
+          const secretKey = configured(auth.secret_key);
+          const configuredAnonKey = configured(auth.anon_key);
+          const configuredServiceRoleKey = configured(auth.service_role_key);
+          const configuredSigningKeys = yield* resolveConfiguredSigningKeys(
+            validatedConfig,
+            projectRoot,
+          );
+          const signingKeys =
+            configuredSigningKeys ??
+            (auth.signing_keys_path === undefined || auth.signing_keys_path.length === 0
+              ? undefined
+              : [DEFAULT_SIGNING_KEY]);
+          const signingKey = signingKeys?.[0];
+          return yield* Effect.try({
+            try: () => ({
               ...(publishableKey === undefined ? {} : { publishableKey }),
               ...(secretKey === undefined ? {} : { secretKey }),
               ...(configuredAnonKey === undefined
@@ -378,28 +499,38 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                     gotrueJwtKeys: encodeJwkArray(signingKeys),
                     publicSigningKeys: encodeJwkArray(signingKeys.map(toPublicJwk)),
                   }),
-            };
-          },
-          catch: (cause) =>
-            new StackConfigError({
-              message: cause instanceof Error ? cause.message : String(cause),
             }),
-        }),
+            catch: stackKeyError,
+          });
+        }).pipe(
+          Effect.mapError(stackKeyError),
+          Effect.provideService(FileSystem.FileSystem, yield* FileSystem.FileSystem),
+          Effect.provideService(Path.Path, path),
+        ),
       );
-      const remoteJwks = Effect.gen(function* () {
-        return issuer === undefined
-          ? undefined
-          : encodeJwkArray(
-              yield* resolveRemoteJwks(issuer).pipe(
-                Effect.provide(FetchHttpClient.layer),
-                Effect.mapError((cause) => new StackConfigError({ message: cause.message })),
-                Effect.withSpan("StackConfig.fetchRemoteJwks"),
-              ),
-            );
-      });
+      const fetchRemoteJwks = <E extends { readonly message: string }>(
+        fetched: Effect.Effect<ReadonlyArray<unknown>, E, HttpClient.HttpClient>,
+      ) =>
+        Effect.gen(function* () {
+          return issuers.length === 0
+            ? undefined
+            : encodeJwkArray(
+                yield* fetched.pipe(
+                  Effect.provide(FetchHttpClient.layer),
+                  Effect.mapError((cause) => new StackConfigError({ message: cause.message })),
+                  Effect.withSpan("StackConfig.fetchRemoteJwks"),
+                ),
+              );
+        });
+      const remoteJwks = (warn: (line: string) => Effect.Effect<void>) =>
+        fetchRemoteJwks(
+          resolveRemoteJwksSources(issuers, (error, source) =>
+            warn(skippedRemoteJwksWarning(error, source)),
+          ),
+        );
       const keys = Effect.gen(function* () {
         const configuredKeys = yield* localKeys;
-        const refreshedRemoteJwks = yield* remoteJwks;
+        const refreshedRemoteJwks = yield* fetchRemoteJwks(resolveRemoteJwksSources(issuers));
         return {
           ...configuredKeys,
           ...(refreshedRemoteJwks === undefined ? {} : { remoteJwks: refreshedRemoteJwks }),
@@ -460,13 +591,13 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
           ),
         catch: (cause) => new StackConfigError({ message: String(cause) }),
       });
+      const resolvedSecrets = yield* resolveConfigSubtree(
+        resolvedConfig,
+        validatedConfig.edge_runtime.secrets ?? {},
+        "edge_runtime.secrets",
+      ).pipe(Effect.mapError(toStackConfigError));
       const functionsEnvResult = decryptSecretMap(
-        Object.fromEntries(
-          Object.entries(validatedConfig.edge_runtime.secrets ?? {}).map(([key, value]) => [
-            key,
-            value ?? "",
-          ]),
-        ),
+        toEdgeRuntimeSecretsEnv(resolvedSecrets),
         resolvedConfig.dotenvPrivateKeys,
       );
       if (!functionsEnvResult.ok)
@@ -531,17 +662,72 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
         : stackArtifactSelection(validatedConfig.db).pipe(
             Effect.mapError((error) => new StackConfigError({ message: error.message })),
           );
+      const stackOptions = validatedConfig.experimental.stack;
+      const heapConfig = (heapMb: number | undefined) => (heapMb === undefined ? {} : { heapMb });
       const pgmetaCreation: ServiceCreationType = {
         service: "pgmeta",
         pin: selection.pgmeta,
-        config: {},
+        config: heapConfig(stackOptions?.pgmeta?.heap_mb),
         endpoints: { http: endpoint(undefined) },
+      };
+      const { template, notification } = validatedConfig.auth.email;
+      const emailTemplates = Effect.forEach(
+        !validatedConfig.auth.enabled
+          ? []
+          : [
+              ...Object.entries(template).map(([name, entry]) => ({
+                section: "template" as const,
+                name,
+                id: name,
+                contentPath: entry.content_path,
+              })),
+              ...Object.entries(notification)
+                .filter(([, entry]) => entry.enabled)
+                .map(([name, entry]) => ({
+                  section: "notification" as const,
+                  name,
+                  id: `${name}_notification`,
+                  contentPath: entry.content_path,
+                })),
+            ],
+        ({ section, name, id, contentPath }) =>
+          resolveEmailTemplatePaths({
+            section,
+            name,
+            contentPath,
+            contentPresent: false,
+            base: projectRoot,
+          }).pipe(
+            Effect.map((paths) =>
+              paths === undefined ? [] : [{ id, path: paths.candidate, root: projectRoot }],
+            ),
+          ),
+      ).pipe(
+        Effect.map((templates) => templates.flat()),
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.mapError(toStackConfigError),
+      );
+      // The memory string is schema-validated, so `ramInBytes` cannot throw here.
+      const withContainerLimits = (creation: ServiceCreationType): ServiceCreationType => {
+        const container = validatedConfig.local?.services?.[creation.service]?.container;
+        return container?.memory === undefined && container?.cpus === undefined
+          ? creation
+          : {
+              ...creation,
+              container: {
+                ...(container.memory === undefined
+                  ? {}
+                  : { memoryBytes: ramInBytes(container.memory) }),
+                ...(container.cpus === undefined ? {} : { cpus: container.cpus }),
+              },
+            };
       };
       const createCreations = (
         stackId: string,
       ): Effect.Effect<ReadonlyArray<ServiceCreationType>, StackConfigError> =>
-        Effect.sync(() => {
-          return [
+        Effect.map(emailTemplates, (templates) => {
+          const creations: ReadonlyArray<ServiceCreationType> = [
             {
               service: "database",
               pin: selection.database,
@@ -549,6 +735,7 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                 ...(jwtSecret === undefined ? {} : { jwtSecret }),
                 jwtExpiry: validatedConfig.auth.jwt_expiry,
                 settings: validatedConfig.db.settings,
+                ...stackPreloadOptions(validatedConfig),
                 healthTimeoutMs,
                 ...(rootKey === undefined ? {} : { rootKey: Redacted.make(rootKey) }),
               },
@@ -593,6 +780,9 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                       schemas: validatedConfig.api.schemas.join(","),
                       extraSearchPath: validatedConfig.api.extra_search_path.join(","),
                       maxRows: validatedConfig.api.max_rows,
+                      ...(validatedConfig.api.db_pool === undefined
+                        ? {}
+                        : { dbPool: validatedConfig.api.db_pool }),
                       ...(validatedConfig.api.external_url === undefined
                         ? {}
                         : { externalApiUrl: validatedConfig.api.external_url }),
@@ -610,6 +800,7 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                     config: {
                       ...authConfig,
                       ...(jwtSecret === undefined ? {} : { jwtSecret: Redacted.value(jwtSecret) }),
+                      ...(templates.length === 0 ? {} : { templates }),
                     },
                     endpoints: { http: endpoint(apiPort) },
                   } satisfies ServiceCreationType,
@@ -651,6 +842,7 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                       vectorEnabled: validatedConfig.storage.vector.enabled,
                       vectorMaxBuckets: validatedConfig.storage.vector.max_buckets,
                       vectorMaxIndexes: validatedConfig.storage.vector.max_indexes,
+                      ...heapConfig(stackOptions?.storage?.heap_mb),
                     },
                     endpoints: { http: endpoint(apiPort) },
                   } satisfies ServiceCreationType,
@@ -703,6 +895,7 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                       apiExtraSearchPath: validatedConfig.api.extra_search_path.join(","),
                       apiMaxRows: validatedConfig.api.max_rows,
                       cliVersion: CLI_VERSION,
+                      ...heapConfig(stackOptions?.studio?.heap_mb),
                       ...(jwtSecret === undefined ? {} : { jwtSecret: Redacted.value(jwtSecret) }),
                       ...(validatedConfig.studio.openai_api_key === undefined
                         ? {}
@@ -730,11 +923,15 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                 ]
               : []),
           ];
+          return creations.map(withContainerLimits);
         });
       return {
         selection,
         creations: createCreations,
         source: validatedConfig,
+        document,
+        apiTls,
+        listenAddress: validatedConfig.local?.listen_address,
         projectEnvValues,
         originAt,
         remoteJwks,

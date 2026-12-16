@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
 import { vi } from "vitest";
@@ -53,9 +53,12 @@ import { MigrationApplyError } from "../../../command-internal/migration-apply.t
 import { MigrationVaultError } from "../../../command-internal/vault.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { MigrationMissingLocalError, MigrationMissingRemoteError } from "./up.errors.ts";
-import { migrationUp } from "./up.handler.ts";
+import { testMigration } from "../migration.test-helper.ts";
+import { migrationUpDeclaration } from "./up.command.ts";
 import type { MigrationUpFlags } from "./up.command.ts";
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
+
+const migrationUp = testMigration("up", migrationUpDeclaration);
 
 const LIST_SQL = "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version";
 const READ_VAULT = "SELECT id, name FROM vault.secrets WHERE name = ANY($1)";
@@ -93,7 +96,7 @@ function fakeDatabase(opts: SetupOpts = {}) {
         target: input.target,
       } satisfies ResolvedDbConnection);
     },
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 
   const connection = Layer.succeed(DbConnection, {
@@ -148,7 +151,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
         source: Option.isSome(flagValue) ? "flag" : "file",
         matchesLinkedRef: Option.isNone(flagValue),
       }),
-    resolveOptional: () => Effect.succeed(Option.some(VALID_REF)),
+    resolveOptional: () => Effect.succeedSome(VALID_REF),
     promptProjectRef: () => Effect.succeed(VALID_REF),
   });
 
@@ -182,9 +185,12 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     mockCommandSettings({ workdir }),
     Layer.succeed(DnsResolverFlag, "native"),
     Layer.succeed(CliArgs, { args: opts.args ?? [] }),
-    commandRuntimeLayer(["migration", "up"]).pipe(Layer.provide(BunServices.layer)),
+    commandRuntimeLayer(["migration", "up"]).pipe(
+      Layer.provide([BunServices.layer, BunCrypto.layer]),
+    ),
     branchApi.layer,
     BunServices.layer,
+    BunCrypto.layer,
   );
   return {
     layer,
@@ -277,6 +283,20 @@ describe("migration up", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect.skipIf(process.platform === "win32")(
+    "handles backslashes in POSIX migration filenames",
+    () => {
+      const { layer, queries } = setup(tmp.current, { remote: ["20240102000000"] });
+      return Effect.gen(function* () {
+        yield* seed(tmp.current, "20240101000000_a.sql");
+        yield* seed(tmp.current, "20240102000000_b.sql");
+        yield* seed(tmp.current, "20240103000000_folder\\name.sql");
+        yield* migrationUp(flags({ includeAll: true }));
+        expect(insertedVersions(queries)).toEqual(["20240101000000", "20240103000000"]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   it.effect("applies out-of-order migrations with --include-all in the right order", () => {
     const { layer, queries } = setup(tmp.current, { remote: ["20240102000000"] });
     return Effect.gen(function* () {
@@ -341,9 +361,7 @@ describe("migration up", () => {
         yield* seed(tmp.current, "20240101000000_a.sql");
         yield* migrationUp(flags({ remote: Option.some({ _tag: "Linked" }) }));
         expect(insertedVersions(queries)).toEqual([]);
-        expect(out.messages).toContainEqual(
-          expect.objectContaining({ type: "success", message: "Migrations applied" }),
-        );
+        expect(JSON.parse(out.stdoutText)).toMatchObject({ message: "Migrations applied" });
       }).pipe(Effect.provide(layer));
     },
   );
@@ -363,18 +381,41 @@ describe("migration up", () => {
     return Effect.gen(function* () {
       yield* seed(tmp.current, "20240101000000_a.sql");
       yield* migrationUp(flags());
-      expect(out.messages).toContainEqual(
-        expect.objectContaining({ type: "success", message: "Migrations applied" }),
-      );
+      expect(JSON.parse(out.stdoutText)).toMatchObject({ message: "Migrations applied" });
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("surfaces an apply failure", () => {
-    const { layer } = setup(tmp.current, { remote: [], failApply: true });
+  it.effect("caches only the linked invocation when alternating database targets", () => {
+    const { layer, cache, resolverCalls } = setup(tmp.current, {
+      remote: ["20240101000000"],
+    });
+    return Effect.gen(function* () {
+      yield* seed(tmp.current, "20240101000000_a.sql");
+      yield* migrationUp(flags({ local: true }));
+      expect(cache.cacheCount).toBe(0);
+      yield* migrationUp(flags({ remote: Option.some({ _tag: "Linked" }) }));
+      expect(cache.cacheCount).toBe(1);
+      expect(cache.cachedRef).toBe(VALID_REF);
+      yield* migrationUp(flags({ local: true }));
+      expect(cache.cacheCount).toBe(1);
+      expect(resolverCalls.map(({ target }) => target.kind)).toEqual(["local", "linked", "local"]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.each([false, true])("surfaces an apply failure (linked: %s)", (linked) => {
+    const { layer, cache, out } = setup(tmp.current, {
+      format: "json",
+      remote: [],
+      yes: true,
+      failApply: true,
+    });
     return Effect.gen(function* () {
       yield* seed(tmp.current, "20240101000000_a.sql", "create table boom;\n");
-      const error = yield* migrationUp(flags()).pipe(Effect.flip);
+      const error = yield* migrationUp(flags({ linked })).pipe(Effect.flip);
       expect(error).toBeInstanceOf(MigrationApplyError);
+      expect(out.failures).toHaveLength(1);
+      expect(cache.cacheCount).toBe(linked ? 1 : 0);
+      expect(cache.cachedRef).toBe(linked ? VALID_REF : undefined);
     }).pipe(Effect.provide(layer));
   });
 
@@ -389,6 +430,7 @@ describe("migration up", () => {
       expect(insertedVersions(ctx.queries)).toEqual(["20240101000000"]);
       expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
         `GET /v1/projects/${VALID_REF}/config/database/pooler`,
+        `POST /v1/projects/${VALID_REF}/network-bans/retrieve`,
         `POST /v1/projects/${VALID_REF}/cli/login-role`,
       ]);
       expect(ctx.http.calls.map(({ method, url }) => `${method} ${url}`)).toEqual([

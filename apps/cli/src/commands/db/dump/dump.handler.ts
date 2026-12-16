@@ -7,13 +7,10 @@ import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { hostedMutationPreapproval } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import { resolveTarget } from "../../../command-internal/target/resolve-target.ts";
-import { loadProjectEnvValues, readDbToml } from "../../../command-internal/db-config.toml-read.ts";
+import { loadProjectEnvValues, readDbConfig } from "../../../command-internal/db-config.read.ts";
 import { parseConnectionString } from "../../../command-internal/db-config.parse.ts";
 import { resolveDbImage } from "../../../command-internal/db-image.ts";
-import {
-  ipv6Suggestion,
-  isIPv6ConnectivityError,
-} from "../../../command-internal/connect-errors.ts";
+import { pgDumpFailureSuggestion } from "../../../command-internal/connect-errors.ts";
 import { bold, yellow } from "../../../command-internal/colors.ts";
 import { DnsResolverFlag, NetworkIdFlag } from "../../../command-internal/global-flags.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
@@ -147,6 +144,7 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
       password: flags.password,
       hasPasswordFlag: true,
       networkBanRemoval: yield* hostedMutationPreapproval,
+      dryRun: flags.dryRun,
     };
     const { conn, isLocal, ref: resolvedRef } = yield* resolver.resolveConnection(connectionInput);
     const db = isLocal ? "local" : "remote";
@@ -160,13 +158,22 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
 
     // Read before the dry-run print so an invalid merged config fails rather than
     // silently printing a script.
-    const tomlValues = yield* readDbToml(fs, path, cliSettings.workdir, linkedRef);
+    const tomlValues = yield* readDbConfig(fs, path, cliSettings.workdir, linkedRef);
 
     const backend = yield* currentStackBackend;
     const managedProject =
       backend.kind === "stack" && target.kind === "local"
         ? yield* stackOpenReadyProject.pipe(
-            Effect.mapError((cause) => new DbDumpRunError({ message: cause.message, cause })),
+            Effect.mapError(
+              (cause) =>
+                new DbDumpRunError({
+                  message: cause.message,
+                  ...("suggestion" in cause && cause.suggestion !== undefined
+                    ? { suggestion: cause.suggestion }
+                    : {}),
+                  cause,
+                }),
+            ),
             Effect.map(Option.getOrUndefined),
           )
         : undefined;
@@ -431,9 +438,10 @@ export const dbDump = Effect.fn("db.dump")(function* (flags: DbDumpFlags) {
     //    ran, otherwise the original) into an actionable suggestion, e.g. IPv6
     //    connectivity.
     if (result.exitCode !== 0) {
+      const suggestion = pgDumpFailureSuggestion(result.stderr);
       return yield* new DbDumpRunError({
         message: pgDumpClientExitMessage(dumpClient, result.exitCode),
-        ...(isIPv6ConnectivityError(result.stderr) ? { suggestion: ipv6Suggestion() } : {}),
+        ...(suggestion === undefined ? {} : { suggestion }),
       });
     }
 

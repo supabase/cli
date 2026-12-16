@@ -7,6 +7,7 @@ import {
   configMaskedCaveat,
   configNotReturnedCaveat,
   configPlural,
+  configProviderDisableWarnings,
   configRenderChangeLines,
   configTargetPhrase,
   configUnmanagedCaveat,
@@ -82,8 +83,9 @@ export function renderConfigDiffText(
   changeSet: ConfigChangeSet,
   scope: ConfigApiScope,
   originFor?: ConfigEnvOriginLookup,
+  configPath?: string,
 ): string {
-  const changeLines = configRenderChangeLines(changeSet.changes, originFor);
+  const changeLines = configRenderChangeLines(changeSet.changes, originFor, configPath);
 
   const lines: Array<string> = [];
   const { update, remote_only, local_only, total } = changeSet.counts;
@@ -103,6 +105,7 @@ export function renderConfigDiffText(
   if (changeSet.unmanaged.length > 0) {
     lines.push(`Note: ${configUnmanagedCaveat(changeSet.unmanaged)}`);
   }
+  lines.push(...configProviderDisableWarnings(changeSet.changes));
   return `${changeLines}${lines.join("\n")}\n`;
 }
 

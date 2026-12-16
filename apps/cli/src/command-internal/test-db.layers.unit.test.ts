@@ -1,14 +1,14 @@
 /**
  * Verifies `IdentityStitch` is exposed at the top level of
- * `testDbRuntimeLayer`, not just provided to the child `dbConfig` layer —
- * see `CLAUDE.md`'s "Layer.provide does not share to siblings" invariant.
- * Otherwise `withCommandTelemetry` can't read `stitchedDistinctId()` and
+ * `testDbRuntimeLayer`, not just provided to the child `dbConfig` layer, because
+ * `Layer.provide` does not share a service to siblings. Otherwise
+ * `withCommandTelemetry` can't read `stitchedDistinctId()` and
  * `test db --linked`'s `cli_command_executed` is mis-attributed to the
  * device id.
  */
 
 import { describe, expect, it } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { Effect, Layer, Option } from "effect";
 
 import {
@@ -39,6 +39,7 @@ import { DbConnection } from "./db-connection.service.ts";
 import { IdentityStitch } from "./identity-stitch.ts";
 
 import { testDbRuntimeLayer } from "./test-db.layers.ts";
+import { noStackSelectorFlags } from "./stack-target.ts";
 import { commandTargetLayer } from "../shared/output/command-target.layer.ts";
 
 const tempRoot = useTempWorkdir("supabase-test-db-layers-");
@@ -60,6 +61,7 @@ function ambientStubs() {
     Layer.succeed(OutputFlag, Option.none()),
     Layer.succeed(DnsResolverFlag, "native"),
     Layer.succeed(CliArgs, { args: [] }),
+    noStackSelectorFlags,
   );
 
   // Stub out the heavy service layers so layer construction doesn't require a
@@ -77,6 +79,7 @@ function ambientStubs() {
 
   return Layer.mergeAll(
     BunServices.layer,
+    BunCrypto.layer,
     isolatedHomeLayer(tempRoot.current),
     mockTty(),
     mockProcessControl().layer,

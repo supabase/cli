@@ -1,13 +1,24 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Path } from "effect";
-import { applyConfigEdits, type ConfigEdit } from "@supabase/config/internal";
+import { Effect, FileSystem, Path, Predicate } from "effect";
+import { CLI_CONFIG_SCHEMA_URL, PROJECT_CONFIG_SCHEMA_URL } from "@supabase/config";
+import {
+  applyConfigEdits,
+  findUnknownCliConfigKeys,
+  loadCliConfig,
+  parseJsonc,
+  type ConfigEdit,
+} from "@supabase/config/internal";
+import { convertCliConfigJsoncToToml } from "@supabase/config/convert";
+import * as SmolToml from "smol-toml";
 import { orioledbVersions, postgresMajor } from "@supabase/stack/internal/artifacts";
+import { cliConfigDocumentOnlyPaths } from "../../config/cli-config-keys.ts";
 import { postgresVersionCompare } from "../../command-internal/db-bootstrap/postgres.service.ts";
 import {
   INIT_GITIGNORE_TEMPLATE,
   INTELLIJ_DENO_TEMPLATE,
   VSCODE_EXTENSIONS_TEMPLATE,
+  VSCODE_SCHEMA_TRUST_TEMPLATE,
   VSCODE_SETTINGS_TEMPLATE,
   renderCliConfigTemplate,
 } from "./project-init.templates.ts";
@@ -15,6 +26,11 @@ import {
 function normalizeNewlines(text: string): string {
   return text.replace(/\r\n/g, "\n");
 }
+
+const renderTomlTemplate = (projectId: string, useOrioledb: boolean, experimentalStack = false) =>
+  convertCliConfigJsoncToToml(
+    renderCliConfigTemplate(projectId, useOrioledb, { experimentalStack }),
+  ).text;
 
 // Vendored copies of the init-template scaffold files. Dotted file
 // names are de-dotted so git/tooling don't interpret the fixtures themselves.
@@ -44,8 +60,9 @@ const renderExpectedInitOutput = readVendoredTemplate("config.toml").pipe(
       // The version is catalog data, checked by the pinned-version test below.
       .replace(
         "{{ .Db.OrioleDBVersion }}",
-        /^orioledb_version = "(.*)"$/m.exec(renderCliConfigTemplate("demo-project", true))?.[1] ??
-          "",
+        /^\s*"orioledb_version": "(.*)",$/m.exec(
+          renderCliConfigTemplate("demo-project", true),
+        )?.[1] ?? "",
       )
       // supabase init always opts new projects into pg-delta; the template
       // renders this from a flag only set on the init path.
@@ -65,6 +82,49 @@ const NATIVE_AUTO_EXPOSE_COMMENT = `# without explicit GRANTs, matching the clou
 # instead. Left unset, a fresh project falls back to \`true\`.
 # auto_expose_new_tables = true`;
 
+/* Only the native template documents Ethereum web3, cites SIWS without EIP-4361 and fixes
+   the `max_rows` comment typo; the vendored scaffold is left as shipped. */
+const NATIVE_WEB3_ETHEREUM_EXAMPLE = `
+# Allow Ethereum wallet holders to sign in to your project via the Sign in with Ethereum (SIWE, EIP-4361) standard.
+# [auth.web3.ethereum]
+# enabled = true
+`;
+
+// The vendored scaffold describes the per-provider `enable_signup` keys as signup switches; the
+// native template spells them `enabled`, says they turn the provider off and points to `[auth]
+// enable_signup` for signups.
+const SCAFFOLD_SIGNUP_COMMENT = `# Allow/disallow new user signups to your project.
+enable_signup = true`;
+
+const NATIVE_SIGNUP_COMMENT = `# Allow/disallow new user signups to your project. Existing users can still sign in.
+enable_signup = true`;
+
+const SCAFFOLD_EMAIL_SIGNUP_COMMENT = `# Allow/disallow new user signups via email to your project.
+enable_signup = true`;
+
+const NATIVE_EMAIL_SIGNUP_COMMENT = `# Allow/disallow the email provider. When false, users can't sign up or sign in with email.
+# To block new signups only, set enable_signup = false under [auth] instead.
+enabled = true`;
+
+const SCAFFOLD_SMS_SIGNUP_COMMENT = `# Allow/disallow new user signups via SMS to your project.
+enable_signup = false`;
+
+const NATIVE_SMS_SIGNUP_COMMENT = `# Allow/disallow the phone provider. When false, users can't sign up or sign in with SMS.
+# To block new signups only, set enable_signup = false under [auth] instead.
+enabled = false`;
+
+/* Only the native template documents `require_current_password`. */
+const NATIVE_REQUIRE_CURRENT_PASSWORD = `secure_password_change = false
+# If enabled, users will need to provide their current password to change their password, unless
+# they signed in with a one-time password, magic link, or recovery link.
+# require_current_password = true`;
+
+/* Only the native template documents `db_pool`. */
+const NATIVE_DB_POOL = `max_rows = 1000
+# The maximum number of connections in the local PostgREST database pool. Left unset, the default
+# pool size is unchanged.
+# db_pool = 10`;
+
 const renderExpectedNativeEject = renderExpectedInitOutput.pipe(
   Effect.map((eject) =>
     eject
@@ -72,15 +132,54 @@ const renderExpectedNativeEject = renderExpectedInitOutput.pipe(
         '# content_path = "./templates/password_changed_notification.html"',
         '# content_path = "./supabase/templates/password_changed_notification.html"',
       )
-      .replace(SCAFFOLD_AUTO_EXPOSE_COMMENT, NATIVE_AUTO_EXPOSE_COMMENT),
+      .replace(SCAFFOLD_AUTO_EXPOSE_COMMENT, NATIVE_AUTO_EXPOSE_COMMENT)
+      .replace(SCAFFOLD_SIGNUP_COMMENT, NATIVE_SIGNUP_COMMENT)
+      .replace(SCAFFOLD_EMAIL_SIGNUP_COMMENT, NATIVE_EMAIL_SIGNUP_COMMENT)
+      .replace(SCAFFOLD_SMS_SIGNUP_COMMENT, NATIVE_SMS_SIGNUP_COMMENT)
+      .replace("secure_password_change = false", NATIVE_REQUIRE_CURRENT_PASSWORD)
+      .replace("max_rows = 1000", NATIVE_DB_POOL)
+      .replace("rows returns from", "rows returned from")
+      .replace("(SIWS, EIP-4361)", "(SIWS)")
+      .replace(
+        "[auth.web3.solana]\nenabled = false\n",
+        `[auth.web3.solana]\nenabled = false\n${NATIVE_WEB3_ETHEREUM_EXAMPLE}`,
+      ),
   ),
 );
 
 describe("project init templates", () => {
-  it.effect("renders config.toml with the native notification content_path base", () =>
+  it("renders JSONC that parses and starts with the schema line", () => {
+    const rendered = renderCliConfigTemplate("demo", false);
+
+    expect(rendered.startsWith(`{\n  "$schema": "${CLI_CONFIG_SCHEMA_URL}",\n`)).toBe(true);
+    expect(parseJsonc(rendered)).toMatchObject({
+      $schema: CLI_CONFIG_SCHEMA_URL,
+      project_id: "demo",
+      db: { orioledb_version: "" },
+    });
+  });
+
+  it("sets db.orioledb_version when orioledb is requested", () => {
+    const parsed = parseJsonc(renderCliConfigTemplate("demo", true)) as {
+      db: { orioledb_version: string };
+    };
+
+    expect(parsed.db.orioledb_version).not.toBe("");
+  });
+
+  it.effect("renders every line of the native scaffold, with the native content_path base", () =>
     Effect.gen(function* () {
-      expect(normalizeNewlines(renderCliConfigTemplate("demo-project", true))).toBe(
-        yield* renderExpectedNativeEject,
+      // JSONC nesting reorders commented sibling blocks and adds parent-only headers, so
+      // compare the non-blank lines as a multiset rather than byte for byte.
+      const parentOnlyHeaders = new Set(["[auth.external]", "[auth.web3]", "[auth.third_party]"]);
+      const lines = (text: string) =>
+        normalizeNewlines(text)
+          .split("\n")
+          .filter((line) => line !== "" && !parentOnlyHeaders.has(line))
+          .toSorted();
+
+      expect(lines(renderTomlTemplate("demo-project", true))).toEqual(
+        lines(yield* renderExpectedNativeEject),
       );
     }).pipe(Effect.provide(BunServices.layer)),
   );
@@ -96,7 +195,7 @@ describe("project init templates", () => {
   );
 
   it("renders the SMS and MFA phone OTP templates as GoTrue templates, not raw template escapes", () => {
-    const rendered = renderCliConfigTemplate("demo-project", false);
+    const rendered = renderTomlTemplate("demo-project", false);
     const otpTemplateLines = rendered.split("\n").filter((line) => line.startsWith("template = "));
     expect(otpTemplateLines).toEqual([
       'template = "Your code is {{ .Code }}"',
@@ -108,33 +207,120 @@ describe("project init templates", () => {
     const pinned = orioledbVersions().filter((version) => postgresMajor(version) === "17");
     for (const experimentalStack of [false, true]) {
       const rendered = renderCliConfigTemplate("demo-project", true, { experimentalStack });
-      const version = /^orioledb_version = "(.+)"$/m.exec(rendered)?.[1] ?? "";
+      const version = /^\s*"orioledb_version": "(.+)",$/m.exec(rendered)?.[1] ?? "";
       expect(pinned).toContain(version);
       for (const other of pinned)
         expect(postgresVersionCompare(version, other)).toBeGreaterThanOrEqual(0);
     }
   });
 
-  it("enables pg-delta by default in the generated config", () => {
-    const rendered = renderCliConfigTemplate("demo-project", false);
-    expect(rendered).toContain("[experimental.pgdelta]\nenabled = true");
+  it.effect("renders a config that loads with provider switches declared and no deprecation", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-init-template-" });
+      yield* fs.makeDirectory(path.join(cwd, "supabase"));
+      yield* fs.writeFileString(
+        path.join(cwd, "supabase", "config.toml"),
+        renderTomlTemplate("demo-project", false),
+      );
+      const loaded = yield* loadCliConfig(cwd, { cliCompat: true });
+
+      expect(loaded?.config.auth.email.enable_signup).toBe(true);
+      expect(loaded?.config.auth.sms.enable_signup).toBe(false);
+      expect(loaded?.document).toHaveProperty("auth.email.enable_signup", true);
+      expect(loaded?.document).toHaveProperty("auth.sms.enable_signup", false);
+      expect(loaded?.deprecatedPaths).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it("renders a config with no keys the schema does not recognize", () => {
+    for (const experimentalStack of [false, true]) {
+      for (const useOrioledb of [false, true]) {
+        for (const migrationChecks of [false, true]) {
+          const rendered = renderCliConfigTemplate("demo-project", useOrioledb, {
+            experimentalStack,
+            migrationChecks,
+          });
+          expect(findUnknownCliConfigKeys(parseJsonc(rendered))).toEqual([]);
+        }
+      }
+    }
   });
 
-  it("opts the experimental stack template into stack=true without default listener ports", () => {
+  it("renders optional commented-out sections that are all recognized once uncommented", () => {
+    const uncommentable = /^# (\[[\w.-]+\]|[\w.-]+ = .+)$/;
+    const isDocumentOnly = (key: ReadonlyArray<string>) => {
+      const dotted = key.join(".");
+      return [...cliConfigDocumentOnlyPaths].some(
+        (known) =>
+          known === dotted || known.startsWith(`${dotted}.`) || dotted.startsWith(`${known}.`),
+      );
+    };
+    for (const experimentalStack of [false, true]) {
+      const rendered = renderTomlTemplate("demo-project", false, experimentalStack);
+      const uncommented = rendered
+        .split("\n")
+        .map((line) => uncommentable.exec(line)?.[1] ?? line)
+        .join("\n");
+
+      expect(uncommented).toContain("[auth.passkey]");
+      expect(uncommented).toContain("[auth.webauthn]");
+      expect(
+        findUnknownCliConfigKeys(SmolToml.parse(uncommented))
+          .map(({ path }) => path)
+          .filter((key) => !isDocumentOnly(key)),
+      ).toEqual([]);
+    }
+  });
+
+  it("enables pg-delta by default in the generated config", () => {
+    const parsed = parseJsonc(renderCliConfigTemplate("demo-project", false)) as {
+      experimental: { pgdelta: { enabled: boolean }; stack?: { enabled: boolean } };
+    };
+
+    expect(parsed.experimental.pgdelta.enabled).toBe(true);
+    expect(parsed.experimental.stack).toBeUndefined();
+  });
+
+  it("opts the experimental stack template into stack enabled without default listener ports", () => {
     const rendered = renderCliConfigTemplate("demo-project", false, { experimentalStack: true });
-    expect(rendered).toMatch(
-      /\[experimental\]\n# Use the new local stack backend for start, stop, and status, and for --local targets of db, migration, test db, gen types, inspect, and pull.\nstack = true\n/,
-    );
-    expect(rendered).toContain("# smtp_port = 54325");
-    expect(rendered).toContain("[experimental.pgdelta]\nenabled = true");
-    expect(rendered).not.toMatch(/^port = 54321$/m);
-    expect(rendered).not.toMatch(/^port = 54322$/m);
-    expect(rendered).not.toMatch(/^shadow_port = 54320$/m);
-    expect(rendered).not.toMatch(/^port = 54329$/m);
-    expect(rendered).not.toMatch(/^port = 54323$/m);
-    expect(rendered).not.toMatch(/^port = 54324$/m);
-    expect(rendered).not.toMatch(/^inspector_port = 8083$/m);
-    expect(rendered).not.toMatch(/^port = 54327$/m);
+    const parsed = parseJsonc(rendered) as {
+      api: Record<string, unknown>;
+      db: Record<string, unknown> & { pooler: Record<string, unknown> };
+      studio: Record<string, unknown>;
+      local_smtp: Record<string, unknown>;
+      edge_runtime: Record<string, unknown>;
+      analytics: Record<string, unknown>;
+      experimental: Record<string, unknown> & { pgdelta: { enabled: boolean } };
+    };
+
+    expect(parsed.experimental.stack).toEqual({ enabled: true });
+    expect(parsed.experimental.pgdelta.enabled).toBe(true);
+    expect(rendered).toContain('// "smtp_port": 54325');
+    expect(parsed.api).not.toHaveProperty("port");
+    expect(parsed.db).not.toHaveProperty("port");
+    expect(parsed.db).not.toHaveProperty("shadow_port");
+    expect(parsed.db.pooler).not.toHaveProperty("port");
+    expect(parsed.studio).not.toHaveProperty("port");
+    expect(parsed.local_smtp).not.toHaveProperty("port");
+    expect(parsed.edge_runtime).not.toHaveProperty("inspector_port");
+    expect(parsed.analytics).not.toHaveProperty("port");
+  });
+
+  it("comments out the secrets and S3 settings in the experimental stack template", () => {
+    const rendered = renderCliConfigTemplate("demo-project", false, { experimentalStack: true });
+    const parsed = parseJsonc(rendered) as {
+      studio: Record<string, unknown>;
+      experimental: Record<string, unknown>;
+    };
+
+    for (const key of ["s3_host", "s3_region", "s3_access_key", "s3_secret_key"]) {
+      expect(parsed.experimental).not.toHaveProperty(key);
+      expect(rendered).toContain(`// "${key}": `);
+    }
+    expect(parsed.studio).not.toHaveProperty("openai_api_key");
+    expect(rendered).toContain('// "openai_api_key": ');
   });
 
   it.effect("matches the .gitignore scaffold", () =>
@@ -158,6 +344,25 @@ describe("project init templates", () => {
       );
     }).pipe(Effect.provide(BunServices.layer)),
   );
+
+  it.each([
+    ["settings", VSCODE_SETTINGS_TEMPLATE],
+    ["schema trust", VSCODE_SCHEMA_TRUST_TEMPLATE],
+  ])("trusts the hosted schema URLs in the VS Code %s template", (_name, template) => {
+    const settings: unknown = JSON.parse(template);
+    const trustedDomains = Predicate.isObject(settings)
+      ? settings["json.schemaDownload.trustedDomains"]
+      : undefined;
+    const trusted = Predicate.isObject(trustedDomains)
+      ? Object.entries(trustedDomains)
+          .filter(([, enabled]) => enabled === true)
+          .map(([prefix]) => prefix)
+      : [];
+
+    for (const url of [CLI_CONFIG_SCHEMA_URL, PROJECT_CONFIG_SCHEMA_URL]) {
+      expect(trusted.some((prefix) => url.startsWith(prefix))).toBe(true);
+    }
+  });
 
   it.effect("matches the IntelliJ scaffold", () =>
     Effect.gen(function* () {
@@ -235,7 +440,7 @@ function diffLines(a: ReadonlyArray<string>, b: ReadonlyArray<string>): Readonly
 
 describe("config pull surgical editor round trip over the rendered scaffold", () => {
   it("applies a replace, an insert into an existing table, and a new [remotes.staging] block, touching only those lines", () => {
-    const source = renderCliConfigTemplate("demo", false);
+    const source = renderTomlTemplate("demo", false);
     const edits: ReadonlyArray<ConfigEdit> = [
       // Replace: an already-declared scalar.
       { path: ["api", "max_rows"], value: 500 },

@@ -1,9 +1,11 @@
 import { generateKeyPairSync } from "node:crypto";
 
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import {
   Cause,
+  Clock,
+  ConfigProvider,
   Deferred,
   Effect,
   Exit,
@@ -14,6 +16,7 @@ import {
   Path,
   PlatformError,
   Predicate,
+  type Redacted,
   Schema,
   Sink,
   Stream,
@@ -21,6 +24,7 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as TestClock from "effect/testing/TestClock";
 import { assert, vi } from "vitest";
 
 import {
@@ -41,11 +45,22 @@ import {
   withEmptyConfigEnv,
   withEnvVar,
 } from "../../../tests/helpers/command-mocks.ts";
+import {
+  EXEC_FAILED_STATE,
+  PROBE_TIMEOUT_OUTPUT,
+  inspectedState,
+} from "../../../tests/helpers/docker-health.ts";
 import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
 import { unusedStackServices } from "../../../tests/helpers/unused-stack.ts";
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
-import { classifyCliCauseActionability } from "../../shared/telemetry/error-actionability.ts";
+import { normalizeCliError } from "../../shared/output/normalize-error.ts";
+import { dockerfileServiceImageRaw } from "../../shared/services/dockerfile-images.ts";
 import {
+  classifyCliCauseActionability,
+  classifyCliErrorActionability,
+} from "../../shared/telemetry/error-actionability.ts";
+import {
+  AgentFlag,
   DebugFlag,
   ExperimentalFlag,
   NetworkIdFlag,
@@ -54,7 +69,10 @@ import {
 import { CommandPlatformApiFactory } from "../../auth/command-platform-api-factory.service.ts";
 import { serviceContainerIds, serviceContainerName } from "../../command-internal/docker-ids.ts";
 import { bindMountSpecSource } from "../../command-internal/docker-bind-classify.ts";
+import { ContainerStartError } from "../../command-internal/db-bootstrap/container-lifecycle.ts";
 import { HealthCheckTimeoutSeconds } from "../../command-internal/db-bootstrap/health-check.ts";
+import { StartPostgresMajorMismatchError } from "../../command-internal/db-bootstrap/start-database.ts";
+import { DbConnectError } from "../../command-internal/db-connection.errors.ts";
 import { DbConnection, type DbSession } from "../../command-internal/db-connection.service.ts";
 import { dockerRunLayer } from "../../command-internal/docker-run.layer.ts";
 import { START_EXCLUDABLE_KEYS } from "./start.exclude.ts";
@@ -108,12 +126,14 @@ interface SpawnRecord {
   readonly command: string;
   readonly args: ReadonlyArray<string>;
   /** Bare `-e KEY` (no inline value) flags deliver their value via the spawned process's own env, not argv — see `edge-runtime.service.ts`'s header. */
-  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly env: Readonly<Record<string, string | Redacted.Redacted<string> | undefined>>;
 }
 
 type RouteResult = {
   readonly exitCode?: number;
   readonly stdout?: ReadonlyArray<string>;
+  /** Raw stdout bytes, for binary payloads such as the tar `docker cp -` streams. */
+  readonly stdoutBytes?: Uint8Array;
   readonly stderr?: ReadonlyArray<string>;
 };
 
@@ -161,7 +181,7 @@ function mockStartContainerCliSpawner(
       Effect.gen(function* () {
         const standard = ChildProcess.isStandardCommand(command);
         const cmd = standard ? command.command : "";
-        const args = standard ? command.args : [];
+        const args = standard ? command.args.map(String) : [];
         const env = standard ? (command.options?.env ?? {}) : {};
         const stdin = standard ? command.options.stdin : undefined;
         const onSecretCopy = opts.onSecretCopy;
@@ -192,7 +212,10 @@ function mockStartContainerCliSpawner(
 
         const response = route(args);
         const result = Effect.isEffect(response) ? yield* response : response;
-        const stdoutBytes = (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
+        const stdoutBytes =
+          result.stdoutBytes !== undefined
+            ? [result.stdoutBytes]
+            : (result.stdout ?? []).map((line) => encoder.encode(`${line}\n`));
         const stderrBytes = (result.stderr ?? []).map((line) => encoder.encode(`${line}\n`));
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(5000 + spawned.length),
@@ -200,6 +223,10 @@ function mockStartContainerCliSpawner(
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode ?? 0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(result.exitCode ?? 0),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -291,6 +318,75 @@ function defaultRoute(opts: { readonly neverHealthy?: ReadonlySet<string> } = {}
   };
 }
 
+const refusedDbConnect = () =>
+  Effect.fail(new DbConnectError({ message: "failed to connect: connection refused" }));
+
+/** Docker cannot launch any HEALTHCHECK on this host, Kong's included. */
+function execBrokenHostRoute(base: (args: ReadonlyArray<string>) => RouteResult = defaultRoute()) {
+  return (args: ReadonlyArray<string>): RouteResult => {
+    const result = base(args);
+    if (args[0] === "container" && args[1] === "inspect" && result.stdout?.[0] === HEALTHY_STATE) {
+      return { stdout: [EXEC_FAILED_STATE] };
+    }
+    return result;
+  };
+}
+
+/**
+ * A db whose Docker health reads `starting` until `healthyAtSeconds` of test-clock time.
+ * `settleStarted` fires on the first db inspect after the host connect probe succeeded;
+ * `settled` fires when Docker first reports healthy.
+ */
+function dbHealthVerdictAt(healthyAtSeconds: number) {
+  const base = defaultRoute();
+  const settleStarted = Deferred.makeUnsafe<void>();
+  const settled = Deferred.makeUnsafe<void>();
+  let connected = false;
+  const dbConnect = () => {
+    connected = true;
+    return Effect.succeed(fakeDbSession().session);
+  };
+  const route = (args: ReadonlyArray<string>): RouteResult | Effect.Effect<RouteResult> => {
+    const result = base(args);
+    const isDbInspect =
+      args[0] === "container" &&
+      args[1] === "inspect" &&
+      (args[2] ?? "").includes("_db_") &&
+      result.stdout?.[0] === HEALTHY_STATE;
+    if (!isDbInspect) return result;
+    if (connected) Deferred.doneUnsafe(settleStarted, Effect.void);
+    return Effect.map(Clock.currentTimeMillis, (now) => {
+      if (now < healthyAtSeconds * 1000) return { stdout: [STARTING_STATE] };
+      Deferred.doneUnsafe(settled, Effect.void);
+      return result;
+    });
+  };
+  return { route, dbConnect, settleStarted, settled };
+}
+
+/** Answers every Kong-gateway request with the status scripted for its path (200 otherwise), recording each. */
+function mockGatewayHttpClient(statusByPath: Readonly<Record<string, number>> = {}) {
+  const requests: Array<{
+    readonly method: string;
+    readonly path: string;
+    readonly headers: Readonly<Record<string, string>>;
+  }> = [];
+  const layer = Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) => {
+      const { pathname } = new URL(request.url);
+      requests.push({ method: request.method, path: pathname, headers: { ...request.headers } });
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          new Response("{}", { status: statusByPath[pathname] ?? 200 }),
+        ),
+      );
+    }),
+  );
+  return { layer, requests };
+}
+
 /** A `HttpClient` that always answers 200 — the default config's PostgREST/Kong readiness probe. */
 const alwaysReadyHttpClientLayer = Layer.succeed(
   HttpClient.HttpClient,
@@ -317,6 +413,93 @@ function freshVolumeRoute(
     // This stderr text is what `volumeExists` treats as a confirmed missing volume.
     if (args[0] === "volume" && args[1] === "inspect") {
       return { exitCode: 1, stderr: [`Error: No such volume: ${args[2] ?? ""}`] };
+    }
+    return base(args);
+  };
+}
+
+/** Docker's answer when the created Postgres container's data directory holds no `PG_VERSION`, i.e. `initdb` never ran. */
+function uninitialisedDataDirRoute(
+  base: (
+    args: ReadonlyArray<string>,
+  ) => RouteResult | Effect.Effect<RouteResult, PlatformError.PlatformError>,
+): (
+  args: ReadonlyArray<string>,
+) => RouteResult | Effect.Effect<RouteResult, PlatformError.PlatformError> {
+  return (args) => {
+    if (
+      args[0] === "cp" &&
+      args[1]?.endsWith(":/var/lib/postgresql/data/PG_VERSION") === true &&
+      args[2] === "-"
+    ) {
+      return {
+        exitCode: 1,
+        stderr: [
+          `Error response from daemon: Could not find the file /var/lib/postgresql/data/PG_VERSION in container ${args[1].split(":")[0]}`,
+        ],
+      };
+    }
+    return base(args);
+  };
+}
+
+/** `docker cp` of the created Postgres container's `PG_VERSION` streams `pgVersionTar`, as when the data directory is initialised. */
+function initialisedDataDirRoute(
+  pgVersionTar: Uint8Array,
+  base: (
+    args: ReadonlyArray<string>,
+  ) => RouteResult | Effect.Effect<RouteResult, PlatformError.PlatformError>,
+): (
+  args: ReadonlyArray<string>,
+) => RouteResult | Effect.Effect<RouteResult, PlatformError.PlatformError> {
+  return (args) => {
+    if (
+      args[0] === "cp" &&
+      args[1]?.endsWith(":/var/lib/postgresql/data/PG_VERSION") === true &&
+      args[2] === "-"
+    ) {
+      return { stdoutBytes: pgVersionTar };
+    }
+    return base(args);
+  };
+}
+
+/** `docker start` of the Postgres container exits non-zero, as when the runtime cannot launch it. */
+function dbStartFailsRoute(
+  base: (
+    args: ReadonlyArray<string>,
+  ) => RouteResult | Effect.Effect<RouteResult, PlatformError.PlatformError>,
+) {
+  return (args: ReadonlyArray<string>) =>
+    args[0] === "start" && args[1] === fakeContainerId("supabase_db_demo")
+      ? {
+          exitCode: 1,
+          stderr: [
+            "Error response from daemon: failed to create task for container: OCI runtime create failed",
+          ],
+        }
+      : base(args);
+}
+
+/** The project's database container reports `state` until recovery lists the project's containers, then behaves like a fresh bring-up. */
+function recoveringStackRoute(
+  state: string,
+  workdir: string,
+  base: (args: ReadonlyArray<string>) => RouteResult = defaultRoute(),
+) {
+  let recovering = false;
+  return (args: ReadonlyArray<string>): RouteResult => {
+    if (
+      args[0] === "container" &&
+      args[1] === "inspect" &&
+      args[2] === "supabase_db_demo" &&
+      !recovering
+    ) {
+      return { stdout: [state] };
+    }
+    if (args[0] === "ps" && args.includes("--all")) {
+      recovering = true;
+      return { stdout: [`db-id\tsupabase_db_demo\t${workdir}`] };
     }
     return base(args);
   };
@@ -386,10 +569,15 @@ function mockStorageBucketHttpClient(existingBuckets: ReadonlyArray<string> = []
   const updatedBucketRequests: Array<string> = [];
   /** Every request in order, so a test can assert a readiness probe preceded seeding. */
   const requests: Array<{ method: string; url: string }> = [];
+  /** The `x-metadata` header of each object upload, keyed by request URL. */
+  const uploadedMetadata = new Map<string, string | undefined>();
   const layer = Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) => {
       requests.push({ method: request.method, url: request.url });
+      if (request.method === "POST" && request.url.includes("/storage/v1/object/")) {
+        uploadedMetadata.set(request.url, request.headers["x-metadata"]);
+      }
       if (request.method === "GET" && request.url.includes("/storage/v1/bucket")) {
         const listed = JSON.stringify(existingBuckets.map((name) => ({ id: name, name })));
         return Effect.succeed(
@@ -440,14 +628,19 @@ function mockStorageBucketHttpClient(existingBuckets: ReadonlyArray<string> = []
       );
     }),
   );
-  return { layer, createdBucketRequests, createdBucketBodies, updatedBucketRequests, requests };
+  return {
+    layer,
+    createdBucketRequests,
+    createdBucketBodies,
+    updatedBucketRequests,
+    requests,
+    uploadedMetadata,
+  };
 }
 
 /**
- * A fake `DbSession` recording every `exec`/`query` call — needed for PG<=14's schema SQL /
- * `ApplyApiPrivileges` path; PG15+ (this suite's default) never calls `exec`/`query` at all (its
- * schema init is three one-shot `DockerRun` jobs instead), so this mostly just needs to exist
- * and satisfy the type.
+ * A fake `DbSession` recording every `exec`/`query` call. Schema init is three one-shot `DockerRun`
+ * jobs that never call `exec`/`query`, so this mostly just needs to exist and satisfy the type.
  */
 function fakeDbSession() {
   const calls: Array<{ kind: "exec" | "query"; sql: string }> = [];
@@ -494,6 +687,10 @@ interface SetupOpts {
   readonly networkId?: Option.Option<string>;
   /** `--experimental`/`SUPABASE_EXPERIMENTAL`. Defaults to `false`. */
   readonly experimental?: boolean;
+  /** Stdout is a terminal. Defaults to `false`. */
+  readonly interactive?: boolean;
+  /** Replaces the `DbConnection.connect` behind the Postgres readiness probe. Defaults to succeeding. */
+  readonly dbConnect?: (typeof DbConnection)["Service"]["connect"];
 }
 
 const setup = Effect.fnUntraced(function* (opts: SetupOpts = {}) {
@@ -504,7 +701,7 @@ const setup = Effect.fnUntraced(function* (opts: SetupOpts = {}) {
       opts.configContents ?? `project_id = "${opts.configuredProjectId ?? "demo"}"\n`,
     );
   }
-  const out = mockOutput({ format: opts.format ?? "text" });
+  const out = mockOutput({ format: opts.format ?? "text", interactive: opts.interactive ?? false });
   const telemetry = mockTelemetryStateTracked();
   const analytics = mockAnalytics();
   const cliSettings = mockCommandSettings({ workdir });
@@ -523,10 +720,11 @@ const setup = Effect.fnUntraced(function* (opts: SetupOpts = {}) {
     analytics.layer,
     child.layer,
     opts.httpClientLayer ?? alwaysReadyHttpClientLayer,
-    // Only exercised by a fresh-volume scenario; every other scenario's default route never
-    // reaches `startSetupLocalDatabase`/`seedBucketsRun`, but both are part of `start`'s
-    // aggregate Effect type, so every scenario still needs this satisfied.
-    Layer.succeed(DbConnection, { connect: () => Effect.succeed(dbSession.session) }),
+    // Backs the Postgres readiness probe on every scenario, and `startSetupLocalDatabase`/
+    // `seedBucketsRun` on fresh-volume ones.
+    Layer.succeed(DbConnection, {
+      connect: opts.dbConnect ?? (() => Effect.succeed(dbSession.session)),
+    }),
     // `Layer.mergeAll` never cross-wires sibling requirements, so `dockerRunLayer` needs
     // `ChildProcessSpawner`/`ProcessControl` provided to it explicitly, not just present
     // elsewhere in this merge.
@@ -628,7 +826,7 @@ describe("start integration", () => {
         expect(out.stderrText).toContain("WARNING:");
         expect(out.stderrText).toContain("not-a-real-service");
         expect(out.stderrText).toContain("not valid to exclude");
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -644,7 +842,7 @@ describe("start integration", () => {
           expect(createdContainerNames(child.spawned).some((name) => name.includes("_db_"))).toBe(
             true,
           );
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -667,7 +865,7 @@ describe("start integration", () => {
           expect(out.stderrText).toContain("supabase start");
           expect(out.stderrText).toContain("is already running");
           expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("reports the stack is already running with a machine payload in json mode", () =>
@@ -687,7 +885,7 @@ describe("start integration", () => {
         const success = out.messages.find((m) => m.type === "success");
         expect(success?.data).toMatchObject({ DB_URL: expect.any(String) });
         expect(out.stderrText).not.toContain("is already running");
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -709,7 +907,7 @@ describe("start integration", () => {
           const success = out.messages.find((m) => m.type === "success");
           expect(success?.data).toMatchObject({ DB_URL: expect.any(String) });
           expect(out.stderrText).not.toContain("is already running");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -734,7 +932,7 @@ describe("start integration", () => {
             expect(Cause.pretty(exit.cause)).toContain("StatusDbNotRunningError");
           }
           expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -758,7 +956,7 @@ describe("start integration", () => {
           if (Exit.isFailure(exit)) {
             expect(Cause.pretty(exit.cause)).toContain("StatusDbNotReadyError");
           }
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -784,7 +982,7 @@ describe("start integration", () => {
             expect(serialized).toContain("StatusDbInspectError");
             expect(serialized).toContain("permission denied");
           }
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails when listing running containers errors while already running", () =>
@@ -804,7 +1002,7 @@ describe("start integration", () => {
         if (Exit.isFailure(exit)) {
           expect(Cause.pretty(exit.cause)).toContain("StatusListError");
         }
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("already running, --ignore-health-check skips the health re-check entirely", () =>
@@ -825,7 +1023,7 @@ describe("start integration", () => {
         yield* start(flags({ ignoreHealthCheck: true })).pipe(Effect.provide(layer));
         expect(inspectCalls).toBe(1);
         expect(child.spawned.some((s) => s.args[0] === "ps")).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("already running with every service still up omits the 'Stopped services' line", () =>
@@ -842,12 +1040,37 @@ describe("start integration", () => {
 
         yield* start(flags()).pipe(Effect.provide(layer));
         expect(out.stderrText).not.toContain("Stopped services");
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect("already running does not report services the config disables as stopped", () =>
+      Effect.gen(function* () {
+        const notRunning = ["kong", "imgproxy", "pg_meta", "studio", "pooler"].map(
+          (service) => `supabase_${service}_demo`,
+        );
+        const { layer, out } = yield* setup({
+          configContents: 'project_id = "demo"\n[studio]\nenabled = false\n',
+          route: (args) => {
+            if (args[0] === "container" && args[1] === "inspect") {
+              return { stdout: [HEALTHY_STATE] };
+            }
+            if (args[0] === "ps") {
+              return {
+                stdout: serviceContainerIds("demo").filter((name) => !notRunning.includes(name)),
+              };
+            }
+            return { exitCode: 0 };
+          },
+        });
+
+        yield* start(flags()).pipe(Effect.provide(layer));
+        expect(out.stderrText).toContain("Stopped services: [supabase_kong_demo]\n");
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails on a bucket's invalid file_size_limit even when already running", () =>
       Effect.gen(function* () {
-        // `checkDbToml` runs unconditionally before the already-running short-circuit; later
+        // `checkDbConfig` runs unconditionally before the already-running short-circuit; later
         // checks (e.g. storage.analytics.enabled) sit after that early return and never run here.
         const { layer, child } = yield* setup({
           configContents:
@@ -871,7 +1094,7 @@ describe("start integration", () => {
           );
         }
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -941,7 +1164,49 @@ describe("start integration", () => {
         expect(
           child.spawned.some((spawn) => spawn.args[0] === "volume" && spawn.args[1] === "prune"),
         ).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect.each([
+      ["its network", "local-net", "local-net", "local-net"],
+      ["the network it joined by id", "local-net", "0f3a", "local-net"],
+      [
+        "the generated network when its network is named like an option",
+        "-net",
+        "0f3a",
+        "supabase_network_demo",
+      ],
+    ] as const)("brings a stopped stack back up on %s", ([, name, mode, network]) =>
+      Effect.gen(function* () {
+        const recovering = recoveringStackRoute(STOPPED_STATE, tempRoot.current);
+        let pulling = false;
+        const { layer, child } = yield* setup({
+          /* Only the network read inspects without `--format`; it has to come before the image
+             pulls, when the container can go away. */
+          route: (args) => {
+            pulling ||= args[0] === "image";
+            return !pulling && args.join(" ") === "container inspect supabase_db_demo"
+              ? {
+                  stdout: [
+                    JSON.stringify([
+                      {
+                        HostConfig: { NetworkMode: mode },
+                        NetworkSettings: { Networks: { [name]: { NetworkID: "0f3a" } } },
+                      },
+                    ]),
+                  ],
+                }
+              : recovering(args);
+          },
+        });
+
+        yield* start(flags()).pipe(Effect.provide(layer));
+
+        const networks = child.spawned
+          .filter((spawn) => spawn.args[0] === "create")
+          .map((spawn) => spawn.args[spawn.args.indexOf("--network") + 1]);
+        expect(new Set(networks)).toEqual(new Set([network]));
+      }).pipe(withEmptyConfigEnv, Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("does not remove containers when the project id sanitizes to empty", () =>
@@ -967,7 +1232,7 @@ describe("start integration", () => {
               (spawn.args[0] === "ps" && spawn.args.includes("--all")) || spawn.args[1] === "prune",
           ),
         ).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("preserves a stopped Bitbucket database container", () =>
@@ -975,7 +1240,7 @@ describe("start integration", () => {
         "BITBUCKET_CLONE_DIR",
         "/opt/atlassian/pipelines/agent/build",
         Effect.gen(function* () {
-          const { layer, child } = yield* setup({
+          const { layer, out, child } = yield* setup({
             route: (args) => {
               if (args[0] === "container" && args[1] === "inspect") {
                 return { stdout: [STOPPED_STATE] };
@@ -987,8 +1252,11 @@ describe("start integration", () => {
           const exit = yield* Effect.exit(start(flags()).pipe(Effect.provide(layer)));
           expect(Exit.isFailure(exit)).toBe(true);
           if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toContain("StatusDbNotRunningError");
+            const serialized = Cause.pretty(exit.cause);
+            expect(serialized).toContain("StatusDbNotRunningError");
+            expect(serialized).toContain("supabase_db_demo container is not running: exited");
           }
+          expect(out.stderrText).not.toContain("is already running");
           expect(
             child.spawned.some(
               (spawn) =>
@@ -998,14 +1266,14 @@ describe("start integration", () => {
                 spawn.args[0] === "create",
             ),
           ).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
 
     it.effect("does not remove containers when re-inspect returns an unknown state", () =>
       Effect.gen(function* () {
         let dbInspects = 0;
-        const { layer, child } = yield* setup({
+        const { layer, out, child } = yield* setup({
           route: (args) => {
             if (args[0] === "container" && args[1] === "inspect") {
               dbInspects += 1;
@@ -1017,43 +1285,118 @@ describe("start integration", () => {
 
         const exit = yield* Effect.exit(start(flags()).pipe(Effect.provide(layer)));
         expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          expect(Cause.pretty(exit.cause)).toContain(
+            "supabase_db_demo container is not running: unknown",
+          );
+        }
+        expect(out.stderrText).not.toContain("is already running");
         expect(
           child.spawned.some(
             (spawn) =>
               (spawn.args[0] === "ps" && spawn.args.includes("--all")) || spawn.args[1] === "prune",
           ),
         ).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
-    it.effect("does not recover a created database container with unknown volume state", () =>
+    it.effect("recovers a created database container without pruning the database volume", () =>
       Effect.gen(function* () {
-        const { layer, child } = yield* setup({
+        const workdir = tempRoot.current;
+        const route = defaultRoute();
+        let recovering = false;
+        const { layer, out, child } = yield* setup({
           route: (args) => {
-            if (args[0] === "container" && args[1] === "inspect") {
+            if (
+              args[0] === "container" &&
+              args[1] === "inspect" &&
+              args[2] === "supabase_db_demo" &&
+              !recovering
+            ) {
               return { stdout: [CREATED_STATE] };
             }
-            return { exitCode: 0 };
+            if (args[0] === "ps" && args.includes("--all")) {
+              recovering = true;
+              return { stdout: [`db-id\tsupabase_db_demo\t${workdir}`] };
+            }
+            return route(args);
           },
         });
 
-        const exit = yield* Effect.exit(start(flags()).pipe(Effect.provide(layer)));
-        expect(Exit.isFailure(exit)).toBe(true);
-        if (Exit.isFailure(exit)) {
-          const serialized = Cause.pretty(exit.cause);
-          expect(serialized).toContain("StatusDbNotRunningError");
-          expect(serialized).toContain("container is not running: created");
-        }
+        yield* start(flags()).pipe(Effect.provide(layer));
+
+        expect(out.stderrText).not.toContain("is already running");
+        expect(out.stderrText).not.toContain("Initialising schema...");
+        expect(createdContainerNames(child.spawned)).toContain("supabase_db_demo");
         expect(
           child.spawned.some(
             (spawn) =>
-              (spawn.args[0] === "ps" && spawn.args.includes("--all")) ||
-              spawn.args[0] === "stop" ||
-              spawn.args[1] === "prune" ||
-              spawn.args[0] === "create",
+              spawn.args[0] === "container" &&
+              spawn.args[1] === "prune" &&
+              spawn.args.includes("label=com.supabase.cli.project=demo"),
           ),
+        ).toBe(true);
+        expect(
+          child.spawned.some((spawn) => spawn.args[0] === "volume" && spawn.args[1] === "prune"),
         ).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "fails with the unknown status and a supabase stop suggestion when Docker reports no database state",
+      () =>
+        Effect.gen(function* () {
+          const { layer, out, child } = yield* setup({
+            route: (args) => {
+              if (args[0] === "container" && args[1] === "inspect") return { stdout: [""] };
+              return { exitCode: 0 };
+            },
+          });
+
+          const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+          expect(error).toMatchObject({
+            _tag: "StatusDbNotRunningError",
+            message: "supabase_db_demo container is not running: unknown",
+            suggestion: expect.stringContaining("supabase stop"),
+          });
+          expect(classifyCliErrorActionability(error)).toMatchObject({
+            error_kind: "user_actionable",
+            suggested_command: "supabase stop",
+          });
+          expect(out.stderrText).not.toContain("is already running");
+          expect(createdContainerNames(child.spawned)).toEqual([]);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "fails with the container status and no already-running banner when the database stops between the two inspects",
+      () =>
+        Effect.gen(function* () {
+          let dbInspects = 0;
+          const { layer, out } = yield* setup({
+            route: (args) => {
+              if (
+                args[0] === "container" &&
+                args[1] === "inspect" &&
+                args[2] === "supabase_db_demo"
+              ) {
+                dbInspects += 1;
+                return { stdout: [dbInspects === 1 ? HEALTHY_STATE : STOPPED_STATE] };
+              }
+              return { exitCode: 0 };
+            },
+          });
+
+          const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+          expect(error).toMatchObject({
+            _tag: "StatusDbNotRunningError",
+            message: "supabase_db_demo container is not running: exited",
+            suggestion: expect.stringContaining("supabase stop"),
+          });
+          expect(out.stderrText).not.toContain("is already running");
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("validates custom TLS files before removing a stopped stack", () =>
@@ -1095,7 +1438,7 @@ describe("start integration", () => {
               spawn.args[0] === "create",
           ),
         ).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("validates function bind mounts before removing a stopped stack", () =>
@@ -1132,7 +1475,7 @@ describe("start integration", () => {
               spawn.args[0] === "create",
           ),
         ).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("removes remaining project containers when the stopped database disappears", () =>
@@ -1145,7 +1488,8 @@ describe("start integration", () => {
             if (
               args[0] === "container" &&
               args[1] === "inspect" &&
-              args[2] === "supabase_db_demo"
+              args[2] === "supabase_db_demo" &&
+              args.includes("--format")
             ) {
               dbInspects += 1;
               if (dbInspects === 1) return { stdout: [STOPPED_STATE] };
@@ -1188,7 +1532,7 @@ describe("start integration", () => {
         expect(
           child.spawned.some((spawn) => spawn.args[0] === "volume" && spawn.args[1] === "prune"),
         ).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("cleans only current-workdir secrets when recovery fails", () =>
@@ -1245,7 +1589,7 @@ describe("start integration", () => {
         expect(yield* fs.exists(staleSecret)).toBe(false);
         expect(yield* fs.exists(foreignSecret)).toBe(true);
         expect(createdContainerNames(child.spawned)).toEqual([]);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("keeps a stopped stack intact when a later config field fails to parse", () =>
@@ -1272,7 +1616,7 @@ describe("start integration", () => {
           ),
         ).toBe(false);
         expect(child.spawned.some((spawn) => spawn.args[0] === "stop")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -1309,7 +1653,7 @@ describe("start integration", () => {
           ).toBe(false);
           expect(child.spawned.some((spawn) => spawn.args[0] === "stop")).toBe(false);
           expect(createdContainerNames(child.spawned)).toEqual([]);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -1330,7 +1674,7 @@ describe("start integration", () => {
           );
         }
         expect(child.spawned).toEqual([]);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails when the DB container inspect fails for a reason other than not-found", () =>
@@ -1352,7 +1696,7 @@ describe("start integration", () => {
           expect(serialized).toContain("permission denied");
         }
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -1373,7 +1717,7 @@ describe("start integration", () => {
               error_fingerprint: "tag:DockerLifecycleInspectError:docker_not_running",
             });
           }
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails on a malformed config.toml", () =>
@@ -1394,7 +1738,72 @@ describe("start integration", () => {
           expect(Cause.pretty(exit.cause)).toContain("StartConfigLoadError");
         }
         expect(child.spawned).toEqual([]);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect("fails a removed config key with its replacement as the suggestion", () =>
+      Effect.gen(function* () {
+        const { layer, child } = yield* setup({
+          configContents: 'project_id = "demo"\n\n[inbucket]\nenabled = true\n',
+        });
+
+        const exit = yield* Effect.exit(start(flags()).pipe(Effect.provide(layer)));
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+          expect(normalizeCliError(error)).toMatchObject({
+            code: "StartConfigLoadError",
+            message:
+              "inbucket in supabase/config.toml is no longer supported. Use local_smtp instead.",
+            suggestion: "Update supabase/config.toml, then rerun the command.",
+          });
+        }
+        expect(child.spawned).toEqual([]);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect("rejects listen_address 127.0.0.1 before touching Docker", () =>
+      Effect.gen(function* () {
+        const { layer, child } = yield* setup({
+          configContents: 'project_id = "demo"\n[local]\nlisten_address = "127.0.0.1"\n',
+        });
+
+        const exit = yield* Effect.exit(start(flags()).pipe(Effect.provide(layer)));
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+          expect(normalizeCliError(error)).toMatchObject({
+            code: "StartInvalidConfigError",
+            message: expect.stringContaining("127.0.0.1 only is not supported for Docker"),
+            suggestion: expect.stringContaining("[local] listen_address"),
+          });
+        }
+        expect(child.spawned).toEqual([]);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect("reports a config.json and config.jsonc conflict without an error-class prefix", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workdir = tempRoot.current;
+        yield* fs.makeDirectory(path.join(workdir, "supabase"), { recursive: true });
+        yield* fs.writeFileString(path.join(workdir, "supabase", "config.json"), "{}");
+        yield* fs.writeFileString(path.join(workdir, "supabase", "config.jsonc"), "{}");
+        const { layer, child } = yield* setup({ skipConfig: true });
+
+        const exit = yield* Effect.exit(start(flags()).pipe(Effect.provide(layer)));
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
+          expect(error).toMatchObject({
+            _tag: "StartConfigLoadError",
+            message:
+              "Found both supabase/config.json and supabase/config.jsonc. Keep one and delete the other.",
+          });
+        }
+        expect(child.spawned).toEqual([]);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails when auth.jwt_secret is configured but shorter than 16 characters", () =>
@@ -1413,7 +1822,7 @@ describe("start integration", () => {
           );
         }
         expect(child.spawned).toEqual([]);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -1440,7 +1849,7 @@ describe("start integration", () => {
             );
           }
           expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -1472,7 +1881,7 @@ describe("start integration", () => {
           }
           expect(yield* fs.exists(path.join(workdir, "templates", "missing.html"))).toBe(false);
           expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -1510,8 +1919,74 @@ describe("start integration", () => {
           expect(analytics.captured).toContainEqual(
             expect.objectContaining({ event: "cli_stack_started" }),
           );
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
+
+    describe("Docker's first health check", () => {
+      const withVersionAnswer = (answer: RouteResult) => {
+        const base = defaultRoute();
+        return (args: ReadonlyArray<string>) => (args[0] === "version" ? answer : base(args));
+      };
+      const healthFlagsFor = (spawned: ReadonlyArray<SpawnRecord>, service: string) => {
+        const args =
+          spawned.find(
+            (s) =>
+              s.args[0] === "create" &&
+              containerNameFromCreateArgs(s.args).includes(`_${service}_`),
+          )?.args ?? [];
+        return Object.fromEntries(
+          args.flatMap((arg, index) =>
+            arg.startsWith("--health-") ? [[arg, args[index + 1]]] : [],
+          ),
+        );
+      };
+
+      it.effect("emits the health-start flags on a supported engine, asking Docker once", () =>
+        Effect.gen(function* () {
+          const { layer, child } = yield* setup({
+            route: withVersionAnswer({ stdout: ["1.44 1.44 1.44"] }),
+          });
+
+          yield* start(flags()).pipe(Effect.provide(layer));
+
+          expect(child.spawned.filter((s) => s.args[0] === "version")).toHaveLength(1);
+          for (const service of ["db", "auth", "realtime", "storage", "studio", "kong"]) {
+            expect(healthFlagsFor(child.spawned, service)).toMatchObject({
+              "--health-interval": "10s",
+              "--health-start-period": "10s",
+              "--health-start-interval": "1s",
+            });
+          }
+          for (const service of ["analytics", "vector"]) {
+            expect(healthFlagsFor(child.spawned, service)).toMatchObject({
+              "--health-interval": "10s",
+              "--health-start-period": "60s",
+              "--health-start-interval": "1s",
+            });
+          }
+          expect(healthFlagsFor(child.spawned, "rest")).toEqual({});
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      it.effect.each([
+        { name: "an engine below API 1.44", answer: { stdout: ["1.43 1.43 1.43"] } },
+        { name: "a docker shim for Podman", answer: { stdout: ["6.1.3 6.1.3 6.1.3"] } },
+        { name: "a failing docker version", answer: { exitCode: 1 } },
+      ])("passes none of the start flags on $name", ({ answer }) =>
+        Effect.gen(function* () {
+          const { layer, child } = yield* setup({ route: withVersionAnswer(answer) });
+
+          yield* start(flags()).pipe(Effect.provide(layer));
+
+          const creates = child.spawned.filter((s) => s.args[0] === "create");
+          expect(creates.length).toBeGreaterThan(0);
+          for (const create of creates) {
+            expect(create.args).not.toContain("--health-start-interval");
+          }
+          expect(healthFlagsFor(child.spawned, "auth")).not.toHaveProperty("--health-start-period");
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+    });
 
     it.effect(
       "starts Studio in a fresh project on Podman, which rejects missing bind sources",
@@ -1545,7 +2020,7 @@ describe("start integration", () => {
             createdContainerNames(child.spawned).some((name) => name.includes("_studio_")),
           ).toBe(true);
           expect(yield* fs.exists(snippetsDir)).toBe(true);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("leaves supabase/snippets uncreated when Studio is excluded", () =>
@@ -1557,7 +2032,7 @@ describe("start integration", () => {
         yield* start(flags({ exclude: ["studio"] })).pipe(Effect.provide(layer));
 
         expect(yield* fs.exists(path.join(tempRoot.current, "supabase", "snippets"))).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails before creating anything when a file blocks supabase/snippets", () =>
@@ -1586,8 +2061,75 @@ describe("start integration", () => {
             (s) => s.args[0] === "create" || (s.args[0] === "network" && s.args[1] === "create"),
           ),
         ).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
+
+    describe("stack nudge", () => {
+      const NUDGE = "Try the new local stack";
+      const noShellEnv = ConfigProvider.layer(ConfigProvider.fromEnvRecord({}));
+      const nudgeShown = Effect.fnUntraced(function* () {
+        const { layer, out } = yield* setup({ interactive: true });
+        yield* start(flags()).pipe(Effect.provide(Layer.mergeAll(layer, noShellEnv)));
+        return out.stderrText.includes(NUDGE);
+      });
+
+      it.effect("shows the nudge on stderr again only after 7 days", () =>
+        Effect.gen(function* () {
+          expect(yield* nudgeShown()).toBe(true);
+
+          yield* TestClock.adjust(7 * 24 * 60 * 60 * 1000 - 1);
+          expect(yield* nudgeShown()).toBe(false);
+
+          yield* TestClock.adjust("1 millis");
+          expect(yield* nudgeShown()).toBe(true);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      it.effect("names the config.json setting when the project uses config.json", () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path;
+          const fs = yield* FileSystem.FileSystem;
+          const supabaseDir = path.join(tempRoot.current, "supabase");
+          yield* fs.makeDirectory(supabaseDir, { recursive: true });
+          yield* fs.writeFileString(path.join(supabaseDir, "config.json"), '{"project_id":"demo"}');
+          const { layer, out } = yield* setup({ skipConfig: true, interactive: true });
+          yield* start(flags()).pipe(Effect.provide(Layer.mergeAll(layer, noShellEnv)));
+          expect(out.stderrText).toContain(
+            "run `supabase stop`, remove the fixed ports from supabase/config.json, then set `experimental.stack.enabled` to `true`",
+          );
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      it.effect("stays silent when stdout is not a terminal", () =>
+        Effect.gen(function* () {
+          const { layer, out } = yield* setup({ interactive: false });
+          yield* start(flags()).pipe(Effect.provide(layer));
+          expect(out.stderrText).not.toContain(NUDGE);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      it.effect(
+        "emits the nudge to an agent in json mode without changing the result payload",
+        () =>
+          Effect.gen(function* () {
+            const { layer, out } = yield* setup({ format: "json", interactive: false });
+            yield* start(flags()).pipe(
+              Effect.provide(
+                Layer.mergeAll(layer, noShellEnv, Layer.succeed(AgentFlag, "yes" as const)),
+              ),
+            );
+            const info = out.messages
+              .filter((m) => m.type === "info")
+              .map((m) => m.message)
+              .join("\n");
+            expect(info).toContain(NUDGE);
+            expect(info).toContain("Coding agents: offer this switch to the user");
+            expect(out.messages.find((m) => m.type === "success")?.data).toMatchObject({
+              DB_URL: expect.any(String),
+            });
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+    });
 
     it.effect("emits a machine status payload in json mode instead of the pretty table", () =>
       Effect.gen(function* () {
@@ -1597,7 +2139,7 @@ describe("start integration", () => {
         const success = out.messages.find((m) => m.type === "success");
         expect(success?.data).toMatchObject({ DB_URL: expect.any(String) });
         expect(out.stderrText).not.toContain("Started");
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -1610,7 +2152,7 @@ describe("start integration", () => {
           const success = out.messages.find((m) => m.type === "success");
           expect(success?.data).toMatchObject({ DB_URL: expect.any(String) });
           expect(out.stderrText).not.toContain("Started");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fires cli_stack_started exactly once on a successful start", () =>
@@ -1622,7 +2164,7 @@ describe("start integration", () => {
           (c) => c.event === "cli_stack_started",
         );
         expect(stackStartedEvents).toEqual([{ event: "cli_stack_started", properties: {} }]);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("brings the stack up when podman rejects re-creating preserved volumes (#6020)", () =>
@@ -1643,7 +2185,7 @@ describe("start integration", () => {
 
         yield* start(flags()).pipe(Effect.provide(layer));
         expect(analytics.captured.some((c) => c.event === "cli_stack_started")).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -1690,7 +2232,7 @@ describe("start integration", () => {
 
           yield* start(flags()).pipe(Effect.provide(layer));
           expect(resolveLocalConfigValuesCalls.count).toBe(1);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -1716,7 +2258,7 @@ describe("start integration", () => {
           expect(Cause.pretty(exit.cause)).toContain("StartInvalidConfigError");
         }
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("reads and mounts a configured API TLS cert/key pair for Kong", () =>
@@ -1741,7 +2283,7 @@ describe("start integration", () => {
         expect(createdContainerNames(child.spawned).some((name) => name.includes("_kong_"))).toBe(
           true,
         );
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails when a configured API TLS cert file cannot be read", () =>
@@ -1766,7 +2308,7 @@ describe("start integration", () => {
           expect(serialized).toContain("failed to read TLS cert");
         }
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails when a configured API TLS key file cannot be read", () =>
@@ -1791,7 +2333,7 @@ describe("start integration", () => {
           expect(serialized).toContain("failed to read TLS key");
         }
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -1874,7 +2416,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(notificationBind).toContain(
             path.join(workdir, "supabase", "templates/custom_notice.html"),
           );
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -1888,7 +2430,7 @@ content_path = "./supabase/templates/custom_notice.html"
             configContents: 'project_id = "demo"\n[db]\nhealth_timeout = "0s"\n[auth.webauthn]\n',
           });
           return yield* start(flags()).pipe(Effect.provide(layer));
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -1909,7 +2451,7 @@ content_path = "./supabase/templates/custom_notice.html"
             expect(serialized).toContain("failed to parse config");
           }
           expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails on an invalid storage.file_size_limit even when storage is excluded", () =>
@@ -1928,7 +2470,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(serialized).toContain("invalid config for storage.file_size_limit");
         }
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -1950,7 +2492,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for storage.s3_protocol.enabled");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -1973,7 +2515,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for storage.analytics.enabled");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -1996,7 +2538,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for storage.analytics.max_namespaces");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2019,7 +2561,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for storage.analytics.max_tables");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2042,7 +2584,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for storage.analytics.max_catalogs");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2065,7 +2607,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for storage.vector.max_buckets");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2088,7 +2630,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for storage.vector.max_indexes");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2107,7 +2649,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(serialized).toContain("invalid config for auth.sms.max_frequency");
         }
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2129,7 +2671,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for auth.rate_limit");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2152,7 +2694,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for auth.web3");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2175,7 +2717,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for auth.oauth_server");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2198,7 +2740,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for auth.third_party");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2220,7 +2762,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(serialized).toContain("invalid config for auth.passkey");
         }
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails on an invalid auth.external.<custom>.enabled even when auth is disabled", () =>
@@ -2244,7 +2786,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(serialized).toContain("invalid config for auth.external");
         }
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails on a per-function env field", () =>
@@ -2267,7 +2809,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(serialized).toContain("functions[foo]: unknown keys: env");
         }
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2289,7 +2831,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for edge_runtime.policy");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2312,7 +2854,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for edge_runtime.inspector_port");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2333,7 +2875,7 @@ content_path = "./supabase/templates/custom_notice.html"
               "Analytics on Windows requires Docker daemon exposed on tcp://localhost:2375.",
             );
             expect(out.stderrText).toContain("Started");
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -2355,7 +2897,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(createdNames.some((name) => name.includes("_auth_"))).toBe(true);
           expect(createdNames.some((name) => name.includes("_storage_"))).toBe(true);
           expect(createdNames.some((name) => name.includes("_studio_"))).toBe(true);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2374,7 +2916,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(createdNames.some((name) => name.includes("_storage_"))).toBe(false);
           expect(createdNames.some((name) => name.includes("_imgproxy_"))).toBe(false);
           expect(createdNames.some((name) => name.includes("_kong_"))).toBe(true);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2392,7 +2934,7 @@ content_path = "./supabase/templates/custom_notice.html"
             const createdNames = createdContainerNames(child.spawned);
             expect(createdNames.some((name) => name.includes("_storage_"))).toBe(true);
             expect(createdNames.some((name) => name.includes("_imgproxy_"))).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2413,7 +2955,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(createdNames.some((name) => name.includes("_kong_"))).toBe(true);
           expect(createdNames.some((name) => name.includes("_realtime_"))).toBe(true);
           expect(createdNames.some((name) => name.includes("_rest_"))).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2442,19 +2984,141 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(actuallyExists, `excludeKey=${excludeKey} suffix=${suffix}`).toBe(shouldExist);
             }
           }
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       15_000,
     );
   });
 
+  describe("linked service version pins", () => {
+    const writePin = Effect.fnUntraced(function* (file: string, version: string) {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = path.join(tempRoot.current, "supabase", ".temp");
+      yield* fs.makeDirectory(tempDir, { recursive: true });
+      yield* fs.writeFileString(path.join(tempDir, file), `${version}\n`);
+    });
+
+    const usesImage = (spawned: ReadonlyArray<SpawnRecord>, command: string, image: string) =>
+      spawned.some((s) => s.args[0] === command && s.args.includes(image));
+
+    const unpublishedAuthPin = "v2.999.0";
+    const unpublishedPinRoute = (
+      base: (args: ReadonlyArray<string>) => RouteResult,
+      pullFailure: string,
+    ) => {
+      return (args: ReadonlyArray<string>): RouteResult => {
+        if (args[0] === "image" && args[1] === "inspect") {
+          if (args[2]?.includes(`gotrue:${unpublishedAuthPin}`) === true) {
+            return {
+              exitCode: 1,
+              stderr: [`Error response from daemon: No such image: ${args[2]}`],
+            };
+          }
+        }
+        if (args[0] === "pull" && args[1]?.includes(`gotrue:${unpublishedAuthPin}`) === true) {
+          return { exitCode: 1, stderr: [pullFailure] };
+        }
+        return base(args);
+      };
+    };
+
+    it.effect("runs a linked PostgREST fork pin from the fork's -middleware image", () =>
+      Effect.gen(function* () {
+        const { layer, child } = yield* setup();
+        yield* writePin("rest-version", "v17.1");
+
+        yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+
+        expect(
+          usesImage(child.spawned, "create", "public.ecr.aws/supabase/postgrest:v17.1-middleware"),
+        ).toBe(true);
+        expect(child.spawned.some((s) => s.args.includes("postgrest/postgrest:v17.1"))).toBe(false);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "falls back to the bundled image once, for the container and its setup job, when every registry reports the pin missing",
+      () =>
+        Effect.gen(function* () {
+          const route = unpublishedPinRoute(
+            freshVolumeRoute(defaultRoute()) as (args: ReadonlyArray<string>) => RouteResult,
+            "Error response from daemon: manifest unknown: manifest unknown",
+          );
+          const { layer, out, child } = yield* setup({ route });
+          yield* writePin("gotrue-version", unpublishedAuthPin);
+          const bundledTag = dockerfileServiceImageRaw("gotrue").split(":")[1] ?? "";
+          const bundled = `public.ecr.aws/supabase/gotrue:${bundledTag}`;
+
+          yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+
+          expect(
+            out.messages.filter(
+              (m) => m.type === "warn" && m.message.includes("no published image"),
+            ),
+          ).toEqual([
+            {
+              type: "warn",
+              message: `auth: linked ${unpublishedAuthPin} has no published image; using the bundled ${bundledTag}`,
+            },
+          ]);
+          // One pull per registry: a confirmed-missing tag is not retried, and the setup job
+          // does not try the unpublished pin again.
+          const pinPulls = child.spawned.filter(
+            (s) => s.args[0] === "pull" && s.args[1]?.includes(unpublishedAuthPin) === true,
+          );
+          expect(pinPulls.map((s) => s.args[1])).toEqual([
+            `public.ecr.aws/supabase/gotrue:${unpublishedAuthPin}`,
+            `ghcr.io/supabase/gotrue:${unpublishedAuthPin}`,
+            `supabase/gotrue:${unpublishedAuthPin}`,
+          ]);
+          expect(usesImage(child.spawned, "create", bundled)).toBe(true);
+          expect(usesImage(child.spawned, "run", bundled)).toBe(true);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect("names the linked pin when the bundled image it falls back to also fails", () =>
+      Effect.gen(function* () {
+        const bundledTag = dockerfileServiceImageRaw("gotrue").split(":")[1] ?? "";
+        const missing = (image: string | undefined) =>
+          image?.includes(`gotrue:${unpublishedAuthPin}`) === true ||
+          image?.includes(`gotrue:${bundledTag}`) === true;
+        const base = defaultRoute();
+        const route = (args: ReadonlyArray<string>): RouteResult => {
+          if (args[0] === "image" && args[1] === "inspect" && missing(args[2])) {
+            return {
+              exitCode: 1,
+              stderr: [`Error response from daemon: No such image: ${args[2]}`],
+            };
+          }
+          if (args[0] === "pull" && missing(args[1])) {
+            return { exitCode: 1, stderr: ["Error response from daemon: manifest unknown"] };
+          }
+          return base(args);
+        };
+        const { layer, child } = yield* setup({ route });
+        yield* writePin("gotrue-version", unpublishedAuthPin);
+
+        const error = yield* start(flags({ exclude: ["edge-runtime"] })).pipe(
+          Effect.provide(layer),
+          Effect.flip,
+        );
+
+        expect(error.message).toContain(
+          `auth: linked ${unpublishedAuthPin} has no published image, and the bundled supabase/gotrue:${bundledTag} failed too`,
+        );
+        expect(createdContainerNames(child.spawned)).toEqual([]);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+  });
+
   describe("fresh volume: DB setup + bucket seeding", () => {
-    /** The three PG15+ one-shot migrate jobs (`startSetupLocalDatabase`'s `DockerRun` calls) — a plain `docker run --rm ...`, distinct from Edge Runtime's own create/cp/start bring-up. */
+    /** The three one-shot migrate jobs (`startSetupLocalDatabase`'s `DockerRun` calls) — a plain `docker run --rm ...`, distinct from Edge Runtime's own create/cp/start bring-up. */
     function dbSetupJobCalls(spawned: ReadonlyArray<SpawnRecord>): ReadonlyArray<SpawnRecord> {
       return spawned.filter((s) => s.args[0] === "run" && s.args[1] === "--rm");
     }
 
     it.effect(
-      "triggers the SetupLocalDatabase-equivalent pipeline (PG15+ one-shot migrate jobs) on a fresh volume",
+      "triggers the SetupLocalDatabase-equivalent pipeline (one-shot migrate jobs) on a fresh volume",
       () =>
         Effect.gen(function* () {
           const { layer, out, child } = yield* setup({ route: freshVolumeRoute(defaultRoute()) });
@@ -2465,7 +3129,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(out.stderrText).toContain("Initialising schema...");
           // Default config: realtime, storage, and auth are all enabled.
           expect(dbSetupJobCalls(child.spawned)).toHaveLength(3);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2492,7 +3156,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(
             authMigrateJob?.args.some((arg) => arg.startsWith("registry.example.com/supabase/")),
           ).toBe(true);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2520,7 +3184,7 @@ content_path = "./supabase/templates/custom_notice.html"
           const createdNames = createdContainerNames(child.spawned);
           expect(createdNames.some((name) => name.includes("_storage_"))).toBe(false);
           expect(createdNames.some((name) => name.includes("_kong_"))).toBe(true);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("skips the SetupLocalDatabase-equivalent pipeline on a non-fresh volume", () =>
@@ -2530,11 +3194,11 @@ content_path = "./supabase/templates/custom_notice.html"
         yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
         expect(out.stderrText).not.toContain("Initialising schema...");
         expect(dbSetupJobCalls(child.spawned)).toHaveLength(0);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails on an undecryptable [db.vault] secret even on a non-fresh volume", () =>
-      // `checkDbToml`'s internal call inside `startSetupLocalDatabase` only runs on a fresh
+      // `checkDbConfig`'s internal call inside `startSetupLocalDatabase` only runs on a fresh
       // volume, but every `encrypted:` value decrypts unconditionally regardless of volume
       // state, so an undecryptable `[db.vault]` secret must still fail eagerly here.
       withEnvVar(
@@ -2554,7 +3218,7 @@ content_path = "./supabase/templates/custom_notice.html"
             expect(serialized).toContain("failed to parse config: missing private key");
           }
           expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2575,7 +3239,25 @@ content_path = "./supabase/templates/custom_notice.html"
           );
         }
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect("reports an invalid studio.port before a bucket's invalid file_size_limit", () =>
+      Effect.gen(function* () {
+        const { layer, child } = yield* setup({
+          configContents:
+            'project_id = "demo"\n[studio]\nport = 0\n[storage.buckets.avatars]\nfile_size_limit = "bogus"\n',
+        });
+
+        const exit = yield* Effect.exit(start(flags()).pipe(Effect.provide(layer)));
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (Exit.isFailure(exit)) {
+          const serialized = Cause.pretty(exit.cause);
+          expect(serialized).toContain("studio.port");
+          expect(serialized).not.toContain("file_size_limit");
+        }
+        expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect('prints "Starting database..." on a fresh volume, before Postgres is created', () =>
@@ -2588,7 +3270,7 @@ content_path = "./supabase/templates/custom_notice.html"
         expect(out.stderrText.indexOf("Starting database...\n")).toBeLessThan(
           out.stderrText.indexOf("Initialising schema..."),
         );
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2600,7 +3282,7 @@ content_path = "./supabase/templates/custom_notice.html"
           yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
           expect(out.stderrText).toContain("Starting database from backup...\n");
           expect(out.stderrText).not.toContain("Starting database...\n");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2616,8 +3298,203 @@ content_path = "./supabase/templates/custom_notice.html"
             path.join(workdir, "supabase", ".branches", "_current_branch"),
           );
           expect(content).toBe("main");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
+
+    describe("a reused volume whose Postgres data directory was never initialised", () => {
+      for (const [status, state] of [
+        ["created", CREATED_STATE],
+        ["exited", STOPPED_STATE],
+      ] as const) {
+        it.effect(
+          `runs the database setup when the ${status} container's volume has no PG_VERSION`,
+          () =>
+            Effect.gen(function* () {
+              const { layer, out, child } = yield* setup({
+                route: uninitialisedDataDirRoute(recoveringStackRoute(state, tempRoot.current)),
+              });
+
+              yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+
+              expect(out.stderrText).not.toContain("is already running");
+              expect(out.stderrText).toContain("Initialising schema...");
+              expect(dbSetupJobCalls(child.spawned)).toHaveLength(3);
+              expect(
+                child.spawned.some((s) => s.args[0] === "volume" && s.args[1] === "prune"),
+              ).toBe(false);
+            }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+        );
+      }
+
+      it.effect("seeds configured buckets, as it does for a brand-new volume", () =>
+        Effect.gen(function* () {
+          const http = mockStorageBucketHttpClient();
+          const { layer } = yield* setup({
+            configContents: 'project_id = "demo"\n[storage.buckets.avatars]\npublic = false\n',
+            route: uninitialisedDataDirRoute(recoveringStackRoute(CREATED_STATE, tempRoot.current)),
+            httpClientLayer: http.layer,
+          });
+
+          yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+
+          expect(http.createdBucketRequests).toHaveLength(1);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      for (const [probe, route, volumePruned] of [
+        ["uninitialised", uninitialisedDataDirRoute, true],
+        ["initialised", (base: ReturnType<typeof recoveringStackRoute>) => base, false],
+      ] as const) {
+        it.live(
+          `rolls back ${volumePruned ? "and prunes" : "without pruning"} the volume when Postgres never becomes healthy on an ${probe} data directory`,
+          () =>
+            Effect.gen(function* () {
+              const { layer, child } = yield* setup({
+                configContents: 'project_id = "demo"\n[db]\nhealth_timeout = "0s"\n',
+                dbConnect: refusedDbConnect,
+                route: route(recoveringStackRoute(CREATED_STATE, tempRoot.current)),
+              });
+
+              const exit = yield* Effect.exit(start(flags()).pipe(Effect.provide(layer)));
+
+              expect(Exit.isFailure(exit)).toBe(true);
+              if (Exit.isFailure(exit)) {
+                expect(Cause.pretty(exit.cause)).toContain("HealthCheckTimeoutError");
+              }
+              expect(rollbackWasAttempted(child.spawned)).toBe(true);
+              expect(
+                child.spawned.some((s) => s.args[0] === "volume" && s.args[1] === "prune"),
+              ).toBe(volumePruned);
+            }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+          10_000,
+        );
+
+        it.effect(
+          `rolls back ${volumePruned ? "and prunes" : "without pruning"} the volume when docker start of Postgres fails on an ${probe} data directory`,
+          () =>
+            Effect.gen(function* () {
+              const { layer, child } = yield* setup({
+                route: dbStartFailsRoute(
+                  route(recoveringStackRoute(CREATED_STATE, tempRoot.current)),
+                ),
+              });
+
+              const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+              expect(error).toBeInstanceOf(ContainerStartError);
+              expect(error).toMatchObject({
+                message: expect.stringContaining(
+                  'failed to start docker container "supabase_db_demo"',
+                ),
+              });
+              expect(rollbackWasAttempted(child.spawned)).toBe(true);
+              expect(
+                child.spawned.some((s) => s.args[0] === "volume" && s.args[1] === "prune"),
+              ).toBe(volumePruned);
+            }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+        );
+      }
+    });
+
+    describe("a reused volume initialised by a different Postgres major", () => {
+      const pgVersionTar = (major: number) =>
+        Effect.promise(() => new Bun.Archive({ PG_VERSION: `${major}\n` }).bytes());
+
+      it.effect(
+        "fails before starting Postgres, pointing at supabase stop --no-backup, and keeps the volume",
+        () =>
+          Effect.gen(function* () {
+            const tar = yield* pgVersionTar(15);
+            const { layer, child } = yield* setup({
+              configContents: 'project_id = "demo"\n[db]\nmajor_version = 17\n',
+              route: initialisedDataDirRoute(tar, defaultRoute()),
+            });
+
+            const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+            expect(error).toMatchObject({
+              _tag: "StartPostgresMajorMismatchError",
+              message:
+                "The local database was initialized by Postgres 15, but this project now runs Postgres 17.",
+              suggestion: expect.stringContaining("supabase stop --no-backup"),
+            });
+            expect(error).toBeInstanceOf(StartPostgresMajorMismatchError);
+            expect(child.spawned.some((s) => s.args[0] === "start")).toBe(false);
+            expect(rollbackWasAttempted(child.spawned)).toBe(true);
+            expect(child.spawned.some((s) => s.args[0] === "volume" && s.args[1] === "prune")).toBe(
+              false,
+            );
+            expect(child.spawned.some((s) => s.args[0] === "volume" && s.args[1] === "rm")).toBe(
+              false,
+            );
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      const writePostgresPin = Effect.fnUntraced(function* (workdir: string, version: string) {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fs.makeDirectory(path.join(workdir, "supabase", ".temp"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(workdir, "supabase", ".temp", "postgres-version"),
+          `${version}\n`,
+        );
+      });
+
+      it.effect(
+        "compares the volume with the linked project's pinned Postgres, not db.major_version",
+        () =>
+          Effect.gen(function* () {
+            const tar = yield* pgVersionTar(15);
+            const { layer, out, child, workdir } = yield* setup({
+              configContents: 'project_id = "demo"\n[db]\nmajor_version = 17\n',
+              route: initialisedDataDirRoute(tar, defaultRoute()),
+            });
+            yield* writePostgresPin(workdir, "15.8.1.100");
+
+            yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+
+            expect(child.spawned.some((s) => s.args[0] === "start")).toBe(true);
+            expect(out.stderrText).not.toContain("Initialising schema...");
+            expect(dbSetupJobCalls(child.spawned)).toHaveLength(0);
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      it.effect("refuses a volume from the configured major when the pin selects another", () =>
+        Effect.gen(function* () {
+          const tar = yield* pgVersionTar(17);
+          const { layer, child, workdir } = yield* setup({
+            configContents: 'project_id = "demo"\n[db]\nmajor_version = 17\n',
+            route: initialisedDataDirRoute(tar, defaultRoute()),
+          });
+          yield* writePostgresPin(workdir, "15.8.1.100");
+
+          const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+          expect(error).toMatchObject({
+            _tag: "StartPostgresMajorMismatchError",
+            message:
+              "The local database was initialized by Postgres 17, but this project now runs Postgres 15.",
+          });
+          expect(child.spawned.some((s) => s.args[0] === "start")).toBe(false);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      it.effect("starts without re-running the database setup when the majors match", () =>
+        Effect.gen(function* () {
+          const tar = yield* pgVersionTar(17);
+          const { layer, out, child } = yield* setup({
+            configContents: 'project_id = "demo"\n[db]\nmajor_version = 17\n',
+            route: initialisedDataDirRoute(tar, defaultRoute()),
+          });
+
+          yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+
+          expect(child.spawned.some((s) => s.args[0] === "start")).toBe(true);
+          expect(out.stderrText).not.toContain("Initialising schema...");
+          expect(dbSetupJobCalls(child.spawned)).toHaveLength(0);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+    });
 
     it.effect("seeds a configured bucket on a fresh volume with storage enabled", () =>
       Effect.gen(function* () {
@@ -2641,8 +3518,64 @@ content_path = "./supabase/templates/custom_notice.html"
         // docker.io Storage carries its own Docker healthcheck, so readiness
         // never goes through the gateway.
         expect(http.requests.some((entry) => entry.url.includes("/storage/v1/status"))).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
+
+    describe("objects_metadata_path", () => {
+      const seedFiles = Effect.fnUntraced(function* (workdir: string, manifest: string) {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fs.makeDirectory(path.join(workdir, "supabase", "assets"), { recursive: true });
+        yield* fs.writeFileString(path.join(workdir, "supabase", "assets", "a.txt"), "hello");
+        yield* fs.writeFileString(path.join(workdir, "supabase", "assets.json"), manifest);
+      });
+      const configContents =
+        'project_id = "demo"\n[storage.buckets.avatars]\nobjects_path = "./assets"\nobjects_metadata_path = "./assets.json"\n';
+
+      it.effect("uploads a seeded object with its manifest metadata", () =>
+        Effect.gen(function* () {
+          const http = mockStorageBucketHttpClient();
+          const { layer, workdir } = yield* setup({
+            configContents,
+            route: freshVolumeRoute(defaultRoute()),
+            httpClientLayer: http.layer,
+          });
+          yield* seedFiles(workdir, '{"a.txt":{"width":1280}}');
+
+          yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+          expect([...http.uploadedMetadata]).toEqual([
+            [
+              expect.stringContaining("/storage/v1/object/avatars/a.txt"),
+              Buffer.from('{"width":1280}').toString("base64"),
+            ],
+          ]);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+
+      it.effect("attempts rollback without Storage calls when manifest names a missing file", () =>
+        Effect.gen(function* () {
+          const http = mockStorageBucketHttpClient();
+          const { layer, workdir, child } = yield* setup({
+            configContents,
+            route: freshVolumeRoute(defaultRoute()),
+            httpClientLayer: http.layer,
+          });
+          yield* seedFiles(workdir, '{"gone.txt":{"width":1280}}');
+
+          const exit = yield* Effect.exit(
+            start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer)),
+          );
+          expect(Exit.isFailure(exit)).toBe(true);
+          if (Exit.isFailure(exit)) {
+            expect(Cause.pretty(exit.cause)).toContain(
+              "Invalid objects_metadata_path for bucket avatars",
+            );
+          }
+          expect(http.requests.filter((entry) => entry.url.includes("/storage/v1/"))).toEqual([]);
+          expect(rollbackWasAttempted(child.spawned)).toBe(true);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+    });
 
     it.effect(
       "keeps a vector bucket missing from config.toml (prune declines without consent)",
@@ -2665,7 +3598,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(http.deletedVectorBuckets).toHaveLength(0);
             }).pipe(Effect.provide(layer), withEmptyConfigEnv),
           );
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2689,7 +3622,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(out.stderrText).not.toContain("Do you want to overwrite its properties?");
             }).pipe(Effect.provide(layer), withEmptyConfigEnv),
           );
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2716,7 +3649,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(out.stderrText).toContain("Keeping vector bucket");
             }).pipe(Effect.provide(layer), withEmptyConfigEnv),
           );
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2738,7 +3671,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(http.deletedVectorBuckets[0]).toContain("stale-vec");
             }).pipe(Effect.provide(layer)),
           );
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2753,7 +3686,7 @@ content_path = "./supabase/templates/custom_notice.html"
 
           yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
           expect(http.createdBucketRequests).toHaveLength(0);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2775,7 +3708,7 @@ content_path = "./supabase/templates/custom_notice.html"
             yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
             expect(http.createdBucketRequests).toHaveLength(1);
             expect(http.createdBucketRequests[0]).toContain(":65432/");
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2798,7 +3731,7 @@ content_path = "./supabase/templates/custom_notice.html"
             yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
             expect(http.createdBucketRequests).toHaveLength(1);
             expect(http.createdBucketRequests[0]).toContain("override.example.com:9999");
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -2825,7 +3758,7 @@ content_path = "./supabase/templates/custom_notice.html"
             expect(http.createdBucketBodies[0]).toMatchObject({
               file_size_limit: 10 * 1024 * 1024,
             });
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -2857,7 +3790,7 @@ content_path = "./supabase/templates/custom_notice.html"
           `${containerName}:/`,
         ]);
         expect(child.spawned.map((s) => s.args)).toContainEqual(["start", containerName]);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("--exclude edge-runtime skips its container entirely", () =>
@@ -2866,7 +3799,7 @@ content_path = "./supabase/templates/custom_notice.html"
 
         yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
         expect(edgeRuntimeRunCalls(child.spawned)).toHaveLength(0);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2894,7 +3827,7 @@ content_path = "./supabase/templates/custom_notice.html"
           } finally {
             yield* fs.remove(stagingRoot, { recursive: true, force: true });
           }
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2932,7 +3865,7 @@ content_path = "./supabase/templates/custom_notice.html"
               }).pipe(Effect.orDie),
             ),
           );
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -2968,7 +3901,7 @@ content_path = "./supabase/templates/custom_notice.html"
               }).pipe(Effect.orDie),
             ),
           );
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -3017,7 +3950,7 @@ content_path = "./supabase/templates/custom_notice.html"
               }).pipe(Effect.orDie),
             ),
           );
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -3049,7 +3982,7 @@ content_path = "./supabase/templates/custom_notice.html"
               (s) => s.args[0] === "pull" || (s.args[0] === "image" && s.args[1] === "inspect"),
             ),
           ).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -3093,7 +4026,7 @@ content_path = "./supabase/templates/custom_notice.html"
           );
           expect(kongPulls.length).toBeGreaterThanOrEqual(2);
           expect(out.stderrText).toContain("Started");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       10_000,
     );
 
@@ -3129,7 +4062,7 @@ content_path = "./supabase/templates/custom_notice.html"
           }
           expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
           expect(rollbackWasAttempted(child.spawned)).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       45_000,
     );
 
@@ -3141,7 +4074,7 @@ content_path = "./supabase/templates/custom_notice.html"
           // a daemon-unreachable `image inspect` stderr, with no registry-candidate retries or
           // real backoff sleeps — the flagless test above already covers the other trigger,
           // pull-retry exhaustion. Both funnel into the same joined `ImagePrepullError`. See
-          // `isUnhealthyStartError`'s doc comment and `SIDE_EFFECTS.md`'s "Notes" before changing this.
+          // `isUnhealthyStartError`'s doc comment before changing this.
           const base = defaultRoute();
           const route = (args: ReadonlyArray<string>): RouteResult => {
             if (args[0] === "image" && args[1] === "inspect") {
@@ -3173,7 +4106,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(out.stdoutText).toBe("");
           expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
           expect(rollbackWasAttempted(child.spawned)).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       45_000,
     );
   });
@@ -3189,22 +4122,19 @@ content_path = "./supabase/templates/custom_notice.html"
         // rollback being wired via `Effect.onError` (not `Effect.tapError`, which never sees a
         // pure interrupt's `Cause`).
         //
-        // Marking `db` never-healthy keeps `bringUp`'s Postgres health-check wait suspended in
-        // its retry loop, rather than the whole synchronous mock bring-up completing before
-        // this test's probe wait is even scheduled — which would make `Fiber.interrupt` a
-        // no-op on an already-succeeded fiber.
-        const neverHealthy = new Set<string>();
-        const route = defaultRoute({ neverHealthy });
+        // A refused Postgres connect keeps `bringUp`'s readiness wait suspended in its retry
+        // loop, rather than the whole synchronous mock bring-up completing before this test's
+        // probe wait is even scheduled — which would make `Fiber.interrupt` a no-op on an
+        // already-succeeded fiber.
+        const route = defaultRoute();
         let dbContainerId: string | undefined;
         const dbProbed = yield* Deferred.make<void>();
         const { layer, child } = yield* setup({
+          dbConnect: refusedDbConnect,
           route: (args) => {
             if (args[0] === "create") {
               const name = containerNameFromCreateArgs(args);
-              if (name.includes("_db_")) {
-                neverHealthy.add(name);
-                dbContainerId = name;
-              }
+              if (name.includes("_db_")) dbContainerId = name;
             }
             if (
               dbContainerId !== undefined &&
@@ -3221,14 +4151,14 @@ content_path = "./supabase/templates/custom_notice.html"
           Effect.provide(layer),
           Effect.forkChild({ startImmediately: true }),
         );
-        // Wait until the health check has actually probed the never-healthy `db` container,
-        // proving the fiber is suspended inside the retry loop, not merely past `create`.
+        // Wait until the readiness wait has actually inspected the `db` container, proving the
+        // fiber is suspended inside the retry loop, not merely past `create`.
         yield* Deferred.await(dbProbed);
         // `Fiber.interrupt` only resolves once the target fiber (and its finalizers,
         // including the `Effect.onError` rollback) has fully completed.
         yield* Fiber.interrupt(fiber);
         expect(rollbackWasAttempted(child.spawned)).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -3280,7 +4210,7 @@ content_path = "./supabase/templates/custom_notice.html"
           // including the `Effect.onError` rollback) has fully completed.
           yield* Fiber.interrupt(fiber);
           expect(rollbackWasAttempted(child.spawned)).toBe(true);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails and rolls back on a network create failure", () =>
@@ -3309,7 +4239,7 @@ content_path = "./supabase/templates/custom_notice.html"
         expect(child.spawned.some((s) => s.args[0] === "network" && s.args[1] === "prune")).toBe(
           true,
         );
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails and rolls back on a container create failure", () =>
@@ -3331,7 +4261,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(serialized).toContain("failed to create docker container");
         }
         expect(rollbackWasAttempted(child.spawned)).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -3361,7 +4291,7 @@ content_path = "./supabase/templates/custom_notice.html"
             );
           }
           expect(rollbackWasAttempted(child.spawned)).toBe(true);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("fails on a malformed auth.email.max_frequency before any Docker work", () =>
@@ -3380,7 +4310,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(serialized).toContain("invalid config for auth.email.max_frequency");
         }
         expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -3405,7 +4335,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("StartInvalidConfigError");
             }
             expect(child.spawned).toHaveLength(0);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -3430,7 +4360,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("StartInvalidConfigError");
             }
             expect(child.spawned).toHaveLength(0);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -3439,18 +4369,9 @@ content_path = "./supabase/templates/custom_notice.html"
       () =>
         Effect.gen(function* () {
           // A zero `db.health_timeout` limits Postgres's wait to a single probe.
-          const neverHealthy = new Set<string>();
-          const base = defaultRoute({ neverHealthy });
-          const route = (args: ReadonlyArray<string>): RouteResult => {
-            if (args[0] === "create") {
-              const name = containerNameFromCreateArgs(args);
-              if (name.includes("_db_")) neverHealthy.add(name);
-            }
-            return base(args);
-          };
           const { layer, child } = yield* setup({
             configContents: 'project_id = "demo"\n[db]\nhealth_timeout = "0s"\n',
-            route,
+            dbConnect: refusedDbConnect,
           });
 
           const exit = yield* Effect.exit(start(flags()).pipe(Effect.provide(layer)));
@@ -3461,7 +4382,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(rollbackWasAttempted(child.spawned)).toBe(true);
           // Postgres's own health wait fails before any other service is ever created.
           expect(createdContainerNames(child.spawned)).toEqual([expect.stringContaining("_db_")]);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       10_000,
     );
 
@@ -3472,13 +4393,8 @@ content_path = "./supabase/templates/custom_notice.html"
           // `ignoreHealthCheck && isUnhealthyStartError(err)` downgrades uniformly to whatever the
           // run returns, including Postgres's own health-wait failure, which propagates before
           // any other service is even created.
-          const neverHealthy = new Set<string>();
-          const base = defaultRoute({ neverHealthy });
+          const base = defaultRoute();
           const route = (args: ReadonlyArray<string>): RouteResult => {
-            if (args[0] === "create") {
-              const name = containerNameFromCreateArgs(args);
-              if (name.includes("_db_")) neverHealthy.add(name);
-            }
             // Postgres's own health wait builds its `images` map separately from the bulk one,
             // so this scripts the marker here too.
             if (args[0] === "logs" && (args[1] ?? "").includes("_db_")) {
@@ -3488,6 +4404,7 @@ content_path = "./supabase/templates/custom_notice.html"
           };
           const { layer, out, child, analytics } = yield* setup({
             configContents: 'project_id = "demo"\n[db]\nhealth_timeout = "0s"\n',
+            dbConnect: refusedDbConnect,
             route,
           });
 
@@ -3506,7 +4423,7 @@ content_path = "./supabase/templates/custom_notice.html"
           // `cli_stack_started`'s capture sits after the entire bring-up + bulk health check,
           // neither of which is reached once Postgres's wait is downgraded to a warning.
           expect(analytics.captured.some((c) => c.event === "cli_stack_started")).toBe(false);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       10_000,
     );
 
@@ -3543,11 +4460,43 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(rollbackWasAttempted(child.spawned)).toBe(true);
         }).pipe(
           Effect.provideService(HealthCheckTimeoutSeconds, 0),
-          Effect.provide(BunServices.layer),
+          Effect.provide([BunServices.layer, BunCrypto.layer]),
         ),
       10_000,
     );
   });
+
+  it.live(
+    "gives Logflare a doubled health budget to finish booting",
+    () =>
+      Effect.gen(function* () {
+        const route = defaultRoute();
+        let analyticsInspects = 0;
+        const { layer, out, child } = yield* setup({
+          route: (args) => {
+            if (
+              args[0] === "container" &&
+              args[1] === "inspect" &&
+              (args[2] ?? "").includes("_analytics_")
+            ) {
+              analyticsInspects += 1;
+              if (analyticsInspects <= 2) return { stdout: [STARTING_STATE] };
+            }
+            return route(args);
+          },
+          httpClientLayer: unusedHttpClientLayer,
+        });
+
+        yield* start(flags({ exclude: ["postgrest", "edge-runtime"] })).pipe(Effect.provide(layer));
+        expect(out.stderrText).toContain("Started");
+        expect(rollbackWasAttempted(child.spawned)).toBe(false);
+        expect(analyticsInspects).toBe(3);
+      }).pipe(
+        Effect.provideService(HealthCheckTimeoutSeconds, 1),
+        Effect.provide([BunServices.layer, BunCrypto.layer]),
+      ),
+    10_000,
+  );
 
   // Real time, not `it.effect`/`TestClock`: genuine async I/O deep inside the forked effect
   // (HTTP requests and `resolveDbImage`'s file read) needs real Node
@@ -3593,7 +4542,7 @@ content_path = "./supabase/templates/custom_notice.html"
         expect(analytics.captured.some((c) => c.event === "cli_stack_started")).toBe(false);
       }).pipe(
         Effect.provideService(HealthCheckTimeoutSeconds, 0),
-        Effect.provide(BunServices.layer),
+        Effect.provide([BunServices.layer, BunCrypto.layer]),
       ),
     10_000,
   );
@@ -3628,7 +4577,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(analytics.captured.some((c) => c.event === "cli_stack_started")).toBe(false);
         }).pipe(
           Effect.provideService(HealthCheckTimeoutSeconds, 0),
-          Effect.provide(BunServices.layer),
+          Effect.provide([BunServices.layer, BunCrypto.layer]),
         ),
       10_000,
     );
@@ -3675,7 +4624,7 @@ content_path = "./supabase/templates/custom_notice.html"
           );
         }).pipe(
           Effect.provideService(HealthCheckTimeoutSeconds, 0),
-          Effect.provide(BunServices.layer),
+          Effect.provide([BunServices.layer, BunCrypto.layer]),
         ),
       10_000,
     );
@@ -3744,7 +4693,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(analytics.captured.some((c) => c.event === "cli_stack_started")).toBe(false);
         }).pipe(
           Effect.provideService(HealthCheckTimeoutSeconds, 0),
-          Effect.provide(BunServices.layer),
+          Effect.provide([BunServices.layer, BunCrypto.layer]),
         ),
       10_000,
     );
@@ -3780,9 +4729,294 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(analytics.captured.some((c) => c.event === "cli_stack_started")).toBe(false);
         }).pipe(
           Effect.provideService(HealthCheckTimeoutSeconds, 0),
-          Effect.provide(BunServices.layer),
+          Effect.provide([BunServices.layer, BunCrypto.layer]),
         ),
       10_000,
+    );
+  });
+
+  describe("Docker's first health verdict on the database", () => {
+    const runWithClock = <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+      db: ReturnType<typeof dbHealthVerdictAt>,
+    ) =>
+      Effect.gen(function* () {
+        const fiber = yield* effect.pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Effect.raceFirst(Deferred.await(db.settleStarted), Fiber.await(fiber));
+        // Small steps: each settle poll needs a few scheduler turns before it registers its next sleep.
+        for (let step = 0; step < 160 && fiber.pollUnsafe() === undefined; step++) {
+          if (yield* Deferred.isDone(db.settled)) break;
+          yield* TestClock.adjust("100 millis");
+        }
+        return yield* Fiber.await(fiber);
+      });
+
+    it.effect(
+      "start waits for it, so a start right afterwards finds the database ready instead of starting",
+      () =>
+        Effect.gen(function* () {
+          const db = dbHealthVerdictAt(5);
+          const { layer, out } = yield* setup({ route: db.route, dbConnect: db.dbConnect });
+
+          const first = yield* runWithClock(start(flags()).pipe(Effect.provide(layer)), db);
+          yield* start(flags()).pipe(Effect.provide(layer));
+
+          expect(Exit.isSuccess(first)).toBe(true);
+          expect(out.stderrText).toContain("local development setup is running.");
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect("start still completes without rolling back when Docker never settles", () =>
+      Effect.gen(function* () {
+        const db = dbHealthVerdictAt(Number.POSITIVE_INFINITY);
+        const { layer, child } = yield* setup({ route: db.route, dbConnect: db.dbConnect });
+
+        const exit = yield* runWithClock(start(flags()).pipe(Effect.provide(layer)), db);
+
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(rollbackWasAttempted(child.spawned)).toBe(false);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+  });
+
+  describe("a host where Docker cannot exec health checks", () => {
+    const projectId = "demo";
+    const kongRouted = ["auth", "storage", "pg_meta", "analytics"];
+    const gatewayVerified = ["kong", ...kongRouted];
+    const readinessAssumed = ["realtime", "studio", "inbucket", "vector"];
+
+    for (const format of ["text", "json"] as const) {
+      it.effect(
+        `starts with one stderr warning naming only unverified services in ${format} mode`,
+        () =>
+          Effect.gen(function* () {
+            const { layer, out, analytics } = yield* setup({
+              format,
+              route: execBrokenHostRoute(),
+              httpClientLayer: mockGatewayHttpClient().layer,
+            });
+
+            yield* start(flags()).pipe(Effect.provide(layer));
+
+            const warnings = out.stderrText
+              .split("\n")
+              .filter((line) => line.includes("Docker cannot run health checks"));
+            expect(warnings).toHaveLength(1);
+            for (const service of readinessAssumed) {
+              expect(warnings[0]).toContain(serviceContainerName(service, projectId));
+            }
+            for (const service of gatewayVerified) {
+              expect(warnings[0]).not.toContain(serviceContainerName(service, projectId));
+            }
+            expect(out.stdoutText).not.toContain("Docker cannot run health checks");
+            expect(analytics.captured).toContainEqual(
+              expect.objectContaining({ event: "cli_stack_started" }),
+            );
+            if (format === "json") {
+              expect(out.messages.find((m) => m.type === "success")?.data).toMatchObject({
+                DB_URL: expect.any(String),
+              });
+            }
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      );
+    }
+
+    it.effect(
+      "verifies Kong and gateway-routed services with an authenticated GET, accepting any status from Kong",
+      () =>
+        Effect.gen(function* () {
+          const gateway = mockGatewayHttpClient({ "/": 404 });
+          const { layer } = yield* setup({
+            route: execBrokenHostRoute(),
+            httpClientLayer: gateway.layer,
+          });
+
+          yield* start(flags()).pipe(Effect.provide(layer));
+
+          const gets = gateway.requests.filter((request) => request.method === "GET");
+          expect(gets.map((request) => request.path).toSorted()).toEqual([
+            "/",
+            "/analytics/v1/health",
+            "/auth/v1/health",
+            "/pg/health",
+            "/storage/v1/status",
+          ]);
+          for (const request of gets) {
+            expect(request.headers["apikey"]).toEqual(expect.any(String));
+          }
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "with Kong excluded, accepts Kong-routed services as running and lists them as unverified",
+      () =>
+        Effect.gen(function* () {
+          const unroutable = {
+            "/auth/v1/health": 503,
+            "/storage/v1/status": 503,
+            "/pg/health": 503,
+            "/analytics/v1/health": 503,
+          };
+          const { layer, out } = yield* setup({
+            route: execBrokenHostRoute(),
+            httpClientLayer: mockGatewayHttpClient(unroutable).layer,
+          });
+
+          yield* start(flags({ exclude: ["kong"] })).pipe(Effect.provide(layer));
+
+          const warnings = out.stderrText
+            .split("\n")
+            .filter((line) => line.includes("Docker cannot run health checks"));
+          expect(warnings).toHaveLength(1);
+          for (const service of [...kongRouted, ...readinessAssumed]) {
+            expect(warnings[0]).toContain(serviceContainerName(service, projectId));
+          }
+          expect(warnings[0]).not.toContain(serviceContainerName("kong", projectId));
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.live(
+      "fails with the gateway status, the exec suggestion and a rollback when Storage is not routable",
+      () =>
+        Effect.gen(function* () {
+          const { layer, out, child } = yield* setup({
+            route: execBrokenHostRoute(),
+            httpClientLayer: mockGatewayHttpClient({ "/storage/v1/status": 503 }).layer,
+          });
+
+          const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+          const storage = serviceContainerName("storage", projectId);
+          expect(error).toMatchObject({
+            _tag: "HealthCheckTimeoutError",
+            message: `${storage} container is not ready: /storage/v1/status: unexpected status 503`,
+            suggestion: expect.stringContaining(`Check with: docker exec ${storage} true`),
+          });
+          expect(out.stderrText).not.toContain("Docker cannot run health checks");
+          expect(out.stderrText).not.toContain("Started");
+          expect(rollbackWasAttempted(child.spawned)).toBe(true);
+        }).pipe(
+          Effect.provideService(HealthCheckTimeoutSeconds, 0),
+          Effect.provide([BunServices.layer, BunCrypto.layer]),
+        ),
+      10_000,
+    );
+
+    it.live(
+      "--ignore-health-check still names the services accepted as running when it downgrades a failure",
+      () =>
+        Effect.gen(function* () {
+          const { layer, out, child } = yield* setup({
+            route: execBrokenHostRoute(),
+            httpClientLayer: mockGatewayHttpClient({ "/storage/v1/status": 503 }).layer,
+          });
+
+          yield* start(flags({ ignoreHealthCheck: true })).pipe(Effect.provide(layer));
+
+          const storage = serviceContainerName("storage", projectId);
+          expect(out.stderrText).toContain(
+            `${storage} container is not ready: /storage/v1/status: unexpected status 503`,
+          );
+          const warnings = out.stderrText
+            .split("\n")
+            .filter((line) => line.includes("Docker cannot run health checks"));
+          expect(warnings).toHaveLength(1);
+          for (const service of readinessAssumed) {
+            expect(warnings[0]).toContain(serviceContainerName(service, projectId));
+          }
+          expect(warnings[0]).not.toContain(storage);
+          expect(rollbackWasAttempted(child.spawned)).toBe(false);
+        }).pipe(
+          Effect.provideService(HealthCheckTimeoutSeconds, 0),
+          Effect.provide([BunServices.layer, BunCrypto.layer]),
+        ),
+      10_000,
+    );
+
+    it.live(
+      "does not accept a Docker probe timeout as an exec failure",
+      () =>
+        Effect.gen(function* () {
+          const timedOut = inspectedState({
+            health: "unhealthy",
+            probes: [{ exitCode: -1, output: PROBE_TIMEOUT_OUTPUT }],
+          });
+          const base = defaultRoute();
+          const { layer } = yield* setup({
+            route: (args) => {
+              const result = base(args);
+              return args[0] === "container" &&
+                args[1] === "inspect" &&
+                (args[2] ?? "").includes("_studio_") &&
+                result.stdout?.[0] === HEALTHY_STATE
+                ? { stdout: [timedOut] }
+                : result;
+            },
+          });
+
+          const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+          expect(error).toMatchObject({
+            _tag: "HealthCheckTimeoutError",
+            message: `${serviceContainerName("studio", projectId)} container is not ready: unhealthy (last health check exit code -1: Health check exceeded timeout (2s))`,
+          });
+          expect(error).not.toHaveProperty("suggestion");
+        }).pipe(
+          Effect.provideService(HealthCheckTimeoutSeconds, 0),
+          Effect.provide([BunServices.layer, BunCrypto.layer]),
+        ),
+      10_000,
+    );
+
+    it.effect(
+      "already running: accepts a db whose health check cannot exec, with a stderr warning",
+      () =>
+        Effect.gen(function* () {
+          const { layer, out, child } = yield* setup({
+            route: (args) => {
+              if (args[0] === "container" && args[1] === "inspect") {
+                return { stdout: [EXEC_FAILED_STATE] };
+              }
+              if (args[0] === "ps") return { stdout: [] };
+              return { exitCode: 0 };
+            },
+          });
+
+          yield* start(flags()).pipe(Effect.provide(layer));
+
+          expect(out.stderrText).toContain("WARNING:");
+          expect(out.stderrText).toContain("Readiness of supabase_db_demo was not verified.");
+          expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect("already running: still rejects a db whose health check ran and failed", () =>
+      Effect.gen(function* () {
+        const { layer, out } = yield* setup({
+          route: (args) => {
+            if (args[0] === "container" && args[1] === "inspect") {
+              return {
+                stdout: [
+                  inspectedState({
+                    health: "unhealthy",
+                    probes: [{ exitCode: 1, output: "pg_isready: no response" }],
+                  }),
+                ],
+              };
+            }
+            return { exitCode: 0 };
+          },
+        });
+
+        const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+        expect(error).toMatchObject({
+          _tag: "StatusDbNotReadyError",
+          message:
+            "supabase_db_demo container is not ready: unhealthy (last health check exit code 1: pg_isready: no response)",
+        });
+        expect(out.stderrText).not.toContain("Docker cannot run health checks");
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -3801,7 +5035,7 @@ content_path = "./supabase/templates/custom_notice.html"
         );
         const networkFlagIndex = kongCreate?.args.indexOf("--network") ?? -1;
         expect(kongCreate?.args[networkFlagIndex + 1]).toBe("custom-net");
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("never spawns a create for a pre-created --network-id network", () =>
@@ -3825,7 +5059,7 @@ content_path = "./supabase/templates/custom_notice.html"
             (s) => s.args[0] === "network" && s.args[1] === "inspect" && s.args[2] === "custom-net",
           ),
         ).toBe(true);
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect("falls back to SUPABASE_NETWORK_ID when the flag itself is omitted", () =>
@@ -3840,7 +5074,7 @@ content_path = "./supabase/templates/custom_notice.html"
             (s) => s.args[0] === "network" && s.args[1] === "create",
           );
           expect(networkCreate?.args.at(-1)).toBe("env-net");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -3859,7 +5093,7 @@ content_path = "./supabase/templates/custom_notice.html"
           );
           expect(kongCreate?.args).toContain("61234:8000");
           expect(kongCreate?.args).not.toContain("54321:8000");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -3952,7 +5186,7 @@ content_path = "./supabase/templates/custom_notice.html"
               (body, key) => withEnvVar(key, scenario.ambient[key], body),
               effect,
             ),
-          Effect.provide(BunServices.layer),
+          Effect.provide([BunServices.layer, BunCrypto.layer]),
         ),
       );
     }
@@ -3978,7 +5212,7 @@ content_path = "./supabase/templates/custom_notice.html"
               s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_storage_"),
           );
           expect(storageCreate?.env["DB_MIGRATIONS_FREEZE_AT"]).toBe("20240102030405");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect('resolves to "" when no pin file exists', () =>
@@ -3991,9 +5225,21 @@ content_path = "./supabase/templates/custom_notice.html"
             s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_storage_"),
         );
         expect(storageCreate?.env["DB_MIGRATIONS_FREEZE_AT"]).toBe("");
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
+
+  it.effect("hides Studio's Logs pages when Logflare is excluded", () =>
+    Effect.gen(function* () {
+      const { layer, child } = yield* setup();
+
+      yield* start(flags({ exclude: ["logflare"] })).pipe(Effect.provide(layer));
+      const studioCreate = child.spawned.find(
+        (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_studio_"),
+      );
+      expect(studioCreate?.env["ENABLED_FEATURES_LOGS_ALL"]).toBe("false");
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
 
   describe("linked service version pins", () => {
     it.effect(
@@ -4016,8 +5262,8 @@ content_path = "./supabase/templates/custom_notice.html"
               s.args[1] === "inspect" &&
               (s.args[2] ?? "").includes("storage"),
           );
-          expect(storageImageInspect?.args[2]).toMatch(/:1\.2\.3$/);
-        }).pipe(Effect.provide(BunServices.layer)),
+          expect(storageImageInspect?.args[2]).toMatch(/:v1\.2\.3$/);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -4045,7 +5291,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(dbCp?.args).toEqual(["cp", "-", `${fakeContainerId(containerName)}:/`]);
           expect(dbCp?.args.some((arg) => arg.includes("custom-root-key-value"))).toBe(false);
           expect(child.spawned.some((s) => s.args[0] === "create")).toBe(true);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -4084,7 +5330,7 @@ content_path = "./supabase/templates/custom_notice.html"
           yield* start(flags()).pipe(Effect.provide(layer));
           const createdNames = createdContainerNames(child.spawned);
           expect(createdNames.some((name) => name.includes("_db_"))).toBe(true);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -4099,7 +5345,7 @@ content_path = "./supabase/templates/custom_notice.html"
         );
         const addHostIndex = kongCreate?.args.indexOf("--add-host") ?? -1;
         expect(kongCreate?.args[addHostIndex + 1]).toBe("host.docker.internal:host-gateway");
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -4119,7 +5365,7 @@ content_path = "./supabase/templates/custom_notice.html"
           );
           expect(gotrueCreate?.env["GOTRUE_SMTP_HOST"]).toBe("smtp.example.com");
           expect(gotrueCreate?.env["GOTRUE_SMTP_PORT"]).toBe("587");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -4137,7 +5383,7 @@ content_path = "./supabase/templates/custom_notice.html"
         );
         expect(gotrueCreate?.env["GOTRUE_EXTERNAL_MY_OIDC_ENABLED"]).toBe("true");
         expect(gotrueCreate?.env["GOTRUE_EXTERNAL_MY_OIDC_CLIENT_ID"]).toBe("custom-client-id");
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -4159,7 +5405,7 @@ content_path = "./supabase/templates/custom_notice.html"
             );
             expect(gotrueCreate?.env["GOTRUE_SMTP_ADMIN_EMAIL"]).toBe("override-admin@example.com");
             expect(gotrueCreate?.env["GOTRUE_SMTP_SENDER_NAME"]).toBe("Override Sender");
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ),
       ).pipe(Effect.provide(BunServices.layer)),
     );
@@ -4181,7 +5427,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(Cause.pretty(exit.cause)).toContain("StartInvalidConfigError");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -4226,7 +5472,7 @@ content_path = "./supabase/templates/custom_notice.html"
                   expect(gotrueCreate?.env["GOTRUE_SMS_TWILIO_AUTH_TOKEN"]).toBe(
                     "override-auth-token",
                   );
-                }).pipe(Effect.provide(BunServices.layer)),
+                }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
               ),
             ),
           ),
@@ -4255,7 +5501,7 @@ content_path = "./supabase/templates/custom_notice.html"
               );
               expect(gotrueCreate?.env["GOTRUE_EXTERNAL_PHONE_ENABLED"]).toBe("true");
               expect(gotrueCreate?.env["GOTRUE_SMS_MAX_FREQUENCY"]).toBe("10s");
-            }).pipe(Effect.provide(BunServices.layer)),
+            }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
           ),
         ).pipe(Effect.provide(BunServices.layer)),
     );
@@ -4281,7 +5527,7 @@ content_path = "./supabase/templates/custom_notice.html"
             expect(out.stderrText).toContain(
               "WARN: no SMS provider is enabled. Disabling phone login",
             );
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -4306,7 +5552,7 @@ content_path = "./supabase/templates/custom_notice.html"
               );
               expect(gotrueCreate?.env["GOTRUE_EXTERNAL_EMAIL_ENABLED"]).toBe("false");
               expect(gotrueCreate?.env["GOTRUE_MAILER_OTP_LENGTH"]).toBe("8");
-            }).pipe(Effect.provide(BunServices.layer)),
+            }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
           ),
         ).pipe(Effect.provide(BunServices.layer)),
     );
@@ -4338,7 +5584,7 @@ content_path = "./supabase/templates/custom_notice.html"
             expect(gotrueCreate?.env["GOTRUE_MAILER_SUBJECTS_CONFIRMATION"]).toBe(
               "Override subject",
             );
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -4366,8 +5612,67 @@ content_path = "./supabase/templates/custom_notice.html"
               );
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
+    );
+  });
+
+  describe("auth.{email,sms}.enabled reaches GoTrue's container", () => {
+    const TWILIO =
+      '[auth.sms.twilio]\nenabled = true\naccount_sid = "AC123"\nauth_token = "test-auth-token"\nmessage_service_sid = "MG123"\n';
+
+    it.effect.each([
+      {
+        name: "[auth.sms] enabled = true with a configured provider",
+        config: `project_id = "demo"\n[auth.sms]\nenabled = true\n${TWILIO}`,
+        env: "GOTRUE_EXTERNAL_PHONE_ENABLED",
+        expected: "true",
+      },
+      {
+        name: "[auth.email] enabled = false",
+        config: 'project_id = "demo"\n[auth.email]\nenabled = false\n',
+        env: "GOTRUE_EXTERNAL_EMAIL_ENABLED",
+        expected: "false",
+      },
+    ])("sets $env from $name", ({ config, env, expected }) =>
+      Effect.gen(function* () {
+        const { layer, child } = yield* setup({ configContents: config });
+
+        yield* start(flags()).pipe(Effect.provide(layer));
+        const gotrueCreate = child.spawned.find(
+          (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
+        );
+        expect(gotrueCreate?.env[env]).toBe(expected);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect.each([
+      {
+        name: "[auth.email]",
+        config: 'project_id = "demo"\n[auth.email]\nenabled = false\n',
+        shellEnv: "SUPABASE_AUTH_EMAIL_ENABLED",
+        gotrueEnv: "GOTRUE_EXTERNAL_EMAIL_ENABLED",
+      },
+      {
+        name: "[auth.sms]",
+        config: `project_id = "demo"\n[auth.sms]\nenabled = false\n${TWILIO}`,
+        shellEnv: "SUPABASE_AUTH_SMS_ENABLED",
+        gotrueEnv: "GOTRUE_EXTERNAL_PHONE_ENABLED",
+      },
+    ])("sets $gotrueEnv from $shellEnv=true over $name enabled = false", (row) =>
+      withEnvVar(
+        row.shellEnv,
+        "true",
+        Effect.gen(function* () {
+          const { layer, child } = yield* setup({ configContents: row.config });
+
+          yield* start(flags()).pipe(Effect.provide(layer));
+          const gotrueCreate = child.spawned.find(
+            (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
+          );
+          expect(gotrueCreate?.env[row.gotrueEnv]).toBe("true");
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      ).pipe(Effect.provide(BunServices.layer)),
     );
   });
 
@@ -4385,7 +5690,7 @@ content_path = "./supabase/templates/custom_notice.html"
           );
           expect(dbCreate?.args).toContain("54329:5432");
           expect(dbCreate?.args).not.toContain("54322:5432");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -4403,7 +5708,7 @@ content_path = "./supabase/templates/custom_notice.html"
             (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_db_"),
           );
           expect(dbCreate?.args.some((arg) => arg.includes("shared_buffers = '256MB'"))).toBe(true);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -4428,7 +5733,7 @@ content_path = "./supabase/templates/custom_notice.html"
                   containerNameFromCreateArgs(s.args).includes("_storage_"),
               );
               expect(storageCreate?.env["S3_PROTOCOL_ENABLED"]).toBe("false");
-            }).pipe(Effect.provide(BunServices.layer)),
+            }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
           ),
         ).pipe(Effect.provide(BunServices.layer)),
     );
@@ -4465,7 +5770,7 @@ content_path = "./supabase/templates/custom_notice.html"
                     containerNameFromCreateArgs(s.args).includes("_studio_"),
                 );
                 expect(studioCreate?.env["NEXT_ANALYTICS_BACKEND_PROVIDER"]).toBe("bigquery");
-              }).pipe(Effect.provide(BunServices.layer)),
+              }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
             ),
           ),
         ),
@@ -4486,7 +5791,7 @@ content_path = "./supabase/templates/custom_notice.html"
             (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
           );
           expect(gotrueCreate?.env["GOTRUE_DISABLE_SIGNUP"]).toBe("true");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -4509,14 +5814,14 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(edgeRuntimeImageInspect?.args[2]).toBe(
             "public.ecr.aws/supabase/edge-runtime:v1.68.4",
           );
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
   });
 
   describe("SUPABASE_REALTIME_* env overrides", () => {
     it.effect(
-      "honors SUPABASE_REALTIME_IP_VERSION/_MAX_HEADER_LENGTH for both the long-running container and the PG15+ setup job",
+      "honors SUPABASE_REALTIME_IP_VERSION/_MAX_HEADER_LENGTH for both the long-running container and the setup job",
       () =>
         withEnvVar(
           "SUPABASE_REALTIME_IP_VERSION",
@@ -4538,7 +5843,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(realtimeCreate?.env["ERL_AFLAGS"]).toBe("-proto_dist inet6_tcp");
               expect(realtimeCreate?.env["MAX_HEADER_LENGTH"]).toBe("8192");
 
-              // The first of the three PG15+ one-shot migrate jobs (realtime, storage, auth
+              // The first of the three one-shot migrate jobs (realtime, storage, auth
               // order) — see the "fresh volume: DB setup" describe block's own
               // `dbSetupJobCalls` helper for the same `run --rm` shape.
               const realtimeSetupJob = child.spawned.find(
@@ -4546,7 +5851,7 @@ content_path = "./supabase/templates/custom_notice.html"
               );
               expect(realtimeSetupJob?.env["ERL_AFLAGS"]).toBe("-proto_dist inet6_tcp");
               expect(realtimeSetupJob?.env["MAX_HEADER_LENGTH"]).toBe("8192");
-            }).pipe(Effect.provide(BunServices.layer)),
+            }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
           ),
         ).pipe(Effect.provide(BunServices.layer)),
     );
@@ -4566,7 +5871,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(Cause.pretty(exit.cause)).toContain("StartInvalidConfigError");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -4585,7 +5890,7 @@ content_path = "./supabase/templates/custom_notice.html"
           );
           expect(studioCreate?.env["SUPABASE_PUBLIC_URL"]).toBe("http://127.0.0.1:54321");
           expect(studioCreate?.env["SUPABASE_PUBLIC_URL"]).not.toBe("http://127.0.0.1");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -4606,12 +5911,12 @@ content_path = "./supabase/templates/custom_notice.html"
             );
             expect(storageCreate?.env["FILE_SIZE_LIMIT"]).toBe(String(5 * 1024 * 1024));
 
-            // Second of the three PG15+ one-shot migrate jobs (realtime, storage, auth order).
+            // Second of the three one-shot migrate jobs (realtime, storage, auth order).
             const migrateJobs = child.spawned.filter(
               (s) => s.args[0] === "run" && s.args[1] === "--rm",
             );
-            expect(migrateJobs[1]?.env["FILE_SIZE_LIMIT"]).toBe(String(5 * 1024 * 1024));
-          }).pipe(Effect.provide(BunServices.layer)),
+            expect(migrateJobs[1]?.env["UPLOAD_FILE_SIZE_LIMIT"]).toBe(String(5 * 1024 * 1024));
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -4638,7 +5943,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(message).not.toContain("failed to read config");
             }
             expect(child.spawned).toEqual([]);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -4664,7 +5969,7 @@ content_path = "./supabase/templates/custom_notice.html"
               (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_db_"),
             );
             expect(dbCreate?.env["S3_ENABLED"]).toBe("true");
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -4697,7 +6002,7 @@ content_path = "./supabase/templates/custom_notice.html"
                   expect(dbCreate?.env["S3_REGION"]).toBe("env-s3-region");
                   expect(dbCreate?.env["S3_ACCESS_KEY"]).toBe("env-s3-access-key");
                   expect(dbCreate?.env["S3_SECRET_KEY"]).toBe("env-s3-secret-key");
-                }).pipe(Effect.provide(BunServices.layer)),
+                }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
               ),
             ),
           ),
@@ -4722,7 +6027,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(child.spawned.some((s) => s.args[0] === "create")).toBe(true);
           expect(copied.get("/home/kong/localhost.crt")).toBe(KONG_LOCAL_TLS_CERT);
           expect(copied.get("/home/kong/localhost.key")).toBe(KONG_LOCAL_TLS_KEY);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     // An empty but present `cert_path`/`key_path` is treated the same as absent — it must not
@@ -4744,7 +6049,7 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(child.spawned.some((s) => s.args[0] === "create")).toBe(true);
           expect(copied.get("/home/kong/localhost.crt")).toBe(KONG_LOCAL_TLS_CERT);
           expect(copied.get("/home/kong/localhost.key")).toBe(KONG_LOCAL_TLS_KEY);
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });
 
@@ -4788,7 +6093,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(copied.get("/home/kong/localhost.key")).toBe(
                 "-----BEGIN PRIVATE KEY-----env-key",
               );
-            }).pipe(Effect.provide(BunServices.layer)),
+            }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
           ),
         ).pipe(Effect.provide(BunServices.layer)),
     );
@@ -4830,7 +6135,7 @@ content_path = "./supabase/templates/custom_notice.html"
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(true);
             expect(copied.get("/home/kong/localhost.crt")).toBe(KONG_LOCAL_TLS_CERT);
             expect(copied.get("/home/kong/localhost.key")).toBe(KONG_LOCAL_TLS_KEY);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -4849,7 +6154,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(Cause.pretty(exit.cause)).toContain("StartInvalidConfigError");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -4871,7 +6176,7 @@ content_path = "./supabase/templates/custom_notice.html"
             (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
           );
           expect(gotrueCreate?.env["GOTRUE_JWT_EXP"]).toBe("7200");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -4891,7 +6196,7 @@ content_path = "./supabase/templates/custom_notice.html"
             (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
           );
           expect(gotrueCreate?.env["GOTRUE_EXTERNAL_GITHUB_SECRET"]).toBe("value");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -4912,7 +6217,7 @@ content_path = "./supabase/templates/custom_notice.html"
                 s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
             );
             expect(gotrueCreate?.env["GOTRUE_EXTERNAL_MY_OIDC_SECRET"]).toBe("value");
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -4930,7 +6235,7 @@ content_path = "./supabase/templates/custom_notice.html"
             (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
           );
           expect(gotrueCreate?.env["GOTRUE_SMS_TWILIO_AUTH_TOKEN"]).toBe("value");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -4959,7 +6264,73 @@ content_path = "./supabase/templates/custom_notice.html"
           expect(envFileContent).toContain("MY_LOWER_SECRET=keep-me");
           expect(envFileContent).not.toContain("my_lower_secret=");
           expect(envFileContent).not.toContain("EMPTY_SECRET=");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "lets supabase/functions/.env override secrets and leaves unresolved secrets out",
+      () =>
+        Effect.gen(function* () {
+          const { layer, child, workdir } = yield* setup({
+            configContents:
+              'project_id = "demo"\n[edge_runtime.secrets]\nSHARED = "secret"\nUNSET_SECRET = "env(LEGACY_START_UNSET_SECRET)"\n',
+          });
+
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.makeDirectory(`${workdir}/supabase/functions/hello`, { recursive: true });
+          yield* fs.writeFileString(`${workdir}/supabase/functions/hello/index.ts`, "");
+          yield* fs.writeFileString(`${workdir}/supabase/functions/.env`, "SHARED=dotenv\n");
+          yield* fs.writeFileString(`${workdir}/supabase/functions/hello/.env`, "PER_FN=hello\n");
+          yield* start(flags()).pipe(Effect.provide(layer));
+          const edgeRuntimeRunCall = child.spawned.find((s) => isEdgeRuntimeCreate(s.args));
+          const args = edgeRuntimeRunCall?.args ?? [];
+          const envFileIndex = args.indexOf("--env-file");
+          const envFilePath = envFileIndex !== -1 ? args[envFileIndex + 1] : undefined;
+          expect(envFilePath).toBeDefined();
+          const envFileContent = yield* fs.readFileString(envFilePath ?? "");
+          expect(envFileContent).toContain("SHARED=dotenv");
+          expect(envFileContent).not.toContain("UNSET_SECRET");
+          expect(envFileContent).not.toContain("PER_FN");
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect("fails on a malformed supabase/functions/.env with the legacy error code", () =>
+      Effect.gen(function* () {
+        const { layer, workdir } = yield* setup();
+
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.makeDirectory(`${workdir}/supabase/functions`, { recursive: true });
+        yield* fs.writeFileString(`${workdir}/supabase/functions/.env`, "API-KEY=secret-value\n");
+        const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+        expect(error.message).toContain("failed to parse environment file:");
+        expect(error.message).not.toContain("secret-value");
+        expect(normalizeCliError(error).code).toBe("UnknownError");
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "skips a disabled function and creates the runtime cache volume before a malformed supabase/functions/.env fails",
+      () =>
+        Effect.gen(function* () {
+          const { layer, out, child, workdir } = yield* setup({
+            configContents: 'project_id = "demo"\n[functions.off]\nenabled = false\n',
+          });
+
+          const fs = yield* FileSystem.FileSystem;
+          yield* fs.makeDirectory(`${workdir}/supabase/functions`, { recursive: true });
+          yield* fs.writeFileString(`${workdir}/supabase/functions/.env`, "API-KEY=secret-value\n");
+          const error = yield* start(flags()).pipe(Effect.provide(layer), Effect.flip);
+
+          expect(error.message).toContain("failed to parse environment file:");
+          expect(out.stderrText).toContain("Skipped serving Function: off\n");
+          expect(
+            child.spawned.some(
+              (spawn) =>
+                spawn.args[0] === "volume" && spawn.args.includes("supabase_edge_runtime_demo"),
+            ),
+          ).toBe(true);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
     it.effect(
@@ -4984,14 +6355,14 @@ content_path = "./supabase/templates/custom_notice.html"
             const envFileContent = yield* fs.readFileString(envFilePath ?? "");
             expect(envFileContent).toContain("MY_SECRET=value");
             expect(envFileContent).not.toContain("encrypted:");
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
     it.effect(
       "fails with a typed config error, before any container is created, on an undecryptable [edge_runtime.secrets] entry",
       () =>
-        // Caught eagerly by `checkDbToml`'s `assertDecryptableSecrets` pre-check, before the
+        // Caught eagerly by `checkDbConfig`'s `assertDecryptableSecrets` pre-check, before the
         // bring-up loop's own edge-runtime-specific decrypt.
         withEnvVar(
           "DOTENV_PRIVATE_KEY",
@@ -5009,7 +6380,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("failed to parse config: missing private key");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -5044,9 +6415,25 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(studioCreate?.env["PGRST_DB_SCHEMAS"]).toBe("public,custom");
               expect(studioCreate?.env["PGRST_DB_EXTRA_SEARCH_PATH"]).toBe("extensions,other");
               expect(studioCreate?.env["PGRST_DB_MAX_ROWS"]).toBe("500");
-            }).pipe(Effect.provide(BunServices.layer)),
+            }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
           ),
         ),
+      ).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.effect("maps SUPABASE_API_DB_POOL to PostgREST's PGRST_DB_POOL", () =>
+      withEnvVar(
+        "SUPABASE_API_DB_POOL",
+        "10",
+        Effect.gen(function* () {
+          const { layer, child } = yield* setup();
+
+          yield* start(flags()).pipe(Effect.provide(layer));
+          const restCreate = child.spawned.find(
+            (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_rest_"),
+          );
+          expect(restCreate?.env["PGRST_DB_POOL"]).toBe("10");
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -5065,7 +6452,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(Cause.pretty(exit.cause)).toContain("StartInvalidConfigError");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -5089,7 +6476,7 @@ content_path = "./supabase/templates/custom_notice.html"
           // and 6543, so assert on the specific `hostPort:containerPort` mapping instead.
           expect(poolerCreate?.args).toContain("54329:5432");
           expect(poolerCreate?.args).not.toContain("54329:6543");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -5110,7 +6497,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(Cause.pretty(exit.cause)).toContain("StartInvalidConfigError");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -5129,7 +6516,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(Cause.pretty(exit.cause)).toContain("StartInvalidConfigError");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -5151,7 +6538,7 @@ content_path = "./supabase/templates/custom_notice.html"
           // container port 6543 — see the SUPABASE_DB_POOLER_POOL_MODE test above.
           expect(poolerCreate?.args).toContain("60001:6543");
           expect(poolerCreate?.args).not.toContain("54329:6543");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -5171,7 +6558,7 @@ content_path = "./supabase/templates/custom_notice.html"
           );
           expect(logflareCreate?.args).toContain("60002:4000");
           expect(logflareCreate?.args).not.toContain("54327:4000");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -5195,7 +6582,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(serialized).toContain("invalid config for analytics.vector_port");
             }
             expect(child.spawned.some((s) => s.args[0] === "create")).toBe(false);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -5208,16 +6595,7 @@ content_path = "./supabase/templates/custom_notice.html"
           "SUPABASE_DB_HEALTH_TIMEOUT",
           "0s",
           Effect.gen(function* () {
-            const neverHealthy = new Set<string>();
-            const base = defaultRoute({ neverHealthy });
-            const route = (args: ReadonlyArray<string>): RouteResult => {
-              if (args[0] === "create") {
-                const name = containerNameFromCreateArgs(args);
-                if (name.includes("_db_")) neverHealthy.add(name);
-              }
-              return base(args);
-            };
-            const { layer, child } = yield* setup({ route });
+            const { layer, child } = yield* setup({ dbConnect: refusedDbConnect });
 
             const exit = yield* Effect.exit(start(flags()).pipe(Effect.provide(layer)));
             expect(Exit.isFailure(exit)).toBe(true);
@@ -5227,7 +6605,7 @@ content_path = "./supabase/templates/custom_notice.html"
             // Postgres's own health wait fails before any other service is ever created —
             // proving the short env-overridden timeout took effect (the default is much longer).
             expect(createdContainerNames(child.spawned)).toEqual([expect.stringContaining("_db_")]);
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
       10_000,
     );
@@ -5243,7 +6621,7 @@ content_path = "./supabase/templates/custom_notice.html"
           "pg-functions://postgres/auth/custom-access-token-hook",
           Effect.gen(function* () {
             // A pg-functions URI needs no `secrets` (unlike http/https, validated by
-            // `validateResolvedConfig`), keeping this scenario focused on the
+            // the config check units), keeping this scenario focused on the
             // enabled/uri override reaching GoTrue.
             const { layer, child } = yield* setup({
               configContents:
@@ -5259,7 +6637,7 @@ content_path = "./supabase/templates/custom_notice.html"
             expect(gotrueCreate?.env["GOTRUE_HOOK_CUSTOM_ACCESS_TOKEN_URI"]).toBe(
               "pg-functions://postgres/auth/custom-access-token-hook",
             );
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ),
       ).pipe(Effect.provide(BunServices.layer)),
     );
@@ -5286,7 +6664,7 @@ content_path = "./supabase/templates/custom_notice.html"
             );
             expect(gotrueCreate?.env["GOTRUE_SECURITY_CAPTCHA_ENABLED"]).toBe("true");
             expect(gotrueCreate?.env["GOTRUE_SECURITY_CAPTCHA_PROVIDER"]).toBe("turnstile");
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ),
       ).pipe(Effect.provide(BunServices.layer)),
     );
@@ -5305,7 +6683,7 @@ content_path = "./supabase/templates/custom_notice.html"
             (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
           );
           expect(gotrueCreate?.env["GOTRUE_SESSIONS_TIMEBOX"]).toBe("24h0m0s");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -5328,7 +6706,7 @@ content_path = "./supabase/templates/custom_notice.html"
             );
             expect(gotrueCreate?.env["GOTRUE_MFA_TOTP_ENROLL_ENABLED"]).toBe("true");
             expect(gotrueCreate?.env["GOTRUE_MFA_TOTP_VERIFY_ENABLED"]).toBe("true");
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ),
       ).pipe(Effect.provide(BunServices.layer)),
     );
@@ -5345,7 +6723,7 @@ content_path = "./supabase/templates/custom_notice.html"
             (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
           );
           expect(gotrueCreate?.env["GOTRUE_RATE_LIMIT_SMS_SENT"]).toBe("99");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -5361,7 +6739,7 @@ content_path = "./supabase/templates/custom_notice.html"
             (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
           );
           expect(gotrueCreate?.env["GOTRUE_EXTERNAL_WEB3_SOLANA_ENABLED"]).toBe("true");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -5377,7 +6755,7 @@ content_path = "./supabase/templates/custom_notice.html"
             (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
           );
           expect(gotrueCreate?.env["GOTRUE_OAUTH_SERVER_ENABLED"]).toBe("true");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -5398,7 +6776,7 @@ content_path = "./supabase/templates/custom_notice.html"
             (s) => s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
           );
           expect(gotrueCreate?.env["GOTRUE_PASSKEY_ENABLED"]).toBe("true");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
 
@@ -5428,7 +6806,7 @@ content_path = "./supabase/templates/custom_notice.html"
               expect(gotrueCreate?.env["GOTRUE_WEBAUTHN_RP_ORIGINS"]).toBe(
                 "http://a.example,http://b.example",
               );
-            }).pipe(Effect.provide(BunServices.layer)),
+            }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
           ),
         ),
       ).pipe(Effect.provide(BunServices.layer)),
@@ -5456,7 +6834,7 @@ content_path = "./supabase/templates/custom_notice.html"
                 s.args[0] === "create" && containerNameFromCreateArgs(s.args).includes("_auth_"),
             );
             expect(gotrueCreate?.env["GOTRUE_PASSKEY_ENABLED"]).toBe("true");
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer), (body) =>
           withConfigEnv({ PASSKEY_ENABLED: "true" }, body),
         ),
@@ -5482,7 +6860,7 @@ content_path = "./supabase/templates/custom_notice.html"
             expect(gotrueCreate?.env["GOTRUE_WEBAUTHN_RP_ORIGINS"]).toBe(
               "http://a.example,http://b.example",
             );
-          }).pipe(Effect.provide(BunServices.layer)),
+          }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
         ).pipe(Effect.provide(BunServices.layer)),
     );
   });
@@ -5502,7 +6880,7 @@ content_path = "./supabase/templates/custom_notice.html"
           const entrypointCommand = runCalls[0]?.args.at(-1) ?? "";
           expect(entrypointCommand).toContain("--policy=per_worker");
           expect(entrypointCommand).not.toContain("--policy=oneshot");
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       ).pipe(Effect.provide(BunServices.layer)),
     );
   });

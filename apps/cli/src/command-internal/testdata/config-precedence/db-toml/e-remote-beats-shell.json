@@ -12,7 +12,15 @@
       "storageEnabled": true,
       "vaultNames": []
     },
+    "configFile": {
+      "format": "toml",
+      "path": "supabase/config.toml"
+    },
     "denoVersion": 2,
+    "exposedSchemas": [
+      "public",
+      "shell_api"
+    ],
     "majorVersion": 17,
     "migrationsEnabled": true,
     "orioledbVersion": null,

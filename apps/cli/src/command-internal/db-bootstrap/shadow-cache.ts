@@ -32,6 +32,7 @@ import {
   START_ENABLE_DATABASE_WEBHOOKS_SQL,
   START_REVOKE_API_PRIVILEGES_SQL,
   type SetupDatabaseOptions,
+  type SetupDatabaseResult,
   resolveSetupWebhooksEnabled,
 } from "./db-setup.ts";
 import { START_INTERNAL_DB_NAME, START_INTERNAL_DB_PORT } from "./internal-db-connection.ts";
@@ -40,7 +41,7 @@ import { START_DB_SCHEMA_SQL } from "./templates/db-schema.sql.ts";
 import { START_DB_SUPABASE_SQL } from "./templates/db-supabase.sql.ts";
 import { START_DB_WEBHOOK_SQL } from "./templates/db-webhook.sql.ts";
 import { CREATE_VAULT_KV, READ_VAULT_KV, UPDATE_VAULT_KV, type VaultSecret } from "../vault.ts";
-import { waitForShadowReady } from "./health-check.ts";
+import { waitForPostgresReady } from "./health-check.ts";
 import {
   exportPgDataTar,
   pgDataRestoreArchive,
@@ -86,7 +87,7 @@ const shadowCacheUnavailable = (
   opts: { readonly tarSuspect?: boolean } = {},
 ): ShadowCacheUnavailable => ({ reason, ...opts });
 
-/** One of the three PG15+ one-shot migrate jobs, as the cache key sees it. */
+/** One of the three one-shot migrate jobs, as the cache key sees it. */
 interface ShadowCacheServiceInput {
   readonly enabled: boolean;
   /** Registry-resolved image; hashed only when {@link enabled}. */
@@ -108,10 +109,14 @@ export interface ShadowCacheKeyInputs {
   readonly dbPassword: string;
   /**
    * Storage migration pin from `supabase/.temp/storage-migration`. Hashed only when
-   * storage is enabled and `majorVersion >= 15`.
+   * storage is enabled.
    */
   readonly storageTargetMigration: string;
   readonly dbSettings: CliConfig["db"]["settings"];
+  /** The stack backend's preload exclusions; absent when none, so default keys stay unchanged. */
+  readonly excludedPreloadLibraries?: ReadonlyArray<string>;
+  /** The stack backend's plpgsql_check placement; absent for the default shared placement. */
+  readonly plpgsqlCheckPreload?: "session";
   /**
    * `api.auto_expose_new_tables` as config carries it (tri-state). Hashed as the
    * effective two-state behavior — see {@link effectiveShadowApiGrantsKept}.
@@ -138,8 +143,8 @@ export interface ShadowCacheKeyInputs {
   /**
    * Realtime's resolved JWKS, baked into the cluster by its one-shot tenant-seed job. Kept as its
    * own field because an `auth.third_party` config change alone changes this value. Hashed only
-   * when `services.realtime` is enabled and `majorVersion >= 15` — the same gate the real setup
-   * uses to decide whether the job ever reads it; `""` otherwise.
+   * when `services.realtime` is enabled — the same gate the real setup uses to decide whether
+   * the job ever reads it; `""` otherwise.
    */
   readonly jwks: string;
 }
@@ -147,7 +152,6 @@ export interface ShadowCacheKeyInputs {
 /**
  * Digest of CLI-embedded literals baked into the baseline (initdb heredocs, privilege
  * SQL, vault upsert SQL, Realtime seed constants). Lazy: these are compile-time constants.
- * PG<=14 setup SQL is excluded because that major is cache-ineligible.
  */
 let shadowBaselineEmbeddedDigestMemo: string | undefined;
 const shadowBaselineEmbeddedDigest = (): string =>
@@ -211,6 +215,12 @@ export function shadowCacheKey(inputs: ShadowCacheKeyInputs): string {
     `root_key=${quoted(inputs.rootKey)}`,
     `db_password=${quoted(inputs.dbPassword)}`,
     `db_settings=${canonicalJson(inputs.dbSettings)}`,
+    ...(inputs.excludedPreloadLibraries === undefined
+      ? []
+      : [`excluded_preload=${JSON.stringify([...inputs.excludedPreloadLibraries].sort())}`]),
+    ...(inputs.plpgsqlCheckPreload === undefined
+      ? []
+      : [`plpgsql_check_preload=${inputs.plpgsqlCheckPreload}`]),
     `api_grants_kept=${effectiveShadowApiGrantsKept(inputs.autoExposeNewTables)}`,
     `webhooks_enabled=${inputs.webhooksEnabled}`,
     `baseline_embedded_digest=${shadowBaselineEmbeddedDigest()}`,
@@ -223,15 +233,15 @@ export function shadowCacheKey(inputs: ShadowCacheKeyInputs): string {
         : `service=${name} enabled=false`,
     );
   }
-  // Realtime's resolved JWKS; see the field's doc comment for the enabled+majorVersion gate.
+  // Realtime's resolved JWKS; see the field's doc comment for the enabled gate.
   lines.push(
-    inputs.services.realtime.enabled && inputs.majorVersion >= 15
+    inputs.services.realtime.enabled
       ? `realtime_jwks=${quoted(inputs.jwks)}`
       : "realtime_jwks=excluded",
   );
   // Storage's migration pin, gated the same way as the JWKS line above.
   lines.push(
-    inputs.services.storage.enabled && inputs.majorVersion >= 15
+    inputs.services.storage.enabled
       ? `storage_target_migration=${quoted(inputs.storageTargetMigration)}`
       : "storage_target_migration=excluded",
   );
@@ -262,10 +272,6 @@ const resolveShadowCacheKeyInputs = <E>(
     const orioledbVersion = input.db.orioledb_version;
     if (orioledbVersion !== undefined && orioledbVersion.length > 0) return Option.none();
 
-    // PG<=14 applies `ALTER ROLE … SET` on the setup session; a snapshot reconnect would
-    // observe those defaults and change migration resolution.
-    if (input.setup.majorVersion <= 14) return Option.none();
-
     const rolesPath = input.path.join(input.workdir, "supabase", "roles.sql");
     const rolesSql = yield* input.fs
       .readFileString(rolesPath)
@@ -281,15 +287,13 @@ const resolveShadowCacheKeyInputs = <E>(
     // {@link ShadowCacheServiceInput.image}.
     const resolveJobImage = Effect.fnUntraced(function* (image: string) {
       return yield* getRegistryImageUrl(image, input.setup.projectEnvValues).pipe(
-        Effect.map(Option.some),
+        Effect.asSome,
         Effect.catchTag("ConfigError", () => Effect.succeed(Option.none<string>())),
       );
     });
-    // Same compound gate a real cold provision uses to decide whether the realtime job's JWKS
-    // effect ever runs.
-    const realtimeConsumesJwks =
-      input.setup.majorVersion >= 15 && input.setup.config.realtime.enabled;
-    const jwks = realtimeConsumesJwks ? yield* input.setup.jwks : "";
+    // Same gate a real cold provision uses to decide whether the realtime job's JWKS effect ever
+    // runs.
+    const jwks = input.setup.config.realtime.enabled ? yield* input.setup.jwks : "";
     const slim = yield* slimImagesEnabled;
     const realtimeImage = yield* resolveJobImage(
       resolvePinnedImage("realtime", "realtime", overrides, slim),
@@ -532,7 +536,7 @@ const awaitShadowReady = <E>(
   containerId: string,
   what: string,
 ): Effect.Effect<void, ShadowCacheUnavailable, DbConnection> =>
-  waitForShadowReady(spawner, containerId, shadowConnConfig(input), {
+  waitForPostgresReady(spawner, containerId, shadowConnConfig(input), {
     timeoutSeconds: input.healthTimeoutSeconds,
     image: input.image,
   }).pipe(
@@ -598,6 +602,7 @@ const exportShadowBaseline = <E>(
   containerId: string,
   keyedRolesSql: string,
   skipIfPublished: boolean,
+  setup: SetupDatabaseResult,
 ): Effect.Effect<void, ShadowDbError, Output | DbConnection> =>
   Effect.gen(function* () {
     const exported = yield* Effect.result(
@@ -615,6 +620,15 @@ const exportShadowBaseline = <E>(
         if (rolesSqlNow !== keyedRolesSql) {
           return yield* Effect.fail(
             shadowCacheUnavailable("supabase/roles.sql changed during provisioning"),
+          );
+        }
+        // The key names the pinned images, but a fallback job built its schema from the bundled
+        // ones. Publishing would serve that baseline to runs once the pin is published.
+        if (setup.fellBack.length > 0) {
+          return yield* Effect.fail(
+            shadowCacheUnavailable(
+              `linked ${setup.fellBack.join(", ")} pin has no published image`,
+            ),
           );
         }
         yield* shadowContainerVerb(spawner, "stop", containerId);
@@ -664,7 +678,7 @@ export interface ShadowCacheOpts {
 
 /** What {@link peekShadowBaseline} learned about a would-be acquire, without provisioning. */
 export type ShadowBaselinePeek =
-  /** Bypassed, env-disabled, or key-ineligible (PG<=14, OrioleDB, unreadable roles.sql). */
+  /** Bypassed, env-disabled, or key-ineligible (OrioleDB, unreadable roles.sql). */
   | { readonly state: "uncachable" }
   | {
       readonly state: "cold" | "warm";
@@ -734,7 +748,7 @@ const uncachedShadow = <E>(
       containerId,
       baselinePresent: false,
       snapshotRequired: false,
-      snapshotBaseline: Effect.void,
+      snapshotBaseline: () => Effect.void,
     })),
   );
 
@@ -762,15 +776,17 @@ const coldCachedShadow = <E>(
       snapshotKey: key,
       baselinePresent: false,
       snapshotRequired: true,
-      snapshotBaseline: exportShadowBaseline(
-        spawner,
-        input,
-        key,
-        tarPath,
-        containerId,
-        keyedRolesSql,
-        skipIfPublished,
-      ),
+      snapshotBaseline: (setup) =>
+        exportShadowBaseline(
+          spawner,
+          input,
+          key,
+          tarPath,
+          containerId,
+          keyedRolesSql,
+          skipIfPublished,
+          setup,
+        ),
     })),
   );
 
@@ -845,7 +861,7 @@ const warmShadow = <E>(
       snapshotKey: key,
       baselinePresent: true,
       snapshotRequired: false,
-      snapshotBaseline: Effect.void,
+      snapshotBaseline: () => Effect.void,
     } satisfies ShadowAcquiredHandle;
   }).pipe(Effect.withSpan("ShadowCache.restore"));
 
@@ -883,7 +899,7 @@ export const acquireShadowDatabase = <E>(
     // Interruptible: nothing acquired yet; JWKS discovery must not pin Ctrl-C.
     const keyInputs = yield* Effect.interruptible(
       opts.precomputedKeyInputs !== undefined
-        ? Effect.succeed(Option.some(opts.precomputedKeyInputs))
+        ? Effect.succeedSome(opts.precomputedKeyInputs)
         : resolveShadowCacheKeyInputs(input, opts),
     );
     if (Option.isNone(keyInputs)) {

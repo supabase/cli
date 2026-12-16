@@ -12,10 +12,15 @@ import {
   summaryCredentials,
   type StackServiceView,
 } from "../stack-summary.ts";
+import { startDatabaseOrStop } from "../../../../command-internal/stack-local-database.ts";
 import { gray } from "../../../../command-internal/colors.ts";
 import { currentShellPlatform } from "../../../../command-internal/shell-quote.ts";
-import { withProjectFunctionsEnv } from "../../../../command-internal/stack-functions-env.ts";
+import { withProjectFunctionsConfig } from "../../../../command-internal/stack-functions-env.ts";
 import { statusEnvPointer } from "./start-summary.format.ts";
+import {
+  requestedListenAddress,
+  wideListenAddressWarning,
+} from "../../../../command-internal/stack-listen-address.ts";
 import {
   automaticRuntimeNotice,
   containerEngineName,
@@ -23,6 +28,7 @@ import {
   type StackRuntime,
 } from "../../../../command-internal/stack-runtime.ts";
 import { RuntimeInfo } from "../../../../shared/runtime/runtime-info.service.ts";
+import type { ConfigFormat } from "@supabase/config/effect";
 import { Effect, FileSystem, Fiber, Match, Option, Path, Redacted, Ref, Schema } from "effect";
 import {
   apiRoute,
@@ -38,18 +44,25 @@ import {
 import { Output } from "../../../../shared/output/output.service.ts";
 import { MachineErrorContext } from "../../../../shared/output/machine-error-context.service.ts";
 import {
+  DebugFlag,
   OutputFlag,
   resolveExperimentalWithProjectEnv,
 } from "../../../../command-internal/global-flags.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
-import { readDbToml } from "../../../../command-internal/db-config.toml-read.ts";
+import {
+  type ConfigFileRef,
+  DEFAULT_CONFIG_FILE,
+} from "../../../../command-internal/config-advice.ts";
+import { loadConfigFileRef } from "../../../../command-internal/config-file-ref.ts";
+import { readDbConfig } from "../../../../command-internal/db-config.read.ts";
 import { catalogDatabaseServices } from "../../../../command-internal/stack-catalog-setup.ts";
 import {
   applyStackWebhooksOnly,
   initializeStackDatabase,
   projectCatalogOverlay,
 } from "../../../../command-internal/stack-bootstrap.ts";
+import { checkBucketFileSizeLimits } from "../../../../command-internal/storage-bucket-limits.ts";
 import { stackStorageCredentialsFor } from "../../../../command-internal/stack-storage.ts";
 import {
   hasConfiguredBuckets,
@@ -64,6 +77,7 @@ import { CliConfigKeys } from "../../../../config/cli-config-keys.ts";
 import type { CliConfigMaterialized } from "../../../../config/cli-config-values.service.ts";
 import {
   loadStackConfig,
+  stackConfigSuggestion,
   stackEndpointKey,
   stackMajorVersionKey,
   stackUploadsDir,
@@ -76,14 +90,17 @@ import {
   parseSpecifier,
 } from "../../../../command-internal/stack-lock.ts";
 import {
+  describeStackSelector,
+  failedOutcomesDetail,
+  mapTargetError,
+  otherBranchStacks,
+  rejectStackOutput,
+  selectStack,
+  sharedMemorySuggestion,
   StackApi,
   stackCapabilityForService,
   StackTargetResolver,
-  failedOutcomesDetail,
-  mapTargetError,
-  rejectStackOutput,
-  validateStackTarget,
-} from "../stack.shared.ts";
+} from "../../../../command-internal/stack-target.ts";
 import type { StackStartFlags } from "./start.command.ts";
 import { StackCommandStartError } from "./start.errors.ts";
 import { STACK_START_EXCLUDABLE_CAPABILITIES } from "./start.options.ts";
@@ -122,7 +139,8 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 const portConflictSuggestion = (
   conflict: StackError["conflict"],
   requested: ReadonlyArray<{ readonly service: string; readonly endpoints?: unknown }>,
-  portSaved = false,
+  portSaved: boolean,
+  configFile: ConfigFileRef,
 ): string | undefined => {
   if (conflict === undefined) return undefined;
   const settings = new Map<string, StackEndpointKey>();
@@ -136,23 +154,30 @@ const portConflictSuggestion = (
   }
   const [setting, ...rest] = settings.values();
   if (setting === undefined || rest.length > 0) return undefined;
-  const choice = `Set \`${setting.path}\` in supabase/config.toml (or ${setting.env[0]}) to a free port.`;
+  const choice = `Set \`${setting.path}\` in ${configFile.path} (or ${setting.env[0]}) to a free port.`;
   return portSaved
     ? `${choice} The stack already saved this port (any previous automatic port is released), so the next start uses it once it is free.`
     : choice;
 };
 
+interface StackErrorOptions {
+  readonly portSaved?: boolean;
+  readonly configFile?: ConfigFileRef;
+}
+
 const stackError = (
   cause: { readonly message: string } & Partial<Pick<StackError, "outcomes" | "conflict">>,
   members: ReadonlyArray<{ readonly id?: string; readonly service: string }> = [],
   requested: ReadonlyArray<{ readonly service: string; readonly endpoints?: unknown }> = [],
-  portSaved = false,
+  { portSaved = false, configFile = DEFAULT_CONFIG_FILE }: StackErrorOptions = {},
 ) => {
   const detail = failedOutcomesDetail(cause, (id) => {
     const service = members.find((member) => member.id === id)?.service;
     return service === undefined ? id : `${service} (${id})`;
   });
-  const suggestion = portConflictSuggestion(cause.conflict, requested, portSaved);
+  const suggestion =
+    portConflictSuggestion(cause.conflict, requested, portSaved, configFile) ??
+    sharedMemorySuggestion(`${cause.message}\n${detail ?? ""}`);
   return new StackCommandStartError({
     reason: "stack",
     message: cause.message,
@@ -184,14 +209,13 @@ const stackAcquireError = (
     readonly creating: boolean;
     /** The creations the owner's startup re-plans, already saved when its claim fails. */
     readonly replanned?: ReadonlyArray<ServiceCreationInput>;
+    readonly configFile: ConfigFileRef;
   },
 ) => {
-  const base = stackError(
-    cause,
-    [],
-    runtimeContext.replanned,
-    runtimeContext.replanned !== undefined,
-  );
+  const base = stackError(cause, [], runtimeContext.replanned, {
+    portSaved: runtimeContext.replanned !== undefined,
+    configFile: runtimeContext.configFile,
+  });
   const { selectedRuntime } = runtimeContext;
   if (cause.reason !== "runtime-unavailable" || selectedRuntime === "native") return base;
   return new StackCommandStartError({
@@ -207,34 +231,40 @@ const stackAcquireError = (
   });
 };
 
+const startConfigError = (error: { readonly message: string }) =>
+  new StackCommandStartError({
+    ...(Schema.is(LockResolutionError)(error)
+      ? { reason: "lock" as const }
+      : { reason: "invalid-config" as const, configIssue: "project-config" as const }),
+    message: error.message,
+    suggestion: stackConfigSuggestion(error),
+    cause: error,
+  });
+
 const loadStartConfig = Effect.fn("experimental.stack.start.loadConfig")(
-  function* (
+  (
     projectRoot: string,
-    fs: FileSystem.FileSystem,
-    path: Path.Path,
     selection: ReturnType<typeof lockedSelection>,
     frozen: boolean,
-  ) {
-    const config = yield* loadStackConfig(projectRoot, {
-      selection,
-      frozen,
-      publishesLock: true,
-    });
-    const keys = yield* config.keys;
-    const toml = yield* readDbToml(fs, path, projectRoot);
-    return { config, keys, toml };
-  },
-  Effect.mapError(
-    (error) =>
-      new StackCommandStartError({
-        ...(Schema.is(LockResolutionError)(error)
-          ? { reason: "lock" as const }
-          : { reason: "invalid-config" as const, configIssue: "project-config" as const }),
-        message: error.message,
-        cause: error,
-      }),
-  ),
+    runtime: StackRuntime,
+    publishesLock: boolean,
+  ) => loadStackConfig(projectRoot, { selection, frozen, publishesLock, runtime }),
+  Effect.mapError(startConfigError),
 );
+
+/** What a start that applies its configuration reads beyond the config itself: keys, TLS and the TOML. */
+const resolveStartInputs = Effect.fn("experimental.stack.start.resolveInputs")(function* (
+  config: Effect.Success<ReturnType<typeof loadStartConfig>>,
+  projectRoot: string,
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+) {
+  const keys = yield* config.keys;
+  const toml = yield* readDbConfig(fs, path, projectRoot);
+  /* The pair is read and checked here, before a stack or owner exists. */
+  const apiTls = yield* config.apiTls;
+  return { keys, toml, apiTls };
+}, Effect.mapError(startConfigError));
 
 const sameKinds = (
   left: ReadonlyArray<{ readonly service: string }>,
@@ -274,8 +304,9 @@ const majorVersionOf = (version: string): string => version.split(".")[0] ?? ver
 const orioledbVersionOf = (version: string): string =>
   isOrioledbVersion(version) ? orioledbConfigVersion(version) : "unset";
 
-/** Renders a dotted config key as its `config.toml` section/key pair, e.g. `[db] major_version`. */
-const formatConfigPath = (path: string): string => {
+/** Renders a dotted config key as its TOML section/key pair, e.g. `[db] major_version`; JSON keeps the dotted path. */
+const formatConfigPath = (path: string, format: ConfigFormat): string => {
+  if (format === "json") return path;
   const segments = path.split(".");
   const key = segments.pop();
   return `[${segments.join(".")}] ${key}`;
@@ -285,17 +316,18 @@ const formatConfigPath = (path: string): string => {
 const settingKeyLabel = (
   setting: StackEndpointKey,
   originAt: CliConfigMaterialized["originAt"],
+  format: ConfigFormat,
 ): string => {
   const { tier } = originAt(setting.path);
   return tier === "shell" || tier === "projectEnv"
-    ? (setting.env[0] ?? formatConfigPath(setting.path))
-    : formatConfigPath(setting.path);
+    ? (setting.env[0] ?? formatConfigPath(setting.path, format))
+    : formatConfigPath(setting.path, format);
 };
 
 /**
  * One setting behind an incompatible path, reported as the JSON/stream-json error envelope's
- * `stack_changes` entries (contract documented in `SIDE_EFFECTS.md`). `editable` marks whether `key` is a
- * `config.toml` key or env var the user can revert, or plain wording otherwise.
+ * `stack_changes` entries. `editable` marks whether `key` is a
+ * config key or env var the user can revert, or plain wording otherwise.
  */
 interface StructuredSettingChange {
   readonly service: string;
@@ -313,6 +345,7 @@ const describeSettingChange = (
   requestedCreation: ServiceCreationInput | undefined,
   originAt: CliConfigMaterialized["originAt"],
   databaseFromServices: boolean,
+  format: ConfigFormat,
 ): StructuredSettingChange | ReadonlyArray<StructuredSettingChange> => {
   if (service === "database" && path === "pin") {
     const savedVersion = databaseVersionOf(savedCreation);
@@ -326,7 +359,7 @@ const describeSettingChange = (
         {
           service,
           path,
-          key: "[local.services.database] version",
+          key: formatConfigPath("local.services.database.version", format),
           saved: databaseReleaseOf(savedCreation),
           requested: databaseReleaseOf(requestedCreation),
           editable: true,
@@ -337,7 +370,7 @@ const describeSettingChange = (
       changes.push({
         service,
         path,
-        key: settingKeyLabel(stackMajorVersionKey, originAt),
+        key: settingKeyLabel(stackMajorVersionKey, originAt, format),
         saved: savedMajor,
         requested: requestedMajor,
         editable: true,
@@ -346,7 +379,7 @@ const describeSettingChange = (
       changes.push({
         service,
         path,
-        key: settingKeyLabel(CliConfigKeys.db.orioledbVersion, originAt),
+        key: settingKeyLabel(CliConfigKeys.db.orioledbVersion, originAt, format),
         saved: savedOrioledb,
         requested: requestedOrioledb,
         // A catalog upgrade can retire the saved build, which the config then rejects.
@@ -360,12 +393,12 @@ const describeSettingChange = (
     return {
       service,
       path,
-      key: settingKeyLabel(setting, originAt),
+      key: settingKeyLabel(setting, originAt, format),
       saved: endpointPortLabel(savedCreation?.endpoints, endpointName),
       requested: endpointPortLabel(requestedCreation?.endpoints, endpointName),
       editable: true,
     };
-  // No config.toml key or env var covers this path: name it plainly instead of implying a
+  // No config key or env var covers this path: name it plainly instead of implying a
   // setting the user could edit.
   return {
     service,
@@ -391,6 +424,7 @@ const incompatibleSettingChanges = (
   requested: ReadonlyArray<ServiceCreationInput>,
   originAt: CliConfigMaterialized["originAt"],
   databaseFromServices: boolean,
+  format: ConfigFormat,
 ): ReadonlyArray<StructuredSettingChange> =>
   planned
     .filter((entry) => entry.member && entry.change === "incompatible")
@@ -405,6 +439,7 @@ const incompatibleSettingChanges = (
               requested.find((creation) => creation.service === entry.service),
               originAt,
               databaseFromServices,
+              format,
             ),
           )
         : [],
@@ -428,12 +463,12 @@ const settingChangeLines = (
 const dedupe = (values: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(values)];
 
 /**
- * The exact `supabase stack destroy` invocation that recreates this stack. Always targets
- * `--stack-id`: a `--stack <name>` destroy re-resolves the name against the caller's current
- * `--workdir`, which can point at a different project's stack of the same name. Omits `--yes` on
- * purpose, since destroying deletes local database data (details in `SIDE_EFFECTS.md`).
+ * The exact `supabase stack destroy` invocation that recreates this stack. Always targets the
+ * full ID: a name re-resolves against the caller's current `--workdir`, which can point at a
+ * different project's stack of the same name. Omits `--yes` on purpose, since destroying deletes
+ * local database data.
  */
-const destroyCommandFor = (id: string): string => `supabase stack destroy --stack-id ${id}`;
+const destroyCommandFor = (id: string): string => `supabase stack destroy --stack ${id}`;
 
 /** The revert clause for the editable keys among a rejection's changes, or `undefined` for none. */
 const revertAdvice = (editableKeys: ReadonlyArray<string>): string | undefined =>
@@ -450,6 +485,7 @@ const incompatibleChange = (
   requested: ReadonlyArray<ServiceCreationInput>,
   originAt: CliConfigMaterialized["originAt"],
   databaseFromServices: boolean,
+  format: ConfigFormat,
   stackIdentity: { readonly id: string; readonly name?: string },
   ownerLive: boolean,
 ):
@@ -466,6 +502,7 @@ const incompatibleChange = (
     requested,
     originAt,
     databaseFromServices,
+    format,
   );
   if (changes.length === 0) return undefined;
   const lines = settingChangeLines(changes);
@@ -485,7 +522,7 @@ const incompatibleChange = (
     );
   // A non-editable change blocks start whatever else changed, so destroy is the only way out.
   const suggestion = replannable
-    ? `Run \`supabase stack stop --stack-id ${stackIdentity.id}\`, then \`supabase stack start --stack-id ${stackIdentity.id}\` to apply the new ports.`
+    ? `Run \`supabase stack stop --stack ${stackIdentity.id}\`, then \`supabase stack start --stack ${stackIdentity.id}\` to apply the new ports.`
     : nonEditable.length > 0 || revert === undefined
       ? `This CLI release starts a different ${nonEditable.join(" and ")} than the saved stack. Run ${destroyClause}`
       : `${revert} to keep the stack and its data, or run ${destroyClause}`;
@@ -559,24 +596,18 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
     const resolver = yield* StackTargetResolver;
     const stackApi = yield* StackApi;
     const outputFlag = yield* Effect.serviceOption(OutputFlag);
+    const debug = yield* DebugFlag;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     yield* rejectStackOutput(outputFlag).pipe(
       Effect.mapError(mapTargetError((props) => new StackCommandStartError(props))),
     );
     const exclusions = yield* validateExclusions(flags.exclude);
-    yield* validateStackTarget({
-      stack: Option.getOrUndefined(flags.stack),
-      stackId: Option.getOrUndefined(flags.stackId),
-    }).pipe(Effect.mapError(mapTargetError((props) => new StackCommandStartError(props))));
+    const selected = yield* selectStack(flags.stack);
     const target = yield* resolver
-      .resolve({
-        projectRoot: settings.workdir,
-        ...(Option.isSome(flags.stack) ? { name: flags.stack.value } : {}),
-        ...(Option.isSome(flags.stackId) ? { id: flags.stackId.value } : {}),
-        runtime: flags.runtime,
-      })
+      .resolve({ projectRoot: settings.workdir, ...selected, runtime: flags.runtime })
       .pipe(Effect.mapError(mapTargetError((props) => new StackCommandStartError(props))));
+    const configFile = yield* loadConfigFileRef(target.projectRoot);
     const runtime = yield* RuntimeInfo;
     const selectedRuntime = yield* selectStackRuntime(target.runtime).pipe(
       Effect.mapError(
@@ -600,24 +631,46 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       StepDown: (stepDown) => output.info(stepDown.message),
       NotNeeded: () => Effect.void,
     });
-    // Resolving the lock may rewrite it, so the start config loads at most once.
-    const startConfig = yield* Effect.cached(
-      loadStartConfig(
-        target.projectRoot,
-        fs,
-        path,
-        lockedSelection({ frozen: flags.frozen, output }),
-        flags.frozen,
-      ),
+    // Resolving the lock may rewrite it, so the config loads once. Every start needs it for the
+    // listen address; a start that attaches to a running owner reads its keys, TLS pair and TOML
+    // only if it ends up applying them.
+    const attaching = target.id !== undefined && target.hostRunning;
+    const config = yield* loadStartConfig(
+      target.projectRoot,
+      lockedSelection({ frozen: flags.frozen, output }),
+      flags.frozen,
+      selectedRuntime,
+      !attaching,
     );
-    if (target.id === undefined || !target.hostRunning) yield* startConfig;
-    if (target.id === undefined) yield* ensurePostgresUser;
+    const readInputs = resolveStartInputs(config, target.projectRoot, fs, path);
+    const preloadedInputs = attaching ? undefined : yield* readInputs;
+    // Buckets are seeded only into an empty composition, so only such a start checks their limits.
+    const checkSeededBucketLimits = () =>
+      config.source.storage.enabled && !exclusions.includes("storage")
+        ? checkBucketFileSizeLimits({ config: config.source, document: config.document }).pipe(
+            Effect.mapError(
+              (error) =>
+                new StackCommandStartError({
+                  reason: "invalid-config",
+                  configIssue: "project-config",
+                  message: error.message,
+                  cause: error,
+                }),
+            ),
+          )
+        : Effect.void;
+    if (target.id === undefined) {
+      yield* checkSeededBucketLimits();
+      yield* ensurePostgresUser;
+      const others = yield* otherBranchStacks(target.projectRoot, target.name);
+      if (others !== undefined)
+        yield* output.info(
+          `Creating a new stack for this branch. This project has stacks on other branches: ${others}.`,
+        );
+    }
     const stateRoot = path.join(settings.supabaseHome, "stacks");
     const cacheRoot = path.join(settings.supabaseHome, "cache", "stack");
-    const resolveRequested = (
-      stackId: string,
-      config: Effect.Success<ReturnType<typeof loadStartConfig>>["config"],
-    ) =>
+    const resolveRequested = (stackId: string, warn = true) =>
       Effect.gen(function* () {
         const creations = yield* config.creations(stackId).pipe(
           Effect.mapError(
@@ -630,9 +683,8 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
               }),
           ),
         );
-        return yield* Effect.forEach(
-          selectedCreations(creations, exclusions),
-          withProjectFunctionsEnv,
+        return yield* Effect.forEach(selectedCreations(creations, exclusions), (creation) =>
+          withProjectFunctionsConfig(creation, { warn, debug }),
         ).pipe(
           Effect.mapError(
             (cause) =>
@@ -650,24 +702,27 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
     // before it registers endpoint namespaces from the saved state. An owner that is already live
     // ignores them and keeps applying endpoint changes only after stop and start, so the liveness
     // observed above never decides whether a replacement owner that wins a stop race re-plans. A
-    // configuration that cannot resolve only fails a start whose owner was not running; a lock
-    // failure fails either way.
-    const resolveForReplan = (stackId: string) =>
-      Effect.gen(function* () {
-        const loaded = yield* startConfig;
-        return yield* resolveRequested(stackId, loaded.config);
-      });
+    // configuration whose creations cannot resolve only fails a start whose owner was not running;
+    // a lock failure fails either way, and so does a config that does not load (see the listen
+    // address below).
     const requestedForReplan =
       target.id === undefined
         ? undefined
         : target.hostRunning
-          ? yield* resolveForReplan(target.id).pipe(
+          ? // A running owner ignores these creations, so this resolve stays silent. A start that
+            // applies the env under that owner resolves it again below and warns there.
+            yield* resolveRequested(target.id, false).pipe(
               Effect.catchIf(
                 (error) => error.reason !== "lock",
                 () => Effect.void,
               ),
             )
-          : yield* resolveForReplan(target.id);
+          : yield* resolveRequested(target.id);
+    // The listen address is the one setting every start applies, even to a running owner. It
+    // belongs to the owner this start launches and is never saved. A native start without the
+    // setting asks for loopback, so it fails against a running owner that listens on every
+    // interface until that owner is stopped.
+    const listenAddress = requestedListenAddress(selectedRuntime, config.listenAddress);
     const startupComplete = yield* Ref.make(false);
     const stack = yield* Effect.acquireRelease(
       target.id === undefined
@@ -677,6 +732,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
             cacheRoot,
             runtime: selectedRuntime,
             startOwner: true,
+            ...(listenAddress === undefined ? {} : { listenAddress }),
             ...(target.name === undefined ? {} : { name: target.name }),
           })
         : stackApi.open({
@@ -684,6 +740,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
             stateRoot,
             cacheRoot,
             startOwner: true,
+            ...(listenAddress === undefined ? {} : { listenAddress }),
             ...(requestedForReplan === undefined ? {} : { requestedCreations: requestedForReplan }),
           }),
       (stack) =>
@@ -694,7 +751,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
               : stack.stop.pipe(
                   Effect.catch((error) =>
                     output.raw(
-                      `Failed to stop stack host ${stack.id}: ${error.message}. Run supabase stack stop --stack-id ${stack.id} to stop it.\n`,
+                      `Failed to stop stack host ${stack.id}: ${error.message}. Run supabase stack stop --stack ${stack.id} to stop it.\n`,
                       "stderr",
                     ),
                   ),
@@ -707,6 +764,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
           selectedRuntime,
           runtime,
           creating: target.id === undefined,
+          configFile,
           ...(requestedForReplan === undefined ? {} : { replanned: requestedForReplan }),
         }),
       ),
@@ -715,15 +773,19 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       {
         explicitWorkdir: settings.explicitWorkdir,
         projectRoot: target.projectRoot,
-        ...(Option.isSome(flags.stack) ? { stack: flags.stack.value } : {}),
-        ...(Option.isSome(flags.stackId) ? { stackId: stack.id } : {}),
+        /* A stack selected by ID keeps its full ID, which stays unique as more stacks are added. */
+        ...(target.name !== undefined
+          ? { stack: target.name }
+          : selected.stack === undefined
+            ? {}
+            : { stack: stack.id }),
       },
       currentShellPlatform(),
     );
     // Set once a fully stopped stack's owner reports the endpoint changes it applied at its own
     // startup; a stack that was already running never re-plans, so this stays empty for it.
     let endpointChanges: ReadonlyArray<EndpointPortChange> = [];
-    const reportReady = (report: Effect.Success<ReturnType<typeof startReport>>, message: string) =>
+    const printReady = (report: Effect.Success<ReturnType<typeof startReport>>, message: string) =>
       Effect.gen(function* () {
         const credentials = yield* summaryCredentials(stack.credentials.get, output.warn);
         const connections = stackConnections(
@@ -755,8 +817,20 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
           `\n${renderStackSummary(report.views, credentials)}\n${gray(`Runtime: ${selectedRuntime}`, process.stdout)}\nRun ${statusPointer} to export these values as environment variables.\n`,
         );
       });
+    const reportReady = (report: Effect.Success<ReturnType<typeof startReport>>, message: string) =>
+      Effect.gen(function* () {
+        const warning = yield* wideListenAddressWarning(stack, selectedRuntime).pipe(
+          Effect.mapError(stackError),
+        );
+        yield* printReady(report, message);
+        if (warning !== undefined) yield* output.warn(warning);
+      });
+    const named = describeStackSelector(selected);
+    const selectedFlags = named === undefined ? "" : ` ${named.flags}`;
     const runtimeNotice =
-      target.id === undefined ? automaticRuntimeNotice(target.runtime, selectedRuntime) : undefined;
+      target.id === undefined
+        ? automaticRuntimeNotice(target.runtime, selectedRuntime, selectedFlags)
+        : undefined;
     if (runtimeNotice !== undefined) yield* output.info(runtimeNotice);
     const existingServices = yield* stack.services.list.pipe(Effect.mapError(stackError));
     const composition = yield* stack.composition.describe.pipe(Effect.mapError(stackError));
@@ -854,10 +928,16 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
         message: "A standalone database exists outside the saved stack composition",
         suggestion: "Destroy the standalone database before starting this stack.",
       });
-    const { config, keys, toml } = yield* startConfig;
-    // Reuses the creations already resolved for the re-plan above instead of reading the
-    // Functions dotenv a second time; only a new or already-running stack has none yet.
-    const requested = requestedForReplan ?? (yield* resolveRequested(stack.id, config));
+    const { keys, toml, apiTls } = preloadedInputs ?? (yield* readInputs);
+    if (target.id !== undefined && composition.members.length === 0)
+      yield* checkSeededBucketLimits();
+    // Reuses the creations resolved for a fresh owner's re-plan above instead of reading the
+    // Functions dotenv a second time. A new stack has none yet, and a live owner's were resolved
+    // silently, so both resolve here with warnings.
+    const requested =
+      requestedForReplan === undefined || target.hostRunning
+        ? yield* resolveRequested(stack.id)
+        : requestedForReplan;
     if (studioNeedsRest(requested))
       return yield* new StackCommandStartError({
         reason: "flags",
@@ -934,6 +1014,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       requested,
       config.originAt,
       databasePublishedBy(config.source),
+      configFile.format,
       stackIdentity,
       target.hostRunning,
     );
@@ -959,8 +1040,8 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
           continue;
         const status = yield* stack.services.get(candidate.id).pipe(
           Effect.flatMap((instance) => instance.status),
-          Effect.map(Option.some),
-          Effect.catchTag("StackError", () => Effect.succeed(Option.none())),
+          Effect.asSome,
+          Effect.catchTag("StackError", () => Effect.succeedNone),
         );
         if (
           Option.isSome(status) &&
@@ -989,11 +1070,12 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       .supabase(requested, {
         keys,
         eager: flags.eager,
+        ...(apiTls === undefined ? {} : { apiTls }),
         ...(reuseIds.length === 0 ? {} : { reuseIds }),
       })
       .pipe(
         Effect.tapError((error) => starting.fail(error.message)),
-        Effect.mapError((error) => stackError(error, requested, requested)),
+        Effect.mapError((error) => stackError(error, requested, requested, { configFile })),
       );
     if (initialComposition) {
       const existingIds = new Set(existingServices.map(({ id }) => id));
@@ -1007,7 +1089,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
             instance.destroy.pipe(
               Effect.catch((error) =>
                 output.raw(
-                  `Failed to remove initial ${instance.service} instance ${instance.id}: ${error.message}. Run supabase stack destroy --stack-id ${stack.id} before retrying.\n`,
+                  `Failed to remove initial ${instance.service} instance ${instance.id}: ${error.message}. Run supabase stack destroy --stack ${stack.id} before retrying.\n`,
                   "stderr",
                 ),
               ),
@@ -1017,7 +1099,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       }).pipe(
         Effect.catch((error) =>
           output.raw(
-            `Failed to clean up initial stack ${stack.id}: ${error.message}. Run supabase stack destroy --stack-id ${stack.id} before retrying.\n`,
+            `Failed to clean up initial stack ${stack.id}: ${error.message}. Run supabase stack destroy --stack ${stack.id} before retrying.\n`,
             "stderr",
           ),
         ),
@@ -1043,11 +1125,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
             { concurrency: "unbounded" },
           )
         : [];
-    yield* database.start.pipe(
-      Effect.tapError((error) => starting.fail(error.message)),
-      Effect.mapError(stackError),
-    );
-    yield* database.ready.pipe(
+    yield* startDatabaseOrStop(database).pipe(
       Effect.tapError((error) => starting.fail(error.message)),
       Effect.mapError(stackError),
     );
@@ -1074,15 +1152,16 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
           databaseServices: catalogDatabaseServices(requested),
           selection: config.selection,
         },
-        overlay: projectCatalogOverlay(toml, target.projectRoot),
-        ...(migrations === undefined ? {} : { migrations }),
+        ...(migrations === undefined
+          ? {}
+          : { overlay: projectCatalogOverlay(toml, target.projectRoot), migrations }),
       }).pipe(
         Effect.tapError((error) => starting.fail(error.message)),
         Effect.mapError(stackError),
       );
     }
     if (!initialComposition)
-      yield* applyStackWebhooksOnly(database, toml.webhooksEnabled).pipe(
+      yield* applyStackWebhooksOnly(database, toml.webhooksEnabled, stack.id).pipe(
         Effect.tapError((error) => starting.fail(error.message)),
         Effect.mapError(stackError),
       );
@@ -1104,9 +1183,11 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
             Effect.tapError((error) => starting.fail(error.message)),
             Effect.mapError(stackError),
           );
+          const apiTls = yield* stack.apiTls.get.pipe(Effect.mapError(stackError));
           const credentials = yield* stackStorageCredentialsFor(
             storage,
             stackCredentials.serviceRoleKey,
+            apiTls?.cert,
           ).pipe(Effect.mapError(stackError));
           yield* seedBucketsRun({
             projectRef: "",
@@ -1119,13 +1200,14 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
             resolvedConfig: { config: context.config, document: context.document },
             projectEnvValues: toml.projectEnv,
             workdir: target.projectRoot,
+            configFile,
           }).pipe(Effect.mapError(stackError));
         }
       }
     }
     yield* stack.composition.start.pipe(
       Effect.tapError((error) => starting.fail(error.message)),
-      Effect.mapError((error) => stackError(error, members, requested)),
+      Effect.mapError((error) => stackError(error, members, requested, { configFile })),
     );
     yield* Effect.forEach(preparation, (fiber) => Fiber.join(fiber));
     yield* Ref.set(startupComplete, true);

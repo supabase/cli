@@ -1,10 +1,11 @@
 import { BunServices } from "@effect/platform-bun";
-import { describe, expect, it } from "@effect/vitest";
+import { afterEach, describe, expect, it } from "@effect/vitest";
 import {
   Cause,
   ConfigProvider,
   Effect,
   Exit,
+  Fiber,
   FileSystem,
   Layer,
   Option,
@@ -15,6 +16,7 @@ import {
   Stdio,
 } from "effect";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import { vi } from "vitest";
 
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
@@ -33,6 +35,7 @@ import {
   mockCommandPlatformApi,
   mockTelemetryStateTracked,
   useTempWorkdir,
+  withEmptyConfigEnv,
 } from "../../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import {
@@ -44,7 +47,6 @@ import { ProfileFlag, YesFlag } from "../../../command-internal/global-flags.ts"
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
 import { prepareCliArgs } from "../../../shared/cli/run.ts";
-import { EventUpgradeSuggested } from "../../../shared/telemetry/event-catalog.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
 import type { SsoUpdateFlags } from "./update.command.ts";
 import { ssoUpdate } from "./update.handler.ts";
@@ -65,6 +67,47 @@ const RESPONSE_PROVIDER = {
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+/* When set, Keychain reads wait for approval, like a pending macOS Keychain dialog. */
+let heldKeychain:
+  | {
+      reads: number;
+      signal?: AbortSignal;
+      readonly started: PromiseWithResolvers<void>;
+      readonly approved: PromiseWithResolvers<void>;
+    }
+  | undefined;
+
+vi.mock("@napi-rs/keyring", () => ({
+  AsyncEntry: class {
+    async getPassword(signal?: AbortSignal): Promise<string | null> {
+      if (heldKeychain === undefined) return null;
+      heldKeychain.reads++;
+      heldKeychain.signal = signal;
+      heldKeychain.started.resolve();
+      await heldKeychain.approved.promise;
+      return null;
+    }
+  },
+}));
+
+/* A timed-out held read must not leave later tests' Keychain reads waiting. */
+afterEach(() => {
+  heldKeychain?.approved.resolve();
+  heldKeychain = undefined;
+});
+
+/* Reports a non-WSL host, so the Keychain read runs on every host. */
+const nonWslFileSystem = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.map(FileSystem.FileSystem, (real) =>
+    FileSystem.FileSystem.of({
+      ...real,
+      exists: (file) =>
+        file === "/proc/sys/kernel/osrelease" ? Effect.succeed(false) : real.exists(file),
+    }),
+  ),
+).pipe(Layer.provide(BunServices.layer));
+
 const tempRoot = useTempWorkdir("supabase-sso-update-int-");
 
 const OTHER_REF = "qrstuvwxyzabcdefghij";
@@ -81,7 +124,6 @@ interface SetupOpts {
   getBody?: unknown;
   putStatus?: number;
   putBody?: unknown;
-  upgradeGate?: "gated" | "notGated";
   /**
    * Raw argv the handler sees via `Stdio.Stdio`, driving the raw-argv
    * scan behind the arity, mutex, and value-reconciliation checks. Keep in
@@ -121,7 +163,6 @@ function setup(opts: SetupOpts = {}) {
   const telemetry = mockTelemetryStateTracked();
   const cache = mockLinkedProjectCacheTracked();
 
-  const gate = opts.upgradeGate;
   const getStatus = opts.getStatus ?? 200;
   const getBody = opts.getBody ?? EXISTING_PROVIDER;
   const putStatus = opts.putStatus ?? 200;
@@ -136,41 +177,6 @@ function setup(opts: SetupOpts = {}) {
         }
         if (request.method === "PUT")
           return Effect.succeed(jsonResponse(request, putStatus, putBody));
-      }
-      if (url.endsWith(`/v1/projects/${VALID_REF}`)) {
-        if (gate === undefined) return Effect.succeed(jsonResponse(request, 404, {}));
-        return Effect.succeed(
-          jsonResponse(request, 200, {
-            id: VALID_REF,
-            ref: VALID_REF,
-            organization_id: "org-id",
-            organization_slug: "acme",
-            name: "Test",
-            region: "us-east-1",
-            created_at: "2023-01-01T00:00:00Z",
-            status: "ACTIVE_HEALTHY",
-            database: {
-              host: "db.example.com",
-              version: "15",
-              postgres_engine: "15",
-              release_channel: "ga",
-            },
-          }),
-        );
-      }
-      if (url.includes("/v1/organizations/acme/entitlements")) {
-        return Effect.succeed(
-          jsonResponse(request, 200, {
-            entitlements: [
-              {
-                feature: { key: "auth.saml_2", type: "boolean" },
-                hasAccess: gate === "notGated",
-                type: "boolean",
-                config: { enabled: false },
-              },
-            ],
-          }),
-        );
       }
       return Effect.succeed(jsonResponse(request, 404, {}));
     },
@@ -355,7 +361,6 @@ describe("sso update integration", () => {
       }
       expect(api.requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
         `GET ${DEFAULT_API_URL}/v1/projects/${VALID_REF}/config/auth/sso/providers/${VALID_PROVIDER_ID}`,
-        `GET ${DEFAULT_API_URL}/v1/projects/${VALID_REF}`,
       ]);
       assertPermissionDrift({ command: "sso update", requests: api.requests });
     }).pipe(Effect.provide(layer));
@@ -1362,6 +1367,23 @@ describe("sso update integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect(
+    "renders the dedicated-scope URLs taken from the provider fetched before the PUT",
+    () => {
+      const { layer, out } = setup({
+        getBody: {
+          ...EXISTING_PROVIDER,
+          saml: { entity_id: "https://example.com", dedicated_scope: true },
+        },
+      });
+      return Effect.gen(function* () {
+        yield* ssoUpdate(defaultFlags);
+        expect(out.stdoutText).toContain(`/auth/v1/sso/${VALID_PROVIDER_ID}/saml/acs`);
+        expect(out.stdoutText).toContain(`/auth/v1/sso/${VALID_PROVIDER_ID}/saml/metadata`);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   it.effect("a GET body that fails the provider schema aborts before the PUT", () => {
     const { layer, api } = setup({
       getBody: { id: VALID_PROVIDER_ID, domains: ["not-an-object"] },
@@ -1380,24 +1402,29 @@ describe("sso update integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("PUT 4xx + gated entitlement → unexpected error + cli_upgrade_suggested", () => {
-    // suggestUpgrade fires only on 4xx.
-    const { layer, analytics } = setup({
-      putStatus: 403,
-      putBody: { error: "forbidden" },
-      upgradeGate: "gated",
+  it.effect("fails with the plan-gate entitlement on an enveloped 402 from the PUT", () => {
+    const { layer, api } = setup({
+      putStatus: 402,
+      putBody: {
+        message: "This feature requires the Pro, Team, or Enterprise organization plan.",
+        error: {
+          code: "entitlement_required",
+          feature: "auth.saml_2",
+          upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+        },
+      },
     });
     return Effect.gen(function* () {
-      const exit = yield* Effect.exit(ssoUpdate(defaultFlags));
-      expect(Exit.isFailure(exit)).toBe(true);
-      if (Exit.isFailure(exit)) {
-        const dump = Cause.pretty(exit.cause);
-        expect(dump).toContain("SsoUpdateUnexpectedStatusError");
-        expect(dump).toContain(
-          'unexpected error fetching identity provider: {"error":"forbidden"}',
-        );
-      }
-      expect(analytics.captured.some((c) => c.event === EventUpgradeSuggested)).toBe(true);
+      const error = yield* Effect.flip(ssoUpdate(defaultFlags));
+      expect(error).toMatchObject({
+        entitlement: {
+          feature: "auth.saml_2",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
+        },
+      });
+      expect(api.requests.map(({ method }) => method)).toEqual(["GET", "PUT"]);
+      assertPermissionDrift({ command: "sso update", requests: api.requests });
     }).pipe(Effect.provide(layer));
   });
 
@@ -1625,6 +1652,47 @@ describe("sso update integration", () => {
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
+  /* Without `Effect.interruptible`, the cache fill waits on the Keychain read and this hangs. */
+  it.effect(
+    "profile emulation: Ctrl-C during the reconciled Keychain read skips the cache fill",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* writeProfileYaml("first-ctrlc.yml", "http://first.example");
+        const second = yield* writeProfileYaml("second-ctrlc.yml", "http://second.example");
+        const { layer, api, cache } = setup({
+          accessToken: Option.none(),
+          cliArgs: ["sso", "update", VALID_PROVIDER_ID, "--profile", first, "--profile", second],
+          profileFlag: first,
+        });
+        const held: NonNullable<typeof heldKeychain> = {
+          reads: 0,
+          started: Promise.withResolvers<void>(),
+          approved: Promise.withResolvers<void>(),
+        };
+        heldKeychain = held;
+        return yield* Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(
+            withEmptyConfigEnv(ssoUpdate(defaultFlags)).pipe(Effect.provide(nonWslFileSystem)),
+          );
+          yield* Effect.promise(() => held.started.promise);
+          yield* Fiber.interrupt(fiber);
+          expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
+          expect(held.signal?.aborted).toBe(true);
+          expect(held.reads).toBe(1);
+          expect(cache.cacheCount).toBe(0);
+          expect(api.requests).toHaveLength(0);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              held.approved.resolve();
+              heldKeychain = undefined;
+            }),
+          ),
+          Effect.provide(layer),
+        );
+      }).pipe(Effect.provide(BunServices.layer)),
+  );
+
   it.effect("profile emulation: the missing-token gate fires AFTER the mutex check", () =>
     Effect.gen(function* () {
       const first = yield* writeProfileYaml("first-order.yml", "http://first.example");
@@ -1678,44 +1746,6 @@ describe("sso update integration", () => {
         expect(api.requests.length).toBe(0);
       }).pipe(Effect.provide(layer));
     },
-  );
-
-  it.effect(
-    "profile emulation: a gated 4xx on the reconciled GET sends the fallback gate requests to the reconciled host",
-    () =>
-      Effect.gen(function* () {
-        const first = yield* writeProfileYaml("first-gate.yml", "http://first.example");
-        const second = yield* writeProfileYaml("second-gate.yml", "http://second.example");
-        const { layer, api } = setup({
-          getStatus: 403,
-          getBody: {},
-          upgradeGate: "gated",
-          cliArgs: ["sso", "update", VALID_PROVIDER_ID, "--profile", first, "--profile", second],
-          profileFlag: first,
-        });
-        return yield* Effect.gen(function* () {
-          const exit = yield* Effect.exit(ssoUpdate(defaultFlags));
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            const classified = classifyCliCauseActionability(exit.cause);
-            expect(classified.error_kind).toBe("user_actionable");
-            expect(classified.error_category).toBe("plan_limit");
-            expect(classified.suggestion_type).toBe("upgrade_plan");
-          }
-          const project = api.requests.find((r) => r.url.endsWith(`/v1/projects/${VALID_REF}`));
-          const entitlements = api.requests.find((r) => r.url.includes("/entitlements"));
-          expect(project?.url).toBe(`http://second.example/v1/projects/${VALID_REF}`);
-          expect(entitlements?.url).toBe(
-            "http://second.example/v1/organizations/acme/entitlements",
-          );
-          expect(api.requests.some((r) => r.url.startsWith("http://first.example/"))).toBe(false);
-          assertPermissionDrift({
-            command: "sso update",
-            requests: api.requests,
-            apiUrl: "http://second.example",
-          });
-        }).pipe(Effect.provide(layer));
-      }).pipe(Effect.provide(BunServices.layer)),
   );
 
   it.effect("profile emulation: the LoadProfile failure loses to the arity check", () => {

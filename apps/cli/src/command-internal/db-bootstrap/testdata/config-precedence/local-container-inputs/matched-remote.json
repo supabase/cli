@@ -5,8 +5,9 @@
     "dbHealthTimeoutSeconds": 120,
     "majorVersion": 17,
     "orioledbVersion": null,
-    "postgresConfigImage": "supabase/postgres:17.11.0.006",
-    "postgresImage": "supabase/postgres:17.11.0.006",
+    "postgresConfigImage": "<DEFAULT_POSTGRES_IMAGE>",
+    "postgresImage": "<DEFAULT_POSTGRES_IMAGE>",
+    "postgresMajorVersion": 17,
     "realtimeEnabledForSetup": true,
     "realtimeIpVersion": "IPv4",
     "realtimeMaxHeaderLength": 4096,
@@ -32,7 +33,7 @@
   "experimental": false,
   "networkId": "supabase_network_abcdefghijklmnopqrst",
   "postgresSpecBase": {
-    "configImage": "supabase/postgres:17.11.0.006",
+    "configImage": "<DEFAULT_POSTGRES_IMAGE>",
     "db": {
       "health_timeout": "2m",
       "major_version": 17,
@@ -94,7 +95,9 @@
   "projectEnvValues": {},
   "projectId": "abcdefghijklmnopqrst",
   "resolvePostgresImage": {
-    "~effect/Effect/args": {}
+    "~effect/Effect/args": {
+      "~effect/Effect/args": {}
+    }
   },
   "setup": {
     "anonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0",
@@ -138,6 +141,7 @@
           "notification": {},
           "otp_expiry": 3600,
           "otp_length": 6,
+          "require_current_password": false,
           "secure_password_change": false,
           "smtp": {
             "enabled": false

@@ -72,7 +72,7 @@ describe("globalFlagValues", () => {
 
   it.live("only includes flags whose service was actually provided", () => {
     return globalFlagValues.pipe(
-      Effect.provide(Layer.succeed(DebugFlag, true)),
+      Effect.provideService(DebugFlag, true),
       Effect.tap((values) =>
         Effect.sync(() => {
           expect(values).toEqual({ debug: true });

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -64,15 +64,27 @@ import { functionsLocalConfigLoader } from "../../../command-internal/functions-
 import {
   ConflictingFunctionDeployFlagsError,
   FunctionImportMapSyntaxError,
+  FunctionsDeployFailedError,
   InvalidFunctionDeploySlugError,
   NoFunctionsToDeployError,
 } from "../../../shared/functions/deploy.errors.ts";
 import { FunctionsApiStatusError } from "../../../shared/functions/functions-api.errors.ts";
+import { normalizeCliError } from "../../../shared/output/normalize-error.ts";
+import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { CommandPlatformApi } from "../../../auth/command-platform-api.service.ts";
-import { functionsDeploy } from "./deploy.handler.ts";
-import type { FunctionsDeployFlags } from "./deploy.command.ts";
+import { deployExecution, type FunctionsDeployFlags } from "./deploy.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+
 import { branchRow } from "../../../../tests/helpers/remote-selection.ts";
+
+const functionsDeploy = (flags: FunctionsDeployFlags) =>
+  CommandExecutor.use((executor) => executor.run(deployExecution, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["functions", "deploy"])]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -125,7 +137,16 @@ const deployedFunction = (slug: string) => ({
 const removeTempRoot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   yield* fs.remove(tempRoot.current, { recursive: true, force: true });
-}).pipe(Effect.provide(BunServices.layer), Effect.orDie);
+}).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]), Effect.orDie);
+
+// Each sleep advances the test clock itself, so retry backoff costs no real time.
+const withAdvancingClock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(TestClock.testClockWith(Effect.succeed), (clock) =>
+    Effect.provideService(effect, Clock.Clock, {
+      ...clock,
+      sleep: (duration) => clock.adjust(duration),
+    }),
+  );
 
 const writeCliConfig = Effect.fnUntraced(function* (
   cwd: string,
@@ -179,7 +200,7 @@ function mockDockerBundleSpawner() {
       const outputPath = resolveDockerOutputPath(record.args);
       yield* fs.makeDirectory(path.dirname(outputPath), { recursive: true });
       yield* fs.writeFileString(outputPath, "eszip-test-output");
-    }).pipe(Effect.provide(BunServices.layer), Effect.orDie);
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]), Effect.orDie);
   return mockChildProcessSpawner(spawnerOpts);
 }
 
@@ -475,7 +496,9 @@ describe("functions deploy", () => {
           cliSettings: mockCommandSettings({ workdir: tempRoot.current, projectId: Option.none() }),
           runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
         }),
-        commandRuntimeLayer(["functions", "deploy"]).pipe(Layer.provide(BunServices.layer)),
+        commandRuntimeLayer(["functions", "deploy"]).pipe(
+          Layer.provide([BunServices.layer, BunCrypto.layer]),
+        ),
         approvedHostedMutation,
         cliArgsLayer(prepareCliArgs(rootCommandForFeatures(), args)).pipe(
           Layer.provideMerge(Stdio.layerTest({ args: Effect.succeed(args) })),
@@ -763,9 +786,13 @@ describe("functions deploy", () => {
     handler: ApiHandler,
     args: ReadonlyArray<string> = ["functions", "deploy", "hello-world", "--use-api"],
     rateLimitNotices?: Queue.Enqueue<string>,
+    apiMaxRetries = Option.none<number>(),
   ) {
     const out = mockOutput({ format: "text" });
-    const api = mockCommandPlatformApi({ handler });
+    const api = mockCommandPlatformApi({
+      handler,
+      clientMaxRetries: Option.getOrElse(apiMaxRetries, () => 0),
+    });
     const layer = Layer.mergeAll(
       cliConfigValuesTestLayer,
       buildTestRuntime({
@@ -795,7 +822,7 @@ describe("functions deploy", () => {
                 ).pipe(Layer.provide(out.layer)),
               },
         api,
-        cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+        cliSettings: mockCommandSettings({ workdir: tempRoot.current, apiMaxRetries }),
         runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
       }),
       approvedHostedMutation,
@@ -838,7 +865,7 @@ describe("functions deploy", () => {
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
 
-  it.effect("reports a malformed deno.json with the schema decoder's message", () => {
+  it.effect("reports a malformed deno.json with the parse reason and position", () => {
     const { api, layer } = apiDeployHarness(deployedHelloWorld);
 
     return Effect.gen(function* () {
@@ -854,7 +881,10 @@ describe("functions deploy", () => {
       const error = yield* functionsDeploy(baseFlags).pipe(Effect.flip);
 
       expect(error).toBeInstanceOf(FunctionImportMapSyntaxError);
-      expect(error).toMatchObject({ name: "SyntaxError", message: "Expected a valid JSON string" });
+      expect(error).toMatchObject({
+        name: "SyntaxError",
+        message: "Close brace expected (line 1, column 2)",
+      });
       expect(api.requests.some((request) => request.method === "POST")).toBe(false);
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
@@ -982,6 +1012,49 @@ describe("functions deploy", () => {
         }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
       },
     );
+
+    it.effect("uploads the files a commented deno.jsonc import map points at", () => {
+      const uploaded: Array<{ importMapPath: string; fileNames: Array<string> }> = [];
+      const { layer } = apiDeployHarness((request, recorded) => {
+        if (Predicate.isTagged(request.body, "FormData")) {
+          const metadata = request.body.formData.get("metadata");
+          if (typeof metadata === "string") {
+            uploaded.push({
+              importMapPath: JSON.parse(metadata).import_map_path,
+              fileNames: request.body.formData
+                .getAll("file")
+                .flatMap((part) => (part instanceof File ? [part.name] : [])),
+            });
+          }
+        }
+        return deployedHelloWorld(request, recorded);
+      });
+
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        yield* writeCliConfig(tempRoot.current);
+        yield* writeLocalFunction(tempRoot.current, "hello-world");
+        yield* fs.remove(`${functionDir("hello-world")}/deno.json`);
+        yield* fs.makeDirectory(`${tempRoot.current}/supabase/shared`, { recursive: true });
+        yield* fs.writeFileString(`${tempRoot.current}/supabase/shared/helper.ts`, "export {}\n");
+        yield* fs.writeFileString(
+          `${functionDir("hello-world")}/deno.jsonc`,
+          `{
+  // shared helper
+  "imports": {
+    "helper": "../../shared/helper.ts", /* trailing comma follows */
+  },
+}
+`,
+        );
+
+        yield* functionsDeploy(baseFlags);
+
+        expect(uploaded).toHaveLength(1);
+        expect(uploaded[0]?.importMapPath).toBe("supabase/functions/hello-world/deno.jsonc");
+        expect(uploaded[0]?.fileNames).toContain("supabase/shared/helper.ts");
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
 
     it.effect("deploys with deno.json when the function directory has both files", () => {
       const { importMapPaths, layer } = harnessRecordingImportMapPaths();
@@ -1187,6 +1260,43 @@ describe("functions deploy", () => {
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
 
+  it.effect("fails a 402 envelope on an API deploy as a plan-limit error", () => {
+    const entitlement = {
+      feature: "function.max_count",
+      upgrade_url:
+        "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
+    };
+    const { layer } = apiDeployHarness((request) =>
+      Effect.succeed(
+        request.method === "GET"
+          ? jsonResponse(request, 200, [])
+          : jsonResponse(request, 402, {
+              message: "Function limit reached for your plan",
+              error: {
+                code: "entitlement_required",
+                ...entitlement,
+                upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+              },
+            }),
+      ),
+    );
+
+    return Effect.gen(function* () {
+      yield* writeCliConfig(tempRoot.current);
+      yield* writeLocalFunction(tempRoot.current, "hello-world");
+
+      const error = yield* functionsDeploy(baseFlags).pipe(Effect.flip);
+
+      expect(error).toBeInstanceOf(FunctionsApiStatusError);
+      expect(error).toMatchObject({
+        status: 402,
+        entitlement,
+        message: expect.stringContaining(entitlement.upgrade_url),
+      });
+      expect(classifyCliCauseActionability(Cause.fail(error)).error_category).toBe("plan_limit");
+    }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+  });
+
   it.effect("retries a rate-limited deploy only through the command's own loop", () => {
     let deployAttempts = 0;
     const { layer, out, api } = apiDeployHarness((request) => {
@@ -1218,6 +1328,112 @@ describe("functions deploy", () => {
       yield* functionsDeploy(baseFlags);
 
       expect(api.requests.filter((request) => request.method === "POST")).toHaveLength(2);
+      expect(out.stderrText).toContain("Rate limit exceeded while deploying function hello-world.");
+    }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+  });
+
+  it.effect("caps a failed function list at SUPABASE_API_MAX_RETRIES", () => {
+    const { layer, api } = apiDeployHarness(
+      (request) => Effect.succeed(jsonResponse(request, 500, { message: "boom" })),
+      undefined,
+      undefined,
+      Option.some(2),
+    );
+
+    return Effect.gen(function* () {
+      yield* writeCliConfig(tempRoot.current);
+      yield* writeLocalFunction(tempRoot.current, "hello-world");
+
+      const error = yield* functionsDeploy(baseFlags).pipe(withAdvancingClock, Effect.flip);
+
+      expect(error).toMatchObject({ status: 500 });
+      expect(
+        api.requests.filter((request) => request.url.endsWith(`/${VALID_REF}/functions`)),
+      ).toHaveLength(3);
+    }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+  });
+
+  it.effect("caps the prune function list at SUPABASE_API_MAX_RETRIES", () => {
+    const { layer, api } = apiDeployHarness(
+      (request) => Effect.succeed(jsonResponse(request, 500, { message: "boom" })),
+      ["functions", "deploy", "hello-world", "--use-api", "--no-verify-jwt", "--prune"],
+      undefined,
+      Option.some(2),
+    );
+
+    return Effect.gen(function* () {
+      yield* writeCliConfig(tempRoot.current);
+      yield* writeLocalFunction(tempRoot.current, "hello-world");
+
+      const error = yield* functionsDeploy({ ...baseFlags, noVerifyJwt: true, prune: true }).pipe(
+        withAdvancingClock,
+        Effect.flip,
+      );
+
+      expect(error).toMatchObject({ status: 500 });
+      expect(
+        api.requests.filter((request) => request.url.endsWith(`/${VALID_REF}/functions`)),
+      ).toHaveLength(3);
+    }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+  });
+
+  it.effect(
+    "waits out a long rate limit on the function list when SUPABASE_API_MAX_RETRIES is set",
+    () => {
+      const { layer, api, out } = apiDeployHarness(
+        (request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response("{}", { status: 429, headers: { "retry-after": "30" } }),
+            ),
+          ),
+        undefined,
+        undefined,
+        Option.some(1),
+      );
+
+      return Effect.gen(function* () {
+        yield* writeCliConfig(tempRoot.current);
+        yield* writeLocalFunction(tempRoot.current, "hello-world");
+
+        const error = yield* functionsDeploy(baseFlags).pipe(withAdvancingClock, Effect.flip);
+
+        expect(error).toMatchObject({ status: 429 });
+        expect(
+          api.requests.filter((request) => request.url.endsWith(`/${VALID_REF}/functions`)),
+        ).toHaveLength(2);
+        expect(out.stderrText).toContain(
+          "Rate limit exceeded while listing functions. Retrying in 30s.",
+        );
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    },
+  );
+
+  it.effect("caps a rate-limited deploy at SUPABASE_API_MAX_RETRIES", () => {
+    const { layer, api, out } = apiDeployHarness(
+      (request) =>
+        Effect.succeed(
+          request.method === "GET"
+            ? jsonResponse(request, 200, [])
+            : HttpClientResponse.fromWeb(
+                request,
+                new Response("{}", { status: 429, headers: { "retry-after": "0" } }),
+              ),
+        ),
+      undefined,
+      undefined,
+      Option.some(2),
+    );
+
+    return Effect.gen(function* () {
+      yield* writeCliConfig(tempRoot.current);
+      yield* writeLocalFunction(tempRoot.current, "hello-world");
+
+      const error = yield* functionsDeploy(baseFlags).pipe(Effect.flip);
+
+      expect(error).toMatchObject({ status: 429 });
+      expect(api.requests.filter((request) => request.method === "POST")).toHaveLength(3);
       expect(out.stderrText).toContain("Rate limit exceeded while deploying function hello-world.");
     }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
   });
@@ -1649,6 +1865,8 @@ describe("functions deploy", () => {
         promptConfirmResponses: opts.confirmResponses,
       });
       const api = mockCommandPlatformApi({ handler: opts.handler ?? pruneApiHandler });
+      const cache = mockLinkedProjectCacheTracked();
+      const telemetry = mockTelemetryStateTracked();
       const layer = Layer.mergeAll(
         cliConfigValuesTestLayer,
         buildTestRuntime({
@@ -1661,11 +1879,13 @@ describe("functions deploy", () => {
             stdoutIsTty: opts.interactive ?? false,
           }),
         }),
+        cache.layer,
+        telemetry.layer,
         Layer.succeed(YesFlag, opts.yes),
         Layer.succeed(TargetPolicy, { group: "hosted", consent: "no" }),
         Stdio.layerTest({ args: Effect.succeed(opts.yes ? [...pruneArgs, "--yes"] : pruneArgs) }),
       );
-      return { out, api, layer };
+      return { out, api, cache, telemetry, layer };
     };
 
     const mutations = (api: { readonly requests: ReadonlyArray<{ readonly method: string }> }) =>
@@ -1716,13 +1936,62 @@ describe("functions deploy", () => {
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
+    it.effect.each([
+      { status: 200, enabled: true },
+      { status: 500, enabled: true },
+      { status: 200, enabled: false },
+      { status: 500, enabled: false },
+    ])(
+      "prints the text upload outcome before pruning (enabled: $enabled, DELETE: $status)",
+      ({ status, enabled }) => {
+        const { out, api, layer } = setupPrune({
+          yes: true,
+          handler: (request, recorded) =>
+            request.method === "DELETE" && status === 500
+              ? Effect.succeed(jsonResponse(request, status, { message: "boom" }))
+              : pruneApiHandler(request, recorded),
+        });
+        return Effect.gen(function* () {
+          yield* writeCliConfig(
+            tempRoot.current,
+            `project_id = "test-project"\n[functions.hello-world]\nenabled = ${enabled}\n`,
+          );
+          yield* writeLocalFunction(tempRoot.current, "hello-world");
+
+          const exit = yield* Effect.exit(functionsDeploy({ ...baseFlags, prune: true }));
+
+          expect(Exit.isSuccess(exit)).toBe(status === 200);
+          expect(mutations(api).map(({ method }) => method)).toEqual(
+            enabled ? ["POST", "DELETE"] : ["DELETE"],
+          );
+          expect(
+            out.rawChunks
+              .map(({ text, stream }) => `${stream}: ${stripControlSequences(text.trimEnd())}`)
+              .filter((line) =>
+                /Deployed Functions|Dashboard:|All Functions are up to date|Deleting Function/.test(
+                  line,
+                ),
+              ),
+          ).toEqual([
+            ...(enabled
+              ? [
+                  `stdout: Deployed Functions on project ${VALID_REF}: hello-world`,
+                  `stdout: You can inspect your deployment in the Dashboard: https://supabase.com/dashboard/project/${VALID_REF}/functions`,
+                ]
+              : ["stderr: All Functions are up to date."]),
+            "stderr: Deleting Function: remote-only",
+          ]);
+        }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+      },
+    );
+
     it.effect("emits one json success envelope once the prune has finished", () => {
       let messagesWhenDeleting: number | undefined;
       const { out, layer } = setupPrune({
         yes: true,
         format: "json",
         handler: (request, recorded) => {
-          if (request.method === "DELETE") messagesWhenDeleting = out.messages.length;
+          if (request.method === "DELETE") messagesWhenDeleting = out.stdoutText.length;
           return pruneApiHandler(request, recorded);
         },
       });
@@ -1731,25 +2000,20 @@ describe("functions deploy", () => {
         yield* writeCliConfig(tempRoot.current);
         yield* writeLocalFunction(tempRoot.current, "hello-world");
 
-        yield* functionsDeploy({ ...baseFlags, prune: true }).pipe(withJsonErrorHandling);
+        yield* functionsDeploy({ ...baseFlags, prune: true });
 
         expect(messagesWhenDeleting).toBe(0);
-        expect(out.messages).toEqual([
-          {
-            type: "success",
-            message: "Deployed Functions.",
-            data: {
-              project_ref: VALID_REF,
-              functions: ["hello-world"],
-              dashboard_url: `https://supabase.com/dashboard/project/${VALID_REF}/functions`,
-            },
-          },
-        ]);
+        expect(yield* decodeJson(out.stdoutText)).toEqual({
+          project_ref: VALID_REF,
+          functions: ["hello-world"],
+          dashboard_url: `https://supabase.com/dashboard/project/${VALID_REF}/functions`,
+          message: "Deployed Functions.",
+        });
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
-    it.effect("emits only the failure envelope when the prune fails after a deploy", () => {
-      const { out, api, layer } = setupPrune({
+    it.effect("does not report JSON success when pruning fails after upload", () => {
+      const { out, api, cache, telemetry, layer } = setupPrune({
         yes: true,
         format: "json",
         handler: (request, recorded) =>
@@ -1762,11 +2026,19 @@ describe("functions deploy", () => {
         yield* writeCliConfig(tempRoot.current);
         yield* writeLocalFunction(tempRoot.current, "hello-world");
 
-        yield* functionsDeploy({ ...baseFlags, prune: true }).pipe(withJsonErrorHandling);
+        const error = yield* functionsDeploy({ ...baseFlags, prune: true }).pipe(Effect.flip);
 
-        expect(api.requests.some((request) => request.method === "POST")).toBe(true);
-        expect(out.messages.map((message) => message.type)).toEqual(["fail"]);
-        expect(out.failures[0]?.message).toContain("unexpected delete function status 500");
+        expect(error).toBeInstanceOf(FunctionsApiStatusError);
+        expect(mutations(api).map((request) => request.method)).toEqual(["POST", "DELETE"]);
+        expect(out.stdoutText).toBe("");
+        expect(cache.cachedRef).toBe(VALID_REF);
+        expect(cache.cacheCount).toBe(1);
+        expect(telemetry.flushCount).toBe(1);
+        expect(out.failures).toEqual([
+          expect.objectContaining({
+            message: expect.stringContaining("unexpected delete function status 500"),
+          }),
+        ]);
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
@@ -1776,7 +2048,7 @@ describe("functions deploy", () => {
         yes: true,
         format: "json",
         handler: (request, recorded) => {
-          if (request.method === "DELETE") messagesWhenDeleting = out.messages.length;
+          if (request.method === "DELETE") messagesWhenDeleting = out.stdoutText.length;
           return pruneApiHandler(request, recorded);
         },
       });
@@ -1790,12 +2062,12 @@ describe("functions deploy", () => {
         );
         yield* writeLocalFunction(tempRoot.current, "hello-world");
 
-        yield* functionsDeploy({ ...baseFlags, prune: true }).pipe(withJsonErrorHandling);
+        yield* functionsDeploy({ ...baseFlags, prune: true });
 
         expect(messagesWhenDeleting).toBe(0);
-        expect(out.messages.map((message) => [message.type, message.message])).toEqual([
-          ["success", "All Functions are up to date."],
-        ]);
+        expect(yield* decodeJson(out.stdoutText)).toMatchObject({
+          message: "All Functions are up to date.",
+        });
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
@@ -1881,8 +2153,10 @@ describe("functions deploy", () => {
   describe("partial bulk upload failures (INC-699)", () => {
     function setupBulkDeploy(opts: {
       readonly deployStatuses: ReadonlyArray<number>;
+      readonly deployBodies?: ReadonlyArray<unknown>;
       readonly bulkStatuses?: ReadonlyArray<number>;
       readonly functionStatuses?: Readonly<Record<string, string>>;
+      readonly apiMaxRetries?: Option.Option<number>;
     }) {
       const out = mockOutput({ format: "text" });
       let deployCalls = 0;
@@ -1894,12 +2168,15 @@ describe("functions deploy", () => {
           }
           if (request.method === "POST") {
             const status = opts.deployStatuses[deployCalls] ?? 201;
+            const body = opts.deployBodies?.[deployCalls];
             deployCalls += 1;
             const slug = recorded.urlParams.includes("slug=bye-world")
               ? "bye-world"
               : "hello-world";
             if (status !== 201) {
-              return Effect.succeed(jsonResponse(request, status, { message: `rejected ${slug}` }));
+              return Effect.succeed(
+                jsonResponse(request, status, body ?? { message: `rejected ${slug}` }),
+              );
             }
             return Effect.succeed(
               jsonResponse(request, 201, {
@@ -1934,7 +2211,10 @@ describe("functions deploy", () => {
         buildTestRuntime({
           out,
           api,
-          cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+          cliSettings: mockCommandSettings({
+            workdir: tempRoot.current,
+            apiMaxRetries: opts.apiMaxRetries,
+          }),
           runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
         }),
         approvedHostedMutation,
@@ -1958,7 +2238,7 @@ describe("functions deploy", () => {
           functionNames: ["hello-world", "bye-world"],
         }).pipe(Effect.flip);
 
-        expect(error).toBeInstanceOf(Error);
+        expect(error).toBeInstanceOf(FunctionsDeployFailedError);
         expect(error).toMatchObject({
           message: 'unexpected deploy status 409: {"message":"rejected bye-world"}',
         });
@@ -1979,6 +2259,31 @@ describe("functions deploy", () => {
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
+    it.effect("caps a failed bulk update at SUPABASE_API_MAX_RETRIES", () => {
+      const { api, layer } = setupBulkDeploy({
+        deployStatuses: [201, 201],
+        bulkStatuses: [500, 500, 200],
+        apiMaxRetries: Option.some(1),
+      });
+
+      return Effect.gen(function* () {
+        yield* writeCliConfig(tempRoot.current);
+        yield* writeLocalFunction(tempRoot.current, "hello-world");
+        yield* writeLocalFunction(tempRoot.current, "bye-world");
+
+        const error = yield* functionsDeploy({
+          ...baseFlags,
+          functionNames: ["hello-world", "bye-world"],
+        }).pipe(withAdvancingClock, Effect.flip);
+
+        expect(error).toBeInstanceOf(FunctionsDeployFailedError);
+        expect(error).toMatchObject({
+          message: 'unexpected bulk update status 500: {"message":"bulk update rejected"}',
+        });
+        expect(api.requests.filter((request) => request.method === "PUT")).toHaveLength(2);
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
     it.effect("skips the bulk update entirely when every upload fails", () => {
       const { out, api, layer } = setupBulkDeploy({ deployStatuses: [409, 400] });
 
@@ -1992,6 +2297,7 @@ describe("functions deploy", () => {
           functionNames: ["hello-world", "bye-world"],
         }).pipe(Effect.flip);
 
+        expect(error).toBeInstanceOf(FunctionsDeployFailedError);
         expect(error).toMatchObject({
           message: [
             'unexpected deploy status 409: {"message":"rejected hello-world"}',
@@ -2005,6 +2311,7 @@ describe("functions deploy", () => {
         ).toHaveLength(2);
         expect(api.requests.some((request) => request.method === "PUT")).toBe(false);
         expect(out.stdoutText).not.toContain("Deployed Functions on project");
+        expect(normalizeCliError(error)).not.toHaveProperty("entitlement");
         assertPermissionDrift({
           command: "functions deploy",
           activeFlags: apiPathFlags,
@@ -2012,6 +2319,55 @@ describe("functions deploy", () => {
         });
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
+
+    const gatedEntitlement = {
+      feature: "function.max_count",
+      upgrade_url:
+        "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
+    };
+    const gatedBody = {
+      message: "Function limit reached for your plan",
+      error: {
+        code: "entitlement_required",
+        ...gatedEntitlement,
+        upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+      },
+    };
+
+    it.effect.each([
+      { uploads: "every upload", deployStatuses: [402, 402], deployBodies: [gatedBody, gatedBody] },
+      { uploads: "one upload", deployStatuses: [500, 402], deployBodies: [undefined, gatedBody] },
+    ])(
+      "carries the plan-gate entitlement when $uploads is denied on plan",
+      ({ deployStatuses, deployBodies }) => {
+        const { layer } = setupBulkDeploy({
+          deployStatuses,
+          deployBodies,
+          apiMaxRetries: Option.some(0),
+        });
+
+        return Effect.gen(function* () {
+          yield* writeCliConfig(tempRoot.current);
+          yield* writeLocalFunction(tempRoot.current, "hello-world");
+          yield* writeLocalFunction(tempRoot.current, "bye-world");
+
+          const error = yield* functionsDeploy({
+            ...baseFlags,
+            functionNames: ["hello-world", "bye-world"],
+          }).pipe(Effect.flip);
+
+          expect(error).toBeInstanceOf(FunctionsDeployFailedError);
+          expect(error).toMatchObject({
+            entitlement: gatedEntitlement,
+            errors: deployStatuses.map((status) => expect.objectContaining({ status })),
+          });
+          expect(normalizeCliError(error)).toMatchObject({ entitlement: gatedEntitlement });
+          expect(classifyCliCauseActionability(Cause.fail(error)).error_category).toBe(
+            "plan_limit",
+          );
+        }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+      },
+    );
 
     it.effect("fails loudly instead of coercing a function status the API newly reports", () => {
       const { api, layer } = setupBulkDeploy({
@@ -2070,36 +2426,58 @@ describe("functions deploy", () => {
     });
   });
 
-  it.effect("rejects the bundler mutex with the exact error text", () => {
-    const out = mockOutput({ format: "text" });
-    const api = mockCommandPlatformApi();
-    const layer = Layer.mergeAll(
-      cliConfigValuesTestLayer,
-      buildTestRuntime({
-        out,
-        api,
-        cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
-        runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
-      }),
-      approvedHostedMutation,
-      Stdio.layerTest({
-        args: Effect.succeed(["functions", "deploy", "hello-world", "--use-api", "--use-docker"]),
-      }),
-    );
-
-    return Effect.gen(function* () {
-      const error = yield* functionsDeploy({ ...baseFlags, useDocker: true }).pipe(Effect.flip);
-
-      expect(error).toBeInstanceOf(ConflictingFunctionDeployFlagsError);
-      if (!(error instanceof ConflictingFunctionDeployFlagsError)) {
-        throw new Error(`unexpected error: ${String(error)}`);
-      }
-      expect(error.message).toBe(
-        "if any flags in the group [use-api use-docker legacy-bundle] are set none of the others can be; [use-api use-docker] were all set",
+  it.effect(
+    "rejects conflicting bundlers before target resolution and still flushes telemetry",
+    () => {
+      const out = mockOutput({ format: "text" });
+      const api = mockCommandPlatformApi();
+      const cache = mockLinkedProjectCacheTracked();
+      const telemetry = mockTelemetryStateTracked();
+      const layer = Layer.mergeAll(
+        cliConfigValuesTestLayer,
+        buildTestRuntime({
+          out,
+          api,
+          cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
+          runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
+        }),
+        approvedHostedMutation,
+        cache.layer,
+        telemetry.layer,
+        Stdio.layerTest({
+          args: Effect.succeed([
+            "functions",
+            "deploy",
+            "hello-world",
+            "--use-api",
+            "--use-docker",
+            `--remote=${VALID_REF}`,
+          ]),
+        }),
       );
-      expect(api.requests).toHaveLength(0);
-    }).pipe(Effect.provide(layer));
-  });
+
+      return Effect.gen(function* () {
+        const error = yield* functionsDeploy({
+          ...baseFlags,
+          useDocker: true,
+          remote: Option.some({ _tag: "Ref", ref: VALID_REF }),
+        }).pipe(Effect.flip);
+
+        expect(out.stderrText).not.toContain("Target:");
+        expect(cache.cacheCount).toBe(0);
+        expect(telemetry.flushCount).toBe(1);
+
+        expect(error).toBeInstanceOf(ConflictingFunctionDeployFlagsError);
+        if (!(error instanceof ConflictingFunctionDeployFlagsError)) {
+          throw new Error(`unexpected error: ${String(error)}`);
+        }
+        expect(error.message).toBe(
+          "if any flags in the group [use-api use-docker legacy-bundle] are set none of the others can be; [use-api use-docker] were all set",
+        );
+        expect(api.requests).toHaveLength(0);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   describe("--jobs validation", () => {
     function setupJobsTest(rawArgs: ReadonlyArray<string>) {
@@ -2374,17 +2752,17 @@ describe("functions deploy", () => {
           { ...baseFlags, functionNames: [] },
           {
             api: platformApi,
-            cwd: tempRoot.current,
+            apiMaxRetries: Option.none(),
             flagCwd: tempRoot.current,
             projectRoot: tempRoot.current,
             supabaseDir: path.join(tempRoot.current, "supabase"),
-            dashboardUrl: "https://supabase.com/dashboard",
             localConfigLoader: functionsLocalConfigLoader,
             rawArgs: ["functions", "deploy"],
             edgeRuntimeVersion: "1.69.12",
-            resolveProjectRef: Effect.succeed("abcdefghijklmnopqrst"),
+            projectRef: VALID_REF,
             styleEmphasis: (text) => `<sgr>${text}</sgr>`,
           },
+          { jobs: 1, useLocalBundler: false },
         );
       });
       return { out, layer, deployNoFunctions };
@@ -2580,6 +2958,230 @@ describe("functions deploy", () => {
       });
     }
 
+    function setupDockerRetries(handler: ApiHandler, apiMaxRetries: number) {
+      const out = mockOutput({ format: "text" });
+      const api = mockCommandPlatformApi({ handler, clientMaxRetries: apiMaxRetries });
+      const layer = Layer.mergeAll(
+        cliConfigValuesTestLayer,
+        buildTestRuntime({
+          out,
+          api,
+          cliSettings: mockCommandSettings({
+            workdir: tempRoot.current,
+            apiMaxRetries: Option.some(apiMaxRetries),
+          }),
+          runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
+        }),
+        approvedHostedMutation,
+        mockDockerBundleSpawner().layer,
+        Stdio.layerTest({
+          args: Effect.succeed(["functions", "deploy", "hello-world", "--use-api=false"]),
+        }),
+      );
+      const writes = () =>
+        api.requests.filter((request) => request.method !== "GET").map((request) => request.method);
+      const gets = () =>
+        api.requests.filter((request) => request.url.endsWith(`/${VALID_REF}/functions`));
+      return { layer, writes, gets, out };
+    }
+
+    const deployThroughDocker = Effect.gen(function* () {
+      yield* writeCliConfig(tempRoot.current);
+      yield* writeLocalFunction(tempRoot.current, "hello-world");
+      return yield* functionsDeploy({ ...baseFlags, useApi: false, useDocker: true }).pipe(
+        withAdvancingClock,
+        Effect.flip,
+      );
+    });
+
+    it.effect("updates a duplicated function once when SUPABASE_API_MAX_RETRIES is 0", () => {
+      const { layer, writes } = setupDockerRetries(
+        (request) =>
+          Effect.succeed(
+            request.method === "GET"
+              ? jsonResponse(request, 200, [])
+              : request.method === "POST"
+                ? jsonResponse(request, 400, { message: "Duplicated function slug" })
+                : jsonResponse(request, 500, { message: "boom" }),
+          ),
+        0,
+      );
+
+      return Effect.gen(function* () {
+        expect(yield* deployThroughDocker).toMatchObject({ status: 500 });
+        expect(writes()).toEqual(["POST", "PATCH"]);
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
+    const entitlement = {
+      feature: "function.max_count",
+      upgrade_url:
+        "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
+    };
+    const planGateBody = {
+      message: "Function limit reached for your plan",
+      error: {
+        code: "entitlement_required",
+        ...entitlement,
+        upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+      },
+    };
+    const remoteFunction = {
+      id: "function-id",
+      slug: "hello-world",
+      name: "hello-world",
+      status: "ACTIVE",
+      version: 1,
+      created_at: 1_687_423_025_152,
+      updated_at: 1_687_423_025_152,
+      verify_jwt: true,
+      import_map: false,
+      entrypoint_path: "functions/hello-world/index.ts",
+    };
+
+    it.effect.each([
+      { action: "create", remote: [] },
+      { action: "update", remote: [remoteFunction] },
+    ])("fails a 402 envelope on function $action as a plan-limit error", ({ action, remote }) => {
+      const { layer } = setupDockerRetries(
+        (request) =>
+          Effect.succeed(
+            request.method === "GET"
+              ? jsonResponse(request, 200, remote)
+              : jsonResponse(request, 402, planGateBody),
+          ),
+        0,
+      );
+
+      return Effect.gen(function* () {
+        const error = yield* deployThroughDocker;
+
+        expect(error).toMatchObject({
+          status: 402,
+          message: expect.stringContaining(`unexpected ${action} function status 402: `),
+          entitlement,
+        });
+        expect(normalizeCliError(error)).toMatchObject({ entitlement });
+        expect(classifyCliCauseActionability(Cause.fail(error)).error_category).toBe("plan_limit");
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
+    it.effect("adds no entitlement on a function create 4xx without the envelope", () => {
+      const { layer } = setupDockerRetries(
+        (request) =>
+          Effect.succeed(
+            request.method === "GET"
+              ? jsonResponse(request, 200, [])
+              : jsonResponse(request, 403, { message: "Forbidden" }),
+          ),
+        0,
+      );
+
+      return Effect.gen(function* () {
+        const error = yield* deployThroughDocker;
+
+        expect(error).toMatchObject({
+          message: 'unexpected create function status 403: {"message":"Forbidden"}',
+        });
+        expect(error).not.toHaveProperty("entitlement");
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
+    it.effect("fails a 402 envelope on the bulk update as a plan-limit error", () => {
+      const { layer, writes } = setupDockerRetries((request, recorded) => {
+        if (request.method === "GET") {
+          return Effect.succeed(jsonResponse(request, 200, []));
+        }
+        if (request.method === "PUT") {
+          return Effect.succeed(jsonResponse(request, 402, planGateBody));
+        }
+        const slug = recorded.urlParams.includes("slug=bye-world") ? "bye-world" : "hello-world";
+        return Effect.succeed(jsonResponse(request, 201, deployedFunction(slug)));
+      }, 0);
+
+      return Effect.gen(function* () {
+        yield* writeCliConfig(tempRoot.current);
+        yield* writeLocalFunction(tempRoot.current, "hello-world");
+        yield* writeLocalFunction(tempRoot.current, "bye-world");
+
+        const error = yield* functionsDeploy({
+          ...baseFlags,
+          functionNames: ["hello-world", "bye-world"],
+          useApi: false,
+          useDocker: true,
+        }).pipe(withAdvancingClock, Effect.flip);
+
+        expect(writes()).toEqual(["POST", "POST", "PUT"]);
+        expect(error).toMatchObject({
+          status: 402,
+          message: expect.stringContaining("unexpected bulk update status 402: "),
+          entitlement,
+        });
+        expect(classifyCliCauseActionability(Cause.fail(error)).error_category).toBe("plan_limit");
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
+    it.effect("caps a rate-limited create at SUPABASE_API_MAX_RETRIES", () => {
+      const { layer, writes, out } = setupDockerRetries(
+        (request) =>
+          Effect.succeed(
+            request.method === "GET"
+              ? jsonResponse(request, 200, [])
+              : HttpClientResponse.fromWeb(
+                  request,
+                  new Response("{}", { status: 429, headers: { "x-ratelimit-reset": "30" } }),
+                ),
+          ),
+        2,
+      );
+
+      return Effect.gen(function* () {
+        expect(yield* deployThroughDocker).toMatchObject({ status: 429 });
+        expect(writes()).toEqual(["POST", "POST", "POST"]);
+        expect(out.stderrText).toContain(
+          "Rate limit exceeded while creating function hello-world. Retrying in 30s.",
+        );
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
+    it.effect("caps the docker function list at SUPABASE_API_MAX_RETRIES", () => {
+      const { layer, gets } = setupDockerRetries(
+        (request) => Effect.succeed(jsonResponse(request, 500, { message: "boom" })),
+        2,
+      );
+
+      return Effect.gen(function* () {
+        expect(yield* deployThroughDocker).toMatchObject({ status: 500 });
+        expect(gets()).toHaveLength(3);
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
+    for (const [apiMaxRetries, posts] of [
+      [0, 1],
+      [1, 2],
+      [5, 4],
+    ] as const) {
+      it.effect(
+        `sends a failing create ${posts} times when SUPABASE_API_MAX_RETRIES is ${apiMaxRetries}`,
+        () => {
+          const { layer, writes } = setupDockerRetries(
+            (request) =>
+              Effect.succeed(
+                request.method === "GET"
+                  ? jsonResponse(request, 200, [])
+                  : jsonResponse(request, 502, { message: "bad gateway" }),
+              ),
+            apiMaxRetries,
+          );
+
+          return Effect.gen(function* () {
+            expect(yield* deployThroughDocker).toMatchObject({ status: 502 });
+            expect(writes()).toEqual(Array.from({ length: posts }, () => "POST"));
+          }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+        },
+      );
+    }
+
     it.live(
       "resolves the deno v1 edge-runtime image tag when SUPABASE_EDGE_RUNTIME_DENO_VERSION=1 overrides an unset config value",
       () => {
@@ -2667,7 +3269,7 @@ describe("functions deploy", () => {
               ),
             ),
           );
-          seedLegacyStateDecoys(tempRoot.current);
+          yield* seedLegacyStateDecoys(tempRoot.current);
 
           yield* functionsDeploy({ ...baseFlags, useApi: false, useDocker: true });
 
@@ -2727,7 +3329,7 @@ describe("functions deploy", () => {
               ),
             ),
           );
-          seedLegacyStateDecoys(tempRoot.current);
+          yield* seedLegacyStateDecoys(tempRoot.current);
 
           yield* functionsDeploy({ ...baseFlags, useApi: false, useDocker: true });
 
@@ -2926,7 +3528,7 @@ describe("functions deploy", () => {
             "--label",
             "com.supabase.cli.project=test-project",
             "--label",
-            "com.docker.compose.project=test-project",
+            "com.docker.compose.project=supabase_test-project",
           ]),
         );
         // Assert adjacent `--label KEY=VALUE` pairs, not merely present anywhere in argv.
@@ -2935,7 +3537,7 @@ describe("functions deploy", () => {
           "--label",
           "com.supabase.cli.project=test-project",
           "--label",
-          "com.docker.compose.project=test-project",
+          "com.docker.compose.project=supabase_test-project",
         ]);
         // `-w` sets WorkingDir to the resolved `cliSettings.workdir` (`tempRoot.current` here).
         const workingDirIndex = runCommand?.args.indexOf("-w") ?? -1;
@@ -3106,17 +3708,17 @@ describe("functions deploy", () => {
           { ...baseFlags, useApi: false, useDocker: true },
           {
             api: platformApi,
-            cwd: tempRoot.current,
+            apiMaxRetries: Option.none(),
             flagCwd: tempRoot.current,
             projectRoot: tempRoot.current,
             supabaseDir: path.join(tempRoot.current, "supabase"),
-            dashboardUrl: "https://supabase.com/dashboard",
             localConfigLoader: functionsLocalConfigLoader,
             rawArgs: ["functions", "deploy", "hello-world", "--use-api=false"],
             edgeRuntimeVersion: "1.69.12",
-            resolveProjectRef: Effect.succeed("abcdefghijklmnopqrst"),
+            projectRef: VALID_REF,
             styleWarning: (text) => `<warn>${text}</warn>`,
           },
+          { jobs: 1, useLocalBundler: true },
         );
 
         expect(out.stderrText).toContain("<warn>WARNING:</warn> Docker is not running\n");

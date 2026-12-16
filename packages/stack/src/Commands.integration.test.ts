@@ -1,4 +1,4 @@
-import { NodeHttpClient, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Context,
@@ -90,6 +90,7 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
               ? yield* makeDockerDatabaseRoot("stack-tools-", stackId)
               : yield* fs.makeTempDirectoryScoped({ prefix: "stack-tools-" });
           const database = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
             root,
             cacheRoot,
             stackId,
@@ -112,13 +113,9 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
           const listener = yield* bindTcp(runtime === "native" ? "127.0.0.1" : "0.0.0.0", 0);
           if (!NetAddress.isInetAddress(listener.address))
             return yield* Effect.die("Expected TCP listener");
-          yield* serveTcp(
-            listener,
-            Effect.succeed(
-              endpoint.kind === "unix" ? { path: `${endpoint.path}/.s.PGSQL.5432` } : endpoint,
-            ),
-            "database:sql",
-          ).pipe(Effect.forkScoped);
+          yield* serveTcp(listener, Effect.succeed(endpoint), "database:sql").pipe(
+            Effect.forkScoped,
+          );
           const runner = yield* makeTestCommandRunner({ root, cacheRoot, stackId, runtime });
           const env = {
             PGHOST: runtime === "native" ? "127.0.0.1" : "host.docker.internal",
@@ -159,14 +156,22 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
           expect(dump.jobId).not.toBe(sql.jobId);
           expect(yield* Ref.get(stdout)).toContain("COPY public.tool_story");
           expect(yield* Ref.get(stdout)).toContain("streamed-row");
+          const clientFailure = (label: string, exitCode: number) =>
+            Effect.gen(function* () {
+              const [out, err] = [yield* Ref.get(stdout), yield* Ref.get(stderr)];
+              return `${label} psql exited ${exitCode}\nstdout:\n${out}\nstderr:\n${err}`;
+            });
+          yield* Ref.set(stdout, "");
+          yield* Ref.set(stderr, "");
           const failed = yield* runPostgres(runner, {
             postgres: postgres.psql({ pin: selection.database }),
             args: ["-X", "-v", "ON_ERROR_STOP=1", "-c", "SELECT missing_column FROM tool_story"],
             env,
             ...output,
           });
-          expect(failed.exitCode).not.toBe(0);
-          expect(yield* Ref.get(stderr)).toContain("missing_column");
+          const failedReport = yield* clientFailure("-c", failed.exitCode);
+          expect(failed.exitCode, failedReport).not.toBe(0);
+          expect(yield* Ref.get(stderr), failedReport).toContain("missing_column");
           const rejected = yield* Effect.flip(
             runPostgres(runner, {
               postgres: postgres.psql({ pin: selection.database }),
@@ -177,6 +182,7 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
             }),
           );
           expect(rejected.message).toContain("pgProve options require the pg_prove command");
+          yield* Ref.set(stdout, "");
           yield* Ref.set(stderr, "");
           const early = yield* runPostgres(runner, {
             postgres: postgres.psql({ pin: selection.database }),
@@ -189,8 +195,9 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
             ),
             ...output,
           });
-          expect(early.exitCode).not.toBe(0);
-          expect(yield* Ref.get(stderr)).toContain("missing_column");
+          const earlyReport = yield* clientFailure("early-exit stdin", early.exitCode);
+          expect(early.exitCode, earlyReport).not.toBe(0);
+          expect(yield* Ref.get(stderr), earlyReport).toContain("missing_column");
           const attached = yield* Deferred.make<void>();
           const job = yield* runPostgres(runner, {
             postgres: postgres.psql({ pin: selection.database }),
@@ -225,7 +232,11 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
           expect(yield* fs.readDirectory(`${root}/jobs`)).toEqual([]);
           yield* service.destroy;
         }),
-      ).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeHttpClient.layerNodeHttp))),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+        ),
+      ),
     );
   }
 
@@ -242,6 +253,7 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
                 ? yield* makeDockerDatabaseRoot(`stack-pgprove-${major}-`, stackId)
                 : yield* fs.makeTempDirectoryScoped({ prefix: `stack-pgprove-${major}-` });
             const database = yield* makeDatabase({
+              claimNativePort: () => Effect.succeed(true),
               root,
               cacheRoot,
               stackId,
@@ -264,13 +276,9 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
             const listener = yield* bindTcp(runtime === "native" ? "127.0.0.1" : "0.0.0.0", 0);
             if (!NetAddress.isInetAddress(listener.address))
               return yield* Effect.die("Expected TCP listener");
-            yield* serveTcp(
-              listener,
-              Effect.succeed(
-                endpoint.kind === "unix" ? { path: `${endpoint.path}/.s.PGSQL.5432` } : endpoint,
-              ),
-              "database:sql",
-            ).pipe(Effect.forkScoped);
+            yield* serveTcp(listener, Effect.succeed(endpoint), "database:sql").pipe(
+              Effect.forkScoped,
+            );
             const runner = yield* makeTestCommandRunner({ root, cacheRoot, stackId, runtime });
             const env = {
               PGHOST: runtime === "native" ? "127.0.0.1" : "host.docker.internal",
@@ -426,7 +434,11 @@ describe("finite PostgreSQL commands", { timeout: 180_000 }, () => {
             }
             yield* service.destroy;
           }),
-        ).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeHttpClient.layerNodeHttp))),
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+          ),
+        ),
       );
     }
   }

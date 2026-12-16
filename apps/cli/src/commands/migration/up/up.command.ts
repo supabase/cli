@@ -1,3 +1,5 @@
+import { type Effect, Schema } from "effect";
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -5,15 +7,19 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { compose, withCondition } from "../../../command-internal/command-permissions/model.ts";
 import { dbConfig } from "../../../command-internal/db-config.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
-import { migrationDbRuntimeLayer } from "../migration.layers.ts";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../command-internal/command-executor.ts";
+
+import { migrationDbRuntime } from "../migration.layers.ts";
 import { migrationUp } from "./up.handler.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
 
 const config = {
   includeAll: Flag.Boolean("include-all").pipe(
@@ -25,9 +31,36 @@ const config = {
 
 export type MigrationUpFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+const MigrationUpResult = Schema.Struct({
+  applied: Schema.Array(Schema.String),
+  message: Schema.Literal("Migrations applied"),
+});
+
+export const migrationUpDeclaration = {
+  config,
+  output: MigrationUpResult,
+  handler: migrationUp,
+  hooks: {
+    onResultReady: (
+      { hookData }: Effect.Success<ReturnType<typeof migrationUp>>,
+      { ux }: ResultReadyContext,
+    ) =>
+      ux.writeStdoutLine(() => `${hookData.isLocal ? "Local" : "Remote"} database is up to date.`),
+  },
+};
+
 export const migrationUpCommand = Command.make("up", config).pipe(
+  withManagedHandler({
+    ...migrationUpDeclaration,
+    runtime: migrationDbRuntime(["migration", "up"]),
+  }),
+  withSidebar({ title: "Apply pending migration files" }),
   Command.withDescription("Apply pending migrations to a database."),
   Command.withShortDescription("Apply pending migrations to a database"),
+  Command.provide(cliConfigValuesLayer),
+  withCliConfigFlags(config),
+  withTargetPolicy({ group: "selectable", consent: "no" }),
+  Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(
       { operations: [], noApiEffectFlags: ["include-all"] },
@@ -36,18 +69,4 @@ export const migrationUpCommand = Command.make("up", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    migrationUp(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "include-all": flags.includeAll,
-        },
-      }),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(migrationDbRuntimeLayer(["migration", "up"])),
-  Command.provide(cliConfigValuesLayer),
-  withCliConfigFlags(config),
-  withTargetPolicy({ group: "selectable", consent: "no" }),
 );

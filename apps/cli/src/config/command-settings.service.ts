@@ -31,6 +31,7 @@ interface CommandSettingsShape {
   readonly poolerHost: string;
   /** Dashboard base URL for the active profile, used by the connect-failure network-restrictions hint. */
   readonly dashboardUrl: string;
+  readonly profileSource: "builtin" | "file";
   readonly accessToken: Option.Option<Redacted.Redacted<string>>;
   /** Ambient `GITHUB_TOKEN`; raises anonymous GitHub API rate limits. Empty captures as none. */
   readonly githubToken: Option.Option<Redacted.Redacted<string>>;
@@ -44,6 +45,8 @@ interface CommandSettingsShape {
   /** Raw `SUPABASE_WORKDIR` value; `Some("")` differs from an absent variable and is used verbatim. */
   readonly workdirEnvValue: Option.Option<string>;
   readonly userAgent: string;
+  /** `SUPABASE_API_MAX_RETRIES`: Management API retries after the first attempt; none keeps the client default. */
+  readonly apiMaxRetries: Option.Option<number>;
 }
 
 export class CommandSettings extends Context.Service<CommandSettings, CommandSettingsShape>()(

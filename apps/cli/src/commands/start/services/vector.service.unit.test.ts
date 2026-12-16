@@ -23,7 +23,7 @@ function mockSpawner(
 
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.sync(() => {
-      const args = ChildProcess.isStandardCommand(command) ? command.args : [];
+      const args = ChildProcess.isStandardCommand(command) ? command.args.map(String) : [];
       spawned.push(args);
       const result = handler(args);
 
@@ -37,6 +37,10 @@ function mockSpawner(
         ),
         all: Stream.empty,
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode)),
+        exitStatus: Effect.succeed({
+          _tag: "Exited" as const,
+          code: ChildProcessSpawner.ExitCode(result.exitCode),
+        }),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,
@@ -250,6 +254,7 @@ describe("buildVectorContainerSpec", () => {
       intervalSeconds: 10,
       timeoutSeconds: 2,
       retries: 3,
+      startPeriodSeconds: 60,
     });
     expect(spec.restartPolicy).toBe("unless-stopped");
     expect(spec.networkId).toBe("supabase_network_proj");
@@ -297,6 +302,7 @@ describe("buildVectorContainerSpec", () => {
       "--spider",
       "http://127.0.0.1:9001/health",
     ]);
+    expect(spec.healthcheck?.startPeriodSeconds).toBe(60);
   });
 });
 

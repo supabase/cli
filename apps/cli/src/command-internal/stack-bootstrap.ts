@@ -1,10 +1,11 @@
 import { Data, Effect, FileSystem, Path } from "effect";
 import type { DatabaseInstance } from "@supabase/stack/effect";
+import { preloadEntries, preloadLibraryName } from "@supabase/stack/internal/preload";
 import { Output } from "../shared/output/output.service.ts";
 import { applyDatabaseWebhooks, ensureStackWebhookSchema } from "./db-bootstrap/db-setup.ts";
 import { parseConnectionString } from "./db-config.parse.ts";
 import { DbConnection, type DbSession } from "./db-connection.service.ts";
-import type { DbTomlValues } from "./db-config.toml-read.ts";
+import type { DbConfigValues } from "./db-config.read.ts";
 import { migrateAndSeed } from "./migrate-and-seed.ts";
 import { StackCatalogSetup, type StackCatalogSetupInput } from "./stack-catalog-setup.ts";
 
@@ -71,11 +72,27 @@ const withDatabaseSession = <A, E, R>(
 export const applyStackWebhooksOnly = (
   database: DatabaseInstance,
   webhooksEnabled: boolean,
+  stackId: string,
 ): Effect.Effect<void, StackBootstrapError, DbConnection | FileSystem.FileSystem | Path.Path> =>
   withDatabaseSession(database, (session) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
+      // A running server keeps the preload list it started with, even after the config allows pg_net.
+      if (webhooksEnabled) {
+        const [row] = yield* session.query(
+          "SELECT current_setting('shared_preload_libraries') AS preload",
+        );
+        const preload = row?.["preload"];
+        if (
+          typeof preload !== "string" ||
+          !preloadEntries(preload).some((entry) => preloadLibraryName(entry) === "pg_net")
+        )
+          return yield* new StackBootstrapError({
+            reason: "apply",
+            message: `Database webhooks need pg_net, which the running database did not load. Run \`supabase stack stop --stack ${stackId}\`, then \`supabase stack start --stack ${stackId}\` to apply the preload settings.`,
+          });
+      }
       const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-stack-webhooks-" });
       yield* ensureStackWebhookSchema(session, fs, path, tmpDir);
       yield* applyDatabaseWebhooks(session, fs, path, tmpDir, webhooksEnabled);
@@ -86,8 +103,8 @@ export const applyStackWebhooksOnly = (
 interface StackMigrations {
   readonly workdir: string;
   readonly toml: Pick<
-    DbTomlValues,
-    "migrationsEnabled" | "seed" | "pgDelta" | "schemaPaths" | "webhooksEnabled"
+    DbConfigValues,
+    "migrationsEnabled" | "seed" | "pgDelta" | "schemaPaths" | "webhooksEnabled" | "configFile"
   >;
   readonly experimental: boolean;
   /** Applies migrations up to this version; omitted applies all of them. */
@@ -116,6 +133,7 @@ const applyStackMigrateAndSeed = (
           pgDeltaEnabled: toml.pgDelta.enabled,
           schemaPaths: toml.schemaPaths,
           localDatabaseWebhooksEnabled: toml.webhooksEnabled,
+          configFile: toml.configFile,
         });
       }),
     "postgres",
@@ -123,9 +141,9 @@ const applyStackMigrateAndSeed = (
 
 /** The catalog overlay declared by a project's `config.toml`. */
 export const projectCatalogOverlay = (
-  toml: Pick<DbTomlValues, "webhooksEnabled" | "baseline" | "vault">,
+  toml: Pick<DbConfigValues, "webhooksEnabled" | "baseline" | "vault">,
   workdir: string,
-): StackCatalogSetupInput["overlay"] => ({
+): NonNullable<StackCatalogSetupInput["overlay"]> => ({
   webhooks: "config",
   webhooksEnabled: toml.webhooksEnabled,
   apiAutoExposeNewTables: toml.baseline.apiAutoExposeNewTables,

@@ -5,9 +5,11 @@ export const EventProjectLinked = "cli_project_linked";
 export const EventLoginCompleted = "cli_login_completed";
 export const EventStackStarted = "cli_stack_started";
 export const EventUpgradeSuggested = "cli_upgrade_suggested";
+export const EventFeatureFlagCalled = "$feature_flag_called";
 
 export const PropFeatureKey = "feature_key";
 export const PropOrgSlug = "org_slug";
+export const PropFixKind = "fix_kind";
 
 // `link` also accepts a branch name/UUID in addition to a project ref; these two properties
 // distinguish a branch-name link from a plain ref link.
@@ -22,6 +24,8 @@ export const PropIsFirstRun = "is_first_run";
 export const PropIsTty = "is_tty";
 export const PropIsCi = "is_ci";
 export const PropIsAgent = "is_agent";
+export const PropIsEval = "is_eval";
+export const PropAgentName = "agent_name";
 export const PropOs = "os";
 export const PropArch = "arch";
 export const PropCliVersion = "cli_version";
@@ -37,12 +41,35 @@ export const PropErrorFingerprint = "error_fingerprint";
 export const PropHasSuggestion = "has_suggestion";
 export const PropSuggestionType = "suggestion_type";
 export const PropSuggestedCommand = "suggested_command";
-// Set only for commands routed by `experimental.stack`.
+// Set only for commands routed by `experimental.stack.enabled`.
 export const PropStackBackend = "stack_backend";
 // Set only once a command resolves local database config.
 export const PropOrioleDb = "orioledb";
 // Set only once a stack-backend command resolves its stack's runtime.
 export const PropStackRuntime = "stack_runtime";
+// Set only on failures classified `invalid_config` whose config key is known.
+export const PropConfigKey = "config_key";
+// Set only once a command reads its project's config file.
+export const PropConfigFormat = "config_format";
+// Set only once `config convert` knows its target: at once with `--to toml`, otherwise after the read.
+export const PropConvertTarget = "convert_target";
+// Set only when `config convert --to toml` is given a reason by flag or prompt.
+export const PropConvertReason = "convert_reason";
+// Set only after `config convert` renders a conversion.
+export const PropConvertMovedCommentCount = "convert_moved_comment_count";
+// Set only once `functions serve` on the Docker runtime reaches its final outcome.
+export const PropServeEndReason = "serve_end_reason";
+// Set only when the Edge Runtime container's exit code is known at that outcome.
+export const PropEdgeRuntimeExitCode = "edge_runtime_exit_code";
+// Set only when skill display resolves a known topic.
+export const PropSkillTopic = "skill_topic";
+export const PropLoginMethod = "login_method";
+export const PropRelayLoginArm = "relay_login_arm";
+export const PropLoginSessionId = "login_session_id";
+export const PropFeatureFlag = "$feature_flag";
+export const PropFeatureFlagResponse = "$feature_flag_response";
+export const PropFlagSource = "source";
+export const PropEntryPoint = "entry_point";
 // Reserved for a closed workflow label; nothing emits it until a closed
 // vocabulary is agreed (tests assert its absence on failure events).
 export const PropWorkflow = "workflow";
@@ -101,8 +128,15 @@ export const EnvSignalPresenceKeys: ReadonlyArray<string> = [
 export const EnvSignalValueKeys: ReadonlyArray<string> = [
   "AI_AGENT",
   "CURSOR_EXTENSION_HOST_ROLE",
+  "SUPABASE_API_MAX_RETRIES",
   "TERM",
   "TERM_PROGRAM",
   "TERM_PROGRAM_VERSION",
   "TERM_COLOR_MODE",
+];
+
+// Env vars recorded as "true", "false" or "invalid", parsed the way config booleans are.
+export const EnvSignalBooleanKeys: ReadonlyArray<string> = [
+  "SUPABASE_EXPERIMENTAL_STACK_ENABLED",
+  "SUPABASE_EXPERIMENTAL_STACK",
 ];

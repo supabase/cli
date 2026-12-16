@@ -1,18 +1,21 @@
 import { BunServices } from "@effect/platform-bun";
-import { describe, expect, it } from "@effect/vitest";
+import { afterEach, describe, expect, it } from "@effect/vitest";
 import {
   Cause,
   Effect,
   Exit,
+  Fiber,
   FileSystem,
   Layer,
   Option,
   Path,
   Predicate,
+  type Redacted,
   Schema,
   Stdio,
 } from "effect";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import { vi } from "vitest";
 
 import {
   buildTestRuntime,
@@ -23,6 +26,7 @@ import {
   mockCommandPlatformApi,
   mockTelemetryStateTracked,
   useTempWorkdir,
+  withEmptyConfigEnv,
 } from "../../../../tests/helpers/command-mocks.ts";
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
@@ -34,7 +38,6 @@ import {
 } from "../../../../tests/helpers/permission-real-layers.ts";
 import { ProfileFlag, YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { EventUpgradeSuggested } from "../../../shared/telemetry/event-catalog.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
 import type { SsoAddFlags } from "./add.command.ts";
 import { ssoAdd } from "./add.handler.ts";
@@ -52,6 +55,47 @@ const RESPONSE_PROVIDER = {
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+/* When set, Keychain reads wait for approval, like a pending macOS Keychain dialog. */
+let heldKeychain:
+  | {
+      reads: number;
+      signal?: AbortSignal;
+      readonly started: PromiseWithResolvers<void>;
+      readonly approved: PromiseWithResolvers<void>;
+    }
+  | undefined;
+
+vi.mock("@napi-rs/keyring", () => ({
+  AsyncEntry: class {
+    async getPassword(signal?: AbortSignal): Promise<string | null> {
+      if (heldKeychain === undefined) return null;
+      heldKeychain.reads++;
+      heldKeychain.signal = signal;
+      heldKeychain.started.resolve();
+      await heldKeychain.approved.promise;
+      return null;
+    }
+  },
+}));
+
+/* A timed-out held read must not leave later tests' Keychain reads waiting. */
+afterEach(() => {
+  heldKeychain?.approved.resolve();
+  heldKeychain = undefined;
+});
+
+/* Reports a non-WSL host, so the Keychain read runs on every host. */
+const nonWslFileSystem = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.map(FileSystem.FileSystem, (real) =>
+    FileSystem.FileSystem.of({
+      ...real,
+      exists: (file) =>
+        file === "/proc/sys/kernel/osrelease" ? Effect.succeed(false) : real.exists(file),
+    }),
+  ),
+).pipe(Layer.provide(BunServices.layer));
+
 const tempRoot = useTempWorkdir("supabase-sso-add-int-");
 
 interface SetupOpts {
@@ -60,7 +104,6 @@ interface SetupOpts {
   status?: number;
   body?: unknown;
   network?: "fail";
-  upgradeGate?: "gated" | "notGated";
   // Metadata-URL fetch responses keyed by URL prefix.
   metadataUrlResponse?: { status: number; body: string };
   /**
@@ -76,6 +119,8 @@ interface SetupOpts {
   profileFlag?: string;
   /** The `SUPABASE_PROFILE` value `CommandSettings` captured. */
   profileEnv?: string;
+  /** Overrides the env-shaped access token; `Option.none()` models no SUPABASE_ACCESS_TOKEN. */
+  accessToken?: Option.Option<Redacted.Redacted<string>>;
 }
 
 function jsonResponse(
@@ -114,7 +159,6 @@ function setup(opts: SetupOpts = {}) {
 
   const status = opts.status ?? 201;
   const body = opts.body ?? RESPONSE_PROVIDER;
-  const gate = opts.upgradeGate;
   const metadataUrlResponse = opts.metadataUrlResponse;
 
   const api = mockCommandPlatformApi({
@@ -129,41 +173,6 @@ function setup(opts: SetupOpts = {}) {
           textResponse(request, metadataUrlResponse.status, metadataUrlResponse.body),
         );
       }
-      if (url.endsWith(`/v1/projects/${VALID_REF}`)) {
-        if (gate === undefined) return Effect.succeed(jsonResponse(request, 404, {}));
-        return Effect.succeed(
-          jsonResponse(request, 200, {
-            id: VALID_REF,
-            ref: VALID_REF,
-            organization_id: "org-id",
-            organization_slug: "acme",
-            name: "Test",
-            region: "us-east-1",
-            created_at: "2023-01-01T00:00:00Z",
-            status: "ACTIVE_HEALTHY",
-            database: {
-              host: "db.example.com",
-              version: "15",
-              postgres_engine: "15",
-              release_channel: "ga",
-            },
-          }),
-        );
-      }
-      if (url.includes("/v1/organizations/acme/entitlements")) {
-        return Effect.succeed(
-          jsonResponse(request, 200, {
-            entitlements: [
-              {
-                feature: { key: "auth.saml_2", type: "boolean" },
-                hasAccess: gate === "notGated",
-                type: "boolean",
-                config: { enabled: false },
-              },
-            ],
-          }),
-        );
-      }
       return Effect.succeed(jsonResponse(request, 404, {}));
     },
   });
@@ -171,6 +180,7 @@ function setup(opts: SetupOpts = {}) {
   const cliSettings = mockCommandSettings({
     workdir: tempRoot.current,
     profileEnvValue: Option.fromUndefinedOr(opts.profileEnv),
+    ...(opts.accessToken !== undefined ? { accessToken: opts.accessToken } : {}),
   });
   const layer = Layer.mergeAll(
     buildTestRuntime({
@@ -203,6 +213,7 @@ const defaultFlags: SsoAddFlags = {
   skipUrlValidation: false,
   attributeMappingFile: Option.none(),
   nameIdFormat: Option.none(),
+  dedicatedScope: false,
 };
 
 /**
@@ -232,6 +243,9 @@ function cliArgsFor(flags: SsoAddFlags): ReadonlyArray<string> {
   }
   if (Option.isSome(flags.nameIdFormat)) {
     argv.push("--name-id-format", flags.nameIdFormat.value);
+  }
+  if (flags.dedicatedScope) {
+    argv.push("--dedicated-scope");
   }
   return argv;
 }
@@ -1002,28 +1016,47 @@ describe("sso add integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("reports SAML-disabled error on 404", () => {
-    const { layer } = setup({ status: 404, body: {} });
+  it.effect("reports the API error on 404 with no further requests", () => {
+    const { layer, api } = setup({ status: 404, body: { message: "Project not found" } });
     return Effect.gen(function* () {
-      const exit = yield* Effect.exit(ssoAdd(defaultFlags));
-      expect(Exit.isFailure(exit)).toBe(true);
-      if (Exit.isFailure(exit)) {
-        expect(Cause.pretty(exit.cause)).toContain("SsoAddSamlDisabledError");
-      }
+      const error = yield* Effect.flip(ssoAdd(defaultFlags));
+      expect(error).toMatchObject({ _tag: "SsoAddUnexpectedStatusError", status: 404 });
+      expect(error.message).toContain("Project not found");
+      expect(classifyCliCauseActionability(Cause.fail(error))).toMatchObject({
+        error_category: "invalid_input",
+        error_fingerprint: "tag:SsoAddUnexpectedStatusError:not_found",
+      });
+      expect(api.requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
+        `POST ${DEFAULT_API_URL}/v1/projects/${VALID_REF}/config/auth/sso/providers`,
+      ]);
+      assertPermissionDrift({ command: "sso add", requests: api.requests });
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("fires cli_upgrade_suggested on 404 when entitlement is gated", () => {
-    const { layer, analytics, api } = setup({ status: 404, body: {}, upgradeGate: "gated" });
+  it.effect("fails with the plan-gate entitlement on an enveloped 402", () => {
+    const { layer, api } = setup({
+      status: 402,
+      body: {
+        message: "This feature requires the Pro, Team, or Enterprise organization plan.",
+        error: {
+          code: "entitlement_required",
+          feature: "auth.saml_2",
+          upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+        },
+      },
+    });
     return Effect.gen(function* () {
-      yield* Effect.exit(ssoAdd(defaultFlags));
-      expect(analytics.captured.some((c) => c.event === EventUpgradeSuggested)).toBe(true);
+      const error = yield* Effect.flip(ssoAdd(defaultFlags));
+      expect(error).toMatchObject({
+        entitlement: {
+          feature: "auth.saml_2",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
+        },
+      });
       expect(api.requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
         `POST ${DEFAULT_API_URL}/v1/projects/${VALID_REF}/config/auth/sso/providers`,
-        `GET ${DEFAULT_API_URL}/v1/projects/${VALID_REF}`,
-        `GET ${DEFAULT_API_URL}/v1/organizations/acme/entitlements`,
       ]);
-      assertPermissionDrift({ command: "sso add", requests: api.requests });
     }).pipe(Effect.provide(layer));
   });
 
@@ -1119,6 +1152,72 @@ describe("sso add integration", () => {
       if (Exit.isFailure(exit)) {
         expect(Cause.pretty(exit.cause)).toContain("SsoAddMetadataFileError");
       }
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("dedicated_scope is sent as true when --dedicated-scope is passed", () => {
+    const flags = { ...defaultFlags, dedicatedScope: true };
+    const { layer, api } = setup({ cliArgs: cliArgsFor(flags) });
+    return Effect.gen(function* () {
+      yield* ssoAdd(flags);
+      const req = api.requests.find((r) => r.method === "POST");
+      expect(req?.body).toHaveProperty("dedicated_scope", true);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("dedicated_scope: --dedicated-scope=false is forwarded as false", () => {
+    const { layer, api } = setup({
+      cliArgs: ["sso", "add", "--type", "saml", `--dedicated-scope=false`],
+    });
+    return Effect.gen(function* () {
+      yield* ssoAdd(defaultFlags);
+      const req = api.requests.find((r) => r.method === "POST");
+      expect(req?.body).toHaveProperty("dedicated_scope", false);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("dedicated_scope: an invalid boolean value fails before any request", () => {
+    const { layer, api } = setup({
+      cliArgs: ["sso", "add", "--type", "saml", `--dedicated-scope=yes`],
+    });
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(ssoAdd(defaultFlags));
+      expect(exit._tag).toBe("Failure");
+      if (exit._tag === "Failure") {
+        const dump = Cause.pretty(exit.cause);
+        expect(dump).toContain("SsoInvalidFlagValueError");
+        expect(dump).toContain(
+          'invalid argument "yes" for "--dedicated-scope" flag: expected a boolean',
+        );
+      }
+      expect(api.requests.length).toBe(0);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("dedicated_scope: repeated --dedicated-scope resolves last-wins", () => {
+    const { layer, api } = setup({
+      cliArgs: [
+        "sso",
+        "add",
+        "--type",
+        "saml",
+        `--dedicated-scope=true`,
+        `--dedicated-scope=false`,
+      ],
+    });
+    return Effect.gen(function* () {
+      yield* ssoAdd({ ...defaultFlags, dedicatedScope: true });
+      const req = api.requests.find((r) => r.method === "POST");
+      expect(req?.body).toHaveProperty("dedicated_scope", false);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("dedicated_scope is omitted from the request body when the flag is absent", () => {
+    const { layer, api } = setup({ cliArgs: cliArgsFor(defaultFlags) });
+    return Effect.gen(function* () {
+      yield* ssoAdd(defaultFlags);
+      const req = api.requests.find((r) => r.method === "POST");
+      expect(req?.body).not.toHaveProperty("dedicated_scope");
     }).pipe(Effect.provide(layer));
   });
 
@@ -1291,6 +1390,47 @@ describe("sso add integration", () => {
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  /* Without `Effect.interruptible`, the cache fill waits on the Keychain read and this hangs. */
+  it.effect(
+    "profile emulation: Ctrl-C during the reconciled Keychain read skips the cache fill",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* writeProfileYaml("first-ctrlc.yml", "http://first.example");
+        const second = yield* writeProfileYaml("second-ctrlc.yml", "http://second.example");
+        const { layer, api, cache } = setup({
+          accessToken: Option.none(),
+          cliArgs: ["sso", "add", "--type", "saml", "--profile", first, "--profile", second],
+          profileFlag: first,
+        });
+        const held: NonNullable<typeof heldKeychain> = {
+          reads: 0,
+          started: Promise.withResolvers<void>(),
+          approved: Promise.withResolvers<void>(),
+        };
+        heldKeychain = held;
+        return yield* Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(
+            withEmptyConfigEnv(ssoAdd(defaultFlags)).pipe(Effect.provide(nonWslFileSystem)),
+          );
+          yield* Effect.promise(() => held.started.promise);
+          yield* Fiber.interrupt(fiber);
+          expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
+          expect(held.signal?.aborted).toBe(true);
+          expect(held.reads).toBe(1);
+          expect(cache.cacheCount).toBe(0);
+          expect(api.requests).toHaveLength(0);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              held.approved.resolve();
+              heldKeychain = undefined;
+            }),
+          ),
+          Effect.provide(layer),
+        );
+      }).pipe(Effect.provide(BunServices.layer)),
   );
 
   it.effect(

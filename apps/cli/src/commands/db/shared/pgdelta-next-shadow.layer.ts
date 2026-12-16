@@ -1,4 +1,5 @@
-import { Crypto, Effect, FileSystem, Layer, Option, Path, Schedule } from "effect";
+import { Effect, FileSystem, Layer, Option, Path, Schedule } from "effect";
+import { Digest } from "effect/crypto";
 import * as Net from "node:net";
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
 import {
@@ -18,7 +19,7 @@ import {
   buildLocalDbContainerInputs,
   type LocalDbContainerInputs,
 } from "../../../command-internal/db-bootstrap/local-container-inputs.ts";
-import { waitForShadowReady } from "../../../command-internal/db-bootstrap/health-check.ts";
+import { waitForPostgresReady } from "../../../command-internal/db-bootstrap/health-check.ts";
 import {
   acquireShadowDatabase,
   peekShadowBaseline,
@@ -58,10 +59,11 @@ import {
 } from "../../../command-internal/stack-shadow.ts";
 import { StackApi } from "../../../command-internal/stack-api.ts";
 import { stackCatalogSetupLayer } from "../../../command-internal/stack-catalog-setup.ts";
+import { captureStackSelectorFlags } from "../../../command-internal/stack-target.ts";
 
 const allocateFreeHostPort = Effect.callback<Option.Option<number>>((resume) => {
   const server = Net.createServer();
-  const onError = () => resume(Effect.succeed(Option.none()));
+  const onError = () => resume(Effect.succeedNone);
   server.once("error", onError);
   server.listen(0, "127.0.0.1", () => {
     const address = server.address();
@@ -88,6 +90,12 @@ const nextShadowError = (cause: unknown) =>
         cause !== null &&
         Reflect.get(cause, "reason") === "docker_daemon"
           ? { docker: "daemon" as const }
+          : {}),
+        ...(typeof cause === "object" &&
+        cause !== null &&
+        "suggestion" in cause &&
+        typeof cause.suggestion === "string"
+          ? { suggestion: cause.suggestion }
           : {}),
       });
 
@@ -141,7 +149,7 @@ export const pgDeltaNextShadowLayer = Layer.effect(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const crypto = yield* Crypto.Crypto;
+    const crypto = yield* Digest.Digest;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const runtimeInfo = yield* RuntimeInfo;
     const networkIdFlag = yield* NetworkIdFlag;
@@ -160,7 +168,7 @@ export const pgDeltaNextShadowLayer = Layer.effect(
       const deps = Layer.mergeAll(
         Layer.succeed(FileSystem.FileSystem, fs),
         Layer.succeed(Path.Path, path),
-        Layer.succeed(Crypto.Crypto, crypto),
+        Layer.succeed(Digest.Digest, crypto),
         Layer.succeed(DebugFlag, debugFlag),
         Layer.succeed(ExperimentalFlag, experimentalFlag),
         Layer.succeed(NetworkIdFlag, networkIdFlag),
@@ -251,7 +259,7 @@ export const pgDeltaNextShadowLayer = Layer.effect(
       );
 
     const awaitShadowReady = (input: NativeShadowInput, handle: ShadowAcquiredHandle) =>
-      waitForShadowReady(input.spawner, handle.containerId, shadowConnConfig(input.base), {
+      waitForPostgresReady(input.spawner, handle.containerId, shadowConnConfig(input.base), {
         timeoutSeconds: input.base.healthTimeoutSeconds,
         image: input.base.image,
       });
@@ -270,7 +278,8 @@ export const pgDeltaNextShadowLayer = Layer.effect(
         const seamHandle: ShadowAcquiredHandle = seamWillRun
           ? {
               ...handle,
-              snapshotBaseline: handle.snapshotBaseline.pipe(Effect.ensuring(onBaselineSeam)),
+              snapshotBaseline: (setup) =>
+                handle.snapshotBaseline(setup).pipe(Effect.ensuring(onBaselineSeam)),
             }
           : handle;
         if (!seamWillRun) yield* onBaselineSeam;
@@ -301,14 +310,15 @@ export const pgDeltaNextShadowLayer = Layer.effect(
       }).pipe(Effect.provide(runtimeWith(outputService)), Effect.mapError(nextShadowError));
 
     // Both shadows of one plan share a runtime, so the engines are probed at most once.
-    const shadowRuntime = yield* Effect.cached(stackShadowRuntime);
+    const provideStackSelector = yield* captureStackSelectorFlags;
+    const shadowRuntime = yield* Effect.cached(provideStackSelector(stackShadowRuntime));
     const stackAcquire = (input: NativeShadowInput, opts: ShadowCacheOpts) =>
       Effect.gen(function* () {
         return yield* stackAcquireShadowDatabase(input.base, {
           runtime: yield* shadowRuntime,
           ...(opts.webhooks === undefined ? {} : { webhooks: opts.webhooks }),
           ...(opts.bypassCache === true ? { bypassCache: true } : {}),
-        });
+        }).pipe(provideStackSelector);
       });
 
     const stackProvisionMigrations = (input: NativeShadowInput, opts: ShadowCacheOpts) =>

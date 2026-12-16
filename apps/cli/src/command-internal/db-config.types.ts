@@ -10,6 +10,8 @@ import type { ResolvedTarget } from "./target/resolve-target.ts";
 export interface ResolvedDbConfig {
   readonly conn: PgConnInput;
   readonly isLocal: boolean;
+  /** Schemas the local config exposes through the Data API; set on the `--local` and `--db-url` paths. */
+  readonly exposedSchemas?: ReadonlyArray<string>;
   /**
    * The resolved project ref (hosted targets only; `None` for a local or database URL target).
    * Lets the caller re-read config with the ref applied so a matching `[remotes.<ref>]` block can
@@ -27,8 +29,10 @@ export interface DbConnectionInput {
   readonly resolveVaultSecrets?: boolean;
   /** Set when the command binds `--password`, so the withheld-password notice can name it. */
   readonly hasPasswordFlag?: boolean;
-  /** A `--yes`-sourced `Some` lets the retry clear bans; else `LinkedDbNetworkBannedError`. */
+  /** Outside a dry run, a `--yes`-sourced `Some` lets the retry remove bans that appeared while connecting; else `LinkedDbNetworkBannedError`. */
   readonly networkBanRemoval: Option.Option<HostedMutationConsent>;
+  /** Under `--dry-run` the connection never removes network bans, whatever `networkBanRemoval` holds. */
+  readonly dryRun?: boolean;
 }
 
 export interface ResolvedDbConnection extends ResolvedDbConfig {

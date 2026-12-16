@@ -1,7 +1,10 @@
+import { CliConfigSchema } from "@supabase/config";
+import { PROVIDER_SIGNUP_ALIASES } from "@supabase/config/internal";
 import {
   DEFAULT_LOCAL_DATABASE_PASSWORD,
   DEFAULT_POSTGRES_ROOT_KEY,
 } from "@supabase/stack/defaults";
+import { Option, Schema } from "effect";
 
 import { sanitizeProjectId } from "../shared/config/project-id.ts";
 import { resolveSeedSqlPath } from "../shared/config/seed-path.ts";
@@ -10,7 +13,9 @@ import {
   commaListCodec,
   globListCodec,
   boolCodec,
+  heapMbCodec,
   literalCodec,
+  positiveIntCodec,
   stringCodec,
   type CliConfigCodec,
   type CliConfigKeyContext,
@@ -38,11 +43,24 @@ export interface CliConfigKeyDef {
   readonly materializeDefault?: true;
 }
 
-/** Schema leaves whose env decoding differs from the schema-derived codec. */
+const decodeStorageFileSizeLimit = Schema.decodeUnknownOption(
+  CliConfigSchema.fields.storage.to.fields.file_size_limit.to,
+);
+
+/** Schema leaves whose codec differs from the one derived from their decoded type. */
 export const CLI_CONFIG_CODEC_OVERRIDES: Readonly<Record<string, CliConfigCodec<unknown>>> = {
   "db.seed.sql_paths": globListCodec,
   "db.migrations.schema_paths": globListCodec,
   "edge_runtime.policy": literalCodec(["per_worker", "oneshot"]),
+  "api.db_pool": positiveIntCodec,
+  "experimental.stack.pgmeta.heap_mb": heapMbCodec,
+  "experimental.stack.storage.heap_mb": heapMbCodec,
+  "experimental.stack.studio.heap_mb": heapMbCodec,
+  "storage.file_size_limit": {
+    ...stringCodec,
+    fromConfig: (value) => Option.getOrUndefined(decodeStorageFileSizeLimit(value)),
+    expected: "a string or a finite number of bytes",
+  },
   "auth.password_requirements": literalCodec([
     "",
     "letters_digits",
@@ -61,9 +79,32 @@ export const CLI_CONFIG_SCHEMA_EXCLUDED: Readonly<Record<string, string>> = {
     "removed; only an empty value is accepted and the loader drops it",
 };
 
-/** Schema sections whose keys take no `SUPABASE_*` override, with the reason. */
-export const CLI_CONFIG_NO_ENV_SECTIONS: Readonly<Record<string, string>> = {
-  local: "local stack service versions are pinned in config.toml and supabase/supabase.lock only",
+/**
+ * Schema leaves whose env names derive from other paths, `[0]` canonical; an empty list means no
+ * env override. The preferred provider switch claims the name so it beats the legacy one.
+ */
+export const CLI_CONFIG_ENV_NAME_PATHS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  ...Object.fromEntries(
+    PROVIDER_SIGNUP_ALIASES.flatMap(
+      ({ path, preferred, legacy }): ReadonlyArray<readonly [string, ReadonlyArray<string>]> => {
+        const preferredPath = [...path, preferred].join(".");
+        const legacyPath = [...path, legacy].join(".");
+        return [
+          [legacyPath, [preferredPath, legacyPath]],
+          [preferredPath, []],
+        ];
+      },
+    ),
+  ),
+  // The bare `SUPABASE_EXPERIMENTAL_<FEATURE>` names predate the `[experimental.<feature>]` tables.
+  "experimental.stack.enabled": ["experimental.stack.enabled", "experimental.stack"],
+  "experimental.compute.enabled": ["experimental.compute.enabled", "experimental.compute"],
+};
+
+/** Schema tables (dotted paths) whose keys take no `SUPABASE_*` override, with the reason. */
+export const CLI_CONFIG_NO_ENV_TABLES: Readonly<Record<string, string>> = {
+  "local.services":
+    "local stack service versions and container limits are set in the config file (versions also in supabase/supabase.lock) only",
 };
 
 /** Removed `SUPABASE_*` config overrides with the key and variable that replace them; a non-empty value fails config resolution. */
@@ -150,6 +191,21 @@ export const CLI_CONFIG_SECTION_ENV_EXEMPT: Readonly<Record<string, string>> = {
     "an absent section means no exclusions, so an env exclusion list must apply while it is absent",
   "experimental.pgdelta":
     "enabled defaults to true without the section, so the env rollback must apply while it is absent",
+  "experimental.stack":
+    "the feature is switched on by env alone, so the env override must apply while the section is absent",
+  "experimental.stack.pgmeta":
+    "the heap override applies from env alone, so it must apply while the section is absent",
+  "experimental.stack.storage":
+    "the heap override applies from env alone, so it must apply while the section is absent",
+  "experimental.stack.studio":
+    "the heap override applies from env alone, so it must apply while the section is absent",
+  "experimental.compute":
+    "the feature is switched on by env alone, so the env override must apply while the section is absent",
+  "experimental.warehouse":
+    "enabled is optional, so the env override must apply while the section is absent",
+  "experimental.traces":
+    "the feature is switched on by env alone, so the env override must apply while the section is absent",
+  local: "the listen address applies from env alone, so it must apply while the section is absent",
 };
 
 /** The optional section a key's env override requires, when its path sits under one. */
@@ -163,6 +219,9 @@ export const envRequiresSectionFor = (
   }
   const [root, group, name] = segments;
   if (name === undefined || segments.length < 4) return undefined;
+  if (root === "auth" && group === "third_party" && name === "custom") {
+    return segments.length > 4 ? segments.slice(0, 4) : undefined;
+  }
   const dynamic =
     (root === "auth" && group === "hook") ||
     (root === "auth" && group === "sms" && SMS_PROVIDER_SECTIONS.has(name)) ||
@@ -215,7 +274,8 @@ export type CliConfigFamilyId =
   | "authExternal"
   | "authEmailTemplate"
   | "authEmailNotification"
-  | "authHook";
+  | "authHook"
+  | "authThirdPartyCustom";
 
 export interface CliConfigFamilyDef {
   readonly id: CliConfigFamilyId;
@@ -267,6 +327,14 @@ export const CLI_CONFIG_FAMILIES: ReadonlyArray<CliConfigFamilyDef> = [
       { name: "secrets", codec: stringCodec, default: "", secret: true },
     ],
   },
+  {
+    id: "authThirdPartyCustom",
+    prefix: "auth.third_party.custom",
+    fields: [
+      { name: "enabled", codec: boolCodec, default: false },
+      { name: "issuer_url", codec: stringCodec, optional: true },
+    ],
+  },
 ];
 
 /**
@@ -277,6 +345,7 @@ export const CLI_NON_CONFIG_ENV_NAMES: Readonly<Record<string, string>> = {
   SUPABASE_ACCESS_TOKEN: "platform auth",
   SUPABASE_ACTIVE_HELP: "shell completion",
   SUPABASE_ANON_KEY: "functions runtime env",
+  SUPABASE_API_MAX_RETRIES: "platform api retries",
   SUPABASE_API_URL: "platform profile",
   SUPABASE_BASELINE: "pgdata snapshot marker file name",
   SUPABASE_CA_SKIP_VERIFY: "telemetry signal",
@@ -289,8 +358,10 @@ export const CLI_NON_CONFIG_ENV_NAMES: Readonly<Record<string, string>> = {
   SUPABASE_DB_URL: "functions runtime env",
   SUPABASE_DEBUG: "global flag",
   SUPABASE_ENV: "dotenv file selector",
+  SUPABASE_EVAL: "telemetry",
   SUPABASE_EXPERIMENTAL: "global flag",
   SUPABASE_EXPERIMENTAL_MIGRATION_CHECKS: "init migration checks opt-in",
+  SUPABASE_EXPERIMENTAL_RELAY_LOGIN: "relay login switch",
   SUPABASE_FOO_BAR: "documentation example",
   SUPABASE_FUNCTIONS_DIR: "functions deploy constant",
   SUPABASE_FUNCTIONS_SERVE_MAIN_TEMPLATE: "functions serve",
@@ -327,6 +398,7 @@ export const CLI_NON_CONFIG_ENV_NAMES: Readonly<Record<string, string>> = {
   SUPABASE_SHADOW_CACHE: "shadow database cache",
   SUPABASE_SHADOW_DEBUG: "shadow database",
   SUPABASE_SSL_DEBUG: "telemetry signal",
+  SUPABASE_STACK: "global flag",
   SUPABASE_TELEMETRY_DEBUG: "telemetry",
   SUPABASE_TELEMETRY_DISABLED: "telemetry",
   SUPABASE_TELEMETRY_POSTHOG_HOST: "telemetry",

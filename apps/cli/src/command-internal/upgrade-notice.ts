@@ -9,6 +9,7 @@
 
 import { stripVTControlCharacters } from "node:util";
 
+import { findCliProjectRoot } from "@supabase/config/effect/io";
 import {
   Clock,
   Config,
@@ -20,6 +21,7 @@ import {
   Redacted,
   Result,
   Schema,
+  type Stdio,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
@@ -197,7 +199,6 @@ const resolveNoticeBaseDir = Effect.fnUntraced(function* (
   env: Readonly<Record<string, string | undefined>>,
   isValueTakingFlagToken?: (token: string) => boolean,
 ) {
-  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   // A set flag beats the env even when empty; an empty effective value falls
   // through to the ancestor walk.
@@ -206,16 +207,7 @@ const resolveNoticeBaseDir = Effect.fnUntraced(function* (
   if (explicit !== undefined && explicit !== "") {
     return path.resolve(cwd, explicit);
   }
-  let current = cwd;
-  while (true) {
-    for (const configFile of ["config.json", "config.toml"]) {
-      const configPath = path.join(current, "supabase", configFile);
-      if (yield* fs.exists(configPath).pipe(Effect.orElseSucceed(() => false))) return current;
-    }
-    const parent = path.dirname(current);
-    if (parent === current) return cwd;
-    current = parent;
-  }
+  return (yield* findCliProjectRoot(cwd)) ?? cwd;
 });
 
 /**
@@ -268,7 +260,11 @@ export interface UpgradeNoticeDeps {
   /** The cache directory outside a legacy-mode project. */
   readonly supabaseHome: string;
   /** Whether the project keeps its state in `supabase/.temp` rather than `$SUPABASE_HOME`. */
-  readonly usesLegacyProjectState: Effect.Effect<boolean, never, FileSystem.FileSystem | Path.Path>;
+  readonly usesLegacyProjectState: Effect.Effect<
+    boolean,
+    never,
+    FileSystem.FileSystem | Path.Path | Stdio.Stdio
+  >;
   readonly now: () => number;
   readonly fetchLatestTag: Effect.Effect<string, UpgradeNoticeFetchError>;
   readonly writeStderr: (text: string) => void;
@@ -283,7 +279,11 @@ export interface UpgradeCheckOutcome {
 /** Succeeds with `undefined` when the notifier is opted out. */
 export const runUpgradeNotice = Effect.fnUntraced(function* (
   deps: UpgradeNoticeDeps,
-): Effect.fn.Return<UpgradeCheckOutcome | undefined, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+  UpgradeCheckOutcome | undefined,
+  never,
+  FileSystem.FileSystem | Path.Path | Stdio.Stdio
+> {
   if (updateNotifierDisabled(deps.env["SUPABASE_NO_UPDATE_NOTIFIER"])) return;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -459,7 +459,7 @@ export const upgradeNoticeHook = (
     UpgradeNoticeFetchError,
     HttpClient.HttpClient
   > = fetchLatestReleaseTag,
-): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | RuntimeInfo> =>
+): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path | Stdio.Stdio | RuntimeInfo> =>
   Effect.gen(function* () {
     const path = yield* Path.Path;
     const clock = yield* Clock.Clock;

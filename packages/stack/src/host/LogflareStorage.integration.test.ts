@@ -1,4 +1,4 @@
-import { NodeHttpClient, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, FileSystem, Layer, Redacted, Ref, Scope } from "effect";
@@ -29,6 +29,7 @@ const analyticsDatabase = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-logflare-storage-" });
   const recipe = yield* makeDatabase({
+    claimNativePort: () => Effect.succeed(true),
     stackId: "logflare-storage",
     instanceId: "database",
     root,
@@ -46,7 +47,6 @@ const analyticsDatabase = Effect.gen(function* () {
   yield* service.start;
   yield* service.ready;
   const endpoint = yield* recipe.endpoint;
-  if (endpoint.kind !== "unix") return yield* Effect.die("native database has no socket");
   const database = yield* LogflareStorage.analyticsDatabase(databaseUrl, endpoint);
   yield* Effect.scoped(
     Effect.gen(function* () {
@@ -63,11 +63,11 @@ const analyticsDatabase = Effect.gen(function* () {
         yield* client.unsafe(statement);
     }),
   );
-  return { database, socket: `${endpoint.path}/.s.PGSQL.${endpoint.port}` };
+  return { database, port: endpoint.port };
 });
 
-/** Relays TCP connections to a Unix socket until `cut` drops them all and refuses new ones. */
-const socketRelay = (path: string) =>
+/** Relays TCP connections to a loopback port until `cut` drops them all and refuses new ones. */
+const portRelay = (target: number) =>
   Effect.acquireRelease(
     Effect.callback<{
       readonly port: number;
@@ -78,7 +78,7 @@ const socketRelay = (path: string) =>
       let cut = false;
       const server = createServer((client) => {
         if (cut) return client.destroy();
-        const upstream = connect(path);
+        const upstream = connect(target, "127.0.0.1");
         for (const socket of [client, upstream]) {
           sockets.add(socket);
           socket.on("close", () => sockets.delete(socket));
@@ -106,7 +106,7 @@ const socketRelay = (path: string) =>
     (relay) => Effect.sync(relay.close),
   );
 
-const layer = Layer.merge(NodeServices.layer, NodeHttpClient.layerNodeHttp);
+const layer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp);
 
 describe("LogflareStorage", { timeout: 180_000 }, () => {
   it.live(
@@ -127,11 +127,10 @@ describe("LogflareStorage", { timeout: 180_000 }, () => {
 
   it.live("connects again after a failed query, so it follows a database that moved", () =>
     Effect.gen(function* () {
-      const { database, socket } = yield* analyticsDatabase;
-      const relay = yield* socketRelay(socket);
+      const { database, port } = yield* analyticsDatabase;
+      const relay = yield* portRelay(port);
       const location = yield* Ref.make(
         yield* LogflareStorage.analyticsDatabase(databaseUrl, {
-          kind: "tcp",
           host: "127.0.0.1",
           port: relay.port,
         }),

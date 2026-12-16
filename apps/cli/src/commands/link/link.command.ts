@@ -1,4 +1,5 @@
-import { Effect, Option } from "effect";
+import { withSidebar } from "../../command-internal/command-sidebar.ts";
+import { Effect, Layer, Option, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -11,9 +12,12 @@ import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { CliConfigKeys } from "../../config/cli-config-keys.ts";
 import { Output } from "../../shared/output/output.service.ts";
-import { withJsonErrorHandling } from "../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
+import {
+  type ResultReadyContext,
+  withManagedHandler,
+} from "../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { managementApiRuntime } from "../../command-internal/management-api-runtime.layer.ts";
 import { link } from "./link.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 
@@ -49,13 +53,34 @@ const config = {
 
 export type LinkFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-const linkHandler = (flags: LinkFlags) =>
-  link(flags).pipe(
-    withCommandTelemetry({
-      flags,
-    }),
-    withJsonErrorHandling,
-  );
+export const linkExecution = {
+  config,
+  handler: link,
+  output: Schema.Struct({
+    project_ref: Schema.String,
+    lock: Schema.optionalKey(
+      Schema.Struct({
+        file: Schema.String,
+        written: Schema.Boolean,
+        services: Schema.Array(
+          Schema.Struct({
+            service: Schema.String,
+            hosted: Schema.NullOr(Schema.String),
+            locked: Schema.String,
+            resolution: Schema.String,
+          }),
+        ),
+      }),
+    ),
+    branch: Schema.optionalKey(Schema.String),
+    parent_project_ref: Schema.optionalKey(Schema.String),
+    message: Schema.String,
+  }),
+  hooks: {
+    onResultReady: (_: unknown, { ux }: ResultReadyContext) =>
+      ux.writeStdoutLine("Finished supabase link."),
+  },
+};
 
 const warnPasswordIgnored = Effect.fnUntraced(function* (flags: LinkFlags) {
   if (Option.isNone(flags.password)) return;
@@ -63,7 +88,10 @@ const warnPasswordIgnored = Effect.fnUntraced(function* (flags: LinkFlags) {
   yield* output.warn("link ignores --password; remove it from your scripts.");
 });
 
+const runtime = managementApiRuntime(["link"]);
+
 export const linkCommand = Command.make("link", config).pipe(
+  withSidebar({ category: "general" }),
   Command.withDescription("Link to a Supabase project."),
   Command.withShortDescription("Link to a Supabase project"),
   Command.withExamples([
@@ -89,14 +117,14 @@ export const linkCommand = Command.make("link", config).pipe(
           { operationId: "v1-get-project", kind: "required" },
           {
             operationId: "v1-get-project-api-keys",
-            kind: "required",
+            kind: "best-effort",
             request: { query: { reveal: "true" } },
           },
           {
             operationId: "v1-get-a-branch-config",
             kind: "best-effort",
             context:
-              "stack mode, supabase/config.toml exists, and the project lookup returns 404 (the ref is a branch)",
+              "stack mode, a project config file exists, and the project lookup returns 404 (the ref is a branch)",
           },
           {
             operationId: "v1-list-all-branches",
@@ -112,8 +140,13 @@ export const linkCommand = Command.make("link", config).pipe(
       linkedProjectCache,
     ),
   ),
-  Command.withHandler(linkHandler),
-  Command.provide(managementApiRuntimeLayer(["link"])),
+  withManagedHandler({
+    ...linkExecution,
+    runtime: {
+      ...runtime,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
   Command.provide(cliConfigValuesLayer),
   // Outermost, so it runs before the management API runtime resolves the access token.
   Command.provideEffectDiscard((flags) => warnPasswordIgnored(flags)),

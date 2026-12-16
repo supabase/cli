@@ -3,8 +3,10 @@ import { Effect, Option } from "effect";
 
 import { CommandPlatformApi } from "../auth/command-platform-api.service.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
+import { agentDetected } from "./agent-mode.ts";
 import { OutputFlag } from "./global-flags.ts";
 import { requireHostedMutationConsent } from "./hosted-consent/hosted-consent.ts";
+import { emitNudge } from "./nudge.ts";
 import type { HostedMutationConsent } from "./hosted-consent/hosted-consent.token.ts";
 import { Output } from "../shared/output/output.service.ts";
 import { encodeEnv, encodeSortedJson } from "./output.encoders.ts";
@@ -14,7 +16,7 @@ import {
   shapeString,
   shapeStruct,
 } from "./struct-output.encoders.ts";
-import { sanitizeErrorBody } from "./http-errors.ts";
+import { markPlanGateLink, planGateFromResponse, sanitizeErrorBody } from "./http-errors.ts";
 import {
   ProjectsCreateNetworkError,
   ProjectsCreateUnexpectedStatusError,
@@ -22,6 +24,7 @@ import {
 import {
   dashboardUrlForProfile,
   readProjectField,
+  renderProjectCreateNextSteps,
   renderProjectCreateTable,
 } from "../commands/projects/projects.format.ts";
 import {
@@ -60,6 +63,8 @@ export interface ProjectCreateInput {
    * `bootstrap` suppresses it since it emits its own top-level result instead.
    */
   readonly emitStructuredResult: boolean;
+  /** Shows coding agents follow-up commands; `bootstrap` leaves it off and continues its own setup. */
+  readonly showAgentNextSteps?: boolean;
   /** Proof the caller already confirmed the create; without it the core asks before the POST. */
   readonly consent?: HostedMutationConsent;
 }
@@ -147,12 +152,14 @@ export const projectCreateCore = Effect.fn("ProjectCreate.run")(function* (
   );
 
   if (response.status !== 201) {
-    const errorBody = sanitizeErrorBody(yield* response.text.pipe(Effect.orElseSucceed(() => "")));
+    const rawBody = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
+    const errorBody = sanitizeErrorBody(rawBody);
     yield* creating?.fail() ?? Effect.void;
     return yield* new ProjectsCreateUnexpectedStatusError({
       status: response.status,
       body: errorBody,
-      message: `Unexpected error creating project: ${errorBody}`,
+      message: `Unexpected error creating project: ${markPlanGateLink(errorBody, response.status, rawBody)}`,
+      ...planGateFromResponse(response.status, rawBody),
     });
   }
 
@@ -172,6 +179,10 @@ export const projectCreateCore = Effect.fn("ProjectCreate.run")(function* (
   // Printed to stderr for every output format.
   const projectUrl = `${dashboardUrlForProfile(cliSettings.profile)}/project/${id}`;
   yield* output.raw(`Created a new project at ${projectUrl}\n`, "stderr");
+
+  if (input.showAgentNextSteps && id.length > 0 && (yield* agentDetected)) {
+    yield* emitNudge(renderProjectCreateNextSteps(id, cliSettings.projectHost));
+  }
 
   const outputFlagFormat = Option.getOrUndefined(outputFlag);
   if (outputFlagFormat === "json") {

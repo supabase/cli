@@ -1,7 +1,7 @@
 import { BunServices } from "@effect/platform-bun";
 import { Context, Effect, Exit, Option } from "effect";
 import type { Command } from "effect/cli";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
 
 import { commandTreeFor } from "../../../tests/helpers/command-flags.ts";
 import type { PermissionVariant } from "../../../tests/helpers/permission-registry.ts";
@@ -21,6 +21,8 @@ const VARIANTS: ReadonlyArray<{ readonly name: string; readonly variant: Permiss
       projectState: Exit.succeed("stack"),
       stackBackend: "stack",
       computeEnabled: true,
+      tracesEnabled: true,
+      apiFeatures: ["warehouse"],
     } satisfies Required<NonNullable<PermissionVariant>>,
   },
 ];
@@ -39,7 +41,7 @@ describe("permission help section across the command tree", () => {
     describe(name, () => {
       const tree = commandTreeFor(variant);
       const rootFlags = permissionFlagsOf(userGlobalFlagParams(rootCommandForFeatures(variant)));
-      const leaves = [...tree].filter(([, node]) => node.isLeaf);
+      const executableCommands = [...tree].filter(([, node]) => node.isExecutable);
 
       // Help lists only visible flags of a parent group, but the command's own flags come with
       // their hidden ones from what `withPermissions` recorded.
@@ -69,42 +71,44 @@ describe("permission help section across the command tree", () => {
         );
       };
 
-      it("gives a flag a default only when parsing no arguments yields that value", async () => {
-        for (const [path, node] of leaves) {
-          const declared = Option.getOrUndefined(readPermissions(node.command));
-          if (declared?.status !== "mapped") continue;
-          const params = paramsFor(path);
-          // Help rebuilds a parent group's flags without defaults, so only these carry one.
-          const known = new Map(
-            [...rootFlags, ...permissionFlagsOf(ownParams(node.command))].map((flag) => [
-              flag.name,
-              flag,
-            ]),
-          );
-          const tested = new Set(
-            declared.operations.flatMap((entry) =>
-              (entry.when ?? []).flatMap((condition) =>
-                condition.oneOf === undefined ? [] : [condition.flag],
-              ),
-            ),
-          );
-          for (const flag of tested) {
-            const param = params.get(flag);
-            if (flag === undefined || param === undefined) continue;
-            const exit = await Effect.runPromiseExit(
-              param.parse({ flags: {}, arguments: [] }).pipe(Effect.provide(BunServices.layer)),
+      it.effect("gives a flag a default only when parsing no arguments yields that value", () =>
+        Effect.gen(function* () {
+          for (const [path, node] of executableCommands) {
+            const declared = Option.getOrUndefined(readPermissions(node.command));
+            if (declared?.status !== "mapped") continue;
+            const params = paramsFor(path);
+            // Help rebuilds a parent group's flags without defaults, so only these carry one.
+            const known = new Map(
+              [...rootFlags, ...permissionFlagsOf(ownParams(node.command))].map((flag) => [
+                flag.name,
+                flag,
+              ]),
             );
-            const parsed = Exit.isSuccess(exit) ? exit.value[1] : undefined;
-            expect(
-              known.get(flag)?.default,
-              `"${path}" --${flag} default differs from parsing no arguments`,
-            ).toBe(typeof parsed === "string" ? parsed : undefined);
+            const tested = new Set(
+              declared.operations.flatMap((entry) =>
+                (entry.when ?? []).flatMap((condition) =>
+                  condition.oneOf === undefined ? [] : [condition.flag],
+                ),
+              ),
+            );
+            for (const flag of tested) {
+              const param = params.get(flag);
+              if (flag === undefined || param === undefined) continue;
+              const exit = yield* param
+                .parse({ flags: {}, arguments: [] })
+                .pipe(Effect.provide(BunServices.layer), Effect.exit);
+              const parsed = Exit.isSuccess(exit) ? exit.value[1] : undefined;
+              expect(
+                known.get(flag)?.default,
+                `"${path}" --${flag} default differs from parsing no arguments`,
+              ).toBe(typeof parsed === "string" ? parsed : undefined);
+            }
           }
-        }
-      });
+        }),
+      );
 
       it("never tests the presence of a text flag that has a default", () => {
-        for (const [path, node] of leaves) {
+        for (const [path, node] of executableCommands) {
           const declared = Option.getOrUndefined(readPermissions(node.command));
           if (declared?.status !== "mapped") continue;
           const catalog = catalogFor(path);
@@ -120,31 +124,33 @@ describe("permission help section across the command tree", () => {
         }
       });
 
-      it("never turns on by default a switch a condition tests", async () => {
-        for (const [path, node] of leaves) {
-          const declared = Option.getOrUndefined(readPermissions(node.command));
-          if (declared?.status !== "mapped") continue;
-          const params = paramsFor(path);
-          const tested = new Set(
-            declared.operations.flatMap((entry) =>
-              (entry.when ?? []).flatMap((condition) =>
-                condition.is === undefined ? [] : [condition.flag],
+      it.effect("never turns on by default a switch a condition tests", () =>
+        Effect.gen(function* () {
+          for (const [path, node] of executableCommands) {
+            const declared = Option.getOrUndefined(readPermissions(node.command));
+            if (declared?.status !== "mapped") continue;
+            const params = paramsFor(path);
+            const tested = new Set(
+              declared.operations.flatMap((entry) =>
+                (entry.when ?? []).flatMap((condition) =>
+                  condition.is === undefined ? [] : [condition.flag],
+                ),
               ),
-            ),
-          );
-          for (const flag of tested) {
-            const param = params.get(flag);
-            if (param === undefined || catalogFor(path).get(flag)?.hidden !== false) continue;
-            const [, value] = await Effect.runPromise(
-              param.parse({ flags: {}, arguments: [] }).pipe(Effect.provide(BunServices.layer)),
             );
-            expect(value, `"${path}" --${flag} defaults to on`).not.toBe(true);
+            for (const flag of tested) {
+              const param = params.get(flag);
+              if (param === undefined || catalogFor(path).get(flag)?.hidden !== false) continue;
+              const [, value] = yield* param
+                .parse({ flags: {}, arguments: [] })
+                .pipe(Effect.provide(BunServices.layer));
+              expect(value, `"${path}" --${flag} defaults to on`).not.toBe(true);
+            }
           }
-        }
-      });
+        }),
+      );
 
       it("records every flag a command accepts when it declares its permissions", () => {
-        for (const [path, node] of leaves) {
+        for (const [path, node] of executableCommands) {
           const recorded = Context.getOption(node.command.annotations, CommandFlagsAnnotation);
           const expected = permissionFlagsOf(ownParams(node.command)).map((flag) => flag.name);
           expect(Option.isSome(recorded), `"${path}" records no flags`).toBe(true);
@@ -160,7 +166,7 @@ describe("permission help section across the command tree", () => {
       // Help sees a parent group's flags only as visible names, so a condition cannot depend on
       // a parent's hidden flag or on its choice values.
       it("only conditions on flags a parent group shares when help can describe them", () => {
-        for (const [path, node] of leaves) {
+        for (const [path, node] of executableCommands) {
           const declared = Option.getOrUndefined(readPermissions(node.command));
           if (declared?.status !== "mapped") continue;
           const parts = path.split(" ");
@@ -189,7 +195,7 @@ describe("permission help section across the command tree", () => {
       });
 
       it("renders a section for every command that calls an API operation", () => {
-        for (const [path, node] of leaves) {
+        for (const [path, node] of executableCommands) {
           const declared = Option.getOrUndefined(readPermissions(node.command));
           if (declared === undefined) continue;
           const section = resolvePermissionSection(declared, catalogFor(path));
@@ -212,7 +218,7 @@ describe("permission help section across the command tree", () => {
       });
 
       it("names only flags the command shows in its help", () => {
-        for (const [path, node] of leaves) {
+        for (const [path, node] of executableCommands) {
           const declared = Option.getOrUndefined(readPermissions(node.command));
           if (declared === undefined) continue;
           const catalog = catalogFor(path);
@@ -229,7 +235,7 @@ describe("permission help section across the command tree", () => {
       });
 
       it("prints each heading once, and never lists a row as both required and optional", () => {
-        for (const [path, node] of leaves) {
+        for (const [path, node] of executableCommands) {
           const declared = Option.getOrUndefined(readPermissions(node.command));
           if (declared === undefined) continue;
           const section = resolvePermissionSection(declared, catalogFor(path));

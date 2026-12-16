@@ -1,7 +1,6 @@
 import { withAttemptCount } from "./internal/attempts.ts";
 import { NodeStream } from "@effect/platform-node";
 import {
-  Crypto,
   Data,
   Deferred,
   Duration,
@@ -17,10 +16,12 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { Digest, SecureRandom } from "effect/crypto";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { RpcClient, RpcSerialization } from "effect/rpc";
+import { RpcClient, RpcSchema, RpcSerialization } from "effect/rpc";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect ChildProcess cannot hand the owner a log file descriptor or release its lifeline pipe from the event loop.
 import { spawn, type ChildProcess } from "node:child_process";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the spawner shares its owner log descriptor with the owner and reads the log tail through it.
@@ -29,12 +30,18 @@ import { fileURLToPath } from "node:url";
 import packageJson from "../package.json" with { type: "json" };
 import { isStackFailureKind, type StackFailureKind } from "./FailureKind.ts";
 import { HOST_PROCESS_DISPATCH_SENTINEL, isBunVirtualPath } from "./internal/dispatch-markers.ts";
-import { failureMessage } from "./internal/failure-message.ts";
+import {
+  failureMessage,
+  ownerLogReference,
+  ownerLogTailBytes,
+  ownerLogTailLines,
+} from "./internal/failure-message.ts";
 import { stackSourceDigest } from "./internal/release.ts";
 import type { PortConflict } from "./Ports.ts";
 import { Conflict, StackRpc } from "./Rpc.ts";
 import { ServiceCreationInput } from "./services/Catalog.ts";
 import {
+  ListenAddress,
   SavedStack,
   type Interface as StateInterface,
   type NamespaceError,
@@ -62,7 +69,7 @@ const computeRelease = Effect.gen(function* () {
 export const currentRelease: Effect.Effect<
   string,
   never,
-  FileSystem.FileSystem | Path.Path | Crypto.Crypto
+  FileSystem.FileSystem | Path.Path | Digest.Digest
 > = Effect.runSync(Effect.cached(computeRelease));
 
 /**
@@ -174,6 +181,33 @@ const causeCode = (cause: unknown): string | undefined => {
   return undefined;
 };
 
+const streamingRpcs = new Set<string>(
+  Array.from(StackRpc.requests.values())
+    .filter((rpc) => RpcSchema.isStreamSchema(rpc.successSchema))
+    .map((rpc) => rpc._tag),
+);
+const decodeRpcTag = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ tag: Schema.String })),
+);
+
+/** Bun's fetch fails a response idle for minutes; a stream such as a running command can be silent longer. */
+const withoutIdleTimeoutForStreams = <A, E, R>(
+  response: Effect.Effect<A, E, R>,
+  request: HttpClientRequest.HttpClientRequest,
+) =>
+  request.body._tag === "Uint8Array" &&
+  Option.exists(decodeRpcTag(new TextDecoder().decode(request.body.body)), ({ tag }) =>
+    streamingRpcs.has(tag),
+  )
+    ? Effect.flatMap(Effect.serviceOption(FetchHttpClient.RequestInit), (init) => {
+        const noIdleTimeout: RequestInit & { readonly timeout: false } = {
+          ...Option.getOrUndefined(init),
+          timeout: false,
+        };
+        return Effect.provideService(response, FetchHttpClient.RequestInit, noIdleTimeout);
+      })
+    : response;
+
 /** An RPC client whose requests carry the owner secret; a rejected secret is a status failure. */
 export const ownerClient = (access: HostAccess) =>
   RpcClient.make(StackRpc).pipe(
@@ -188,6 +222,7 @@ export const ownerClient = (access: HostAccess) =>
                 client.pipe(
                   HttpClient.mapRequest(HttpClientRequest.bearerToken(access.secret)),
                   HttpClient.filterStatusOk,
+                  HttpClient.transform(withoutIdleTimeoutForStreams),
                 ),
               ),
             ),
@@ -241,15 +276,12 @@ const identityOf = Effect.fn("HostProcess.identityOf")(function* (
 });
 
 const registered = (state: StateInterface, stackId: string) =>
-  state
-    .read(stackId)
-    .pipe(
-      Effect.flatMap((stack) =>
-        stack === undefined
-          ? Effect.fail(error("connect", "Stack is not registered", "unregistered"))
-          : Effect.succeed(stack),
-      ),
-    );
+  state.read(stackId).pipe(
+    Effect.filterOrFail(
+      (stack) => stack !== undefined,
+      () => error("connect", "Stack is not registered", "unregistered"),
+    ),
+  );
 
 /** Reads the live owner's endpoint without waiting; dead stacks cost no network round trip. */
 export const observeHost = Effect.fn("HostProcess.observeHost")(function* (
@@ -280,7 +312,11 @@ export const connectHost = Effect.fn("HostProcess.connectHost")(function* (
 ): Effect.fn.Return<
   HostAccess,
   HostProcessError | NamespaceError,
-  HttpClient.HttpClient | FileSystem.FileSystem | Path.Path | Crypto.Crypto
+  | HttpClient.HttpClient
+  | FileSystem.FileSystem
+  | Path.Path
+  | SecureRandom.SecureRandom
+  | Digest.Digest
 > {
   const stack = yield* registered(state, stackId);
   // Lease and holder reads repeat every poll and stay untraced; the identity request is traced.
@@ -369,6 +405,7 @@ export const shutdownHost = Effect.fn("HostProcess.shutdownHost")(function* (
 export const HostStartupPayload = Schema.Struct({
   register: Schema.optionalKey(SavedStack),
   requestedCreations: Schema.optionalKey(Schema.Array(Schema.toCodecJson(ServiceCreationInput))),
+  listenAddress: Schema.optionalKey(ListenAddress),
 });
 export interface HostStartupPayload extends Schema.Schema.Type<typeof HostStartupPayload> {}
 
@@ -383,6 +420,8 @@ export interface LaunchOptions {
   readonly register?: SavedStack;
   /** Endpoint intents a stopped stack's owner re-plans before it starts. */
   readonly requestedCreations?: ReadonlyArray<ServiceCreationInput>;
+  /** The address the spawned owner binds for as long as it runs; never saved. */
+  readonly listenAddress?: ListenAddress;
   /** Ties a spawned owner to the enclosing scope, whose closure destroys the stack. */
   readonly lifeline?: boolean;
 }
@@ -446,11 +485,10 @@ const closeLifeline = (child: ChildProcess) =>
 const logTail = (descriptor: number) => {
   try {
     const size = fstatSync(descriptor).size;
-    const length = Math.min(size, 4096);
+    const length = Math.min(size, ownerLogTailBytes);
     const bytes = Buffer.alloc(length);
     readSync(descriptor, bytes, 0, length, size - length);
-    const lines = bytes.toString("utf8").trimEnd().split("\n").slice(-20);
-    return lines.join("\n");
+    return ownerLogTailLines(bytes);
   } catch {
     return "";
   }
@@ -483,7 +521,7 @@ const spawnOwner = Effect.fn("HostProcess.spawnOwner")(function* (
           const tail = logTail(descriptor);
           return error(
             "startup",
-            `Stack owner failed to start: ${error("startup", cause).message} (owner log: ${log})${tail.length === 0 ? "" : `\n${tail}`}`,
+            `Stack owner failed to start: ${error("startup", cause).message} ${ownerLogReference(log, tail)}`,
             reason,
             kind,
           );
@@ -504,6 +542,10 @@ const spawnOwner = Effect.fn("HostProcess.spawnOwner")(function* (
                 ],
                 {
                   cwd: process.cwd(),
+                  // The owner proxies API traffic but does little JS work per request, so the top JIT
+                  // tier (FTL) adds memory without measurable speed. Lower tiers stay on: disabling
+                  // them slows the gateway. A value the user already set wins.
+                  env: { BUN_JSC_useFTLJIT: "0", ...process.env },
                   detached: true,
                   windowsHide: true,
                   stdio: [
@@ -619,12 +661,13 @@ const withStartupPayload = Effect.fn("HostProcess.withStartupPayload")(function*
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const payload: HostStartupPayload = {
     ...(options.register === undefined ? {} : { register: options.register }),
     ...(options.requestedCreations === undefined
       ? {}
       : { requestedCreations: options.requestedCreations }),
+    ...(options.listenAddress === undefined ? {} : { listenAddress: options.listenAddress }),
   };
   if (Object.keys(payload).length === 0) return yield* use([]);
   const ownerDir = path.dirname(state.ownerLog(options.stackId));
@@ -661,14 +704,19 @@ export const launchHost = Effect.fn("HostProcess.launchHost")(function* (
 ): Effect.fn.Return<
   HostAccess,
   HostProcessError | NamespaceError,
-  Scope.Scope | HttpClient.HttpClient | FileSystem.FileSystem | Path.Path | Crypto.Crypto
+  | Scope.Scope
+  | HttpClient.HttpClient
+  | FileSystem.FileSystem
+  | Path.Path
+  | SecureRandom.SecureRandom
+  | Digest.Digest
 > {
   const entrypoint = options.entrypoint ?? hostEntrypointFor(import.meta.url);
   const attempt = Effect.gen(function* () {
     if (options.register === undefined) {
       const existing = yield* connectHost(state, options.stackId).pipe(
-        Effect.map(Option.some),
-        Effect.catchIf(hasReason("not-running"), () => Effect.succeed(Option.none())),
+        Effect.asSome,
+        Effect.catchIf(hasReason("not-running"), () => Effect.succeedNone),
       );
       if (Option.isSome(existing)) return existing.value;
     } else if (

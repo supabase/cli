@@ -53,6 +53,8 @@ export function resolveDockerNetworkMode(input: {
   readonly explicit: string | undefined;
   readonly envNetworkId: string | undefined;
   readonly projectId: string;
+  /** The existing db container's network, used when the flag is absent and the env names none. */
+  readonly existingDbNetworkId?: string;
 }): string {
   if (input.explicit !== undefined) {
     return input.explicit.length > 0 ? input.explicit : localDockerId("network", input.projectId);
@@ -60,7 +62,7 @@ export function resolveDockerNetworkMode(input: {
   if (input.envNetworkId !== undefined && input.envNetworkId.length > 0) {
     return input.envNetworkId;
   }
-  return localDockerId("network", input.projectId);
+  return input.existingDbNetworkId ?? localDockerId("network", input.projectId);
 }
 
 const dockerCliProjectLabel = "com.supabase.cli.project";
@@ -69,7 +71,19 @@ const dockerComposeProjectLabel = "com.docker.compose.project";
 export function dockerProjectLabels(projectId: string) {
   return {
     [dockerCliProjectLabel]: projectId,
-    [dockerComposeProjectLabel]: projectId,
+    /* Compose lowercases `-p`; the prefix keeps a user's own compose project, named after the
+       directory like project_id, from adopting or removing the stack. */
+    [dockerComposeProjectLabel]: `supabase_${projectId.toLowerCase()}`,
+  };
+}
+
+/* The rest of the label set Docker Desktop's group Stop (`docker compose -p <project> stop`)
+   selects on; Compose only checks that config-hash is present. */
+export function dockerComposeServiceLabels(service: string) {
+  return {
+    "com.docker.compose.service": service,
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.config-hash": "supabase-cli",
   };
 }
 
@@ -152,20 +166,13 @@ function collectByteStream<E>(
   stream: Stream.Stream<Uint8Array, E>,
   onChunk?: (chunk: string) => Effect.Effect<void>,
 ): Effect.Effect<string, E> {
-  return Effect.suspend(() => {
-    const decoder = new TextDecoder();
-    let text = "";
-    const append = (chunk: string) => {
-      text += chunk;
-      return chunk.length > 0 && onChunk !== undefined ? onChunk(chunk) : Effect.void;
-    };
-    return Stream.runForEach(stream, (bytes) =>
-      append(decoder.decode(bytes, { stream: true })),
-    ).pipe(
-      Effect.flatMap(() => append(decoder.decode())),
-      Effect.map(() => text),
-    );
-  });
+  return stream.pipe(
+    Stream.decodeText(),
+    Stream.tap((chunk) =>
+      chunk.length > 0 && onChunk !== undefined ? onChunk(chunk) : Effect.void,
+    ),
+    Stream.mkString,
+  );
 }
 
 // Falls back to `podman` on Docker-less hosts via `spawnContainerCli`.

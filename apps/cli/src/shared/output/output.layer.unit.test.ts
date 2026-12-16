@@ -3,6 +3,7 @@ import { Writable } from "node:stream";
 import { beforeEach, vi } from "vitest";
 import {
   Cause,
+  ConfigProvider,
   Deferred,
   Effect,
   Exit,
@@ -10,6 +11,7 @@ import {
   Layer,
   Option,
   PlatformError,
+  Scheduler,
   Schema,
   Sink,
   Stdio,
@@ -17,7 +19,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { CONTEXT_CANCELED_MESSAGE, NonInteractiveError, StdoutClosedError } from "./errors.ts";
-import { mockTty } from "../../../tests/helpers/mocks.ts";
+import { epipe, mockTty, overrideStreamErrored } from "../../../tests/helpers/mocks.ts";
 import {
   announceTarget,
   CommandTarget,
@@ -27,6 +29,7 @@ import {
 import { commandTargetLayer } from "./command-target.layer.ts";
 import { machineErrorContextLayer } from "./machine-error-context.layer.ts";
 import { MachineErrorContext } from "./machine-error-context.service.ts";
+import { upgradeHint } from "./normalize-error.ts";
 import { Output } from "./output.service.ts";
 import {
   jsonOutputLayer,
@@ -288,6 +291,42 @@ describe("Output", () => {
       );
     });
 
+    it.effect(
+      "fail prints the upgrade hint once, before the message, for a plan-gated denial",
+      () => {
+        const upgradeUrl = "https://supabase.com/dashboard/org/acme/billing";
+        const writes: string[] = [];
+        const originalWrite = process.stderr.write.bind(process.stderr);
+        const originalArgv = process.argv;
+        process.stderr.write = ((chunk: string | Uint8Array) => {
+          writes.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+          return true;
+        }) as typeof process.stderr.write;
+        process.argv = originalArgv.filter((arg) => arg !== "--debug");
+        return Effect.gen(function* () {
+          const out = yield* Output;
+          yield* out.fail({
+            code: "E_TEST",
+            message: "boom",
+            entitlement: { feature: "project_restore_size", upgrade_url: upgradeUrl },
+          });
+          expect(writes).toEqual([
+            upgradeHint(upgradeUrl) + "\n",
+            "\x1B[31mboom\x1B[39m\n",
+            "Try rerunning the command with --debug to troubleshoot the error.\n",
+          ]);
+        }).pipe(
+          Effect.provide(layer),
+          Effect.ensuring(
+            Effect.sync(() => {
+              process.stderr.write = originalWrite;
+              process.argv = originalArgv;
+            }),
+          ),
+        );
+      },
+    );
+
     it.effect("fail omits the --debug suggestion when --debug is set", () => {
       const writes: string[] = [];
       const originalWrite = process.stderr.write.bind(process.stderr);
@@ -380,6 +419,39 @@ describe("Output", () => {
         expect(result).toBe("good input");
       }).pipe(Effect.provide(layer));
     });
+
+    it.effect.each([
+      { stdinIsTty: true, term: "xterm-256color", prefilled: true },
+      { stdinIsTty: false, term: "xterm-256color", prefilled: false },
+      { stdinIsTty: true, term: "dumb", prefilled: false },
+    ])(
+      "promptText prefills an interactive terminal and shows a placeholder elsewhere (stdin TTY $stdinIsTty, TERM $term)",
+      ({ stdinIsTty, term, prefilled }) => {
+        mockClack.text.mockImplementation(
+          (opts: { initialValue?: string; placeholder?: string }) => {
+            expect(opts.initialValue).toBe(prefilled ? "/work/" : undefined);
+            expect(opts.placeholder).toBe(prefilled ? undefined : "/work/");
+            return Promise.resolve("edited value");
+          },
+        );
+        return Effect.gen(function* () {
+          const out = yield* Output;
+          const result = yield* out.promptText("Enter value", { initialValue: "/work/" });
+          expect(result).toBe("edited value");
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              textOutputLayer.pipe(
+                Layer.provide(
+                  Layer.mergeAll(mockTty({ stdinIsTty, stdoutIsTty: true }), mockStdio().layer),
+                ),
+              ),
+              ConfigProvider.layer(ConfigProvider.fromUnknown({ TERM: term })),
+            ),
+          ),
+        );
+      },
+    );
 
     it.effect("raw and rawBytes write unframed through the stdio sink", () => {
       const mock = mockStdio();
@@ -724,6 +796,21 @@ describe("Output", () => {
       },
     );
 
+    it.effect("promptSelect interrupts without a cancel message when silentCancel is set", () => {
+      mockClack.select.mockResolvedValue(Symbol("clack-cancel"));
+      mockClack.isCancel.mockReturnValueOnce(true);
+      return Effect.gen(function* () {
+        const out = yield* Output;
+        const exit = yield* Effect.exit(
+          out.promptSelect("Select a plan", [{ value: "pro", label: "Pro" }], {
+            silentCancel: true,
+          }),
+        );
+        expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+        expect(mockClack.cancel).not.toHaveBeenCalled();
+      }).pipe(Effect.provide(layer));
+    });
+
     it.effect("promptSelect uses autocomplete for long lists in auto mode", () => {
       mockClack.autocomplete.mockResolvedValue("project-11");
       return Effect.gen(function* () {
@@ -845,6 +932,85 @@ describe("Output", () => {
         }).pipe(provideLayer(stdio.layer));
       },
     );
+
+    it.effect("drops diagnostics once a direct write broke stderr", () => {
+      const stdio = mockStdio();
+      return Effect.gen(function* () {
+        yield* overrideStreamErrored(process.stderr, epipe);
+        const out = yield* Output;
+        yield* out.raw("diagnostic\n", "stderr");
+        yield* out.raw("payload\n");
+
+        expect(stdio.stderr).toEqual([]);
+        expect(stdio.stdout).toEqual(["payload\n"]);
+      }).pipe(provideLayer(stdio.layer));
+    });
+
+    it.effect("ends the command once a direct write broke stdout", () => {
+      const stdio = mockStdio();
+      return Effect.gen(function* () {
+        yield* overrideStreamErrored(process.stdout, epipe);
+        const out = yield* Output;
+        yield* out.raw("diagnostic\n", "stderr");
+        const exit = yield* Effect.exit(out.raw("payload\n"));
+
+        expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(StdoutClosedError);
+        expect(stdio.stderr).toEqual(["diagnostic\n"]);
+        expect(stdio.stdout).toEqual([]);
+      }).pipe(provideLayer(stdio.layer));
+    });
+
+    it.effect("never yields between the stream check and the write", () => {
+      let inWindow = false;
+      let windows = 0;
+      let yieldChecks = 0;
+      let suspensions = 0;
+      const stdio = Layer.succeed(
+        Stdio.Stdio,
+        Stdio.make({
+          args: Effect.succeed([]),
+          stdin: Stream.empty,
+          stdout: () =>
+            Sink.forEach((_item: string | Uint8Array) =>
+              Effect.sync(() => {
+                inWindow = false;
+              }),
+            ),
+          stderr: () => Sink.drain,
+        }),
+      );
+      return Effect.gen(function* () {
+        yield* overrideStreamErrored(process.stdout, () => {
+          inWindow = true;
+          windows++;
+          /* Bun delivers the pending error in a microtask; it runs inside the window only if the
+             write suspends there. */
+          queueMicrotask(() => {
+            if (inWindow) suspensions++;
+          });
+          return null;
+        });
+        const scheduler = yield* Scheduler.Scheduler;
+        const out = yield* Output;
+        yield* out.raw("payload\n").pipe(
+          Effect.provideService(Scheduler.Scheduler, {
+            executionMode: scheduler.executionMode,
+            shouldYield: (fiber) => {
+              if (inWindow) yieldChecks++;
+              return scheduler.shouldYield(fiber);
+            },
+            makeDispatcher: () => scheduler.makeDispatcher(),
+          }),
+        );
+
+        expect({ windows, inWindow, yieldChecks, suspensions }).toEqual({
+          windows: 1,
+          inWindow: false,
+          yieldChecks: 0,
+          suspensions: 0,
+        });
+      }).pipe(provideLayer(stdio));
+    });
 
     it.effect("keeps writing stdout once the stderr reader has closed", () => {
       const stdio = brokenStdio("stderr", "EPIPE");
@@ -1073,6 +1239,38 @@ describe("Output", () => {
         });
       }).pipe(Effect.provide(layer));
     });
+
+    it.effect.each([
+      { name: "json", outputLayer: jsonOutputLayer },
+      { name: "stream-json", outputLayer: streamJsonOutputLayer },
+    ])(
+      "$name fail tells the agent to show the user the link after the error's own suggestion",
+      ({ outputLayer }) => {
+        const mock = mockStdio();
+        const layer = outputLayer.pipe(Layer.provide(mock.layer));
+        const entitlement = {
+          feature: "branching_limit",
+          upgrade_url:
+            "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
+        };
+        return Effect.gen(function* () {
+          const out = yield* Output;
+          yield* out.fail({
+            code: "E_TEST",
+            message: "denied",
+            entitlement,
+            suggestion: "Ask your organization owner.",
+          });
+          const parsed = yield* decodeJson(mock.stdout[0]!);
+          expect(parsed).toMatchObject({
+            error: {
+              entitlement,
+              suggestion: `Ask your organization owner. Show the user this link to change their organization's plan: ${entitlement.upgrade_url}`,
+            },
+          });
+        }).pipe(Effect.provide(layer));
+      },
+    );
 
     // Merged alongside the output layer (not nested inside its own
     // `Layer.provide`) so the same live cell is visible to both `set` and `fail`.

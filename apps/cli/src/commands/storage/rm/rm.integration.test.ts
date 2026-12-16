@@ -18,6 +18,7 @@ import {
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import {
   setupStorage,
+  withStorageProjectCompletion,
   STORAGE_TEST_JWT_SECRET,
   storageConsentApi,
   storageConsentServices,
@@ -30,8 +31,9 @@ import {
   withEnvVar,
 } from "../../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
-import { storageRm } from "./rm.handler.ts";
+import { storageRm as handler } from "./rm.handler.ts";
 
+const storageRm = withStorageProjectCompletion(handler);
 const writeAncestorConfig = Effect.fnUntraced(function* (root: string, toml: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -616,9 +618,12 @@ describe("storage rm", () => {
       }).pipe(Effect.provide(layer), Effect.exit);
       expect(Exit.isSuccess(exit)).toBe(true);
       expect(requests.some((r) => r.method === "DELETE")).toBe(true);
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data?.["deleted"]).toEqual(["a.pdf"]);
-      expect(success?.data?.["buckets_deleted"]).toEqual([]);
+      expect(out.messages.some((m) => m.type === "success")).toBe(false);
+      expect(Exit.isSuccess(exit) && exit.value.output).toEqual({
+        deleted: ["a.pdf"],
+        buckets_deleted: [],
+        message: "",
+      });
     });
   });
 
@@ -671,7 +676,7 @@ describe("storage rm", () => {
     });
   });
 
-  it.effect("targets the linked project's Storage host and flushes telemetry", () => {
+  it.effect("targets the linked project's Storage host without flushing telemetry", () => {
     const { layer, requests, telemetry, linkedCache } = setupStorage(tmp.current, {
       // No `--local`, so the linked path resolves the ref + service-role key.
       yes: true,
@@ -685,7 +690,7 @@ describe("storage rm", () => {
       }).pipe(Effect.provide(layer), Effect.exit);
       expect(Exit.isSuccess(exit)).toBe(true);
       expect(requests.some((r) => r.url.startsWith(`https://${VALID_REF}.supabase.co`))).toBe(true);
-      expect(telemetry.flushed).toBe(true);
+      expect(telemetry.flushed).toBe(false);
       expect(linkedCache.cached).toBe(true);
       expect(linkedCache.cachedRef).toBe(VALID_REF);
     });
@@ -808,10 +813,12 @@ describe("storage rm", () => {
         recursive: false,
         ...NO_TARGET,
       }).pipe(Effect.provide(layer), Effect.exit);
-      expect(Exit.isSuccess(exit)).toBe(true);
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data?.["deleted"]).toEqual(["a.pdf"]);
-      expect(success?.data?.["buckets_deleted"]).toEqual([]);
+      expect(out.messages.some((m) => m.type === "success")).toBe(false);
+      expect(Exit.isSuccess(exit) && exit.value.output).toEqual({
+        deleted: ["a.pdf"],
+        buckets_deleted: [],
+        message: "",
+      });
     });
   });
   it.effect("fetches the revealed api keys and fills the cache through the real layers", () =>

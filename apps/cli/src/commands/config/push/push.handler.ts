@@ -1,5 +1,9 @@
-import { fromApiProjectConfig, fromConfigDocument } from "@supabase/config";
-import { diffProjectConfig, type ConfigChange } from "@supabase/config/effect";
+import {
+  diffProjectConfig,
+  fromApiProjectConfig,
+  fromConfigDocument,
+  type ConfigChange,
+} from "@supabase/config/effect";
 import { operationDefinitions } from "@supabase/api/effect";
 import { DateTime, Effect, FileSystem, Option, Ref } from "effect";
 
@@ -12,7 +16,7 @@ import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { requireHostedMutationConsent } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import { withAnnouncedTarget } from "../../../shared/output/command-target.service.ts";
 import { Output } from "../../../shared/output/output.service.ts";
-import { assertDecryptableSecrets } from "../../../command-internal/db-config.toml-read.ts";
+import { assertDecryptableSecrets } from "../../../command-internal/db-config.read.ts";
 import { BRANCH_UUID_PATTERN } from "../../../command-internal/ref-patterns.ts";
 import {
   sanitizeInlineName,
@@ -32,6 +36,7 @@ import { mapConfigLoadError } from "../config.load.ts";
 import {
   configApiScope,
   configEnvOriginLookup,
+  configProviderDisableWarnings,
   configScopeLine,
   type ConfigEnvOriginLookup,
 } from "../config.format.ts";
@@ -239,7 +244,7 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
     // call); the matching `[remotes.<name>]` overlay merges before decode in the same call.
     //
     // Needs the fully decoded document and value origins, which the tolerant
-    // `db-config.toml-read.ts` subtree reader does not produce.
+    // `db-config.read.ts` subtree reader does not produce.
     const { loaded, lookup, dotenvPrivateKeys, originFor } = yield* loadPushConfig(
       cliSettings,
       ref,
@@ -252,6 +257,7 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
       );
     }
     const config = loaded.config;
+    const configPath = relativeConfigPath(cliSettings.workdir, loaded.path);
 
     // 3. Assert every `encrypted:` value in the document can be decrypted, even fields `config
     // push` never itself pushes — this must run before the cost matrix or any service is touched.
@@ -405,7 +411,7 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
             encodeDbSettingsBody({ changes, local, remote }),
             [],
             (body) =>
-              api.v1.updatePostgresConfig({ ref, ...body }).pipe(
+              api.v1.patchPostgresConfig({ ref, ...body }).pipe(
                 Effect.catch(
                   mapHttpError({
                     networkError: ConfigPushDbUpdateNetworkError,
@@ -461,6 +467,7 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
               secrets,
               emailContent: authEmailContent,
               remoteAuthAttributes,
+              config,
               now,
             }),
             secrets,
@@ -535,18 +542,23 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
       const { changes, encoded, secrets: resourceSecrets } = resourcePlan;
       unencodable.push(...encoded.unencodable);
       if (encoded.body !== undefined) {
+        const communicated = changesCommunicated(changes, encoded.encoded);
         yield* output.raw(
           pushUpdatingLine({
             resource,
-            changes: changesCommunicated(changes, encoded.encoded),
+            changes: communicated,
             secrets: resourceSecrets.map(toSecretReport),
             secretsEncoded: encoded.secretsEncoded ?? [],
             extras: encoded.extras,
             forced: encoded.forced,
             originFor,
+            configPath,
           }),
           "stderr",
         );
+        for (const warning of configProviderDisableWarnings(communicated)) {
+          yield* output.raw(`${warning}\n`, "stderr");
+        }
       } else if (encoded.unencodable.length > 0) {
         yield* output.raw(pushNotPushableLine(resource, encoded.unencodable.length), "stderr");
       } else {
@@ -666,6 +678,7 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
         ? []
         : secrets.filter((secret) => secret.status === "not_set").map((secret) => secret.path),
       remoteOnly: plan.remoteOnly,
+      configPath,
     });
     if (notes !== "") {
       yield* output.raw(notes, "stderr");

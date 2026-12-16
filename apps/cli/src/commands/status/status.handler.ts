@@ -12,7 +12,10 @@ import {
   serviceContainerIds,
   localDbContainerId,
 } from "../../command-internal/docker-ids.ts";
+import { healthCheckExecUnavailableWarning } from "../../command-internal/db-bootstrap/health-check.ts";
 import {
+  formatNotReadyReason,
+  healthCheckCannotExec,
   inspectContainerState,
   listContainersByLabel,
 } from "../../command-internal/docker-lifecycle.ts";
@@ -47,6 +50,7 @@ import {
 import { renderStatusPretty } from "../../command-internal/status-pretty.ts";
 import {
   STATUS_FIELDS,
+  configEnabledServiceIds,
   gateStatusState,
   resolveStatusLocalState,
   statusContainerIds,
@@ -160,22 +164,20 @@ export const status = Effect.fn("status")(function* (flags: StatusFlags) {
     // 3. Config validation runs entirely before the health check/container listing below, so a
     // config error (`InvalidJwtSecretError`, a malformed `SUPABASE_*_PORT`/`_ENABLED` override, a
     // signing-keys-file error) fails here rather than being masked by a Docker/DB error.
-    const localState = yield* Effect.try({
-      try: () =>
-        resolveStatusLocalState(
-          context.config,
-          context.hostname,
-          cliSettings.workdir,
-          context.projectEnvValues,
-          context.resolvedConfig.loaded.document,
-        ),
-      catch: (cause) =>
+    const localState = yield* resolveStatusLocalState(
+      context.config,
+      context.hostname,
+      cliSettings.workdir,
+      context.projectEnvValues,
+      context.resolvedConfig.loaded.document,
+      context.resolvedConfig.hasConfigFile ? context.resolvedConfig.loaded.path : undefined,
+    ).pipe(
+      Effect.mapError((cause) =>
         cause instanceof CliConfigValueError
           ? cause
-          : new StatusInvalidConfigError({
-              message: cause instanceof Error ? cause.message : String(cause),
-            }),
-    });
+          : new StatusInvalidConfigError({ message: cause.message }),
+      ),
+    );
 
     // 4. `status` has no --project-id flag: resolution is env → toml → workdir basename, then
     // sanitized to match the same string the Docker label `start` writes (see
@@ -204,13 +206,17 @@ export const status = Effect.fn("status")(function* (flags: StatusFlags) {
         });
       }
       if (state.health !== undefined && state.health !== "healthy") {
-        return yield* new StatusDbNotReadyError({
-          message: `${dbContainerId} container is not ready: ${state.health}`,
-        });
+        if (!healthCheckCannotExec(state)) {
+          return yield* new StatusDbNotReadyError({
+            message: `${dbContainerId} ${formatNotReadyReason(state)}`,
+          });
+        }
+        yield* Effect.annotateCurrentSpan("db.health_exec_unavailable", true);
+        yield* output.raw(healthCheckExecUnavailableWarning([dbContainerId]), "stderr");
       }
     }
 
-    // 6. List running containers, diff against the 13 expected service ids,
+    // 6. List running containers, diff against the service ids config enables,
     // and report any that are stopped.
     const filterValue = cliProjectFilterValue(projectId);
     const runningNames = yield* listContainersByLabel(spawner, {
@@ -222,10 +228,11 @@ export const status = Effect.fn("status")(function* (flags: StatusFlags) {
       Effect.withSpan("status.listContainers"),
     );
     const runningSet = new Set(runningNames);
-    const serviceIds = serviceContainerIds(projectId);
+    const serviceIds = configEnabledServiceIds(context.config, projectId);
     const stopped = serviceIds.filter((id) => !runningSet.has(id));
     yield* Effect.annotateCurrentSpan({
-      "service.running_count": serviceIds.length - stopped.length,
+      "service.running_count": serviceContainerIds(projectId).filter((id) => runningSet.has(id))
+        .length,
       "service.stopped_count": stopped.length,
       "status.ignore_health_check": flags.ignoreHealthCheck,
     });
@@ -245,7 +252,7 @@ export const status = Effect.fn("status")(function* (flags: StatusFlags) {
 
     // The pretty renderer always uses a fresh, empty override map — `--override-name` only
     // affects the env/json/toml/yaml path, never the pretty table — remapped from the
-    // already-resolved `state` so it stays consistent without a second (throwing) resolution.
+    // already-resolved `state` so it stays consistent without a second (fallible) resolution.
     const renderPretty = Effect.fnUntraced(function* () {
       yield* output.raw(`${aqua("supabase")} local development setup is running.\n\n`, "stderr");
       const pretty = statusValuesFromState(state, new Map());

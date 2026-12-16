@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, it } from "@effect/vitest";
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from "effect";
 
@@ -153,6 +153,7 @@ describe("stack config precedence goldens", () => {
 
         const layer = Layer.mergeAll(
           BunServices.layer,
+          BunCrypto.layer,
           runtimeInfoLayer,
           mockCommandSettings({ workdir, supabaseHome: workdir }),
           cliConfigValuesTestLayer,
@@ -184,10 +185,9 @@ describe("stack config precedence goldens", () => {
           source: config.source,
           projectEnvValues: configEnvOnly(config.projectEnvValues),
         };
+        const goldenText = yield* goldenJson(golden, { [workdir]: "<WORKDIR>" });
         yield* Effect.promise(() =>
-          ctx
-            .expect(goldenJson(golden, { [workdir]: "<WORKDIR>" }))
-            .toMatchFileSnapshot(`${GOLDEN_DIR}/${fixture.golden}.json`),
+          ctx.expect(goldenText).toMatchFileSnapshot(`${GOLDEN_DIR}/${fixture.golden}.json`),
         );
       }).pipe(Effect.provide(BunServices.layer)),
     );

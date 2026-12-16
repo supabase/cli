@@ -161,7 +161,6 @@ const CLI_ERROR_FINGERPRINT_SUFFIXES = [
   "request_encoding",
   "request_input",
   "runtime_stopped",
-  "saml_disabled",
   "saved_stack_changes",
   "seed_buckets",
   "service_config",
@@ -565,6 +564,7 @@ const stackFailureKindActionability = {
     ...actionability.runtimeCrash,
     fingerprint_suffix: "database_bootstrap",
   },
+  "preload-excluded": { ...actionability.invalidConfig, fingerprint_suffix: "stack_configuration" },
   configuration: { ...actionability.invalidConfig, fingerprint_suffix: "stack_configuration" },
   state: { ...actionability.invalidConfig, fingerprint_suffix: "state_file" },
   "filesystem-permission": { ...actionability.permission, fingerprint_suffix: "filesystem" },
@@ -639,34 +639,25 @@ function stackKindDeclaration(value: unknown): CliErrorActionabilityDeclaration 
     : undefined;
 }
 
-/**
- * The declaration for a failure confirmed plan-gated by the entitlement
- * check (`suggestUpgrade`). Shared so every gated surface groups under
- * the same fingerprint family.
- */
-export const planLimitGatedActionability: CliErrorActionabilityDeclaration = {
+/** The declaration for a failure whose `entitlement` confirms it is plan-gated. */
+const planLimitGatedActionability: CliErrorActionabilityDeclaration = {
   ...actionability.planLimit,
   fingerprint_suffix: "plan_limit",
 };
 
 /**
- * Classification policy for errors carrying a Management API status code. `upgradeSuggested`
- * is the entitlement gate's typed result, never inferred from message text. A 404 counts as
+ * Classification policy for errors carrying a Management API status code. A 404 counts as
  * user-actionable only when the caller confirms the endpoint names a user-selected resource,
  * since list/discovery endpoints also 404.
  */
 export function statusCodeActionability(
   status: number | undefined,
   opts: {
-    readonly upgradeSuggested?: boolean;
     readonly notFoundIsInvalidInput?: boolean;
   } = {},
 ): CliErrorActionabilityDeclaration {
   if (status === 401) {
     return { ...actionability.authLogin, fingerprint_suffix: "auth" };
-  }
-  if (opts.upgradeSuggested === true && status !== undefined && status >= 400 && status < 500) {
-    return planLimitGatedActionability;
   }
   if (status === 403) {
     return { ...actionability.accountAccess, fingerprint_suffix: "forbidden" };
@@ -953,6 +944,7 @@ const effectCliActionabilityByTag = {
   InvalidValue: () => actionability.invalidInput,
   UnknownSubcommand: () => actionability.invalidInput,
   UnrecognizedOption: () => actionability.invalidInput,
+  ValidationError: () => actionability.invalidInput,
 } satisfies Record<EffectCliAdapterTag, ErrorActionabilityAdapter>;
 
 const externalActionabilityByTag: Record<string, ErrorActionabilityAdapter> = {
@@ -985,7 +977,9 @@ const externalActionabilityByTag: Record<string, ErrorActionabilityAdapter> = {
 
   // @supabase/config
   CliConfigParseError: () => actionability.invalidConfig,
+  CliConfigFileConflictError: () => actionability.invalidConfig,
   CliConfigRemovedKeyError: () => actionability.invalidConfig,
+  CliConfigSchemaVersionError: () => actionability.invalidConfig,
   CliProjectEnvParseError: () => actionability.invalidConfig,
   DuplicateRemoteProjectIdError: () => actionability.invalidConfig,
   InvalidRemoteProjectIdError: () => actionability.invalidConfig,
@@ -1143,7 +1137,12 @@ function classifyAtDepth(error: unknown, depth: number): CliErrorActionability {
   if (depth >= MAX_CAUSE_DEPTH) {
     return toActionability(actionability.unknown, "error", "CauseChainLimit");
   }
-  const declared = readDeclaration(error);
+  // `planGateFromResponse` attaches `entitlement` only from a 4xx `entitlement_required` body, so it
+  // marks a plan-gated denial on any status error class, declared field or not.
+  const declared =
+    isErrorRecord(error) && isErrorRecord(error["entitlement"])
+      ? planLimitGatedActionability
+      : readDeclaration(error);
   if (declared !== undefined) {
     const stableTaggedName = readStableTaggedPrototypeName(error);
     const tag = readErrorTag(error);
@@ -1250,19 +1249,22 @@ const defectSystemErrorCodes = new Set([
 const ownValue = (record: object, key: string): unknown =>
   Object.getOwnPropertyDescriptor(record, key)?.value;
 
-const platformErrorReasons: ReadonlySet<string> = new Set<PlatformError.SystemErrorTag>([
-  "AlreadyExists",
-  "BadResource",
-  "Busy",
-  "InvalidData",
-  "NotFound",
-  "PermissionDenied",
-  "TimedOut",
-  "UnexpectedEof",
-  "Unknown",
-  "WouldBlock",
-  "WriteZero",
-]);
+const platformErrorReasons: ReadonlySet<string> = new Set(
+  Object.keys({
+    AlreadyExists: true,
+    BadResource: true,
+    Busy: true,
+    DirectoryNotEmpty: true,
+    InvalidData: true,
+    NotFound: true,
+    PermissionDenied: true,
+    TimedOut: true,
+    UnexpectedEof: true,
+    Unknown: true,
+    WouldBlock: true,
+    WriteZero: true,
+  } satisfies Record<PlatformError.SystemErrorTag, true>),
+);
 
 // The Effect platform services, and the CLI's stdin reader, that raise PlatformError for local I/O.
 const platformErrorModules: ReadonlySet<string> = new Set([

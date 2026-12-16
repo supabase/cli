@@ -1,6 +1,18 @@
+import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import type { V1ListAllBranchesOutput } from "@supabase/api/effect";
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Predicate, Schema } from "effect";
+import {
+  Cause,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  PlatformError,
+  Predicate,
+  Schema,
+} from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequestModule from "effect/http/HttpClientRequest";
@@ -28,8 +40,16 @@ import {
   unverifiedTargetBanner,
 } from "../../../tests/helpers/command-mocks.ts";
 import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
-import { link } from "./link.handler.ts";
-import type { LinkFlags } from "./link.command.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
+import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
+import { linkExecution, type LinkFlags } from "./link.command.ts";
+
+const link = (input: LinkFlags) =>
+  CommandExecutor.use((executor) => executor.run(linkExecution, input, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["link"]), commandProjectLayer]),
+  );
 
 const HEALTHY_PROJECT = {
   id: VALID_REF,
@@ -169,6 +189,7 @@ interface SetupOpts {
   storageVersion?: string;
   projectId?: Option.Option<string>;
   analytics?: ReturnType<typeof mockAnalytics>;
+  fileSystem?: Layer.Layer<FileSystem.FileSystem>;
 }
 
 const tempRoot = useTempWorkdir("supabase-link-int-");
@@ -228,6 +249,21 @@ function setup(opts: SetupOpts = {}) {
   const analytics = opts.analytics ?? mockAnalytics();
   const telemetry = mockTelemetryStateTracked();
   const linkedCache = mockLinkedProjectCacheTracked();
+  const atCache: Array<{ ref: string; stdout: string; result: boolean; failures: number }> = [];
+  const observedCache = Layer.effect(
+    LinkedProjectCache,
+    Effect.map(LinkedProjectCache, (cache) => ({
+      cache: (ref: string) =>
+        Effect.sync(() => {
+          atCache.push({
+            ref,
+            stdout: out.stdoutText,
+            result: out.events.some((event) => event.type === "result"),
+            failures: out.failures.length,
+          });
+        }).pipe(Effect.andThen(cache.cache(ref))),
+    })),
+  ).pipe(Layer.provide(linkedCache.layer));
   const apiMock = mockCommandPlatformApiService({
     v1: {
       getProject: stub(opts.project, HEALTHY_PROJECT),
@@ -248,11 +284,21 @@ function setup(opts: SetupOpts = {}) {
       cliSettings,
       analytics,
       telemetry: telemetry.layer,
-      linkedProjectCache: linkedCache.layer,
+      linkedProjectCache: observedCache,
+      fileSystem: opts.fileSystem,
     }),
     cliConfigValuesTestLayer,
   );
-  return { layer, out, analytics, telemetry, linkedCache, apiMock, workdir: tempRoot.current };
+  return {
+    layer,
+    out,
+    analytics,
+    telemetry,
+    linkedCache,
+    atCache,
+    apiMock,
+    workdir: tempRoot.current,
+  };
 }
 
 const flags = (overrides: Partial<LinkFlags> = {}): LinkFlags => ({
@@ -294,6 +340,28 @@ const writeTempContent = Effect.fnUntraced(function* (
   yield* fs.makeDirectory(directory, { recursive: true });
   yield* fs.writeFileString(path.join(directory, name), content);
 });
+
+const failRemoveFsLayer = (name: string): Layer.Layer<FileSystem.FileSystem> =>
+  Layer.effect(
+    FileSystem.FileSystem,
+    Effect.map(FileSystem.FileSystem, (real) =>
+      FileSystem.FileSystem.of({
+        ...real,
+        remove: (path, options) =>
+          path.endsWith(name)
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "PermissionDenied",
+                  module: "FileSystem",
+                  method: "remove",
+                  pathOrDescriptor: path,
+                  description: "simulated remove failure",
+                }),
+              )
+            : real.remove(path, options),
+      }),
+    ),
+  ).pipe(Layer.provide(BunServices.layer));
 
 // Seeds the 3rd-priority parent candidate for a branch-name lookup, and the file
 // `resolver.resolveForLink` falls back to for a plain ref link.
@@ -391,7 +459,7 @@ describe("link integration", () => {
           {
             groupType: "project",
             groupKey: VALID_REF,
-            properties: { name: "My Project", organization_slug: "acme" },
+            properties: { organization_slug: "acme" },
           },
         ]);
         const capture = analytics.captured.find((c) => c.event === "cli_project_linked");
@@ -583,6 +651,92 @@ describe("link integration", () => {
       }).pipe(Effect.provide(layer));
     });
 
+    const TENANT_VERSION_FILES = ["rest-version", "gotrue-version", "storage-version"];
+    const VERSION_FILES = ["storage-migration", ...TENANT_VERSION_FILES];
+
+    it.effect(
+      "re-linking to another project drops the old version files when the version checks are skipped",
+      () => {
+        const { layer, workdir } = setup({ apiKeys: { fail: statusCodeFailure(403) } });
+        return Effect.gen(function* () {
+          yield* writeLinkedParentRef(workdir, FILE_ONLY_REF);
+          for (const name of VERSION_FILES) yield* writeTempContent(workdir, name, "old-project");
+          yield* link(flags());
+          expect(yield* readTemp(workdir, "storage-migration")).toBe("2026-01-01-000000");
+          for (const name of TENANT_VERSION_FILES)
+            expect(yield* existsTemp(workdir, name)).toBe(false);
+        }).pipe(Effect.provide(layer));
+      },
+    );
+
+    it.effect(
+      "re-linking to another project drops the old version files when the service calls fail",
+      () => {
+        const { layer, workdir } = setup({
+          storageConfig: { fail: statusCodeFailure(500) },
+          tenant: "fail",
+        });
+        return Effect.gen(function* () {
+          yield* writeLinkedParentRef(workdir, FILE_ONLY_REF);
+          for (const name of VERSION_FILES) yield* writeTempContent(workdir, name, "old-project");
+          yield* link(flags());
+          for (const name of VERSION_FILES) expect(yield* existsTemp(workdir, name)).toBe(false);
+        }).pipe(Effect.provide(layer));
+      },
+    );
+
+    it.effect(
+      "re-linking to another project still links when a version file cannot be removed",
+      () => {
+        const { layer, workdir } = setup({
+          storageConfig: { fail: statusCodeFailure(500) },
+          tenant: "fail",
+          fileSystem: failRemoveFsLayer("rest-version"),
+        });
+        return Effect.gen(function* () {
+          yield* writeLinkedParentRef(workdir, FILE_ONLY_REF);
+          for (const name of VERSION_FILES) yield* writeTempContent(workdir, name, "old-project");
+          yield* link(flags());
+          expect(yield* readTemp(workdir, "project-ref")).toBe(VALID_REF);
+          expect(yield* readTemp(workdir, "rest-version")).toBe("old-project");
+          for (const name of ["storage-migration", "gotrue-version", "storage-version"])
+            expect(yield* existsTemp(workdir, name)).toBe(false);
+        }).pipe(Effect.provide(layer));
+      },
+    );
+
+    it.effect(
+      "linking with no saved project-ref drops leftover version files when the service calls fail",
+      () => {
+        const { layer, workdir } = setup({
+          storageConfig: { fail: statusCodeFailure(500) },
+          tenant: "fail",
+        });
+        return Effect.gen(function* () {
+          for (const name of VERSION_FILES) yield* writeTempContent(workdir, name, "leftover");
+          yield* link(flags());
+          for (const name of VERSION_FILES) expect(yield* existsTemp(workdir, name)).toBe(false);
+        }).pipe(Effect.provide(layer));
+      },
+    );
+
+    it.effect(
+      "re-linking the same project keeps its version files when the service calls fail",
+      () => {
+        const { layer, workdir } = setup({
+          storageConfig: { fail: statusCodeFailure(500) },
+          tenant: "fail",
+        });
+        return Effect.gen(function* () {
+          yield* writeLinkedParentRef(workdir, VALID_REF);
+          for (const name of VERSION_FILES) yield* writeTempContent(workdir, name, "same-project");
+          yield* link(flags());
+          for (const name of VERSION_FILES)
+            expect(yield* readTemp(workdir, name)).toBe("same-project");
+        }).pipe(Effect.provide(layer));
+      },
+    );
+
     it.effect("removes pooler-url and skips the pooler fetch when --skip-pooler is set", () => {
       const { layer, workdir, apiMock } = setup();
       return Effect.gen(function* () {
@@ -631,12 +785,28 @@ describe("link integration", () => {
       }).pipe(Effect.provide(layer));
     });
 
-    it.effect("flushes telemetry and runs the linked-project cache via ensuring", () => {
-      const { layer, telemetry, linkedCache } = setup();
+    it.effect("delivers text success before one cache attempt and flushes telemetry", () => {
+      const { layer, telemetry, atCache } = setup();
       return Effect.gen(function* () {
         yield* link(flags());
-        expect(telemetry.flushed).toBe(true);
-        expect(linkedCache.cached).toBe(true);
+        expect(atCache).toEqual([
+          { ref: VALID_REF, stdout: "Finished supabase link.\n", result: false, failures: 0 },
+        ]);
+        expect(telemetry.flushCount).toBe(1);
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("attempts the cache once before delivering a failure after ref resolution", () => {
+      const { layer, out, telemetry, atCache } = setup({
+        format: "stream-json",
+        project: { fail: statusCodeFailure(401) },
+      });
+      return Effect.gen(function* () {
+        const exit = yield* Effect.exit(link(flags()));
+        expect(Exit.isFailure(exit)).toBe(true);
+        expect(atCache).toEqual([{ ref: VALID_REF, stdout: "", result: false, failures: 0 }]);
+        expect(out.failures).toHaveLength(1);
+        expect(telemetry.flushCount).toBe(1);
       }).pipe(Effect.provide(layer));
     });
 
@@ -644,9 +814,9 @@ describe("link integration", () => {
       const { layer, out, workdir } = setup({ format: "json" });
       return Effect.gen(function* () {
         yield* link(flags());
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data).toMatchObject({ project_ref: VALID_REF });
-        expect(success?.data).not.toHaveProperty("branch");
+        const result = JSON.parse(out.stdoutText);
+        expect(result).toMatchObject({ project_ref: VALID_REF });
+        expect(result).not.toHaveProperty("branch");
         expect(out.stdoutText).not.toContain("Finished supabase link.");
         expect(yield* readTemp(workdir, "project-ref")).toBe(VALID_REF);
       }).pipe(Effect.provide(layer));
@@ -656,8 +826,9 @@ describe("link integration", () => {
       const { layer, out } = setup({ format: "stream-json" });
       return Effect.gen(function* () {
         yield* link(flags());
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data).toMatchObject({ project_ref: VALID_REF });
+        expect(out.events.find((e) => e.type === "result")?.data).toMatchObject({
+          project_ref: VALID_REF,
+        });
       }).pipe(Effect.provide(layer));
     });
   });
@@ -1330,8 +1501,7 @@ describe("link integration", () => {
             flags({ refOrBranch: Option.some("feature-branch"), projectRef: Option.none() }),
           );
           expect(yield* readTemp(workdir, "project-ref")).toBe(BRANCH_PROJECT_REF);
-          const success = out.messages.find((m) => m.type === "success");
-          expect(success?.data).toMatchObject({
+          expect(JSON.parse(out.stdoutText)).toMatchObject({
             project_ref: BRANCH_PROJECT_REF,
             branch: "feature-branch",
             parent_project_ref: PARENT_REF,
@@ -1363,22 +1533,25 @@ describe("link integration", () => {
       },
     );
 
-    it.effect("stream-json mode: emits branch + parent_project_ref in the success payload", () => {
-      const { layer, out, workdir } = setup({
+    it.effect("stream-json mode: delivers the branch result before caching the branch ref", () => {
+      const { layer, out, atCache, workdir } = setup({
         format: "stream-json",
         branches: { ok: [LINK_BRANCH] },
+        project: { fail: statusCodeFailure(404) },
       });
       return Effect.gen(function* () {
         yield* writeLinkedParentRef(workdir, PARENT_REF);
         yield* link(
           flags({ refOrBranch: Option.some("feature-branch"), projectRef: Option.none() }),
         );
-        const success = out.messages.find((m) => m.type === "success");
-        expect(success?.data).toMatchObject({
+        expect(out.events.find((e) => e.type === "result")?.data).toMatchObject({
           project_ref: BRANCH_PROJECT_REF,
           branch: "feature-branch",
           parent_project_ref: PARENT_REF,
         });
+        expect(atCache).toEqual([
+          { ref: BRANCH_PROJECT_REF, stdout: out.stdoutText, result: true, failures: 0 },
+        ]);
       }).pipe(Effect.provide(layer));
     });
   });
@@ -1443,7 +1616,7 @@ describe("link integration", () => {
             {
               groupType: "project",
               groupKey: PARENT_REF,
-              properties: { name: "My Project", organization_slug: "acme" },
+              properties: { organization_slug: "acme" },
             },
           ]);
           expect(yield* jsonText(analytics.captured)).not.toContain('"main"');
@@ -1460,6 +1633,8 @@ describe("link permissions", () => {
   function setupRecording(
     opts: {
       readonly selectResponses?: ReadonlyArray<string>;
+      /* A project-scoped token without API Key Secrets read: `reveal=true` is refused. */
+      readonly revealRefused?: boolean;
     } = {},
   ) {
     const out = mockOutput({ format: "text", promptSelectResponses: opts.selectResponses });
@@ -1485,7 +1660,14 @@ describe("link permissions", () => {
               : jsonResponse(request, 200, { ...HEALTHY_PROJECT, id: ref, ref });
           }
           if (rest === "/branches") return jsonResponse(request, 200, [LINK_BRANCH]);
-          if (rest === "/api-keys") return jsonResponse(request, 200, SERVICE_KEYS);
+          if (rest === "/api-keys") {
+            return opts.revealRefused === true
+              ? jsonResponse(request, 403, {
+                  message:
+                    "Your account does not have the necessary privileges to access this endpoint.",
+                })
+              : jsonResponse(request, 200, SERVICE_KEYS);
+          }
           if (rest === "/config/storage") {
             return jsonResponse(request, 200, {
               migrationVersion: "2026-01-01-000000",
@@ -1538,6 +1720,29 @@ describe("link permissions", () => {
         activeFlags: { "project-ref": VALID_REF, "skip-pooler": false },
         requests: api.requests,
         exact: true,
+      });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("links with a token that cannot read secret keys, skipping the version checks", () => {
+    const { layer, api, out, workdir } = setupRecording({ revealRefused: true });
+    return Effect.gen(function* () {
+      yield* link(flags());
+
+      expect(api.requests.map(({ method, urlWithParams }) => `${method} ${urlWithParams}`)).toEqual(
+        [
+          `GET ${API}/v1/projects/${VALID_REF}`,
+          `GET ${API}/v1/projects/${VALID_REF}/api-keys?reveal=true`,
+          `GET ${API}/v1/projects/${VALID_REF}/config/storage`,
+          `GET ${API}/v1/projects/${VALID_REF}/config/database/pooler`,
+        ],
+      );
+      expect(out.stderrText).toContain("API Key Secrets: read");
+      expect(yield* readTemp(workdir, "project-ref")).toBe(VALID_REF);
+      assertPermissionDrift({
+        command: "link",
+        activeFlags: { "project-ref": VALID_REF, "skip-pooler": false },
+        requests: api.requests,
       });
     }).pipe(Effect.provide(layer));
   });

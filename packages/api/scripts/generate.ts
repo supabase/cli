@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { NodeServices } from "@effect/platform-node";
+import { Console, Effect, FileSystem, Path, Schema } from "effect";
 import * as Arr from "effect/Array";
 import * as JsonSchema from "effect/JsonSchema";
+import * as Codegen from "effect/Codegen";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
 
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
@@ -137,17 +138,38 @@ const httpMethods: Record<OpenApiHttpMethod, HttpMethod> = {
   head: "HEAD",
 };
 
-const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(scriptDir, "../../..");
-const sourceSpecPath = path.join(repoRoot, "packages/api/src/generated/openapi.json");
-const generatedDir = path.join(repoRoot, "packages/api/src/generated");
+const sourceSpecPath = fileURLToPath(new URL("../src/generated/openapi.json", import.meta.url));
+const generatedDir = fileURLToPath(new URL("../src/generated", import.meta.url));
+
+class GenerateError extends Schema.TaggedError<GenerateError, { readonly brand: unique symbol }>()(
+  "GenerateError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {}
+
+const generationStep = <A>(step: () => A) =>
+  Effect.try({
+    try: step,
+    catch: (cause) =>
+      new GenerateError({ message: cause instanceof Error ? cause.message : String(cause), cause }),
+  });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-export function loadSpec(): OpenApiDocument {
-  const parsed = JSON.parse(readFileSync(sourceSpecPath, "utf8"));
+export const loadSpec = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const source = new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+    yield* fs.readFile(sourceSpecPath),
+  );
+  return yield* generationStep(() => parseSpec(source));
+});
+
+function parseSpec(source: string): OpenApiDocument {
+  const parsed = JSON.parse(source);
   if (!isRecord(parsed) || !isRecord(parsed.paths)) {
     throw new Error(`Invalid OpenAPI document at ${sourceSpecPath}`);
   }
@@ -217,6 +239,7 @@ const UUID_PATTERN =
 // Keys stripped from a schema node because they describe documentation/example
 // values, not the value's shape.
 const SCHEMA_METADATA_KEYS = new Set(["default", "example", "examples"]);
+const CONTENT_ANNOTATION_KEYS = new Set(["contentEncoding", "contentMediaType"]);
 
 // `inPropertiesMap` tracks whether the current object is the value of a
 // `properties: {...}` map; there, keys are user-defined property names (which may
@@ -253,6 +276,12 @@ export function sanitizeOpenApiSchema(
       continue;
     }
 
+    // The OpenAPI 3.0 converter rejects the annotation-only content keywords; `format` still
+    // carries the encoding.
+    if (!inPropertiesMap && CONTENT_ANNOTATION_KEYS.has(key)) {
+      continue;
+    }
+
     // The OpenAPI 3.0 converter rejects `const`; a one-value `enum` is equivalent.
     if (!inPropertiesMap && key === "const") {
       Object.assign(sanitized, { enum: [rawValue] });
@@ -280,6 +309,16 @@ export function sanitizeOpenApiSchema(
     }
 
     sanitized[key] = rawValue;
+  }
+
+  // Binary bodies are rewritten to `BinaryInput` by matching the bare format annotation, so
+  // extra annotations such as `description` would leave them typed as plain strings.
+  if (sanitized.type === "string" && sanitized.format === "binary") {
+    return {
+      type: "string",
+      format: "binary",
+      ...(sanitized.nullable === true ? { nullable: true } : {}),
+    };
   }
 
   if (
@@ -472,6 +511,84 @@ function containsBinarySchema(schema: OpenApiSchema): boolean {
 
 function replaceBinarySchemaCode(code: string): string {
   return code.replace(/Schema\.String\.annotate\(\{\s*"format":\s*"binary"\s*\}\)/g, "BinaryInput");
+}
+
+// Renders the shorthands newer Effect codegen emits in their expanded form, so the committed
+// contracts stay byte-stable across Effect releases; both spellings build the same checks.
+// String literals and comments pass through untouched.
+export function expandSchemaShorthands(code: string): string {
+  const expandCode = (segment: string) =>
+    segment
+      .replace(
+        /Schema\.Int(?![\w$])/g,
+        'Schema.Number.check(Schema.isInt().annotate({ "expected": "an integer" }))',
+      )
+      .replace(
+        /Schema\.Finite(?![\w$])/g,
+        'Schema.Number.check(Schema.isFinite().annotate({ "expected": "a finite number" }))',
+      )
+      .replace(/new globalThis\.RegExp\(/g, "new RegExp(");
+  return codeSegments(code)
+    .map((segment) => (segment.opaque ? segment.text : expandCode(segment.text)))
+    .join("");
+}
+
+type CodeSegment = { readonly text: string; readonly opaque: boolean };
+
+// Splits generated code into code segments and the string, template, and comment literals between them.
+function codeSegments(code: string): Array<CodeSegment> {
+  const opaque =
+    /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
+  const segments: Array<CodeSegment> = [];
+  let last = 0;
+  for (const match of code.matchAll(opaque)) {
+    segments.push(
+      { text: code.slice(last, match.index), opaque: false },
+      { text: match[0], opaque: true },
+    );
+    last = match.index + match[0].length;
+  }
+  segments.push({ text: code.slice(last), opaque: false });
+  return segments;
+}
+
+// oxfmt is superlinear on long single-line objects but keeps an object expanded when its source
+// breaks after `{`. Effect codegen prints objects compactly, so one this wide cannot fit the print
+// width and the hint leaves the formatted output unchanged.
+const WIDE_OBJECT_LITERAL_LENGTH = 200;
+
+function breakWideObjectLiterals(code: string): string {
+  const opens: Array<number> = [];
+  const breaks: Array<number> = [];
+  let offset = 0;
+  for (const segment of codeSegments(code)) {
+    if (!segment.opaque) {
+      for (let index = 0; index < segment.text.length; index += 1) {
+        const char = segment.text[index];
+        if (char === "{") {
+          opens.push(offset + index);
+        } else if (char === "}") {
+          const open = opens.pop();
+          if (
+            open !== undefined &&
+            offset + index - open >= WIDE_OBJECT_LITERAL_LENGTH &&
+            code[open + 1] === " "
+          ) {
+            breaks.push(open + 1);
+          }
+        }
+      }
+    }
+    offset += segment.text.length;
+  }
+  breaks.sort((left, right) => left - right);
+  let result = "";
+  let last = 0;
+  for (const position of breaks) {
+    result += code.slice(last, position) + "\n";
+    last = position + 1;
+  }
+  return result + code.slice(last);
 }
 
 function replaceOpenStringCode(code: string): string {
@@ -956,34 +1073,56 @@ function renderSchemaSource(
     },
   );
 
-  const codeDocument = SchemaRepresentation.toCodeDocument(
-    SchemaRepresentation.toRepresentations(Arr.map(importedSchemas, (schema) => schema.ast)),
+  const { representations, references } = SchemaRepresentation.toRepresentations(
+    Arr.map(importedSchemas, (schema) => schema.ast),
+  );
+  const module = new Codegen.Module();
+  module.provideImport({
+    module: "effect/Schema",
+    kind: "Namespace",
+    imported: "*",
+    local: "Schema",
+    typeOnly: false,
+    attributes: "",
+  });
+  const operationBindings = new Set<Codegen.Binding>(
+    module
+      .addSchemas(
+        Object.fromEntries(nameMap.map((name, index) => [name, representations[index]!])),
+        { references },
+      )
+      .values(),
   );
   const hasBinaryInputs = operations.some((operation) =>
     containsBinarySchema(operation.inputSchema),
   );
 
   const finalizeCode = (code: string): string => {
-    const withOpenStrings = replaceOpenStringCode(code);
-    return hasBinaryInputs ? replaceBinarySchemaCode(withOpenStrings) : withOpenStrings;
+    const withOpenStrings = replaceOpenStringCode(expandSchemaShorthands(code));
+    return breakWideObjectLiterals(
+      hasBinaryInputs ? replaceBinarySchemaCode(withOpenStrings) : withOpenStrings,
+    );
   };
 
-  const parts: Array<string> = [];
-  if (codeDocument.references.nonRecursives.length > 0) {
-    parts.push("// non-recursive definitions");
-    for (const reference of codeDocument.references.nonRecursives) {
-      parts.push(`export const ${reference.$ref} = ${finalizeCode(reference.code.runtime)}`);
-    }
-  }
+  // The type alias is only needed where the runtime schema suspends on itself.
+  const renderDeclaration = ({ fragments }: { readonly fragments: ReadonlyArray<string> }) => {
+    const runtime = fragments.find((fragment) => fragment.startsWith("export const "))!;
+    return (runtime.includes("Schema.suspend(") ? fragments : [runtime])
+      .map(finalizeCode)
+      .join("\n");
+  };
 
-  const recursiveEntries = Object.entries(codeDocument.references.recursives);
-  if (recursiveEntries.length > 0) {
-    parts.push("// recursive definitions");
-    for (const [name, code] of recursiveEntries) {
-      parts.push(
-        `export type ${name} = ${code.Type}\nexport const ${name} = ${finalizeCode(code.runtime)}`,
-      );
-    }
+  const { declarations } = module.finalize();
+  const componentDeclarations = declarations.filter(
+    ({ binding }) => !operationBindings.has(binding),
+  );
+  const operationDeclarations = declarations.filter(({ binding }) =>
+    operationBindings.has(binding),
+  );
+
+  const parts: Array<string> = [];
+  if (componentDeclarations.length > 0) {
+    parts.push("// definitions", ...componentDeclarations.map(renderDeclaration));
   }
 
   if (hasBinaryInputs) {
@@ -993,12 +1132,8 @@ function renderSchemaSource(
     );
   }
 
-  if (codeDocument.codes.length > 0) {
-    parts.push("// operation schemas");
-    for (const [index, code] of codeDocument.codes.entries()) {
-      const name = nameMap[index]!;
-      parts.push(`export const ${name} = ${finalizeCode(code.runtime)}`);
-    }
+  if (operationDeclarations.length > 0) {
+    parts.push("// operation schemas", ...operationDeclarations.map(renderDeclaration));
   }
 
   for (const operation of operations) {
@@ -1182,21 +1317,49 @@ ${rows.join("\n")}
 `;
 }
 
-function main() {
-  const document = loadSpec();
-  const operations = extractOperations(document);
+const encodePrettyJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
-  rmSync(generatedDir, { recursive: true, force: true });
-  mkdirSync(generatedDir, { recursive: true });
+export const renderOpenApiJson = (document: OpenApiDocument) =>
+  Effect.map(encodePrettyJson(document), (json) => `${json}\n`);
 
-  writeFileSync(path.join(generatedDir, "contracts.ts"), renderContracts(document, operations));
-  writeFileSync(path.join(generatedDir, "effect-client.ts"), renderEffectClient(operations));
-  writeFileSync(path.join(generatedDir, "permissions.ts"), renderPermissions(document));
-  writeFileSync(path.join(generatedDir, "openapi.json"), `${JSON.stringify(document, null, 2)}\n`);
+const main = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const document = yield* loadSpec;
+  const operations = yield* generationStep(() => extractOperations(document));
 
-  console.log(`Generated ${operations.length} API operations in ${generatedDir}`);
-}
+  yield* fs.remove(generatedDir, { recursive: true, force: true });
+  yield* fs.makeDirectory(generatedDir, { recursive: true });
+
+  yield* fs.writeFileString(
+    path.join(generatedDir, "contracts.ts"),
+    yield* generationStep(() => renderContracts(document, operations)),
+  );
+  yield* fs.writeFileString(
+    path.join(generatedDir, "effect-client.ts"),
+    yield* generationStep(() => renderEffectClient(operations)),
+  );
+  yield* fs.writeFileString(
+    path.join(generatedDir, "permissions.ts"),
+    yield* generationStep(() => renderPermissions(document)),
+  );
+  yield* fs.writeFileString(
+    path.join(generatedDir, "openapi.json"),
+    yield* renderOpenApiJson(document),
+  );
+
+  yield* Console.log(`Generated ${operations.length} API operations in ${generatedDir}`);
+});
 
 if (import.meta.main) {
-  main();
+  await Effect.runPromise(
+    main.pipe(
+      /* Crash with the step's original error so the uncaught report names it, not the wrapper. */
+      Effect.catchTags({
+        GenerateError: (error) => Effect.die(error.cause),
+        PlatformError: (error) => Effect.die(error.cause ?? error),
+      }),
+      Effect.provide(NodeServices.layer),
+    ),
+  );
 }

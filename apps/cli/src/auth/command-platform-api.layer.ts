@@ -48,25 +48,26 @@ export const makeCommandPlatformApi = Effect.gen(function* () {
     return yield* credentials.getAccessToken;
   });
 
-  const authGateToken = yield* resolveAccessToken;
-  if (Option.isNone(authGateToken)) {
-    return yield* new AccessTokenRequiredError({ message: MISSING_TOKEN_MESSAGE });
+  const accessToken = yield* resolveAccessToken;
+  if (Option.isNone(accessToken)) {
+    return yield* new AccessTokenRequiredError({
+      message: MISSING_TOKEN_MESSAGE,
+      profile: cliSettings.profile,
+      dashboardUrl: cliSettings.dashboardUrl,
+      profileSource: cliSettings.profileSource,
+    });
   }
   yield* debugLogger.debug(`Supabase CLI ${CLI_VERSION}`);
   yield* debugLogger.debug(`Using profile: ${cliSettings.profile} (${cliSettings.projectHost})`);
-  const storedToken = yield* resolveAccessToken;
-  if (Option.isNone(storedToken)) {
-    return yield* new AccessTokenRequiredError({ message: MISSING_TOKEN_MESSAGE });
-  }
-
   return yield* makeApiClient(
     {
       baseUrl: cliSettings.apiUrl,
-      accessToken: storedToken.value,
+      accessToken: accessToken.value,
       userAgent: cliSettings.userAgent,
     },
     {
       transformClient,
+      retry: { maxRetries: Option.getOrUndefined(cliSettings.apiMaxRetries) },
     },
   );
 }).pipe(Effect.withSpan("CommandPlatformApi.build"));

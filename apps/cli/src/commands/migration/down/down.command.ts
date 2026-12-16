@@ -1,3 +1,5 @@
+import { Schema } from "effect";
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -5,15 +7,16 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { compose, withCondition } from "../../../command-internal/command-permissions/model.ts";
 import { dbConfig } from "../../../command-internal/db-config.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
-import { migrationDbRuntimeLayer } from "../migration.layers.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+
+import { migrationDbRuntime } from "../migration.layers.ts";
 import { migrationDown } from "./down.handler.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
 
 const config = {
   // `--last` is conceptually a uint (default 1); Effect has no uint type, so negatives are
@@ -36,9 +39,30 @@ const config = {
 
 export type MigrationDownFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+const MigrationDownResult = Schema.Struct({
+  version: Schema.String,
+  last: Schema.Finite,
+  message: Schema.Literal("Migrations reverted"),
+});
+
+export const migrationDownDeclaration = {
+  config,
+  output: MigrationDownResult,
+  handler: migrationDown,
+};
+
 export const migrationDownCommand = Command.make("down", config).pipe(
+  withManagedHandler({
+    ...migrationDownDeclaration,
+    runtime: migrationDbRuntime(["migration", "down"]),
+  }),
+  withSidebar({ title: "Reset migrations to a prior version" }),
   Command.withDescription("Resets applied migrations up to the last n versions."),
   Command.withShortDescription("Resets applied migrations up to the last n versions"),
+  Command.provide(cliConfigValuesLayer),
+  withCliConfigFlags(config),
+  withTargetPolicy({ group: "selectable", consent: "no" }),
+  Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(
       { operations: [], noApiEffectFlags: ["last"] },
@@ -47,18 +71,4 @@ export const migrationDownCommand = Command.make("down", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    migrationDown(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          last: flags.last,
-        },
-      }),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(migrationDbRuntimeLayer(["migration", "down"])),
-  Command.provide(cliConfigValuesLayer),
-  withCliConfigFlags(config),
-  withTargetPolicy({ group: "selectable", consent: "no" }),
 );

@@ -1,6 +1,16 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, it } from "@effect/vitest";
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Sink, Stream } from "effect";
+import {
+  ConfigProvider,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  type Redacted,
+  Sink,
+  Stream,
+} from "effect";
 import { ChildProcessSpawner } from "effect/process";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -150,7 +160,7 @@ interface RouteResult {
 
 interface CreateRecord {
   readonly args: ReadonlyArray<string>;
-  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly env: Readonly<Record<string, string | Redacted.Redacted<string> | undefined>>;
 }
 
 function concatByteChunks(chunks: ReadonlyArray<unknown>): Uint8Array | undefined {
@@ -202,7 +212,7 @@ function mockDockerSpawner() {
     ChildProcessSpawner.ChildProcessSpawner,
     ChildProcessSpawner.make((command) =>
       Effect.gen(function* () {
-        const args = command._tag === "StandardCommand" ? command.args : [];
+        const args = command._tag === "StandardCommand" ? command.args.map(String) : [];
         const env = command._tag === "StandardCommand" ? (command.options?.env ?? {}) : {};
         const stdin = command._tag === "StandardCommand" ? command.options.stdin : undefined;
         if (args[0] === "create") creates.push({ args, env });
@@ -227,6 +237,10 @@ function mockDockerSpawner() {
           stderr: Stream.fromIterable(stderr.map((line) => encoder.encode(`${line}\n`))),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(exitCode),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -300,6 +314,7 @@ describe("start container env precedence goldens", () => {
           cliConfigValuesTestLayer,
           Layer.succeed(ConfigEnvPins, fixture.shellEnv ?? {}),
           BunServices.layer,
+          BunCrypto.layer,
           out.layer,
           mockCommandSettings({ workdir }),
           mockTelemetryStateTracked().layer,
@@ -376,10 +391,9 @@ describe("start container env precedence goldens", () => {
             ),
           ),
         };
+        const goldenText = yield* goldenJson(golden, { [workdir]: "<WORKDIR>" });
         yield* Effect.promise(() =>
-          ctx
-            .expect(goldenJson(golden, { [workdir]: "<WORKDIR>" }))
-            .toMatchFileSnapshot(`${GOLDEN_DIR}/${fixture.golden}.json`),
+          ctx.expect(goldenText).toMatchFileSnapshot(`${GOLDEN_DIR}/${fixture.golden}.json`),
         );
       }).pipe(Effect.provide(BunServices.layer)),
     );

@@ -226,9 +226,15 @@ describe("sslConfigsFor (fallback list)", () => {
     expect(sslConfigsFor("allow", true, undefined)).toEqual([false, { rejectUnauthorized: false }]);
   });
 
-  it("prefer and unset are TLS only (ConnectByUrl strips the plaintext fallback)", () => {
-    expect(sslConfigsFor("prefer", false, undefined)).toEqual([{ rejectUnauthorized: false }]);
-    expect(sslConfigsFor(undefined, false, undefined)).toEqual([{ rejectUnauthorized: false }]);
+  it("prefer and unset try TLS first, then plaintext (libpq)", () => {
+    expect(sslConfigsFor("prefer", false, undefined)).toEqual([
+      { rejectUnauthorized: false },
+      false,
+    ]);
+    expect(sslConfigsFor(undefined, false, undefined)).toEqual([
+      { rejectUnauthorized: false },
+      false,
+    ]);
   });
 
   it("require / verify-* are TLS only (no fallback)", () => {
@@ -254,7 +260,10 @@ describe("sslConfigsFor (fallback list)", () => {
 
   it("does not attach a CA to non-verifying modes", () => {
     const ca = "ca-bundle";
-    expect(sslConfigsFor("prefer", false, undefined, ca)).toEqual([{ rejectUnauthorized: false }]);
+    expect(sslConfigsFor("prefer", false, undefined, ca)).toEqual([
+      { rejectUnauthorized: false },
+      false,
+    ]);
   });
 
   it("forces a single plaintext attempt for a unix-socket host regardless of sslmode", () => {
@@ -368,6 +377,15 @@ describe("buildRawPgConfig", () => {
     expect(c.ssl).toBe(false);
   });
 
+  it("names the raw session from the connection string first, then PGAPPNAME", () => {
+    const appName = (cfg: PgConnInput, env: string | undefined) =>
+      buildRawPgConfig(cfg, "h", 5432, false, 2, env).application_name;
+    const named = { ...base, runtimeParams: { application_name: "url-probe" } };
+    expect(appName(named, "env-probe")).toBe("url-probe");
+    expect(appName(base, "env-probe")).toBe("env-probe");
+    expect(appName(base, undefined)).toBeUndefined();
+  });
+
   it("omits the ssl field entirely when the ssl option is undefined", () => {
     const c = buildRawPgConfig({ ...base }, "h", 5432, undefined, 5);
     expect("ssl" in c).toBe(false);
@@ -406,6 +424,17 @@ describe("buildPoolConfig", () => {
     expect(c.max).toBe(1);
     expect(c.application_name).toBe("@effect/sql-pg");
     expect(c).toMatchObject({ host: "db.example.com", connectionTimeoutMillis: 10_000 });
+  });
+
+  it("names the session from the connection string first, then PGAPPNAME", () => {
+    const appName = (cfg: PgConnInput, env: string | undefined) =>
+      buildPoolConfig(cfg, "h", 5432, false, 2, false, env).application_name;
+    const named = { ...base, runtimeParams: { application_name: "url-probe" } };
+    expect(appName(named, "env-probe")).toBe("url-probe");
+    expect(appName(base, "env-probe")).toBe("env-probe");
+    const empty = { ...base, runtimeParams: { application_name: "" } };
+    expect(appName(empty, "env-probe")).toBe("@effect/sql-pg");
+    expect(appName(base, "")).toBe("@effect/sql-pg");
   });
 
   it("disables idle reaping and pins one connection for a local (plaintext) config too", () => {
@@ -556,7 +585,7 @@ describe("isTerminalConnectError (fallback termination)", () => {
     expect(isTerminalConnectError({ code: "42501" }, false)).toBe(true);
   });
 
-  it("gates 28000 on the attempt having used TLS (a TLS attempt is required)", () => {
+  it("gates 28000 on the target having been tried over TLS", () => {
     expect(isTerminalConnectError({ code: "28000" }, true)).toBe(true);
     expect(isTerminalConnectError({ code: "28000" }, false)).toBe(false);
   });
@@ -577,7 +606,7 @@ describe("toExecError (pg server-error extraction)", () => {
    * string fields) as `cause` again.
    */
   const sqlErrorChain = (
-    server: Partial<Record<"severity" | "code" | "detail" | "position", string>> & {
+    server: Partial<Record<"severity" | "code" | "detail" | "position" | "hint", string>> & {
       message: string;
     },
   ) =>
@@ -603,6 +632,18 @@ describe("toExecError (pg server-error extraction)", () => {
     expect(error.code).toBe("42704");
     expect(error.detail).toBe("Some detail line.");
     expect(error.position).toBe(25);
+  });
+
+  it("carries the server hint", () => {
+    const error = toExecError(
+      sqlErrorChain({
+        message: "out of shared memory",
+        severity: "ERROR",
+        code: "53200",
+        hint: "You might need to increase max_locks_per_transaction.",
+      }),
+    );
+    expect(error.hint).toBe("You might need to increase max_locks_per_transaction.");
   });
 
   it("omits detail and position when the server sent none", () => {

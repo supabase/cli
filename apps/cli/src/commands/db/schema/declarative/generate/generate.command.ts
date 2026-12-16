@@ -16,12 +16,16 @@ import { Output } from "../../../../../shared/output/output.service.ts";
 import { aqua } from "../../../../../command-internal/colors.ts";
 import { parseSchemaFlags } from "../../../../../command-internal/schema-flags.ts";
 import { withCommandTelemetry } from "../../../../../telemetry/command-telemetry.ts";
-import { dbSchemaDeclarativeSharedBase } from "../declarative.shared.ts";
+import {
+  dbSchemaDeclarativeSharedBase,
+  dbSchemaDeclarativeSharedFlags,
+} from "../declarative.shared.ts";
 import { dbSchemaDeclarativeGenerate } from "./generate.handler.ts";
 import { dbSchemaDeclarativeGenerateRuntimeLayer } from "./generate.layers.ts";
 import { cliConfigValuesLayer } from "../../../../../config/cli-config-values.layer.ts";
 import { branchResolution } from "../../../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../../../command-internal/target/target-flags.ts";
+import { pgDeltaAccess } from "../declarative.gate.ts";
 import { withTargetPolicy } from "../../../../../command-internal/target/target-policy.ts";
 
 const config = {
@@ -115,20 +119,8 @@ export const dbSchemaDeclarativeGenerateCommand = Command.make("generate", confi
           }),
         ),
         withCommandTelemetry({
-          flags: {
-            "no-cache": merged.noCache,
-            "strict-coverage": merged.strictCoverage,
-            overwrite: merged.overwrite,
-            "output-dir": merged.outputDir,
-            reset: merged.reset,
-            schema: merged.schema,
-            // `password` must never be added to `safeFlags`: it's a credential and must always
-            // reach telemetry as `<redacted>`.
-            password: merged.password,
-          },
-          // Telemetry reports changed flags by canonical name, so map the shorthands: `generate
-          // -s public -p secret` must log `schema`/`password`.
-          aliases: { s: "schema", p: "password" },
+          flags: merged,
+          config: { ...config, ...dbSchemaDeclarativeSharedFlags },
         }),
         withJsonErrorHandling,
       );
@@ -137,6 +129,7 @@ export const dbSchemaDeclarativeGenerateCommand = Command.make("generate", confi
   Command.provide(dbSchemaDeclarativeGenerateRuntimeLayer),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
+  pgDeltaAccess.annotate,
   withTargetPolicy({
     group: "selectable",
     consent: "none",

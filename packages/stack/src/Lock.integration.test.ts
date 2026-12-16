@@ -101,6 +101,36 @@ describe("lock", () => {
       ),
   );
 
+  it.live.each([
+    {
+      name: "the retired schema URL",
+      schemaUrl: "https://supabase.com/docs/cli/supabase-lock/v1.schema.json",
+    },
+    { name: "a local schema copy", schemaUrl: "./supabase-lock.schema.json" },
+    { name: "no $schema", schemaUrl: undefined },
+  ])("a lock naming $name reads, and writes back with the hosted URL", ({ schemaUrl }) =>
+    inProject((projectRoot, lockFile) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { $schema: _written, ...rest } = lockOf(selection);
+        yield* fs.makeDirectory(`${projectRoot}/supabase`, { recursive: true });
+        yield* fs.writeFileString(
+          lockFile,
+          stringify(schemaUrl === undefined ? rest : { ...rest, $schema: schemaUrl }),
+        );
+
+        const read = Option.getOrThrow(yield* readLock(projectRoot));
+        yield* writeLock(projectRoot, read);
+
+        expect(read.$schema).toBe(schemaUrl);
+        expect(read.services).toEqual(rest.services);
+        expect(parse(yield* fs.readFileString(lockFile))).toMatchObject({
+          $schema: "https://supabase.com/schemas/supabase-lock/v1.json",
+        });
+      }),
+    ),
+  );
+
   it.live("a lock with a newer lockfileVersion fails with an upgrade error", () =>
     inProject((projectRoot, lockFile) =>
       Effect.gen(function* () {

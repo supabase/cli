@@ -96,6 +96,15 @@ describe("config key registry", () => {
     );
     expect(CliConfigKeys.db.seed.enabled.env).toEqual(["SUPABASE_DB_SEED_ENABLED"]);
     expect(CliConfigKeys.db.seed.sqlPaths.path).toBe("db.seed.sql_paths");
+    expect(CliConfigKeys.experimental.stack.pgmeta.heapMb.env).toEqual([
+      "SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB",
+    ]);
+    expect(CliConfigKeys.experimental.stack.storage.heapMb.env).toEqual([
+      "SUPABASE_EXPERIMENTAL_STACK_STORAGE_HEAP_MB",
+    ]);
+    expect(CliConfigKeys.experimental.stack.studio.heapMb.env).toEqual([
+      "SUPABASE_EXPERIMENTAL_STACK_STUDIO_HEAP_MB",
+    ]);
   });
 
   it("never derives a name the CLI reads for something else", () => {
@@ -139,12 +148,27 @@ describe("config key registry", () => {
     expect(missing).toEqual([]);
   });
 
+  it.each(["email", "sms"] as const)(
+    "gives [auth.%s] enable_signup the _ENABLED env name ahead of _ENABLE_SIGNUP and enabled none",
+    (section) => {
+      const upper = section.toUpperCase();
+      const key = CliConfigKeys.auth[section].enableSignup;
+
+      expect(key.env).toEqual([
+        `SUPABASE_AUTH_${upper}_ENABLED`,
+        `SUPABASE_AUTH_${upper}_ENABLE_SIGNUP`,
+      ]);
+      expect(cliConfigRegistry.keyForEnvName(`SUPABASE_AUTH_${upper}_ENABLED`)).toBe(key);
+      expect(CliConfigKeys.auth[section].enabled.env).toEqual([]);
+    },
+  );
+
   it("follows the legacy prefixes for hooks, sms providers and the dynamic tables", () => {
     expect(CliConfigKeys.auth.hook.sendSms.uri.env).toEqual(["SUPABASE_AUTH_HOOK_SEND_SMS_URI"]);
     expect(CliConfigKeys.auth.sms.twilioVerify.accountSid.env).toEqual([
       "SUPABASE_AUTH_SMS_TWILIO_VERIFY_ACCOUNT_SID",
     ]);
-    const [external, template, notification] = CLI_CONFIG_FAMILIES;
+    const [external, template, notification, , custom] = CLI_CONFIG_FAMILIES;
     expect(external && cliConfigFamilyKey(external, "custom_oidc", "secret")?.env).toEqual([
       "SUPABASE_AUTH_EXTERNAL_CUSTOM_OIDC_SECRET",
     ]);
@@ -154,6 +178,10 @@ describe("config key registry", () => {
     expect(
       notification && cliConfigFamilyKey(notification, "email_changed", "enabled")?.env,
     ).toEqual(["SUPABASE_AUTH_EMAIL_NOTIFICATION_EMAIL_CHANGED_ENABLED"]);
+    expect(custom && cliConfigFamilyKey(custom, "keycloak", "issuer_url")).toMatchObject({
+      env: ["SUPABASE_AUTH_THIRD_PARTY_CUSTOM_KEYCLOAK_ISSUER_URL"],
+      envRequiresSection: ["auth", "third_party", "custom", "keycloak"],
+    });
   });
 
   it("keeps a dotted family name as one segment in the key path and its section gate", () => {

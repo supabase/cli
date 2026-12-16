@@ -1,4 +1,5 @@
 import {
+  NodeCrypto,
   NodeHttpClient,
   NodeHttpServer,
   NodeHttpServerRequest,
@@ -7,7 +8,6 @@ import {
 import {
   Context,
   Cause,
-  Crypto,
   Data,
   DateTime,
   Deferred,
@@ -24,6 +24,7 @@ import {
   Semaphore,
   Path,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as NetAddress from "effect/net/NetAddress";
@@ -81,6 +82,11 @@ export interface StackHostOptions {
    * endpoints' ports through its normal binding.
    */
   readonly requestedCreations?: ReadonlyArray<ServiceCreationInput>;
+  /**
+   * The address this owner's listeners bind for as long as it runs. It is published with the
+   * owner's lease holder and never saved, so a later launch without one binds the runtime default.
+   */
+  readonly listenAddress?: StackNamespace.ListenAddress;
   readonly release?: string;
   readonly onReady?: (access: HostAccess) => Effect.Effect<void, StackHostError>;
 }
@@ -462,8 +468,9 @@ export const runStackHost = Effect.fn("StackHost.run")(
         );
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        yield* fs.truncate(state.ownerLog(id)).pipe(Effect.ignore);
+        // Clients keep a lost owner's log tail only while its holder record survives the read.
         yield* lease.retractHolder;
+        yield* fs.truncate(state.ownerLog(id)).pipe(Effect.ignore);
         const register = options.register;
         if (register !== undefined)
           yield* state.withLock(
@@ -479,7 +486,9 @@ export const runStackHost = Effect.fn("StackHost.run")(
           );
         const draining = yield* Deferred.make<void>();
         const started = yield* Effect.gen(function* () {
-          const registered = yield* state.read(id);
+          const registered = yield* state
+            .read(id)
+            .pipe(Effect.mapError((cause) => hostError("startup", cause)));
           if (registered === undefined)
             return yield* hostError("startup", "Stack is not registered");
           // A concurrent launcher that loses the lease race never reaches this, and attaches to
@@ -509,6 +518,10 @@ export const runStackHost = Effect.fn("StackHost.run")(
                   ),
                 ).pipe(Effect.mapError((cause) => hostError("startup", cause)));
           const saved = replan?.saved ?? registered;
+          // The address belongs to this owner alone: its launcher's request, else the runtime's
+          // default. It is published with the lease holder and never saved.
+          const listenAddress =
+            options.listenAddress ?? StackNamespace.defaultListenAddress(saved.runtime);
           const control = yield* bindControl();
           const dataRoot = yield* StackNamespace.resolveStackDataRoot(options.stateRoot, saved.id);
           const project = projectSegmentFor(saved.identity, path);
@@ -543,6 +556,7 @@ export const runStackHost = Effect.fn("StackHost.run")(
               Owner.layer({
                 draining: Deferred.isDone(draining),
                 saved,
+                listenAddress,
                 root: dataRoot,
                 cacheRoot: options.cacheRoot,
                 hostGateway,
@@ -576,7 +590,7 @@ export const runStackHost = Effect.fn("StackHost.run")(
             port: control.port,
             release: options.release ?? (yield* currentRelease),
           };
-          const crypto = yield* Crypto.Crypto;
+          const crypto = yield* SecureRandom.SecureRandom;
           const secret = Array.from(yield* crypto.randomBytes(32), (byte) =>
             byte.toString(16).padStart(2, "0"),
           ).join("");
@@ -603,6 +617,7 @@ export const runStackHost = Effect.fn("StackHost.run")(
             pid: endpoint.pid,
             release: endpoint.release,
             lifetime: saved.lifetime,
+            listenAddress,
             startedAt: DateTime.formatIso(yield* DateTime.now),
           });
           if (saved.lifetime === "session")
@@ -662,8 +677,10 @@ export const runStackHost = Effect.fn("StackHost.run")(
       }),
     ).pipe(
       Effect.provide(
-        Layer.merge(
+        Layer.mergeAll(
           NodeServices.layer,
+          NodeCrypto.layerSecureRandom,
+          NodeCrypto.layerDigest,
           // Idle sockets close before the 5 s keep-alive of the stack's shortest-lived upstream.
           Layer.provide(
             NodeHttpClient.layerNodeHttpNoAgent,

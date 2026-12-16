@@ -92,9 +92,19 @@ const reportPruned = (debug: boolean, label: string, stdout: string) =>
     process.stderr.write(`${label} [${parsePrunedNames(stdout).join(" ")}]\n`);
   });
 
+const isConcurrentPruneRejection = (output: {
+  readonly exitCode: number;
+  readonly stderr: string;
+}) => output.exitCode !== 0 && /a prune operation is already running/iu.test(output.stderr);
+
+/** How long one prune waits for other stacks' prunes before giving up. */
+const CONCURRENT_PRUNE_WAIT = "60 seconds";
+
 /**
  * Docker runs one prune at a time per daemon and rejects concurrent ones, even with different
- * label filters, so stacks stopping at the same moment wait for each other's prune.
+ * label filters, so stacks stopping at the same moment wait for each other's prune. A large
+ * container or volume prune can hold the daemon's prune lock for tens of seconds, so the wait is
+ * bounded by elapsed time rather than an attempt count.
  */
 const pruneWaitingForConcurrentPrune = Effect.fn("DockerRemoveAll.prune")(function* (
   spawner: Spawner,
@@ -109,24 +119,62 @@ const pruneWaitingForConcurrentPrune = Effect.fn("DockerRemoveAll.prune")(functi
       }),
     ),
     Effect.repeat({
-      while: (output) =>
-        output.exitCode !== 0 && /a prune operation is already running/iu.test(output.stderr),
-      schedule: Schedule.spaced("250 millis").pipe(Schedule.jittered),
-      times: 40,
+      while: isConcurrentPruneRejection,
+      schedule: Schedule.min([
+        Schedule.exponential("250 millis"),
+        Schedule.spaced("2 seconds"),
+      ]).pipe(Schedule.jittered, Schedule.upTo({ duration: CONCURRENT_PRUNE_WAIT })),
     }),
   );
+  const stillBlocked = isConcurrentPruneRejection(result);
   yield* Effect.annotateCurrentSpan({
     "docker.prune.kind": args[0] ?? "",
     "docker.prune.attempts": attempts,
     "docker.prune.exit_code": result.exitCode,
+    "docker.prune.concurrent_wait_exhausted": stillBlocked,
   });
-  return result;
+  return stillBlocked
+    ? {
+        ...result,
+        stderr: `${result.stderr.trim()} (still running after retrying for up to ${CONCURRENT_PRUNE_WAIT}, ${attempts} attempts)`,
+      }
+    : result;
 });
 
 const pruneFailureMessage = (kind: string, stderr: string) => {
   const detail = stderr.trim();
   return detail.length > 0 ? `failed to prune ${kind}: ${detail}` : `failed to prune ${kind}`;
 };
+
+/** Prunes unused networks carrying `filterValue`; networks with attached containers are kept. */
+export const pruneProjectNetworks = (
+  spawner: Spawner,
+  filterValue: string,
+  debug: boolean,
+): Effect.Effect<void, DockerRemoveAllNetworkPruneError> =>
+  Effect.gen(function* () {
+    const networkPrune = yield* pruneWaitingForConcurrentPrune(spawner, [
+      "network",
+      "prune",
+      "--force",
+      "--filter",
+      `label=${filterValue}`,
+    ]).pipe(
+      Effect.mapError(
+        (cause) =>
+          new DockerRemoveAllNetworkPruneError({
+            message: `failed to prune networks: ${describeContainerCliFailure(cause)}`,
+          }),
+      ),
+    );
+    if (networkPrune.exitCode !== 0) {
+      return yield* new DockerRemoveAllNetworkPruneError({
+        message: pruneFailureMessage("networks", networkPrune.stderr),
+      });
+    }
+    // Established output text: singular "network", unlike the container/volume reports.
+    yield* reportPruned(debug, "Pruned network:", networkPrune.stdout);
+  });
 
 /** Every failure {@link dockerRemoveAll} can produce. */
 export type DockerRemoveAllError =
@@ -164,14 +212,14 @@ export const dockerRemoveAll = (
     // the default `"pipe"` stdio would leave an unread OS pipe — once docker/podman writes enough
     // to it, the child blocks on write() and this hangs. The prune calls below instead collect
     // stdout (avoiding the hang the same way) because they need it for the `--debug` report.
-    const stopResults = yield* Effect.all(
-      containerIds.map((id) =>
+    const stopResults = yield* Effect.forEach(
+      containerIds,
+      (id) =>
         containerCliExitCode(spawner, ["stop", id], {
           stdin: "ignore",
           stdout: "ignore",
           stderr: "ignore",
         }).pipe(Effect.result),
-      ),
       { concurrency: CONTAINER_CLI_CONCURRENCY },
     );
     const failedStop = stopResults.find(
@@ -246,25 +294,5 @@ export const dockerRemoveAll = (
       yield* reportPruned(debug, "Pruned volumes:", volumePrune.stdout);
     }
 
-    const networkPrune = yield* pruneWaitingForConcurrentPrune(spawner, [
-      "network",
-      "prune",
-      "--force",
-      "--filter",
-      `label=${filterValue}`,
-    ]).pipe(
-      Effect.mapError(
-        (cause) =>
-          new DockerRemoveAllNetworkPruneError({
-            message: `failed to prune networks: ${describeContainerCliFailure(cause)}`,
-          }),
-      ),
-    );
-    if (networkPrune.exitCode !== 0) {
-      return yield* new DockerRemoveAllNetworkPruneError({
-        message: pruneFailureMessage("networks", networkPrune.stderr),
-      });
-    }
-    // Established output text: singular "network", unlike the container/volume reports.
-    yield* reportPruned(debug, "Pruned network:", networkPrune.stdout);
+    yield* pruneProjectNetworks(spawner, filterValue, debug);
   });

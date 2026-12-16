@@ -1,10 +1,10 @@
-import { Crypto, Effect, FileSystem, Path, Schema } from "effect";
+import { Effect, FileSystem, Path, Schema } from "effect";
+import { Digest } from "effect/crypto";
 import type { PlatformError } from "effect/PlatformError";
 import { InvalidProjectRootError, InvalidStackIdentityError } from "./Errors.ts";
 import { StackIdSchema } from "./StackId.ts";
 import { resolveGitBranchContext } from "./GitBranchContext.ts";
-
-const DEFAULT_STACK_NAME = "default";
+import { DEFAULT_STACK_NAME } from "../Defaults.ts";
 
 export interface StackIdentity {
   readonly projectRoot: string;
@@ -41,28 +41,18 @@ const encodeTuple = (identity: StackIdentity): Uint8Array => {
 export const deriveStackId = Effect.fn("Identity.deriveStackId")(function* (
   identity: StackIdentity,
 ) {
-  return yield* Effect.gen(function* () {
-    const crypto = yield* Crypto.Crypto;
-    const digest = yield* crypto.digest("SHA-256", encodeTuple(identity));
-    let hexadecimal = "";
-    for (const byte of digest) {
-      hexadecimal += byte.toString(16).padStart(2, "0");
-    }
-    return yield* Schema.decodeEffect(StackIdSchema)(hexadecimal).pipe(
-      Effect.mapError(
-        (error) =>
-          new InvalidStackIdentityError({
-            message: `SHA-256 digest did not produce a valid StackId: ${String(error)}`,
-          }),
-      ),
-    );
-  }).pipe(
-    Effect.catchTag("PlatformError", (error: PlatformError) =>
-      Effect.fail(
+  const crypto = yield* Digest.Digest;
+  const digest = yield* crypto.digest(Digest.sha256, encodeTuple(identity));
+  let hexadecimal = "";
+  for (const byte of digest) {
+    hexadecimal += byte.toString(16).padStart(2, "0");
+  }
+  return yield* Schema.decodeEffect(StackIdSchema)(hexadecimal).pipe(
+    Effect.mapError(
+      (error) =>
         new InvalidStackIdentityError({
-          message: `Unable to derive StackId: ${error.message}`,
+          message: `SHA-256 digest did not produce a valid StackId: ${String(error)}`,
         }),
-      ),
     ),
   );
 });
@@ -92,7 +82,9 @@ export const resolveStackIdentity = Effect.fn("Identity.resolveStackIdentity")(f
 
     const stackName = options.name ?? DEFAULT_STACK_NAME;
     if (stackName.trim().length === 0) {
-      return yield* identityFailure("The stack name must not be blank", { name: options.name });
+      return yield* identityFailure("The stack name must not be blank", {
+        stackName: options.name,
+      });
     }
 
     const branchContext = yield* resolveGitBranchContext(canonicalProjectRoot);

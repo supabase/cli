@@ -1,3 +1,4 @@
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Argument, Command, Flag, Param } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
@@ -36,12 +37,16 @@ import {
   targetFlags,
 } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import {
+  STACK_SELECTOR_FLAGS,
+  STACK_SELECTOR_FLAG_NAMES,
+} from "../../../command-internal/stack-target.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
   projectId: deprecatedProjectIdFlag,
   lang: Flag.Literals("lang", GEN_TYPES_LANGUAGES).pipe(
-    Flag.withDescription("Output language of the generated types. (default typescript)"),
+    Flag.withDescription("Output language of the generated types."),
     Flag.withDefault("typescript"),
   ),
   schema: Flag.String("schema").pipe(
@@ -60,7 +65,7 @@ const config = {
     Flag.withDefault(false),
   ),
   queryTimeout: Flag.String("query-timeout").pipe(
-    Flag.withDescription("Maximum timeout allowed for the database query. (default 15s)"),
+    Flag.withDescription("Maximum timeout allowed for the database query."),
     Flag.withDefault("15s"),
   ),
 } as const;
@@ -101,8 +106,6 @@ const commandConfig = {
 export type GenTypesFlags = CliCommand.Command.Config.Infer<typeof flagsConfig> &
   Readonly<Record<string, unknown>>;
 
-const NON_TYPESCRIPT = GEN_TYPES_LANGUAGES.filter((lang) => lang !== "typescript");
-const nonTypescript = { flag: "lang", oneOf: NON_TYPESCRIPT } as const;
 const notBranch = "the ref names a project, not a preview branch";
 // A run without a linked target uses a local or `--remote=<url>` database, or fails before the API.
 const remoteTarget: ReadonlyArray<EntryCondition> = [
@@ -120,6 +123,7 @@ const genTypesHandler = (flags: CliCommand.Command.Config.Infer<typeof commandCo
   );
 
 export const genTypesCommand = Command.make("types", commandConfig).pipe(
+  withSidebar({ title: "Generate types (Postgres schema)" }),
   Command.withDescription("Generate types from Postgres schema."),
   Command.withShortDescription("Generate types from Postgres schema"),
   Command.withExamples([
@@ -140,6 +144,12 @@ export const genTypesCommand = Command.make("types", commandConfig).pipe(
       description: "Generate types from a database URL",
     },
   ]),
+  Command.withHandler(genTypesHandler),
+  Command.provide(genTypesRuntimeLayer),
+  Command.provide(cliConfigValuesLayer),
+  withCliConfigFlags(commandConfig),
+  withTargetPolicy({ group: "selectable", consent: "none", consentExemptReason: "read-only" }),
+  Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     remoteTarget.reduce(
       (fragment, condition) => withCondition(fragment, condition),
@@ -150,41 +160,45 @@ export const genTypesCommand = Command.make("types", commandConfig).pipe(
               operationId: "v1-generate-typescript-types",
               kind: "required",
               when: [{ flag: "lang", oneOf: ["typescript"] }],
+              context:
+                "direct generation is not eligible (the ref is not the linked project, supabase/.temp/rest-version is missing, or no database password resolves), or it failed before introspection started (project lookup, config, connection, TLS, authentication or pooler failure); a generator failure does not fall back",
             },
-            { operationId: "v1-get-project", kind: "required", when: [nonTypescript] },
+            {
+              operationId: "v1-get-project",
+              kind: "required",
+              context:
+                "every language but TypeScript; TypeScript only when direct generation is eligible",
+            },
             {
               operationId: "v1-get-a-branch-config",
               kind: "required",
-              when: [nonTypescript],
               context: "the project lookup returns 404, so the ref names a preview branch",
             },
             {
               operationId: "v1-get-pooler-config",
               kind: "required",
-              when: [nonTypescript],
               context: `${notBranch}, the direct database host is unreachable (IPv4-only network) and there is no usable saved supabase/.temp/pooler-url (--remote=<ref>, --project-ref and --project-id ignore the saved file)`,
             },
             {
               operationId: "v1-get-pooler-config",
               kind: "required",
-              when: [nonTypescript],
               context:
                 "the ref names a preview branch and generating against its direct host fails with an IPv6 connectivity error",
             },
           ],
-          noApiEffectFlags: ["schema", "query-timeout", ...GEN_TYPES_LANGUAGE_FLAG_NAMES],
+          noApiEffectFlags: [
+            "schema",
+            "query-timeout",
+            ...GEN_TYPES_LANGUAGE_FLAG_NAMES,
+            ...STACK_SELECTOR_FLAG_NAMES,
+          ],
         },
-        withCondition(withContext(dbConfigLinked, notBranch), nonTypescript),
-        withCondition(withContext(dbConfigPoolerFallbackLinked, notBranch), nonTypescript),
+        withContext(dbConfigLinked, notBranch),
+        withContext(dbConfigPoolerFallbackLinked, notBranch),
         projectRefPicker,
         linkedProjectCache,
         branchResolution,
       ),
     ),
   ),
-  Command.withHandler(genTypesHandler),
-  Command.provide(genTypesRuntimeLayer),
-  Command.provide(cliConfigValuesLayer),
-  withCliConfigFlags(commandConfig),
-  withTargetPolicy({ group: "selectable", consent: "none", consentExemptReason: "read-only" }),
 );

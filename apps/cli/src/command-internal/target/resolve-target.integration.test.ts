@@ -1,6 +1,18 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Redacted, Tracer } from "effect";
+import {
+  Cause,
+  ConfigProvider,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Redacted,
+  Schema,
+  Tracer,
+} from "effect";
 
 import {
   VALID_REF,
@@ -31,10 +43,13 @@ import {
 } from "../../shared/telemetry/error-actionability.ts";
 import type { RemoteValue } from "./remote-value.ts";
 import { resolveTarget } from "./resolve-target.ts";
+import { type StackBackend, stackBackendLayer } from "../stack-backend.ts";
 import { renderLocalTarget } from "./target-identity.ts";
 import { TargetPolicy } from "./target-policy.ts";
 import type { TargetGroup } from "./target-policy.ts";
 import type { TargetFlagValues } from "./target-flags.ts";
+
+const stringifyJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const none: TargetFlagValues = {
   remote: Option.none(),
@@ -109,6 +124,8 @@ const run = (
     readonly unreachable?: string;
     readonly branches?: Listing;
     readonly listings?: Readonly<Record<string, Listing>>;
+    readonly stack?: string;
+    readonly backend?: StackBackend;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -125,7 +142,7 @@ const run = (
     if (options.cache !== undefined) {
       yield* fs.writeFileString(
         path.join(dir, "supabase", ".temp", "linked-project.json"),
-        JSON.stringify(options.cache),
+        stringifyJson(options.cache),
       );
     }
     const resolver = projectRefResolver({ linked: options.linked ?? true });
@@ -167,7 +184,9 @@ const run = (
             workdir: dir,
             projectId: options.projectId ?? Option.none(),
             ...(options.storedToken === true ? { accessToken: Option.none() } : {}),
+            ...(options.stack === undefined ? {} : { stack: options.stack }),
           }),
+          options.backend === undefined ? Layer.empty : stackBackendLayer(options.backend),
           options.args === undefined
             ? Layer.empty
             : Layer.succeed(CliArgs, prepareCliArgs(root, options.args)),
@@ -194,10 +213,10 @@ const run = (
       kind: attributes?.get("target.kind"),
       selection: attributes?.get("target.selection"),
     };
-  }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+  }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
 
 const succeeded = <A>(exit: Exit.Exit<A, unknown>): A => {
-  if (!Exit.isSuccess(exit)) throw new Error(`expected success, got ${JSON.stringify(exit)}`);
+  if (!Exit.isSuccess(exit)) throw new Error(`expected success, got ${stringifyJson(exit)}`);
   return exit.value;
 };
 
@@ -222,6 +241,76 @@ describe("resolveTarget", () => {
       expect(result.refFlags).toEqual([]);
     }),
   );
+
+  describe("--stack", () => {
+    it.effect("rejects --stack on the legacy backend instead of ignoring it", () =>
+      Effect.gen(function* () {
+        const result = yield* run("selectable", none, { stack: "feature", backend: "legacy" });
+        expect(failureOf(result.exit)).toMatchObject({
+          message: "--stack requires the experimental stack backend.",
+          suggestion:
+            "Run `supabase init` and set `experimental.stack.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.",
+        });
+      }),
+    );
+
+    it.effect("rejects --stack beside --linked before resolving the linked project", () =>
+      Effect.gen(function* () {
+        const result = yield* run(
+          "selectable",
+          { ...none, linked: true },
+          { stack: "feature", backend: "stack" },
+        );
+        expect(failureOf(result.exit)).toMatchObject({
+          flags: ["--stack", "--linked"],
+          message: "--stack selects a local stack and cannot be combined with --linked.",
+        });
+        expect(result.refFlags).toEqual([]);
+        expect(result.apiRequests).toEqual([]);
+      }),
+    );
+
+    it.effect("reports the --linked conflict before the legacy backend", () =>
+      Effect.gen(function* () {
+        const result = yield* run(
+          "selectable",
+          { ...none, linked: true },
+          { stack: "feature", backend: "legacy" },
+        );
+        expect(failureOf(result.exit)).toMatchObject({
+          message: "--stack selects a local stack and cannot be combined with --linked.",
+        });
+      }),
+    );
+
+    it.effect("ignores SUPABASE_STACK beside --linked and on the legacy backend", () =>
+      Effect.gen(function* () {
+        const linked = yield* run("selectable", { ...none, linked: true }, { backend: "stack" });
+        const legacy = yield* run("selectable", none, { backend: "legacy" });
+        expect(succeeded(linked.exit)).toMatchObject({ kind: "linked", ref: FILE_REF });
+        expect(succeeded(legacy.exit)).toEqual({ kind: "local" });
+      }).pipe(
+        Effect.provideService(
+          ConfigProvider.ConfigProvider,
+          ConfigProvider.fromEnvRecord({ SUPABASE_STACK: "feature" }),
+        ),
+      ),
+    );
+
+    it.effect("rejects --stack combined with --remote", () =>
+      Effect.gen(function* () {
+        const result = yield* run(
+          "selectable",
+          { ...none, ...remote({ _tag: "DbUrl", url: SECRET_URL }) },
+          { stack: "feature", backend: "stack" },
+        );
+        expect(failureOf(result.exit)).toMatchObject({
+          flags: ["--stack", "--remote"],
+          message: "--stack selects a local stack and cannot be combined with --remote.",
+        });
+      }),
+    );
+  });
 
   describe("--remote", () => {
     it.effect("targets the linked project when bare", () =>
@@ -265,7 +354,7 @@ describe("resolveTarget", () => {
         const target = succeeded(result.exit);
         expect(target.kind).toBe("db-url");
         if (target.kind === "db-url") expect(Redacted.value(target.url)).toBe(SECRET_URL);
-        expect(JSON.stringify(target)).not.toContain("hunter2");
+        expect(stringifyJson(target)).not.toContain("hunter2");
         expect(result.refFlags).toEqual([]);
         expect(result.apiRequests).toEqual([]);
       }),
@@ -799,7 +888,7 @@ describe("resolveTarget", () => {
           _tag: "TargetRemoteAmbiguousError",
           message: `Can't tell whether the word after --remote is a branch (listing the branches of project ${FILE_REF} failed: HTTP 403). For the branch: supabase secrets unset --remote=<branch>. For the linked project, put --remote last: supabase secrets unset <operands> --remote`,
         });
-        expect(JSON.stringify(error)).not.toContain("sk_live_secret");
+        expect(stringifyJson(error)).not.toContain("sk_live_secret");
       }),
     );
 

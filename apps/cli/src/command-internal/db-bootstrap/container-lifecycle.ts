@@ -2,7 +2,8 @@
  * Given a fully-resolved {@link StartContainerSpec}, sets the two project-identity labels,
  * provisions the container's own named volumes, builds the `docker create` argv, spawns `docker
  * create`, copies any `secretFiles` in via `docker cp` (see
- * {@link copyStartSecretFilesIntoContainer}), then spawns `docker start`.
+ * {@link copyStartSecretFilesIntoContainer}), runs the caller's optional `beforeStart` hook, then
+ * spawns `docker start`.
  *
  * Network creation is not part of this per-container function; see {@link ensureNetwork} for why
  * it runs once instead of once per container.
@@ -24,15 +25,18 @@ import {
   spawnContainerCli,
 } from "../container-cli.ts";
 import { bindMountSpecSource, isBindMountSource } from "../docker-bind-classify.ts";
-import { CLI_PROJECT_LABEL, CLI_WORKDIR_LABEL } from "../docker-ids.ts";
+import { CLI_WORKDIR_LABEL } from "../docker-ids.ts";
 import { isDockerDaemonUnreachable } from "../docker-suggest.ts";
 import {
   containerArchiveBytes,
+  dockerComposeServiceLabels,
+  dockerProjectLabels,
   isUserDefinedDockerNetwork,
 } from "../../shared/functions/functions-docker.ts";
 import {
   buildStartContainerCreateArgs,
   applyBitbucketStartContainerFilter,
+  applyHealthStartInterval,
   isDockerClientEnvKey,
   type StartContainerSpec,
 } from "./docker-create-args.ts";
@@ -42,14 +46,6 @@ type StartSecretFileSpec = NonNullable<StartContainerSpec["secretFiles"]>[number
 type StartPreStartArchiveSpec = NonNullable<StartContainerSpec["preStartArchives"]>[number];
 
 type Spawner = ChildProcessSpawner["Service"];
-
-/**
- * Set unconditionally on every container, even though this CLI doesn't integrate with
- * docker-compose: external tooling that groups/filters containers by this label (Docker
- * Desktop's Compose view, `docker compose ls`, the VS Code Docker extension) would otherwise
- * stop recognizing the local stack's containers.
- */
-export const COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
 
 type ContainerOperationReason = "runtime" | "configuration" | "internal" | "port_conflict";
 
@@ -115,13 +111,15 @@ export class ContainerStartError extends Data.TaggedError("ContainerStartError")
 export type ContainerError = VolumeCreateError | ContainerCreateError | ContainerStartError;
 
 export interface ContainerOpts {
-  /**
-   * Merged onto both {@link CLI_PROJECT_LABEL} and {@link COMPOSE_PROJECT_LABEL}, overwriting
-   * any value the caller already set for those keys in `spec.labels`.
-   */
+  /** Rendered into {@link dockerProjectLabels}, overriding those keys in `spec.labels`. */
   readonly projectId: string;
   /** Passed in (rather than read via env here) so this module stays a pure effect orchestrator. */
   readonly isBitbucketPipeline: boolean;
+  /**
+   * Whether the engine takes `--health-start-interval`, probed once per run by each command that
+   * reads Docker's health status. Shadow databases leave it unset: nothing reads theirs.
+   */
+  readonly healthStartInterval?: boolean;
   /**
    * Stamped onto every created container as {@link CLI_WORKDIR_LABEL} so a later `stop` or
    * {@link rollbackStart} can find this directory from the container's own label alone, without
@@ -181,7 +179,7 @@ function portConflictSuggestion(hostPort: string, serviceLabel: string): string 
   return (
     `\nTry stopping the project or container already using ${hostPort} ` +
     "(`docker ps` lists what's bound to it, or `supabase stop` for another local Supabase project), " +
-    `or configure a different ${serviceLabel} port in supabase/config.toml.`
+    `or configure a different ${serviceLabel} port in your config file.`
   );
 }
 
@@ -189,10 +187,10 @@ function portConflictSuggestion(hostPort: string, serviceLabel: string): string 
  * Creates the shared docker network for this project via `docker network create --label ...`,
  * treating "already exists" as success.
  *
- * Called once per `start` run rather than once per container: the network can't be deleted
- * externally mid-run, so it's guaranteed to still exist for every later {@link createContainer}
- * call. Returns immediately for a built-in network name (`default`, `bridge`, `host`, `none`),
- * which already exists and cannot be created.
+ * Called once per `start` run rather than once per container: callers holding the project lifecycle
+ * lock keep other lifecycle commands from pruning it before every {@link createContainer} call has run.
+ * Returns immediately for a built-in network name (`default`, `bridge`, `host`, `none`), which
+ * already exists and cannot be created.
  */
 export function ensureNetwork(
   spawner: Spawner,
@@ -334,7 +332,7 @@ export class VolumeInspectError extends Data.TaggedError("VolumeInspectError")<{
 }
 
 /** Docker's/Podman's "no such volume" stderr shape for `volume inspect`. */
-function isVolumeNotFoundMessage(message: string): boolean {
+export function isVolumeNotFoundMessage(message: string): boolean {
   return /no such volume/iu.test(message);
 }
 
@@ -648,25 +646,29 @@ function extractPreStartArchiveIntoContainer(
 /**
  * Provisions this container's named volumes (skipped under Bitbucket Pipelines), creates it,
  * copies any `secretFiles` and `preStartArchives` in via `docker cp` while it's created but not
- * yet running (so its entrypoint never races the copy), then starts it.
+ * yet running (so its entrypoint never races the copy), runs `beforeStart` with the container id
+ * while it is still stopped, then starts it.
  *
  * Resolves to the created container's id/name on success.
  */
-export function createContainer(
+export function createContainer<E = never>(
   spawner: Spawner,
   spec: StartContainerSpec,
   opts: ContainerOpts,
-): Effect.Effect<string, ContainerError> {
+  beforeStart?: (containerId: string) => Effect.Effect<void, E>,
+): Effect.Effect<string, ContainerError | E> {
   return Effect.gen(function* () {
     const labels: Record<string, string> = {
       ...spec.labels,
-      [CLI_PROJECT_LABEL]: opts.projectId,
-      [COMPOSE_PROJECT_LABEL]: opts.projectId,
+      ...dockerProjectLabels(opts.projectId),
     };
+    /* Exclude the unaliased shadow database from Compose Stop. */
+    const service = spec.networkAliases?.[0];
     // The workdir label goes on the container only, not its named volumes below: a volume's name
     // already carries the project id, and nothing reads a workdir label back off a volume.
     const containerLabels: Record<string, string> = {
       ...labels,
+      ...(service === undefined ? {} : dockerComposeServiceLabels(service)),
       [CLI_WORKDIR_LABEL]: opts.workdir,
     };
     const labeledSpec: StartContainerSpec = {
@@ -681,7 +683,10 @@ export function createContainer(
       }
     }
 
-    const finalSpec = applyBitbucketStartContainerFilter(labeledSpec, opts.isBitbucketPipeline);
+    const finalSpec = applyHealthStartInterval(
+      applyBitbucketStartContainerFilter(labeledSpec, opts.isBitbucketPipeline),
+      opts.healthStartInterval === true,
+    );
 
     const createArgs = buildStartContainerCreateArgs(finalSpec);
     // `isDockerClientEnvKey` keys are already emitted inline as `-e KEY=value` above; see
@@ -711,6 +716,9 @@ export function createContainer(
         }).pipe(Effect.orElseSucceed(() => 0)),
       ),
     );
+    if (beforeStart !== undefined) {
+      yield* beforeStart(containerId);
+    }
     yield* dockerStartContainer(spawner, containerId, finalSpec);
     return containerId;
   }).pipe(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 
 import { mockOutput } from "../../../../tests/helpers/mocks.ts";
 import {
@@ -22,7 +22,7 @@ import { blockingSpec } from "./blocking/blocking.query.ts";
 import { callsSpec } from "./calls/calls.query.ts";
 import { dbStatsSpec } from "./db-stats/db-stats.query.ts";
 import { indexStatsSpec } from "./index-stats/index-stats.query.ts";
-import { INTERNAL_SCHEMAS } from "./inspect-schemas.ts";
+import { MANAGED_SCHEMA_PATTERNS } from "../../../command-internal/supabase-managed.ts";
 import { runInspectQuery, type InspectQuerySpec } from "./inspect-query.ts";
 import { locksSpec } from "./locks/locks.query.ts";
 import { longRunningQueriesSpec } from "./long-running-queries/long-running-queries.query.ts";
@@ -30,8 +30,10 @@ import { outliersSpec } from "./outliers/outliers.query.ts";
 import { replicationSlotsSpec } from "./replication-slots/replication-slots.query.ts";
 import { roleStatsSpec } from "./role-stats/role-stats.query.ts";
 import { tableStatsSpec } from "./table-stats/table-stats.query.ts";
+import { toastSizesSpec } from "./toast-sizes/toast-sizes.query.ts";
 import { trafficProfileSpec } from "./traffic-profile/traffic-profile.query.ts";
 import { vacuumStatsSpec } from "./vacuum-stats/vacuum-stats.query.ts";
+import { xidAgeSpec } from "./xid-age/xid-age.query.ts";
 
 const LOCAL_CONN: PgConnInput = {
   host: "127.0.0.1",
@@ -57,7 +59,7 @@ function setup(rows: ReadonlyArray<Record<string, unknown>>) {
     Layer.succeed(DbConfigResolver, {
       resolveConnection: (input: DbConnectionInput) =>
         Effect.succeed({ conn: LOCAL_CONN, isLocal: true, target: input.target }),
-      resolvePoolerFallback: () => Effect.succeed(Option.none()),
+      resolvePoolerFallback: () => Effect.succeedNone,
     }),
     Layer.succeed(DbConnection, {
       connect: () =>
@@ -246,6 +248,16 @@ const cases: ReadonlyArray<Case> = [
     expect: ["public.t", "8 kB", "10 kB", "1000"],
   },
   {
+    spec: xidAgeSpec,
+    params: "schemas1",
+    row: {
+      name: "public.users",
+      xid_age: 500000000,
+      transactions_remaining: 1500000000,
+    },
+    expect: ["public.users", "500000000", "1500000000"],
+  },
+  {
     spec: trafficProfileSpec,
     params: "none",
     row: {
@@ -258,18 +270,37 @@ const cases: ReadonlyArray<Case> = [
     },
     expect: ["public", "100", "50", "12.0", "1:1 (Balanced)"],
   },
+  {
+    spec: toastSizesSpec,
+    params: "schemas1",
+    row: {
+      name: "public.events",
+      total_size: "120 kB",
+      heap_size: "80 kB",
+      toast_size: "40 kB",
+      toast_live_chunks: 1200,
+      toast_dead_chunks: 80,
+      toast_dead_pct: "6.3",
+      last_autovacuum: "2025-01-15 03:00",
+      last_vacuum: "",
+    },
+    expect: ["public.events", "120 kB", "40 kB", "1200", "80", "6.3", "2025-01-15 03:00"],
+  },
 ];
 
 describe("inspect db specs (per-subcommand correctness)", () => {
-  it("covers all 13 active subcommands", () => {
-    expect(cases).toHaveLength(13);
+  it("covers all 15 active subcommands", () => {
+    expect(cases).toHaveLength(15);
   });
 
   for (const testCase of cases) {
     it.effect(`runs the ${testCase.spec.name} query and renders its cells`, () => {
       const ctx = setup([testCase.row]);
       return Effect.gen(function* () {
-        yield* runInspectQuery(testCase.spec, NO_TARGET, "native");
+        const result = yield* runInspectQuery(testCase.spec, NO_TARGET, "native");
+        const { headers, rows } = result.hookData.buildTable();
+        const rendered = [...headers, ...rows.flat()].join(" ");
+        expect(ctx.out.stdoutText).toBe("");
 
         expect(ctx.querySql).toBe(testCase.spec.sql);
 
@@ -277,7 +308,7 @@ describe("inspect db specs (per-subcommand correctness)", () => {
           expect(ctx.queryParams).toEqual([]);
         } else {
           const params = ctx.queryParams ?? [];
-          expect(params[0]).toHaveLength(INTERNAL_SCHEMAS.length);
+          expect(params[0]).toEqual(MANAGED_SCHEMA_PATTERNS);
           if (testCase.params === "schemas2") {
             expect(params).toHaveLength(2);
             expect(params[1]).toBe("postgres");
@@ -287,13 +318,13 @@ describe("inspect db specs (per-subcommand correctness)", () => {
         }
 
         for (const header of testCase.spec.headers) {
-          expect(ctx.out.stdoutText).toContain(header);
+          expect(rendered).toContain(header);
         }
         for (const cell of testCase.expect) {
-          expect(ctx.out.stdoutText).toContain(cell);
+          expect(rendered).toContain(cell);
         }
         for (const missing of testCase.absent ?? []) {
-          expect(ctx.out.stdoutText).not.toContain(missing);
+          expect(rendered).not.toContain(missing);
         }
       }).pipe(Effect.provide(ctx.layer));
     });
@@ -314,5 +345,34 @@ describe("inspect db specs (per-subcommand correctness)", () => {
     } satisfies ResolvedDbConfig);
     expect(cells[1]).toBe("``");
     expect(cells[4]).toBe("");
+  });
+
+  it("projects toast-sizes columns in header order, leaving a never-vacuumed cell empty", () => {
+    const row: Record<string, unknown> = {
+      name: "public.events",
+      total_size: "120 kB",
+      heap_size: "80 kB",
+      toast_size: "40 kB",
+      toast_live_chunks: 1200,
+      toast_dead_chunks: 80,
+      toast_dead_pct: "6.3",
+      last_autovacuum: "2025-01-15 03:00",
+      last_vacuum: null,
+    };
+    const cells = toastSizesSpec.project(row, {
+      conn: LOCAL_CONN,
+      isLocal: true,
+    } satisfies ResolvedDbConfig);
+    expect(cells).toEqual([
+      "public.events",
+      "120 kB",
+      "80 kB",
+      "40 kB",
+      "1200",
+      "80",
+      "6.3",
+      "2025-01-15 03:00",
+      "",
+    ]);
   });
 });

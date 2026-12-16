@@ -20,6 +20,7 @@ import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
 
 /**
  * `db dump` has no `--output-format` machine envelope; it streams pg_dump SQL to
@@ -98,6 +99,32 @@ export type DbDumpFlags = CliCommand.Command.Config.Infer<typeof config>;
 export const dbDumpCommand = Command.make("dump", config).pipe(
   Command.withDescription("Dumps data or schemas from a database."),
   Command.withShortDescription("Dumps data or schemas from a database"),
+  Command.withExamples([
+    {
+      command: "supabase db dump --data-only",
+      description: "Dump data from the local database without schema definitions",
+    },
+    {
+      command: "supabase db dump --role-only",
+      description: "Dump custom roles from the local database",
+    },
+  ]),
+  Command.withHandler((flags) =>
+    dbDump(flags).pipe(
+      withCommandTelemetry({ flags, config }),
+      Effect.catchTag("DbDumpRunError", onRunFailure),
+      withJsonErrorHandling,
+    ),
+  ),
+  Command.provide(dbDumpRuntimeLayer),
+  Command.provide(cliConfigValuesLayer),
+  withCliConfigFlags(config),
+  withTargetPolicy({
+    group: "selectable",
+    consent: "none",
+    consentExemptReason: "reads the target and writes only a local dump",
+  }),
+  Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(
       {
@@ -119,33 +146,4 @@ export const dbDumpCommand = Command.make("dump", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    dbDump(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "dry-run": flags.dryRun,
-          "data-only": flags.dataOnly,
-          "use-copy": flags.useCopy,
-          exclude: flags.exclude,
-          "role-only": flags.roleOnly,
-          "keep-comments": flags.keepComments,
-          file: flags.file,
-          // Never add `password` to `safeFlags`; it must stay `<redacted>` in telemetry.
-          password: flags.password,
-          schema: flags.schema,
-        },
-        aliases: { s: "schema", x: "exclude", f: "file", p: "password" },
-      }),
-      Effect.catchTag("DbDumpRunError", onRunFailure),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(dbDumpRuntimeLayer),
-  Command.provide(cliConfigValuesLayer),
-  withCliConfigFlags(config),
-  withTargetPolicy({
-    group: "selectable",
-    consent: "none",
-    consentExemptReason: "reads the target and writes only a local dump",
-  }),
 );

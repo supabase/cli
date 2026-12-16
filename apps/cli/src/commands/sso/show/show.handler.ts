@@ -22,6 +22,7 @@ import {
   SsoTomlEncodeError,
 } from "../sso.errors.ts";
 import { quoteSsoString, renderSingleProvider, validateUuid } from "../sso.format.ts";
+import { ssoReadRequestOptions, warnIfProjectUnhealthy } from "../sso.request-policy.ts";
 import type { SsoShowFlags } from "./show.command.ts";
 
 const mapStatusOrNetwork = mapHttpError({
@@ -33,7 +34,6 @@ const mapStatusOrNetwork = mapHttpError({
 
 const handleShowError = (providerId: string, cause: SupabaseApiError) =>
   mapStatusOrNetwork(cause).pipe(
-    // `show` does not fire upgrade-suggestion telemetry, unlike add/update/list.
     Effect.catchTag("SsoShowUnexpectedStatusError", (mapped) =>
       Effect.gen(function* () {
         if (mapped.status === 404) {
@@ -61,10 +61,13 @@ export const ssoShow = Effect.fn("sso.show")(function* (flags: SsoShowFlags) {
     yield* Effect.gen(function* () {
       const fetching =
         output.format === "text" ? yield* output.task("Fetching SSO provider...") : undefined;
-      const response = yield* api.v1.getASsoProvider({ ref, provider_id: providerId }).pipe(
-        Effect.tapError(() => fetching?.fail() ?? Effect.void),
-        Effect.catch((cause) => handleShowError(providerId, cause)),
-      );
+      const response = yield* api.v1
+        .getASsoProvider({ ref, provider_id: providerId }, yield* ssoReadRequestOptions)
+        .pipe(
+          Effect.tapError(() => fetching?.fail() ?? Effect.void),
+          Effect.tapError((cause) => warnIfProjectUnhealthy(ref, cause)),
+          Effect.catch((cause) => handleShowError(providerId, cause)),
+        );
       yield* fetching?.clear ?? Effect.void;
 
       // `--metadata` short-circuits regardless of `--output`.
@@ -106,7 +109,7 @@ export const ssoShow = Effect.fn("sso.show")(function* (flags: SsoShowFlags) {
         return;
       }
 
-      yield* output.raw(renderSingleProvider(response));
+      yield* output.raw(renderSingleProvider(response, ref));
     }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
   }).pipe(Effect.ensuring(telemetryState.flush));
 });

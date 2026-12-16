@@ -22,15 +22,18 @@ import {
   Layer,
   Option,
   PlatformError,
+  References,
   Schema,
   Stdio,
   Stream,
 } from "effect";
 
+import { envValue } from "../config/env-option.ts";
 import { Tty } from "../runtime/tty.service.ts";
 import { CommandTarget } from "./command-target.service.ts";
 import { CONTEXT_CANCELED_MESSAGE, NonInteractiveError, StdoutClosedError } from "./errors.ts";
 import { MachineErrorContext } from "./machine-error-context.service.ts";
+import { type PlanGateEntitlement, upgradeHint, withUpgradeSuggestion } from "./normalize-error.ts";
 import { Output } from "./output.service.ts";
 import type { OutputFormat, StreamEvent } from "./types.ts";
 
@@ -88,8 +91,33 @@ const isBrokenPipe = (error: PlatformError.PlatformError): boolean => {
   );
 };
 
-// Keyed by the Stdio service so every output layer built on the same process streams sees a
-// stream close, including the layer that renders the run's final error.
+/* A direct write (clack's progress lines, `--debug`) can meet the closed pipe first and leave the
+   process stream errored, and the sink would then wait forever for `drain`. Bun sets `errored` a
+   tick after that write, so nothing may yield between this check and the sink's `error` listener. */
+export const writeStdio = (
+  stdio: typeof Stdio.Stdio.Service,
+  stream: "stdout" | "stderr",
+  chunk: string | Uint8Array,
+) =>
+  Effect.suspend(() => {
+    const errored = process[stream].errored;
+    if (errored !== null) {
+      return Effect.fail(
+        PlatformError.systemError({
+          module: "Stdio",
+          method: stream,
+          _tag: "Unknown",
+          cause: errored,
+        }),
+      );
+    }
+    return Stream.make(chunk).pipe(
+      Stream.run(stream === "stderr" ? stdio.stderr() : stdio.stdout()),
+    );
+  }).pipe(Effect.provideService(References.PreventSchedulerYield, true));
+
+/* Keyed by the Stdio service so output layers sharing one skip a stream any of them saw close.
+   Layers on another Stdio (run.ts builds the final-error layer on its own) see it via `errored`. */
 const closedStreams = new WeakMap<typeof Stdio.Stdio.Service, Set<"stdout" | "stderr">>();
 
 /**
@@ -107,8 +135,7 @@ const stdioWriter = (stdio: typeof Stdio.Stdio.Service) => {
     Effect.suspend(() =>
       closed.has(stream)
         ? Effect.void
-        : Stream.make(chunk).pipe(
-            Stream.run(stream === "stderr" ? stdio.stderr() : stdio.stdout()),
+        : writeStdio(stdio, stream, chunk).pipe(
             Effect.catchIf(isBrokenPipe, () =>
               Effect.sync(() => closed.add(stream)).pipe(
                 Effect.andThen(
@@ -204,6 +231,7 @@ export const textOutputLayer = Layer.effect(
         readonly placeholder?: string;
         readonly maxItems?: number;
         readonly stream?: "stdout" | "stderr";
+        readonly silentCancel?: boolean;
       } = {},
     ) =>
       Effect.gen(function* () {
@@ -236,10 +264,12 @@ export const textOutputLayer = Layer.effect(
               }),
         );
         if (isCancel(value)) {
-          cancel(
-            "Operation cancelled.",
-            clackOutput !== undefined ? { output: clackOutput } : undefined,
-          );
+          if (behavior.silentCancel !== true) {
+            cancel(
+              "Operation cancelled.",
+              clackOutput !== undefined ? { output: clackOutput } : undefined,
+            );
+          }
           return yield* Effect.interrupt;
         }
         return value;
@@ -460,15 +490,23 @@ export const textOutputLayer = Layer.effect(
         }),
       promptText: (
         message: string,
-        opts?: { validate?: (v: string) => string | undefined; defaultValue?: string },
+        opts?: {
+          validate?: (v: string) => string | undefined;
+          defaultValue?: string;
+          initialValue?: string;
+        },
       ) =>
         Effect.gen(function* () {
           const validate = opts?.validate;
+          /* clack prepends initialValue to piped input and a dumb terminal can't erase it. */
+          const editable = tty.stdinIsTty && (yield* envValue("TERM")) !== "dumb";
           const value = yield* Effect.promise(() =>
             text({
               message,
               validate: validate ? (v: string | undefined) => validate(v ?? "") : undefined,
               defaultValue: opts?.defaultValue,
+              initialValue: editable ? opts?.initialValue : undefined,
+              placeholder: editable ? undefined : opts?.initialValue,
             }),
           );
           if (isCancel(value)) {
@@ -514,13 +552,22 @@ export const textOutputLayer = Layer.effect(
         }),
       result: () => Effect.void,
       success: (message: string) => logAround(log.success, message),
-      fail: (err: { code: string; message: string; detail?: string; suggestion?: string }) =>
+      fail: (err: {
+        code: string;
+        message: string;
+        detail?: string;
+        suggestion?: string;
+        entitlement?: PlanGateEntitlement;
+      }) =>
         Effect.sync(() => {
           // A command failure is terminal, so a still-shown task spinner is dropped.
           if (activeSpinner !== undefined) {
             activeSpinner.handle.clear();
             activeSpinner.pauses = 0;
             activeSpinner = undefined;
+          }
+          if (err.entitlement !== undefined) {
+            process.stderr.write(upgradeHint(err.entitlement.upgrade_url) + "\n");
           }
           // Bypasses clack's `log.error` framing (`│` guide + `■` icon): a
           // red-styled message on stderr, optionally followed by a suggestion.
@@ -612,12 +659,22 @@ export const jsonOutputLayer = Layer.effect(
         }),
       result,
       success: (message: string, data?: Record<string, unknown>) => result({ ...data, message }),
-      fail: (err: { code: string; message: string; detail?: string; suggestion?: string }) =>
+      fail: (err: {
+        code: string;
+        message: string;
+        detail?: string;
+        suggestion?: string;
+        entitlement?: PlanGateEntitlement;
+      }) =>
         Effect.gen(function* () {
           const extra = yield* readMachineErrorContext();
           // `extra` spreads first so the envelope's own `_tag`/`error` can't
           // be clobbered by a same-named context field.
-          const json = yield* encodeJson({ ...extra, _tag: "Error", error: err });
+          const json = yield* encodeJson({
+            ...extra,
+            _tag: "Error",
+            error: withUpgradeSuggestion(err),
+          });
           yield* writeStdout(json + "\n");
         }),
       raw: (text: string, stream: "stdout" | "stderr" = "stdout") => write(text, stream),
@@ -705,12 +762,21 @@ export const streamJsonOutputLayer = Layer.effect(
         }),
       result,
       success: (message: string, data?: Record<string, unknown>) => result({ ...data, message }),
-      fail: (err: { code: string; message: string; detail?: string; suggestion?: string }) =>
+      fail: (err: {
+        code: string;
+        message: string;
+        detail?: string;
+        suggestion?: string;
+        entitlement?: PlanGateEntitlement;
+      }) =>
         Effect.gen(function* () {
           const extra = yield* readMachineErrorContext();
           // `extra` spreads first so the event's own `type`/`error`/`timestamp`
           // can't be clobbered by a same-named context field.
-          yield* emitEvent((timestamp) => ({ type: "error", error: err, timestamp }), extra);
+          yield* emitEvent(
+            (timestamp) => ({ type: "error", error: withUpgradeSuggestion(err), timestamp }),
+            extra,
+          );
         }),
       raw: (text: string, stream: "stdout" | "stderr" = "stdout") => write(text, stream),
       rawBytes: (bytes: Uint8Array, stream: "stdout" | "stderr" = "stdout") => write(bytes, stream),

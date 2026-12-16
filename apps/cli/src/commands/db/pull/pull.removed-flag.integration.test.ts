@@ -1,8 +1,9 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { afterEach, beforeEach, describe, expect, it, vi } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Path, Stdio } from "effect";
 import { CliOutput, Command } from "effect/cli";
 
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
 import { GLOBAL_FLAGS } from "../../../command-internal/global-flags.ts";
 import { RemovedSurfaceError } from "../../../command-internal/removed-command.ts";
 import { PROJECT_NOT_LINKED_MESSAGE } from "../../../config/project-ref.service.ts";
@@ -25,7 +26,7 @@ const testRoot = Command.make("supabase").pipe(
 );
 
 const USE_PG_DELTA_SUGGESTION =
-  "Use --declarative to pull the declarative schema. The diff engine is chosen with --diff-engine or [experimental.pgdelta] enabled in config.toml.";
+  "Use --declarative to pull the declarative schema. The diff engine is chosen with --diff-engine or experimental.pgdelta.enabled in the config file.";
 const EXPERIMENTAL_MESSAGE = "The --experimental structured-dump mode of db pull was removed.";
 const EXPERIMENTAL_SUGGESTION =
   "Use --declarative to pull per-object schema files, or pass --experimental=false (or unset SUPABASE_EXPERIMENTAL) for a migration pull.";
@@ -50,6 +51,7 @@ const runDbPull = (
     const out = mockOutput({ format: opts.format ?? "text" });
     const analytics = mockContextualAnalytics();
     const layer = Layer.mergeAll(
+      commandExecutorLayer,
       CliOutput.layer(textCliOutputFormatter()),
       Layer.succeed(CliArgs, { args: argv }),
       Stdio.layerTest({ args: Effect.succeed(argv) }),
@@ -73,7 +75,7 @@ const runDbPull = (
       Effect.exit,
     );
     return { exit, out, analytics, workdir };
-  }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+  }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
 
 const removedError = (exit: Exit.Exit<unknown, unknown>) => {
   expect(Exit.isFailure(exit)).toBe(true);
@@ -113,7 +115,14 @@ describe("db pull removed surfaces through command dispatch", () => {
   for (const flag of ["--use-pg-delta", "--use-pg-delta=false"]) {
     it.live(`rejects ${flag} with the removal error`, () =>
       Effect.gen(function* () {
-        const { exit, out, analytics } = yield* runDbPull([flag]);
+        const { exit, out, analytics } = yield* runDbPull([
+          flag,
+          "-s",
+          "private_schema",
+          "-p",
+          "test-credential",
+          "private_migration_name",
+        ]);
 
         const error = removedError(exit);
         expect(error.kind).toBe("flag");
@@ -129,8 +138,11 @@ describe("db pull removed surfaces through command dispatch", () => {
           exit_code: 1,
           error_fingerprint: "tag:RemovedSurfaceError:removed_flag",
         });
-        expect(events[0]?.properties.flags).toMatchObject({
+        expect(events[0]?.properties.flags).toEqual({
+          password: "<redacted>",
+          schema: "<redacted>",
           "use-pg-delta": flag === "--use-pg-delta",
+          workdir: "<redacted>",
         });
       }),
     );

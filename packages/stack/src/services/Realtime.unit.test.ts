@@ -31,11 +31,17 @@ it.effect("connects to the database over IPv4 whichever family Realtime binds", 
   }),
 );
 
+it.effect("caps Realtime's BEAM port table", () =>
+  Effect.gen(function* () {
+    expect(yield* realtimeEnv(undefined)).toMatchObject({ ERL_MAX_PORTS: "65536" });
+  }),
+);
+
 it.effect("requires the selected HTTP port on a successful native endpoint bind line", () =>
   Effect.sync(() => {
     const readinessOutput = makeSpec().nativeReadinessOutput;
     const endpoints: ReadonlyMap<string, ServiceEndpoint> = new Map([
-      ["http", { kind: "tcp" as const, host: "127.0.0.1", port: 4000 }],
+      ["http", { host: "127.0.0.1", port: 4000 }],
     ]);
 
     expect(

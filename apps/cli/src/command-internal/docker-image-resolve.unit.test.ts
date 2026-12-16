@@ -26,7 +26,7 @@ function mockSpawner(
 
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
-      const args = command._tag === "StandardCommand" ? command.args : [];
+      const args = command._tag === "StandardCommand" ? command.args.map(String) : [];
 
       if (args[0] === "image" && args[1] === "inspect") {
         if (command._tag === "StandardCommand") imageInspectOptions.push(command.options);
@@ -44,6 +44,10 @@ function mockSpawner(
               : Stream.empty,
           all: Stream.empty,
           exitCode: Deferred.await(exitDeferred),
+          exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+            _tag: "Exited" as const,
+            code,
+          })),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -67,6 +71,10 @@ function mockSpawner(
             : Stream.empty,
         all: Stream.empty,
         exitCode: Deferred.await(exitDeferred),
+        exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+          _tag: "Exited" as const,
+          code,
+        })),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,
@@ -135,6 +143,7 @@ describe("makeDockerImageResolver", () => {
           expect(mock.pulls).toHaveLength(3);
           expect(error.message).toContain("no space left on device");
           expect(error.message).toContain("attempt 3");
+          expect(error.imageNotFound).toBe(false);
           expect(mock.imageInspectOptions.length).toBeGreaterThan(0);
           for (const options of mock.imageInspectOptions) {
             expect(options).toMatchObject({ stdin: "ignore", stdout: "ignore", stderr: "pipe" });
@@ -155,6 +164,56 @@ describe("makeDockerImageResolver", () => {
         } finally {
           globalThis.process.stderr.write = originalWrite;
         }
+      }),
+  );
+
+  it.effect(
+    "flags the image as not found, without retrying, only when every registry reports the tag missing",
+    () =>
+      Effect.gen(function* () {
+        const missing = {
+          exitCode: 1,
+          stderr: "Error response from daemon: manifest unknown: Requested image not found",
+        };
+        // The containerd image store's wording for the same answer.
+        const unresolved = {
+          exitCode: 1,
+          stderr:
+            'Error response from daemon: failed to resolve reference "ghcr.io/supabase/postgrest:v17.2-middleware": ghcr.io/supabase/postgrest:v17.2-middleware: not found',
+        };
+        const allMissing = mockSpawner([missing, unresolved, missing]);
+        const error = yield* makeDockerImageResolver(allMissing.spawner)(
+          "supabase/postgrest:v17.2-middleware",
+        ).pipe(Effect.flip);
+
+        expect(error.imageNotFound).toBe(true);
+        expect(allMissing.pulls).toEqual([
+          "public.ecr.aws/supabase/postgrest:v17.2-middleware",
+          "ghcr.io/supabase/postgrest:v17.2-middleware",
+          "supabase/postgrest:v17.2-middleware",
+        ]);
+
+        // The last registry denies access, which says nothing about whether the tag exists.
+        const rateLimited = {
+          exitCode: 1,
+          stderr:
+            'Error response from daemon: failed to resolve reference "docker.io/supabase/postgrest:v17.2-middleware": pull access denied, repository does not exist or may require authorization',
+        };
+        const oneRateLimited = mockSpawner([
+          missing,
+          missing,
+          rateLimited,
+          rateLimited,
+          rateLimited,
+        ]);
+        const fiber = yield* makeDockerImageResolver(oneRateLimited.spawner)(
+          "supabase/postgrest:v17.2-middleware",
+        ).pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
+        yield* TestClock.adjust("4 seconds");
+        yield* TestClock.adjust("8 seconds");
+        const mixed = yield* Fiber.join(fiber);
+
+        expect(mixed.imageNotFound).toBe(false);
       }),
   );
 
@@ -193,6 +252,36 @@ describe("makeDockerImageResolver", () => {
           globalThis.process.stderr.write = originalWrite;
         }
       }),
+  );
+
+  it.effect("pulls a slim image from ECR Public once GHCR keeps rate-limiting it", () =>
+    Effect.gen(function* () {
+      const originalWrite = globalThis.process.stderr.write.bind(globalThis.process.stderr);
+      globalThis.process.stderr.write = (() => true) as typeof globalThis.process.stderr.write;
+
+      try {
+        const digest = "sha256:8fb7ae7cd0d8121c460c8756d7f2791ce9a19c3331b46987456dfa4f8b45d701";
+        const slim = `ghcr.io/supabase/cli/postgres:17.11.0.004-r1@${digest}`;
+        const mirror = `public.ecr.aws/supabase/cli/postgres:17.11.0.004-r1@${digest}`;
+        const throttled = {
+          exitCode: 1,
+          stderr: "Error response from daemon: toomanyrequests: retry-after: 173.687µs",
+        };
+        const mock = mockSpawner([throttled, throttled, throttled, { exitCode: 0 }]);
+        const fiber = yield* makeDockerImageResolver(mock.spawner)(slim).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+
+        yield* TestClock.adjust("4 seconds");
+        yield* TestClock.adjust("8 seconds");
+        const image = yield* Fiber.join(fiber);
+
+        expect(mock.pulls).toEqual([slim, slim, slim, mirror]);
+        expect(image).toBe(mirror);
+      } finally {
+        globalThis.process.stderr.write = originalWrite;
+      }
+    }),
   );
 
   it.effect(

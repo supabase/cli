@@ -39,9 +39,15 @@ const samplePair = (key: AnyCliConfigKey): readonly [Sample, Sample] => {
         { env: "false", typed: false },
       ];
     case "uint":
+      /* Inside every uint codec's bounds, the 64 MiB heap_mb floor included. */
       return [
-        { env: "7", typed: 7 },
-        { env: "8", typed: 8 },
+        { env: "96", typed: 96 },
+        { env: "128", typed: 128 },
+      ];
+    case "float":
+      return [
+        { env: "1.5", typed: 1.5 },
+        { env: "2.5", typed: 2.5 },
       ];
     case "port":
       return [
@@ -53,11 +59,15 @@ const samplePair = (key: AnyCliConfigKey): readonly [Sample, Sample] => {
         { env: "alpha", typed: "alpha" },
         { env: "beta", typed: "beta" },
       ];
-    case "commaList":
+    case "commaList": {
+      const [first, second] = key.codec.literals ?? ["a", "b"];
+      if (first === undefined || second === undefined)
+        throw new Error(`${key.path} declares fewer than two list literals`);
       return [
-        { env: "a,b", typed: ["a", "b"] },
-        { env: "c", typed: ["c"] },
+        { env: `${first},${second}`, typed: [first, second] },
+        { env: second, typed: [second] },
       ];
+    }
     case "literal": {
       const literals = (key.codec.literals ?? []).filter((literal) => literal !== "");
       const [first, second] = literals;

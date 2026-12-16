@@ -3,9 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { PgConnInput } from "./db-connection.service.ts";
 import {
   ALLOWED_CONFIGS,
-  EXCLUDED_SCHEMAS,
-  INTERNAL_SCHEMAS,
-  RESERVED_ROLES,
   buildDataDumpEnv,
   buildRoleDumpEnv,
   buildSchemaDumpEnv,
@@ -14,6 +11,7 @@ import {
   toDumpEnv,
   type DumpOptions,
 } from "./pg-dump.env.ts";
+import { RESERVED_ROLES } from "./supabase-managed.ts";
 
 const CONN: PgConnInput = {
   host: "db.example.supabase.co",
@@ -66,6 +64,16 @@ describe("toDumpEnv", () => {
       });
   });
 
+  it("verifies a require that carries a root CA", () => {
+    expect(
+      toDumpEnv({ ...CONN, sslmode: "require", sslrootcert: "/certs/root.crt" }, true),
+    ).toMatchObject({ PGSSLMODE: "verify-ca", PGSSLROOTCERT: "/certs/root.crt" });
+    expect(
+      toDumpEnv({ ...CONN, sslmode: "require", sslrootcertInline: "PEM" }, true),
+    ).toMatchObject({ PGSSLMODE: "verify-ca", PGSSLROOTCERT_PEM: "PEM" });
+    expect(toDumpEnv({ ...CONN, sslmode: "require" }, true)["PGSSLMODE"]).toBe("require");
+  });
+
   it("keeps the root cert and an encrypted key out of a remote dump", () => {
     const env = toDumpEnv(
       {
@@ -87,7 +95,10 @@ describe("toDumpEnv", () => {
 describe("buildSchemaDumpEnv", () => {
   it("excludes the internal schemas by default and strips comments", () => {
     const env = buildSchemaDumpEnv(CONN, baseOpt);
-    expect(env["EXCLUDED_SCHEMAS"]).toBe(INTERNAL_SCHEMAS.join("|"));
+    // Printed verbatim by `--dry-run`, so the order is pinned too.
+    expect(env["EXCLUDED_SCHEMAS"]).toBe(
+      "information_schema|pg_*|_analytics|_realtime|_supavisor|auth|etl|extensions|pgbouncer|realtime|storage|supabase_functions|supabase_migrations|cron|dbdev|graphql|graphql_public|net|pgmq|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault",
+    );
     expect(env["EXTRA_FLAGS"]).toBeUndefined();
     expect(env["EXTRA_SED"]).toBe("/^--/d");
   });
@@ -108,7 +119,9 @@ describe("buildDataDumpEnv", () => {
   it("includes all schemas and excludes the platform schemas by default", () => {
     const env = buildDataDumpEnv(CONN, baseOpt);
     expect(env["INCLUDED_SCHEMAS"]).toBe("*");
-    expect(env["EXCLUDED_SCHEMAS"]).toBe(EXCLUDED_SCHEMAS.join("|"));
+    expect(env["EXCLUDED_SCHEMAS"]).toBe(
+      "information_schema|pg_*|graphql|graphql_public|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault|etl|extensions|pgbouncer|realtime|supabase_migrations|_analytics|_realtime|_supavisor",
+    );
     expect(env["EXTRA_FLAGS"]).toBe("--column-inserts --rows-per-insert 100000");
   });
 

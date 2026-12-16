@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { toCliConfigJsonSchema } from "../src/base.ts";
-import { toProjectConfigJsonSchema } from "../src/project-config/project-schema.ts";
-import { CLI_CONFIG_SCHEMA_URL, PROJECT_CONFIG_SCHEMA_URL } from "../src/schema-metadata.ts";
+import { toCliConfigJsonSchema } from "../src/core/lib/cli-config/base.ts";
+import { toProjectConfigJsonSchema } from "../src/core/lib/project-config/project-schema.ts";
+import { CLI_CONFIG_SCHEMA_URL, PROJECT_CONFIG_SCHEMA_URL } from "../src/shared/schema-metadata.ts";
 import { withSchemaMetadata } from "./json-schema-postprocess.ts";
 
 // Regression coverage for `dist/schema.json` and `dist/project-schema.json`, built in
@@ -75,7 +75,11 @@ describe("published JSON Schema artifacts", () => {
       throw new Error("expected properties.api.properties.max_rows to be an object");
     }
     const maxRows = apiProperties["max_rows"];
-    expect(maxRows["type"]).toBe("number");
+    const anyOf = maxRows["anyOf"];
+    if (!Array.isArray(anyOf) || !isRecord(anyOf[0])) {
+      throw new Error("expected max_rows to be an anyOf of the number and an env() string");
+    }
+    expect(anyOf[0]["type"]).toBe("number");
     expect(typeof maxRows["description"]).toBe("string");
     expect(maxRows["default"]).toBe(1000);
   });
@@ -89,7 +93,7 @@ describe("published JSON Schema artifacts", () => {
       "Supabase hosted project config (ProjectConfig)",
     ],
   ])("%s carries $schema, $id, and title", (_name, document, id, title) => {
-    expect(document["$schema"]).toBe("https://json-schema.org/draft/2020-12/schema");
+    expect(document["$schema"]).toBe("http://json-schema.org/draft-07/schema#");
     expect(document["$id"]).toBe(id);
     expect(document["title"]).toBe(title);
   });

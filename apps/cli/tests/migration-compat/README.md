@@ -1,0 +1,88 @@
+# CLI migration compatibility
+
+These tests verify current machine output against captures from a pre-migration CLI. The standard
+CLI E2E project only reads baselines. Recording is a separate local command and refuses CI.
+The recorder owns the migration-history capture files byte for byte; the formatter excludes them.
+
+Database-backed migration-history cases are skipped on Windows. On Unix they require `pg_config` on `PATH`, and
+`initdb`, `pg_isready`, `postgres`, and `psql` in its reported `--bindir`. Run as a non-root user.
+The fixture starts a temporary server on its own Unix socket and does not use an installed cluster.
+The two-migration squash case also needs Docker and an available shadow database port (`57439`).
+Only this case exposes the Docker CLI to the test process. Its baseline excludes Docker image pull progress.
+
+## Add a command
+
+1. Add `<command>.scenario.ts` and register it in `scenarios.ts`. Define argv, synthetic loopback
+   routes and cases there. Each case names its output format and expected exit code. Mark a route
+   `required` when reaching it is part of the outcome. `<format>` in argv expands per case.
+2. From the repository root, record against a trusted, locally available pre-migration commit:
+
+   ```sh
+   bun apps/cli/tests/migration-compat/record.ts <scenario> <git-revision>
+   ```
+
+   This builds a temporary Git archive using the revision's lockfile and captures actual stdout,
+   stderr, exit code, and ordered requests (including retries) into `<scenario>.baseline.json`. Use `--output <new-file>` to review a
+   candidate beside an existing capture. The recorder never replaces a file. Review the revision,
+   argv and outputs before adding a new baseline; do not replace one just for timestamps.
+
+3. Build and verify the current CLI:
+
+   ```sh
+   pnpm exec turbo run supabase#build
+   pnpm --dir apps/cli test:e2e:run tests/migration-compat
+   ```
+
+The recorder needs a POSIX shell environment, Git, tar, Bun, Node, pnpm and the revision's
+dependencies already populated in the default local pnpm store. It installs offline from the
+trusted revision's frozen lockfile, without lifecycle scripts or online policy rechecks. It
+supports revisions with this workspace's tracked build inputs and `apps/cli` binary build script,
+not older repository layouts. The output's parent must exist and support hard links.
+
+Subprocesses get a fresh home and working directory, fake credentials, disabled telemetry and
+update checks, a loopback profile, and no ambient credentials or proxy settings. Fixtures must
+stay local. This is not an OS sandbox for untrusted revisions or binaries.
+
+## Approved login difference (CLI-3401)
+
+The historical `login` capture stays unchanged. For `json-profile-write-failure` and
+`stream-json-profile-write-failure`, the verifier asserts that only the premature success record
+is removed. The exact `ProfileSaveError` record (with the same path and timestamp normalization),
+empty stderr, request sequence, and exit code 1 still match the capture. The credential was saved
+before profile persistence failed and is not rolled back. Every other login case compares
+against its capture without this adjustment.
+
+## Approved inventory failure differences (CLI-3402)
+
+The historical `hosted-inventory` and `inventory-variants` captures stay unchanged. Error output
+is not a compatibility contract, so two failure paths differ on purpose:
+
+- For `branches/env/*`, `functions/env/*`, `secrets/env/*`, and `branches/denied/yaml-stream-json`,
+  the verifier asserts that the JSON
+  error envelope gains only a leading `target` field. Exit code, stderr, request sequence, and the
+  remaining envelope bytes still match the capture.
+- For `logs/alias-before-legacy-output/*`, the verifier asserts empty stderr. The `-o` rejection
+  now runs before the handler prints the `--stack-id` deprecation line. Stdout, request sequence,
+  and exit code still match the capture.
+
+Every other case in both scenarios compares against its capture without adjustment.
+
+## Approved project API key failure differences (CLI-3403)
+
+For `projects-api-keys`, the `json/denied` and `stream-json/denied` cases use `-o yaml`.
+Their 403 errors gain only the leading `target` field. The verifier checks that addition
+against the original captures. The `json/denied-plain` and `stream-json/denied-plain` captures
+omit `-o yaml` and already include `target`, so they need no adjustment.
+
+For `json/unlinked` and `stream-json/unlinked`, the verifier expects the `suggestion` field
+added to `ProjectRefNotLinkedError` in #8116. All other fields match the original captures.
+
+## Approved `migration new` difference (CLI-3118)
+
+The historical `migration new` capture stays unchanged. For `json/invalid-name` and
+`stream-json/invalid-name`, the verifier asserts that only the diagnostic text differs. The CLI now
+rejects any name containing `/` or `\`, including names such as `foo/bar` that stay inside the
+migrations directory, so the message changed from `must not escape the supabase/migrations
+directory` to `must not contain "/" or "\"; migrations cannot be nested in subdirectories`. The
+error code, empty stderr, empty request sequence, and exit code 1 still match the capture. Every
+other `migration new` case compares against its capture without this adjustment.

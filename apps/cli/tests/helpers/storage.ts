@@ -1,8 +1,17 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-
-import { BunServices } from "@effect/platform-bun";
-import { ConfigProvider, Effect, Layer, Option, Redacted, Stream } from "effect";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
+import {
+  ConfigProvider,
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Predicate,
+  Redacted,
+  Stream,
+} from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type {
@@ -14,6 +23,10 @@ import type {
   StackCredentials,
 } from "@supabase/stack/effect";
 
+import {
+  CommandProject,
+  commandProjectLayer,
+} from "../../src/command-internal/command-project.service.ts";
 import { CliArgs } from "../../src/shared/cli/cli-args.service.ts";
 import { commandRuntimeLayer } from "../../src/shared/runtime/command-runtime.layer.ts";
 import { CommandPlatformApi } from "../../src/auth/command-platform-api.service.ts";
@@ -61,6 +74,8 @@ interface RecordedStorageRequest {
   readonly url: string;
   readonly headers: Record<string, string | undefined>;
   readonly body: unknown;
+  /** The CA the request's `FetchHttpClient.RequestInit` trusts, when it sets one. */
+  readonly ca: unknown;
 }
 
 export interface SetupStorageOptions {
@@ -108,7 +123,24 @@ export interface SetupStorageStackApiOptions {
     | "failed"
     | "disabled";
   readonly storageError?: string;
+  /** The certificate the stack saved at its last start with `api.tls`; its API serves HTTPS. */
+  readonly apiTlsCert?: string;
 }
+
+/** Direct handler tests omit the executor, so complete the registered project's cache here. */
+export const withStorageProjectCompletion =
+  <F, A, E, R>(handler: (flags: F) => Effect.Effect<A, E, R>) =>
+  (flags: F) =>
+    Effect.gen(function* () {
+      const project = yield* CommandProject;
+      return yield* handler(flags).pipe(
+        Effect.ensuring(
+          Effect.flatMap(project.take, (ref) =>
+            ref === undefined ? Effect.void : project.cache(ref),
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(commandProjectLayer));
 
 const STORAGE_STACK_ID = "e".repeat(64);
 export const STORAGE_TEST_JWT_SECRET = "storage-test-jwt-secret-with-at-least-32-chars";
@@ -160,6 +192,7 @@ const observation = (
     readonly protocol: "tcp" | "http";
     readonly host: string;
     readonly port: number;
+    readonly scheme?: "https";
   },
   error?: string,
 ): Observation => ({
@@ -237,7 +270,13 @@ export function buildStorageStackApi(
     storageWakeEnabled,
     options.storageEndpoint === false
       ? undefined
-      : { name: "http", protocol: "http", host: "127.0.0.1", port: 59999 },
+      : {
+          name: "http",
+          protocol: "http",
+          host: "127.0.0.1",
+          port: 59999,
+          ...(options.apiTlsCert === undefined ? {} : { scheme: "https" as const }),
+        },
     options.storageError,
   );
   const database = {
@@ -260,6 +299,12 @@ export function buildStorageStackApi(
       get: (id: string) =>
         id === database.id ? Effect.succeed(database) : Effect.succeed(storage),
       list: Effect.succeed(storageEnabled ? [database, storage] : [database]),
+    },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
+    apiTls: {
+      get: Effect.succeed(
+        options.apiTlsCert === undefined ? undefined : { cert: options.apiTlsCert },
+      ),
     },
     credentials: { get: Effect.succeed(stackCredentials) },
     composition: {
@@ -323,7 +368,11 @@ function recordingStorageHttp(routes: ReadonlyArray<StorageRoute>) {
 
   const layer = Layer.succeed(
     HttpClient.HttpClient,
-    HttpClient.make((request) => {
+    HttpClient.make((request, _url, _signal, fiber) => {
+      const init = Context.getOption(fiber.context, FetchHttpClient.RequestInit).pipe(
+        Option.getOrUndefined,
+      );
+      const tls = Predicate.hasProperty(init, "tls") ? init.tls : undefined;
       let body: unknown;
       if (request.body._tag === "Uint8Array") {
         try {
@@ -337,6 +386,7 @@ function recordingStorageHttp(routes: ReadonlyArray<StorageRoute>) {
         url: request.url,
         headers: { ...request.headers },
         body,
+        ca: Predicate.hasProperty(tls, "ca") ? tls.ca : undefined,
       });
       let index = -1;
       for (let i = 0; i < routes.length; i++) {
@@ -427,15 +477,28 @@ export function storageConsentServices(workdir: string, routes: ReadonlyArray<St
  * Management API factory for api-keys.
  */
 export function setupStorage(workdir: string, opts: SetupStorageOptions) {
-  if (opts.toml !== undefined) {
-    mkdirSync(join(workdir, "supabase"), { recursive: true });
-    writeFileSync(join(workdir, "supabase", "config.toml"), opts.toml);
-  }
-  for (const [rel, content] of Object.entries(opts.files ?? {})) {
-    const abs = join(workdir, rel);
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, content);
-  }
+  /* The fixture files are written once per setup, on first use: later acquisitions of the
+     returned layers never rewrite what a test changed since. */
+  const writeWorkdirFiles = Effect.runSync(
+    Effect.cached(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        if (opts.toml !== undefined) {
+          yield* fs.makeDirectory(path.join(workdir, "supabase"), { recursive: true });
+          yield* fs.writeFileString(path.join(workdir, "supabase", "config.toml"), opts.toml);
+        }
+        for (const [rel, content] of Object.entries(opts.files ?? {})) {
+          const abs = path.join(workdir, rel);
+          yield* fs.makeDirectory(path.dirname(abs), { recursive: true });
+          yield* fs.writeFileString(abs, content);
+        }
+      }),
+    ),
+  );
+  const workdirFiles = Layer.effectDiscard(writeWorkdirFiles).pipe(
+    Layer.provide(BunServices.layer),
+  );
 
   const out = mockOutput({
     format: opts.format ?? "text",
@@ -464,7 +527,7 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
           : Effect.succeed({ ref: projectRefRef, source: "file" as const, matchesLinkedRef: true }),
     resolveForLink: () =>
       opts.linkedFails === true ? Effect.fail(notLinked()) : Effect.succeed(projectRefRef),
-    resolveOptional: () => Effect.succeed(Option.some(projectRefRef)),
+    resolveOptional: () => Effect.succeedSome(projectRefRef),
     // An explicit `--project-ref` flag takes precedence and short-circuits before
     // `linkedFails`, so a test can resolve a ref even for an "unlinked" workdir.
     promptProjectRef: () => Effect.succeed(projectRefRef),
@@ -510,6 +573,7 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
       : realLinkedProjectCache({ httpClient: recorded.httpClientLayer, cliSettings }),
     cliSettings,
     BunServices.layer,
+    BunCrypto.layer,
     cliConfigValuesTestLayer,
     projectRefLayer,
     recorded === undefined
@@ -532,7 +596,9 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
     Layer.succeed(CliArgs, { args: opts.cliArgs ?? [] }),
     opts.commandPath === undefined
       ? Layer.empty
-      : commandRuntimeLayer(opts.commandPath).pipe(Layer.provide(BunServices.layer)),
+      : commandRuntimeLayer(opts.commandPath).pipe(
+          Layer.provide([BunServices.layer, BunCrypto.layer]),
+        ),
     unusedStackServices,
     stackApi.layer,
     ...(opts.stackBackend === true ? [stackBackendLayer("stack")] : []),
@@ -543,7 +609,7 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
             ConfigProvider.fromEnvRecord(process.env, { preserveEmptyStrings: true }),
           ),
         ]),
-  );
+  ).pipe(Layer.provide(workdirFiles));
 
   return {
     layer,

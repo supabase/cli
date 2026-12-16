@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path } from "effect";
+import { Effect, FileSystem, Option, Path, type Schedule } from "effect";
 
 import type { DbSeedPlan } from "./seed-remote-consent.ts";
 import { Output } from "../shared/output/output.service.ts";
@@ -18,8 +18,10 @@ import {
   DbPushRolesError,
 } from "../commands/db/push/push.errors.ts";
 import { aqua, bold } from "./colors.ts";
-import type { DbTomlValues } from "./db-config.toml-read.ts";
+import { configFileName } from "./config-advice.ts";
+import type { DbConfigValues } from "./db-config.read.ts";
 import { DbConnection, type PgConnInput } from "./db-connection.service.ts";
+import type { DbConnectError } from "./db-connection.errors.ts";
 import { applyMigrations, seedGlobals } from "./migration-apply.ts";
 import { listRemoteMigrations, suggestRevertHistory } from "./migration-history.ts";
 import { requireTargetMutationConsent } from "./hosted-consent/hosted-consent.ts";
@@ -75,8 +77,8 @@ export interface DbPushCoreInput {
   readonly seed: DbSeedPlan;
   readonly includeVault: boolean;
   readonly dnsResolver: "native" | "https";
-  /** Already loaded + validated `config.toml`, e.g. via `checkDbToml`. */
-  readonly toml: DbTomlValues;
+  /** Already loaded + validated `config.toml`, e.g. via `checkDbConfig`. */
+  readonly toml: DbConfigValues;
   /** Consent the caller already obtained; `None` asks once after the plan (never for local). */
   readonly preapproved: Option.Option<HostedMutationConsent>;
   /**
@@ -84,6 +86,8 @@ export interface DbPushCoreInput {
    * invocation; `bootstrap` suppresses it since it emits its own top-level result instead.
    */
   readonly emitStructuredResult: boolean;
+  /** Optional connect-only retry policy used by bootstrap; migration pushes are never replayed. */
+  readonly connectRetry?: Schedule.Schedule<unknown, DbConnectError>;
 }
 
 export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreInput) {
@@ -108,6 +112,7 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
     preapproved,
     emitStructuredResult,
     seed,
+    connectRetry,
   } = input;
 
   const vaultSecrets = toml.vault;
@@ -122,12 +127,15 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
 
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const session = yield* dbConn.connect(conn, { isLocal, dnsResolver });
+      const connect = dbConn.connect(conn, { isLocal, dnsResolver });
+      const session = yield* connectRetry === undefined
+        ? connect
+        : Effect.retry(connect, connectRetry);
 
       let pending: ReadonlyArray<string> = [];
       if (!toml.migrationsEnabled) {
         yield* output.raw(
-          `Skipping migrations because it is disabled in config.toml for project: ${projectRef}\n`,
+          `Skipping migrations because it is disabled in ${configFileName(toml.configFile.path)} for project: ${projectRef}\n`,
           "stderr",
         );
       } else {
@@ -160,7 +168,7 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
       if (includeSeed) {
         if (!seed.input.enabled) {
           yield* output.raw(
-            `Skipping seed because it is disabled in config.toml for project: ${projectRef}\n`,
+            `Skipping seed because it is disabled in ${configFileName(toml.configFile.path)} for project: ${projectRef}\n`,
             "stderr",
           );
         } else {
@@ -234,7 +242,7 @@ export const dbPushCore = Effect.fn("DbPush.run")(function* (input: DbPushCoreIn
                   ? [
                       `Apply these migrations:\n${confirmPushAll(pending.map((p) => path.basename(p))).trimEnd()}`,
                       ...(includeVault && vaultSecrets.some((secret) => secret.resolved)
-                        ? ["Update vault secrets from config.toml"]
+                        ? [`Update vault secrets from ${configFileName(toml.configFile.path)}`]
                         : []),
                     ]
                   : []),

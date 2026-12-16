@@ -1,8 +1,11 @@
 import type { CliConfig } from "@supabase/config";
+import { Effect } from "effect";
 
+import { resolveStartGates } from "../commands/start/start.gates.ts";
 import { dockerfileServiceImageRaw } from "../shared/services/dockerfile-images.ts";
-import { serviceContainerIds } from "./docker-ids.ts";
+import { serviceContainerIds, serviceContainerName } from "./docker-ids.ts";
 import { resolveLocalConfigValues, type LocalConfigValues } from "./local-config-values.ts";
+import { SERVICE_CATALOG } from "./service-catalog.ts";
 
 /**
  * A status output field: the dotted key `--override-name <key>=<name>` matches against
@@ -139,6 +142,18 @@ const CONTAINER_INDEX = {
   edgeRuntime: 9,
 } as const;
 
+/** `serviceContainerIds`, minus the services `config` keeps `start` from running. */
+export function configEnabledServiceIds(
+  config: CliConfig,
+  projectId: string,
+): ReadonlyArray<string> {
+  const gates = resolveStartGates({ config, excludedKeys: new Set() });
+  const disabled = SERVICE_CATALOG.filter(
+    ({ service }) => service !== "postgres" && !gates[service],
+  ).map(({ containerSuffix }) => serviceContainerName(containerSuffix, projectId));
+  return serviceContainerIds(projectId).filter((id) => !disabled.includes(id));
+}
+
 /**
  * Derives {@link StatusContainerIds} from `serviceContainerIds`'s flat array for a given
  * project id, giving the handler a named-field view instead of positional destructuring.
@@ -203,7 +218,7 @@ export interface StatusState {
 }
 
 /**
- * The validating half of {@link StatusState}: everything that can throw, and none of it
+ * The validating half of {@link StatusState}: everything that can fail, and none of it
  * depends on `excluded`/`containerIds`. Split out so `status.handler.ts` can resolve and
  * validate this before any Docker call — a bad `auth.jwt_secret` or malformed
  * `SUPABASE_*_PORT`/`SUPABASE_*_ENABLED` override must fail here, not be masked by a
@@ -222,7 +237,7 @@ export interface StatusLocalState {
 }
 
 /**
- * Resolves local config values (URLs, keys — can throw, see {@link resolveLocalConfigValues})
+ * Resolves local config values (URLs, keys — can fail, see {@link resolveLocalConfigValues})
  * and the per-service `.enabled` gates, with no reference to `excluded`/`containerIds` — see
  * {@link gateStatusState} for the Docker-dependent half this composes with. `config` must be
  * the resolved config's materialized config so env overrides are already applied to every gate.
@@ -231,13 +246,15 @@ export interface StatusLocalState {
  * @throws when `auth.signing_keys_path` is set but the file is missing, malformed, or its
  * first key is unsupported — see {@link generateAsymmetricLocalJwt}.
  */
-export function resolveStatusLocalState(
+export const resolveStatusLocalState = Effect.fnUntraced(function* (
   config: CliConfig,
   hostname: string,
   workdir: string,
   projectEnvValues?: Readonly<Record<string, string>>,
   /** `LoadedCliConfig.document` — see {@link resolveLocalConfigValues}'s doc comment. */
   document?: Readonly<Record<string, unknown>>,
+  /** The loaded config file's path, so messages name it; `undefined` reads as `config.toml`. */
+  configPath?: string,
   /**
    * An already-resolved {@link resolveLocalConfigValues} result to reuse instead of
    * re-deriving one. Callers that resolved `local` earlier in the same process (e.g.
@@ -247,8 +264,10 @@ export function resolveStatusLocalState(
    * containers.
    */
   precomputedLocal?: LocalConfigValues,
-): StatusLocalState {
-  const local = precomputedLocal ?? resolveLocalConfigValues(config, hostname, workdir, document);
+) {
+  const local =
+    precomputedLocal ??
+    (yield* resolveLocalConfigValues(config, hostname, workdir, document, configPath));
 
   const apiEnabled = config.api.enabled;
   const studioSectionEnabled = config.studio.enabled;
@@ -268,14 +287,14 @@ export function resolveStatusLocalState(
     storageSectionEnabled,
     edgeRuntimeEnabled,
     storageS3ProtocolEnabled,
-  };
-}
+  } satisfies StatusLocalState;
+});
 
 /**
  * The Docker-dependent, non-throwing half of status resolution: applies `excluded`, matching
  * each gated service by its container id ({@link statusContainerIds}) or its default Docker
  * image short name ({@link shortContainerImageName}) — service images are never
- * user-overridable, so the default is always the one to check. Pure: every throwing concern
+ * user-overridable, so the default is always the one to check. Pure: every fallible concern
  * already ran in {@link resolveStatusLocalState}.
  */
 export function gateStatusState(
@@ -380,7 +399,7 @@ export function statusValuesFromState(
  * map. `status.handler.ts` calls the three separately so it can validate before any Docker
  * call and reuse the gated state for both the real and pretty-mode value maps.
  */
-export function statusValues(
+export const statusValues = Effect.fnUntraced(function* (
   config: CliConfig,
   containerIds: StatusContainerIds,
   hostname: string,
@@ -390,8 +409,14 @@ export function statusValues(
   projectEnvValues?: Readonly<Record<string, string>>,
   /** `LoadedCliConfig.document` — see {@link resolveLocalConfigValues}'s doc comment. */
   document?: Readonly<Record<string, unknown>>,
-): StatusValuesResult {
-  const localState = resolveStatusLocalState(config, hostname, workdir, projectEnvValues, document);
+) {
+  const localState = yield* resolveStatusLocalState(
+    config,
+    hostname,
+    workdir,
+    projectEnvValues,
+    document,
+  );
   const state = gateStatusState(localState, containerIds, excluded);
   return statusValuesFromState(state, overrides);
-}
+});

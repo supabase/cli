@@ -1,5 +1,6 @@
+import { Effect } from "effect";
+import { Output } from "../../../../shared/output/output.service.ts";
 import { Command, Flag } from "effect/cli";
-import type * as CliCommand from "effect/cli/Command";
 import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withJsonErrorHandling } from "../../../../shared/output/json-error-handling.ts";
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
@@ -9,12 +10,8 @@ import { withTargetPolicy } from "../../../../command-internal/target/target-pol
 const config = {
   stack: Flag.String("stack").pipe(
     Flag.withDescription(
-      "Select an existing stack by name (defaults to the current project stack).",
+      "Select an existing stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack).",
     ),
-    Flag.optional,
-  ),
-  stackId: Flag.String("stack-id").pipe(
-    Flag.withDescription("Read logs from an existing stack by id or unique id prefix."),
     Flag.optional,
   ),
   service: Flag.String("service").pipe(
@@ -36,7 +33,7 @@ const config = {
       (tail) => `Expected --tail to be 0 or more, got ${tail}`,
     ),
     Flag.withDescription(
-      "Number of retained lines to print across the selected services (default 200); 0 prints none.",
+      "Number of retained lines to print across the selected services; 0 prints none.",
     ),
     Flag.withDefault(200),
   ),
@@ -48,11 +45,9 @@ const config = {
   ),
 } as const;
 
-export type StackLogsFlags = CliCommand.Command.Config.Infer<typeof config>;
-
 export const stackLogsCommand = Command.make("logs", config).pipe(
   Command.withDescription(
-    "Print retained service logs and exit; with --follow, keep streaming new lines. History is readable while the stack is stopped.",
+    "Deprecated; removed in v4. Use supabase logs instead. Print retained service logs and exit; with --follow, keep streaming new lines. History is readable while the stack is stopped.",
   ),
   Command.withShortDescription("Show managed local stack logs"),
   Command.withExamples([
@@ -71,13 +66,16 @@ export const stackLogsCommand = Command.make("logs", config).pipe(
   ]),
   withPermissions({
     operations: [],
-    noApiEffectFlags: ["stack", "stack-id", "service", "follow", "tail", "since"],
+    noApiEffectFlags: ["stack", "service", "follow", "tail", "since"],
   }),
   Command.withHandler((flags) =>
-    stackLogs(flags).pipe(
-      withCommandTelemetry({ flags, config, aliases: { f: "follow" } }),
-      withJsonErrorHandling,
-    ),
+    Effect.gen(function* () {
+      yield* (yield* Output).raw(
+        "Warning: stack logs is deprecated and will be removed in v4. Use supabase logs instead.\n",
+        "stderr",
+      );
+      yield* stackLogs(flags);
+    }).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   withTargetPolicy({ group: "local-only", consent: "none" }),
 );

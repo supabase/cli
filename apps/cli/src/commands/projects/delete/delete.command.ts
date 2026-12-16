@@ -43,10 +43,7 @@ export const projectsDeleteCommand = Command.make("delete", config).pipe(
     ),
   ),
   Command.withHandler((flags) =>
-    projectsDelete(flags).pipe(
-      withCommandTelemetry({ flags, safeFlags: [] }),
-      withJsonErrorHandling,
-    ),
+    projectsDelete(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
   ),
   Command.provide(managementApiRuntimeLayer(["projects", "delete"])),
   withTargetPolicy({ group: "account", consent: "no" }),
