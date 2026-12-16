@@ -17,6 +17,8 @@ export class DbConnectError extends Data.TaggedError("DbConnectError")<{
    * fresh-db bootstrap's connect retry keys off this field.
    */
   readonly retryable?: boolean;
+  /** Transient hosted-project readiness failures; bootstrap may retry connecting only. */
+  readonly projectNotReady?: boolean;
   /**
    * True when the server certificate failed verification; the temp-role probe keys off this
    * field to fail fast, since no retry can change the certificate.
