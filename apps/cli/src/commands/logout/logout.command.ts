@@ -10,7 +10,7 @@ import { logoutRuntimeLayer } from "./logout.layers.ts";
 import { logout } from "./logout.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const logoutExecution = {
   config: {},

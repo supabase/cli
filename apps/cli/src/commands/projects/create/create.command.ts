@@ -21,7 +21,7 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { RecordTelemetryValue } from "../../../telemetry/command-telemetry.ts";
 import { projectsCreate } from "./create.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const AWS_REGIONS = [
   "ap-east-1",

@@ -10,7 +10,7 @@ import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.lay
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { topicSlugs } from "../content/topics.ts";
 import { skillDisplay } from "./display.handler.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   topic: Argument.String("topic").pipe(

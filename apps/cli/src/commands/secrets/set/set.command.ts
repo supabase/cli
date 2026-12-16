@@ -19,7 +19,7 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { secretsSet } from "./set.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),

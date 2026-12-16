@@ -22,10 +22,7 @@ import { status } from "./status.handler.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
-import {
-  type SearchHintsInput,
-  withSearchHints,
-} from "../../command-search/surface/search-hints.ts";
+import { type SearchHintsInput, withSearchHints } from "../../command-internal/search-hints.ts";
 
 // String-slice flags: each occurrence is CSV-split and accumulated across repeats,
 // so `--override-name a=1,b=2` is two overrides, not one. Malformed CSV fails at parse time.

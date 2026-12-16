@@ -8,7 +8,7 @@ import { withManagedHandler } from "../../../command-internal/command-executor.t
 import { migrationNewRuntime } from "../migration.layers.ts";
 import { createdMessage, migrationNew } from "./new.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   migrationName: Argument.String("migration name").pipe(

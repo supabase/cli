@@ -16,7 +16,7 @@ import { linkedProjectCache } from "../../../telemetry/linked-project-cache.laye
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { tracesGet } from "./traces.handler.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   traceId: Flag.String("trace-id").pipe(

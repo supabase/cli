@@ -16,7 +16,7 @@ import { storagePermissions } from "../../../command-internal/storage-permission
 import { storageGatewayRuntimeLayer } from "../../../command-internal/storage-runtime.layer.ts";
 import { seedBuckets } from "./buckets.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 export type BucketsFlags = TargetFlagValues;
 

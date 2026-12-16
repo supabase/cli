@@ -4,7 +4,7 @@ import { vanitySubdomainsActivateCommand } from "./activate/activate.command.ts"
 import { vanitySubdomainsCheckAvailabilityCommand } from "./check-availability/check-availability.command.ts";
 import { vanitySubdomainsDeleteCommand } from "./delete/delete.command.ts";
 import { vanitySubdomainsGetCommand } from "./get/get.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const vanitySubdomainsCommand = Command.make("vanity-subdomains").pipe(
   withSearchHints({

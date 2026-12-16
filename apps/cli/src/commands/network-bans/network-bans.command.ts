@@ -2,7 +2,7 @@ import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Command } from "effect/cli";
 import { networkBansGetCommand } from "./get/get.command.ts";
 import { networkBansRemoveCommand } from "./remove/remove.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const networkBansCommand = Command.make("network-bans").pipe(
   withSearchHints({

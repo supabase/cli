@@ -57,7 +57,7 @@ import { startCommand, startSearchHints } from "../commands/start/start.command.
 import { statusCommand, statusSearchHints } from "../commands/status/status.command.ts";
 import { stackModeStatusCommand } from "../commands/experimental/stack/status/stack-mode-status.command.ts";
 import { stopCommand, stopSearchHints } from "../commands/stop/stop.command.ts";
-import { withSearchHints } from "../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../command-internal/search-hints.ts";
 import { storageCommand } from "../commands/storage/storage.command.ts";
 import { testCommand } from "../commands/test/test.command.ts";
 import { telemetryCommand } from "../commands/telemetry/telemetry.command.ts";

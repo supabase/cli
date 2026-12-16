@@ -14,7 +14,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { CONVERT_REASONS } from "../../../telemetry/command-telemetry-attributes.ts";
 import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
 import { configConvert } from "./convert.handler.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const CONVERT_TARGETS = ["json", "toml"] as const;
 

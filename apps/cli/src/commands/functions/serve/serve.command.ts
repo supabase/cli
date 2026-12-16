@@ -20,10 +20,7 @@ import {
   STACK_SELECTOR_FLAGS,
   STACK_SELECTOR_FLAG_NAMES,
 } from "../../../command-internal/stack-target.ts";
-import {
-  withFlagSearchHints,
-  withSearchHints,
-} from "../../../command-search/surface/search-hints.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const cliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
 const functionsServeRuntimeLayer = Layer.mergeAll(

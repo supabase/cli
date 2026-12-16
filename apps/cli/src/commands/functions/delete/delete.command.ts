@@ -16,7 +16,7 @@ import { functionsDelete, resolveFunctionsDeleteProject } from "./delete.handler
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   functionName: Argument.String("Function name").pipe(

@@ -18,7 +18,7 @@ import {
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { orgsList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {};
 export type OrgsListFlags = CliCommand.Command.Config.Infer<typeof config>;

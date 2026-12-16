@@ -16,7 +16,7 @@ import {
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { resolveUnsetProject, secretsUnset } from "./unset.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),

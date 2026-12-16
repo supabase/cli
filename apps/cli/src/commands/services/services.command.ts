@@ -28,7 +28,7 @@ import type * as CliCommand from "effect/cli/Command";
 import { services } from "./services.handler.ts";
 import { servicesRuntimeLayer } from "./services.layers.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {};
 export type ServicesFlags = CliCommand.Command.Config.Infer<typeof config>;

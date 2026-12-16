@@ -6,7 +6,7 @@ import { ssoListCommand } from "./list/list.command.ts";
 import { ssoRemoveCommand } from "./remove/remove.command.ts";
 import { ssoShowCommand } from "./show/show.command.ts";
 import { ssoUpdateCommand } from "./update/update.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const ssoCommand = Command.make("sso").pipe(
   withSearchHints({

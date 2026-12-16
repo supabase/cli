@@ -12,7 +12,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { notebookCreate, notebookRead, notebooksList } from "../notebooks.shared.ts";
 import { notebooksPull } from "./pull.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   notebookId: Argument.String("Notebook id").pipe(

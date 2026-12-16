@@ -1,6 +1,6 @@
 import type { ApiCommandEntry } from "./api-command.model.ts";
 import type { OpenApiOperationId } from "@supabase/api/effect";
-import type { SearchHintsInput } from "../../command-search/surface/search-hints.ts";
+import type { SearchHintsInput } from "../../command-internal/search-hints.ts";
 import type { ExperimentalFeature } from "../../shared/config/experimental-feature.ts";
 
 export interface ApiNoun {

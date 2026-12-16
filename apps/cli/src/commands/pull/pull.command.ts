@@ -23,7 +23,7 @@ import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../command-internal/target/target-flags.ts";
 import { noStackSelectorFlags } from "../../command-internal/stack-target.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),

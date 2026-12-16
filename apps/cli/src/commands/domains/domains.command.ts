@@ -5,7 +5,7 @@ import { domainsCreateCommand } from "./create/create.command.ts";
 import { domainsDeleteCommand } from "./delete/delete.command.ts";
 import { domainsGetCommand } from "./get/get.command.ts";
 import { domainsReverifyCommand } from "./reverify/reverify.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const domainsCommand = Command.make("domains").pipe(
   withSearchHints({

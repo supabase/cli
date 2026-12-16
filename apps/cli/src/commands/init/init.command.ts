@@ -10,7 +10,7 @@ import { stdinLayer } from "../../shared/runtime/stdin.layer.ts";
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { init } from "./init.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   interactive: Flag.Boolean("interactive").pipe(

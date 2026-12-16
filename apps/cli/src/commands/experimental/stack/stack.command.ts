@@ -22,7 +22,7 @@ import { stackOutdatedCommand as stackOutdatedCommandBase } from "./outdated/out
 import { stackUpdateCommand as stackUpdateCommandBase } from "./update/update.command.ts";
 import { stackApiLayer, stackTargetResolverLayer } from "../../../command-internal/stack-target.ts";
 import { configureLoopbackProxyBypass } from "../../../command-internal/hostname.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const stackCommandSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
 const stackTarget = stackTargetResolverLayer.pipe(

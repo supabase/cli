@@ -2,7 +2,7 @@ import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Command } from "effect/cli";
 import { feedbackAddCommand } from "./add/add.command.ts";
 import { feedbackDeleteCommand } from "./delete/delete.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const feedbackCommand = Command.make("feedback").pipe(
   withSearchHints({

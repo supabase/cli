@@ -28,7 +28,7 @@ import { inspectDbTrafficProfileCommand } from "./traffic-profile/traffic-profil
 import { inspectDbUnusedIndexesCommand } from "./unused-indexes/unused-indexes.command.ts";
 import { inspectDbVacuumStatsCommand } from "./vacuum-stats/vacuum-stats.command.ts";
 import { inspectDbXidAgeCommand } from "./xid-age/xid-age.command.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 export const inspectDbCommand = Command.make("db").pipe(
   withSearchHints({

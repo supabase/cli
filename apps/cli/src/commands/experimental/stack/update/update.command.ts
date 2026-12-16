@@ -8,7 +8,7 @@ import { stackUpdate } from "./update.handler.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
   services: Argument.String("service").pipe(

@@ -6,7 +6,7 @@ import { withJsonErrorHandling } from "../../../../shared/output/json-error-hand
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { stackLogs } from "./logs.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
   stack: Flag.String("stack").pipe(

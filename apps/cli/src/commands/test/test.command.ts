@@ -2,7 +2,7 @@ import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Command } from "effect/cli";
 import { testDbCommand } from "./db/db.command.ts";
 import { testNewCommand } from "./new/new.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const testCommand = Command.make("test").pipe(
   withSearchHints({

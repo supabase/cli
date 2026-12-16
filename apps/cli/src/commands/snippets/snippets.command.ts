@@ -2,7 +2,7 @@ import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Command } from "effect/cli";
 import { snippetsListCommand } from "./list/list.command.ts";
 import { snippetsDownloadCommand } from "./download/download.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const snippetsCommand = Command.make("snippets").pipe(
   withSearchHints({

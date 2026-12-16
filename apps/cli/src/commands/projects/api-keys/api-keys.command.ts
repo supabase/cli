@@ -35,7 +35,7 @@ import {
 import { renderProjectApiKeysTable } from "../projects.format.ts";
 import { projectsApiKeys } from "./api-keys.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),

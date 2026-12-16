@@ -5,7 +5,7 @@ import { configDiffCommand } from "./diff/diff.command.ts";
 import { configPullCommand } from "./pull/pull.command.ts";
 import { configPushCommand } from "./push/push.command.ts";
 import { configValidateCommand } from "./validate/validate.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const configCommand = Command.make("config").pipe(
   withSearchHints({

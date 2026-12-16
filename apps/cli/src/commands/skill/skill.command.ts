@@ -2,7 +2,7 @@ import { Command } from "effect/cli";
 
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { skillDisplayCommand } from "./display/display.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const skillCommand = Command.make("skill").pipe(
   withSearchHints({

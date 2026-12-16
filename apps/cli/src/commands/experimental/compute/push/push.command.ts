@@ -24,10 +24,7 @@ import { withTargetPolicy } from "../../../../command-internal/target/target-pol
 import { branchResolution } from "../../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../../command-internal/target/target-flags.ts";
 import { Effect, Option } from "effect";
-import {
-  withFlagSearchHints,
-  withSearchHints,
-} from "../../../../command-search/surface/search-hints.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
   names: Argument.String("name").pipe(

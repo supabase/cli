@@ -1,5 +1,5 @@
 import { Command, Flag } from "effect/cli";
-import { withSearchHints } from "../../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 /** Flag declarations shared by the declarative schema command and leaf telemetry. */
 export const dbSchemaDeclarativeSharedFlags = {

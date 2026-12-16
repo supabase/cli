@@ -20,7 +20,7 @@ import { commandProjectLayer } from "../../command-internal/command-project.serv
 import { managementApiRuntime } from "../../command-internal/management-api-runtime.layer.ts";
 import { link } from "./link.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   refOrBranch: Argument.String("ref-or-branch").pipe(

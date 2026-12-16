@@ -3,7 +3,7 @@ import { Command } from "effect/cli";
 import { inspectDbCommand } from "./db/db.command.ts";
 import { inspectReportCommand } from "./report/report.command.ts";
 import { STACK_SELECTOR_FLAGS } from "../../command-internal/stack-target.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const inspectCommand = Command.make("inspect").pipe(
   withSearchHints({

@@ -14,7 +14,7 @@ import {
 } from "../../command-internal/command-executor.ts";
 import { unlink } from "./unlink.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 // `unlink` makes no Management API calls, so it avoids `managementApiRuntimeLayer`,
 // which eagerly resolves an access token and would fail for a token-less `unlink`.
