@@ -84,4 +84,29 @@ describe.each(BACKENDS)("search hints on the %s backend tree", (backend) => {
 
     expect(problems).toEqual([]);
   });
+
+  it("keeps the hints of wrapped production flags", () => {
+    const dataOnly = commands
+      .find(({ path }) => path === "db dump")
+      ?.flags.find(({ name }) => name === "data-only");
+
+    expect(dataOnly === undefined ? undefined : Option.isSome(dataOnly.hints)).toBe(true);
+  });
+
+  it("lists the flags a command inherits from its parent groups", () => {
+    const flagNames = (path: string) =>
+      commands.find((command) => command.path === path)?.flags.map(({ name }) => name) ?? [];
+
+    expect(flagNames("db schema declarative sync")).toEqual(
+      expect.arrayContaining(["no-cache", "strict-coverage"]),
+    );
+  });
+
+  it("marks a group with an optional subcommand as runnable", () => {
+    const byPath = (path: string) => commands.find((command) => command.path === path);
+
+    expect(byPath("logs")).toMatchObject({ hasSubcommands: true, runnable: true });
+    expect(byPath("db")).toMatchObject({ hasSubcommands: true, runnable: false });
+    expect(byPath("db dump")).toMatchObject({ hasSubcommands: false, runnable: true });
+  });
 });
