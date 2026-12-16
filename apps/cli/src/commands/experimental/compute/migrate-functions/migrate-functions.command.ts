@@ -36,7 +36,7 @@ const runtimeLayer = Layer.mergeAll(
 
 export const computeMigrateFunctionsCommand = Command.make("migrate-functions", config).pipe(
   Command.withDescription(
-    "Move Functions from `supabase/functions` to `supabase/compute`, and their `[functions.<slug>]` entries to `[compute.<slug>]` on the functions runtime. The command copies shared imports from `supabase/functions` while other Functions remain there. After the last Function moves, the command moves those files too. Nothing is deployed.",
+    "Move Functions from `supabase/functions` to `supabase/compute`, and their `functions.<slug>` config entries to `compute.<slug>` on the functions runtime. The command copies shared imports from `supabase/functions` while other Functions remain there. After the last Function moves, the command moves those files too. Nothing is deployed.",
   ),
   Command.withShortDescription("Move Functions to Compute locally"),
   Command.withExamples([

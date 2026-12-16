@@ -1,6 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { inferFunctionsManifest } from "@supabase/config/effect/io";
-import { cliConfigFormatForPath, parseCliConfigDocument } from "@supabase/config/internal";
+import {
+  applyConfigEdits,
+  type ConfigEditOutcome,
+  cliConfigFormatForPath,
+  parseCliConfigDocument,
+} from "@supabase/config/internal";
 import { Effect, FileSystem, Option, Path } from "effect";
 import { aqua, bold } from "../../../../command-internal/colors.ts";
 import { pathHasUncommittedChanges } from "../../../../command-internal/git-status.ts";
@@ -16,7 +21,6 @@ import {
 } from "../../../../shared/compute/compute-runtimes.ts";
 import {
   appendTomlSection,
-  removeTomlTable,
   tomlKey,
   type TomlSectionValue,
 } from "../../../../shared/compute/toml-section.ts";
@@ -37,8 +41,8 @@ import {
 
 /**
  * `supabase compute migrate-functions [slug...]` — move Edge Functions from
- * `supabase/functions/` and `[functions.<slug>]` to `supabase/compute/` and
- * `[compute.<slug>]` on the functions runtime; every enabled one when none is
+ * `supabase/functions/` and `functions.<slug>` to `supabase/compute/` and
+ * `compute.<slug>` on the functions runtime, in any config syntax; every enabled one when none is
  * named. Local only: nothing is pushed.
  *
  * Every refusal is decided before the first write. Shared files a function
@@ -108,13 +112,10 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
     const configPath = resolved.hasConfigFile
       ? resolved.loaded.path
       : path.join(supabaseDir, "config.toml");
-    if (resolved.hasConfigFile && cliConfigFormatForPath(configPath) !== "toml") {
-      return yield* refuse(
-        `${show(configPath)} is not a TOML file, and migrate-functions only edits supabase/config.toml.`,
-        "Move the function by hand: rename its folder to supabase/compute/<slug> and add a [compute.<slug>] entry.",
-        "config",
-      );
-    }
+    const format = cliConfigFormatForPath(configPath);
+    // How a config entry is named in the file's own syntax.
+    const entryRef = (table: "functions" | "compute", slug: string) =>
+      format === "toml" ? `[${table}.${slug}]` : `${table}.${slug}`;
 
     const declaredFunctions = resolved.loaded.config.functions;
     const rawFunctions = rawFunctionConfigRecord(resolved.loaded.document);
@@ -158,9 +159,9 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
     for (const slug of slugs) {
       if (computeSection.compute[slug] !== undefined) {
         return yield* refuse(
-          `[compute.${slug}] is already configured in ${show(configPath)}.`,
+          `${entryRef("compute", slug)} is already configured in ${show(configPath)}.`,
           known.includes(slug)
-            ? `Remove [compute.${slug}] first, or leave "${slug}" under Functions.`
+            ? `Remove ${entryRef("compute", slug)} first, or leave "${slug}" under Functions.`
             : `"${slug}" is already migrated. Deploy it with \`supabase compute push ${slug}\`.`,
           known.includes(slug) ? "config" : "arguments",
         );
@@ -176,7 +177,7 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       }
       if (configFunctions[slug]?.enabled === false) {
         return yield* refuse(
-          `"${slug}" is disabled with enabled = false under [functions.${slug}].`,
+          `"${slug}" is disabled with enabled = false under ${entryRef("functions", slug)}.`,
           "Enable it first if you want to run it on compute.",
           "config",
         );
@@ -398,7 +399,7 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       const raw = rawFunctions[slug];
       if (raw !== undefined && Object.keys(configFunctions[slug]?.env ?? {}).length > 0) {
         warnings.push(
-          `[functions.${slug}.env] is dropped: only \`functions serve\` reads it. Compute reads project secrets.`,
+          `${entryRef("functions", `${slug}.env`)} is dropped: only \`functions serve\` reads it. Compute reads project secrets.`,
         );
       }
 
@@ -527,14 +528,29 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
     }
 
     const before = (yield* fs.exists(configPath)) ? yield* fs.readFileString(configPath) : "";
-    let after = before;
-    for (const migration of migrations) {
-      if (migration.declared) {
-        after = removeTomlTable(after, "functions", migration.slug);
-      }
-      after = appendTomlSection(after, `compute.${tomlKey(migration.slug)}`, migration.entry);
-    }
-    yield* verifyConfigEdit(before, after, migrations, show(configPath));
+    const edit = applyConfigEdits(
+      before.trim() === "" && format === "json" ? "{}\n" : before,
+      format,
+      [
+        ...migrations.flatMap((migration) =>
+          migration.declared
+            ? [{ path: ["functions", migration.slug], remove: true as const }]
+            : [],
+        ),
+        ...migrations.map((migration) => ({
+          path: ["compute", migration.slug],
+          value: migration.entry,
+        })),
+      ],
+    );
+    const after = yield* verifyConfigEdit({
+      before,
+      edit,
+      format,
+      migrations,
+      configDisplay: show(configPath),
+      entryRef,
+    });
 
     yield* Effect.annotateCurrentSpan({
       "compute.migrate_functions.count": migrations.length,
@@ -628,7 +644,11 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
     }
     lines.push("", `${flags.dryRun ? "Would record" : "Recorded"} in ${show(configPath)}:`, "");
     for (const migration of migrations) {
-      lines.push(appendTomlSection("", `compute.${tomlKey(migration.slug)}`, migration.entry));
+      lines.push(
+        format === "toml"
+          ? appendTomlSection("", `compute.${tomlKey(migration.slug)}`, migration.entry)
+          : `compute.${migration.slug}: ${JSON.stringify(migration.entry, null, 2)}\n`,
+      );
     }
     const reached = migrations.filter((migration) => migration.reachedOutside.length > 0);
     if (reached.length > 0) {
@@ -761,25 +781,33 @@ const applyMigration = Effect.fnUntraced(function* (plan: {
 });
 
 /**
- * The edited config has to parse, lose the migrated `[functions.<slug>]` tables, gain the new
- * `[compute.<slug>]` ones, and keep everything else as it was. The edits are textual, so reading
+ * The edited config has to parse, lose the migrated `functions.<slug>` entries, gain the new
+ * `compute.<slug>` ones, and keep everything else as it was. The edits are textual, so reading
  * the result back is the only honest check.
  */
-const verifyConfigEdit = Effect.fnUntraced(function* (
-  before: string,
-  after: string,
-  migrations: ReadonlyArray<FunctionMigration>,
-  configDisplay: string,
-) {
+const verifyConfigEdit = Effect.fnUntraced(function* (options: {
+  readonly before: string;
+  readonly edit: ConfigEditOutcome;
+  readonly format: "toml" | "json";
+  readonly migrations: ReadonlyArray<FunctionMigration>;
+  readonly configDisplay: string;
+  readonly entryRef: (table: "functions" | "compute", slug: string) => string;
+}) {
+  const { before, format, migrations, configDisplay, entryRef } = options;
   const unsafe = (why: string) =>
     refuse(
       `Editing ${configDisplay} ${why}.`,
-      `Nothing was changed. Move [functions.<slug>] to [compute.<slug>] in ${configDisplay} yourself, or rewrite it as a plain [functions.<slug>] table and retry.`,
+      `Nothing was changed. Move ${entryRef("functions", "<slug>")} to ${entryRef("compute", "<slug>")} in ${configDisplay} yourself, or rewrite it as a plain ${entryRef("functions", "<slug>")} entry and retry.`,
       "config",
     );
+  if (options.edit.kind === "refused") {
+    return yield* unsafe(`was refused: ${options.edit.refusal.detail}`);
+  }
+  const after = options.edit.text;
   const parse = (text: string) =>
     Effect.try({
-      try: () => parseCliConfigDocument(text, "toml") as Record<string, unknown>,
+      try: () =>
+        (text.trim() === "" ? {} : parseCliConfigDocument(text, format)) as Record<string, unknown>,
       catch: () => unsafe("would make it unparseable"),
     });
   const original = structuredClone(yield* parse(before));
@@ -805,4 +833,5 @@ const verifyConfigEdit = Effect.fnUntraced(function* (
   ) {
     return yield* unsafe("would change more than the migrated functions");
   }
+  return after;
 });

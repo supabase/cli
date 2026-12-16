@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
+import { parseJsonc } from "@supabase/config/internal";
 import { Effect, FileSystem, Path } from "effect";
 import { makeComputeProject, setupCompute } from "../../../../../tests/helpers/compute.ts";
 import { computeMigrateFunctions } from "./migrate-functions.handler.ts";
@@ -506,6 +507,51 @@ entrypoint = "./functions/_lib/api.ts"
       expect(yield* fs.readDirectory(elsewhere)).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
+
+  for (const file of ["config.json", "config.jsonc"]) {
+    it.effect(`moves the entry in ${file}, keeping its comments`, () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { "supabase/config.toml": _toml, ...files } = FILES;
+        const source = `{
+  // hand-written
+  "project_id": "demo",
+  "functions": {
+    "hello": { "verify_jwt": true },
+    "webhook": { "verify_jwt": false, "entrypoint": "./functions/webhook/server.ts" },
+    "old": { "enabled": false }
+  }
+}
+`;
+        const repo = yield* makeComputeProject({ ...files, [`supabase/${file}`]: source });
+        const { layer, out } = setupCompute({ workdir: repo.dir });
+
+        yield* run(["hello"]).pipe(Effect.provide(layer));
+
+        const written = yield* fs.readFileString(path.join(repo.dir, "supabase", file));
+        expect(written).toContain("// hand-written");
+        expect(parseJsonc(written)).toEqual({
+          project_id: "demo",
+          functions: {
+            webhook: { verify_jwt: false, entrypoint: "./functions/webhook/server.ts" },
+            old: { enabled: false },
+          },
+          compute: {
+            hello: {
+              runtime: "functions",
+              secrets_scope: "all",
+              exclude: [".env", ".env.*", ".git", "*.log"],
+              legacy_source_tree_bundling: true,
+              verify_jwt: true,
+            },
+          },
+        });
+        expect(yield* fs.exists(path.join(repo.dir, "supabase", "config.toml"))).toBe(false);
+        expect(out.stdoutText).toContain("compute.hello: {");
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    );
+  }
 
   it.effect("refuses a shared copy under a supabase/compute symlink out of the project", () =>
     Effect.gen(function* () {

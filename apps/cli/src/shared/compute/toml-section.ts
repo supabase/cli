@@ -1,8 +1,9 @@
 /**
- * Appends or removes one `[section]` in a TOML file textually rather than through a
- * parse-and-rewrite round trip, since `saveProjectConfig` would discard the user's comments and
- * formatting. Neither handles multiline strings or every way a key can be written, so callers
- * ask the decoded config whether an entry exists, and re-parse what they are about to write.
+ * Appends one `[section]` to a TOML file textually rather than through a parse-and-rewrite
+ * round trip, since `saveProjectConfig` would discard the user's comments and formatting.
+ * Append-only by design: locating an existing table correctly means handling multiline
+ * strings and the three ways to quote a key, so callers ask the decoded config whether an
+ * entry exists instead.
  */
 
 /** A TOML bare key needs no quoting; anything else does. */
@@ -100,105 +101,4 @@ export function appendTomlSection(
     return `${block}\n`;
   }
   return `${text.replace(/\n*$/, "")}\n\n${block}\n`;
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
-/**
- * `text` without the `[table.<key>]` table and its `[table.<key>.*]` subtables, each removed up to
- * the next table header. Comments and blank lines directly above that next header stay, since they
- * describe it. A key written any other way (a dotted key or an inline table under `[table]`) is
- * left in place: the caller re-parses the result to find out whether the removal took.
- */
-export function removeTomlTable(text: string, table: string, key: string): string {
-  const keyPattern = isBareKey(key)
-    ? `(?:${escapeRegExp(key)}|"${escapeRegExp(key)}"|'${escapeRegExp(key)}')`
-    : `(?:"${escapeRegExp(key)}"|'${escapeRegExp(key)}')`;
-  const target = new RegExp(
-    `^\\s*\\[\\s*${escapeRegExp(table)}\\s*\\.\\s*${keyPattern}\\s*[.\\]]`,
-    "u",
-  );
-  const header = /^\s*\[/u;
-  const trivia = /^\s*(?:#.*)?$/u;
-
-  const kept: Array<string> = [];
-  // Lines of a removed table held back while they could still be the next header's comments.
-  let held: Array<string> = [];
-  let removing = false;
-  // The delimiter of a multiline string the scan is inside, whose lines are never headers.
-  let openString: string | undefined;
-  for (const line of text.split("\n")) {
-    const isHeader = openString === undefined && header.test(line);
-    openString = multilineStringStateAfter(line, openString);
-    if (isHeader) {
-      const comments = held.findIndex((line) => line.trim().startsWith("#"));
-      if (removing && comments !== -1) {
-        kept.push(...held.slice(comments));
-      }
-      held = [];
-      removing = target.test(line);
-    }
-    if (!removing) {
-      kept.push(line);
-    } else if (trivia.test(line) && !isHeader) {
-      held.push(line);
-    } else {
-      held = [];
-    }
-  }
-  return kept.join("\n");
-}
-
-/**
- * Whether a TOML multiline string (`"""` or `'''`) is still open after `line`, given the one open
- * before it. Single-line strings and comments are skipped so their quotes don't count.
- */
-function multilineStringStateAfter(line: string, open: string | undefined): string | undefined {
-  let index = 0;
-  let current = open;
-  while (index < line.length) {
-    if (current !== undefined) {
-      const close = line.indexOf(current, index);
-      if (close === -1) {
-        return current;
-      }
-      if (current === '"""' && isEscaped(line, close)) {
-        index = close + 1;
-        continue;
-      }
-      index = close + 3;
-      current = undefined;
-      continue;
-    }
-    const char = line[index];
-    if (char === "#") {
-      return undefined;
-    }
-    if (line.startsWith('"""', index) || line.startsWith("'''", index)) {
-      current = line.slice(index, index + 3);
-      index += 3;
-      continue;
-    }
-    if (char === '"' || char === "'") {
-      let end = index + 1;
-      while (end < line.length && (line[end] !== char || (char === '"' && isEscaped(line, end)))) {
-        end++;
-      }
-      index = end + 1;
-      continue;
-    }
-    index++;
-  }
-  return current;
-}
-
-/** Whether the character at `index` is preceded by an odd number of backslashes. */
-function isEscaped(line: string, index: number): boolean {
-  let backslashes = 0;
-  for (let cursor = index - 1; cursor >= 0 && line[cursor] === "\\"; cursor--) {
-    backslashes++;
-  }
-  return backslashes % 2 === 1;
 }
