@@ -1028,6 +1028,20 @@ function pruneEmptyAncestors(root: unknown, paths: ReadonlyArray<ReadonlyArray<s
   return current;
 }
 
+/** The requested paths minus any already covered by another requested path above it. */
+function outermostPaths(
+  paths: ReadonlyArray<ReadonlyArray<string>>,
+): ReadonlyArray<ReadonlyArray<string>> {
+  return paths.filter(
+    (path, index) =>
+      !paths.some(
+        (other, otherIndex) =>
+          startsWithPath(path, other) &&
+          (other.length < path.length || (other.length === path.length && otherIndex < index)),
+      ),
+  );
+}
+
 function removedOutcome(text: string, paths: ReadonlyArray<ReadonlyArray<string>>) {
   return {
     kind: "applied",
@@ -1047,8 +1061,9 @@ function verifyRemoval(
 
 /**
  * Removes each path's table, its subtables wherever they're declared, and any key under the path
- * written as a dotted key or inline table. Each removed table runs to the next header, except for
- * the comments directly above that header, which describe it and stay.
+ * written as a dotted key or inline table. Blank lines decide which comments belong to a removed
+ * table: those directly above its header or directly after its last key go with it, and a block set
+ * apart by a blank line describes what follows, or stands alone at the end of the file, and stays.
  */
 function removeTomlPaths(
   source: string,
@@ -1073,12 +1088,9 @@ function removeTomlPaths(
     return refused("parse_error", [], describeError(cause));
   }
 
-  const live = paths.filter((path) => path.length > 0 && isDeclaredAtPath(parsed, path));
-  if (live.length === 0) {
-    return removedOutcome(source, paths);
-  }
-  const keyTokens = scan.tokens.filter((token): token is TomlKeyToken => token.kind === "kv");
-  for (const path of live) {
+  // Checked before deciding what is declared: a path through an array of tables never resolves,
+  // so it would otherwise pass as already absent.
+  for (const path of paths) {
     const arrayOfTables =
       findArrayOfTablesOnPath(scan.headers, path) ??
       scan.headers.find((header) => header.isArrayOfTables && startsWithPath(header.path, path))
@@ -1090,6 +1102,15 @@ function removeTomlPaths(
         `[[${renderKeyPath(arrayOfTables)}]] is an array of tables; this editor cannot remove through it`,
       );
     }
+  }
+  const live = outermostPaths(paths).filter(
+    (path) => path.length > 0 && isDeclaredAtPath(parsed, path),
+  );
+  if (live.length === 0) {
+    return removedOutcome(source, paths);
+  }
+  const keyTokens = scan.tokens.filter((token): token is TomlKeyToken => token.kind === "kv");
+  for (const path of live) {
     const inlineTable = findInlineTableOnPath(keyTokens, path);
     if (inlineTable !== undefined) {
       return refused(
@@ -1111,35 +1132,49 @@ function removeTomlPaths(
     if (token.kind !== "header" || !underRemoved(token.path)) {
       return;
     }
+    // The table's heading: comments directly above its header.
+    for (let at = index - 1; at >= 0 && tokens[at]?.kind === "comment"; at--) {
+      doomed.add(at);
+    }
+    // The header, its keys, and the comments directly after its last key.
     let end = index + 1;
+    let ownEnd = index + 1;
     while (end < tokens.length && tokens[end]?.kind !== "header") {
+      const kind = tokens[end]?.kind;
+      if (kind === "kv" || (kind === "comment" && ownEnd === end)) {
+        ownEnd = end + 1;
+      }
       end++;
     }
-    let keepFrom = end;
-    if (end < tokens.length) {
-      let trivia = end;
-      while (trivia > index + 1 && isTriviaToken(tokens[trivia - 1])) {
-        trivia--;
-      }
-      const firstComment = tokens.findIndex(
-        (candidate, at) => at >= trivia && at < end && candidate.kind === "comment",
-      );
-      keepFrom = firstComment === -1 ? end : firstComment;
-    }
-    for (let at = index; at < keepFrom; at++) {
+    for (let at = index; at < ownEnd; at++) {
       doomed.add(at);
     }
   });
 
-  // A removal that reaches the end of the file takes the blank lines that separated it.
-  let last = tokens.length - 1;
-  while (last >= 0 && doomed.has(last)) {
-    last--;
-  }
-  if (last < tokens.length - 1) {
-    while (last >= 0 && tokens[last]?.kind === "blank") {
-      doomed.add(last);
-      last--;
+  // Where a removal joined two runs of blank lines, keep one, and drop blank lines it left at
+  // either end of the file.
+  let previous: TomlToken["kind"] | undefined;
+  let skipped = false;
+  tokens.forEach((token, index) => {
+    if (doomed.has(index)) {
+      skipped = true;
+      return;
+    }
+    if (token.kind === "blank" && skipped && (previous === undefined || previous === "blank")) {
+      doomed.add(index);
+      return;
+    }
+    previous = token.kind;
+    skipped = false;
+  });
+  let removedAtEnd = false;
+  for (let at = tokens.length - 1; at >= 0; at--) {
+    if (doomed.has(at)) {
+      removedAtEnd = true;
+    } else if (removedAtEnd && tokens[at]?.kind === "blank") {
+      doomed.add(at);
+    } else {
+      break;
     }
   }
 
@@ -1166,10 +1201,6 @@ function removeTomlPaths(
   return removedOutcome(nextText, paths);
 }
 
-function isTriviaToken(token: TomlToken | undefined): boolean {
-  return token?.kind === "blank" || token?.kind === "comment";
-}
-
 function removeJsonPaths(
   source: string,
   paths: ReadonlyArray<ReadonlyArray<string>>,
@@ -1180,7 +1211,9 @@ function removeJsonPaths(
   } catch (cause) {
     return refused("parse_error", [], describeError(cause));
   }
-  const live = paths.filter((path) => path.length > 0 && isDeclaredAtPath(parsed, path));
+  const live = outermostPaths(paths).filter(
+    (path) => path.length > 0 && isDeclaredAtPath(parsed, path),
+  );
   if (live.length === 0) {
     return removedOutcome(source, paths);
   }

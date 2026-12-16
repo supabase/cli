@@ -1288,6 +1288,87 @@ verify_jwt = true
     });
   });
 
+  test("removes a table's heading and trailing comments, as functions new writes them", () => {
+    const source = `project_id = "demo"
+
+# The hello function
+[functions.hello]
+enabled = true
+verify_jwt = true
+# Specifies static files to be bundled with the function. Supports glob patterns.
+# static_files = [ "./functions/hello/*.html" ]
+
+[functions.other]
+enabled = true
+# static_files = [ "./functions/other/*.html" ]
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`project_id = "demo"
+
+[functions.other]
+enabled = true
+# static_files = [ "./functions/other/*.html" ]
+`);
+  });
+
+  test("keeps a comment block set apart at the end of the file", () => {
+    const source = `[db]
+port = 1
+
+[functions.hello]
+verify_jwt = true
+
+# [auth]
+# enabled = true
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`[db]
+port = 1
+
+# [auth]
+# enabled = true
+`);
+  });
+
+  test("removes the only dotted key under an explicit table", () => {
+    const { text } = applied(
+      applyConfigEdits("[functions]\nhello.verify_jwt = true\n", "toml", [
+        { path: ["functions", "hello"], remove: true },
+      ]),
+    );
+    expect(text).toBe("[functions]\n");
+  });
+
+  test("accepts a removal already covered by a removed ancestor, in either order", () => {
+    const toml = "[functions]\nhello = { verify_jwt = true }\n";
+    const json = '{ "functions": { "hello": { "verify_jwt": true } } }\n';
+    const parent = { path: ["functions", "hello"], remove: true } as const;
+    const child = { path: ["functions", "hello", "verify_jwt"], remove: true } as const;
+    for (const edits of [
+      [parent, child],
+      [child, parent],
+    ]) {
+      expect(applied(applyConfigEdits(toml, "toml", edits)).text).toBe("[functions]\n");
+      expect(JSON.parse(applied(applyConfigEdits(json, "json", edits)).text)).toEqual({
+        functions: {},
+      });
+    }
+  });
+
+  test("refuses to remove a key beneath an array of tables", () => {
+    expect(
+      refusalReason(
+        applyConfigEdits("[[functions.hello]]\nverify_jwt = true\n", "toml", [
+          { path: ["functions", "hello", "verify_jwt"], remove: true },
+        ]),
+      ),
+    ).toBe("array_of_tables_on_path");
+  });
+
   test("leaves a JSON document untouched when the path is not declared", () => {
     const source = `{ "project_id": "demo" }\n`;
     const { text } = applied(
