@@ -19,6 +19,7 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { ProjectRefResolver } from "../../../config/project-ref.service.ts";
 import { projectsList, PROJECTS_LIST_SHAPE, PROJECTS_TOML_WRAPPER_SHAPE } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {};
 export type ProjectsListFlags = CliCommand.Command.Config.Infer<typeof config>;
@@ -59,6 +60,14 @@ export const projectsListDelivery = {
 };
 
 export const projectsListCommand = Command.make("list", config).pipe(
+  withSearchHints({
+    intents: [
+      "see all my projects and their refs",
+      "find a project reference id",
+      "which projects do I have access to",
+    ],
+    keywords: ["project ref", "ref id"],
+  }),
   Command.withDescription("List all Supabase projects the logged-in user can access."),
   Command.withShortDescription("List all projects"),
   Command.withExamples([

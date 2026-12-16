@@ -19,6 +19,10 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { networkRestrictionsUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import {
+  withFlagSearchHints,
+  withSearchHints,
+} from "../../../command-search/surface/search-hints.ts";
 
 /**
  * CSV-splits each occurrence (`--db-allow-cidr=1.2.3.0/24,5.6.7.0/24` → two CIDRs) and
@@ -34,10 +38,12 @@ const config = {
   ...projectTargetFlags(),
   dbAllowCidr: networkRestrictionsUpdateDbAllowCidrFlag,
   bypassCidrChecks: Flag.Boolean("bypass-cidr-checks").pipe(
+    withFlagSearchHints({ intents: ["skip validation of IP ranges"], keywords: [] }),
     Flag.withDescription("Bypass some of the CIDR validation checks."),
     Flag.withDefault(false),
   ),
   append: Flag.Boolean("append").pipe(
+    withFlagSearchHints({ intents: ["add to the existing allow list instead of replacing it"] }),
     Flag.withDescription("Append to existing restrictions instead of replacing them."),
     Flag.withDefault(false),
   ),
@@ -46,6 +52,14 @@ const config = {
 export type NetworkRestrictionsUpdateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const networkRestrictionsUpdateCommand = Command.make("update", config).pipe(
+  withSearchHints({
+    intents: [
+      "allow only these IP addresses to reach the database",
+      "add an IP range to the database allow list",
+      "change or replace the allowed CIDR list",
+    ],
+    keywords: ["whitelist", "allow ip"],
+  }),
   Command.withDescription("Update network restrictions."),
   Command.withShortDescription("Update network restrictions"),
   withPermissions(

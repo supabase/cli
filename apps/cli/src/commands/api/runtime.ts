@@ -9,6 +9,10 @@ import {
   type OperationEntry,
   withCondition,
 } from "../../command-internal/command-permissions/model.ts";
+import {
+  type SearchHintsInput,
+  withSearchHints,
+} from "../../command-search/surface/search-hints.ts";
 import { parseDuration } from "../../command-internal/duration.ts";
 import { GLOBAL_OUTPUT_FORMATS, OutputFlag } from "../../command-internal/global-flags.ts";
 import { requireHostedMutationConsent } from "../../command-internal/hosted-consent/hosted-consent.ts";
@@ -354,7 +358,7 @@ const leafOf = (entry: ApiCommandEntry) => {
   const config = flagConfig(entry, resolved !== undefined);
   // Generated API request fields must not supply telemetry values.
   const { api: _generated, ...telemetryConfig } = config;
-  return Command.make(verb, config).pipe(
+  const leaf = Command.make(verb, config).pipe(
     Command.withDescription(entry.description ?? entry.summary),
     Command.withShortDescription(`${entry.summary} (experimental)`),
     Command.withExamples([
@@ -384,6 +388,7 @@ const leafOf = (entry: ApiCommandEntry) => {
     ),
     withTargetPolicy({ group: "hosted", consent: entry.readOnly ? "none" : "no" }),
   );
+  return entry.searchHints === undefined ? leaf : leaf.pipe(withSearchHints(entry.searchHints));
 };
 
 type ApiLeaf = ReturnType<typeof leafOf>;
@@ -407,6 +412,12 @@ const cachedLeaf = (entry: ApiCommandEntry): ApiLeaf => {
 const groupDescription = (path: ReadonlyArray<string>, noun: ApiNoun): string | undefined =>
   path.length === 1 ? noun.description : noun.groups?.[path.slice(1).join(".")];
 
+const groupSearchHints = (
+  path: ReadonlyArray<string>,
+  noun: ApiNoun,
+): SearchHintsInput | undefined =>
+  path.length === 1 ? noun.searchHints : noun.groupSearchHints?.[path.slice(1).join(".")];
+
 /** The group at `path`, holding the generated commands below it. */
 const groupAt = (path: ReadonlyArray<string>, noun: ApiNoun): ApiGroup => {
   const name = path[path.length - 1] ?? "";
@@ -423,11 +434,13 @@ const groupAt = (path: ReadonlyArray<string>, noun: ApiNoun): ApiGroup => {
     .map((entry) => cachedLeaf(entry));
   const groups = [...childNames].map((child) => groupAt([...path, child], noun));
   const description = `${groupDescription(path, noun) ?? name} (experimental)`;
-  return Command.make(name).pipe(
+  const group = Command.make(name).pipe(
     Command.withDescription(description),
     Command.withShortDescription(description),
     Command.withSubcommands([...leaves, ...groups]),
   );
+  const searchHints = groupSearchHints(path, noun);
+  return searchHints === undefined ? group : group.pipe(withSearchHints(searchHints));
 };
 
 /**

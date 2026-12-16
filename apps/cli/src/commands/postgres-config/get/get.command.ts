@@ -20,6 +20,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { postgresConfigGet } from "./get.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -28,6 +29,13 @@ const config = {
 export type PostgresConfigGetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const postgresConfigGetCommand = Command.make("get", config).pipe(
+  withSearchHints({
+    intents: [
+      "see current custom postgres settings",
+      "show postgres parameter overrides on my project",
+    ],
+    keywords: ["show settings", "gucs"],
+  }),
   withSidebar({ title: "Retrieve the current Postgres config overrides" }),
   Command.withDescription("Get the current Postgres database config overrides."),
   Command.withShortDescription("Get Postgres database config"),

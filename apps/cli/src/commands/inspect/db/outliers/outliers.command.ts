@@ -12,8 +12,17 @@ import {
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-search/surface/search-hints.ts";
 
 export const inspectDbOutliersCommand = Command.make("outliers", INSPECT_DB_FLAGS).pipe(
+  withSearchHints({
+    intents: [
+      "find which queries are slowest overall",
+      "find queries using the most total time",
+      "top time-consuming queries from pg_stat_statements",
+    ],
+    keywords: ["slow queries", "expensive", "slowest"],
+  }),
   withSidebar({ title: "Show queries ordered by total execution time" }),
   Command.withDescription("Show queries from pg_stat_statements ordered by total execution time."),
   Command.withShortDescription("Show query outliers by time"),

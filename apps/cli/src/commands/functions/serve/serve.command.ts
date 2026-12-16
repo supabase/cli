@@ -20,6 +20,10 @@ import {
   STACK_SELECTOR_FLAGS,
   STACK_SELECTOR_FLAG_NAMES,
 } from "../../../command-internal/stack-target.ts";
+import {
+  withFlagSearchHints,
+  withSearchHints,
+} from "../../../command-search/surface/search-hints.ts";
 
 const cliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
 const functionsServeRuntimeLayer = Layer.mergeAll(
@@ -48,6 +52,13 @@ const config = {
     Flag.optional,
   ),
   inspect: Flag.Boolean("inspect").pipe(
+    withFlagSearchHints({
+      intents: [
+        "debug a function with a breakpoint on the first line",
+        "attach Chrome DevTools or VS Code to a function",
+      ],
+      keywords: ["debugger", "breakpoint", "devtools"],
+    }),
     Flag.withDescription("Alias of --inspect-mode brk."),
     Flag.withDefault(false),
   ),
@@ -75,6 +86,14 @@ const commandConfig = {
 } as const;
 
 export const functionsServeCommand = Command.make("serve", commandConfig).pipe(
+  withSearchHints({
+    intents: [
+      "serve my edge functions on my machine while developing",
+      "test a function locally with variables from an env file",
+      "debug a function with breakpoints in DevTools",
+    ],
+    keywords: ["edge runtime", "deno", "inspector"],
+  }),
   withSidebar({ title: "Serve functions locally" }),
   Command.withDescription("Serve all Functions locally."),
   Command.withShortDescription("Serve all Functions locally"),

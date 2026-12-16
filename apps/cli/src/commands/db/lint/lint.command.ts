@@ -21,6 +21,7 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
@@ -78,6 +79,14 @@ export const dbLintDeclaration = {
 };
 
 export const dbLintCommand = Command.make("lint", config).pipe(
+  withSearchHints({
+    intents: [
+      "check my sql functions for errors",
+      "find type mistakes in plpgsql code",
+      "validate stored procedures and functions",
+    ],
+    keywords: ["plpgsql_check", "plpgsql"],
+  }),
   withManagedHandler({ ...dbLintDeclaration, runtime: dbLintRuntime }),
   withSidebar({ title: "Lint local database" }),
   Command.withDescription("Checks a database for typing error."),

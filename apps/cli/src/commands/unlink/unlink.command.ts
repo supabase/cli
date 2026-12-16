@@ -14,6 +14,7 @@ import {
 } from "../../command-internal/command-executor.ts";
 import { unlink } from "./unlink.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../command-search/surface/search-hints.ts";
 
 // `unlink` makes no Management API calls, so it avoids `managementApiRuntimeLayer`,
 // which eagerly resolves an access token and would fail for a token-less `unlink`.
@@ -43,6 +44,14 @@ export const unlinkExecution = {
 };
 
 export const unlinkCommand = Command.make("unlink").pipe(
+  withSearchHints({
+    intents: [
+      "disconnect this folder from the hosted project",
+      "stop pointing the CLI at a remote project",
+      "detach from a linked project",
+    ],
+    keywords: ["disconnect", "detach", "forget project"],
+  }),
   withSidebar({ category: "general" }),
   Command.withDescription("Unlink a Supabase project."),
   Command.withShortDescription("Unlink a Supabase project"),

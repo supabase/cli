@@ -15,6 +15,7 @@ import { domainsDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -33,6 +34,14 @@ const managementApiLayer = managementApiRuntimeLayer(COMMAND_PATH);
 export type DomainsDeleteFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const domainsDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: [
+      "remove my custom domain from the project",
+      "stop using my own domain and go back to the supabase.co URL",
+      "remove the custom hostname config",
+    ],
+    keywords: ["remove domain"],
+  }),
   withSidebar({ title: "Delete custom hostname config" }),
   Command.withDescription("Deletes the custom hostname config for your project."),
   Command.withShortDescription("Delete the custom hostname config"),

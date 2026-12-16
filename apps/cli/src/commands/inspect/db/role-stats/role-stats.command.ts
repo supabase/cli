@@ -12,8 +12,17 @@ import {
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-search/surface/search-hints.ts";
 
 export const inspectDbRoleStatsCommand = Command.make("role-stats", INSPECT_DB_FLAGS).pipe(
+  withSearchHints({
+    intents: [
+      "see how many connections each role has",
+      "check connection count per database user",
+      "find which role is using up connections",
+    ],
+    keywords: ["connections", "max connections"],
+  }),
   withSidebar({ title: "Show number of active connections" }),
   Command.withDescription("Show information about roles on the database."),
   Command.withShortDescription("Show role stats"),

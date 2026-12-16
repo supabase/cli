@@ -16,6 +16,7 @@ import { parseUintBase0 } from "../../../shared/config/parse-uint.ts";
 import { STORAGE_PERMISSIONS, storageTargetFlags } from "../storage.flags.ts";
 import { storageCp } from "./cp.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 // Flags are declared before `src`/`dst` on purpose: Effect CLI validates flags before positional
 // args in declaration order, so a malformed `--jobs` must fail before a missing-operand error.
@@ -68,6 +69,14 @@ const config = {
 export type StorageCpFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const storageCpCommand = Command.make("cp", config).pipe(
+  withSearchHints({
+    intents: [
+      "upload a local file to a storage bucket",
+      "download files from storage to my machine",
+      "copy a folder to or from a bucket",
+    ],
+    keywords: ["upload", "download", "put"],
+  }),
   withSidebar({ title: "Upload and download from Storage" }),
   Command.withDescription("Copy objects from src to dst path."),
   Command.withShortDescription("Copy objects from src to dst path"),

@@ -15,6 +15,7 @@ import { withTargetPolicy } from "../../../command-internal/target/target-policy
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { branchesParentTarget } from "../branches.target.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   name: Argument.String("name").pipe(
@@ -41,6 +42,14 @@ export const branchesDeleteDeclaration = {
 };
 
 export const branchesDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: [
+      "remove a preview branch I no longer need",
+      "tear down a preview environment",
+      "clean up old branches",
+    ],
+    keywords: ["remove branch", "destroy"],
+  }),
   Command.withDescription("Delete a preview branch by its name or ID."),
   Command.withShortDescription("Delete a preview branch"),
   withPermissions(

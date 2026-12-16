@@ -22,6 +22,7 @@ import { functionsList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -58,6 +59,14 @@ export const functionsListDelivery = {
 };
 
 export const functionsListCommand = Command.make("list", config).pipe(
+  withSearchHints({
+    intents: [
+      "see which edge functions are deployed",
+      "show all functions in my project",
+      "check deployed function versions",
+    ],
+    keywords: ["deployed"],
+  }),
   withSidebar({ title: "List all functions" }),
   Command.withDescription("List all Functions in the linked Supabase project."),
   Command.withShortDescription("List all Functions in Supabase"),

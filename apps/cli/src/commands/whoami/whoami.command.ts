@@ -15,6 +15,7 @@ import { renderWhoamiTable } from "./whoami.format.ts";
 import { whoami } from "./whoami.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { withSearchHints } from "../../command-search/surface/search-hints.ts";
 
 const config = {};
 export type WhoamiFlags = CliCommand.Command.Config.Infer<typeof config>;
@@ -32,6 +33,14 @@ export const whoamiExecution = {
 };
 
 export const whoamiCommand = Command.make("whoami", config).pipe(
+  withSearchHints({
+    intents: [
+      "check which account I am logged in as",
+      "verify the CLI is authenticated",
+      "see current user email",
+    ],
+    keywords: ["current user", "logged in", "identity"],
+  }),
   withSidebar({ category: "general" }),
   Command.withDescription("Show information about the currently logged-in user."),
   Command.withShortDescription("Show the current user"),

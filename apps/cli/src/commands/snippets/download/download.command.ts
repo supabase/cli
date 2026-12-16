@@ -13,6 +13,7 @@ import { managementApiRuntimeLayer } from "../../../command-internal/management-
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { snippetsDownload } from "./download.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   snippetId: Argument.String("snippet-id").pipe(
@@ -23,6 +24,14 @@ const config = {
 export type SnippetsDownloadFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const snippetsDownloadCommand = Command.make("download", config).pipe(
+  withSearchHints({
+    intents: [
+      "get the SQL text of a saved dashboard query",
+      "copy a snippet from the SQL editor to a local file",
+      "export a saved query",
+    ],
+    keywords: ["saved query"],
+  }),
   withSidebar({ title: "Download SQL snippet content" }),
   Command.withDescription("Download contents of the specified SQL snippet."),
   Command.withShortDescription("Download contents of a SQL snippet"),

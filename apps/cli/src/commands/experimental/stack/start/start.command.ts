@@ -14,6 +14,10 @@ import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
 import { stackSelectorFlagsLayer } from "../../../../command-internal/stack-target.ts";
+import {
+  withFlagSearchHints,
+  withSearchHints,
+} from "../../../../command-search/surface/search-hints.ts";
 
 const excludeFlag = stringSliceFlag(
   "exclude",
@@ -41,6 +45,13 @@ const config = {
   ),
   frozen: frozenFlag,
   eager: Flag.Boolean("eager").pipe(
+    withFlagSearchHints({
+      intents: [
+        "start every service now instead of on first request",
+        "keep services from stopping when idle",
+      ],
+      keywords: ["lazy", "idle", "warm", "wake"],
+    }),
     Flag.withDescription(
       "Activate all enabled capabilities before returning and disable automatic idle stops.",
     ),
@@ -51,6 +62,14 @@ const config = {
 export type StackStartFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const stackStartCommand = Command.make("start", config).pipe(
+  withSearchHints({
+    intents: [
+      "create a named local stack for this project",
+      "choose Docker, Podman or native to run local services",
+      "start a separate stack per branch or worktree",
+    ],
+    keywords: ["create", "resume", "runtime", "podman", "native", "named"],
+  }),
   Command.withDescription(
     "Create or resume a managed local Supabase stack using the project config file when present. " +
       "Without a config file, default settings are used and no file is created. " +

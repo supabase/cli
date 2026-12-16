@@ -14,6 +14,7 @@ import { branchesUnpause } from "./unpause.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { branchesParentTarget } from "../branches.target.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   name: Argument.String("name").pipe(
@@ -26,6 +27,14 @@ const config = {
 export type BranchesUnpauseFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const branchesUnpauseCommand = Command.make("unpause", config).pipe(
+  withSearchHints({
+    intents: [
+      "wake up a paused preview branch",
+      "resume a suspended preview environment",
+      "bring a branch back online",
+    ],
+    keywords: ["resume", "wake"],
+  }),
   Command.withDescription("Unpause a preview branch."),
   Command.withShortDescription("Unpause a preview branch"),
   withPermissions(

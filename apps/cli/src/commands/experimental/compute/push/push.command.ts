@@ -24,6 +24,10 @@ import { withTargetPolicy } from "../../../../command-internal/target/target-pol
 import { branchResolution } from "../../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../../command-internal/target/target-flags.ts";
 import { Effect, Option } from "effect";
+import {
+  withFlagSearchHints,
+  withSearchHints,
+} from "../../../../command-search/surface/search-hints.ts";
 
 const config = {
   names: Argument.String("name").pipe(
@@ -54,6 +58,10 @@ const config = {
     Flag.optional,
   ),
   secretsScope: Flag.Literals("secrets-scope", COMPUTE_SECRETS_SCOPE).pipe(
+    withFlagSearchHints({
+      intents: ["limit which secrets my compute app can read", "hide secrets from a compute"],
+      keywords: ["allowlist", "secret names"],
+    }),
     Flag.withDescription(
       "Controls whether secrets are available, overriding `secrets_scope` in the project config file for this deploy. Falls back to the recorded value, then all.",
     ),
@@ -87,6 +95,14 @@ const config = {
 export type ComputePushFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const computePushCommand = Command.make("push", config).pipe(
+  withSearchHints({
+    intents: [
+      "build my container and ship it to the project",
+      "redeploy compute with more instances",
+      "deploy a compute with no public URL",
+    ],
+    keywords: ["build", "container", "instances", "ship"],
+  }),
   Command.withAlias("deploy"),
   Command.withDescription(
     "Build and deploy compute into the linked Supabase project. Reads each compute's runtime, size, exposure and source directory from the project config file.",

@@ -12,6 +12,7 @@ import { encryptionGetRootKey } from "./get-root-key.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -20,6 +21,14 @@ const config = {
 export type EncryptionGetRootKeyFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const encryptionGetRootKeyCommand = Command.make("get-root-key", config).pipe(
+  withSearchHints({
+    intents: [
+      "show the root key used for encrypted data",
+      "export the pgsodium key to back it up",
+      "look up the project's root encryption key",
+    ],
+    keywords: ["pgsodium"],
+  }),
   Command.withDescription("Get the root encryption key of a Supabase project"),
   Command.withShortDescription("Get root encryption key"),
   withPermissions(

@@ -41,6 +41,7 @@ import {
   STACK_SELECTOR_FLAGS,
   STACK_SELECTOR_FLAG_NAMES,
 } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
@@ -123,6 +124,14 @@ const genTypesHandler = (flags: CliCommand.Command.Config.Infer<typeof commandCo
   );
 
 export const genTypesCommand = Command.make("types", commandConfig).pipe(
+  withSearchHints({
+    intents: [
+      "get TypeScript types for my database tables",
+      "generate typed client definitions from my schema",
+      "create Go, Swift or Python types for my tables",
+    ],
+    keywords: ["typescript", "typegen", "type definitions", "database types", "swift", "python"],
+  }),
   withSidebar({ title: "Generate types (Postgres schema)" }),
   Command.withDescription("Generate types from Postgres schema."),
   Command.withShortDescription("Generate types from Postgres schema"),

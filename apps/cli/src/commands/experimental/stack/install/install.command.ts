@@ -8,6 +8,7 @@ import { stackInstall } from "./install.handler.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../../command-search/surface/search-hints.ts";
 
 const config = {
   runtime: Flag.Literals("runtime", ["auto", "docker", "podman", "native"] as const).pipe(
@@ -22,6 +23,14 @@ const config = {
 export type StackInstallFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const stackInstallCommand = Command.make("install", config).pipe(
+  withSearchHints({
+    intents: [
+      "download local service images or archives ahead of time",
+      "resolve the lock file without starting anything",
+      "fail CI when supabase.lock is stale",
+    ],
+    keywords: ["download", "pull", "prefetch", "lockfile", "artifacts", "frozen"],
+  }),
   Command.withDescription(
     "Resolve the local service versions in supabase/supabase.lock and download everything the lock pins for the chosen runtime, without creating or starting a stack. " +
       "A missing or out-of-date lock is resolved and written; --frozen (or CI with an existing lock) fails instead.",
