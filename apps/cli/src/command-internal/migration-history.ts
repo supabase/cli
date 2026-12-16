@@ -328,8 +328,12 @@ export const loadLocalVersions = (
     ),
   );
 
-/** Basename of a path, handling both `/` and `\` separators (keeps the helper pure). */
-const baseName = (filePath: string): string => filePath.split(/[\\/]/u).pop() ?? filePath;
+/** Extracts a migration version using host platform path rules. */
+export function migrationVersionFromPath(filePath: string): string {
+  const normalized = process.platform === "win32" ? filePath.replaceAll("\\", "/") : filePath;
+  const filename = normalized.slice(normalized.lastIndexOf("/") + 1);
+  return MIGRATE_FILE_PATTERN.exec(filename)?.[1] ?? "";
+}
 
 /**
  * Orders local migration paths by version so they line up with `schema_migrations`
@@ -342,59 +346,10 @@ export function sortMigrationPathsByVersion(
   localPaths: ReadonlyArray<string>,
 ): ReadonlyArray<string> {
   return [...localPaths].sort((a, b) => {
-    const versionA = MIGRATE_FILE_PATTERN.exec(baseName(a))?.[1] ?? "";
-    const versionB = MIGRATE_FILE_PATTERN.exec(baseName(b))?.[1] ?? "";
+    const versionA = migrationVersionFromPath(a);
+    const versionB = migrationVersionFromPath(b);
     return compareMigrationVersions(versionA, versionB);
   });
-}
-
-/** Outcome of `findPendingMigrations`. */
-export type PendingMigrations =
-  | { readonly kind: "pending"; readonly paths: ReadonlyArray<string> }
-  // Remote versions absent from the local directory.
-  | { readonly kind: "missing-local"; readonly versions: ReadonlyArray<string> }
-  // Out-of-order local migrations before the last remote.
-  | { readonly kind: "missing-remote"; readonly paths: ReadonlyArray<string> };
-
-/**
- * A two-pointer walk over local paths + remote versions. Returns the pending local paths, or
- * flags a remote version missing from local (`missing-local`) or an out-of-order local migration
- * (`missing-remote`). `localPaths` are full paths whose basenames match `<version>_<name>.sql`;
- * `remoteVersions` are sorted. Both sides must agree on ordering, so `localPaths` is re-sorted by
- * version.
- */
-export function findPendingMigrations(
-  localPaths: ReadonlyArray<string>,
-  remoteVersions: ReadonlyArray<string>,
-): PendingMigrations {
-  const sortedLocal = sortMigrationPathsByVersion(localPaths);
-  const unapplied: Array<string> = [];
-  const missing: Array<string> = [];
-  let i = 0;
-  let j = 0;
-  while (i < remoteVersions.length && j < sortedLocal.length) {
-    const remote = remoteVersions[i]!;
-    // `listLocalMigrations` guarantees the basename matches the pattern.
-    const local = MIGRATE_FILE_PATTERN.exec(baseName(sortedLocal[j]!))?.[1] ?? "";
-    if (remote === local) {
-      i++;
-      j++;
-    } else if (remote < local) {
-      missing.push(remote);
-      i++;
-    } else {
-      // Out-of-order local migration (older than an applied remote one).
-      unapplied.push(sortedLocal[j]!);
-      j++;
-    }
-  }
-  // Any remote versions past the end of local are also missing.
-  if (j === sortedLocal.length) {
-    for (let k = i; k < remoteVersions.length; k++) missing.push(remoteVersions[k]!);
-  }
-  if (missing.length > 0) return { kind: "missing-local", versions: missing };
-  if (unapplied.length > 0) return { kind: "missing-remote", paths: unapplied };
-  return { kind: "pending", paths: sortedLocal.slice(remoteVersions.length) };
 }
 
 /**
