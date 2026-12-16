@@ -811,6 +811,7 @@ ${["interactive", "json", "help"].map((k) => `body[data-filter=${k}] .card:not([
 .note-arrow{width:44px;height:30px;flex:none;transform:translateY(6px)}
 :root{--note:#3b82f6}:root[data-theme=light]{--note:#1d4ed8}
 .ex{position:relative;margin:8px 0}
+.ex[data-point="icon"]{padding-left:300px}
 .ex-pane pre{max-height:none}
 .ex .look-label:empty{display:none}
 .ex-note{position:absolute;left:0;top:0;margin:0;width:max-content;max-width:240px;font-size:24px;line-height:1.2;visibility:hidden;pointer-events:none}
@@ -886,6 +887,12 @@ const box=ex.getBoundingClientRect();const pr=pre.getBoundingClientRect();
 const left0=pr.left+parseFloat(cs.paddingLeft)-pre.scrollLeft,top0=pr.top+parseFloat(cs.paddingTop)-pre.scrollTop;
 const mr=m.getBoundingClientRect();const row=Math.round((mr.top-top0)/lh);const icon=ex.dataset.point==='icon';const lineEnd=icon?left0:left0+(widths[row]??0)*cw;
 const nh=n.offsetHeight,nw=n.offsetWidth;const mid=mr.top+mr.height/2;
+if(icon){const nt=Math.max(0,mid-box.top-nh/2);n.style.left='0px';n.style.top=nt+'px';n.style.visibility='visible';
+const nb=n.querySelector('span').getBoundingClientRect();const sx=nb.right-box.left+10,sy=nt+18,ex2=mr.left-box.left-6,ey2=mid-box.top;
+const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','ex-arrow');
+const cx1=sx+40,cy1=sy,cx2=ex2-40,cy2=ey2;const a=Math.atan2(ey2-cy2,ex2-cx2);const h=(dx)=>(ex2-11*Math.cos(a+dx))+' '+(ey2-11*Math.sin(a+dx));
+svg.innerHTML='<path d="M'+sx+' '+sy+' C'+cx1+' '+cy1+', '+cx2+' '+cy2+', '+ex2+' '+ey2+'" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M'+h(0.55)+' L'+ex2+' '+ey2+' L'+h(-0.55)+'" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+ex.appendChild(svg);return;}
 let best=null;for(let k=-6;k<=4;k++){const top=mid-nh/2+k*lh;
 const r0=Math.max(0,Math.floor((top-top0)/lh)),r1=Math.floor((top+nh-1-top0)/lh);
 let widest=widths[row]??0;for(let r=r0;r<=r1;r++)widest=Math.max(widest,widths[r]??0);
