@@ -2,14 +2,12 @@ name: Fill sticky disks
 
 # Test jobs mount the pnpm and Docker image caches from Blacksmith sticky
 # disks but pull request runs never commit them. This workflow is the trusted
-# writer: it runs on protected branches, which are the only refs Blacksmith's
-# sticky-disk branch protection lets commit.
+# writer: it runs on develop, the default branch, which is the only ref
+# Blacksmith's sticky-disk branch protection lets commit.
 on:
   push:
     branches:
       - develop
-      - next
-      - main
   schedule:
     - cron: "23 4 * * *"
   workflow_dispatch:
@@ -25,8 +23,8 @@ concurrency:
 jobs:
   fill:
     name: Fill sticky disks
-    # Manual dispatches from other branches would commit unreviewed caches.
-    if: contains(fromJSON('["refs/heads/develop", "refs/heads/next", "refs/heads/main"]'), github.ref)
+    # Blacksmith only commits from develop; elsewhere a fill would run without saving anything.
+    if: github.ref == 'refs/heads/develop'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 60
     steps:
@@ -62,7 +60,12 @@ jobs:
           cli="$GITHUB_WORKSPACE/apps/cli/dist/supabase.js"
           cd "$project"
           node "$cli" init
-          node "$cli" start
+          # Registry pulls hit transient EOF and deadline errors; a retry reuses the layers already pulled.
+          # A stack that failed to stop would make the next start fail on leftovers, so stop retrying.
+          # The inner script expands "$1" itself, so it stays single-quoted.
+          # shellcheck disable=SC2016
+          bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" --fail-fast "start-with-retry: stop failed" -- \
+            bash -c 'node "$1" start && exit 0; status=$?; node "$1" stop --no-backup || echo "start-with-retry: stop failed" >&2; exit "$status"' start-with-retry "$cli"
           # The nightly fill drops images of older versions; the next step pulls the catalog back.
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             docker image prune --all --force
@@ -71,18 +74,38 @@ jobs:
 
       - name: Pull stack package images
         run: |
-          set -o pipefail
-          pnpm --silent --filter @supabase/stack prepare:test-artifacts --images |
-            xargs --max-procs 4 --max-args 1 docker pull --quiet
+          images="$(pnpm --silent --filter @supabase/stack prepare:test-artifacts --images)"
+          # An empty list would pass without pulling anything back after the nightly prune.
+          if [ -z "$images" ]; then
+            echo "::error::The stack image catalog listed no images."
+            exit 1
+          fi
+          printf '%s\n' "$images" |
+            xargs --max-procs 4 --max-args 1 \
+              bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" -- docker pull --quiet
 
       # Also runs after a failed step so leftover stack containers and volumes never persist.
+      # Catalog images are pulled by digest, which leaves them untagged, so any image prune here
+      # would delete them as dangling.
       - name: Prune Docker before saving its image disk
         if: always()
         run: |
           set -o pipefail
           docker ps --all --quiet | xargs --no-run-if-empty docker rm --force
-          docker system prune --force
+          docker network prune --force
           docker volume prune --all --force
+
+      - name: Check the image disk keeps the stack catalog
+        run: |
+          images="$(pnpm --silent --filter @supabase/stack prepare:test-artifacts --images)"
+          missing="$(printf '%s\n' "$images" | while read -r image; do
+            docker image inspect "$image" >/dev/null 2>&1 || echo "$image"
+          done)"
+          if [ -n "$missing" ]; then
+            echo "::error::The image disk would be saved without these stack images:"
+            echo "$missing"
+            exit 1
+          fi
 
       # The image disk only commits once nothing holds /var/lib/docker open.
       - name: Stop Docker so its image disk can be saved

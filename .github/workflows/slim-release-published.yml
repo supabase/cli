@@ -20,9 +20,10 @@ concurrency:
 jobs:
   pickup:
     runs-on: ubuntu-latest
-    # Setup (~10 min) + release visibility (<1 min) + the S3-mirror wait (up to ~10 min, normally only
-    # for the first planned item) + pin, render and push per item + the merge-queue wait (up to 30 min).
-    timeout-minutes: 75
+    # Setup (~10 min) + release visibility (<1 min) + the S3-mirror wait (up to ~10 min) + the
+    # upstream-image wait (up to ~13 min), both normally only for the first planned item + pin, render
+    # and push per item + the merge-queue wait (up to 30 min).
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
@@ -95,7 +96,7 @@ jobs:
       - name: Generate token
         if: steps.plan.outputs.count != '0'
         id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GH_APP_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}

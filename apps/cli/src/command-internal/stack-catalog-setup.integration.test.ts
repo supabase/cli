@@ -141,7 +141,8 @@ describe("stack catalog setup", { timeout: 180_000 }, () => {
                   expect(rows.join("").trim()).toBe(
                     "users|sessions|storage.objects|storage.s3_multipart_uploads|realtime.messages|realtime.subscription|catalog_overlay|supabase_functions.http_request()|postgres",
                   );
-                  // pg_net queues webhook requests under the image's function policy.
+                  // pg_net queues webhook requests under the image's function policy, and the definer trigger
+                  // function keeps pg_temp last in its search path.
                   const pgNet: Array<string> = [];
                   const pgNetQuery = yield* stack.commands.run(
                     postgres.psql({ pin: selection.database }),
@@ -149,7 +150,7 @@ describe("stack catalog setup", { timeout: 180_000 }, () => {
                       args: ["--dbname", databaseUrl, "-Atq", "-v", "ON_ERROR_STOP=1"],
                       stdin: Stream.make(
                         new TextEncoder().encode(
-                          "begin; create table public.catalog_hook(id int); create trigger catalog_hook after insert on public.catalog_hook for each row execute function supabase_functions.http_request('http://127.0.0.1:9', 'POST', '{}', '{}', '1000'); insert into public.catalog_hook values (1); select (select count(*) from net.http_request_queue) || ';' || string_agg(format('%s:secdef=%s:search_path=%s', proname, prosecdef::text, (exists (select from unnest(proconfig) as setting where setting like 'search_path=%'))::text), ',' order by proname) from pg_proc where pronamespace = 'net'::regnamespace and proname in ('http_get', 'http_post'); rollback;",
+                          "begin; create table public.catalog_hook(id int); create trigger catalog_hook after insert on public.catalog_hook for each row execute function supabase_functions.http_request('http://127.0.0.1:9', 'POST', '{}', '{}', '1000'); insert into public.catalog_hook values (1); select (select count(*) from net.http_request_queue) || ';' || string_agg(format('%s:secdef=%s:search_path=%s', proname, prosecdef::text, (exists (select from unnest(proconfig) as setting where setting like 'search_path=%'))::text), ',' order by proname) from pg_proc where pronamespace = 'net'::regnamespace and proname in ('http_get', 'http_post'); select array_to_string(proconfig, ',') from pg_proc where oid = 'supabase_functions.http_request()'::regprocedure; rollback;",
                         ),
                       ),
                       stdout: (bytes) =>
@@ -160,7 +161,7 @@ describe("stack catalog setup", { timeout: 180_000 }, () => {
                   );
                   expect(pgNetQuery.exitCode, errors.join("")).toBe(0);
                   expect(pgNet.join("").trim()).toBe(
-                    "1;http_get:secdef=false:search_path=false,http_post:secdef=false:search_path=false",
+                    "1;http_get:secdef=false:search_path=false,http_post:secdef=false:search_path=false\nsearch_path=supabase_functions, pg_temp",
                   );
 
                   // The main database already has supabase_functions, so race on a fresh one.

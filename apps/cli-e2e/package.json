@@ -14,7 +14,7 @@
     "gallery:refresh": "bun scripts/gallery-refresh.ts",
     "gallery:serve": "bun scripts/gallery-serve.ts",
     "output:parity": "bun scripts/output-parity.ts",
-    "types:check": "tsc --noEmit"
+    "types:check": "tsrs --noEmit"
   },
   "dependencies": {
     "@effect/platform-bun": "catalog:",
@@ -25,7 +25,7 @@
   "devDependencies": {
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   }
 }

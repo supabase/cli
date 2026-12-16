@@ -8,8 +8,8 @@
 ## Context
 
 You are reviewing a pull request in `supabase/cli`, a TypeScript/Bun monorepo
-that uses Effect V4. Repo conventions live in `CLAUDE.md` (repo root and
-package-level) and in `docs/adr/`. Consult them before flagging an idiom as an
+that uses Effect V4. Repo conventions live in the root `CLAUDE.md`, in `docs/adr/`, and in
+the checks under `tools/` and the guard tests. Consult them before flagging an idiom as an
 issue — a pattern that looks unusual in isolation (e.g. injected `Io`
 interfaces instead of mocking libraries, `Data.TaggedError` instead of thrown
 exceptions, services threaded through Effect's type rather than passed as

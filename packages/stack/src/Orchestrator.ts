@@ -15,11 +15,13 @@ import {
   SubscriptionRef,
 } from "effect";
 import {
+  blockingService,
   blockingStage,
   initialState,
   hasDemand,
   LifecycleEvent,
   makeGraph,
+  phaseOf,
   reduce,
   type LifecycleCommand,
   type LifecycleGraph,
@@ -219,6 +221,48 @@ interface Applied {
   readonly commands: ReadonlyArray<LifecycleCommand>;
 }
 
+interface PhaseEntry {
+  readonly phase: string;
+  readonly generation: number | undefined;
+  /** Monotonic nanoseconds, so a wall-clock adjustment can't distort the reported age. */
+  readonly since: bigint;
+}
+
+/** A published lifecycle state with the phase entry times computed from it. */
+interface PhaseSnapshot {
+  readonly state: LifecycleState;
+  readonly entries: ReadonlyMap<string, PhaseEntry>;
+}
+
+/**
+ * Keeps each service's phase entry time, restarting it when its phase name or its launch
+ * generation changes, so an immediate retry in the same stage starts a fresh age.
+ */
+const phaseEntries = (
+  current: ReadonlyMap<string, PhaseEntry>,
+  state: LifecycleState,
+  now: bigint,
+): ReadonlyMap<string, PhaseEntry> => {
+  let changed = current.size !== state.services.size;
+  const next = new Map<string, PhaseEntry>();
+  for (const id of state.services.keys()) {
+    const phase = phaseOf(state, id);
+    if (phase === undefined) continue;
+    const previous = current.get(id);
+    if (
+      previous !== undefined &&
+      previous.phase === phase.name &&
+      previous.generation === phase.generation
+    )
+      next.set(id, previous);
+    else {
+      changed = true;
+      next.set(id, { phase: phase.name, generation: phase.generation, since: now });
+    }
+  }
+  return changed ? next : current;
+};
+
 const graphError = (operation: OrchestratorOperation, message: string, cause?: unknown) =>
   new OrchestratorError({ operation, message, ...(cause === undefined ? {} : { cause }) });
 
@@ -398,7 +442,11 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
   const admit = options.admit ?? (() => Effect.void);
   // The one lifecycle gate: every reducer step for this owner's graph is applied under it.
   const gate = yield* Semaphore.make(1);
-  const lifecycle = yield* SubscriptionRef.make(initialState(makeGraph([])));
+  const initial = initialState(makeGraph([]));
+  const lifecycle = yield* SubscriptionRef.make(initial);
+  // When each service entered its current phase, so a budget error can say how long it stalled.
+  // Kept with the state it was computed from, so that error reads both at once without the gate.
+  const phases = yield* Ref.make<PhaseSnapshot>({ state: initial, entries: new Map() });
   const registry = yield* Ref.make<ReadonlyMap<string, Entry>>(new Map());
   const composition = yield* Ref.make<CompositionConfig>({ members: [], dependencies: [] });
   const waiters = yield* Ref.make<ReadonlyMap<number, Waiter>>(new Map());
@@ -466,6 +514,11 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
     const resolvesWaiter = (command: LifecycleCommand) =>
       command._tag === "AdmitConnection" || command._tag === "FailConnection";
     for (const command of commands) if (!resolvesWaiter(command)) yield* execute(command, after);
+    const monotonic = yield* Clock.monotonicTimeNanos;
+    yield* Ref.update(phases, ({ entries }) => ({
+      state: after,
+      entries: phaseEntries(entries, after, monotonic),
+    }));
     yield* SubscriptionRef.set(lifecycle, after);
     for (const command of commands) if (resolvesWaiter(command)) yield* execute(command, after);
     return { before, after, commands } satisfies Applied;
@@ -617,13 +670,29 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
     readonly requireReady: boolean;
   }
 
-  /** The wake budget's failure, naming what the waiter was still blocked on. */
+  /**
+   * The wake budget's failure, naming what the waiter was still blocked on and, once queued, the
+   * blocking service's kind, phase and how long it has been in that phase.
+   */
   const budgetExceeded = Effect.fnUntraced(function* (id: string, reached: Ref.Ref<boolean>) {
-    const state = yield* SubscriptionRef.get(lifecycle);
+    // Never under the gate: this error must report a waiter that is stuck behind it.
+    const { state, entries } = yield* Ref.get(phases);
     const queued = yield* Ref.get(reached);
+    const operation =
+      queued && state.services.get(id)?.phase._tag === "Running" ? "readiness" : "wake";
+    const prefix = `${id} wake budget exceeded while waiting for`;
+    if (!queued) return yield* new ServiceError({ operation, message: `${prefix} admission` });
+    const blocker = blockingService(state, id);
+    const entry = entries.get(blocker);
+    const kind = (yield* Ref.get(registry)).get(blocker)?.service ?? "unregistered";
+    const now = yield* Clock.monotonicTimeNanos;
+    const detail =
+      entry === undefined
+        ? `${kind}, no phase recorded`
+        : `${kind}, ${entry.phase} for ${(Number(now - entry.since) / 1e9).toFixed(1)}s`;
     return yield* new ServiceError({
-      operation: queued && state.services.get(id)?.phase._tag === "Running" ? "readiness" : "wake",
-      message: `${id} wake budget exceeded while waiting for ${queued ? blockingStage(state, id) : "admission"}`,
+      operation,
+      message: `${prefix} ${blockingStage(state, id)} (${detail})`,
     });
   });
 

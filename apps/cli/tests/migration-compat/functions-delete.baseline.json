@@ -1,0 +1,78 @@
+{
+  "revision": "cf95fa8684b2356ac9e6def1fd70acde8b044f0d",
+  "argv": [
+    "functions",
+    "delete",
+    "hello",
+    "--remote=abcdefghijklmnopqrst",
+    "--yes",
+    "--output-format",
+    "<format>"
+  ],
+  "cases": {
+    "json/200": {
+      "exitCode": 0,
+      "stdout": "{\"function_slug\":\"hello\",\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"Deleted Edge Function.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Function hello on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/404": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"FunctionNotFoundError\",\"message\":\"Function hello does not exist on the Supabase project: nothing to delete\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Function hello on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/500": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"DeleteFunctionUnexpectedStatusError\",\"message\":\"unexpected delete function status 500: {\\\"message\\\":\\\"fixture failure\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Function hello on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/200": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"function_slug\":\"hello\",\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"Deleted Edge Function.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-04T21:21:53.308Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Function hello on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/404": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"FunctionNotFoundError\",\"message\":\"Function hello does not exist on the Supabase project: nothing to delete\"},\"timestamp\":\"2026-12-04T21:21:53.481Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Function hello on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/500": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"DeleteFunctionUnexpectedStatusError\",\"message\":\"unexpected delete function status 500: {\\\"message\\\":\\\"fixture failure\\\"}\"},\"timestamp\":\"2026-12-04T21:21:58.229Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Delete Function hello on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "DELETE /v1/projects/abcdefghijklmnopqrst/functions/hello",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

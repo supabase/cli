@@ -1,0 +1,128 @@
+{
+  "revision": "1968188c04144e4464190b33a3ec06ed21f7a804",
+  "argv": [
+    "migrations"
+  ],
+  "cases": {
+    "list/json/conflicting-targets": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "list/stream-json/conflicting-targets": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"},\"timestamp\":\"2026-12-07T21:21:35.942Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "list/yaml/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"yaml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "list/toml/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"toml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "repair/json/conflicting-targets": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "repair/stream-json/conflicting-targets": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"},\"timestamp\":\"2026-12-07T21:21:36.464Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "repair/yaml/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"yaml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "repair/toml/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"toml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "squash/json/conflicting-targets": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "squash/stream-json/conflicting-targets": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"},\"timestamp\":\"2026-12-07T21:21:36.993Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "squash/yaml/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"yaml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "squash/toml/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"toml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "up/json/conflicting-targets": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "up/stream-json/conflicting-targets": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"},\"timestamp\":\"2026-12-07T21:21:37.521Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "up/yaml/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"yaml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "up/toml/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"toml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "down/json/conflicting-targets": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "down/stream-json/conflicting-targets": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"TargetSelectorConflictError\",\"message\":\"Only one of --remote, --linked, --db-url and --local can be set; got --remote and --local.\",\"suggestion\":\"Use --remote or --remote=<ref|branch|url> on its own.\"},\"timestamp\":\"2026-12-07T21:21:38.034Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "down/yaml/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"yaml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    },
+    "down/toml/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Invalid value for flag --output-format: \"toml\". Expected: \"text\" | \"json\" | \"stream-json\"\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": []
+    }
+  }
+}

@@ -11,7 +11,7 @@ import { glyphSets, spinnerSets } from "../../ui/sets.ts";
 /**
  * The terminal layout every unframed command shares: column 0 holds a glyph or a space and
  * content starts at column 2. Every line a person sees goes through this module, so alignment is
- * decided once. See docs/adr/0035-cli-colour-system.md.
+ * decided once. See docs/adr/0036-cli-colour-system.md.
  */
 export const GUTTER = "  ";
 

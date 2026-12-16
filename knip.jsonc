@@ -1,7 +1,5 @@
 {
   "$schema": "./node_modules/knip/schema.json",
-  // Required in the event that git submodules are present. Do not remove this, despite knip warnings.
-  "ignore": [".repos/**"],
   // `jactionlint` comes from mise.
   "ignoreBinaries": ["jactionlint"],
   // Spawned through a node_modules/.bin path in tools/release/local-registry.ts and
@@ -42,6 +40,8 @@
         "cygpath",
         // apps/cli/scripts/build.ts
         "nfpm",
+        // System PostgreSQL tools for the private-socket migration history fixture.
+        "pg_config",
         // apps/cli/scripts/build.ts
         "rcodesign",
         // apps/cli/tests/smoke-test-windows.ts

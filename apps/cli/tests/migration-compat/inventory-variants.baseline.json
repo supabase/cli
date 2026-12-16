@@ -1,0 +1,177 @@
+{
+  "revision": "7cfd8db34b4fd7714f205ebb85a636c0d37b6332",
+  "argv": [],
+  "cases": {
+    "functions/empty-array/json": {
+      "exitCode": 0,
+      "stdout": "{\"functions\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/non-json/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"FunctionsListUnexpectedStatusError\",\"message\":\"unexpected list functions status 200: not JSON\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/malformed-json/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"FunctionsListNetworkError\",\"message\":\"failed to list functions: SyntaxError: JSON Parse error: Unexpected EOF\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "projects/denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsListUnexpectedStatusError\",\"message\":\"Unexpected error retrieving projects: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "",
+      "requests": ["GET /v1/projects"]
+    },
+    "projects/env/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectsEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"}}\n",
+      "stderr": "Cannot find project ref. Have you run supabase link?\n",
+      "requests": ["GET /v1/projects"]
+    },
+    "functions/empty-array/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"functions\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-10T17:52:26.107Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/non-json/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"FunctionsListUnexpectedStatusError\",\"message\":\"unexpected list functions status 200: not JSON\"},\"timestamp\":\"2026-12-10T17:52:26.217Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/malformed-json/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"FunctionsListNetworkError\",\"message\":\"failed to list functions: SyntaxError: JSON Parse error: Unexpected EOF\"},\"timestamp\":\"2026-12-10T17:52:26.327Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "projects/denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectsListUnexpectedStatusError\",\"message\":\"Unexpected error retrieving projects: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-10T17:52:26.439Z\"}\n",
+      "stderr": "",
+      "requests": ["GET /v1/projects"]
+    },
+    "projects/env/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectsEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-10T17:52:26.552Z\"}\n",
+      "stderr": "Cannot find project ref. Have you run supabase link?\n",
+      "requests": ["GET /v1/projects"]
+    },
+    "functions/pretty/text": {
+      "exitCode": 0,
+      "stdout": "\n  \n   ID                                   | NAME  | SLUG  | STATUS | VERSION | UPDATED_AT (UTC)    \n  --------------------------------------|-------|-------|--------|---------|---------------------\n   11111111-2222-4333-8444-555555555555 | Hello | hello | ACTIVE | 2       | 2023-06-22 08:37:05 \n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/raw-empty-array/json": {
+      "exitCode": 0,
+      "stdout": "[]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/raw-empty-array/yaml": {
+      "exitCode": 0,
+      "stdout": "[]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "functions/raw-empty-array/toml": {
+      "exitCode": 0,
+      "stdout": "functions = []\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/functions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "projects/raw-empty/json": {
+      "exitCode": 0,
+      "stdout": "[]\n",
+      "stderr": "Cannot find project ref. Have you run supabase link?\n",
+      "requests": ["GET /v1/projects"]
+    },
+    "projects/raw-empty/yaml": {
+      "exitCode": 0,
+      "stdout": "[]\n",
+      "stderr": "Cannot find project ref. Have you run supabase link?\n",
+      "requests": ["GET /v1/projects"]
+    },
+    "backups/raw-env": {
+      "exitCode": 0,
+      "stdout": "BACKUPS=\"\"\nPHYSICAL_BACKUP_DATA_LATEST_PHYSICAL_BACKUP_DATE_UNIX=1770569047\nPITR_ENABLED=\"true\"\nREGION=\"us-east-1\"\nWALG_ENABLED=\"true\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/database/backups",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "logs/compute-enabled/json": {
+      "exitCode": 0,
+      "stdout": "[\n  {\n    \"service\": \"compute\",\n    \"sql\": \"logs WHERE log_attributes['subservice'] IN ('worker_guest_logs','worker_ingress_logs','worker_api_logs')\",\n    \"filters\": [\n      \"service\",\n      \"resource\",\n      \"kind\",\n      \"level\",\n      \"search\",\n      \"since\"\n    ],\n    \"levels\": [\n      \"error\",\n      \"warn\",\n      \"info\"\n    ],\n    \"severity\": \"Derived for requests/builds; app severity is unknown.\",\n    \"kinds\": [\n      \"app\",\n      \"requests\",\n      \"builds\"\n    ]\n  }\n]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "logs/compute-disabled/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"LogsInputError\",\"message\":\"Unknown or disabled hosted service. Use logs sources --remote.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "logs/alias-before-legacy-output/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"LogsInputError\",\"message\":\"the -o/--output flag is not supported by logs sources; use --output-format json|stream-json instead.\"}}\n",
+      "stderr": "Flag --stack-id has been deprecated, use --stack instead.\n",
+      "requests": []
+    },
+    "logs/compute-enabled/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":[{\"service\":\"compute\",\"sql\":\"logs WHERE log_attributes['subservice'] IN ('worker_guest_logs','worker_ingress_logs','worker_api_logs')\",\"filters\":[\"service\",\"resource\",\"kind\",\"level\",\"search\",\"since\"],\"levels\":[\"error\",\"warn\",\"info\"],\"severity\":\"Derived for requests/builds; app severity is unknown.\",\"kinds\":[\"app\",\"requests\",\"builds\"]}],\"timestamp\":\"2026-12-10T17:52:27.811Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "logs/compute-disabled/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"LogsInputError\",\"message\":\"Unknown or disabled hosted service. Use logs sources --remote.\"},\"timestamp\":\"2026-12-10T17:52:27.940Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": []
+    },
+    "logs/alias-before-legacy-output/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"LogsInputError\",\"message\":\"the -o/--output flag is not supported by logs sources; use --output-format json|stream-json instead.\"},\"timestamp\":\"2026-12-10T17:52:28.050Z\"}\n",
+      "stderr": "Flag --stack-id has been deprecated, use --stack instead.\n",
+      "requests": []
+    }
+  }
+}

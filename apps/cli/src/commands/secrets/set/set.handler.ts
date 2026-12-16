@@ -11,13 +11,9 @@ import {
   type ResolvedCliConfig,
 } from "../../../config/cli-config-values.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
-import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
+import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { DebugLogger } from "../../../shared/output/debug-logger.service.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
-import { Output } from "../../../shared/output/output.service.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
-import { requireHostedMutationConsent } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import { DEFAULT_CONFIG_FILE } from "../../../command-internal/config-advice.ts";
 import { mapHttpError, sanitizeInlineName } from "../../../command-internal/http-errors.ts";
 import { relativeConfigPath } from "../../../command-internal/workdir-project.ts";
@@ -98,238 +94,225 @@ interface ConfigSecretSource {
 
 const noConfigSecrets: ConfigSecretSource = { edgeRuntime: undefined, resolvedConfig: undefined };
 
-export const secretsSet = Effect.fn("secrets.set")(function* (flags: SecretsSetFlags) {
-  const output = yield* Output;
+export const secretsSet = Effect.fn("secrets.set")(function* (flags: SecretsSetFlags, ref: string) {
+  const ux = yield* CommandUX;
   const api = yield* CommandPlatformApi;
   const debugLogger = yield* DebugLogger;
-  const linkedProjectCache = yield* LinkedProjectCache;
-  const telemetryState = yield* TelemetryState;
   const runtimeInfo = yield* RuntimeInfo;
   const cliSettings = yield* CommandSettings;
   const configValues = yield* CliConfigValues;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  const ref = yield* resolveProjectTarget(flags);
-
-  yield* Effect.gen(function* () {
-    // Source 1: `[edge_runtime.secrets]` from the project config file. Only resolved values are
-    // sent: `resolveCliSubtree` wraps every resolved secret leaf in `Redacted<string>`,
-    // while unresolved `env(VAR)` references stay plain strings, so `Redacted.isRedacted`
-    // distinguishes them.
-    const merged = new Map<string, string>();
-    // A malformed config file (or sibling .env/.env.local) is swallowed here (logged, not
-    // fatal) and proceeds with empty config-sourced secrets — env-file and positional-arg
-    // secrets still work. An invalid value in an unrelated key is left out of the resolved config
-    // rather than failing it.
-    //
-    // Passing `ref` merges a matching `[remotes.*]` block over the base config before decode,
-    // so a schema-decode error on a remote target recovers that remote's override, not the base
-    // document.
-    const reportRemote = (appliedRemote: string | undefined) =>
-      appliedRemote === undefined
-        ? Effect.void
-        : output.raw(`Loading config override: [remotes.${appliedRemote}]\n`, "stderr");
-    const secretSource = yield* configValues
-      .load({
-        workdir: cliSettings.workdir,
-        projectRef: Option.some(ref),
-        tolerateInvalid: true,
-      })
-      .pipe(
-        Effect.flatMap((loadedResolvedConfig) =>
-          // Printed unconditionally as soon as a matching `[remotes.*]` block is found, ahead of
-          // the (possibly failing) decode — other handlers surface this the same way, so this
-          // path must not silently drop it.
-          reportRemote(Option.getOrUndefined(loadedResolvedConfig.appliedRemote)).pipe(
+  // Source 1: `[edge_runtime.secrets]` from the project config file. Only resolved values are
+  // sent: `resolveCliSubtree` wraps every resolved secret leaf in `Redacted<string>`,
+  // while unresolved `env(VAR)` references stay plain strings, so `Redacted.isRedacted`
+  // distinguishes them.
+  const merged = new Map<string, string>();
+  // A malformed config file (or sibling .env/.env.local) is swallowed here (logged, not
+  // fatal) and proceeds with empty config-sourced secrets — env-file and positional-arg
+  // secrets still work. An invalid value in an unrelated key is left out of the resolved config
+  // rather than failing it.
+  //
+  // Passing `ref` merges a matching `[remotes.*]` block over the base config before decode,
+  // so a schema-decode error on a remote target recovers that remote's override, not the base
+  // document.
+  const reportRemote = (appliedRemote: string | undefined) =>
+    appliedRemote === undefined
+      ? Effect.void
+      : ux.writeStderrLine(`Loading config override: [remotes.${appliedRemote}]`);
+  const secretSource = yield* configValues
+    .load({
+      workdir: cliSettings.workdir,
+      projectRef: Option.some(ref),
+      tolerateInvalid: true,
+    })
+    .pipe(
+      Effect.flatMap((loadedResolvedConfig) =>
+        // Printed unconditionally as soon as a matching `[remotes.*]` block is found, ahead of
+        // the (possibly failing) decode — other handlers surface this the same way, so this
+        // path must not silently drop it.
+        reportRemote(Option.getOrUndefined(loadedResolvedConfig.appliedRemote)).pipe(
+          Effect.andThen(
+            loadedResolvedConfig.invalid.length === 0
+              ? Effect.void
+              : debugLogger.debug(
+                  `failed to parse ${
+                    loadedResolvedConfig.hasConfigFile
+                      ? relativeConfigPath(cliSettings.workdir, loadedResolvedConfig.loaded.path)
+                      : DEFAULT_CONFIG_FILE.path
+                  }: schema validation failed`,
+                ),
+          ),
+          Effect.as<ConfigSecretSource>({
+            edgeRuntime: loadedResolvedConfig.materialized.config.edge_runtime,
+            resolvedConfig: loadedResolvedConfig,
+          }),
+        ),
+      ),
+      Effect.catchTags({
+        CliConfigParseError: (cause) => {
+          // `smol-toml` embeds a source codeblock (which can include real secret values) after a
+          // blank-line separator on a raw parse failure; truncate before it. A schema-decode
+          // error puts the rejected value inline instead, with no such separator, so use a fixed,
+          // content-free message there.
+          const shortMessage =
+            cause.document === undefined
+              ? String(cause.cause).split("\n\n")[0]
+              : "schema validation failed";
+          // Printed here too since a matching `[remotes.*]` block is found before decode runs,
+          // even though decode then failed. Emitted ahead of the debug log below to preserve
+          // that order.
+          return reportRemote(cause.appliedRemote).pipe(
             Effect.andThen(
-              loadedResolvedConfig.invalid.length === 0
-                ? Effect.void
-                : debugLogger.debug(
-                    `failed to parse ${
-                      loadedResolvedConfig.hasConfigFile
-                        ? relativeConfigPath(cliSettings.workdir, loadedResolvedConfig.loaded.path)
-                        : DEFAULT_CONFIG_FILE.path
-                    }: schema validation failed`,
-                  ),
+              debugLogger.debug(
+                `failed to parse ${relativeConfigPath(cliSettings.workdir, cause.path)}: ${shortMessage}`,
+              ),
             ),
             Effect.as<ConfigSecretSource>({
-              edgeRuntime: loadedResolvedConfig.materialized.config.edge_runtime,
-              resolvedConfig: loadedResolvedConfig,
+              edgeRuntime: recoverEdgeRuntimeConfig(cause)?.edge_runtime,
+              resolvedConfig: undefined,
             }),
-          ),
-        ),
-        Effect.catchTags({
-          CliConfigParseError: (cause) => {
-            // `smol-toml` embeds a source codeblock (which can include real secret values) after a
-            // blank-line separator on a raw parse failure; truncate before it. A schema-decode
-            // error puts the rejected value inline instead, with no such separator, so use a fixed,
-            // content-free message there.
-            const shortMessage =
-              cause.document === undefined
-                ? String(cause.cause).split("\n\n")[0]
-                : "schema validation failed";
-            // Printed here too since a matching `[remotes.*]` block is found before decode runs,
-            // even though decode then failed. Emitted ahead of the debug log below to preserve
-            // that order.
-            return reportRemote(cause.appliedRemote).pipe(
-              Effect.andThen(
-                debugLogger.debug(
-                  `failed to parse ${relativeConfigPath(cliSettings.workdir, cause.path)}: ${shortMessage}`,
-                ),
-              ),
-              Effect.as<ConfigSecretSource>({
-                edgeRuntime: recoverEdgeRuntimeConfig(cause)?.edge_runtime,
-                resolvedConfig: undefined,
-              }),
-            );
-          },
-          // A malformed dotenv file or `[remotes.*]` block (duplicate or malformed `project_id`)
-          // has no parsed document to recover a subtree from — recover to `undefined`, not
-          // `recoverEdgeRuntimeConfig`.
-          CliConfigLoadError: (cause) =>
-            debugLogger.debug(cause.message).pipe(Effect.as(noConfigSecrets)),
-          DuplicateRemoteProjectIdError: (cause) =>
-            debugLogger.debug(cause.message).pipe(Effect.as(noConfigSecrets)),
-          InvalidRemoteProjectIdError: (cause) =>
-            debugLogger.debug(cause.message).pipe(Effect.as(noConfigSecrets)),
-          ProjectRefReadError: (cause) =>
-            debugLogger.debug(cause.message).pipe(Effect.as(noConfigSecrets)),
-        }),
-      );
-    const { edgeRuntime } = secretSource;
-    if (edgeRuntime !== undefined) {
-      const envResolvedConfig =
-        secretSource.resolvedConfig ??
-        (yield* configValues
-          .load({
-            workdir: cliSettings.workdir,
-            projectRef: Option.some(ref),
-            ignoreConfigFile: true,
-            tolerateUnreadableLinkedRef: true,
-          })
-          .pipe(Effect.orElseSucceed(() => undefined)));
-      const values =
-        envResolvedConfig === undefined
-          ? {}
-          : yield* envResolvedConfig.envValues(envReferenceNames(edgeRuntime)).pipe(Effect.orDie);
-      const resolved = yield* resolveCliSubtree(edgeRuntime, values, "edge_runtime");
-      const secrets = isRecord(resolved) ? resolved["secrets"] : undefined;
-      for (const [name, value] of Object.entries(isRecord(secrets) ? secrets : {})) {
-        // An empty `[edge_runtime.secrets]` value is skipped rather than sent as an
-        // empty-string overwrite of a remote secret. This applies to config-sourced secrets
-        // only — an explicit `--env-file`/positional `NAME=` below is sent as-is regardless
-        // of value.
-        if (Redacted.isRedacted(value) && Redacted.value(value).length > 0) {
-          merged.set(name, Redacted.value(value));
-        }
+          );
+        },
+        // A malformed dotenv file or `[remotes.*]` block (duplicate or malformed `project_id`)
+        // has no parsed document to recover a subtree from — recover to `undefined`, not
+        // `recoverEdgeRuntimeConfig`.
+        CliConfigLoadError: (cause) =>
+          debugLogger.debug(cause.message).pipe(Effect.as(noConfigSecrets)),
+        DuplicateRemoteProjectIdError: (cause) =>
+          debugLogger.debug(cause.message).pipe(Effect.as(noConfigSecrets)),
+        InvalidRemoteProjectIdError: (cause) =>
+          debugLogger.debug(cause.message).pipe(Effect.as(noConfigSecrets)),
+        ProjectRefReadError: (cause) =>
+          debugLogger.debug(cause.message).pipe(Effect.as(noConfigSecrets)),
+      }),
+    );
+  const { edgeRuntime } = secretSource;
+  if (edgeRuntime !== undefined) {
+    const envResolvedConfig =
+      secretSource.resolvedConfig ??
+      (yield* configValues
+        .load({
+          workdir: cliSettings.workdir,
+          projectRef: Option.some(ref),
+          ignoreConfigFile: true,
+          tolerateUnreadableLinkedRef: true,
+        })
+        .pipe(Effect.orElseSucceed(() => undefined)));
+    const values =
+      envResolvedConfig === undefined
+        ? {}
+        : yield* envResolvedConfig.envValues(envReferenceNames(edgeRuntime)).pipe(Effect.orDie);
+    const resolved = yield* resolveCliSubtree(edgeRuntime, values, "edge_runtime");
+    const secrets = isRecord(resolved) ? resolved["secrets"] : undefined;
+    for (const [name, value] of Object.entries(isRecord(secrets) ? secrets : {})) {
+      // An empty `[edge_runtime.secrets]` value is skipped rather than sent as an
+      // empty-string overwrite of a remote secret. This applies to config-sourced secrets
+      // only — an explicit `--env-file`/positional `NAME=` below is sent as-is regardless
+      // of value.
+      if (Redacted.isRedacted(value) && Redacted.value(value).length > 0) {
+        merged.set(name, Redacted.value(value));
       }
     }
+  }
 
-    // Source 2: --env-file entries override config.
-    if (Option.isSome(flags.envFile)) {
-      const rawPath = flags.envFile.value;
-      const absolutePath = path.isAbsolute(rawPath) ? rawPath : path.join(runtimeInfo.cwd, rawPath);
-      const content = yield* fs.readFileString(absolutePath).pipe(
-        Effect.mapError(
-          (cause) =>
-            new SecretsEnvFileOpenError({
-              message: `failed to open env file: ${String(cause)}`,
-              reason: Predicate.isTagged(cause.reason, "NotFound")
-                ? "not_found"
-                : Predicate.isTagged(cause.reason, "PermissionDenied")
-                  ? "permission"
-                  : "other",
-            }),
-        ),
-      );
-      const parsed = yield* Effect.try({
-        try: () => parseDotenv(content),
-        catch: (cause) =>
-          new SecretsEnvFileParseError({
-            message: `failed to parse env file: ${String(cause)}`,
-          }),
-      });
-      for (const [name, value] of Object.entries(parsed)) {
-        merged.set(name, value);
-      }
-    }
-
-    // Source 3: positional NAME=VALUE pairs override env-file and config.
-    for (const pair of flags.secrets) {
-      const eqIdx = pair.indexOf("=");
-      if (eqIdx === -1) {
-        return yield* new InvalidSecretPairError({
-          pair,
-          message: `Invalid secret pair: ${pair}. Must be NAME=VALUE.`,
-        });
-      }
-      merged.set(pair.slice(0, eqIdx), pair.slice(eqIdx + 1));
-    }
-
-    // The API also rejects `SUPABASE_`-prefixed names server-side, but filtering client-side
-    // first avoids surfacing a raw SchemaError instead of this warning.
-    const body: Array<{ name: string; value: string }> = [];
-    for (const [name, value] of merged) {
-      if (name.startsWith("SUPABASE_")) {
-        yield* output.raw(`Env name cannot start with SUPABASE_, skipping: ${name}\n`, "stderr");
-        continue;
-      }
-      body.push({ name, value });
-    }
-
-    if (body.length === 0) {
-      return yield* new SecretsNoArgumentsError({
-        message: "No arguments found. Use --env-file to read from a .env file.",
-      });
-    }
-
-    // The Management API caps a single bulk-create request at 100 secrets
-    // (`V1BulkCreateSecretsInput`'s `isMaxLength(100)` check); split into batches so large env
-    // files still upload instead of being rejected wholesale.
-    const SECRETS_PER_REQUEST = 100;
-    const batches: Array<typeof body> = [];
-    for (let i = 0; i < body.length; i += SECRETS_PER_REQUEST) {
-      batches.push(body.slice(i, i + SECRETS_PER_REQUEST));
-    }
-
-    yield* Effect.annotateCurrentSpan({
-      "secret.count": body.length,
-      "secret.batch_count": batches.length,
-    });
-
-    // Validated up front so a schema-invalid entry in a later batch can't leave the project
-    // partially updated after earlier batches already uploaded.
-    yield* Effect.forEach(batches, (batch) => decodeBulkCreateSecretsInput({ ref, body: batch }), {
-      discard: true,
-    }).pipe(
+  // Source 2: --env-file entries override config.
+  if (Option.isSome(flags.envFile)) {
+    const rawPath = flags.envFile.value;
+    const absolutePath = path.isAbsolute(rawPath) ? rawPath : path.join(runtimeInfo.cwd, rawPath);
+    const content = yield* fs.readFileString(absolutePath).pipe(
       Effect.mapError(
-        (cause) => new SecretsSetInputError({ message: `failed to set secrets: ${String(cause)}` }),
+        (cause) =>
+          new SecretsEnvFileOpenError({
+            message: `failed to open env file: ${String(cause)}`,
+            reason: Predicate.isTagged(cause.reason, "NotFound")
+              ? "not_found"
+              : Predicate.isTagged(cause.reason, "PermissionDenied")
+                ? "permission"
+                : "other",
+          }),
       ),
     );
-
-    yield* requireHostedMutationConsent({
-      action: `Set ${body.length} ${body.length === 1 ? "secret" : "secrets"}`,
-      details: ["Secrets to set:", ...body.map(({ name }) => ` • ${sanitizeInlineName(name)}`)],
+    const parsed = yield* Effect.try({
+      try: () => parseDotenv(content),
+      catch: (cause) =>
+        new SecretsEnvFileParseError({
+          message: `failed to parse env file: ${String(cause)}`,
+        }),
     });
-
-    const setting = output.format === "text" ? yield* output.task("Setting secrets...") : undefined;
-    yield* Effect.forEach(batches, (batch) => api.v1.bulkCreateSecrets({ ref, body: batch }), {
-      discard: true,
-    }).pipe(
-      Effect.tapError(() => setting?.fail() ?? Effect.void),
-      Effect.catch(mapSetError),
-    );
-    yield* setting?.clear ?? Effect.void;
-
-    if (output.format === "json" || output.format === "stream-json") {
-      yield* output.success("Finished supabase secrets set.", {
-        project_ref: ref,
-        count: body.length,
-      });
-      return;
+    for (const [name, value] of Object.entries(parsed)) {
+      merged.set(name, value);
     }
+  }
 
-    yield* output.raw("Finished supabase secrets set.\n");
-  }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)), Effect.ensuring(telemetryState.flush));
+  // Source 3: positional NAME=VALUE pairs override env-file and config.
+  for (const pair of flags.secrets) {
+    const eqIdx = pair.indexOf("=");
+    if (eqIdx === -1) {
+      return yield* new InvalidSecretPairError({
+        pair,
+        message: `Invalid secret pair: ${pair}. Must be NAME=VALUE.`,
+      });
+    }
+    merged.set(pair.slice(0, eqIdx), pair.slice(eqIdx + 1));
+  }
+
+  // The API also rejects `SUPABASE_`-prefixed names server-side, but filtering client-side
+  // first avoids surfacing a raw SchemaError instead of this warning.
+  const body: Array<{ name: string; value: string }> = [];
+  for (const [name, value] of merged) {
+    if (name.startsWith("SUPABASE_")) {
+      yield* ux.writeStderrLine(`Env name cannot start with SUPABASE_, skipping: ${name}`);
+      continue;
+    }
+    body.push({ name, value });
+  }
+
+  if (body.length === 0) {
+    return yield* new SecretsNoArgumentsError({
+      message: "No arguments found. Use --env-file to read from a .env file.",
+    });
+  }
+
+  // The Management API caps a single bulk-create request at 100 secrets
+  // (`V1BulkCreateSecretsInput`'s `isMaxLength(100)` check); split into batches so large env
+  // files still upload instead of being rejected wholesale.
+  const SECRETS_PER_REQUEST = 100;
+  const batches: Array<typeof body> = [];
+  for (let i = 0; i < body.length; i += SECRETS_PER_REQUEST) {
+    batches.push(body.slice(i, i + SECRETS_PER_REQUEST));
+  }
+
+  yield* Effect.annotateCurrentSpan({
+    "secret.count": body.length,
+    "secret.batch_count": batches.length,
+  });
+
+  // Validated up front so a schema-invalid entry in a later batch can't leave the project
+  // partially updated after earlier batches already uploaded.
+  yield* Effect.forEach(batches, (batch) => decodeBulkCreateSecretsInput({ ref, body: batch }), {
+    discard: true,
+  }).pipe(
+    Effect.mapError(
+      (cause) => new SecretsSetInputError({ message: `failed to set secrets: ${String(cause)}` }),
+    ),
+  );
+
+  yield* ux.requireHostedMutationConsent({
+    action: `Set ${body.length} ${body.length === 1 ? "secret" : "secrets"}`,
+    details: ["Secrets to set:", ...body.map(({ name }) => ` • ${sanitizeInlineName(name)}`)],
+  });
+
+  yield* ux
+    .task(
+      "Setting secrets...",
+      Effect.forEach(batches, (batch) => api.v1.bulkCreateSecrets({ ref, body: batch }), {
+        discard: true,
+      }),
+    )
+    .pipe(Effect.catch(mapSetError));
+  return {
+    output: { project_ref: ref, count: body.length, message: "Finished supabase secrets set." },
+  };
 });

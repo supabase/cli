@@ -177,6 +177,7 @@ export function reconcileMigrations(
   const sortedRemote = sortMigrationVersions(remote);
   const extraRemote: Array<string> = [];
   const extraLocal: Array<string> = [];
+  let latestMatched: string | undefined;
   let i = 0;
   let j = 0;
   while (i < sortedRemote.length || j < sortedLocal.length) {
@@ -203,6 +204,7 @@ export function reconcileMigrations(
       extraRemote.push(remoteVersion);
       i++;
     } else {
+      latestMatched = remoteVersion;
       i++;
       j++;
     }
@@ -210,7 +212,7 @@ export function reconcileMigrations(
   if (extraRemote.length + extraLocal.length > 0) {
     return {
       kind: "conflict",
-      suggestion: suggestMigrationRepair(extraRemote, extraLocal, targetFlags),
+      suggestion: suggestMigrationRepair(extraRemote, extraLocal, targetFlags, latestMatched),
     };
   }
   if (local.length === 0) {
@@ -222,18 +224,39 @@ export function reconcileMigrations(
 export const withTargetFlags = (command: string, targetFlags: string): string =>
   targetFlags === "" ? command : `${command} ${targetFlags}`;
 
+/**
+ * Builds the conflict suggestion: target-only versions are marked reverted, local-only versions
+ * are pushed first (`--include-all` when older than the latest version present on both sides),
+ * and `repair --status applied` is offered only for SQL that already ran.
+ */
 export function suggestMigrationRepair(
   extraRemote: ReadonlyArray<string>,
   extraLocal: ReadonlyArray<string>,
   targetFlags: string,
+  latestMatched: string | undefined,
 ): string {
-  let result =
-    "\nMake sure your local git repo is up-to-date. If the error persists, try repairing the migration history table:\n";
-  for (const version of extraRemote) {
-    result += `${bold(withTargetFlags(`supabase migration repair --status reverted ${version}`, targetFlags))}\n`;
+  let result = "\nMake sure your local git repo is up-to-date. If the error persists:\n";
+  if (extraRemote.length > 0) {
+    result +=
+      "\nVersions that exist only on the target database. Restore their files from the branch that deployed them, or, to delete their history entries (their SQL effects stay), mark them reverted:\n";
+    for (const version of extraRemote) {
+      result += `${bold(withTargetFlags(`supabase migration repair --status reverted ${version}`, targetFlags))}\n`;
+    }
   }
-  for (const version of extraLocal) {
-    result += `${bold(withTargetFlags(`supabase migration repair --status applied ${version}`, targetFlags))}\n`;
+  if (extraLocal.length > 0) {
+    const needsIncludeAll =
+      latestMatched !== undefined &&
+      extraLocal.some((version) => compareMigrationVersions(version, latestMatched) < 0);
+    const push = needsIncludeAll ? "supabase db push --include-all" : "supabase db push";
+    result +=
+      "\nLocal-only versions are usually unpushed migrations. If their SQL has not run on the target database, preview, then push them (a push also updates configured vault secrets; add --skip-vault to avoid that):\n";
+    result += `${bold(withTargetFlags(`${push} --dry-run`, targetFlags))}\n`;
+    result += `${bold(withTargetFlags(push, targetFlags))}\n`;
+    result +=
+      "\nOnly if you confirmed their SQL was already applied to the target database another way, record them without running it:\n";
+    for (const version of extraLocal) {
+      result += `${bold(withTargetFlags(`supabase migration repair --status applied ${version}`, targetFlags))}\n`;
+    }
   }
   return result;
 }
@@ -305,8 +328,12 @@ export const loadLocalVersions = (
     ),
   );
 
-/** Basename of a path, handling both `/` and `\` separators (keeps the helper pure). */
-const baseName = (filePath: string): string => filePath.split(/[\\/]/u).pop() ?? filePath;
+/** Extracts a migration version using host platform path rules. */
+export function migrationVersionFromPath(filePath: string): string {
+  const normalized = process.platform === "win32" ? filePath.replaceAll("\\", "/") : filePath;
+  const filename = normalized.slice(normalized.lastIndexOf("/") + 1);
+  return MIGRATE_FILE_PATTERN.exec(filename)?.[1] ?? "";
+}
 
 /**
  * Orders local migration paths by version so they line up with `schema_migrations`
@@ -319,59 +346,10 @@ export function sortMigrationPathsByVersion(
   localPaths: ReadonlyArray<string>,
 ): ReadonlyArray<string> {
   return [...localPaths].sort((a, b) => {
-    const versionA = MIGRATE_FILE_PATTERN.exec(baseName(a))?.[1] ?? "";
-    const versionB = MIGRATE_FILE_PATTERN.exec(baseName(b))?.[1] ?? "";
+    const versionA = migrationVersionFromPath(a);
+    const versionB = migrationVersionFromPath(b);
     return compareMigrationVersions(versionA, versionB);
   });
-}
-
-/** Outcome of `findPendingMigrations`. */
-export type PendingMigrations =
-  | { readonly kind: "pending"; readonly paths: ReadonlyArray<string> }
-  // Remote versions absent from the local directory.
-  | { readonly kind: "missing-local"; readonly versions: ReadonlyArray<string> }
-  // Out-of-order local migrations before the last remote.
-  | { readonly kind: "missing-remote"; readonly paths: ReadonlyArray<string> };
-
-/**
- * A two-pointer walk over local paths + remote versions. Returns the pending local paths, or
- * flags a remote version missing from local (`missing-local`) or an out-of-order local migration
- * (`missing-remote`). `localPaths` are full paths whose basenames match `<version>_<name>.sql`;
- * `remoteVersions` are sorted. Both sides must agree on ordering, so `localPaths` is re-sorted by
- * version.
- */
-export function findPendingMigrations(
-  localPaths: ReadonlyArray<string>,
-  remoteVersions: ReadonlyArray<string>,
-): PendingMigrations {
-  const sortedLocal = sortMigrationPathsByVersion(localPaths);
-  const unapplied: Array<string> = [];
-  const missing: Array<string> = [];
-  let i = 0;
-  let j = 0;
-  while (i < remoteVersions.length && j < sortedLocal.length) {
-    const remote = remoteVersions[i]!;
-    // `listLocalMigrations` guarantees the basename matches the pattern.
-    const local = MIGRATE_FILE_PATTERN.exec(baseName(sortedLocal[j]!))?.[1] ?? "";
-    if (remote === local) {
-      i++;
-      j++;
-    } else if (remote < local) {
-      missing.push(remote);
-      i++;
-    } else {
-      // Out-of-order local migration (older than an applied remote one).
-      unapplied.push(sortedLocal[j]!);
-      j++;
-    }
-  }
-  // Any remote versions past the end of local are also missing.
-  if (j === sortedLocal.length) {
-    for (let k = i; k < remoteVersions.length; k++) missing.push(remoteVersions[k]!);
-  }
-  if (missing.length > 0) return { kind: "missing-local", versions: missing };
-  if (unapplied.length > 0) return { kind: "missing-remote", paths: unapplied };
-  return { kind: "pending", paths: sortedLocal.slice(remoteVersions.length) };
 }
 
 /**

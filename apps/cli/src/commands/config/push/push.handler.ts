@@ -1,5 +1,9 @@
-import { fromApiProjectConfig, fromConfigDocument } from "@supabase/config";
-import { diffProjectConfig, type ConfigChange } from "@supabase/config/effect";
+import {
+  diffProjectConfig,
+  fromApiProjectConfig,
+  fromConfigDocument,
+  type ConfigChange,
+} from "@supabase/config/effect";
 import { operationDefinitions } from "@supabase/api/effect";
 import { DateTime, Effect, FileSystem, Option, Ref } from "effect";
 
@@ -413,7 +417,7 @@ export const configPush = Effect.fn("config.push")(function* (flags: ConfigPushF
             encodeDbSettingsBody({ changes, local, remote }),
             [],
             (body) =>
-              api.v1.updatePostgresConfig({ ref, ...body }).pipe(
+              api.v1.patchPostgresConfig({ ref, ...body }).pipe(
                 Effect.catch(
                   mapHttpError({
                     networkError: ConfigPushDbUpdateNetworkError,

@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Argument, Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -13,7 +13,9 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { branchesDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { branchesParentTarget } from "../branches.target.ts";
+import { CommandTarget } from "../../../shared/output/command-target.service.ts";
 
 const config = {
   name: Argument.String("name").pipe(
@@ -24,10 +26,23 @@ const config = {
 } as const;
 export type BranchesDeleteFlags = CliCommand.Command.Config.Infer<typeof config>;
 
-export const BranchesDeleteResult = Schema.Struct({
+// `branches` is parent-scoped: the project shows on its own row under the branch it targets.
+const resolveBranchesDeleteProject = (flags: BranchesDeleteFlags) =>
+  CommandTarget.use((target) => target.holdAsParent).pipe(
+    Effect.andThen(resolveProjectTarget(flags, { parent: true })),
+  );
+
+const BranchesDeleteResult = Schema.Struct({
   project_ref: Schema.String,
   message: Schema.Literal("Deleted preview branch"),
 });
+
+export const branchesDeleteDeclaration = {
+  config,
+  output: BranchesDeleteResult,
+  handler: branchesDelete,
+  resolveProject: resolveBranchesDeleteProject,
+};
 
 export const branchesDeleteCommand = Command.make("delete", config).pipe(
   Command.withDescription("Delete a preview branch by its name or ID."),
@@ -43,8 +58,7 @@ export const branchesDeleteCommand = Command.make("delete", config).pipe(
     ),
   ),
   withManagedHandler({
-    output: BranchesDeleteResult,
-    handler: branchesDelete,
+    ...branchesDeleteDeclaration,
     runtime: managementApiRuntime(["branches", "delete"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),

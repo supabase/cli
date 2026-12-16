@@ -81,7 +81,7 @@ export const feedbackDelete = Effect.fn("feedback.delete")(function* (args: Feed
       return yield* new FeedbackNotFoundError({ message: FEEDBACK_NOT_FOUND_MESSAGE });
     }
 
-    // `-o json` takes priority over `--output-format` (CLI Agent Guide invariant 6):
+    // `-o json` takes priority over `--output-format`:
     // stdout carries the machine payload only. `pretty` (or unset) falls through.
     if (outputFlagFormat === "json") {
       yield* output.raw(encodeSortedJson({ deleted: true }));

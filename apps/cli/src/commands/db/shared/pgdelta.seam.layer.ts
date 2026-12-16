@@ -6,6 +6,7 @@ import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
+import { Output } from "../../../shared/output/output.service.ts";
 import { ExperimentalFlag } from "../../../command-internal/global-flags.ts";
 import { spawnContainerCli } from "../../../command-internal/container-cli.ts";
 import { resolveDbImage } from "../../../command-internal/db-image.ts";
@@ -92,9 +93,14 @@ export const declarativeSeamLayer = Layer.effect(
       ensureLocalDatabaseStarted: Effect.gen(function* () {
         const backend = yield* currentStackBackend;
         if (backend.kind === "stack") {
-          return yield* stackEnsurePostgresOnlyStarted().pipe(
+          /* A schema command only needs the database up, so it uses a running owner on whatever
+             address it listens on. When it launches the owner itself, the configured address
+             applies. The wide-listen warning follows `db start`. */
+          return yield* Effect.gen(function* () {
+            const { warning } = yield* stackEnsurePostgresOnlyStarted({ adoptRunningOwner: true });
+            if (warning !== undefined) yield* (yield* Output).warn(warning);
+          }).pipe(
             provideStackSelector,
-            Effect.asVoid,
             Effect.scoped,
             Effect.provideContext(context),
             Effect.provideService(StackApi, stackApi),

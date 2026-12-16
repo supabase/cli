@@ -7,15 +7,12 @@ import type { DbSession } from "./db-connection.service.ts";
 import {
   createMigrationTable,
   createSeedTable,
-  findPendingMigrations,
   listRemoteMigrations,
   reconcileMigrations,
   resolveMigrationFile,
   suggestMigrationRepair,
   suggestRevertHistory,
 } from "./migration-history.ts";
-
-const mig = (version: string) => `supabase/migrations/${version}_test.sql`;
 
 /** Minimal session whose `query` fails with the given error. */
 const failingSession = (error: DbExecError): DbSession => ({
@@ -47,9 +44,26 @@ describe("reconcileMigrations", () => {
         "supabase migration repair --status reverted 20240101000000 --remote",
       );
       expect(stripAnsi(result.suggestion)).toContain(
+        "supabase db push --dry-run --remote\nsupabase db push --remote\n",
+      );
+      expect(stripAnsi(result.suggestion)).toContain(
         "supabase migration repair --status applied 20240102000000 --remote",
       );
     }
+  });
+
+  it("suggests --include-all when a local-only version precedes a matched remote one", () => {
+    const result = reconcileMigrations(["100", "300"], ["100", "200", "300"], "--remote");
+    expect(result.kind === "conflict" && stripAnsi(result.suggestion)).toContain(
+      "supabase db push --include-all --dry-run --remote\nsupabase db push --include-all --remote\n",
+    );
+  });
+
+  it("omits --include-all when only a to-be-reverted remote version is newer", () => {
+    const result = reconcileMigrations(["100", "300"], ["100", "200"], "--remote");
+    const text = result.kind === "conflict" ? stripAnsi(result.suggestion) : "";
+    expect(text).toContain("supabase db push --dry-run --remote\n");
+    expect(text).not.toContain("--include-all");
   });
 
   it("reports a conflict with an extra local migration", () => {
@@ -76,14 +90,14 @@ describe("reconcileMigrations", () => {
       ),
     ).toEqual({
       kind: "conflict",
-      suggestion: suggestMigrationRepair([], ["20260101000000"], "--remote"),
+      suggestion: suggestMigrationRepair([], ["20260101000000"], "--remote", "20260420010000"),
     });
   });
 
   it("does not pair versions that differ only in leading zeros", () => {
     expect(reconcileMigrations(["1"], ["01"], "--remote")).toEqual({
       kind: "conflict",
-      suggestion: suggestMigrationRepair(["1"], ["01"], "--remote"),
+      suggestion: suggestMigrationRepair(["1"], ["01"], "--remote", undefined),
     });
   });
 
@@ -166,65 +180,38 @@ describe("listRemoteMigrations (suppress only undefined_table)", () => {
   );
 });
 
-describe("findPendingMigrations", () => {
-  it("returns the local paths after the remote count when in sync", () => {
-    const local = ["0", "1", "2"].map(mig);
-    const result = findPendingMigrations(local, ["0"]);
-    expect(result).toEqual({ kind: "pending", paths: [mig("1"), mig("2")] });
-  });
-
-  it("is up to date when an 8-digit and a 14-digit version share a prefix (#6036)", () => {
-    const local = ["20260420010000", "20260420"].map(mig);
-    const result = findPendingMigrations(local, ["20260420", "20260420010000"]);
-    expect(result).toEqual({ kind: "pending", paths: [] });
-  });
-
-  it("flags out-of-order local migrations as missing-remote", () => {
-    // local [0,1,2,3], remote [0,2] → unapplied [1] (1 sits before applied 2).
-    const local = ["20221201000000", "20221201000001", "20221201000002", "20221201000003"].map(mig);
-    const result = findPendingMigrations(local, ["20221201000000", "20221201000002"]);
-    expect(result).toEqual({ kind: "missing-remote", paths: [mig("20221201000001")] });
-  });
-
-  it("flags a remote version absent from local as missing-local", () => {
-    // local [0,2], remote [0,1,2,3,4] → missing [1,3,4].
-    const local = ["20221201000000", "20221201000002"].map(mig);
-    const result = findPendingMigrations(local, [
-      "20221201000000",
-      "20221201000001",
-      "20221201000002",
-      "20221201000003",
-      "20221201000004",
-    ]);
-    expect(result).toEqual({
-      kind: "missing-local",
-      versions: ["20221201000001", "20221201000003", "20221201000004"],
-    });
-  });
-
-  it("prefers missing-local when both missing-local and missing-remote occur", () => {
-    // local [0,1,2,3], remote [2,4] → unapplied [0,1,3] but remote 4 missing → missing-local [4].
-    const local = ["20221201000000", "20221201000001", "20221201000002", "20221201000003"].map(mig);
-    const result = findPendingMigrations(local, ["20221201000002", "20221201000004"]);
-    expect(result).toEqual({ kind: "missing-local", versions: ["20221201000004"] });
-  });
-});
-
 describe("suggestMigrationRepair", () => {
-  it("lists reverted (remote) then applied (local) repair commands for the target", () => {
-    const out = stripAnsi(suggestMigrationRepair(["111"], ["222"], "--remote"));
-    expect(out).toContain("try repairing the migration history table:");
-    expect(out).toContain("supabase migration repair --status reverted 111 --remote");
-    expect(out).toContain("supabase migration repair --status applied 222 --remote");
+  it("reverts remote-only versions, pushes local-only ones, and offers applied last", () => {
+    const out = stripAnsi(suggestMigrationRepair(["111"], ["222"], "--remote", "100"));
+    expect(out).toBe(
+      "\nMake sure your local git repo is up-to-date. If the error persists:\n" +
+        "\nVersions that exist only on the target database. Restore their files from the branch that deployed them, or, to delete their history entries (their SQL effects stay), mark them reverted:\n" +
+        "supabase migration repair --status reverted 111 --remote\n" +
+        "\nLocal-only versions are usually unpushed migrations. If their SQL has not run on the target database, preview, then push them (a push also updates configured vault secrets; add --skip-vault to avoid that):\n" +
+        "supabase db push --dry-run --remote\n" +
+        "supabase db push --remote\n" +
+        "\nOnly if you confirmed their SQL was already applied to the target database another way, record them without running it:\n" +
+        "supabase migration repair --status applied 222 --remote\n",
+    );
+  });
+
+  it("offers no push when every difference is remote-only", () => {
+    expect(stripAnsi(suggestMigrationRepair(["111"], [], "--local", undefined))).not.toContain(
+      "db push",
+    );
+  });
+
+  it("omits the reverted section when no version exists only on the remote", () => {
+    expect(stripAnsi(suggestMigrationRepair([], ["300"], "", "200"))).not.toContain("reverted");
   });
 
   it("puts the target last in every repair command, so --remote cannot swallow a version", () => {
-    expect(stripAnsi(suggestMigrationRepair(["111"], [], "--local"))).toContain(
+    expect(stripAnsi(suggestMigrationRepair(["111"], [], "--local", undefined))).toContain(
       "supabase migration repair --status reverted 111 --local",
     );
-    expect(stripAnsi(suggestMigrationRepair([], ["222"], "--remote=<db-url>"))).toContain(
-      "supabase migration repair --status applied 222 --remote=<db-url>",
-    );
+    expect(
+      stripAnsi(suggestMigrationRepair([], ["222"], "--remote=<db-url>", undefined)),
+    ).toContain("supabase migration repair --status applied 222 --remote=<db-url>");
   });
 });
 

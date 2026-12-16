@@ -179,7 +179,7 @@ export interface PushUpdatingLineInput {
   readonly extras: ReadonlyArray<PushExtra>;
   readonly forced: ReadonlyArray<PushForced>;
   readonly originFor?: ConfigEnvOriginLookup;
-  /** The config file named in "not declared" notes; defaults to `supabase/config.toml`. */
+  /** The config file named in "not declared" notes; defaults to {@link DEFAULT_CONFIG_FILE}. */
   readonly configPath?: string;
 }
 
@@ -236,7 +236,7 @@ export interface PushNotesInput {
   readonly secretsNotSet: ReadonlyArray<ReadonlyArray<string>>;
   /** `changeSet.counts.remote_only` — hands-off, informational only. */
   readonly remoteOnly: number;
-  /** The config file named in the remote-only note; defaults to `supabase/config.toml`. */
+  /** The config file named in the remote-only note; defaults to {@link DEFAULT_CONFIG_FILE}. */
   readonly configPath?: string;
 }
 

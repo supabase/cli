@@ -29,7 +29,7 @@ import {
 import type { ReportStyle } from "./convert.format.ts";
 
 export const isSymlink = (fs: FileSystem.FileSystem, target: string) =>
-  fs.readLink(target).pipe(Effect.match({ onSuccess: () => true, onFailure: () => false }));
+  fs.readLink(target).pipe(Effect.isSuccess);
 
 /** The first of `<source>.bak`, `<source>.2.bak`, ... that does not exist yet. */
 export const freeBackupPath = Effect.fnUntraced(function* (

@@ -121,7 +121,6 @@ export const branchesGet = Effect.fn("branches.get")(function* (flags: BranchesG
     };
 
     const outputFlagFormat = Option.getOrUndefined(outputFlag);
-    const wantsEnvMap = outputFlagFormat !== undefined && outputFlagFormat !== "pretty";
     const wantsTsStructured = output.format === "json" || output.format === "stream-json";
 
     if (
@@ -177,8 +176,6 @@ export const branchesGet = Effect.fn("branches.get")(function* (flags: BranchesG
       return;
     }
 
-    // Unreachable in practice: wantsEnvMap is already true by this point.
-    void wantsEnvMap;
     yield* output.raw(encodeSortedJson(envMap));
   }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)), Effect.ensuring(telemetryState.flush));
 });

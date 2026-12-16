@@ -304,12 +304,21 @@ function expectLanguageShape(lang: TypegenLang, stdout: string) {
     case "python":
       expect(stdout).toContain("from __future__ import annotations");
       break;
+    case "json":
+      expect(JSON.parse(stdout)).toMatchObject({ tables: expect.any(Array) });
+      break;
     default:
       throw new Error(`no shape assertion for the registry language ${lang}`);
   }
 }
 
 function expectLocalSmokeTable(lang: TypegenLang, stdout: string) {
+  if (lang === "json") {
+    expect(JSON.parse(stdout).tables).toContainEqual(
+      expect.objectContaining({ schema: "public", name: "typegen_smoke" }),
+    );
+    return;
+  }
   if (lang === "typescript") {
     expect(stdout).toContain("typegen_smoke");
     return;

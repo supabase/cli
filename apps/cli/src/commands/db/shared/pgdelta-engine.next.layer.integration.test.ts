@@ -167,6 +167,7 @@ describe("pg-delta next shadow selection", () => {
           toml,
           files: [{ name: "schema.sql", sql: "create table example(id int);" }],
           noCache: false,
+          strictFunctionBodies: false,
         })
         .pipe(Effect.exit);
 
@@ -186,6 +187,7 @@ describe("pg-delta next shadow selection", () => {
           toml,
           files: [{ name: "schema.sql", sql: "create table example(id int);" }],
           noCache: true,
+          strictFunctionBodies: false,
         })
         .pipe(Effect.exit);
 

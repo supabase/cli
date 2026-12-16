@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { DEFAULT_LOCAL_S3_ACCESS_KEY_ID, DEFAULT_LOCAL_S3_SECRET_ACCESS_KEY } from "../Defaults.ts";
 import { EndpointIntent, serviceCreation } from "./Recipe.ts";
-import { databaseConnection, serviceJwt } from "./ServiceConfig.ts";
+import { databaseConnection, HeapMb, nodeHeapEnv, serviceJwt } from "./ServiceConfig.ts";
 import { type ProcessRecipeSpec } from "./ProcessRecipe.ts";
 
 const CONTAINER_SNIPPETS_ROOT = "/__supabase_snippets";
@@ -27,6 +27,7 @@ export const Config = Schema.Struct({
   secretKey: Schema.optionalKey(Schema.String),
   openaiApiKey: Schema.optionalKey(Schema.String),
   cliVersion: Schema.optionalKey(Schema.String),
+  heapMb: Schema.optionalKey(HeapMb),
 });
 
 export interface Config extends Schema.Schema.Type<typeof Config> {}
@@ -60,6 +61,7 @@ export const makeSpec = (): ProcessRecipeSpec<Creation> => ({
           creation.config.analyticsUrl !== undefined &&
             creation.config.analyticsApiKey !== undefined,
         ),
+        ...nodeHeapEnv(creation.config.heapMb),
       };
       if (creation.config.databaseUrl !== undefined) {
         // Studio encrypts a connection string from these for pg-meta; the bootstrap gives the

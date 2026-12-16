@@ -1,3 +1,4 @@
+import { ENV_CAPTURE_REGEX } from "@supabase/config/internal";
 import { Effect, FileSystem, Option, Path, Predicate } from "effect";
 import type { CliConfigKey } from "../../config/cli-config-key.ts";
 import { CliConfigKeys } from "../../config/cli-config-keys.ts";
@@ -9,8 +10,9 @@ import { jsonKindName } from "../../command-internal/html-safe-json.ts";
 
 /**
  * Shared `[auth].signing_keys_path` config-loading logic for `gen signing-key` and `gen
- * bearer-jwt`. Each caller passes its own tagged-error constructors, so the two commands keep
- * independent error hierarchies while sharing file resolution, reading, and decoding.
+ * bearer-jwt`. Each caller passes its own config-parse and decode error constructors and maps
+ * filesystem `PlatformError`s itself, so the two commands keep independent error hierarchies while
+ * sharing file resolution, reading, and decoding.
  */
 
 export type StoredSigningKeyJwk = Readonly<Record<string, unknown>>;
@@ -28,6 +30,8 @@ interface GenSigningKeysConfigPaths {
   readonly signingKeysPath: Option.Option<{
     readonly actualPath: string;
     readonly displayPath: string;
+    /** `true` while the value is still an `env()` reference (the loader keeps unset ones literal). */
+    readonly isEnvReference: boolean;
   }>;
 }
 
@@ -361,24 +365,26 @@ export const resolveSigningKeysConfigPaths = Effect.fnUntraced(function* <E>(
     configDisplayPath,
     configFormat,
     authEnabled,
-    signingKeysPath: Option.some({ actualPath: resolvedPath, displayPath }),
+    signingKeysPath: Option.some({
+      actualPath: resolvedPath,
+      displayPath,
+      isEnvReference: ENV_CAPTURE_REGEX.test(signingKeysPath),
+    }),
   } satisfies GenSigningKeysConfigPaths;
 });
 
 /**
  * Reads and JSON-decodes a `[auth].signing_keys_path` file into an array of JWK-shaped
  * records, validating the `alg` allowlist and rejecting malformed duplicate fields (see
- * {@link assertNoMalformedDuplicateJwkField}) with the established error text.
+ * {@link assertNoMalformedDuplicateJwkField}). Filesystem failures are left as `PlatformError`
+ * for the caller to map or recover.
  */
-export const readSigningKeysFile = Effect.fnUntraced(function* <E1, E2>(
+export const readSigningKeysFile = Effect.fnUntraced(function* <E>(
   actualPath: string,
-  onReadError: (message: string) => E1,
-  onDecodeError: (message: string) => E2,
+  onDecodeError: (message: string) => E,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const raw = yield* fs
-    .readFileString(actualPath)
-    .pipe(Effect.mapError((cause) => onReadError(`failed to read signing keys: ${String(cause)}`)));
+  const raw = yield* fs.readFileString(actualPath);
   const decoded = yield* Effect.try({
     try: () => parseLeadingJsonValue(raw),
     catch: (cause) => onDecodeError(`failed to decode signing keys: ${String(cause)}`),

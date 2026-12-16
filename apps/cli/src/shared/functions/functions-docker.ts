@@ -53,6 +53,8 @@ export function resolveDockerNetworkMode(input: {
   readonly explicit: string | undefined;
   readonly envNetworkId: string | undefined;
   readonly projectId: string;
+  /** The existing db container's network, used when the flag is absent and the env names none. */
+  readonly existingDbNetworkId?: string;
 }): string {
   if (input.explicit !== undefined) {
     return input.explicit.length > 0 ? input.explicit : localDockerId("network", input.projectId);
@@ -60,7 +62,7 @@ export function resolveDockerNetworkMode(input: {
   if (input.envNetworkId !== undefined && input.envNetworkId.length > 0) {
     return input.envNetworkId;
   }
-  return localDockerId("network", input.projectId);
+  return input.existingDbNetworkId ?? localDockerId("network", input.projectId);
 }
 
 const dockerCliProjectLabel = "com.supabase.cli.project";
@@ -69,7 +71,19 @@ const dockerComposeProjectLabel = "com.docker.compose.project";
 export function dockerProjectLabels(projectId: string) {
   return {
     [dockerCliProjectLabel]: projectId,
-    [dockerComposeProjectLabel]: projectId,
+    /* Compose lowercases `-p`; the prefix keeps a user's own compose project, named after the
+       directory like project_id, from adopting or removing the stack. */
+    [dockerComposeProjectLabel]: `supabase_${projectId.toLowerCase()}`,
+  };
+}
+
+/* The rest of the label set Docker Desktop's group Stop (`docker compose -p <project> stop`)
+   selects on; Compose only checks that config-hash is present. */
+export function dockerComposeServiceLabels(service: string) {
+  return {
+    "com.docker.compose.service": service,
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.config-hash": "supabase-cli",
   };
 }
 

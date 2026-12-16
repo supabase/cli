@@ -210,7 +210,7 @@ export const discoverComputeNames = Effect.fn("Compute.discoverNames")(function*
   for (const entry of entries) {
     // Only a name that vanished between the listing and this stat is skipped.
     const info = yield* fs.stat(path.join(project.computeDir, entry)).pipe(
-      Effect.map(Option.some),
+      Effect.asSome,
       Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
     );
     if (Option.isSome(info) && info.value.type === "Directory") {

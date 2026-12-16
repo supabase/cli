@@ -10,7 +10,7 @@ import { muted, plainOf, rich, withTone } from "../ui/text.ts";
 import type { Rich, Text } from "../ui/text.ts";
 
 /**
- * What a column holds, which decides its terminal styling (see docs/adr/0035-cli-colour-system.md):
+ * What a column holds, which decides its terminal styling (see docs/adr/0036-cli-colour-system.md):
  * `primary` is what the row is (bold), `id` is something people copy (plain, never shortened),
  * `status` is an API state (`● Label` in its tone), `meta` is supporting detail (dim), `time` is
  * a timestamp shown as an age (`3d ago`), and `data` is query output shown exactly as returned.
@@ -68,7 +68,7 @@ const titleCase = (header: string): string =>
 
 /**
  * Renders a table: borderless with a green Title Case header on a terminal, and the established
- * `|`-separated format when piped so scripts keep working. See docs/adr/0035-cli-colour-system.md.
+ * `|`-separated format when piped so scripts keep working. See docs/adr/0036-cli-colour-system.md.
  */
 export function renderGlamourTable(
   headers: ReadonlyArray<TableHeader>,

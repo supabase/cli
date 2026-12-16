@@ -3,8 +3,10 @@ import { Effect, Option } from "effect";
 
 import { CommandPlatformApi } from "../auth/command-platform-api.service.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
+import { agentDetected } from "./agent-mode.ts";
 import { OutputFlag } from "./global-flags.ts";
 import { requireHostedMutationConsent } from "./hosted-consent/hosted-consent.ts";
+import { emitNudge } from "./nudge.ts";
 import type { HostedMutationConsent } from "./hosted-consent/hosted-consent.token.ts";
 import { Output } from "../shared/output/output.service.ts";
 import { detailRows } from "../shared/output/gutter.ts";
@@ -15,7 +17,7 @@ import {
   shapeString,
   shapeStruct,
 } from "./struct-output.encoders.ts";
-import { planGateFromResponse, sanitizeErrorBody } from "./http-errors.ts";
+import { markPlanGateLink, planGateFromResponse, sanitizeErrorBody } from "./http-errors.ts";
 import {
   ProjectsCreateNetworkError,
   ProjectsCreateUnexpectedStatusError,
@@ -25,6 +27,7 @@ import {
   createdProjectNotice,
   readProjectField,
   renderCreatedProject,
+  renderProjectCreateNextSteps,
   renderProjectCreateTable,
 } from "../commands/projects/projects.format.ts";
 import {
@@ -64,6 +67,8 @@ export interface ProjectCreateInput {
    * `bootstrap` suppresses it since it emits its own top-level result instead.
    */
   readonly emitStructuredResult: boolean;
+  /** Shows coding agents follow-up commands; `bootstrap` leaves it off and continues its own setup. */
+  readonly showAgentNextSteps?: boolean;
   /** Proof the caller already confirmed the create; without it the core asks before the POST. */
   readonly consent?: HostedMutationConsent;
 }
@@ -160,7 +165,7 @@ export const projectCreateCore = Effect.fn("ProjectCreate.run")(function* (
     return yield* new ProjectsCreateUnexpectedStatusError({
       status: response.status,
       body: errorBody,
-      message: `Unexpected error creating project: ${errorBody}`,
+      message: `Unexpected error creating project: ${markPlanGateLink(errorBody, response.status, rawBody)}`,
       ...planGateFromResponse(response.status, rawBody),
     });
   }
@@ -180,8 +185,17 @@ export const projectCreateCore = Effect.fn("ProjectCreate.run")(function* (
 
   const projectUrl = `${dashboardUrlForProfile(cliSettings.profile)}/project/${id}`;
   const outputFlagFormat = Option.getOrUndefined(outputFlag);
-  if (output.format === "text" && outputFlagFormat === undefined) {
-    yield* output.raw(createdProjectNotice(projectUrl), "stderr");
+  const terminalText = output.format === "text" && outputFlagFormat === undefined;
+  yield* output.raw(
+    terminalText ? createdProjectNotice(projectUrl) : `Created a new project at ${projectUrl}\n`,
+    "stderr",
+  );
+
+  if (input.showAgentNextSteps && id.length > 0 && (yield* agentDetected)) {
+    yield* emitNudge(renderProjectCreateNextSteps(id, cliSettings.projectHost));
+  }
+
+  if (terminalText) {
     yield* output.raw(
       renderCreatedProject(created, {
         name: result.name || name,
@@ -191,9 +205,6 @@ export const projectCreateCore = Effect.fn("ProjectCreate.run")(function* (
     );
     return result;
   }
-  // Printed to stderr for every other output format.
-  yield* output.raw(`Created a new project at ${projectUrl}\n`, "stderr");
-
   if (outputFlagFormat === "json") {
     yield* output.raw(encodeSortedJson(created));
     return result;

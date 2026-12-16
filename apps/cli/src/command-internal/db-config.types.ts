@@ -29,8 +29,10 @@ export interface DbConnectionInput {
   readonly resolveVaultSecrets?: boolean;
   /** Set when the command binds `--password`, so the withheld-password notice can name it. */
   readonly hasPasswordFlag?: boolean;
-  /** A `--yes`-sourced `Some` lets the retry clear bans; else `LinkedDbNetworkBannedError`. */
+  /** Outside a dry run, a `--yes`-sourced `Some` lets the retry remove bans that appeared while connecting; else `LinkedDbNetworkBannedError`. */
   readonly networkBanRemoval: Option.Option<HostedMutationConsent>;
+  /** Under `--dry-run` the connection never removes network bans, whatever `networkBanRemoval` holds. */
+  readonly dryRun?: boolean;
 }
 
 export interface ResolvedDbConnection extends ResolvedDbConfig {

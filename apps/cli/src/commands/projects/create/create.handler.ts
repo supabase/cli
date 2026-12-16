@@ -60,6 +60,7 @@ export const projectsCreate = Effect.fn("projects.create")(function* (flags: Pro
       postgresEngine,
       templateUrl: undefined,
       emitStructuredResult: true,
+      showAgentNextSteps: true,
     });
     yield* Ref.set(createdRef, ref.length > 0 ? Option.some(ref) : Option.none());
   }).pipe(

@@ -162,7 +162,7 @@ export const ssoAdd = Effect.fn("sso.add")(function* (flags: SsoAddFlags) {
     const reconciledTokenForAux =
       reconciledTokenCached === undefined
         ? Effect.as(Effect.void, undefined)
-        : Effect.orElseSucceed(reconciledTokenCached, () =>
+        : Effect.orElseSucceed(Effect.interruptible(reconciledTokenCached), () =>
             Option.none<Redacted.Redacted<string>>(),
           );
 

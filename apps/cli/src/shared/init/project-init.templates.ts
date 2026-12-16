@@ -512,6 +512,15 @@ export const INIT_GITIGNORE_TEMPLATE = `# Supabase
 .env.*.local
 `;
 
+export const INIT_README_TEMPLATE = `# Supabase
+
+This directory holds the local configuration for your Supabase project, along with the migrations, functions, and seed data you add over time. Commit it to version control, but leave out local CLI state such as \`.temp/\` and any file with secrets, like \`functions/.env\`.
+
+Run \`supabase --help\` to see what the CLI can do, or read the [local development guide](https://supabase.com/docs/guides/local-development).
+
+[Supabase](https://supabase.com) is an open source Postgres development platform.
+`;
+
 export const VSCODE_EXTENSIONS_TEMPLATE = `{
   "recommendations": ["denoland.vscode-deno"]
 }
@@ -568,8 +577,10 @@ const initOrioledbVersion = (): string =>
     .toSorted(postgresVersionCompare)
     .at(-1) ?? "";
 
-const EXPERIMENTAL_STACK_INIT_FLAG = `    // Use the new local stack backend for start, stop, and status, and for --local targets of db, migration, test db, gen types, inspect, and pull.
-    "stack": true,
+const EXPERIMENTAL_STACK_INIT_FLAG = `    "stack": {
+      // Use the new local stack backend for start, stop, and status, and for --local targets of db, migration, test db, gen types, inspect, and pull.
+      "enabled": true,
+    },
 `;
 
 // Default ports omitted so the stack is not pinned to Docker-era values. Each block is a

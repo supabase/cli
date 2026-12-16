@@ -564,6 +564,7 @@ const stackFailureKindActionability = {
     ...actionability.runtimeCrash,
     fingerprint_suffix: "database_bootstrap",
   },
+  "preload-excluded": { ...actionability.invalidConfig, fingerprint_suffix: "stack_configuration" },
   configuration: { ...actionability.invalidConfig, fingerprint_suffix: "stack_configuration" },
   state: { ...actionability.invalidConfig, fingerprint_suffix: "state_file" },
   "filesystem-permission": { ...actionability.permission, fingerprint_suffix: "filesystem" },
@@ -1248,19 +1249,22 @@ const defectSystemErrorCodes = new Set([
 const ownValue = (record: object, key: string): unknown =>
   Object.getOwnPropertyDescriptor(record, key)?.value;
 
-const platformErrorReasons: ReadonlySet<string> = new Set<PlatformError.SystemErrorTag>([
-  "AlreadyExists",
-  "BadResource",
-  "Busy",
-  "InvalidData",
-  "NotFound",
-  "PermissionDenied",
-  "TimedOut",
-  "UnexpectedEof",
-  "Unknown",
-  "WouldBlock",
-  "WriteZero",
-]);
+const platformErrorReasons: ReadonlySet<string> = new Set(
+  Object.keys({
+    AlreadyExists: true,
+    BadResource: true,
+    Busy: true,
+    DirectoryNotEmpty: true,
+    InvalidData: true,
+    NotFound: true,
+    PermissionDenied: true,
+    TimedOut: true,
+    UnexpectedEof: true,
+    Unknown: true,
+    WouldBlock: true,
+    WriteZero: true,
+  } satisfies Record<PlatformError.SystemErrorTag, true>),
+);
 
 // The Effect platform services, and the CLI's stdin reader, that raise PlatformError for local I/O.
 const platformErrorModules: ReadonlySet<string> = new Set([

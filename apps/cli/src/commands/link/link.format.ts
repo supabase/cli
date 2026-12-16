@@ -17,7 +17,11 @@ export const linkDirectoryRow = (workdir: string): string =>
     next: `${detailRows([["Directory", displayWorkdir(workdir), "middle"]], process.stderr)}\n`,
   });
 
-/** What `link` prints once the link is written. */
+/** The established line `link` ends with; the next look shows {@link linkedLines} instead. */
+export const finishedLine = (): string | undefined =>
+  byLook({ current: "Finished supabase link.", next: undefined }, process.stdout);
+
+/** What the next look prints once the link is written. */
 export const linkedLines = (facts: {
   readonly ref: string;
   readonly projectName: string | undefined;
@@ -26,7 +30,7 @@ export const linkedLines = (facts: {
 }): string =>
   byLook(
     {
-      current: "Finished supabase link.\n",
+      current: "",
       next:
         outcomeLine(`Linked to ${facts.branchName ?? facts.projectName ?? facts.ref}`) +
         detailRows([

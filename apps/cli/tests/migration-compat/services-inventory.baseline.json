@@ -1,0 +1,262 @@
+{
+  "revision": "3ae404dd3d8578fee94669d7909e487112b5e6f5",
+  "argv": ["services", "--workdir", "<workdir>"],
+  "cases": {
+    "legacy/linked/env": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ServicesEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-14T19:18:53.772Z\"}\n",
+      "stderr": "WARNING: You are running different service versions locally than your linked project:\nsupabase/postgres:17.12.0.006 => 17.6.1.200\nRun supabase link to update them.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "legacy/linked/table": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-14T19:18:54.126Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/default/json": {
+      "exitCode": 0,
+      "stdout": "{\"services\":[{\"name\":\"supabase/postgres\",\"local\":\"17.12.0.006\",\"remote\":\"\"},{\"name\":\"supabase/gotrue\",\"local\":\"v2.199.0\",\"remote\":\"\"},{\"name\":\"postgrest/postgrest\",\"local\":\"v16.8\",\"remote\":\"\"},{\"name\":\"supabase/realtime\",\"local\":\"v2.190.16\",\"remote\":\"\"},{\"name\":\"supabase/storage-api\",\"local\":\"v1.109.3\",\"remote\":\"\"},{\"name\":\"supabase/edge-runtime\",\"local\":\"v1.81.0\",\"remote\":\"\"},{\"name\":\"supabase/studio\",\"local\":\"2026.12.14-sha-342e6e2\",\"remote\":\"\"},{\"name\":\"supabase/postgres-meta\",\"local\":\"v1.1.1\",\"remote\":\"\"},{\"name\":\"supabase/logflare\",\"local\":\"1.50.15\",\"remote\":\"\"},{\"name\":\"supabase/supavisor\",\"local\":\"2.10.5\",\"remote\":\"\"}],\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/pretty/json": {
+      "exitCode": 0,
+      "stdout": "{\"services\":[{\"name\":\"supabase/postgres\",\"local\":\"17.12.0.006\",\"remote\":\"\"},{\"name\":\"supabase/gotrue\",\"local\":\"v2.199.0\",\"remote\":\"\"},{\"name\":\"postgrest/postgrest\",\"local\":\"v16.8\",\"remote\":\"\"},{\"name\":\"supabase/realtime\",\"local\":\"v2.190.16\",\"remote\":\"\"},{\"name\":\"supabase/storage-api\",\"local\":\"v1.109.3\",\"remote\":\"\"},{\"name\":\"supabase/edge-runtime\",\"local\":\"v1.81.0\",\"remote\":\"\"},{\"name\":\"supabase/studio\",\"local\":\"2026.12.14-sha-342e6e2\",\"remote\":\"\"},{\"name\":\"supabase/postgres-meta\",\"local\":\"v1.1.1\",\"remote\":\"\"},{\"name\":\"supabase/logflare\",\"local\":\"1.50.15\",\"remote\":\"\"},{\"name\":\"supabase/supavisor\",\"local\":\"2.10.5\",\"remote\":\"\"}],\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/json/json": {
+      "exitCode": 0,
+      "stdout": "[\n  {\n    \"local\": \"17.12.0.006\",\n    \"name\": \"supabase/postgres\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v2.199.0\",\n    \"name\": \"supabase/gotrue\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v16.8\",\n    \"name\": \"postgrest/postgrest\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v2.190.16\",\n    \"name\": \"supabase/realtime\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.109.3\",\n    \"name\": \"supabase/storage-api\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.81.0\",\n    \"name\": \"supabase/edge-runtime\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"2026.12.14-sha-342e6e2\",\n    \"name\": \"supabase/studio\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.1.1\",\n    \"name\": \"supabase/postgres-meta\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"1.50.15\",\n    \"name\": \"supabase/logflare\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"2.10.5\",\n    \"name\": \"supabase/supavisor\",\n    \"remote\": \"\"\n  }\n]\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/toml/json": {
+      "exitCode": 0,
+      "stdout": "[[services]]\n  Name = \"supabase/postgres\"\n  Local = \"17.12.0.006\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/gotrue\"\n  Local = \"v2.199.0\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"postgrest/postgrest\"\n  Local = \"v16.8\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/realtime\"\n  Local = \"v2.190.16\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/storage-api\"\n  Local = \"v1.109.3\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/edge-runtime\"\n  Local = \"v1.81.0\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/studio\"\n  Local = \"2026.12.14-sha-342e6e2\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/postgres-meta\"\n  Local = \"v1.1.1\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/logflare\"\n  Local = \"1.50.15\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/supavisor\"\n  Local = \"2.10.5\"\n  Remote = \"\"\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/yaml/json": {
+      "exitCode": 0,
+      "stdout": "- name: supabase/postgres\n  local: 17.12.0.006\n  remote: \"\"\n- name: supabase/gotrue\n  local: v2.199.0\n  remote: \"\"\n- name: postgrest/postgrest\n  local: v16.8\n  remote: \"\"\n- name: supabase/realtime\n  local: v2.190.16\n  remote: \"\"\n- name: supabase/storage-api\n  local: v1.109.3\n  remote: \"\"\n- name: supabase/edge-runtime\n  local: v1.81.0\n  remote: \"\"\n- name: supabase/studio\n  local: 2026.12.14-sha-342e6e2\n  remote: \"\"\n- name: supabase/postgres-meta\n  local: v1.1.1\n  remote: \"\"\n- name: supabase/logflare\n  local: 1.50.15\n  remote: \"\"\n- name: supabase/supavisor\n  local: 2.10.5\n  remote: \"\"\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/env/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ServicesEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/table/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/csv/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"csv\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/default/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"services\":[{\"name\":\"supabase/postgres\",\"local\":\"17.12.0.006\",\"remote\":\"\"},{\"name\":\"supabase/gotrue\",\"local\":\"v2.199.0\",\"remote\":\"\"},{\"name\":\"postgrest/postgrest\",\"local\":\"v16.8\",\"remote\":\"\"},{\"name\":\"supabase/realtime\",\"local\":\"v2.190.16\",\"remote\":\"\"},{\"name\":\"supabase/storage-api\",\"local\":\"v1.109.3\",\"remote\":\"\"},{\"name\":\"supabase/edge-runtime\",\"local\":\"v1.81.0\",\"remote\":\"\"},{\"name\":\"supabase/studio\",\"local\":\"2026.12.14-sha-342e6e2\",\"remote\":\"\"},{\"name\":\"supabase/postgres-meta\",\"local\":\"v1.1.1\",\"remote\":\"\"},{\"name\":\"supabase/logflare\",\"local\":\"1.50.15\",\"remote\":\"\"},{\"name\":\"supabase/supavisor\",\"local\":\"2.10.5\",\"remote\":\"\"}],\"message\":\"\"},\"timestamp\":\"2026-12-14T19:18:55.321Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/pretty/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"services\":[{\"name\":\"supabase/postgres\",\"local\":\"17.12.0.006\",\"remote\":\"\"},{\"name\":\"supabase/gotrue\",\"local\":\"v2.199.0\",\"remote\":\"\"},{\"name\":\"postgrest/postgrest\",\"local\":\"v16.8\",\"remote\":\"\"},{\"name\":\"supabase/realtime\",\"local\":\"v2.190.16\",\"remote\":\"\"},{\"name\":\"supabase/storage-api\",\"local\":\"v1.109.3\",\"remote\":\"\"},{\"name\":\"supabase/edge-runtime\",\"local\":\"v1.81.0\",\"remote\":\"\"},{\"name\":\"supabase/studio\",\"local\":\"2026.12.14-sha-342e6e2\",\"remote\":\"\"},{\"name\":\"supabase/postgres-meta\",\"local\":\"v1.1.1\",\"remote\":\"\"},{\"name\":\"supabase/logflare\",\"local\":\"1.50.15\",\"remote\":\"\"},{\"name\":\"supabase/supavisor\",\"local\":\"2.10.5\",\"remote\":\"\"}],\"message\":\"\"},\"timestamp\":\"2026-12-14T19:18:55.430Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/json/stream-json": {
+      "exitCode": 0,
+      "stdout": "[\n  {\n    \"local\": \"17.12.0.006\",\n    \"name\": \"supabase/postgres\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v2.199.0\",\n    \"name\": \"supabase/gotrue\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v16.8\",\n    \"name\": \"postgrest/postgrest\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v2.190.16\",\n    \"name\": \"supabase/realtime\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.109.3\",\n    \"name\": \"supabase/storage-api\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.81.0\",\n    \"name\": \"supabase/edge-runtime\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"2026.12.14-sha-342e6e2\",\n    \"name\": \"supabase/studio\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.1.1\",\n    \"name\": \"supabase/postgres-meta\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"1.50.15\",\n    \"name\": \"supabase/logflare\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"2.10.5\",\n    \"name\": \"supabase/supavisor\",\n    \"remote\": \"\"\n  }\n]\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/toml/stream-json": {
+      "exitCode": 0,
+      "stdout": "[[services]]\n  Name = \"supabase/postgres\"\n  Local = \"17.12.0.006\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/gotrue\"\n  Local = \"v2.199.0\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"postgrest/postgrest\"\n  Local = \"v16.8\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/realtime\"\n  Local = \"v2.190.16\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/storage-api\"\n  Local = \"v1.109.3\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/edge-runtime\"\n  Local = \"v1.81.0\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/studio\"\n  Local = \"2026.12.14-sha-342e6e2\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/postgres-meta\"\n  Local = \"v1.1.1\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/logflare\"\n  Local = \"1.50.15\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"supabase/supavisor\"\n  Local = \"2.10.5\"\n  Remote = \"\"\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/yaml/stream-json": {
+      "exitCode": 0,
+      "stdout": "- name: supabase/postgres\n  local: 17.12.0.006\n  remote: \"\"\n- name: supabase/gotrue\n  local: v2.199.0\n  remote: \"\"\n- name: postgrest/postgrest\n  local: v16.8\n  remote: \"\"\n- name: supabase/realtime\n  local: v2.190.16\n  remote: \"\"\n- name: supabase/storage-api\n  local: v1.109.3\n  remote: \"\"\n- name: supabase/edge-runtime\n  local: v1.81.0\n  remote: \"\"\n- name: supabase/studio\n  local: 2026.12.14-sha-342e6e2\n  remote: \"\"\n- name: supabase/postgres-meta\n  local: v1.1.1\n  remote: \"\"\n- name: supabase/logflare\n  local: 1.50.15\n  remote: \"\"\n- name: supabase/supavisor\n  local: 2.10.5\n  remote: \"\"\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/env/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ServicesEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-14T19:18:55.877Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/table/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-14T19:18:55.977Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/csv/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"csv\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-14T19:18:56.076Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/table": {
+      "exitCode": 0,
+      "stdout": "\n  \n   SERVICE IMAGE          | LOCAL                  | LINKED \n  ------------------------|------------------------|--------\n   supabase/postgres      | 17.12.0.006            | -      \n   supabase/gotrue        | v2.199.0               | -      \n   postgrest/postgrest    | v16.8                  | -      \n   supabase/realtime      | v2.190.16              | -      \n   supabase/storage-api   | v1.109.3               | -      \n   supabase/edge-runtime  | v1.81.0                | -      \n   supabase/studio        | 2026.12.14-sha-342e6e2 | -      \n   supabase/postgres-meta | v1.1.1                 | -      \n   supabase/logflare      | 1.50.15                | -      \n   supabase/supavisor     | 2.10.5                 | -      \n\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/linked/env": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ServicesEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-14T19:18:56.292Z\"}\n",
+      "stderr": "WARNING: The stack service versions differ from your linked project:\nghcr.io/supabase/cli/postgres:17.12.0.008 => 17.6.1.200\nRun supabase link to update services set to linked (the default) in supabase/supabase.lock; services pinned in [local.services] keep their version.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stack/linked/table": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-14T19:18:56.388Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/default/json": {
+      "exitCode": 0,
+      "stdout": "{\"services\":[{\"name\":\"ghcr.io/supabase/cli/postgres\",\"local\":\"17.12.0.008\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/postgrest\",\"local\":\"v16.8\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/auth\",\"local\":\"v2.199.0\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/realtime\",\"local\":\"v2.190.16\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/storage\",\"local\":\"v1.109.3\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/imgproxy\",\"local\":\"v4.0.26\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/edge-runtime\",\"local\":\"v1.81.0\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/studio\",\"local\":\"2026.12.14-sha-342e6e2\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/pgmeta\",\"local\":\"v1.1.1\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/mailpit\",\"local\":\"v1.31.3\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/analytics\",\"local\":\"v1.50.15\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/pooler\",\"local\":\"v2.10.5\",\"remote\":\"\"}],\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/pretty/json": {
+      "exitCode": 0,
+      "stdout": "{\"services\":[{\"name\":\"ghcr.io/supabase/cli/postgres\",\"local\":\"17.12.0.008\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/postgrest\",\"local\":\"v16.8\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/auth\",\"local\":\"v2.199.0\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/realtime\",\"local\":\"v2.190.16\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/storage\",\"local\":\"v1.109.3\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/imgproxy\",\"local\":\"v4.0.26\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/edge-runtime\",\"local\":\"v1.81.0\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/studio\",\"local\":\"2026.12.14-sha-342e6e2\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/pgmeta\",\"local\":\"v1.1.1\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/mailpit\",\"local\":\"v1.31.3\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/analytics\",\"local\":\"v1.50.15\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/pooler\",\"local\":\"v2.10.5\",\"remote\":\"\"}],\"message\":\"\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/json/json": {
+      "exitCode": 0,
+      "stdout": "[\n  {\n    \"local\": \"17.12.0.008\",\n    \"name\": \"ghcr.io/supabase/cli/postgres\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v16.8\",\n    \"name\": \"ghcr.io/supabase/cli/postgrest\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v2.199.0\",\n    \"name\": \"ghcr.io/supabase/cli/auth\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v2.190.16\",\n    \"name\": \"ghcr.io/supabase/cli/realtime\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.109.3\",\n    \"name\": \"ghcr.io/supabase/cli/storage\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v4.0.26\",\n    \"name\": \"ghcr.io/supabase/cli/imgproxy\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.81.0\",\n    \"name\": \"ghcr.io/supabase/cli/edge-runtime\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"2026.12.14-sha-342e6e2\",\n    \"name\": \"ghcr.io/supabase/cli/studio\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.1.1\",\n    \"name\": \"ghcr.io/supabase/cli/pgmeta\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.31.3\",\n    \"name\": \"ghcr.io/supabase/cli/mailpit\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.50.15\",\n    \"name\": \"ghcr.io/supabase/cli/analytics\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v2.10.5\",\n    \"name\": \"ghcr.io/supabase/cli/pooler\",\n    \"remote\": \"\"\n  }\n]\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/toml/json": {
+      "exitCode": 0,
+      "stdout": "[[services]]\n  Name = \"ghcr.io/supabase/cli/postgres\"\n  Local = \"17.12.0.008\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/postgrest\"\n  Local = \"v16.8\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/auth\"\n  Local = \"v2.199.0\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/realtime\"\n  Local = \"v2.190.16\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/storage\"\n  Local = \"v1.109.3\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/imgproxy\"\n  Local = \"v4.0.26\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/edge-runtime\"\n  Local = \"v1.81.0\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/studio\"\n  Local = \"2026.12.14-sha-342e6e2\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/pgmeta\"\n  Local = \"v1.1.1\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/mailpit\"\n  Local = \"v1.31.3\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/analytics\"\n  Local = \"v1.50.15\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/pooler\"\n  Local = \"v2.10.5\"\n  Remote = \"\"\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/yaml/json": {
+      "exitCode": 0,
+      "stdout": "- name: ghcr.io/supabase/cli/postgres\n  local: 17.12.0.008\n  remote: \"\"\n- name: ghcr.io/supabase/cli/postgrest\n  local: v16.8\n  remote: \"\"\n- name: ghcr.io/supabase/cli/auth\n  local: v2.199.0\n  remote: \"\"\n- name: ghcr.io/supabase/cli/realtime\n  local: v2.190.16\n  remote: \"\"\n- name: ghcr.io/supabase/cli/storage\n  local: v1.109.3\n  remote: \"\"\n- name: ghcr.io/supabase/cli/imgproxy\n  local: v4.0.26\n  remote: \"\"\n- name: ghcr.io/supabase/cli/edge-runtime\n  local: v1.81.0\n  remote: \"\"\n- name: ghcr.io/supabase/cli/studio\n  local: 2026.12.14-sha-342e6e2\n  remote: \"\"\n- name: ghcr.io/supabase/cli/pgmeta\n  local: v1.1.1\n  remote: \"\"\n- name: ghcr.io/supabase/cli/mailpit\n  local: v1.31.3\n  remote: \"\"\n- name: ghcr.io/supabase/cli/analytics\n  local: v1.50.15\n  remote: \"\"\n- name: ghcr.io/supabase/cli/pooler\n  local: v2.10.5\n  remote: \"\"\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/env/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ServicesEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/table/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/csv/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"csv\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/default/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"services\":[{\"name\":\"ghcr.io/supabase/cli/postgres\",\"local\":\"17.12.0.008\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/postgrest\",\"local\":\"v16.8\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/auth\",\"local\":\"v2.199.0\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/realtime\",\"local\":\"v2.190.16\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/storage\",\"local\":\"v1.109.3\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/imgproxy\",\"local\":\"v4.0.26\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/edge-runtime\",\"local\":\"v1.81.0\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/studio\",\"local\":\"2026.12.14-sha-342e6e2\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/pgmeta\",\"local\":\"v1.1.1\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/mailpit\",\"local\":\"v1.31.3\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/analytics\",\"local\":\"v1.50.15\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/pooler\",\"local\":\"v2.10.5\",\"remote\":\"\"}],\"message\":\"\"},\"timestamp\":\"2026-12-14T19:18:57.327Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/pretty/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"services\":[{\"name\":\"ghcr.io/supabase/cli/postgres\",\"local\":\"17.12.0.008\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/postgrest\",\"local\":\"v16.8\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/auth\",\"local\":\"v2.199.0\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/realtime\",\"local\":\"v2.190.16\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/storage\",\"local\":\"v1.109.3\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/imgproxy\",\"local\":\"v4.0.26\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/edge-runtime\",\"local\":\"v1.81.0\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/studio\",\"local\":\"2026.12.14-sha-342e6e2\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/pgmeta\",\"local\":\"v1.1.1\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/mailpit\",\"local\":\"v1.31.3\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/analytics\",\"local\":\"v1.50.15\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/pooler\",\"local\":\"v2.10.5\",\"remote\":\"\"}],\"message\":\"\"},\"timestamp\":\"2026-12-14T19:18:57.437Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/json/stream-json": {
+      "exitCode": 0,
+      "stdout": "[\n  {\n    \"local\": \"17.12.0.008\",\n    \"name\": \"ghcr.io/supabase/cli/postgres\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v16.8\",\n    \"name\": \"ghcr.io/supabase/cli/postgrest\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v2.199.0\",\n    \"name\": \"ghcr.io/supabase/cli/auth\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v2.190.16\",\n    \"name\": \"ghcr.io/supabase/cli/realtime\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.109.3\",\n    \"name\": \"ghcr.io/supabase/cli/storage\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v4.0.26\",\n    \"name\": \"ghcr.io/supabase/cli/imgproxy\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.81.0\",\n    \"name\": \"ghcr.io/supabase/cli/edge-runtime\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"2026.12.14-sha-342e6e2\",\n    \"name\": \"ghcr.io/supabase/cli/studio\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.1.1\",\n    \"name\": \"ghcr.io/supabase/cli/pgmeta\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.31.3\",\n    \"name\": \"ghcr.io/supabase/cli/mailpit\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v1.50.15\",\n    \"name\": \"ghcr.io/supabase/cli/analytics\",\n    \"remote\": \"\"\n  },\n  {\n    \"local\": \"v2.10.5\",\n    \"name\": \"ghcr.io/supabase/cli/pooler\",\n    \"remote\": \"\"\n  }\n]\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/toml/stream-json": {
+      "exitCode": 0,
+      "stdout": "[[services]]\n  Name = \"ghcr.io/supabase/cli/postgres\"\n  Local = \"17.12.0.008\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/postgrest\"\n  Local = \"v16.8\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/auth\"\n  Local = \"v2.199.0\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/realtime\"\n  Local = \"v2.190.16\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/storage\"\n  Local = \"v1.109.3\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/imgproxy\"\n  Local = \"v4.0.26\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/edge-runtime\"\n  Local = \"v1.81.0\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/studio\"\n  Local = \"2026.12.14-sha-342e6e2\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/pgmeta\"\n  Local = \"v1.1.1\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/mailpit\"\n  Local = \"v1.31.3\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/analytics\"\n  Local = \"v1.50.15\"\n  Remote = \"\"\n\n[[services]]\n  Name = \"ghcr.io/supabase/cli/pooler\"\n  Local = \"v2.10.5\"\n  Remote = \"\"\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/yaml/stream-json": {
+      "exitCode": 0,
+      "stdout": "- name: ghcr.io/supabase/cli/postgres\n  local: 17.12.0.008\n  remote: \"\"\n- name: ghcr.io/supabase/cli/postgrest\n  local: v16.8\n  remote: \"\"\n- name: ghcr.io/supabase/cli/auth\n  local: v2.199.0\n  remote: \"\"\n- name: ghcr.io/supabase/cli/realtime\n  local: v2.190.16\n  remote: \"\"\n- name: ghcr.io/supabase/cli/storage\n  local: v1.109.3\n  remote: \"\"\n- name: ghcr.io/supabase/cli/imgproxy\n  local: v4.0.26\n  remote: \"\"\n- name: ghcr.io/supabase/cli/edge-runtime\n  local: v1.81.0\n  remote: \"\"\n- name: ghcr.io/supabase/cli/studio\n  local: 2026.12.14-sha-342e6e2\n  remote: \"\"\n- name: ghcr.io/supabase/cli/pgmeta\n  local: v1.1.1\n  remote: \"\"\n- name: ghcr.io/supabase/cli/mailpit\n  local: v1.31.3\n  remote: \"\"\n- name: ghcr.io/supabase/cli/analytics\n  local: v1.50.15\n  remote: \"\"\n- name: ghcr.io/supabase/cli/pooler\n  local: v2.10.5\n  remote: \"\"\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/env/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ServicesEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-14T19:18:57.870Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/table/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-14T19:18:57.958Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/csv/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"csv\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-14T19:18:58.072Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stack/table": {
+      "exitCode": 0,
+      "stdout": "\n  \n   SERVICE IMAGE                     | LOCAL                  | LINKED \n  -----------------------------------|------------------------|--------\n   ghcr.io/supabase/cli/postgres     | 17.12.0.008            | -      \n   ghcr.io/supabase/cli/postgrest    | v16.8                  | -      \n   ghcr.io/supabase/cli/auth         | v2.199.0               | -      \n   ghcr.io/supabase/cli/realtime     | v2.190.16              | -      \n   ghcr.io/supabase/cli/storage      | v1.109.3               | -      \n   ghcr.io/supabase/cli/imgproxy     | v4.0.26                | -      \n   ghcr.io/supabase/cli/edge-runtime | v1.81.0                | -      \n   ghcr.io/supabase/cli/studio       | 2026.12.14-sha-342e6e2 | -      \n   ghcr.io/supabase/cli/pgmeta       | v1.1.1                 | -      \n   ghcr.io/supabase/cli/mailpit      | v1.31.3                | -      \n   ghcr.io/supabase/cli/analytics    | v1.50.15               | -      \n   ghcr.io/supabase/cli/pooler       | v2.10.5                | -      \n\n",
+      "stderr": "",
+      "requests": []
+    },
+    "legacy/linked/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"services\":[{\"name\":\"supabase/postgres\",\"local\":\"17.12.0.006\",\"remote\":\"17.6.1.200\"},{\"name\":\"supabase/gotrue\",\"local\":\"v2.199.0\",\"remote\":\"\"},{\"name\":\"postgrest/postgrest\",\"local\":\"v16.8\",\"remote\":\"\"},{\"name\":\"supabase/realtime\",\"local\":\"v2.190.16\",\"remote\":\"\"},{\"name\":\"supabase/storage-api\",\"local\":\"v1.109.3\",\"remote\":\"\"},{\"name\":\"supabase/edge-runtime\",\"local\":\"v1.81.0\",\"remote\":\"\"},{\"name\":\"supabase/studio\",\"local\":\"2026.12.14-sha-342e6e2\",\"remote\":\"\"},{\"name\":\"supabase/postgres-meta\",\"local\":\"v1.1.1\",\"remote\":\"\"},{\"name\":\"supabase/logflare\",\"local\":\"1.50.15\",\"remote\":\"\"},{\"name\":\"supabase/supavisor\",\"local\":\"2.10.5\",\"remote\":\"\"}],\"message\":\"\"},\"timestamp\":\"2026-12-14T19:23:42.701Z\"}\n",
+      "stderr": "WARNING: You are running different service versions locally than your linked project:\nsupabase/postgres:17.12.0.006 => 17.6.1.200\nRun supabase link to update them.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stack/linked/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"services\":[{\"name\":\"ghcr.io/supabase/cli/postgres\",\"local\":\"17.12.0.008\",\"remote\":\"17.6.1.200\"},{\"name\":\"ghcr.io/supabase/cli/postgrest\",\"local\":\"v16.8\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/auth\",\"local\":\"v2.199.0\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/realtime\",\"local\":\"v2.190.16\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/storage\",\"local\":\"v1.109.3\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/imgproxy\",\"local\":\"v4.0.26\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/edge-runtime\",\"local\":\"v1.81.0\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/studio\",\"local\":\"2026.12.14-sha-342e6e2\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/pgmeta\",\"local\":\"v1.1.1\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/mailpit\",\"local\":\"v1.31.3\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/analytics\",\"local\":\"v1.50.15\",\"remote\":\"\"},{\"name\":\"ghcr.io/supabase/cli/pooler\",\"local\":\"v2.10.5\",\"remote\":\"\"}],\"message\":\"\"},\"timestamp\":\"2026-12-14T19:23:45.629Z\"}\n",
+      "stderr": "WARNING: The stack service versions differ from your linked project:\nghcr.io/supabase/cli/postgres:17.12.0.008 => 17.6.1.200\nRun supabase link to update services set to linked (the default) in supabase/supabase.lock; services pinned in [local.services] keep their version.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/api-keys?reveal=true",
+        "GET /v1/projects/abcdefghijklmnopqrst",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

@@ -15,6 +15,7 @@ const settings = (accessToken: Option.Option<Redacted.Redacted<string>>) =>
     projectHost: "supabase.co",
     poolerHost: "supabase.com",
     dashboardUrl: "https://supabase.com/dashboard",
+    profileSource: "builtin",
     accessToken,
     projectId: Option.none(),
     workdir: "/tmp/supabase-cli-resolve-token",
@@ -65,7 +66,7 @@ describe("resolveAccessToken", () => {
 
   it.effect("returns no token when credentials are absent", () =>
     Effect.gen(function* () {
-      const token = yield* resolve(Option.none(), Effect.succeed(Option.none()));
+      const token = yield* resolve(Option.none(), Effect.succeedNone);
       expect(Option.isNone(token)).toBe(true);
     }),
   );
