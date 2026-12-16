@@ -1,4 +1,5 @@
 import { Effect, FileSystem, Option, Path, Schedule } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { AccessTokenRequiredError } from "../../auth/errors.ts";
@@ -205,7 +206,10 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         yield* Effect.gen(function* () {
           const response = yield* http
             .execute(HttpClientRequest.get(readinessUrl))
-            .pipe(Effect.timeout("10 seconds"));
+            .pipe(
+              Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+              Effect.timeout("10 seconds"),
+            );
           if (response.status < 200 || response.status >= 300)
             return yield* new BootstrapHealthError({
               message: `Hosted app is not ready (HTTP ${response.status}).`,

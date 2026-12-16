@@ -1,3 +1,4 @@
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { createHash } from "node:crypto";
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
@@ -1443,6 +1444,33 @@ port = 54322
 });
 
 describe("hosted bootstrap failures", () => {
+  it.effect("passes manual redirect policy to the readiness Fetch transport", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture(deploymentRoutes());
+      const requests: RequestInit[] = [];
+      const fetchLayer = FetchHttpClient.layer.pipe(
+        Layer.provide(
+          Layer.succeed(FetchHttpClient.Fetch, (async (_url, init) => {
+            if (!String(_url).endsWith("/health")) return new Response(null, { status: 200 });
+            requests.push(init ?? {});
+            return new Response(null, {
+              status: 302,
+              headers: { location: "https://never-contact.invalid" },
+            });
+          }) as typeof globalThis.fetch),
+        ),
+      );
+      const error = yield* bootstrapHosted(STARTER, flags(), { readinessSchedule: IMMEDIATE }).pipe(
+        Effect.provide(Layer.mergeAll(test.layer, fetchLayer)),
+        Effect.flip,
+      );
+      expect(error).toMatchObject({ status: 302 });
+      expect(requests.length).toBeGreaterThan(0);
+      expect(requests.every((request) => request.redirect === "manual")).toBe(true);
+      expect(test.opened).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
   it.effect.each([{ status: 503 }, { transportError: "connection refused" }])(
     "reports recovery when HTTP readiness fails (%s)",
     (failure) =>
