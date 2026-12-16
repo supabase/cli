@@ -102,19 +102,34 @@ export const writeStdio = (
   Effect.suspend(() => {
     const errored = process[stream].errored;
     if (errored !== null) {
-      return Effect.fail(
-        PlatformError.systemError({
-          module: "Stdio",
-          method: stream,
-          _tag: "Unknown",
-          cause: errored,
-        }),
-      );
+      return Effect.fail(stdioError(stream, errored));
     }
     return Stream.make(chunk).pipe(
       Stream.run(stream === "stderr" ? stdio.stderr() : stdio.stdout()),
+      Effect.andThen(delivered(stream)),
     );
   }).pipe(Effect.provideService(References.PreventSchedulerYield, true));
+
+const stdioError = (stream: "stdout" | "stderr", cause: unknown) =>
+  PlatformError.systemError({ module: "Stdio", method: stream, _tag: "Unknown", cause });
+
+/* Node can return from a write the pipe has not taken yet, and only the write's callback hears
+   whether it landed. Waiting on it lets a reader that closes meanwhile fail this write rather than
+   a later one that may never come. Bun leaves nothing queued, so this returns at once there. */
+const delivered = (stream: "stdout" | "stderr") =>
+  Effect.suspend(() =>
+    process[stream].writableLength === 0
+      ? Effect.void
+      : Effect.callback<void, PlatformError.PlatformError>((resume) => {
+          process[stream].write("", (error) =>
+            resume(
+              error
+                ? Effect.fail(stdioError(stream, process[stream].errored ?? error))
+                : Effect.void,
+            ),
+          );
+        }),
+  );
 
 /* Keyed by the Stdio service so output layers sharing one skip a stream any of them saw close.
    Layers on another Stdio (run.ts builds the final-error layer on its own) see it via `errored`. */

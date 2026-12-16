@@ -5,8 +5,9 @@ import { ProcessControl, type CliProcessSignal } from "./process-control.service
 
 const defaultSignals: ReadonlyArray<CliProcessSignal> = ["SIGINT", "SIGTERM"];
 
-// Signals reach every listener in the process, so one seen by `awaitSignal` marks the whole run as
-// terminating, whichever `ProcessControl` instance saw it.
+// A held signal marks the whole run as terminating, whichever `ProcessControl` instance holds it:
+// `runCli` holds SIGINT and SIGTERM until exit, so this also covers a signal that lands after the
+// command finished, when nothing else listens.
 let terminating = false;
 
 const awaitSignal = (signals: ReadonlyArray<CliProcessSignal> = defaultSignals) =>
@@ -21,7 +22,6 @@ const awaitSignal = (signals: ReadonlyArray<CliProcessSignal> = defaultSignals) 
       signal,
       listener: () => {
         cleanup();
-        terminating = true;
         resume(Effect.succeed(signal));
       },
     }));
@@ -61,7 +61,8 @@ const flushStdio = Effect.suspend(() =>
 /**
  * Under Node, a write that meets a closed pipe can report EPIPE on the stream after the write
  * returned, when nothing listens, and an unheard stream error kills the process. With these
- * listeners, a closed stdout fails the next write (`StdoutClosedError`), and a closed stderr only
+ * listeners, a closed stdout fails the write waiting on it or the next one (`StdoutClosedError`),
+ * and a closed stderr only
  * drops diagnostics, including raw writes (`--debug`, warnings) that bypass the output layer.
  */
 export const keepClosedPipesNonFatal = () => {
@@ -103,21 +104,22 @@ export const processControlLayer = Layer.sync(ProcessControl, () =>
 
       return Effect.sync(cleanup);
     }),
-    // No-op listener per signal for the scope's lifetime; see
-    // `ProcessControlShape.holdSignals` for why.
+    // One listener per signal for the scope's lifetime; see `ProcessControlShape.holdSignals`.
     holdSignals: (signals) =>
       Effect.acquireRelease(
         Effect.sync(() => {
-          const noop = () => {};
+          const hold = () => {
+            terminating = true;
+          };
           for (const signal of signals) {
-            process.on(signal, noop);
+            process.on(signal, hold);
           }
-          return noop;
+          return hold;
         }),
-        (noop) =>
+        (hold) =>
           Effect.sync(() => {
             for (const signal of signals) {
-              process.removeListener(signal, noop);
+              process.removeListener(signal, hold);
             }
           }),
       ).pipe(Effect.asVoid),

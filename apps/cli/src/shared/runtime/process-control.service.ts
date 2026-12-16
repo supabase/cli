@@ -15,11 +15,12 @@ interface ProcessControlShape {
   ) => Effect.Effect<CliProcessSignal>;
   readonly awaitShutdown: Effect.Effect<void>;
   /**
-   * Installs a no-op listener for each given signal, keeping them registered
+   * Installs a listener for each given signal, keeping them registered
    * for the lifetime of the surrounding scope. Disables the runtime's default
    * terminate-on-signal behavior so callers can spawn a child in the same
    * process group (detached:false) and let the child handle the signal itself
-   * without the parent exiting prematurely with code 130.
+   * without the parent exiting prematurely with code 130. A held signal still
+   * marks the run as terminating, so `exit` skips flushing output.
    */
   readonly holdSignals: (
     signals: ReadonlyArray<CliProcessSignal>,
