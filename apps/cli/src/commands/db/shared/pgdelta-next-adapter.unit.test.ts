@@ -760,6 +760,7 @@ describe("PgDeltaNextAdapter", () => {
           files: exported.files,
           allowDrops: true,
           allowSameDatabaseIdentity: true,
+          strictFunctionBodies: true,
           debug: true,
           formatOptions: "null",
           manifest: {
@@ -774,6 +775,7 @@ describe("PgDeltaNextAdapter", () => {
           connectionReuse: "reconnect-on-stuck",
           isolatedShadow: true,
           allowSameDatabaseIdentity: true,
+          strictFunctionBodies: true,
           seedAssumedSchemas: false,
           strictDataStatements: true,
           manifest: { loadOrder: ["public/tables/items.sql"] },
@@ -824,6 +826,16 @@ describe("PgDeltaNextAdapter", () => {
           "-- pg-delta: transaction=false\nSET check_function_bodies = off;\n\nGRANT SELECT ON TABLE public.widgets TO anon;\n\nRESET ALL;\n",
         ]);
         expect(state.renderOptions).toEqual([{ allowDrops: true }]);
+
+        // Without the flag the option is omitted, so pg-delta keeps its warn-by-default policy.
+        yield* adapter.planDeclarativeSchema({
+          targetPool,
+          shadowPool,
+          files: exported.files,
+          allowDrops: true,
+          debug: false,
+        });
+        expect(state.declarativeInputs[1]).not.toHaveProperty("strictFunctionBodies");
         yield* Effect.promise(() => Promise.all([targetPool.end(), shadowPool.end()]));
       }).pipe(Effect.provide(layer));
     },

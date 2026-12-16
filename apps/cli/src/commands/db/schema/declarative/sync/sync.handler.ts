@@ -155,6 +155,7 @@ export const dbSchemaDeclarativeSync = Effect.fn("db.schema.declarative.sync")(f
       noCache: flags.noCache,
       debug: yield* isPgDeltaDebugEnabled,
       strictCoverage: flags.strictCoverage,
+      strictFunctionBodies: flags.strictFunctionBodies,
       dnsResolver,
     };
     const ensureLocalPostgresImageCurrent = seam.ensureLocalPostgresImageCurrent;
