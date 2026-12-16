@@ -389,6 +389,7 @@ export const awaitComputeBuild = Effect.fn("Compute.awaitBuild")(function* (
      * re-resolve against whatever this checkout happens to be linked to.
      */
     readonly refSuffix?: string;
+    readonly statusCommand?: string;
   } = {},
 ) {
   let attempts = 0;
@@ -423,7 +424,7 @@ export const awaitComputeBuild = Effect.fn("Compute.awaitBuild")(function* (
   if (settled === undefined) {
     return yield* new ComputeBuildTimeoutError({
       detail: `"${name}" was still building when this command stopped waiting.`,
-      suggestion: `Check on it with \`supabase compute status ${name}${options.refSuffix ?? ""}\`.`,
+      suggestion: `Check on it with \`${options.statusCommand ?? `supabase compute status ${name}${options.refSuffix ?? ""}`}\`.`,
     });
   }
 

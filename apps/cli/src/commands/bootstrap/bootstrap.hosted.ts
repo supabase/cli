@@ -20,7 +20,10 @@ import { resolveProjectTarget } from "../../command-internal/target/resolve-proj
 import { projectCreateCore } from "../../command-internal/project-create-core.ts";
 import { makeStorageGateway } from "../../command-internal/storage-gateway.ts";
 import { resolveLinkedConn } from "../../command-internal/db-config.layer.ts";
-import { resolveExperimentalFeature } from "../../shared/config/experimental-feature.ts";
+import {
+  readExperimentalFeatureConfig,
+  resolveExperimentalFeature,
+} from "../../shared/config/experimental-feature.ts";
 import { TargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { canPrompt } from "../../command-internal/hosted-consent/hosted-consent.prompt.ts";
@@ -67,18 +70,17 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
 ) {
   const settings = yield* CommandSettings;
   const configValues = yield* CliConfigValues;
-  const trusted = yield* configValues.load({
-    workdir: settings.workdir,
-    projectRef: Option.none(),
+  const templateShaSuffix = Option.match(flags.templateSha, {
+    onNone: () => "",
+    onSome: (sha) => ` --template-sha=${sha}`,
   });
-  const computeEnabled = yield* trusted.get(CliConfigKeys.experimental.compute.enabled);
   const enabled = yield* resolveExperimentalFeature({
     feature: "compute",
-    configValue: Effect.succeed(
-      computeEnabled.origin.tier === "default"
-        ? true
-        : Option.getOrElse(computeEnabled.value, () => true),
-    ),
+    configValue: readExperimentalFeatureConfig({
+      feature: "compute",
+      args: ["--workdir", settings.workdir],
+      cwd: settings.workdir,
+    }).pipe(Effect.map((value) => value ?? true)),
   });
   if (!enabled)
     return yield* invalid(
@@ -96,6 +98,8 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       const http = yield* HttpClient.HttpClient;
       const dnsResolver = yield* DnsResolverFlag;
       const manifest = starter.hosted;
+      const statusCommand = (ref: string) =>
+        `SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status ${manifest.compute} --remote=${ref}`;
       yield* validateComputeName(manifest.compute);
       const readinessPath = manifest.readinessPath ?? "/";
       const launchPath = manifest.launchPath ?? "/";
@@ -143,7 +147,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       }
       if (flags.newProject && !interactive)
         return yield* invalid(
-          `Hosted bootstrap cannot ask for new-project settings in this run. Create the project first with \`supabase projects create\` using explicit --org-id, --region, --db-password and --yes options, then review the template and run \`supabase bootstrap ${starter.name} --remote=<ref> --yes\`.`,
+          `Hosted bootstrap cannot ask for new-project settings in this run. Create the project first with \`supabase projects create\` using explicit --org-id, --region, --db-password and --yes options, then review the template and run \`supabase bootstrap ${starter.name} --remote=<ref> --yes${templateShaSuffix}\`.`,
         );
       if (interactive) yield* ensureLogin({ openBrowser: true });
       else if (Option.isNone(yield* resolveAccessToken))
@@ -161,7 +165,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         if (projectRef === undefined) {
           if (!interactive)
             return yield* invalid(
-              `Select an existing hosted project with \`supabase bootstrap ${starter.name} --remote=<ref> --yes\` after reviewing the template and target. If you need a new project, create it first with \`supabase projects create\` using explicit --org-id, --region, --db-password and --yes options, then use its reference with the same bootstrap command.`,
+              `Select an existing hosted project with \`supabase bootstrap ${starter.name} --remote=<ref> --yes${templateShaSuffix}\` after reviewing the template and target. If you need a new project, create it first with \`supabase projects create\` using explicit --org-id, --region, --db-password and --yes options, then use its reference with the same bootstrap command.`,
             );
           const projects = yield* api.v1.listAllProjects();
           const selected = yield* output.promptSelect(
@@ -178,7 +182,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           if (selected !== "new")
             projectRef = yield* resolveProjectTarget({
               ...flags,
-              projectRef: Option.some(selected),
+              remote: Option.some({ _tag: "Ref", ref: selected }),
             });
         } else {
           projectRef = yield* resolveProjectTarget(flags);
@@ -215,7 +219,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           Effect.mapError(
             (error) =>
               new BootstrapHealthError({
-                message: `Compute deployment completed, but HTTP readiness could not be confirmed. App URL: ${url}. Inspect \`supabase compute status ${manifest.compute} --remote=${projectRef}\` before retrying. ${error instanceof BootstrapHealthError ? error.message : "The readiness request failed without a usable HTTP response."}`,
+                message: `Compute deployment completed, but HTTP readiness could not be confirmed. App URL: ${url}. Inspect \`${statusCommand(projectRef)}\` before retrying. ${error instanceof BootstrapHealthError ? error.message : "The readiness request failed without a usable HTTP response."}`,
                 ...(error instanceof BootstrapHealthError
                   ? { status: error.status }
                   : { transport: true }),
@@ -268,10 +272,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
             `declared instances: ${collision.spec.instances}${collision.spec.instances === 0 ? " (stopped)" : ""}`,
           ];
           const status = `Existing Compute ${manifest.compute} in project ${projectRef} (${details.join(", ")})`;
-          const next =
-            url === undefined
-              ? `Inspect with \`supabase compute status ${manifest.compute} --remote=${projectRef}\`.`
-              : url;
+          const next = url === undefined ? `Inspect with \`${statusCommand(projectRef)}\`.` : url;
           yield* output.success(`${status}. ${next}`);
         } else yield* output.success("", result);
         return;
@@ -321,6 +322,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
       );
       const pendingInputs = yield* collectHostedInputs({
         projectRef,
+        templateShaSuffix,
         secretsScope: entry.secrets_scope,
       });
       if (projectRef === undefined)
@@ -481,7 +483,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           dnsResolver,
         });
       }
-      yield* applyHostedInputs(projectRef, pendingInputs);
+      yield* applyHostedInputs(projectRef, pendingInputs, templateShaSuffix);
       let submitting = false;
       let acceptedRecord: ComputeRecord | undefined;
       yield* deployOneCompute({
@@ -490,18 +492,19 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
         name: manifest.compute,
         projectRef,
         refSuffix: ` --remote=${projectRef}`,
+        statusCommand: statusCommand(projectRef),
         instances: Option.none(),
         exposure: Option.none(),
         secretsScope: Option.none(),
         noWait: false,
         machineOutput: true,
-        recoverySuggestion: `Inspect the deployment with \`supabase compute status ${manifest.compute} --remote=${projectRef}\` before taking further action. Bootstrap does not retry deployment writes.`,
+        recoverySuggestion: `Inspect the deployment with \`${statusCommand(projectRef)}\` before taking further action. Bootstrap does not retry deployment writes.`,
         beforeDeploy: () =>
           Effect.gen(function* () {
             const current = yield* listCompute(api, projectRef);
             if (current.some((compute) => compute.name === manifest.compute))
               return yield* invalid(
-                `Compute ${manifest.compute} appeared during upload. Bootstrap stopped before deployment. Inspect it with \`supabase compute status ${manifest.compute} --remote=${projectRef}\`.`,
+                `Compute ${manifest.compute} appeared during upload. Bootstrap stopped before deployment. Inspect it with \`${statusCommand(projectRef)}\`.`,
               );
             submitting = true;
           }),
@@ -527,7 +530,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
               acceptedRecord.imageVersion !== record.imageVersion)
           )
             return invalid(
-              `The active Compute deployment does not match the accepted deployment. Inspect \`supabase compute status ${manifest.compute} --remote=${projectRef}\` before continuing.`,
+              `The active Compute deployment does not match the accepted deployment. Inspect \`${statusCommand(projectRef)}\` before continuing.`,
             );
           return Effect.void;
         },
@@ -540,7 +543,7 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
               (error._tag === "ComputeApiUnexpectedStatusError" && !rejectedCreate(error.status))),
           () =>
             invalid(
-              `Compute deployment has an unknown outcome. Inspect \`supabase compute status ${manifest.compute} --remote=${projectRef}\` before retrying. Bootstrap did not retry the deployment write.`,
+              `Compute deployment has an unknown outcome. Inspect \`${statusCommand(projectRef)}\` before retrying. Bootstrap did not retry the deployment write.`,
             ),
         ),
       );

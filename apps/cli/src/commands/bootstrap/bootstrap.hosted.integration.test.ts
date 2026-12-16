@@ -716,6 +716,7 @@ describe("hosted bootstrap", () => {
       ]);
       expect(test.http.requests.some((request) => request.url.includes(otherRef))).toBe(false);
       expect(JSON.stringify(test.out.promptSelectCalls)).toContain("Compute access required");
+      expect(test.out.stderrText).not.toContain("deprecated");
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
@@ -932,6 +933,9 @@ describe("hosted bootstrap", () => {
         Effect.flip,
       );
       expect(error).toBeInstanceOf(expected);
+      expect(error.suggestion).toContain(
+        "SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status web",
+      );
       expect(test.http.routeKeys).toContain(`POST ${computeRoute("/web/deploy")}`);
       expect(test.http.routeKeys).not.toContain("GET /compute/v1/web/health");
       expect(test.opened).toEqual([]);
@@ -1388,6 +1392,56 @@ describe("stateless hosted bootstrap", () => {
   );
 });
 
+describe("hosted bootstrap target configuration", () => {
+  it.effect("honors the explicit Compute disable in the resolved workdir", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* fs.writeFileString(
+        path.join(test.project.dir, "supabase", "config.toml"),
+        "[experimental.compute]\nenabled = false\n",
+      );
+      const error = yield* bootstrapHosted(STARTER, flags()).pipe(
+        Effect.provide(
+          Layer.mergeAll(test.layer, ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+        ),
+        Effect.flip,
+      );
+      expect(error.message).toContain("Remove the explicit Compute disable");
+      expect(test.http.requests).toEqual([]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect(
+    "resolves the selected remote before decoding base fields with missing environment values",
+    () =>
+      Effect.gen(function* () {
+        const test = yield* fixture({
+          [`GET ${computeRoute()}`]: {
+            status: 200,
+            body: { data: [computeResource({ name: "web" })] },
+          },
+        });
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fs.writeFileString(
+          path.join(test.project.dir, "supabase", "config.toml"),
+          `project_id = "base"
+[db]
+port = "env(HOSTED_MISSING_BASE_PORT)"
+[remotes.production]
+project_id = "${COMPUTE_PROJECT_REF}"
+[remotes.production.db]
+port = 54322
+`,
+        );
+        yield* bootstrapHosted(STARTER, flags()).pipe(Effect.provide(test.layer));
+        expect(test.http.routeKeys).toContain(`GET ${computeRoute()}`);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+});
+
 describe("hosted bootstrap failures", () => {
   it.effect.each([{ status: 503 }, { transportError: "connection refused" }])(
     "reports recovery when HTTP readiness fails (%s)",
@@ -1406,7 +1460,7 @@ describe("hosted bootstrap failures", () => {
           `https://${COMPUTE_PROJECT_REF}.supabase.co/compute/v1/web`,
         );
         expect(error.message).toContain(
-          `supabase compute status web --remote=${COMPUTE_PROJECT_REF}`,
+          `SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status web --remote=${COMPUTE_PROJECT_REF}`,
         );
         expect(test.opened).toEqual([]);
         expect(test.out.messages.some((message) => message.type === "success")).toBe(false);
@@ -1564,14 +1618,18 @@ describe("hosted bootstrap agent text mode", () => {
             yes: false,
           },
         );
-        const error = yield* bootstrap(flags({ remote: Option.none() })).pipe(
+        const error = yield* bootstrap(
+          flags({ remote: Option.none(), templateSha: Option.some("a".repeat(40)) }),
+        ).pipe(
           Effect.provide(
             Layer.mergeAll(test.layer, Layer.succeed(AgentFlag, mode === "agent" ? "yes" : "no")),
           ),
           Effect.flip,
         );
         expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
-        expect(error.message).toContain("supabase bootstrap hosted-demo --remote=<ref> --yes");
+        expect(error.message).toContain(
+          `supabase bootstrap hosted-demo --remote=<ref> --yes --template-sha=${"a".repeat(40)}`,
+        );
         expect(error.message).toContain("supabase projects create");
         for (const flag of ["--org-id", "--region", "--db-password", "--yes"])
           expect(error.message).toContain(flag);
@@ -1653,7 +1711,13 @@ describe("hosted bootstrap noninteractive guards", () => {
         const test = yield* fixture({}, true, STARTER, true, mode === "json" ? "json" : undefined);
         const output = yield* Output.pipe(Effect.provide(test.layer));
         const passwords: string[] = [];
-        const error = yield* bootstrap(flags({ remote: Option.none(), newProject: true })).pipe(
+        const error = yield* bootstrap(
+          flags({
+            remote: Option.none(),
+            newProject: true,
+            templateSha: Option.some("a".repeat(40)),
+          }),
+        ).pipe(
           Effect.provide(
             Layer.mergeAll(
               test.layer,
@@ -1672,7 +1736,9 @@ describe("hosted bootstrap noninteractive guards", () => {
         );
         expect(error).toBeInstanceOf(BootstrapInvalidTemplateError);
         expect(error.message).toContain("supabase projects create");
-        expect(error.message).toContain("supabase bootstrap hosted-demo --remote=<ref> --yes");
+        expect(error.message).toContain(
+          `supabase bootstrap hosted-demo --remote=<ref> --yes --template-sha=${"a".repeat(40)}`,
+        );
         for (const flag of ["--org-id", "--region", "--db-password", "--yes", "--remote=<ref>"])
           expect(error.message).toContain(flag);
         expect(test.out.promptTextCalls).toEqual([]);

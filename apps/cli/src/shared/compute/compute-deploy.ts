@@ -327,6 +327,7 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
 >(input: {
   readonly prepared?: PreparedComputeDeployment;
   readonly recoverySuggestion?: string;
+  readonly statusCommand?: string;
   readonly beforeDeploy?: () => Effect.Effect<void, E, R>;
   readonly onAccepted?: (record: ComputeRecord) => Effect.Effect<void, E, R>;
   readonly onSettled?: (record: ComputeRecord) => Effect.Effect<void, E, R>;
@@ -409,6 +410,7 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
           schedule: input.pollSchedule,
           retrySchedule: input.pollRetrySchedule,
           refSuffix: input.refSuffix,
+          statusCommand: input.statusCommand,
           onPoll: (polled) =>
             polled.buildState === "building"
               ? deploying.message("Building compute...")
@@ -461,7 +463,7 @@ export const deployOneCompute = Effect.fn("compute.push.deployOne")(function* <
     if (settled.buildState === "building") {
       yield* emitSuccessTrailer(
         `\nYour build was submitted successfully.\n` +
-          `Run ${aqua(`supabase compute status ${name}${input.refSuffix}`)} to check on it.\n`,
+          `Run ${aqua(input.statusCommand ?? `supabase compute status ${name}${input.refSuffix}`)} to check on it.\n`,
       );
     }
   }

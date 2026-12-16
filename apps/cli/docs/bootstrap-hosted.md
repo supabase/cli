@@ -48,7 +48,9 @@ state without installing again. It does not download source, request secrets,
 apply SQL, change buckets, probe HTTP readiness, or open a browser. It prints a URL
 for an active public app with a positive instance count that is not being deleted.
 Building, failed, private, stopped and deleting apps are also reported without
-changes; use `supabase compute status` to inspect them. Structured output includes
+changes; use `SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status <name> --remote=<ref>`
+to inspect them. Keep the environment prefix so the command works from a fresh directory.
+Structured output includes
 `existing`, `build_state`, `exposure`, `declared_instances` and `deleting`, with `url` only when
 available. Existing apps use the Compute base URL; only a new deployment uses
 the template launch path. It does not claim that an existing app passed a readiness check.
