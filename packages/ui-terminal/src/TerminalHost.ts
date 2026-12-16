@@ -22,6 +22,7 @@ import * as TerminalTheme from "./TerminalTheme.ts";
 
 export {
   layerProcess,
+  layerProcessOn,
   make as makeTransport,
   NonInteractive,
   Service as Transport,
@@ -467,6 +468,7 @@ export const printer = Effect.fn("Terminal.printer")(function* (options?: Printe
   const terminal = yield* Transport;
   const theme = options?.theme ?? (yield* TerminalTheme.Current);
   const yoga = yield* sharedYoga;
+  const context = yield* Effect.context<never>();
   const quiet: TransportInterface = { ...terminal, write: () => {}, onResize: () => () => {} };
   const columnsNow = () => options?.columns ?? Math.max(1, terminal.size().columns - 1);
   const print: Printer["print"] = (component, props) => {
@@ -481,7 +483,7 @@ export const printer = Effect.fn("Terminal.printer")(function* (options?: Printe
         }),
       );
       // Painted before the scope closes: closing it unmounts the tree.
-      const rows = Effect.runSync(
+      const rows = Effect.runSyncWith(context)(
         Effect.scoped(
           Renderer.mount(component, props, tui.root).pipe(
             Effect.provide(services),

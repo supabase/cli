@@ -201,13 +201,17 @@ const guardOutput = (output: OutputStream) => {
   output.on("error", ignoreStreamError);
 };
 
-/** The process terminal on Node or Bun: `process.stdin` and `process.stdout`, with the environment read once through `Config`. */
-export const layerProcess = Layer.effect(
-  Service,
-  Effect.gen(function* () {
-    const env = yield* readEnv;
-    const output = process.stdout;
-    yield* Effect.sync(() => guardOutput(output));
-    return Service.of(make({ input: process.stdin, output, env, platform: process.platform }));
-  }),
-);
+/** The process terminal on Node or Bun, drawing to `process.stdout` or `process.stderr`, with the environment read once through `Config`. */
+export const layerProcessOn = (stream: "stdout" | "stderr") =>
+  Layer.effect(
+    Service,
+    Effect.gen(function* () {
+      const env = yield* readEnv;
+      const output = stream === "stderr" ? process.stderr : process.stdout;
+      yield* Effect.sync(() => guardOutput(output));
+      return Service.of(make({ input: process.stdin, output, env, platform: process.platform }));
+    }),
+  );
+
+/** The process terminal on Node or Bun: `process.stdin` and `process.stdout`. */
+export const layerProcess = layerProcessOn("stdout");
