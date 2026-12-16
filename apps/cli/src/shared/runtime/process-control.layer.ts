@@ -5,6 +5,18 @@ import { ProcessControl, type CliProcessSignal } from "./process-control.service
 
 const defaultSignals: ReadonlyArray<CliProcessSignal> = ["SIGINT", "SIGTERM"];
 
+// `process.exit` drops output still queued for a pipe whose reader is behind. A zero-length write
+// calls back once everything queued before it is written, or fails once the reader has gone.
+const flushed = (stream: NodeJS.WriteStream) =>
+  stream.writableLength === 0 || stream.destroyed
+    ? Effect.void
+    : Effect.callback<void>((resume) => {
+        const done = () => resume(Effect.void);
+        stream.once("error", done);
+        stream.write("", done);
+        return Effect.sync(() => stream.off("error", done));
+      });
+
 /**
  * processControlLayer - Node process lifecycle wiring.
  *
@@ -78,7 +90,10 @@ export const processControlLayer = Layer.sync(ProcessControl, () =>
             }
           }),
       ).pipe(Effect.asVoid),
-    exit: (code: number) => Effect.sync(() => process.exit(code)),
+    exit: (code: number) =>
+      Effect.all([flushed(process.stdout), flushed(process.stderr)]).pipe(
+        Effect.andThen(Effect.sync(() => process.exit(code))),
+      ),
     setExitCode: (code: number) =>
       Effect.sync(() => {
         process.exitCode = code;

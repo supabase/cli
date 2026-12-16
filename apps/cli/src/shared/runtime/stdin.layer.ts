@@ -28,6 +28,8 @@ const isEagain = (cause: unknown) =>
 // See https://github.com/supabase/cli/issues/6287
 const processStdin: Stream.Stream<Uint8Array, PlatformError> = NodeStream.fromReadable({
   evaluate: () => createReadStream("", { fd: 0, autoClose: false }),
+  // A WouldBlock retry reopens fd 0; Node's destroy closes it despite `autoClose: false`.
+  closeOnDone: false,
   onError: (cause) =>
     systemError({
       module: "Stdin",

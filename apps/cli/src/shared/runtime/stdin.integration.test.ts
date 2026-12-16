@@ -7,6 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 
 import { mockTty } from "../../../tests/helpers/mocks.ts";
+import { withoutBunNodeShim } from "../../../tests/helpers/node-path.ts";
 import { Stdin } from "./stdin.service.ts";
 import { stdinLayerFrom } from "./stdin.layer.ts";
 
@@ -291,18 +292,21 @@ const killOnTimeout =
     );
 
 describe("stdinLayer over fd 0", () => {
-  it.live(
-    "waits out a non-blocking fd 0 until the answer lands",
-    () =>
+  it.live.each(["bun", "node"] as const)(
+    "waits out a non-blocking fd 0 until the answer lands (%s)",
+    (runtime) =>
       Effect.gen(function* () {
         // perl flips `O_NONBLOCK` on stdin (Bun cannot) and execs into the reader
         // so fd 0 stays non-blocking. The first prompt must run its window out to
         // None rather than treat the empty read as a dead descriptor; the second
         // reads the answer once that window closes.
-        const bun = Bun.which("bun");
+        const executable =
+          runtime === "bun"
+            ? Bun.which("bun")
+            : Bun.which("node", { PATH: withoutBunNodeShim(process.env["PATH"] ?? "") });
         const perl = Bun.which("perl");
-        if (!bun || !perl) {
-          return yield* Effect.die(new Error("bun and perl executables not found"));
+        if (!executable || !perl) {
+          return yield* Effect.die(new Error(`${runtime} and perl executables not found`));
         }
         const here = (file: string) =>
           JSON.stringify(fileURLToPath(new URL(file, import.meta.url)));
@@ -317,7 +321,8 @@ describe("stdinLayer over fd 0", () => {
          fcntl(STDIN, F_SETFL, O_NONBLOCK) or die "fcntl: $!";
          print STDERR ((fcntl(STDIN, F_GETFL, 0) & O_NONBLOCK) ? "nonblock\\n" : "block\\n");
          exec @ARGV or die "exec: $!";`,
-              bun,
+              executable,
+              ...(runtime === "node" ? ["--input-type=module"] : []),
               "-e",
               `import { Effect, Layer, Option } from "effect";
          import { Stdin } from ${here("./stdin.service.ts")};

@@ -79,6 +79,24 @@ describe("node source (e2e)", () => {
     ),
   );
 
+  // Node, unlike Bun, raises a write to a closed pipe as a stream error that exits the process.
+  test(
+    "finishes with exit 0 once a `--debug` write met a closed stderr",
+    { timeout: COMMAND_TIMEOUT_MS },
+    () =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const result = yield* runSupabaseEffect(
+            ["--debug", "gen", "signing-key", "--algorithm", "ES256"],
+            { nodeSource: true, closeStream: "stderr", exitTimeoutMs: COMMAND_TIMEOUT_MS },
+          );
+          expect(result.timedOutAfterMs).toBeUndefined();
+          expect(result.exitCode).toBe(0);
+          expect(result.stdout).toContain('"alg":"ES256"');
+        }),
+      ),
+  );
+
   test(
     "starts a stack through its re-spawned owner and plans a declarative schema with the wasm parser",
     { timeout: TEST_TIMEOUT_MS },

@@ -18,6 +18,11 @@ import {
 import { cliConfigProviderLayer } from "../shared/config/cli-config-provider.layer.ts";
 import { cliEntrypointForFeatures, rootCommandForFeatures } from "./root.ts";
 
+// Raw diagnostic writes (`--debug`, warnings) bypass the output layer, and under Node a write to a
+// closed stderr emits EPIPE on the stream, which kills the process when nothing listens. A closed
+// stderr only drops diagnostics, as the output layer already does for its own writes.
+process.stderr.on("error", () => {});
+
 const args = await Effect.runPromise(
   Effect.gen(function* () {
     const stdio = yield* Stdio.Stdio;
