@@ -1334,13 +1334,18 @@ port = 1
 `);
   });
 
-  test("removes the only dotted key under an explicit table", () => {
-    const { text } = applied(
-      applyConfigEdits("[functions]\nhello.verify_jwt = true\n", "toml", [
-        { path: ["functions", "hello"], remove: true },
-      ]),
-    );
-    expect(text).toBe("[functions]\n");
+  test("removes the only dotted key under an explicit table, by its table or by the key", () => {
+    for (const path of [
+      ["functions", "hello"],
+      ["functions", "hello", "verify_jwt"],
+    ]) {
+      const { text } = applied(
+        applyConfigEdits("[functions]\nhello.verify_jwt = true\n", "toml", [
+          { path, remove: true },
+        ]),
+      );
+      expect(text).toBe("[functions]\n");
+    }
   });
 
   test("accepts a removal already covered by a removed ancestor, in either order", () => {

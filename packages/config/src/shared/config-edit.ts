@@ -1019,6 +1019,11 @@ function pruneEmptyAncestors(root: unknown, paths: ReadonlyArray<ReadonlyArray<s
     for (let length = path.length - 1; length >= 1; length--) {
       const ancestor = path.slice(0, length);
       const value = valueAtPath(current, ancestor);
+      // A missing ancestor, such as the implicit table of a removed dotted key, says nothing about
+      // the ones above it.
+      if (value === undefined) {
+        continue;
+      }
       if (!isPlainRecord(value) || Object.keys(value).length > 0) {
         break;
       }
