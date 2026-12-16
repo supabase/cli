@@ -68,10 +68,10 @@ export interface AppliedConfigEdit {
 
 export type ConfigEditOutcome =
   | {
-      readonly kind: "applied";
-      readonly text: string;
-      readonly applied: ReadonlyArray<AppliedConfigEdit>;
-    }
+    readonly kind: "applied";
+    readonly text: string;
+    readonly applied: ReadonlyArray<AppliedConfigEdit>;
+  }
   | { readonly kind: "refused"; readonly refusal: ConfigEditRefusal };
 
 /**
@@ -473,10 +473,10 @@ function renderMissingTableCluster(
     .map((entry, index) => {
       const orderedLeaves = isRemotesLabelRoot(entry.path)
         ? [...entry.leaves].sort((a, b) => {
-            const aRank = lastSegmentOf(a.path) === REMOTE_PROJECT_ID_KEY ? 0 : 1;
-            const bRank = lastSegmentOf(b.path) === REMOTE_PROJECT_ID_KEY ? 0 : 1;
-            return aRank - bRank;
-          })
+          const aRank = lastSegmentOf(a.path) === REMOTE_PROJECT_ID_KEY ? 0 : 1;
+          const bRank = lastSegmentOf(b.path) === REMOTE_PROJECT_ID_KEY ? 0 : 1;
+          return aRank - bRank;
+        })
         : entry.leaves;
       const header = `[${renderKeyPath(entry.path)}]${newline}`;
       const body = orderedLeaves
@@ -586,7 +586,7 @@ function planTomlSplices(scan: TomlScanResult, leaves: ReadonlyArray<LeafEdit>):
 
   function clusterRootOf(path: ReadonlyArray<string>): ReadonlyArray<string> {
     let current = path;
-    for (;;) {
+    for (; ;) {
       const ancestor = nearestMissingAncestor(current);
       if (ancestor === undefined) {
         return current;
@@ -776,7 +776,7 @@ function lineEndAfterTrailer(
 ): { end: number; hadComma: boolean } | null {
   let pos = from;
   let hadComma = false;
-  for (;;) {
+  for (; ;) {
     const ch = text[pos];
     if (ch === " " || ch === "\t") {
       pos++;
@@ -995,7 +995,7 @@ function applyJsonEdits(source: string, edits: ReadonlyArray<ConfigEdit>): Confi
 }
 
 function isRemoval(edit: ConfigEdit | ConfigRemoval): edit is ConfigRemoval {
-  return "remove" in edit;
+  return "remove" in edit && edit.remove === true;
 }
 
 function deepRemoveOne(root: unknown, path: ReadonlyArray<string>): unknown {
