@@ -27,6 +27,7 @@ const ctx = (cwd: string, declarativeDir: string): DeclarativeRunContext => ({
   noCache: false,
   debug: false,
   strictCoverage: false,
+  strictFunctionBodies: false,
   dnsResolver: "native",
 });
 
@@ -128,7 +129,13 @@ describe("diffDeclarativeToMigrations", () => {
         '{"formatVersion":1,"redactSecrets":true,"scope":"database"}',
       );
       const result = yield* diffDeclarativeToMigrations(
-        { ...ctx(dir, declDir), debug: true, noCache: true, strictCoverage: true },
+        {
+          ...ctx(dir, declDir),
+          debug: true,
+          noCache: true,
+          strictCoverage: true,
+          strictFunctionBodies: true,
+        },
         toml,
       );
       expect(calls[0]?.files).toEqual([
@@ -139,6 +146,7 @@ describe("diffDeclarativeToMigrations", () => {
       expect(calls[0]?.debug).toBe(true);
       expect(calls[0]?.noCache).toBe(true);
       expect(calls[0]?.strictCoverage).toBe(true);
+      expect(calls[0]?.strictFunctionBodies).toBe(true);
       expect(result.manifestPresent).toBe(true);
       expect(result.dropWarnings).toEqual([
         "ALTER TABLE public.accounts ALTER COLUMN email TYPE text;",
