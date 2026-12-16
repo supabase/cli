@@ -710,6 +710,42 @@ describe("db dump integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("names the dumped data and roles in the --dry-run --file message", () => {
+    const { layer, out } = setup({ isLocal: true });
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dataFile = path.join(tmp.current, "data.sql");
+      yield* dbDump(
+        flags({ dryRun: true, dataOnly: Option.some(true), file: Option.some(dataFile) }),
+      );
+      expect(out.stderrText).toContain("Dumped data to");
+      expect(out.stderrText).not.toContain("Dumped schema to");
+      expect(out.stderrText).toContain(dataFile);
+      const rolesFile = path.join(tmp.current, "roles.sql");
+      yield* dbDump(
+        flags({ dryRun: true, roleOnly: Option.some(true), file: Option.some(rolesFile) }),
+      );
+      expect(out.stderrText).toContain("Dumped roles to");
+      expect(out.stderrText).toContain(rolesFile);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("excludes the tables postgres cannot restore from the --data-only script", () => {
+    const { layer, out } = setup({ isLocal: true });
+    return Effect.gen(function* () {
+      yield* dbDump(flags({ dryRun: true, dataOnly: Option.some(true) }));
+      for (const table of [
+        "auth.schema_migrations",
+        "storage.migrations",
+        "supabase_functions.migrations",
+        "storage.buckets_vectors",
+        "storage.vector_indexes",
+      ]) {
+        expect(out.stdoutText).toContain(`    --exclude-table "${table}" \\\n`);
+      }
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("treats an explicit --file '' as stdout on --dry-run", () => {
     const { layer, out, docker } = setup({ isLocal: true });
     return Effect.gen(function* () {
@@ -771,6 +807,20 @@ describe("db dump integration", () => {
     return Effect.gen(function* () {
       yield* dbDump(flags({ dataOnly: Option.some(true), useCopy: true }));
       expect(docker.lastOpts?.env["EXTRA_FLAGS"]).toBeUndefined();
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("reports the dumped data and roles paths after a --file run", () => {
+    const { layer, out } = setup({ isLocal: true, stdout: "INSERT INTO ...;\n" });
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dataFile = path.join(tmp.current, "data-out.sql");
+      yield* dbDump(flags({ dataOnly: Option.some(true), file: Option.some(dataFile) }));
+      expect(out.stderrText).toContain("Dumped data to");
+      expect(out.stderrText).not.toContain("Dumped schema to");
+      const rolesFile = path.join(tmp.current, "roles-out.sql");
+      yield* dbDump(flags({ roleOnly: Option.some(true), file: Option.some(rolesFile) }));
+      expect(out.stderrText).toContain("Dumped roles to");
     }).pipe(Effect.provide(layer));
   });
 
