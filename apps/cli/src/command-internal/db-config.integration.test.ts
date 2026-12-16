@@ -1001,6 +1001,54 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
     }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
+  for (const state of ["unregistered", "stopped"] as const) {
+    it.effect(`points a default stack that is ${state} at supabase start in the project root`, () =>
+      Effect.gen(function* () {
+        const dir = yield* withWorkdir();
+        const error = yield* resolveConnection(dir, inputFor(localTarget), {
+          stackApi: projectStackApi(dir, state),
+        }).pipe(Effect.provide(stackBackendLayer("stack")), Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "LocalDbRunningError",
+          message: "The local stack is not running.",
+          suggestion: `Run \`supabase start\` in ${dir}.`,
+        });
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      `also offers --remote for a default stack that is ${state} in a linked checkout`,
+      () =>
+        Effect.gen(function* () {
+          const dir = yield* withWorkdir();
+          const error = yield* resolveConnection(dir, inputFor(localTarget), {
+            stackApi: projectStackApi(dir, state),
+            projectId: "abcdefghijklmnopqrst",
+          }).pipe(Effect.provide(stackBackendLayer("stack")), Effect.flip);
+          expect(error).toMatchObject({
+            _tag: "LocalDbRunningError",
+            message: "The local stack is not running.",
+            suggestion: `Run \`supabase start\` in ${dir}.\nTo use the linked project instead, pass --remote.`,
+          });
+        }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+  }
+
+  it.effect("offers --remote alongside a stopped selected stack in a linked checkout", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const error = yield* resolveConnection(dir, inputFor(localTarget), {
+        stackApi: projectStackApi(dir, "stopped", "feature"),
+        stackSelector: { stack: "feature" },
+        projectId: "abcdefghijklmnopqrst",
+      }).pipe(Effect.provide(stackBackendLayer("stack")), Effect.flip);
+      expect(error).toMatchObject({
+        suggestion:
+          "Run supabase start --stack feature.\nTo use the linked project instead, pass --remote.",
+      });
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
   it.effect("ignores SUPABASE_STACK on the legacy backend", () =>
     Effect.gen(function* () {
       const dir = yield* withWorkdir(["[db]", "port = 55555", ""].join("\n"));

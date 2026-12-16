@@ -84,6 +84,20 @@ export function localStackSuggestion(linkedCheckout: boolean | undefined): strin
     : SUGGEST_LOCAL_STACK;
 }
 
+/**
+ * Names the project root the command resolved, so a caller that ran from elsewhere (a subfolder,
+ * another worktree) knows which project's stack to start.
+ */
+export const startLocalStackSuggestion = (projectRoot: string): string =>
+  `Run \`supabase start\` in ${projectRoot}.`;
+
+/**
+ * Adds {@link SUGGEST_LINKED_PROJECT} to a local-stack failure's suggestion. Only for a linked
+ * checkout, and only on commands whose `--remote` reaches the linked project.
+ */
+export const appendLinkedProjectSuggestion = (suggestion: string | undefined): string =>
+  suggestion === undefined ? SUGGEST_LINKED_PROJECT : `${suggestion}\n${SUGGEST_LINKED_PROJECT}`;
+
 export const SUGGEST_NETWORK_RESTRICTIONS =
   "Make sure your local IP is allowed in Network Restrictions and Network Bans.";
 
