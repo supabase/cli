@@ -382,7 +382,7 @@ function keyCaps(key: string): string {
   const names: Record<string, string> = {
     "\x1b[A": "↑",
     "\x1b[B": "↓",
-    "\r": "⏎",
+    "\r": "enter",
     "\x03": "Ctrl-C",
     "\x1b": "Esc",
   };
@@ -442,12 +442,70 @@ function stepScreen(run: RunResult, i: number): string {
 }
 
 /** What happens between two screens: the key pressed at a question, or the wait. */
-function stepDivider(step: { kind: "question" | "wait"; key?: string }, i: number): string {
-  const label =
-    step.kind === "question"
-      ? `<b>${i + 1}</b> asks <span class="then">→ presses ${keyCaps(step.key ?? "")}</span>`
-      : `<b>${i + 1}</b> waits`;
+function stepDivider(run: RunResult, i: number): string {
+  const step = run.steps![i]!;
+  const at = step.kind === "wait" ? frameEnd(run.stdout, step.at) : step.at;
+  const lines = ttyText(run.stdout.slice(0, at))
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const label = step.kind === "question" ? userAction(step.key ?? "", lines) : waitPhrase(lines);
   return `<div class="step-row ${step.kind}"><span class="step-label">${label}</span></div>`;
+}
+
+const cap = (name: string) => `<span class="key">${esc(name)}</span>`;
+
+/** What the user does at a question, in words, with every key that gives the same answer. */
+function userAction(key: string, lines: ReadonlyArray<string>): string {
+  // A yes/no prompt shows its default with a filled dot: "○ Yes / ● No".
+  const choice = lines.findLast((l) => /Yes\s*\/\s*.*No/.test(l)) ?? "";
+  const defaultYes = /[●◉■]\s*Yes/.test(choice);
+  if (choice && (key === "y" || key === "n")) {
+    const yes = key === "y";
+    const other =
+      yes === defaultYes ? `${cap("enter")}` : `${cap(yes ? "←" : "→")} then ${cap("enter")}`;
+    return `User presses ${cap(key)}, or ${other}`;
+  }
+  // Anything else: typed text and named keys, in the order they were sent.
+  const names: Record<string, string> = {
+    "\x1b[A": "↑",
+    "\x1b[B": "↓",
+    "\r": "enter",
+    "\x03": "ctrl-c",
+    "\x1b": "esc",
+  };
+  const parts: string[] = [];
+  let text = "";
+  const flush = () => {
+    if (text) parts.push(`types ${cap(text)}`);
+    text = "";
+  };
+  let pressed: string[] = [];
+  const flushKeys = () => {
+    if (pressed.length) parts.push(`presses ${pressed.map(cap).join(" then ")}`);
+    pressed = [];
+  };
+  for (let i = 0; i < key.length;) {
+    const special = Object.keys(names).find((n) => key.startsWith(n, i));
+    if (special) {
+      flush();
+      pressed.push(names[special]!);
+      i += special.length;
+    } else {
+      flushKeys();
+      text += key[i];
+      i += 1;
+    }
+  }
+  flush();
+  flushKeys();
+  return `User ${parts.join(" then ")}`;
+}
+
+/** A wait in plain words: the line the spinner was showing, without the spinner. */
+function waitPhrase(lines: ReadonlyArray<string>): string {
+  const line = (lines.at(-1) ?? "").replace(/^[^\p{L}\p{N}]+/u, "").replace(/\.{3}$|…$/, "");
+  return line ? `Waits: ${esc(line)}` : "Waits";
 }
 
 /** A terminal slice under the first one: same box, no window chrome or command line. */
@@ -472,7 +530,7 @@ function flowRows(
             ? terminal(rec, run, label, set, stepScreen(run, 0))
             : terminalSlice(stepScreen(run, i), set),
         )
-        .join("")}</div>${stepDivider(step, i)}`,
+        .join("")}</div>${stepDivider(lead, i)}`,
   );
   const end = `<div class="looks">${looks.map(([run, , set]) => terminalSlice(renderTty(run.stdout), set)).join("")}</div>`;
   return `<div class="flow-steps">${rows.join("")}${end}</div>`;
@@ -961,10 +1019,8 @@ summary.outcome-head::before{content:"▸";color:var(--faint);width:10px;font-si
 .step-row{display:flex;align-items:center;gap:10px;margin:10px 0}
 .step-row::before,.step-row::after{content:"";flex:1;border-top:1px dashed var(--rule)}
 .step-row::before{flex:0 0 24px}
-.step-label{font:500 10.5px var(--font-sans);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);display:inline-flex;align-items:center;gap:6px}
-.step-label b{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--kind-bg);color:var(--kind);font-size:10px}
-.step-label .then{letter-spacing:0;text-transform:none;font-weight:400;display:inline-flex;gap:4px;align-items:center}
-.step-row.wait .step-label b{background:var(--warn-bg);color:var(--warn)}
+.step-label{font:400 12.5px/22px var(--font-sans);color:var(--muted)}.step-label .key{margin:0 2px}
+.step-row.wait .step-label{color:var(--warn)}
 .term.cont{padding-top:10px}
 .outcome-head{display:flex;align-items:center;gap:10px;margin-bottom:6px;font:500 12px/16px var(--font-mono);letter-spacing:.05em;text-transform:uppercase}
 .outcome-head .end{width:18px;text-align:center}
