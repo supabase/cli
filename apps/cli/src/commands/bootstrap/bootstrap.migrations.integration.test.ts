@@ -6,7 +6,7 @@ import {
   DbConnection,
   type DbBatchStatement,
 } from "../../command-internal/db-connection.service.ts";
-import { DbExecError } from "../../command-internal/db-connection.errors.ts";
+import { DbConnectError, DbExecError } from "../../command-internal/db-connection.errors.ts";
 import { applyHostedMigrations, prepareHostedMigrations } from "./bootstrap.migrations.ts";
 
 const filename = "20260101000000_fixture.sql";
@@ -20,6 +20,7 @@ const fixture = Effect.fn("HostedMigrationFixture")(function* (
     files?: Readonly<Record<string, string>>;
     failHistoryInsert?: boolean;
     historyChanged?: boolean;
+    batchError?: DbConnectError | DbExecError;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -45,6 +46,7 @@ const fixture = Effect.fn("HostedMigrationFixture")(function* (
           execBatch: (batch) =>
             Effect.gen(function* () {
               batches.push(batch);
+              if (options.batchError) return yield* options.batchError;
               for (const statement of batch) {
                 if (options.historyChanged && statement.sql.startsWith("SELECT 1 / CASE")) {
                   return yield* new DbExecError({
@@ -104,14 +106,60 @@ describe("hosted migration history", () => {
       const test = yield* fixture();
       yield* test.apply;
       const batch = test.batches.find((batch) => batch.some((op) => op.sql === statements[0]))!;
-      expect(batch[0]?.sql).toBe("BEGIN");
+      expect(batch[0]?.sql).toBe("RESET ALL");
+      expect(batch[1]?.sql).toBe("BEGIN");
+      expect(batch[2]?.sql).toBe("SET LOCAL lock_timeout = '4s'");
       expect(batch.at(-1)?.sql).toBe("COMMIT");
-      expect(batch[2]?.sql).toContain("LOCK TABLE supabase_migrations.schema_migrations");
-      expect(batch[3]?.sql).toContain("IS NOT DISTINCT FROM");
-      expect(batch[3]?.params).toEqual([historyRow.version, null]);
-      expect(batch[4]?.params).toEqual([historyRow.version, historyRow.name, statements]);
-      expect(batch[5]?.sql).toBe(statements[0]);
+      expect(batch[3]?.sql).toContain("LOCK TABLE supabase_migrations.schema_migrations");
+      expect(batch[5]?.sql).toContain("IS NOT DISTINCT FROM");
+      expect(batch[5]?.params).toEqual([historyRow.version, null]);
+      expect(batch[6]?.params).toEqual([historyRow.version, historyRow.name, statements]);
+      expect(batch[4]?.sql).toBe("SET LOCAL lock_timeout = DEFAULT");
+      expect(batch[7]?.sql).toBe(statements[0]);
       expect(test.queries.every((query) => !query.sql.includes("bootstrap_migrations"))).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("resets session settings before every migration file", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture({
+        files: {
+          "20250101000000_dump.sql": "SELECT pg_catalog.set_config('search_path', '', false);",
+          [filename]: "CREATE TABLE hosted_fixture (id integer);",
+        },
+      });
+      yield* test.apply;
+      expect(test.batches).toHaveLength(2);
+      expect(test.batches.map((batch) => batch[0]?.sql)).toEqual(["RESET ALL", "RESET ALL"]);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("preserves batch connection failures and their recovery suggestion", () =>
+    Effect.gen(function* () {
+      const failure = new DbConnectError({
+        message: "connection closed",
+        suggestion: "Retry using the pooler.",
+      });
+      const test = yield* fixture({ batchError: failure });
+      const error = yield* test.apply.pipe(Effect.flip);
+      expect(error).toBe(failure);
+      expect(error).toMatchObject({ _tag: "DbConnectError", suggestion: failure.suggestion });
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("names the migration file when SQL fails", () =>
+    Effect.gen(function* () {
+      const test = yield* fixture({
+        batchError: new DbExecError({
+          message: "relation missing",
+          code: "42P01",
+          statementIndex: 7,
+        }),
+      });
+      const error = yield* test.apply.pipe(Effect.flip);
+      expect(error._tag).toBe("BootstrapInvalidTemplateError");
+      expect(error.message).toContain(filename);
+      expect(error.message).toContain("relation missing");
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
