@@ -1,4 +1,7 @@
-import { dockerfileServiceImageRaw } from "../../shared/services/dockerfile-images.ts";
+import {
+  dockerfileServiceImage,
+  dockerfileServiceImageRaw,
+} from "../../shared/services/dockerfile-images.ts";
 import { slimImageForCurrentPin } from "../../shared/services/slim-images.ts";
 import type {
   LocalServiceVersionName,
@@ -24,4 +27,28 @@ export function resolvePinnedImage(
     serviceVersions[localServiceName],
     slim,
   );
+}
+
+/** A `.temp`-pinned service image and the bundled image that replaces it when it is unpublished. */
+export interface PinnedImageFallback {
+  readonly service: LocalServiceVersionName;
+  readonly pin: string;
+  readonly image: string;
+  readonly bundled: string;
+}
+
+/** `undefined` when `localServiceName` has no pin or its pin resolves to the bundled image. */
+export function pinnedImageFallback(
+  alias: string,
+  localServiceName: LocalServiceVersionName,
+  serviceVersions: LocalServiceVersionOverrides,
+  slim: boolean,
+): PinnedImageFallback | undefined {
+  const pin = serviceVersions[localServiceName]?.trim() ?? "";
+  if (pin.length === 0) {
+    return undefined;
+  }
+  const image = resolvePinnedImage(alias, localServiceName, serviceVersions, slim);
+  const bundled = dockerfileServiceImage(alias, slim);
+  return image === bundled ? undefined : { service: localServiceName, pin, image, bundled };
 }

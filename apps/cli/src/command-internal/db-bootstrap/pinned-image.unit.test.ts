@@ -5,7 +5,7 @@ import {
   expectedPinnedImage,
   GHCR_SLIM_IMAGE_PATTERN,
 } from "../../../tests/helpers/slim-images.ts";
-import { resolvePinnedImage } from "./pinned-image.ts";
+import { pinnedImageFallback, resolvePinnedImage } from "./pinned-image.ts";
 
 const currentTag = (alias: string) => dockerfileServiceImageRaw(alias).split(":")[1] ?? "";
 const currentAuth = dockerfileServiceImageRaw("gotrue");
@@ -70,5 +70,41 @@ describe("resolvePinnedImage", () => {
     expect(resolvePinnedImage("pg", "postgres", { postgres: currentPostgresTag }, true)).toBe(
       expectedPinnedImage("pg", currentPostgres),
     );
+  });
+});
+
+describe("resolvePinnedImage for PostgREST", () => {
+  it.each([false, true])(
+    "maps an odd-major fork pin to the fork's -middleware image (slim: %s)",
+    (slim) => {
+      expect(resolvePinnedImage("postgrest", "postgrest", { postgrest: "v17.1" }, slim)).toBe(
+        "supabase/postgrest:v17.1-middleware",
+      );
+    },
+  );
+
+  it("keeps even majors, and odd majors from before upstream's even-only policy, on upstream", () => {
+    expect(resolvePinnedImage("postgrest", "postgrest", { postgrest: "v14.2" }, false)).toBe(
+      "postgrest/postgrest:v14.2",
+    );
+    expect(resolvePinnedImage("postgrest", "postgrest", { postgrest: "v13.0.4" }, false)).toBe(
+      "postgrest/postgrest:v13.0.4",
+    );
+  });
+});
+
+describe("pinnedImageFallback", () => {
+  it("pairs a pinned image with its bundled default, and is absent without a distinct pin", () => {
+    const bundled = dockerfileServiceImageRaw("postgrest");
+    expect(pinnedImageFallback("postgrest", "postgrest", { postgrest: "v17.2" }, false)).toEqual({
+      service: "postgrest",
+      pin: "v17.2",
+      image: "supabase/postgrest:v17.2-middleware",
+      bundled,
+    });
+    expect(pinnedImageFallback("postgrest", "postgrest", {}, false)).toBeUndefined();
+    expect(
+      pinnedImageFallback("postgrest", "postgrest", { postgrest: currentTag("postgrest") }, false),
+    ).toBeUndefined();
   });
 });

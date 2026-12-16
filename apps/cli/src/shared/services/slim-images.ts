@@ -131,10 +131,23 @@ export function imageDigest(image: string): string | undefined {
 }
 
 /** Replaces `image`'s tag with `tag`, dropping any `@sha256:…` digest — a new tag invalidates it. */
-export function replaceImageTag(image: string, tag: string): string {
+function replaceImageTag(image: string, tag: string): string {
   const withoutDigest = image.split("@")[0] ?? image;
   const tagSeparator = withoutDigest.lastIndexOf(":");
   return tagSeparator === -1 ? image : `${withoutDigest.slice(0, tagSeparator + 1)}${tag}`;
+}
+
+/** Upstream PostgREST releases only even majors since 14; odd ones are Supabase's fork. */
+function isPostgrestForkPin(pin: string): boolean {
+  const major = Number(/^v?(\d+)\./iu.exec(pin.trim())?.[1]);
+  return major >= 14 && major % 2 === 1;
+}
+
+/** `image` tagged `pin`; the PostgREST fork publishes only `supabase/postgrest:<pin>-middleware`. */
+export function imageForPin(alias: string, image: string, pin: string): string {
+  return alias === "postgrest" && isPostgrestForkPin(pin)
+    ? `supabase/postgrest:${pin}-middleware`
+    : replaceImageTag(image, pin);
 }
 
 /**
@@ -168,7 +181,8 @@ export function slimImageForCurrentPin(
   enabled: boolean,
 ): string {
   const trimmed = pin?.trim() ?? "";
-  const tagged = trimmed.length > 0 ? replaceImageTag(currentRawImage, trimmed) : currentRawImage;
+  const tagged =
+    trimmed.length > 0 ? imageForPin(alias, currentRawImage, trimmed) : currentRawImage;
   if (!enabled) {
     return tagged;
   }

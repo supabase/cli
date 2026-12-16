@@ -40,8 +40,12 @@ import { statementInstallsPgNet } from "../pg-net-guidance.ts";
 import type { MigrationSeedError } from "../seed.ts";
 import { ramInBytes } from "../size-units.ts";
 import { MigrationVaultError, type VaultSecret, upsertVaultSecrets } from "../vault.ts";
-import { ensureImagesCached, type ImagePrepullError } from "./image-prepull.ts";
-import { resolvePinnedImage } from "./pinned-image.ts";
+import { ensurePinnedImagesCached, type ImagePrepullError } from "./image-prepull.ts";
+import {
+  type PinnedImageFallback,
+  pinnedImageFallback,
+  resolvePinnedImage,
+} from "./pinned-image.ts";
 import { REALTIME_TENANT_ID, buildRealtimeEnv } from "./realtime-env.ts";
 import { START_DB_WEBHOOK_SQL } from "./templates/db-webhook.sql.ts";
 import { startInternalDbPassword, startInternalDbUrl } from "./internal-db-connection.ts";
@@ -133,6 +137,12 @@ export interface StartDbSetupImages {
   readonly realtime: string;
   readonly storage: string;
   readonly auth: string;
+  /** Each job's bundled replacement for its pinned image, for a pin no registry publishes. */
+  readonly fallbacks?: {
+    readonly realtime?: PinnedImageFallback;
+    readonly storage?: PinnedImageFallback;
+    readonly auth?: PinnedImageFallback;
+  };
 }
 
 /**
@@ -151,6 +161,11 @@ function resolveDbSetupImages(
     realtime: resolvePinnedImage("realtime", "realtime", serviceVersionOverrides, slim),
     storage: resolvePinnedImage("storage", "storage", serviceVersionOverrides, slim),
     auth: resolvePinnedImage("gotrue", "auth", serviceVersionOverrides, slim),
+    fallbacks: {
+      realtime: pinnedImageFallback("realtime", "realtime", serviceVersionOverrides, slim),
+      storage: pinnedImageFallback("storage", "storage", serviceVersionOverrides, slim),
+      auth: pinnedImageFallback("gotrue", "auth", serviceVersionOverrides, slim),
+    },
   };
 }
 
@@ -326,7 +341,7 @@ const execSqlConstant = Effect.fnUntraced(function* (
  * discoverable by `supabase stop`. Stdout is discarded; stderr is teed to the parent's own stderr
  * only under `--debug`.
  *
- * Resolves `opts.image` itself via `ensureImagesCached` immediately before running this job — the
+ * Resolves `opts.image` itself via `ensurePinnedImagesCached` immediately before running this job — the
  * long-running containers' own ambient-only resolver never sees `opts.projectEnvValues`, and
  * neither caller pre-pulls these three images as a batch.
  */
@@ -334,6 +349,7 @@ const runStartMigrateJob = Effect.fn("DbSetup.runMigrateJob")(function* (
   spawner: Spawner,
   opts: {
     readonly image: string;
+    readonly fallback: PinnedImageFallback | undefined;
     readonly env: Readonly<Record<string, string>>;
     readonly cmd: ReadonlyArray<string>;
     readonly networkId: string;
@@ -346,7 +362,12 @@ const runStartMigrateJob = Effect.fn("DbSetup.runMigrateJob")(function* (
   yield* Effect.annotateCurrentSpan("image.name", opts.image);
   const docker = yield* DockerRun;
   const runtimeInfo = yield* RuntimeInfo;
-  const resolvedImages = yield* ensureImagesCached(spawner, [opts.image], opts.projectEnvValues);
+  const { resolved: resolvedImages } = yield* ensurePinnedImagesCached(
+    spawner,
+    [opts.image],
+    opts.fallback === undefined ? [] : [opts.fallback],
+    opts.projectEnvValues,
+  );
   const resolvedImage = resolvedImages.get(opts.image) ?? opts.image;
   // Every container gets this extra host on Linux; Docker Desktop platforms resolve it natively.
   const extraHosts = runtimeInfo.platform === "linux" ? ["host.docker.internal:host-gateway"] : [];
@@ -459,6 +480,7 @@ const startInitSchema = Effect.fn("DbSetup.initSchema")(function* (
     // entrypoint override) runs that one-shot job ahead of user migrations.
     yield* runStartMigrateJob(spawner, {
       image: input.images.realtime,
+      fallback: input.images.fallbacks?.realtime,
       networkId: input.networkId,
       projectId: input.projectId,
       projectEnvValues: input.projectEnvValues,
@@ -501,6 +523,7 @@ const startInitSchema = Effect.fn("DbSetup.initSchema")(function* (
     });
     yield* runStartMigrateJob(spawner, {
       image: input.images.storage,
+      fallback: input.images.fallbacks?.storage,
       networkId: input.networkId,
       projectId: input.projectId,
       projectEnvValues: input.projectEnvValues,
@@ -512,6 +535,7 @@ const startInitSchema = Effect.fn("DbSetup.initSchema")(function* (
   if (input.config.auth.enabled) {
     yield* runStartMigrateJob(spawner, {
       image: input.images.auth,
+      fallback: input.images.fallbacks?.auth,
       networkId: input.networkId,
       projectId: input.projectId,
       projectEnvValues: input.projectEnvValues,

@@ -17,8 +17,8 @@ import {
 } from "./dockerfile-images.ts";
 import {
   imageRepository,
+  imageForPin,
   imageTag,
-  replaceImageTag,
   slimImageForAlias,
   slimImageForCurrentPin,
 } from "./slim-images.ts";
@@ -192,7 +192,7 @@ function localServiceImagesForOptions(
     if (version === undefined || version.trim().length === 0) {
       return baseImage === service.image ? service : { ...service, image: baseImage };
     }
-    // `slim-images.ts`'s `replaceImageTag` doesn't trim (its own callers already do), so this
+    // `slim-images.ts`'s `imageForPin` doesn't trim (its own callers already do), so this
     // path — the only one that skips `tagForServiceVersion`'s trim — trims here.
     const pin = normalizeVersionTags
       ? tagForServiceVersion(service.localService, version)
@@ -202,12 +202,12 @@ function localServiceImagesForOptions(
         ...service,
         image: options.slimCurrentPinOnly
           ? slimImageForCurrentPin(service.alias, service.image, pin, slim)
-          : slimImageForAlias(service.alias, replaceImageTag(service.image, pin), slim),
+          : slimImageForAlias(service.alias, imageForPin(service.alias, service.image, pin), slim),
       };
     }
     return {
       ...service,
-      image: replaceImageTag(baseImage, pin),
+      image: imageForPin(service.alias, baseImage, pin),
     };
   });
 }
@@ -227,10 +227,10 @@ export interface ServiceVersionRow {
   readonly remote: string;
 }
 
-/** A release tag's `-r<N>` suffix, matching the slim-services revision grammar. */
-const RELEASE_REVISION_SUFFIX = /^(?<upstream>.+)-r(?:0|[1-9][0-9]*)$/;
+/** A release tag's `-r<N>` suffix (the slim-services revision grammar) or the PostgREST fork's `-middleware`. */
+const RELEASE_REVISION_SUFFIX = /^(?<upstream>.+)-(?:r(?:0|[1-9][0-9]*)|middleware)$/;
 
-/** Strips a slim release tag's `-r<N>` suffix, if any, back to its upstream version. */
+/** Strips a release tag's suffix, if any, back to its upstream version. */
 export function upstreamVersionFromTag(tag: string): string {
   return RELEASE_REVISION_SUFFIX.exec(tag)?.groups?.upstream ?? tag;
 }

@@ -54,6 +54,7 @@ import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.t
 import { unusedStackServices } from "../../../tests/helpers/unused-stack.ts";
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import { normalizeCliError } from "../../shared/output/normalize-error.ts";
+import { dockerfileServiceImageRaw } from "../../shared/services/dockerfile-images.ts";
 import {
   classifyCliCauseActionability,
   classifyCliErrorActionability,
@@ -2985,6 +2986,131 @@ content_path = "./supabase/templates/custom_notice.html"
           }
         }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
       15_000,
+    );
+  });
+
+  describe("linked service version pins", () => {
+    const writePin = Effect.fnUntraced(function* (file: string, version: string) {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = path.join(tempRoot.current, "supabase", ".temp");
+      yield* fs.makeDirectory(tempDir, { recursive: true });
+      yield* fs.writeFileString(path.join(tempDir, file), `${version}\n`);
+    });
+
+    const usesImage = (spawned: ReadonlyArray<SpawnRecord>, command: string, image: string) =>
+      spawned.some((s) => s.args[0] === command && s.args.includes(image));
+
+    const unpublishedAuthPin = "v2.999.0";
+    const unpublishedPinRoute = (
+      base: (args: ReadonlyArray<string>) => RouteResult,
+      pullFailure: string,
+    ) => {
+      return (args: ReadonlyArray<string>): RouteResult => {
+        if (args[0] === "image" && args[1] === "inspect") {
+          if (args[2]?.includes(`gotrue:${unpublishedAuthPin}`) === true) {
+            return {
+              exitCode: 1,
+              stderr: [`Error response from daemon: No such image: ${args[2]}`],
+            };
+          }
+        }
+        if (args[0] === "pull" && args[1]?.includes(`gotrue:${unpublishedAuthPin}`) === true) {
+          return { exitCode: 1, stderr: [pullFailure] };
+        }
+        return base(args);
+      };
+    };
+
+    it.effect("runs a linked PostgREST fork pin from the fork's -middleware image", () =>
+      Effect.gen(function* () {
+        const { layer, child } = yield* setup();
+        yield* writePin("rest-version", "v17.1");
+
+        yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+
+        expect(
+          usesImage(child.spawned, "create", "public.ecr.aws/supabase/postgrest:v17.1-middleware"),
+        ).toBe(true);
+        expect(child.spawned.some((s) => s.args.includes("postgrest/postgrest:v17.1"))).toBe(false);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "falls back to the bundled image once, for the container and its setup job, when every registry reports the pin missing",
+      () =>
+        Effect.gen(function* () {
+          const route = unpublishedPinRoute(
+            freshVolumeRoute(defaultRoute()) as (args: ReadonlyArray<string>) => RouteResult,
+            "Error response from daemon: manifest unknown: manifest unknown",
+          );
+          const { layer, out, child } = yield* setup({ route });
+          yield* writePin("gotrue-version", unpublishedAuthPin);
+          const bundledTag = dockerfileServiceImageRaw("gotrue").split(":")[1] ?? "";
+          const bundled = `public.ecr.aws/supabase/gotrue:${bundledTag}`;
+
+          yield* start(flags({ exclude: ["edge-runtime"] })).pipe(Effect.provide(layer));
+
+          expect(
+            out.messages.filter(
+              (m) => m.type === "warn" && m.message.includes("no published image"),
+            ),
+          ).toEqual([
+            {
+              type: "warn",
+              message: `auth: linked ${unpublishedAuthPin} has no published image; using the bundled ${bundledTag}`,
+            },
+          ]);
+          // One pull per registry: a confirmed-missing tag is not retried, and the setup job
+          // does not try the unpublished pin again.
+          const pinPulls = child.spawned.filter(
+            (s) => s.args[0] === "pull" && s.args[1]?.includes(unpublishedAuthPin) === true,
+          );
+          expect(pinPulls.map((s) => s.args[1])).toEqual([
+            `public.ecr.aws/supabase/gotrue:${unpublishedAuthPin}`,
+            `ghcr.io/supabase/gotrue:${unpublishedAuthPin}`,
+            `supabase/gotrue:${unpublishedAuthPin}`,
+          ]);
+          expect(usesImage(child.spawned, "create", bundled)).toBe(true);
+          expect(usesImage(child.spawned, "run", bundled)).toBe(true);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      "still fails when the registries fail for a reason other than a missing tag",
+      () =>
+        Effect.gen(function* () {
+          const route = unpublishedPinRoute(
+            defaultRoute(),
+            "Error response from daemon: toomanyrequests: rate limit exceeded",
+          );
+          const { layer, out, child } = yield* setup({ route });
+          yield* writePin("gotrue-version", unpublishedAuthPin);
+
+          const fiber = yield* start(flags({ exclude: ["edge-runtime"] })).pipe(
+            Effect.provide(layer),
+            Effect.forkChild({ startImmediately: true }),
+          );
+          // Steps virtual time through every registry's pull backoff. `start` also does real I/O,
+          // so each step first yields real time for the fiber to reach its next sleep.
+          for (let step = 0; step < 600 && fiber.pollUnsafe() === undefined; step++) {
+            yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));
+            yield* TestClock.adjust("1 seconds");
+          }
+          const exit = yield* Fiber.await(fiber);
+
+          expect(Exit.isFailure(exit)).toBe(true);
+          if (Exit.isFailure(exit)) {
+            expect(Cause.pretty(exit.cause)).toContain(
+              "failed to pull docker image from all registries",
+            );
+          }
+          expect(out.messages.some((m) => m.type === "warn" && m.message.includes("bundled"))).toBe(
+            false,
+          );
+          expect(createdContainerNames(child.spawned)).toEqual([]);
+        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      20_000,
     );
   });
 
