@@ -178,22 +178,19 @@ describe("service catalog", () => {
             });
             const instances = [yield* makeInstance("mail-a"), yield* makeInstance("mail-b")];
             yield* Ref.set(phase, "start");
-            yield* Effect.all(
-              instances.map((instance) => instance.start),
-              { concurrency: "unbounded" },
-            );
+            yield* Effect.forEach(instances, (instance) => instance.start, {
+              concurrency: "unbounded",
+            });
             yield* Ref.set(phase, "readiness");
-            yield* Effect.all(
-              instances.map((instance) => instance.ready),
-              { concurrency: "unbounded" },
-            );
+            yield* Effect.forEach(instances, (instance) => instance.ready, {
+              concurrency: "unbounded",
+            });
             expect(yield* fs.exists(path.join(root, "mail-a", "mailpit.db"))).toBe(true);
             expect(yield* fs.exists(path.join(root, "mail-b", "mailpit.db"))).toBe(true);
             yield* Ref.set(phase, "stop");
-            yield* Effect.all(
-              instances.map((instance) => instance.stop),
-              { concurrency: "unbounded" },
-            );
+            yield* Effect.forEach(instances, (instance) => instance.stop, {
+              concurrency: "unbounded",
+            });
             yield* Ref.set(phase, "scope teardown");
           }),
         ).pipe(mailStall("50 seconds", phase, logs));

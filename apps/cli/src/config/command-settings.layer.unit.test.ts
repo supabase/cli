@@ -124,6 +124,7 @@ describe("commandSettingsLayer", () => {
       expect(config.projectHost).toBe("supabase.co");
       expect(config.poolerHost).toBe("supabase.com");
       expect(config.dashboardUrl).toBe("https://supabase.com/dashboard");
+      expect(config.profileSource).toBe("builtin");
     }).pipe(Effect.provide(makeLayer({ cwd: tempRoot.current }))),
   );
 
@@ -423,6 +424,7 @@ describe("commandSettingsLayer", () => {
       expect(config.poolerHost).toBe("staging.example.com");
       // dashboard_url feeds the connect-failure hint; cli-e2e points it at its replay server.
       expect(config.dashboardUrl).toBe("http://127.0.0.1:9999");
+      expect(config.profileSource).toBe("file");
     }).pipe(Effect.provide(BunServices.layer));
   });
 

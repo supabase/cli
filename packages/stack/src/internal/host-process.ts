@@ -90,6 +90,7 @@ const options = (
       ...(payload?.requestedCreations === undefined
         ? {}
         : { requestedCreations: payload.requestedCreations }),
+      ...(payload?.listenAddress === undefined ? {} : { listenAddress: payload.listenAddress }),
       onReady: ({ endpoint, secret }) => report({ type: "ready", endpoint, secret }),
     };
   });

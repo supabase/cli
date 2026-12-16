@@ -77,7 +77,7 @@ const globOne = (
     if (!META_CHARS.test(pattern)) {
       const resolved = resolve(pattern);
       const isSymlink = yield* fs.readLink(resolved).pipe(
-        Effect.map(() => true),
+        Effect.as(true),
         Effect.orElseSucceed(() => false),
       );
       const exists =
@@ -144,7 +144,7 @@ const walkSqlFiles = (
           // recursed into, regardless of its target; only the matched root itself may be a
           // symlink. `readLink` succeeds only for a symlink, used here as the no-follow probe.
           const isSymlink = yield* fs.readLink(childAbs).pipe(
-            Effect.map(() => true),
+            Effect.as(true),
             Effect.orElseSucceed(() => false),
           );
           if (isSymlink) {

@@ -106,7 +106,7 @@ describe("service catalog", () => {
                 enabled: Ref.get(databaseActive),
                 backend: databaseRecipe.endpoint("sql").pipe(
                   Effect.flatMap((endpoint) =>
-                    endpoint.kind === "tcp" && endpoint.host !== undefined
+                    endpoint.host !== undefined
                       ? Effect.succeed({ host: endpoint.host, port: endpoint.port })
                       : Effect.fail(new ProxyError({ message: "Database endpoint is not TCP" })),
                   ),
@@ -172,7 +172,7 @@ describe("service catalog", () => {
                 enabled: Ref.get(restActive),
                 backend: restRecipe.endpoint("http").pipe(
                   Effect.flatMap((endpoint) =>
-                    endpoint.kind !== "tcp" || endpoint.host === undefined
+                    endpoint.host === undefined
                       ? Effect.fail(new ProxyError({ message: "REST endpoint has no host" }))
                       : Effect.succeed({ host: endpoint.host, port: endpoint.port }),
                   ),
@@ -220,7 +220,7 @@ describe("service catalog", () => {
   );
 
   it.live(
-    "routes native PostgREST to the owned database Unix socket",
+    "routes native PostgREST to the owned database loopback port",
     () =>
       Effect.gen(function* () {
         const phase = yield* Ref.make("setup");
@@ -229,7 +229,6 @@ describe("service catalog", () => {
         yield* Effect.scoped(
           Effect.gen(function* () {
             const fs = yield* FileSystem.FileSystem;
-            const path = yield* Path.Path;
             const client = yield* HttpClient.HttpClient;
             const root = yield* fs.makeTempDirectoryScoped({ prefix: "catalog-rest-native-" });
             const stackId = "catalog-native";
@@ -255,17 +254,10 @@ describe("service catalog", () => {
             yield* enter("database.ready");
             yield* database.ready;
             const databaseEndpoint = yield* databaseRecipe.endpoint("sql");
-            if (databaseEndpoint.kind !== "unix")
-              return yield* new ProxyError({
-                message: "Native database did not expose a Unix socket",
-              });
-            // node-postgres appends the `.s.PGSQL.<port>` suffix itself, so it must receive the
-            // socket directory rather than the endpoint's full socket filename.
-            const databaseSocketDir = path.dirname(databaseEndpoint.path);
             yield* enter("database.seed");
             const databaseLayer = yield* Layer.build(
               PgClient.layer({
-                host: databaseSocketDir,
+                host: "127.0.0.1",
                 port: databaseEndpoint.port,
                 database: "postgres",
                 username: "supabase_admin",
@@ -299,9 +291,7 @@ END $$;`);
                 service: "rest",
                 pin: selection.rest,
                 config: {
-                  databaseUrl:
-                    "postgresql://supabase_admin:postgres@127.0.0.1/postgres?host=" +
-                    encodeURIComponent(databaseSocketDir),
+                  databaseUrl: `postgresql://supabase_admin:postgres@127.0.0.1:${databaseEndpoint.port}/postgres`,
                   jwtSecret: secret,
                   anonRole: "anon",
                 },

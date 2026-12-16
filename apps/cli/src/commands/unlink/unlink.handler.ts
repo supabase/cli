@@ -5,7 +5,6 @@ import { CredentialDeleteError } from "../../auth/errors.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
 import { ProjectRefNotLinkedError } from "../../config/project-ref.errors.ts";
 import { PROJECT_NOT_LINKED_MESSAGE } from "../../config/project-ref.service.ts";
-import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { LegacyProjectState } from "../../shared/config/legacy-project-state.service.ts";
 import { currentProjectStateMode } from "../../shared/config/project-state-mode.ts";
@@ -59,7 +58,6 @@ export const unlink = Effect.fn("unlink")(function* () {
   const output = yield* Output;
   const cliSettings = yield* CommandSettings;
   const credentials = yield* CommandCredentials;
-  const telemetryState = yield* TelemetryState;
   const legacyState = yield* LegacyProjectState;
   const workdir = cliSettings.workdir;
   const stackState = (yield* currentProjectStateMode) === "stack";
@@ -125,12 +123,7 @@ export const unlink = Effect.fn("unlink")(function* () {
       return yield* failure;
     }
 
-    // 3. Print "Finished supabase unlink." in text mode, or a structured success otherwise.
-    if (output.format === "text") {
-      yield* output.raw("Finished supabase unlink.\n");
-    } else {
-      yield* output.success("", { project_ref: projectRef ?? null });
-    }
+    return { output: { project_ref: projectRef ?? null, message: "" } };
   });
 
   // The lease file lives in `supabase/`; without it no link exists, and nothing is read unleased.
@@ -138,11 +131,9 @@ export const unlink = Effect.fn("unlink")(function* () {
     stackState &&
     (yield* fs.exists(path.join(workdir, "supabase")).pipe(Effect.orElseSucceed(() => true)));
   // A busy project lease fails the command before anything is read or removed.
-  yield* (
-    !stackState
-      ? run
-      : hasProjectDir
-        ? withProjectLease(workdir, run)
-        : Effect.fail(new ProjectRefNotLinkedError({ message: PROJECT_NOT_LINKED_MESSAGE }))
-  ).pipe(Effect.ensuring(telemetryState.flush));
+  return yield* !stackState
+    ? run
+    : hasProjectDir
+      ? withProjectLease(workdir, run)
+      : Effect.fail(new ProjectRefNotLinkedError({ message: PROJECT_NOT_LINKED_MESSAGE }));
 });

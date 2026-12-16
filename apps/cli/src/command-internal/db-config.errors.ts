@@ -35,6 +35,7 @@ export class DbConfigLibpqEnvError extends Data.TaggedError("DbConfigLibpqEnvErr
  */
 export class DbConfigLoadError extends Data.TaggedError("DbConfigLoadError")<{
   readonly message: string;
+  readonly suggestion?: string;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.invalidConfig;

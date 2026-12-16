@@ -20,9 +20,9 @@ const program = Effect.try({
       connection.exec("BEGIN IMMEDIATE");
     } catch (cause) {
       // A lock file its releasing holder unlinked: IOERR_VNODE on macOS, IOERR_FSTAT on Linux.
-      if (
-        !(Predicate.hasProperty(cause, "errcode") && [6922, 1802].includes(Number(cause.errcode)))
-      )
+      if (!(
+        Predicate.hasProperty(cause, "errcode") && [6922, 1802].includes(Number(cause.errcode))
+      ))
         throw cause;
     }
     connection.close();

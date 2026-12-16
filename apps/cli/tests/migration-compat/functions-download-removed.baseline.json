@@ -1,0 +1,30 @@
+{
+  "revision": "cf95fa8684b2356ac9e6def1fd70acde8b044f0d",
+  "argv": ["functions", "download", "--output-format", "<format>"],
+  "cases": {
+    "json/named": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--legacy-bundle was removed.\",\"suggestion\":\"Retry with `supabase functions download --use-api hello` to unbundle server-side without Docker. If that also fails and the Function was deployed with a CLI older than 1.120.0, redeploy it with the current CLI.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/all": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--legacy-bundle was removed.\",\"suggestion\":\"Retry with `supabase functions download --use-api <slug>` to unbundle server-side without Docker. If that also fails and the Function was deployed with a CLI older than 1.120.0, redeploy it with the current CLI.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/named": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--legacy-bundle was removed.\",\"suggestion\":\"Retry with `supabase functions download --use-api hello` to unbundle server-side without Docker. If that also fails and the Function was deployed with a CLI older than 1.120.0, redeploy it with the current CLI.\"},\"timestamp\":\"2026-12-04T21:22:31.958Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/all": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"RemovedSurfaceError\",\"message\":\"--legacy-bundle was removed.\",\"suggestion\":\"Retry with `supabase functions download --use-api <slug>` to unbundle server-side without Docker. If that also fails and the Function was deployed with a CLI older than 1.120.0, redeploy it with the current CLI.\"},\"timestamp\":\"2026-12-04T21:22:32.049Z\"}\n",
+      "stderr": "",
+      "requests": []
+    }
+  }
+}

@@ -93,7 +93,7 @@ const makeStdin = Effect.fnUntraced(function* (stdin: Stream.Stream<Uint8Array, 
     // default; a defect or an interrupt propagates rather than silently answering a prompt.
     Effect.map((pull) =>
       pull.pipe(
-        Effect.map(Option.some),
+        Effect.asSome,
         Effect.orElseSucceed(() => Option.none<string>()),
       ),
     ),

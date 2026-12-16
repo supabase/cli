@@ -19,6 +19,8 @@ const VARIANTS: ReadonlyArray<PermissionVariant> = [
     projectState: Exit.succeed("stack"),
     stackBackend: "stack",
     computeEnabled: true,
+    tracesEnabled: true,
+    apiFeatures: ["warehouse"],
   } satisfies Required<NonNullable<PermissionVariant>>,
 ];
 

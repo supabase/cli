@@ -56,14 +56,16 @@ const adapter = (
           module: "ChildProcess",
           method: "spawn",
         });
+      const exitCode =
+        code === "pending"
+          ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never))
+          : Effect.succeed(ChildProcessSpawner.ExitCode(code));
       return yield* Effect.acquireRelease(
         Effect.succeed(
           ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(1),
-            exitCode:
-              code === "pending"
-                ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never))
-                : Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+            exitCode,
+            exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
             isRunning: Effect.succeed(false),
             stdin: Sink.drain,
             stdout: Stream.empty,

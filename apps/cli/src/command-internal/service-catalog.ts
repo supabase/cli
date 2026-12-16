@@ -1,3 +1,5 @@
+import type { StartGates } from "../commands/start/start.gates.ts";
+
 /**
  * Per-service identity catalog for the local dev stack — the single source of truth `start`
  * and `status` share, so container name suffixes and `--exclude` keys never drift between them.
@@ -8,7 +10,7 @@
  */
 export interface ServiceCatalogEntry {
   /** Stable service key, independent of both the container suffix and the exclude key. */
-  readonly service: string;
+  readonly service: keyof StartGates | "postgres";
   /** Matches a `serviceContainerIds`/`localDbContainerId` suffix string exactly. */
   readonly containerSuffix: string;
   /** `--exclude` key. Absent for Postgres — never excludable. */

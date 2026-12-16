@@ -1017,6 +1017,7 @@ describe("refreshCatalogPin", () => {
       listReleaseTags: async () => ["analytics-v1.50.9-r0", "analytics-v1.50.9-r1"],
       fetchChecksums: async () => checksumsFor("analytics", "v1.50.9-r1", digests),
       imageDigest: async () => digest("h"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("analytics", "v1.50.9-r1", digests),
       fetchManifest: manifestWithUpstreamImage("supabase/logflare:1.50.9"),
       fetchProvenance: unusedFetchProvenance,
@@ -1044,6 +1045,7 @@ describe("refreshCatalogPin", () => {
       listReleaseTags: async () => ["postgrest-v16.2-r0"],
       fetchChecksums: async () => checksumsFor("postgrest", "v16.2-r0", first),
       imageDigest: async () => digest("j"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("postgrest", "v16.2-r0", first),
       fetchManifest: manifestWithUpstreamImage("postgrest/postgrest:v16.2"),
       fetchProvenance: unusedFetchProvenance,
@@ -1065,6 +1067,7 @@ describe("refreshCatalogPin", () => {
       listReleaseTags: async () => ["postgrest-v16.2-r0", "postgrest-v16.2-r1"],
       fetchChecksums: async () => checksumsFor("postgrest", "v16.2-r1", second),
       imageDigest: async () => digest("l"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("postgrest", "v16.2-r1", second),
       fetchManifest: manifestWithUpstreamImage("postgrest/postgrest:v16.2"),
       fetchProvenance: unusedFetchProvenance,
@@ -1093,6 +1096,7 @@ describe("refreshCatalogPin", () => {
       listReleaseTags: async () => ["postgres-15.14.1.168-r0"],
       fetchChecksums: async () => checksumsFor("postgres", "15.14.1.168-r0", digests),
       imageDigest: async () => digest("n"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("postgres", "15.14.1.168-r0", digests),
       fetchManifest: manifestWithUpstreamImage("supabase/postgres:15.14.1.168"),
       fetchProvenance: unusedFetchProvenance,
@@ -1120,6 +1124,7 @@ describe("refreshCatalogPin", () => {
       listReleaseTags: async () => ["postgres-15.14.1.168-r0", "postgres-15.14.1.168-r1"],
       fetchChecksums: async () => checksumsFor("postgres", "15.14.1.168-r1", nextDigests),
       imageDigest: async () => digest("p"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("postgres", "15.14.1.168-r1", nextDigests),
       fetchManifest: manifestWithUpstreamImage("supabase/postgres:15.14.1.168"),
       fetchProvenance: unusedFetchProvenance,
@@ -1150,6 +1155,7 @@ describe("refreshCatalogPin", () => {
       listReleaseTags: async () => ["postgres-15.19.0.002-r0"],
       fetchChecksums: async () => checksumsFor("postgres", "15.19.0.002-r0", digests),
       imageDigest: async () => digest("v"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("postgres", "15.19.0.002-r0", digests),
       fetchManifest: manifestWithUpstreamImage("supabase/postgres:15.19.0.002"),
       fetchProvenance: unusedFetchProvenance,
@@ -1181,6 +1187,7 @@ describe("refreshCatalogPin", () => {
       listReleaseTags: async () => ["postgres-15.19.0.002-r0", "postgres-15.19.0.002-r1"],
       fetchChecksums: async () => checksumsFor("postgres", "15.19.0.002-r1", nextDigests),
       imageDigest: async () => digest("x"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("postgres", "15.19.0.002-r1", nextDigests),
       fetchManifest: manifestWithUpstreamImage("supabase/postgres:15.19.0.002"),
       fetchProvenance: unusedFetchProvenance,
@@ -1213,6 +1220,7 @@ describe("refreshCatalogPin keeps every OrioleDB build", () => {
         Array.from({ length: revision + 1 }, (_, n) => `postgres-${upstream}-orioledb-r${n}`),
       fetchChecksums: async () => checksumsFor("postgres", release, digests),
       imageDigest: async () => digest(seed),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("postgres", release, digests),
       fetchManifest: manifestWithUpstreamImage(`supabase/postgres:${upstream}-orioledb`),
       fetchProvenance: unusedFetchProvenance,
@@ -1298,6 +1306,7 @@ describe("resolveRevisionPin waits for the S3 mirror", () => {
       listReleaseTags: async () => [`postgrest-${releaseVersion}`],
       fetchChecksums: async () => checksumsFor("postgrest", releaseVersion, digests),
       imageDigest: async () => digest("s3-wait-digest"),
+      upstreamImagePublished: async () => true,
       s3Sha256: async (url) => {
         if (url === missingUrl) {
           missingCalls += 1;
@@ -1327,6 +1336,7 @@ describe("resolveRevisionPin waits for the S3 mirror", () => {
       listReleaseTags: async () => [`postgrest-${releaseVersion}`],
       fetchChecksums: async () => checksumsFor("postgrest", releaseVersion, digests),
       imageDigest: async () => digest("s3-mismatch-digest"),
+      upstreamImagePublished: async () => true,
       s3Sha256: async () => hex("wrong-bytes"),
       fetchManifest: unusedFetchManifest,
       fetchProvenance: unusedFetchProvenance,
@@ -1351,6 +1361,7 @@ describe("resolveRevisionPin waits for the S3 mirror", () => {
       listReleaseTags: async () => [`postgrest-${releaseVersion}`],
       fetchChecksums: async () => checksumsFor("postgrest", releaseVersion, digests),
       imageDigest: async () => digest("s3-never-digest"),
+      upstreamImagePublished: async () => true,
       s3Sha256: async () => undefined,
       fetchManifest: unusedFetchManifest,
       fetchProvenance: unusedFetchProvenance,
@@ -1369,6 +1380,77 @@ describe("resolveRevisionPin waits for the S3 mirror", () => {
   });
 });
 
+describe("refreshCatalogPin waits for the upstream image", () => {
+  const ioWithUpstream = (
+    published: (image: string) => boolean,
+    waits: number[],
+    checked: string[],
+  ): RevisionIo => {
+    const digests = nativeDigests("upstream-wait");
+    return {
+      listReleaseTags: async () => ["analytics-v1.50.9-r0"],
+      fetchChecksums: async () => checksumsFor("analytics", "v1.50.9-r0", digests),
+      imageDigest: async () => digest("upstream-wait-digest"),
+      upstreamImagePublished: async (image) => {
+        checked.push(image);
+        return published(image);
+      },
+      s3Sha256: matchingS3("analytics", "v1.50.9-r0", digests),
+      fetchManifest: manifestWithUpstreamImage("supabase/logflare:1.50.9"),
+      fetchProvenance: unusedFetchProvenance,
+      wait: async (ms) => {
+        waits.push(ms);
+      },
+    };
+  };
+
+  test("waits while the upstream image is missing, then pins it once it appears", async () => {
+    const waits: number[] = [];
+    const checked: string[] = [];
+    const io = ioWithUpstream(() => checked.length >= 3, waits, checked);
+
+    const result = await refreshCatalogPin({ catalog: fixture, service: "analytics", io });
+
+    expect(checked).toEqual(Array(3).fill("supabase/logflare:1.50.9"));
+    expect(waits).toHaveLength(2);
+    expect(result.source).toContain('upstreamImage: "supabase/logflare:1.50.9"');
+  });
+
+  test("fails after the bounded attempts when the upstream image never appears, naming the image and how to re-run", async () => {
+    const waits: number[] = [];
+    const checked: string[] = [];
+    const io = ioWithUpstream(() => false, waits, checked);
+
+    const refresh = refreshCatalogPin({ catalog: fixture, service: "analytics", io });
+
+    await expect(refresh).rejects.toThrow(InvalidPayloadError);
+    await expect(refresh).rejects.toThrow(
+      "Upstream image supabase/logflare:1.50.9 is not published yet",
+    );
+    await expect(refresh).rejects.toThrow("Re-run this job");
+    expect(checked).toHaveLength(20);
+    expect(waits).toHaveLength(19);
+  });
+
+  test("an unchanged pin returns without checking the upstream image", async () => {
+    const pinned = await refreshCatalogPin({
+      catalog: fixture,
+      service: "analytics",
+      io: ioWithUpstream(() => true, [], []),
+    });
+    const checked: string[] = [];
+
+    const result = await refreshCatalogPin({
+      catalog: pinned.source,
+      service: "analytics",
+      io: ioWithUpstream(() => false, [], checked),
+    });
+
+    expect(result.update).toBeUndefined();
+    expect(checked).toEqual([]);
+  });
+});
+
 describe("refreshCatalogPin --release", () => {
   test("pins the requested committed release, not the highest one", async () => {
     const digests = nativeDigests("release-0");
@@ -1376,6 +1458,7 @@ describe("refreshCatalogPin --release", () => {
       listReleaseTags: async () => ["postgrest-v16.2-r0", "postgrest-v16.2-r1"],
       fetchChecksums: async () => checksumsFor("postgrest", "v16.2-r0", digests),
       imageDigest: async () => digest("release-digest-0"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("postgrest", "v16.2-r0", digests),
       fetchManifest: manifestWithUpstreamImage("postgrest/postgrest:v16.2"),
       fetchProvenance: unusedFetchProvenance,
@@ -1402,6 +1485,7 @@ describe("refreshCatalogPin --release", () => {
       listReleaseTags: async () => ["postgrest-v16.2-r0"],
       fetchChecksums: async () => undefined,
       imageDigest: async () => undefined,
+      upstreamImagePublished: async () => true,
       s3Sha256: async () => undefined,
       fetchManifest: unusedFetchManifest,
       fetchProvenance: unusedFetchProvenance,
@@ -1417,6 +1501,7 @@ describe("refreshCatalogPin --release", () => {
       listReleaseTags: async () => [],
       fetchChecksums: async () => undefined,
       imageDigest: async () => undefined,
+      upstreamImagePublished: async () => true,
       s3Sha256: async () => undefined,
       fetchManifest: unusedFetchManifest,
       fetchProvenance: unusedFetchProvenance,
@@ -1441,6 +1526,7 @@ describe("refreshCatalogPin backfills upstreamImage", () => {
       listReleaseTags: async () => ["analytics-v1.50.9-r0", "analytics-v1.50.9-r1"],
       fetchChecksums: async () => checksumsFor("analytics", "v1.50.9-r1", digests),
       imageDigest: async () => digest("z"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("analytics", "v1.50.9-r1", digests),
       fetchManifest: async () => JSON.stringify({ upstream_image: "supabase/logflare:1.50.9" }),
       fetchProvenance: unusedFetchProvenance,
@@ -1457,6 +1543,7 @@ describe("refreshCatalogPin backfills upstreamImage", () => {
       listReleaseTags: async () => ["analytics-v1.50.9-r0"],
       fetchChecksums: async () => checksumsFor("analytics", "v1.50.9-r0", digests),
       imageDigest: async () => digest("ab"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("analytics", "v1.50.9-r0", digests),
       fetchManifest: async () => JSON.stringify({ source_image: "supabase/logflare:1.50.9" }),
       fetchProvenance: unusedFetchProvenance,
@@ -1473,6 +1560,7 @@ describe("refreshCatalogPin backfills upstreamImage", () => {
       listReleaseTags: async () => ["analytics-v1.50.9-r0"],
       fetchChecksums: async () => checksumsFor("analytics", "v1.50.9-r0", digests),
       imageDigest: async () => digest("ad"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("analytics", "v1.50.9-r0", digests),
       fetchManifest: async () =>
         JSON.stringify({ upstream_image: "docker.io/supabase/logflare:1.50.9@sha256:deadbeef" }),
@@ -1491,6 +1579,7 @@ describe("refreshCatalogPin backfills upstreamImage", () => {
       listReleaseTags: async () => ["analytics-v1.50.9-r0"],
       fetchChecksums: async () => checksumsFor("analytics", "v1.50.9-r0", digests),
       imageDigest: async () => digest("af"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("analytics", "v1.50.9-r0", digests),
       fetchManifest: async () => {
         call += 1;
@@ -1515,6 +1604,7 @@ describe("refreshCatalogPin backfills upstreamImage", () => {
           .filter((entry) => entry !== undefined)
           .join("\n"),
       imageDigest: async () => digest("ah"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("vector", "0.53.0-r0", digests),
       fetchManifest: unusedFetchManifest,
       fetchProvenance: async () => provenance,
@@ -1548,6 +1638,7 @@ describe("refreshCatalogPin backfills upstreamImage", () => {
       listReleaseTags: async () => ["analytics-v1.50.9-r0"],
       fetchChecksums: async () => checksumsFor("analytics", "v1.50.9-r0", digests),
       imageDigest: async () => digest("al"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("analytics", "v1.50.9-r0", digests),
       fetchManifest: async () =>
         JSON.stringify({ upstream_image: 'supabase/logflare:1.50.9"] }; import("evil"); //' }),
@@ -1573,6 +1664,7 @@ describe("against the real catalog", () => {
       listReleaseTags: async () => [`auth-${pinnedVersion}-r0`],
       fetchChecksums: async () => checksumsFor("auth", `${pinnedVersion}-r0`, first),
       imageDigest: async () => digest("r"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("auth", `${pinnedVersion}-r0`, first),
       fetchManifest: manifestWithUpstreamImage(`supabase/gotrue:${pinnedVersion}`),
       fetchProvenance: unusedFetchProvenance,
@@ -1588,6 +1680,7 @@ describe("against the real catalog", () => {
       listReleaseTags: async () => [`auth-${pinnedVersion}-r0`, `auth-${pinnedVersion}-r1`],
       fetchChecksums: async () => checksumsFor("auth", `${pinnedVersion}-r1`, second),
       imageDigest: async () => digest("t"),
+      upstreamImagePublished: async () => true,
       s3Sha256: matchingS3("auth", `${pinnedVersion}-r1`, second),
       fetchManifest: manifestWithUpstreamImage(`supabase/gotrue:${pinnedVersion}`),
       fetchProvenance: unusedFetchProvenance,

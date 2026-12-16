@@ -154,9 +154,13 @@ insert into public.contract_log (source) select format('migration 0 sees auth=%s
 `,
   "buckets/public/a.txt": "seeded object\n",
   "buckets/public/nested/b.txt": "nested object\n",
-  "functions/echo/index.ts": `Deno.serve(() =>
-  Response.json({ ok: true, dbUser: URL.parse(Deno.env.get("SUPABASE_DB_URL") ?? "")?.username ?? null }),
-);
+  "functions/echo/index.ts": `import { lookup } from "node:dns/promises";
+
+Deno.serve(async () => {
+  const db = URL.parse(Deno.env.get("SUPABASE_DB_URL") ?? "");
+  const dbHost = db === null ? "missing" : await lookup(db.hostname).then(() => "resolved", (e) => String(e?.code ?? e));
+  return Response.json({ ok: true, dbUser: db?.username ?? null, dbHost });
+});
 `,
   "templates/shared/invite.html": `<p>${inviteTemplateMarker}</p><a href="{{ .ConfirmationURL }}">Accept</a>
 `,

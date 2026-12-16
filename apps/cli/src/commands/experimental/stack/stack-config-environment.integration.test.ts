@@ -140,6 +140,52 @@ enabled = false
     }),
   );
 
+  it.effect("applies an env-only heap limit next to the bare experimental.stack gate", () =>
+    Effect.gen(function* () {
+      const root = yield* project(
+        'project_id = "stack-config-env-heap"\n[experimental]\nstack = true\n',
+      );
+      const config = yield* withEnvVar(
+        "SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB",
+        "512",
+        load(root),
+      );
+      expect(config.source.experimental.stack?.enabled).toBe(true);
+      const creations = yield* config.creations("stack-config-env-heap");
+      expect(service(creations, "pgmeta")?.config).toEqual({ heapMb: 512 });
+      expect(service(creations, "studio")?.config).not.toHaveProperty("heapMb");
+
+      const exit = yield* withEnvVar(
+        "SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB",
+        "10",
+        load(root),
+      ).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(String(exit.cause)).toContain("SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB");
+        expect(String(exit.cause)).toContain("between 64 and 65536 MiB");
+      }
+    }),
+  );
+
+  it.effect("keeps an env() experimental.stack gate next to an env-only heap limit", () =>
+    Effect.gen(function* () {
+      const root = yield* project(
+        'project_id = "stack-config-env-heap-gate"\n[experimental]\nstack = "env(STACK_GATE_HEAP)"\n',
+      );
+      const heap = (gate: string) =>
+        withEnvironment(
+          { STACK_GATE_HEAP: gate, SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB: "512" },
+          load(root),
+        );
+      const config = yield* heap("true");
+      expect(config.source.experimental.stack?.enabled).toBe(true);
+      const creations = yield* config.creations("stack-config-env-heap-gate");
+      expect(service(creations, "pgmeta")?.config).toEqual({ heapMb: 512 });
+      expect(Exit.isFailure(yield* heap("invalid").pipe(Effect.exit))).toBe(true);
+    }),
+  );
+
   it.effect("applies the OrioleDB environment override before checking the catalog", () =>
     Effect.gen(function* () {
       const root = yield* project('project_id = "stack-config-env-orioledb"\n');

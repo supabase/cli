@@ -49,6 +49,7 @@ import {
   endpointPort,
   freshWrites,
   joinRoutes,
+  publicEndpoint,
   outputsFor,
   publicUrl,
   sharedRoutes,
@@ -91,6 +92,8 @@ import * as LogStore from "./host/LogStore.ts";
 
 export interface OwnerOptions {
   readonly saved: SavedStack;
+  /** The address this owner's listeners bind; absent binds the runtime's default. */
+  readonly listenAddress?: StackNamespace.ListenAddress;
   readonly state: StackNamespace.Interface;
   readonly root: string;
   readonly cacheRoot: string;
@@ -335,7 +338,7 @@ const makeOwner = Effect.fn("Owner.make")(function* (
               settle("admitted").pipe(
                 Effect.flatMap((admitted) =>
                   admitted
-                    ? rejectWhileDraining.pipe(Effect.andThen(work), Effect.map(Option.some))
+                    ? rejectWhileDraining.pipe(Effect.andThen(work), Effect.asSome)
                     : Effect.succeed(Option.none<A>()),
                 ),
               ),
@@ -356,15 +359,13 @@ const makeOwner = Effect.fn("Owner.make")(function* (
     });
 
   const readSaved = options.state.read(stackId).pipe(
-    Effect.flatMap((saved) =>
-      saved === undefined
-        ? Effect.fail(
-            new StackNamespace.NamespaceError({
-              operation: "read",
-              message: "Saved stack is missing",
-            }),
-          )
-        : Effect.succeed(saved),
+    Effect.filterOrFail(
+      (saved) => saved !== undefined,
+      () =>
+        new StackNamespace.NamespaceError({
+          operation: "read",
+          message: "Saved stack is missing",
+        }),
     ),
   );
   const updateState = (update: (current: SavedStack) => SavedStack) =>
@@ -605,6 +606,7 @@ const makeOwner = Effect.fn("Owner.make")(function* (
           backend: backendFor(name),
           enabled,
           ...(freshWrites(initial, name) ? { freshWrites: true } : {}),
+          ...(publicEndpoint(initial, name) ? { public: true } : {}),
           ...(shared === undefined ? {} : { shared }),
           ...(join === undefined ? {} : { join }),
         };
@@ -654,9 +656,7 @@ const makeOwner = Effect.fn("Owner.make")(function* (
         ),
       ),
     };
-    yield* orchestrator
-      .register(entry)
-      .pipe(Effect.catch((cause) => namespace.release.pipe(Effect.andThen(Effect.fail(cause)))));
+    yield* orchestrator.register(entry).pipe(Effect.tapError(() => namespace.release));
     yield* logStore.attach({
       service: initial.service,
       instanceId: id,
@@ -911,7 +911,7 @@ const makeOwner = Effect.fn("Owner.make")(function* (
         compositionOptions,
       );
     },
-    Effect.catch((cause) => clearUnusedCredentials.pipe(Effect.andThen(Effect.fail(cause)))),
+    Effect.tapError(() => clearUnusedCredentials),
   );
 
   const restart = Effect.fn("Owner.restart")(function* (
@@ -977,11 +977,7 @@ const makeOwner = Effect.fn("Owner.make")(function* (
           // Credentials a failed creation introduced must not pin a retry to its values.
           return yield* resolveCredentials(input).pipe(
             Effect.flatMap(addInstance),
-            Effect.catch((cause) =>
-              (introduced ? clearUnusedCredentials : Effect.void).pipe(
-                Effect.andThen(Effect.fail(cause)),
-              ),
-            ),
+            Effect.tapError(() => (introduced ? clearUnusedCredentials : Effect.void)),
           );
         }),
       ).pipe(rpcError("createService")),
@@ -1174,6 +1170,7 @@ export const layer = (options: Omit<OwnerOptions, "state">) =>
             Network.layer({
               stackId: options.saved.id,
               runtime: options.saved.runtime,
+              listenAddress: options.listenAddress,
               onAccess: gateway.record,
             }),
           ),

@@ -22,9 +22,8 @@ it.live(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const stateRoot = yield* fs.makeTempDirectoryScoped({ prefix: "stack-promise-state-" });
-      const test = yield* Effect.acquireRelease(
+      const test = yield* Effect.acquireDisposable(
         Effect.promise(() => createTestStack({ runtime: "native", stateRoot })),
-        (created) => Effect.promise(() => created[Symbol.asyncDispose]()),
       );
       const database = test.services.database;
 

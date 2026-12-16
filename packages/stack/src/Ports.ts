@@ -479,9 +479,7 @@ export const makePorts = (state: StackNamespace.Interface) =>
                 return yield* restore(
                   bindListener(port).pipe(Effect.provideService(Scope.Scope, scope)),
                 ).pipe(
-                  Effect.onExit((exit) =>
-                    Exit.isFailure(exit) ? Scope.close(scope, exit) : Effect.void,
-                  ),
+                  Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
                   Effect.exit,
                 );
               }),
@@ -529,6 +527,7 @@ export const makePorts = (state: StackNamespace.Interface) =>
                 return yield* restore(
                   bindListener(port).pipe(Effect.provideService(Scope.Scope, scope)),
                 ).pipe(
+                  // oxlint-disable-next-line effecttsgo/on-exit-failure-to-on-error -- the release can fail with a NamespaceError that must surface; onError cleanup cannot fail
                   Effect.onExit((exit) =>
                     Exit.isFailure(exit)
                       ? Scope.close(scope, exit).pipe(

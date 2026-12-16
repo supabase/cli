@@ -5,7 +5,7 @@ import {
   type CliConfig,
   type ResolvedCliConfigValue,
   type ResolvedFunctionConfig as ManifestFunctionConfig,
-} from "@supabase/config/effect";
+} from "@supabase/config/effect/io";
 import {
   defaultJwtSecret,
   defaultPublishableKey,
@@ -27,7 +27,6 @@ import {
   Deferred,
   Duration,
   Effect,
-  Exit,
   Fiber,
   Option,
   Redacted,
@@ -41,13 +40,17 @@ import {
   isContainerNotFoundMessage,
   spawnContainerCli,
 } from "../../command-internal/container-cli.ts";
+import { parseInspectStdout } from "../../command-internal/db-bootstrap/local-db-running.ts";
 import { inspectContainerState } from "../../command-internal/docker-lifecycle.ts";
 import { isDockerDaemonUnreachable } from "../../command-internal/docker-suggest.ts";
 import { supabaseEnvStringWithProjectFallback } from "../../command-internal/supabase-env.ts";
 import {
-  resolveRemoteJwks,
-  resolveThirdPartyIssuerUrl,
-  thirdPartyIssuerUrlUnchecked,
+  isCustomSource,
+  resolveRemoteJwksSources,
+  resolveThirdPartyIssuers,
+  skippedRemoteJwksWarning,
+  thirdPartyIssuersUnchecked,
+  type RemoteJwksSource,
   toPublicJwk,
 } from "../auth/jwks.ts";
 import { Output } from "../output/output.service.ts";
@@ -66,6 +69,7 @@ import {
 } from "./deploy.ts";
 import {
   containerArchiveBytes,
+  dockerComposeServiceLabels,
   dockerProjectLabels,
   edgeRuntimeCacheVolume,
   ensureDockerNamedVolume,
@@ -300,10 +304,9 @@ export interface StartEdgeRuntimeContainerInput {
   readonly config: ServeEdgeRuntimeContainerConfig;
   readonly authArtifacts: ServeAuthArtifacts;
   /**
-   * `SUPABASE_DB_URL`. Not hardcoded in the shared core: standalone
-   * `functions serve` always uses the `db` network alias (matching
-   * {@link defaultServeDbUrl} below), while `start`'s direct call uses the
-   * `db` container's own sanitized name and `config.db.password` instead.
+   * `SUPABASE_DB_URL`. Not hardcoded in the shared core: standalone `functions serve` passes
+   * {@link defaultServeDbUrl} below (`db` alias), while `start` uses the db container's
+   * project-specific alias and its resolved `dbUrl` password.
    * Every caller must supply its own value; this module does not choose one.
    */
   readonly dbUrl: string;
@@ -420,6 +423,16 @@ function toPlainAuthConfig(
         enabled: auth.third_party.workos.enabled,
         issuer_url: reveal(auth.third_party.workos.issuer_url),
       },
+      ...(auth.third_party.custom === undefined
+        ? {}
+        : {
+            custom: Object.fromEntries(
+              Object.entries(auth.third_party.custom).map(([name, entry]) => [
+                name,
+                { enabled: entry.enabled, issuer_url: reveal(entry.issuer_url) },
+              ]),
+            ),
+          }),
     },
   };
 }
@@ -550,8 +563,8 @@ interface ServeLocalAuthArtifacts {
   readonly jwtSecret: string;
   readonly anonKey: string;
   readonly serviceRoleKey: string;
-  /** Third-party issuer to fetch remote JWKS from, if one is configured. */
-  readonly issuerUrl: string | undefined;
+  /** Third-party issuers to fetch remote JWKS from. */
+  readonly issuers: ReadonlyArray<RemoteJwksSource>;
   /** Local JWKS entries (signing keys / oct fallback), appended after any remote keys. */
   readonly localKeys: ReadonlyArray<unknown>;
 }
@@ -627,11 +640,11 @@ const resolveLocalAuthArtifacts = Effect.fn("functions.serve.resolveLocalAuthArt
   const shouldUseJwtSecretFallback = signingKeysPath.length === 0;
 
   // A malformed/multi-enabled third-party config must not throw when auth is
-  // disabled, so this uses the unchecked, no-throw issuer-URL-only builder
-  // instead of the validating one in that case.
-  const issuerUrl = auth.enabled
-    ? resolveThirdPartyIssuerUrl(auth.third_party)
-    : thirdPartyIssuerUrlUnchecked(auth.third_party);
+  // disabled, so this uses the unchecked, no-throw issuer builder instead of
+  // the validating one in that case.
+  const issuers = auth.enabled
+    ? resolveThirdPartyIssuers(auth.third_party)
+    : thirdPartyIssuersUnchecked(auth.third_party);
   const localKeys: unknown[] = [];
   localKeys.push(
     ...(signingKeys.length > 0
@@ -659,30 +672,29 @@ const resolveLocalAuthArtifacts = Effect.fn("functions.serve.resolveLocalAuthArt
     jwtSecret,
     anonKey,
     serviceRoleKey,
-    issuerUrl,
+    issuers,
     localKeys,
   } satisfies ServeLocalAuthArtifacts;
 });
 
 /**
  * The post-assertion half of auth resolution: fetches the third-party
- * provider's remote JWKS (error discarded on failure) and assembles the
- * final key set with remote keys first, then local keys. Kept separate from
- * {@link resolveLocalAuthArtifacts} so `startEdgeRuntime` can run it strictly
- * after the DB assertion — with Docker down, no external JWKS request is made.
+ * issuers' remote JWKS (a source that fails to fetch is skipped, with a
+ * warning for a custom issuer; a `kid` collision fails) and assembles the
+ * final key set with remote keys first, then local keys. Kept separate from {@link resolveLocalAuthArtifacts} so
+ * `startEdgeRuntime` can run it strictly after the DB assertion — with Docker
+ * down, no external JWKS request is made.
  */
 const finalizeAuthArtifacts = Effect.fn("functions.serve.finalizeAuthArtifacts")(function* (
   local: ServeLocalAuthArtifacts,
 ) {
-  const keys: unknown[] = [];
-  if (local.issuerUrl !== undefined) {
-    const issuerUrl = local.issuerUrl;
-    const remoteJwks = yield* resolveRemoteJwks(issuerUrl).pipe(
-      Effect.catchTag("RemoteJwksError", () => Effect.succeed<ReadonlyArray<unknown>>([])),
-    );
-    keys.push(...remoteJwks);
-  }
-  keys.push(...local.localKeys);
+  const output = yield* Output;
+  const remoteJwks = yield* resolveRemoteJwksSources(local.issuers, (error, source) =>
+    isCustomSource(source)
+      ? output.raw(skippedRemoteJwksWarning(error, source), "stderr")
+      : Effect.void,
+  );
+  const keys = [...remoteJwks, ...local.localKeys];
 
   return {
     publishableKey: local.publishableKey,
@@ -1280,15 +1292,15 @@ const streamContainerLogs = Effect.fn("functions.serve.streamContainerLogs")(fun
   }
 });
 
-const assertLocalDbRunning = Effect.fn("functions.serve.assertLocalDbRunning")(function* (
-  projectId: string,
-) {
+/* Fails when the db container is missing or can't be inspected; returns its user-defined network, if
+   any, so serve keeps the edge runtime on the stack's network. */
+const inspectLocalDb = Effect.fn("functions.serve.inspectLocalDb")(function* (projectId: string) {
   const dbId = localDockerId("db", projectId);
   // A spawn failure (neither `docker` nor `podman` on PATH) must keep its
   // cause: blanking stderr here would demote it to a bare "failed to inspect
   // service" with no install guidance.
   const result = yield* runChildProcess("docker", ["container", "inspect", dbId], {
-    stdout: "ignore",
+    stdout: "pipe",
     stderr: "pipe",
   }).pipe(
     Effect.catch((cause) =>
@@ -1297,7 +1309,7 @@ const assertLocalDbRunning = Effect.fn("functions.serve.assertLocalDbRunning")(f
   );
 
   if (result.exitCode === 0) {
-    return;
+    return parseInspectStdout(result.stdout).network;
   }
 
   if (result.stderr.includes("No such container") || result.stderr.includes("No such object")) {
@@ -1684,7 +1696,11 @@ export const startEdgeRuntimeContainer = Effect.fn("functions.startEdgeRuntimeCo
       const multilineEnvDir = "/root/.supabase/multiline-env";
       const dockerMultilineEnv = dockerMultilineEnvFiles(multilineDockerEnv, multilineEnvDir);
 
-      const labels = dockerProjectLabels(projectId);
+      const networkAlias = "edge_runtime";
+      const labels = {
+        ...dockerProjectLabels(projectId),
+        ...dockerComposeServiceLabels(networkAlias),
+      };
       const serveMainFile = `${serveMainDir}/index.ts`;
       const runtimeCommand = [
         "edge-runtime",
@@ -1721,16 +1737,13 @@ export const startEdgeRuntimeContainer = Effect.fn("functions.startEdgeRuntimeCo
         "--network",
         networkMode,
         "--network-alias",
-        "edge_runtime",
+        networkAlias,
         ...(hasBindUnder(aggregatedBinds, containerProjectRoot)
           ? ["--workdir", containerProjectRoot]
           : []),
         "--ulimit",
         nofile.arg,
-        "--label",
-        `com.supabase.cli.project=${labels["com.supabase.cli.project"]}`,
-        "--label",
-        `com.docker.compose.project=${labels["com.docker.compose.project"]}`,
+        ...Object.entries(labels).flatMap(([key, value]) => ["--label", `${key}=${value}`]),
         "--label",
         `${dockerWorkdirLabel}=${input.projectRoot}`,
         ...binds.flatMap((bind) => ["-v", formatDockerBind(bind)]),
@@ -1770,9 +1783,9 @@ export const startEdgeRuntimeContainer = Effect.fn("functions.startEdgeRuntimeCo
 
 /**
  * `SUPABASE_DB_URL` for standalone `functions serve`: always the `db`
- * network alias with the fixed default password, since Deno can't resolve
- * `_` in a container name. Not the same value `start`'s own bring-up uses —
- * see {@link StartEdgeRuntimeContainerInput.dbUrl}'s doc comment.
+ * network alias with the fixed default password, since Edge Runtime's
+ * `node:dns` rejects `_` in a container name. `start` builds its URL
+ * separately — see {@link StartEdgeRuntimeContainerInput.dbUrl}'s doc comment.
  */
 const defaultServeDbUrl = "postgresql://postgres:postgres@db:5432/postgres";
 
@@ -1792,7 +1805,7 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
 }) {
   const output = yield* Output;
   // No docker precheck here: config resolution runs first, then
-  // `assertLocalDbRunning` below surfaces a down daemon as "failed to
+  // `inspectLocalDb` below surfaces a down daemon as "failed to
   // inspect service: ..." with the install hint as a suggestion. The
   // remote-JWKS fetch is likewise held until after that assertion
   // (`finalizeAuthArtifacts` below), so a down daemon never waits on
@@ -1807,14 +1820,6 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
   let ownsRuntime = false;
   let startedRuntime: StartedRuntime | undefined;
   return yield* Effect.gen(function* () {
-    const networkMode = resolveDockerNetworkMode({
-      explicit: Option.getOrUndefined(input.networkId),
-      envNetworkId: yield* supabaseEnvStringWithProjectFallback(
-        "SUPABASE_NETWORK_ID",
-        resolved.projectEnvValues,
-      ),
-      projectId,
-    });
     const localAuthArtifacts = yield* resolveLocalAuthArtifacts(resolved.auth, resolved.configPath);
     const edgeRuntimeVersionOverride = yield* resolveEdgeRuntimeVersionPin(
       input.dependencies.projectRoot,
@@ -1824,9 +1829,16 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
       edgeRuntimeVersionOverride,
     );
 
-    yield* assertLocalDbRunning(projectId);
-    yield* bestEffortRemoveContainer(containerId);
-
+    const existingDbNetworkId = yield* inspectLocalDb(projectId);
+    const networkMode = resolveDockerNetworkMode({
+      explicit: Option.getOrUndefined(input.networkId),
+      envNetworkId: yield* supabaseEnvStringWithProjectFallback(
+        "SUPABASE_NETWORK_ID",
+        resolved.projectEnvValues,
+      ),
+      projectId,
+      existingDbNetworkId,
+    });
     // Printed here, not in the shared `startEdgeRuntimeContainer` core,
     // since `start`'s own bring-up (which calls that core directly) doesn't
     // print it.
@@ -1834,11 +1846,14 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
 
     // Finalized here, not inside `startEdgeRuntimeContainer`, to keep the
     // shared core's caller-supplies-artifacts contract intact for `start`'s
-    // bring-up, which resolves its own JWKS.
+    // bring-up, which resolves its own JWKS. Before the removal below so a
+    // `kid` collision leaves the running runtime in place.
     const authArtifacts = yield* finalizeAuthArtifacts(localAuthArtifacts);
 
+    yield* bestEffortRemoveContainer(containerId);
+
     // Resolved here, not earlier: an unreachable-daemon check on the image
-    // resolver would hijack the down-daemon message `assertLocalDbRunning`
+    // resolver would hijack the down-daemon message `inspectLocalDb`
     // is responsible for. Known gap: parsing env-file/function config after
     // this resolve means a broken `--env-file` now surfaces after a slow
     // `docker pull` on cold cache instead of immediately — left open since
@@ -1889,13 +1904,11 @@ const startEdgeRuntime = Effect.fn("functions.serve.startEdgeRuntime")(function*
     // escapes its own `Effect.onError`, so this wrapper also runs the
     // returned runtime's staging-file cleanup, not just container removal —
     // the shared core never removes the container it created.
-    Effect.onExit((exit) =>
-      Exit.isFailure(exit)
-        ? Effect.all([
-            ownsRuntime ? bestEffortRemoveContainer(containerId) : Effect.void,
-            startedRuntime === undefined ? Effect.void : startedRuntime.cleanup,
-          ]).pipe(Effect.asVoid)
-        : Effect.void,
+    Effect.onError(() =>
+      Effect.all([
+        ownsRuntime ? bestEffortRemoveContainer(containerId) : Effect.void,
+        startedRuntime === undefined ? Effect.void : startedRuntime.cleanup,
+      ]).pipe(Effect.asVoid),
     ),
   );
 });

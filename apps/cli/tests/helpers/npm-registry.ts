@@ -15,7 +15,7 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import type { PlatformError } from "effect/PlatformError";
 import process from "node:process";
 import {
@@ -192,6 +192,21 @@ const awaitVerdaccio = Effect.fnUntraced(function* (url: string) {
     message: `Verdaccio failed to start within ${timeout / 1000}s`,
   });
 });
+
+const PublisherSession = Schema.Struct({ token: Schema.String });
+
+/* Verdaccio accepts only bearer tokens it issued, so publishing needs a registered user. */
+const registerPublisher = (registryUrl: string) =>
+  HttpClient.execute(
+    HttpClientRequest.put(`${registryUrl}/-/user/org.couchdb.user:smoke`).pipe(
+      HttpClientRequest.bodyJsonUnsafe({ name: "smoke", password: "smoke-password" }),
+    ),
+  ).pipe(
+    Effect.flatMap(HttpClientResponse.filterStatusOk),
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(PublisherSession)),
+    Effect.map((session) => session.token),
+    Effect.mapError((cause) => new ReleaseStepError({ cause })),
+  );
 
 const savePackageJsons = Effect.fnUntraced(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -418,7 +433,6 @@ listen: 0.0.0.0:${PORT}
   // in an .npmrc (not `NPM_CONFIG_TOKEN`); write one and point npm at it via
   // `npm_config_userconfig`.
   const publishNpmrc = path.join(tmpPath, "publish.npmrc");
-  yield* fs.writeFileString(publishNpmrc, `//localhost:${PORT}/:_authToken=dummy\n`);
   const publishEnv = { ...process.env, npm_config_userconfig: publishNpmrc };
 
   // Sync versions across all packages
@@ -433,9 +447,11 @@ listen: 0.0.0.0:${PORT}
     spawnVerdaccio(configPath),
     () =>
       awaitVerdaccio(registryUrl).pipe(
-        Effect.andThen(
-          verifyWithRegistry(root, tmpPath, storageDir, registryUrl, PORT, tag, publishEnv),
+        Effect.andThen(registerPublisher(registryUrl)),
+        Effect.flatMap((token) =>
+          fs.writeFileString(publishNpmrc, `//localhost:${PORT}/:_authToken=${token}\n`),
         ),
+        Effect.andThen(verifyWithRegistry(root, tmpPath, storageDir, registryUrl, tag, publishEnv)),
       ),
     (proc) => Effect.sync(() => proc.kill()),
   );
@@ -446,7 +462,6 @@ const verifyWithRegistry = Effect.fnUntraced(function* (
   tmpPath: string,
   storageDir: string,
   registryUrl: string,
-  PORT: number,
   tag: string,
   publishEnv: Record<string, string | undefined>,
 ) {
@@ -521,10 +536,7 @@ const verifyWithRegistry = Effect.fnUntraced(function* (
     path.join(testDir, "package.json"),
     yield* encodeJson({ name: "test-npm-smoke", version: "0.0.0", private: true }),
   );
-  yield* fs.writeFileString(
-    path.join(testDir, ".npmrc"),
-    `registry=${registryUrl}\n//localhost:${PORT}/:_authToken=dummy\n`,
-  );
+  yield* fs.writeFileString(path.join(testDir, ".npmrc"), `registry=${registryUrl}\n`);
 
   // Pass --registry explicitly: pnpm-set `npm_config_*` env vars can override the
   // project .npmrc and silently fetch from registry.npmjs.org instead, installing

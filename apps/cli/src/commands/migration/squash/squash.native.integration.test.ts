@@ -30,9 +30,12 @@ import { stackCatalogSetupLayer } from "../../../command-internal/stack-catalog-
 import { BundledPostgresClient } from "../../../command-internal/bundled-postgres-client.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { ProjectRefResolver } from "../../../config/project-ref.service.ts";
-import { migrationSquash } from "./squash.handler.ts";
+import { testMigration } from "../migration.test-helper.ts";
+import { migrationSquashDeclaration } from "./squash.command.ts";
 import type { MigrationSquashFlags } from "./squash.command.ts";
 import { destroyTestStack } from "../../../../tests/helpers/stack-cleanup.ts";
+
+const migrationSquash = testMigration("squash", migrationSquashDeclaration);
 
 const runtimes = ["native", "docker"] as const;
 const liveStackApi = stackApiLayer.pipe(Layer.provide(BunServices.layer));
@@ -78,7 +81,7 @@ const testLayer = (root: string) =>
           isLocal: true,
           target: input.target,
         }),
-      resolvePoolerFallback: () => Effect.succeed(Option.none()),
+      resolvePoolerFallback: () => Effect.succeedNone,
     }),
     Layer.succeed(DebugFlag, false),
     Layer.succeed(DnsResolverFlag, "native"),
@@ -93,7 +96,7 @@ const testLayer = (root: string) =>
       resolveForLink: () => Effect.succeed("abcdefghijklmnopqrst"),
       resolveRef: () =>
         Effect.succeed({ ref: "abcdefghijklmnopqrst", source: "file", matchesLinkedRef: true }),
-      resolveOptional: () => Effect.succeed(Option.some("abcdefghijklmnopqrst")),
+      resolveOptional: () => Effect.succeedSome("abcdefghijklmnopqrst"),
       promptProjectRef: () => Effect.succeed("abcdefghijklmnopqrst"),
     }),
     mockTty(),

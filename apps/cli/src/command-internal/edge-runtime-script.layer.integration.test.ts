@@ -53,6 +53,7 @@ function makeCliSettings(workdir = "/nonexistent-workdir") {
     projectHost: "supabase.co",
     poolerHost: "supabase.co",
     dashboardUrl: "https://supabase.com/dashboard",
+    profileSource: "builtin",
     accessToken: Option.none(),
     projectId: Option.none(),
     workdir,
