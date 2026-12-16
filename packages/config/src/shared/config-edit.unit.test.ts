@@ -1142,3 +1142,157 @@ describe("applyConfigEdits (toml): randomized property test", () => {
     }
   });
 });
+
+describe("applyConfigEdits: removal", () => {
+  test("removes a table and its subtables, keeping the comments above the next header", () => {
+    const source = `# top
+project_id = "demo"
+
+[functions.hello]
+verify_jwt = true
+
+[functions.hello.static]
+files = ["a"]
+
+[functions.other]
+verify_jwt = false
+
+# Database settings
+[db]
+port = 54322
+`;
+    const { text, applied: done } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`# top
+project_id = "demo"
+
+[functions.other]
+verify_jwt = false
+
+# Database settings
+[db]
+port = 54322
+`);
+    expect(done).toEqual([{ path: ["functions", "hello"], action: "removed", createdTables: [] }]);
+  });
+
+  test("removes a key written as a dotted key or an inline table", () => {
+    const source = `[functions]
+hello.verify_jwt = true
+other = { verify_jwt = false }
+kept = { verify_jwt = true }
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [
+        { path: ["functions", "hello"], remove: true },
+        { path: ["functions", "other"], remove: true },
+      ]),
+    );
+    expect(text).toBe(`[functions]
+kept = { verify_jwt = true }
+`);
+  });
+
+  test("never treats a bracketed line inside a multiline string as a header", () => {
+    const source = `[functions.hello]
+notes = """
+[label]/*.txt
+"""
+
+[db]
+port = 1
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`[db]
+port = 1
+`);
+  });
+
+  test("takes the separating blank lines with a table at the end of the file", () => {
+    const source = `[db]
+port = 1
+
+[functions.hello]
+verify_jwt = true
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`[db]
+port = 1
+`);
+  });
+
+  test("leaves the document untouched when the path is not declared", () => {
+    const source = `[db]\nport = 1\n`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(source);
+  });
+
+  test("refuses to remove through an array of tables", () => {
+    const source = `[[functions.hello]]\nverify_jwt = true\n`;
+    expect(
+      refusalReason(
+        applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+      ),
+    ).toBe("array_of_tables_on_path");
+  });
+
+  test("moves an entry in one call by removing it and setting its replacement", () => {
+    const source = `project_id = "demo"
+
+[functions.hello]
+verify_jwt = true
+`;
+    const outcome = applied(
+      applyConfigEdits(source, "toml", [
+        { path: ["functions", "hello"], remove: true },
+        { path: ["compute", "hello"], value: { runtime: "functions", verify_jwt: true } },
+      ]),
+    );
+    expect(SmolToml.parse(outcome.text)).toEqual({
+      project_id: "demo",
+      compute: { hello: { runtime: "functions", verify_jwt: true } },
+    });
+    expect(outcome.applied.map((edit) => edit.action)).toEqual(["removed", "inserted"]);
+  });
+
+  test("removes a JSONC property and keeps the comments around it", () => {
+    const source = `{
+  // hand-written
+  "project_id": "demo",
+  "functions": {
+    "hello": { "verify_jwt": true },
+    // keep me
+    "other": { "verify_jwt": false }
+  }
+}
+`;
+    const outcome = applied(
+      applyConfigEdits(source, "json", [
+        { path: ["functions", "hello"], remove: true },
+        { path: ["compute", "hello"], value: { runtime: "functions" } },
+      ]),
+    );
+    expect(outcome.text).toContain("// hand-written");
+    expect(outcome.text).toContain("// keep me");
+    expect(JSON.parse(outcome.text.replace(/\/\/.*$/gmu, ""))).toEqual({
+      project_id: "demo",
+      functions: { other: { verify_jwt: false } },
+      compute: { hello: { runtime: "functions" } },
+    });
+  });
+
+  test("leaves a JSON document untouched when the path is not declared", () => {
+    const source = `{ "project_id": "demo" }\n`;
+    const { text } = applied(
+      applyConfigEdits(source, "json", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(source);
+  });
+});

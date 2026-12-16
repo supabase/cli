@@ -21,9 +21,9 @@ import {
  * Format-preserving surgical editor for `supabase/config.{toml,json,jsonc}`. Pure and synchronous:
  * callers own reading the current file text and writing the returned text back out atomically.
  * Every edited document is re-parsed and deep-compared against the original before being
- * returned; any mismatch refuses rather than shipping wrong bytes. An edit either replaces an
- * existing value's span in place or inserts a new line/table — nothing else is touched, so
- * untouched comments, spacing, and quoting survive byte-for-byte. JSON/JSONC documents are
+ * returned; any mismatch refuses rather than shipping wrong bytes. An edit replaces an existing
+ * value's span in place, inserts a new line/table, or removes the lines that declare a path —
+ * nothing else is touched, so untouched comments, spacing, and quoting survive byte-for-byte. JSON/JSONC documents are
  * span-edited through `jsonc-parser`'s `modify`, keeping comments and trailing commas. See ADR
  * 0023 for the design rationale and rejected alternatives.
  */
@@ -38,6 +38,12 @@ export type ConfigEditValue =
 export interface ConfigEdit {
   readonly path: ReadonlyArray<string>;
   readonly value: ConfigEditValue;
+}
+
+/** Removes the value at `path` with everything beneath it. Removals apply before set edits. */
+export interface ConfigRemoval {
+  readonly path: ReadonlyArray<string>;
+  readonly remove: true;
 }
 
 export type ConfigEditRefusalReason =
@@ -56,7 +62,7 @@ export interface ConfigEditRefusal {
 
 export interface AppliedConfigEdit {
   readonly path: ReadonlyArray<string>;
-  readonly action: "replaced" | "inserted";
+  readonly action: "replaced" | "inserted" | "removed";
   readonly createdTables: ReadonlyArray<ReadonlyArray<string>>;
 }
 
@@ -988,10 +994,256 @@ function applyJsonEdits(source: string, edits: ReadonlyArray<ConfigEdit>): Confi
   return { kind: "applied", text: nextText, applied };
 }
 
+function isRemoval(edit: ConfigEdit | ConfigRemoval): edit is ConfigRemoval {
+  return "remove" in edit;
+}
+
+function deepRemoveOne(root: unknown, path: ReadonlyArray<string>): unknown {
+  const [head, ...rest] = path;
+  if (head === undefined || !isPlainRecord(root) || !Object.hasOwn(root, head)) {
+    return root;
+  }
+  if (rest.length === 0) {
+    const { [head]: _removed, ...kept } = root;
+    return kept;
+  }
+  return { ...root, [head]: deepRemoveOne(root[head], rest) };
+}
+
+/** Drops each removed path's ancestors that the removal left empty. A TOML table exists only
+ * while something declares it, so removing its last entry removes it too; JSON keeps the empty
+ * object. Both sides of a removal's verification go through this so either outcome matches. */
+function pruneEmptyAncestors(root: unknown, paths: ReadonlyArray<ReadonlyArray<string>>): unknown {
+  let current = root;
+  for (const path of paths) {
+    for (let length = path.length - 1; length >= 1; length--) {
+      const ancestor = path.slice(0, length);
+      const value = valueAtPath(current, ancestor);
+      if (!isPlainRecord(value) || Object.keys(value).length > 0) {
+        break;
+      }
+      current = deepRemoveOne(current, ancestor);
+    }
+  }
+  return current;
+}
+
+function removedOutcome(text: string, paths: ReadonlyArray<ReadonlyArray<string>>) {
+  return {
+    kind: "applied",
+    text,
+    applied: paths.map((path) => ({ path, action: "removed", createdTables: [] })),
+  } satisfies ConfigEditOutcome;
+}
+
+function verifyRemoval(
+  parsedBefore: unknown,
+  reparsed: unknown,
+  paths: ReadonlyArray<ReadonlyArray<string>>,
+): boolean {
+  const expected = paths.reduce<unknown>(deepRemoveOne, parsedBefore);
+  return deepEqualValue(pruneEmptyAncestors(reparsed, paths), pruneEmptyAncestors(expected, paths));
+}
+
+/**
+ * Removes each path's table, its subtables wherever they're declared, and any key under the path
+ * written as a dotted key or inline table. Each removed table runs to the next header, except for
+ * the comments directly above that header, which describe it and stay.
+ */
+function removeTomlPaths(
+  source: string,
+  paths: ReadonlyArray<ReadonlyArray<string>>,
+): ConfigEditOutcome {
+  const scan = scanTomlDocument(source);
+  if ("error" in scan) {
+    return refused("parse_error", [], `${scan.error} at offset ${scan.offset}`);
+  }
+  const duplicate = findDuplicateTableHeader(scan.headers);
+  if (duplicate !== undefined) {
+    return refused(
+      "duplicate_table_header",
+      duplicate,
+      `[${renderKeyPath(duplicate)}] is declared more than once`,
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = SmolToml.parse(source);
+  } catch (cause) {
+    return refused("parse_error", [], describeError(cause));
+  }
+
+  const live = paths.filter((path) => path.length > 0 && isDeclaredAtPath(parsed, path));
+  if (live.length === 0) {
+    return removedOutcome(source, paths);
+  }
+  const keyTokens = scan.tokens.filter((token): token is TomlKeyToken => token.kind === "kv");
+  for (const path of live) {
+    const arrayOfTables =
+      findArrayOfTablesOnPath(scan.headers, path) ??
+      scan.headers.find((header) => header.isArrayOfTables && startsWithPath(header.path, path))
+        ?.path;
+    if (arrayOfTables !== undefined) {
+      return refused(
+        "array_of_tables_on_path",
+        arrayOfTables,
+        `[[${renderKeyPath(arrayOfTables)}]] is an array of tables; this editor cannot remove through it`,
+      );
+    }
+    const inlineTable = findInlineTableOnPath(keyTokens, path);
+    if (inlineTable !== undefined) {
+      return refused(
+        "inline_table_on_path",
+        inlineTable,
+        `${renderKeyPath(inlineTable)} is an inline table; this editor cannot remove inside it`,
+      );
+    }
+  }
+  const underRemoved = (path: ReadonlyArray<string>) =>
+    live.some((removed) => startsWithPath(path, removed));
+
+  const { tokens } = scan;
+  const doomed = new Set<number>();
+  tokens.forEach((token, index) => {
+    if (token.kind === "kv" && underRemoved(token.path)) {
+      doomed.add(index);
+    }
+    if (token.kind !== "header" || !underRemoved(token.path)) {
+      return;
+    }
+    let end = index + 1;
+    while (end < tokens.length && tokens[end]?.kind !== "header") {
+      end++;
+    }
+    let keepFrom = end;
+    if (end < tokens.length) {
+      let trivia = end;
+      while (trivia > index + 1 && isTriviaToken(tokens[trivia - 1])) {
+        trivia--;
+      }
+      const firstComment = tokens.findIndex(
+        (candidate, at) => at >= trivia && at < end && candidate.kind === "comment",
+      );
+      keepFrom = firstComment === -1 ? end : firstComment;
+    }
+    for (let at = index; at < keepFrom; at++) {
+      doomed.add(at);
+    }
+  });
+
+  // A removal that reaches the end of the file takes the blank lines that separated it.
+  let last = tokens.length - 1;
+  while (last >= 0 && doomed.has(last)) {
+    last--;
+  }
+  if (last < tokens.length - 1) {
+    while (last >= 0 && tokens[last]?.kind === "blank") {
+      doomed.add(last);
+      last--;
+    }
+  }
+
+  const nextText = applySplices(
+    source,
+    [...doomed].map((index) => {
+      const token = tokens[index];
+      return { start: token?.start ?? 0, end: token?.end ?? 0, text: "" };
+    }),
+  );
+  let reparsed: unknown;
+  try {
+    reparsed = SmolToml.parse(nextText);
+  } catch {
+    return refused("verification_mismatch", [], "edited document failed to re-parse");
+  }
+  if (!verifyRemoval(parsed, reparsed, live)) {
+    return refused(
+      "verification_mismatch",
+      [],
+      "edited document does not match the expected structure",
+    );
+  }
+  return removedOutcome(nextText, paths);
+}
+
+function isTriviaToken(token: TomlToken | undefined): boolean {
+  return token?.kind === "blank" || token?.kind === "comment";
+}
+
+function removeJsonPaths(
+  source: string,
+  paths: ReadonlyArray<ReadonlyArray<string>>,
+): ConfigEditOutcome {
+  let parsed: unknown;
+  try {
+    parsed = parseJsonc(source);
+  } catch (cause) {
+    return refused("parse_error", [], describeError(cause));
+  }
+  const live = paths.filter((path) => path.length > 0 && isDeclaredAtPath(parsed, path));
+  if (live.length === 0) {
+    return removedOutcome(source, paths);
+  }
+  const formattingOptions = detectJsonFormatting(source);
+  let nextText = source;
+  for (const path of live) {
+    try {
+      nextText =
+        removeProperty(nextText, path) ??
+        applyJsonEditsToText(
+          nextText,
+          modify(nextText, [...path], undefined, { formattingOptions }),
+        );
+    } catch (cause) {
+      return refused("verification_mismatch", path, describeError(cause));
+    }
+  }
+  let reparsed: unknown;
+  try {
+    reparsed = parseJsonc(nextText);
+  } catch {
+    return refused("verification_mismatch", [], "edited document failed to re-parse");
+  }
+  if (!verifyRemoval(parsed, reparsed, live)) {
+    return refused(
+      "verification_mismatch",
+      [],
+      "edited document does not match the expected structure",
+    );
+  }
+  return removedOutcome(nextText, paths);
+}
+
 export function applyConfigEdits(
   source: string,
   format: ConfigFormat,
-  edits: ReadonlyArray<ConfigEdit>,
+  edits: ReadonlyArray<ConfigEdit | ConfigRemoval>,
 ): ConfigEditOutcome {
-  return format === "json" ? applyJsonEdits(source, edits) : applyTomlEdits(source, edits);
+  const sets = edits.filter((edit): edit is ConfigEdit => !isRemoval(edit));
+  const removals = edits.filter(isRemoval).map((edit) => edit.path);
+  const applySets = (text: string) =>
+    format === "json" ? applyJsonEdits(text, sets) : applyTomlEdits(text, sets);
+  if (removals.length === 0) {
+    return applySets(source);
+  }
+  const removed =
+    format === "json" ? removeJsonPaths(source, removals) : removeTomlPaths(source, removals);
+  if (removed.kind === "refused" || sets.length === 0) {
+    return removed;
+  }
+  const setOutcome = applySets(removed.text);
+  if (setOutcome.kind === "refused") {
+    return setOutcome;
+  }
+  const appliedRemovals = [...removed.applied];
+  const appliedSets = [...setOutcome.applied];
+  return {
+    kind: "applied",
+    text: setOutcome.text,
+    applied: edits.map((edit) =>
+      isRemoval(edit)
+        ? (appliedRemovals.shift() as AppliedConfigEdit)
+        : (appliedSets.shift() as AppliedConfigEdit),
+    ),
+  };
 }
