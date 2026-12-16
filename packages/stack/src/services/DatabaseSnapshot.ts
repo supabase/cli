@@ -1,18 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- SQLite is the cross-process lock primitive.
 import { DatabaseSync } from "node:sqlite";
-import {
-  Clock,
-  Crypto,
-  Data,
-  Effect,
-  Exit,
-  FileSystem,
-  Option,
-  Path,
-  Predicate,
-  Schedule,
-  Schema,
-} from "effect";
+import { Clock, Data, Effect, FileSystem, Option, Path, Predicate, Schedule, Schema } from "effect";
+import { Digest, SecureRandom } from "effect/crypto";
 import type { PlatformError } from "effect/PlatformError";
 import { ChildProcessSpawner } from "effect/process";
 import type { ArtifactPin } from "../Artifacts.ts";
@@ -37,10 +26,14 @@ import { lstatPath } from "../namespace/drivers/FileSystem.ts";
 import { copyDirectory, type DirectoryCopyError } from "../storage/DirectoryCopy.ts";
 import type { DatabaseRuntime } from "./Database.ts";
 
-export class DatabaseSnapshotError extends Schema.TaggedError<DatabaseSnapshotError>()(
-  "DatabaseSnapshotError",
-  { operation: Schema.String, message: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
-) {}
+export class DatabaseSnapshotError extends Schema.TaggedError<
+  DatabaseSnapshotError,
+  { readonly brand: unique symbol }
+>()("DatabaseSnapshotError", {
+  operation: Schema.String,
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {}
 
 const errorFor = (operation: string, cause: unknown) =>
   Schema.is(DatabaseSnapshotError)(cause)
@@ -174,7 +167,8 @@ export const makeSnapshotStore = Effect.fn("DatabaseSnapshot.makeStore")(functio
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
+  const hasher = yield* Digest.Digest;
   const { backends, runtime, version } = options;
   const { Adopt, Clear, Copy, Ensure, Expect, ExpectEmpty, ExpectText } = SnapshotStep;
   const { Prune, Read, Recover, Remove, Rename, Touch, Write } = SnapshotStep;
@@ -197,7 +191,9 @@ export const makeSnapshotStore = Effect.fn("DatabaseSnapshot.makeStore")(functio
       const bytes = yield* Schema.encodeEffect(Schema.fromJsonString(SnapshotIdentity))(
         identity,
       ).pipe(
-        Effect.flatMap((encoded) => crypto.digest("SHA-256", new TextEncoder().encode(encoded))),
+        Effect.flatMap((encoded) =>
+          hasher.digest(Digest.sha256, new TextEncoder().encode(encoded)),
+        ),
       );
       const keyDigest = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
       const descriptor = yield* Schema.encodeEffect(Schema.fromJsonString(SnapshotDescriptor))({
@@ -214,19 +210,17 @@ export const makeSnapshotStore = Effect.fn("DatabaseSnapshot.makeStore")(functio
       "lock",
       fs.makeDirectory(path.dirname(backend.lockFile), { recursive: true, mode: 0o700 }),
     ).pipe(Effect.andThen(withStoreLock(backend.lockFile, effect)));
-  const token = mapError("stage", crypto.randomUUIDv4);
+  const token = crypto.uuidV4();
   // Compensation also runs after an interrupt; a failed compensation must not hide the
   // failure it follows.
   const compensate =
     (backend: SnapshotBackend, steps: ReadonlyArray<SnapshotStep>) =>
     <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
-        Effect.onExit((exit) =>
-          Exit.isSuccess(exit)
-            ? Effect.void
-            : Effect.uninterruptible(
-                backend.run(steps).pipe(Effect.catch(Effect.logWarning), Effect.asVoid),
-              ),
+        Effect.onError(() =>
+          Effect.uninterruptible(
+            backend.run(steps).pipe(Effect.catch(Effect.logWarning), Effect.asVoid),
+          ),
         ),
       );
   const reclaimStages = (backend: SnapshotBackend) => [

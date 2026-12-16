@@ -1,7 +1,7 @@
 name: Test
 
-# Release-notes PRs (head ref `release-notes/*`) only add markdown under
-# `release-notes/` and are published via approval — skip the full CI suite.
+# Skip tests for this repository's release-notes/* branches, which only add
+# release notes. The exemption doesn't apply to forks.
 #
 # Default path: ready (non-draft) PRs targeting `develop`, `next`, `main` or a
 # `v*.x` maintenance branch, plus the merge queue for `develop` and `next`.
@@ -55,7 +55,8 @@ concurrency:
 jobs:
   check:
     if: |
-      !startsWith(github.head_ref, 'release-notes/') &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
         github.event.pull_request.draft == false)
@@ -89,7 +90,8 @@ jobs:
 
   test-unit:
     if: |
-      !startsWith(github.head_ref, 'release-notes/') &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
         github.event.pull_request.draft == false)
@@ -113,7 +115,8 @@ jobs:
 
   test-integration:
     if: |
-      !startsWith(github.head_ref, 'release-notes/') &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
         github.event.pull_request.draft == false)
@@ -143,6 +146,19 @@ jobs:
           sticky-disks: "true"
           docker-images: "true"
 
+      # Stack tests pull a missing image inside their stall deadlines, where a busy registry fails
+      # them; this covers images bumped since the last develop fill saved the image disk.
+      - name: Pull stack images missing from the image disk
+        if: matrix.package == '@supabase/stack'
+        run: |
+          images="$(pnpm --silent --filter @supabase/stack prepare:test-artifacts --images)"
+          printf '%s\n' "$images" |
+            while read -r image; do
+              docker image inspect "$image" >/dev/null 2>&1 || echo "$image"
+            done |
+            xargs --no-run-if-empty --max-procs 4 --max-args 1 \
+              bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" -- docker pull --quiet
+
       - name: Run integration tests
         run: >-
           pnpm --filter "${{ matrix.package }}" test:integration:run
@@ -166,7 +182,8 @@ jobs:
 
   platform-changes:
     if: |
-      !startsWith(github.head_ref, 'release-notes/') &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
         github.event.pull_request.draft == false)
@@ -192,7 +209,8 @@ jobs:
             ^(pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|mise\.(toml|lock)|\.node-version|\.bun-version|turbo\.json|\.github/workflows/test\.yml|\.github/actions/
             |packages/stack/(package\.json|vitest[^/]*|tests/|src/(host|namespace|identity|storage|internal)/
             |src/(Artifacts|HostProcess|Ports|Network|Sweep|Owner|Proxy|HttpProxy|StackNamespace|effect)[.]|src/whole-stack\.native)
-            |apps/cli/src/commands/(db/reset|experimental/stack/start)/)
+            |apps/cli/src/commands/(db/reset|experimental/stack/start|functions/new)/
+            |apps/cli/tests/migration-compat/(functions\.scenario\.ts|functions-new\.baseline\.json|scenario\.ts|migration-compat\.e2e\.test\.ts))
         run: |
           if [ "$EVENT" != "pull_request" ] || [ "$FULL" = "true" ] || [ "$BASE_REF" = "main" ] || [[ "$BASE_REF" == v*.x ]]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -212,7 +230,8 @@ jobs:
 
   test-stack-ports:
     if: |
-      !startsWith(github.head_ref, 'release-notes/') &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
         github.event.pull_request.draft == false) &&
@@ -275,9 +294,17 @@ jobs:
           src/commands/experimental/stack/start/start.integration.test.ts
           --passWithNoTests=false
 
+      - name: Run functions new compatibility tests on Windows
+        if: runner.os == 'Windows'
+        working-directory: apps/cli
+        run: >-
+          pnpm test:e2e tests/migration-compat/migration-compat.e2e.test.ts
+          --testNamePattern=functions-new --passWithNoTests=false
+
   test-stack-native-scenarios:
     if: |
-      !startsWith(github.head_ref, 'release-notes/') &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
         github.event.pull_request.draft == false) &&
@@ -330,7 +357,8 @@ jobs:
   test-summary:
     if: |
       always() &&
-      !startsWith(github.head_ref, 'release-notes/') &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
         github.event.pull_request.draft == false)
@@ -358,7 +386,8 @@ jobs:
 
   test-e2e:
     if: |
-      !startsWith(github.head_ref, 'release-notes/') &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
         github.event.pull_request.draft == false)
@@ -410,7 +439,7 @@ jobs:
       # (apps/cli/scripts/refresh-e2e-timings.ts) merges these into tests/e2e-timings.json.
       - name: Upload e2e timings
         if: always() && matrix.suite == 'cli'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-timings-${{ matrix.shard }}
           path: apps/cli/node_modules/.vite/vitest/**/results.json
@@ -424,7 +453,8 @@ jobs:
 
   test-stack-e2e:
     if: |
-      !startsWith(github.head_ref, 'release-notes/') &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
         github.event.pull_request.draft == false)
@@ -478,7 +508,8 @@ jobs:
 
   test-stack-podman-integration:
     if: |
-      !startsWith(github.head_ref, 'release-notes/') &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
         github.event.pull_request.draft == false)
@@ -529,7 +560,8 @@ jobs:
   test-e2e-summary:
     if: |
       always() &&
-      !startsWith(github.head_ref, 'release-notes/') &&
+      !(github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-notes/')) &&
       (github.event_name == 'merge_group' ||
         inputs.force ||
         github.event.pull_request.draft == false)

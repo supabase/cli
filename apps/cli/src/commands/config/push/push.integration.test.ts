@@ -15,7 +15,10 @@ import {
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-import { cliConfigValuesTestLayer } from "../../../../tests/helpers/config-values-layer.ts";
+import {
+  cliConfigValuesTestLayer,
+  configValuesLayer,
+} from "../../../../tests/helpers/config-values-layer.ts";
 import { mockOutput } from "../../../../tests/helpers/mocks.ts";
 import {
   buildTestRuntime,
@@ -136,6 +139,8 @@ const POSTGREST_WRITE_RESPONSE = {
   max_rows: 0,
   db_pool: null,
   db_pool_acquisition_timeout: null,
+  db_pool_max_lifetime: null,
+  db_pool_max_idletime: null,
 };
 
 /**
@@ -255,7 +260,7 @@ interface SetupOptions {
   readonly v2?: { status: number; body: unknown } | { status: 200; malformedJson: true } | "fail";
   readonly addons?: { status: number; body: unknown };
   readonly postgrestPatch?: { status: number; body: unknown } | "fail";
-  readonly postgresPut?: { status: number; body: unknown } | "fail";
+  readonly postgresPatch?: { status: number; body: unknown } | "fail";
   /** `V1UpdateStorageConfigOutput` is `Schema.Void` — the response body is never decoded, so any status/body pair proves the point. */
   readonly storagePatch?: { status: number; body: unknown } | "fail";
   /** Defaults to a schema-valid `authWriteResponseFixture()` — override the body/status to
@@ -299,7 +304,7 @@ type PushApiRoutes = Pick<
   | "v2"
   | "addons"
   | "postgrestPatch"
-  | "postgresPut"
+  | "postgresPatch"
   | "storagePatch"
   | "authPatch"
   | "project"
@@ -345,10 +350,10 @@ function pushApiHandler(
       return Effect.succeed(jsonResponse(request, p.status, p.body));
     }
     if (url.includes("/config/database/postgres")) {
-      if (opts.postgresPut === "fail") {
+      if (opts.postgresPatch === "fail") {
         return Effect.fail(transportFailure(request));
       }
-      const p = opts.postgresPut ?? { status: 200, body: {} };
+      const p = opts.postgresPatch ?? { status: 200, body: {} };
       return Effect.succeed(jsonResponse(request, p.status, p.body));
     }
     if (url.includes("/config/storage")) {
@@ -411,7 +416,7 @@ function pushApiHandler(
 
 /**
  * Real-client setup, routed by URL — for scenarios writing only `api` (PATCH /postgrest) and
- * `db.settings` (PUT /config/database/postgres), whose response schemas are simple enough to
+ * `db.settings` (PATCH /config/database/postgres), whose response schemas are simple enough to
  * satisfy without hand-decoding a ~200-field record. The v2 project-config read always goes
  * through this same mock.
  */
@@ -455,7 +460,7 @@ function setup(opts: SetupOptions) {
     Layer.succeed(TargetPolicy, { group: "hosted", consent: "no" }),
     workdirFilesLayer(opts.toml, opts.seed),
     cliConfigProviderLayer,
-    cliConfigValuesTestLayer,
+    configValuesLayer({ output: out.layer }),
   );
   return { layer, out, api, telemetry, linkedProjectCache };
 }
@@ -534,7 +539,9 @@ describe("config push integration", () => {
       const message = yield* configPush({ remote: Option.none(), projectRef: Option.none() }).pipe(
         Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
       );
-      expect(message).toBe("failed to parse supabase/config.json: JSON Parse error: Expected '}'");
+      expect(message).toBe(
+        "failed to parse supabase/config.json: Invalid symbol (line 1, column 2)",
+      );
       expect(api.requests).toHaveLength(0);
     }).pipe(Effect.provide(layer));
   });
@@ -939,6 +946,66 @@ max_rows = 1000
     }).pipe(Effect.provide(layer));
   });
 
+  describe("email provider disable", () => {
+    const DISABLE_TOML = 'project_id = "test"\n[auth.email]\nenabled = false\n';
+    const EMAIL_WARNING =
+      "Warning: auth.email.enabled = false turns off the email provider, so existing users can no longer sign in with email";
+    const authPatch = (api: ReturnType<typeof setup>["api"]) =>
+      api.requests.find((r) => r.method === "PATCH" && r.url.includes("/config/auth"));
+
+    it.effect("warns after the update block and before the confirmation, then pushes", () => {
+      const { layer, out, api } = setup({ toml: DISABLE_TOML, yes: true });
+      return Effect.gen(function* () {
+        yield* configPush({ remote: Option.none(), projectRef: Option.none() });
+        const block = out.stderrText.indexOf("auth.email.enable_signup [update]");
+        const warning = out.stderrText.indexOf(EMAIL_WARNING);
+        const confirmed = out.stderrText.indexOf("Confirmed by --yes: Push config changes to Auth");
+        expect(block).toBeGreaterThanOrEqual(0);
+        expect(warning).toBeGreaterThan(block);
+        expect(confirmed).toBeGreaterThan(warning);
+        expect(authPatch(api)?.body).toEqual({ external_email_enabled: false });
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("the deprecated enable_signup still pushes the disable and warns on stderr", () => {
+      const { layer, out, api } = setup({
+        toml: 'project_id = "test"\n[auth.email]\nenable_signup = false\n',
+        yes: true,
+      });
+      return Effect.gen(function* () {
+        yield* configPush({ remote: Option.none(), projectRef: Option.none() });
+        const deprecation =
+          "WARN: auth.email.enable_signup is deprecated and will be removed in v4, use auth.email.enabled instead.\n";
+        const confirmed = out.stderrText.indexOf("Confirmed by --yes: Push config changes to Auth");
+        expect(out.stderrText.split(deprecation)).toHaveLength(2);
+        expect(out.stderrText.indexOf(deprecation)).toBeLessThan(confirmed);
+        expect(out.stderrText).toContain(EMAIL_WARNING);
+        expect(authPatch(api)?.body).toEqual({ external_email_enabled: false });
+      }).pipe(Effect.provide(layer));
+    });
+
+    it.effect("re-enabling the provider prints no warning", () => {
+      const { layer, out, api } = setup({
+        toml: 'project_id = "test"\n[auth.email]\nenabled = true\n',
+        yes: true,
+        v2: {
+          status: 200,
+          body: v2Response({
+            attributes: (a) => ({
+              ...a,
+              auth: { ...asJsonRecord(a["auth"]), external_email_enabled: false },
+            }),
+          }),
+        },
+      });
+      return Effect.gen(function* () {
+        yield* configPush({ remote: Option.none(), projectRef: Option.none() });
+        expect(out.stderrText).not.toContain("Warning:");
+        expect(authPatch(api)?.body).toEqual({ external_email_enabled: true });
+      }).pipe(Effect.provide(layer));
+    });
+  });
+
   it.effect(
     "does not climb to an ancestor project's config when --workdir names a subdirectory with no config of its own",
     () =>
@@ -1132,7 +1199,7 @@ max_rows = 1000
         Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
       );
       expect(message).toBe(
-        "failed to read supabase/config.toml or supabase/config.json: file not found. Run `supabase init` to create one.",
+        "failed to read supabase/config.toml, config.json or config.jsonc: file not found. Run `supabase init` to create one.",
       );
     }).pipe(Effect.provide(layer));
   });
@@ -1175,7 +1242,7 @@ max_rows = 1000
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("sends only the one differing db.settings key", () => {
+  it.effect("sends only the one differing db.settings key with PATCH", () => {
     const { layer, api } = setup({
       toml: `project_id = "test"
 [db.settings]
@@ -1203,11 +1270,9 @@ statement_timeout = "8s"
     });
     return Effect.gen(function* () {
       yield* configPush({ remote: Option.none(), projectRef: Option.none() });
-      const put = api.requests.find(
-        (r) => r.method === "PUT" && r.url.includes("/config/database/postgres"),
-      );
-      expect(put).toBeDefined();
-      expect(put?.body).toEqual({ statement_timeout: "8s" });
+      const writes = api.requests.filter((r) => r.url.includes("/config/database/postgres"));
+      expect(writes.map((r) => r.method)).toEqual(["PATCH"]);
+      expect(writes[0]?.body).toEqual({ statement_timeout: "8s" });
 
       assertPermissionDrift({ command: "config push", requests: api.requests, exact: true });
     }).pipe(Effect.provide(layer));
@@ -1446,6 +1511,54 @@ otp_expiry = 120
     },
   );
 
+  it.effect("pushes a declared auth.email.require_current_password to the Auth config", () => {
+    const { layer, api } = setup({
+      toml: `project_id = "test"\n[auth.email]\nrequire_current_password = true\n`,
+      format: "json",
+      yes: true,
+    });
+    return Effect.gen(function* () {
+      yield* configPush({ remote: Option.none(), projectRef: Option.none() });
+      const update = api.requests.find(
+        (r) => r.method === "PATCH" && r.url.includes("/config/auth"),
+      );
+      expect(update?.body).toEqual({ security_update_password_require_current_password: true });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "leaves a hosted require_current_password toggle on when the file does not declare the key",
+    () => {
+      const { layer, api, out } = setup({
+        toml: `project_id = "test"\n[auth]\nminimum_password_length = 12\n`,
+        v2: {
+          status: 200,
+          body: v2Response({
+            attributes: (a) => ({
+              ...a,
+              auth: {
+                ...asJsonRecord(a["auth"]),
+                security_update_password_require_current_password: true,
+              },
+            }),
+          }),
+        },
+        format: "json",
+        yes: true,
+      });
+      return Effect.gen(function* () {
+        yield* configPush({ remote: Option.none(), projectRef: Option.none() });
+        const update = api.requests.find(
+          (r) => r.method === "PATCH" && r.url.includes("/config/auth"),
+        );
+        expect(update?.body).toEqual({ password_min_length: 12 });
+        const success = out.messages.find((m) => m.type === "success");
+        const data = yield* decodeJsonRecord(success?.data);
+        expect(data["remote_only"]).toBe(1);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   it.effect(
     "a declared auth.oauth_server.enabled is pushed through the auth endpoint, no longer as unmanaged or unsupported",
     () => {
@@ -1460,12 +1573,201 @@ otp_expiry = 120
           (r) => r.method === "PATCH" && r.url.includes("/config/auth"),
         );
         expect(update).toBeDefined();
-        expect(update?.body).toEqual({ oauth_server_enabled: true });
+        expect(update?.body).toEqual({
+          oauth_server_enabled: true,
+          oauth_server_authorization_path: "/oauth/consent",
+        });
         expect(out.stderrText).not.toContain("has no Management API field");
         const success = out.messages.find((m) => m.type === "success");
         const data = yield* decodeJsonRecord(success?.data);
         expect(data["unsupported"]).toEqual([]);
         expect(data["unmanaged"]).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "disabling auth.oauth_server also sends the project's current authorization path the API requires with it",
+    () => {
+      const { layer, api } = setup({
+        toml: `project_id = "test"\n[auth.oauth_server]\nenabled = false\n`,
+        format: "json",
+        yes: true,
+        v2: {
+          status: 200,
+          body: v2Response({
+            attributes: (a) => ({
+              ...a,
+              auth: {
+                ...asJsonRecord(a["auth"]),
+                oauth_server_enabled: true,
+                oauth_server_authorization_path: "/custom/consent",
+              },
+            }),
+          }),
+        },
+      });
+      return Effect.gen(function* () {
+        yield* configPush({ remote: Option.none(), projectRef: Option.none() });
+        const update = api.requests.find(
+          (r) => r.method === "PATCH" && r.url.includes("/config/auth"),
+        );
+        expect(update?.body).toEqual({
+          oauth_server_enabled: false,
+          oauth_server_authorization_path: "/custom/consent",
+        });
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "disabling auth.oauth_server on a project with no stored path sends the declared path and discloses it",
+    () => {
+      const { layer, out, api } = setup({
+        toml: `project_id = "test"\n[auth.oauth_server]\nenabled = false\nauthorization_url_path = "/my/consent"\n`,
+        format: "json",
+        yes: true,
+        v2: {
+          status: 200,
+          body: v2Response({
+            attributes: (a) => ({
+              ...a,
+              auth: {
+                ...asJsonRecord(a["auth"]),
+                oauth_server_enabled: true,
+                oauth_server_authorization_path: null,
+              },
+            }),
+          }),
+        },
+      });
+      return Effect.gen(function* () {
+        yield* configPush({ remote: Option.none(), projectRef: Option.none() });
+        const update = api.requests.find(
+          (r) => r.method === "PATCH" && r.url.includes("/config/auth"),
+        );
+        expect(update?.body).toEqual({
+          oauth_server_enabled: false,
+          oauth_server_authorization_path: "/my/consent",
+        });
+        const success = out.messages.find((m) => m.type === "success");
+        const data = yield* decodeJsonRecord(success?.data);
+        expect(data["forced"]).toEqual([
+          { path: ["auth", "oauth_server", "authorization_url_path"], value: "/my/consent" },
+        ]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "enabling auth.oauth_server keeps the custom authorization path the disabled project still stores",
+    () => {
+      const { layer, out, api } = setup({
+        toml: `project_id = "test"\n[auth.oauth_server]\nenabled = true\n`,
+        format: "json",
+        yes: true,
+        v2: {
+          status: 200,
+          body: v2Response({
+            attributes: (a) => ({
+              ...a,
+              auth: {
+                ...asJsonRecord(a["auth"]),
+                oauth_server_enabled: false,
+                oauth_server_authorization_path: "/custom/consent",
+              },
+            }),
+          }),
+        },
+      });
+      return Effect.gen(function* () {
+        yield* configPush({ remote: Option.none(), projectRef: Option.none() });
+        const update = api.requests.find(
+          (r) => r.method === "PATCH" && r.url.includes("/config/auth"),
+        );
+        expect(update?.body).toEqual({
+          oauth_server_enabled: true,
+          oauth_server_authorization_path: "/custom/consent",
+        });
+        const success = out.messages.find((m) => m.type === "success");
+        const data = yield* decodeJsonRecord(success?.data);
+        expect(data["forced"]).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "enabling auth.oauth_server on a project with no authorization path sends the default path and discloses it",
+    () => {
+      const { layer, out, api } = setup({
+        toml: `project_id = "test"\n[auth.oauth_server]\nenabled = true\n`,
+        format: "json",
+        yes: true,
+        v2: {
+          status: 200,
+          body: v2Response({
+            attributes: (a) => ({
+              ...a,
+              auth: {
+                ...asJsonRecord(a["auth"]),
+                oauth_server_enabled: false,
+                oauth_server_authorization_path: null,
+              },
+            }),
+          }),
+        },
+      });
+      return Effect.gen(function* () {
+        yield* configPush({ remote: Option.none(), projectRef: Option.none() });
+        const update = api.requests.find(
+          (r) => r.method === "PATCH" && r.url.includes("/config/auth"),
+        );
+        expect(update?.body).toEqual({
+          oauth_server_enabled: true,
+          oauth_server_authorization_path: "/oauth/consent",
+        });
+        const success = out.messages.find((m) => m.type === "success");
+        const data = yield* decodeJsonRecord(success?.data);
+        expect(data["forced"]).toEqual([
+          { path: ["auth", "oauth_server", "authorization_url_path"], value: "/oauth/consent" },
+        ]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "changing only auth.oauth_server.authorization_url_path also sends the enabled flag the API requires with it",
+    () => {
+      const { layer, out, api } = setup({
+        toml: `project_id = "test"\n[auth.oauth_server]\nenabled = true\nauthorization_url_path = "/new/consent"\n`,
+        format: "json",
+        yes: true,
+        v2: {
+          status: 200,
+          body: v2Response({
+            attributes: (a) => ({
+              ...a,
+              auth: {
+                ...asJsonRecord(a["auth"]),
+                oauth_server_enabled: true,
+                oauth_server_authorization_path: "/oauth/consent",
+              },
+            }),
+          }),
+        },
+      });
+      return Effect.gen(function* () {
+        yield* configPush({ remote: Option.none(), projectRef: Option.none() });
+        const update = api.requests.find(
+          (r) => r.method === "PATCH" && r.url.includes("/config/auth"),
+        );
+        expect(update?.body).toEqual({
+          oauth_server_enabled: true,
+          oauth_server_authorization_path: "/new/consent",
+        });
+        const success = out.messages.find((m) => m.type === "success");
+        const data = yield* decodeJsonRecord(success?.data);
+        expect(data["forced"]).toEqual([]);
       }).pipe(Effect.provide(layer));
     },
   );
@@ -1846,7 +2148,7 @@ secret = "${DOTENVX_ENCRYPTED_VALUE}"
           Effect.catchTag("ConfigPushLoadConfigError", (error) => Effect.succeed(error.message)),
         );
         expect(message).toBe(
-          "[auth.external.slack] in supabase/config.toml is no longer supported. Use [auth.external.slack_oidc] instead.",
+          "auth.external.slack in supabase/config.toml is no longer supported. Use auth.external.slack_oidc instead.",
         );
         expect(api.requests).toHaveLength(0);
       }).pipe(Effect.provide(layer));
@@ -2406,12 +2708,12 @@ secret = "env(MISSING_CAPTCHA_SECRET)"
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("a db.settings PUT failure fails the push", () => {
+  it.effect("a db.settings PATCH failure fails the push", () => {
     const toml = `project_id = "test"\n[db.settings]\neffective_cache_size = "768MB"\n`;
     const { layer } = setupService({
       toml,
       yes: true,
-      v1: { updatePostgresConfig: () => v1TransportFailure("boom") },
+      v1: { patchPostgresConfig: () => v1TransportFailure("boom") },
     });
     return Effect.gen(function* () {
       const exit = yield* configPush({ remote: Option.none(), projectRef: Option.none() }).pipe(

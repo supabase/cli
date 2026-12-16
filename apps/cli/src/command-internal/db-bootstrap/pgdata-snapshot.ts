@@ -18,14 +18,9 @@ import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { collectText, describeContainerCliFailure, spawnContainerCli } from "../container-cli.ts";
 import { dockerCopyArchiveIntoContainer } from "./container-lifecycle.ts";
 import type { StartContainerSpec } from "./docker-create-args.ts";
+import { POSTGRES_DATA_DIR } from "./postgres.service.ts";
 
 type Spawner = ChildProcessSpawner["Service"];
-
-/**
- * PGDATA path inside every `supabase/postgres` image. Hardcoded rather than read from the
- * container's own `PGDATA` env, since the tar layout depends on this exact value.
- */
-export const PGDATA_PATH = "/var/lib/postgresql/data";
 
 /**
  * `docker cp` unpacks an archive's members relative to `dest`, and the export tar has `data/` as
@@ -38,7 +33,7 @@ export const PGDATA_PARENT_PATH = "/var/lib/postgresql";
  * PGDATA's own directory name — `docker cp <id>:<dir> -` names its members after the source
  * basename, so `data/` is the export tar's top-level entry.
  */
-const PGDATA_DIR_NAME = PGDATA_PATH.slice(PGDATA_PARENT_PATH.length + 1);
+const PGDATA_DIR_NAME = POSTGRES_DATA_DIR.slice(PGDATA_PARENT_PATH.length + 1);
 
 /**
  * Proves an archive carries an exported cluster: every Postgres data directory has a
@@ -128,13 +123,17 @@ export const stampPgDataBaselineMarker = (
 ): Effect.Effect<void, PgDataSnapshotUnavailable> =>
   Effect.gen(function* () {
     const tar = yield* pgDataBaselineMarkerTar(key);
-    yield* dockerCopyArchiveIntoContainer(spawner, tar, `${containerId}:${PGDATA_PATH}`, (detail) =>
-      pgDataSnapshotUnavailable(`failed to stamp ${PGDATA_BASELINE_MARKER_ENTRY}: ${detail}`),
+    yield* dockerCopyArchiveIntoContainer(
+      spawner,
+      tar,
+      `${containerId}:${POSTGRES_DATA_DIR}`,
+      (detail) =>
+        pgDataSnapshotUnavailable(`failed to stamp ${PGDATA_BASELINE_MARKER_ENTRY}: ${detail}`),
     );
   });
 
 /**
- * Streams `docker cp <containerId>:${PGDATA_PATH} -` to a temp file next to `tarPath` and
+ * Streams `docker cp <containerId>:${POSTGRES_DATA_DIR} -` to a temp file next to `tarPath` and
  * `rename`s it into place, so a partially written tar is never visible under the final name;
  * any failure removes the temp file. The container must already be stopped (callers own the
  * stop/start), and the temp name is scoped by pid alone, so concurrent exports to the same
@@ -155,12 +154,12 @@ export const exportPgDataTar = (
       Effect.gen(function* () {
         const child = yield* spawnContainerCli(
           spawner,
-          ["cp", `${containerId}:${PGDATA_PATH}`, "-"],
+          ["cp", `${containerId}:${POSTGRES_DATA_DIR}`, "-"],
           { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
         ).pipe(
           Effect.mapError((cause) =>
             pgDataSnapshotUnavailable(
-              `failed to export ${PGDATA_PATH}: ${describeContainerCliFailure(cause)}`,
+              `failed to export ${POSTGRES_DATA_DIR}: ${describeContainerCliFailure(cause)}`,
             ),
           ),
         );
@@ -181,7 +180,7 @@ export const exportPgDataTar = (
         ).pipe(
           Effect.mapError((cause) =>
             pgDataSnapshotUnavailable(
-              `failed to export ${PGDATA_PATH}: ${describeContainerCliFailure(cause)}`,
+              `failed to export ${POSTGRES_DATA_DIR}: ${describeContainerCliFailure(cause)}`,
             ),
           ),
         );
@@ -544,4 +543,67 @@ export const pgDataRestoreArchive = (
 ): NonNullable<StartContainerSpec["preStartArchives"]>[number] => ({
   containerPath: PGDATA_PARENT_PATH,
   tar: fs.stream(tarPath),
+});
+
+/** Docker's, Podman's and older Docker clients' `cp` diagnostics for a missing `PG_VERSION`. */
+const PG_VERSION_MISSING_PATTERN =
+  /could not find the file \S*\/PG_VERSION in container|"\S*\/PG_VERSION" could not be found on container|no such container:path: \S+:\S*\/PG_VERSION/iu;
+
+const PG_VERSION_ENTRY = "PG_VERSION";
+
+/** What {@link probePostgresDataDir} learned about a created, not-yet-started container's data directory. */
+export interface PostgresDataProbe {
+  /** Whether `initdb` already ran. Resolves `true` whenever the probe is ambiguous. */
+  readonly initialized: boolean;
+  /** The Postgres major that initialised the directory, when `PG_VERSION` could be read. */
+  readonly major: number | undefined;
+}
+
+const PG_MAJOR_PATTERN = /^\d+$/u;
+
+/**
+ * Whether the Postgres data directory of a created, not-yet-started container already holds a
+ * cluster (`PG_VERSION`, written by `initdb`), and which major wrote it. Only a diagnostic
+ * reporting `PG_VERSION` itself as missing resolves `initialized: false`; every other outcome
+ * resolves `true`, so an ambiguous probe never runs setup over real data, and an unreadable
+ * `PG_VERSION` leaves `major` undefined so it never blocks a start.
+ */
+export const probePostgresDataDir = Effect.fn("PgDataSnapshot.probeDataDir")(function* (
+  spawner: Spawner,
+  containerId: string,
+) {
+  const probe = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const child = yield* spawnContainerCli(
+        spawner,
+        ["cp", `${containerId}:${POSTGRES_DATA_DIR}/${PG_VERSION_ENTRY}`, "-"],
+        { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+      );
+      const [exitCode, stderr, scan] = yield* Effect.all(
+        [
+          child.exitCode.pipe(Effect.map(Number)),
+          collectText(child.stderr),
+          Stream.runFold(
+            child.stdout,
+            () => initialTarScanState([PG_VERSION_ENTRY], PG_VERSION_ENTRY),
+            scanTarChunkForEntries,
+          ),
+        ],
+        { concurrency: "unbounded" },
+      );
+      if (exitCode !== 0) {
+        return { initialized: !PG_VERSION_MISSING_PATTERN.test(stderr), major: undefined };
+      }
+      const text = tarScanCapturedText(scan)?.trim();
+      return {
+        initialized: true,
+        major: text !== undefined && PG_MAJOR_PATTERN.test(text) ? Number(text) : undefined,
+      };
+    }),
+  ).pipe(Effect.orElseSucceed((): PostgresDataProbe => ({ initialized: true, major: undefined })));
+  yield* Effect.annotateCurrentSpan({
+    "db.data_initialized": probe.initialized,
+    ...(probe.major === undefined ? {} : { "db.data_major_version": probe.major }),
+  });
+  return probe;
 });

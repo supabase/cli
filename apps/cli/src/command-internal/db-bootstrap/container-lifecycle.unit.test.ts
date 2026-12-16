@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Effect, PlatformError, Sink, Stream } from "effect";
+import { Deferred, Effect, PlatformError, type Redacted, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
@@ -17,27 +17,33 @@ import {
   createContainer,
   volumeExists,
 } from "./container-lifecycle.ts";
+import { containerArchiveBytes } from "../../shared/functions/functions-docker.ts";
 import { useTempWorkdir } from "../../../tests/helpers/command-mocks.ts";
 import type { StartContainerSpec } from "./docker-create-args.ts";
+import { probePostgresDataDir } from "./pgdata-snapshot.ts";
 
 const workdir = useTempWorkdir("supabase-start-container-lifecycle-");
 
 /** Per-call handler, for multi-step orchestration (volume create -> container create -> start). */
 function mockSpawner(
-  handler: (args: ReadonlyArray<string>) => { exitCode: number; stdout?: string; stderr?: string },
+  handler: (args: ReadonlyArray<string>) => {
+    exitCode: number;
+    stdout?: string | Uint8Array;
+    stderr?: string;
+  },
 ) {
   const encoder = new TextEncoder();
   const spawned: Array<ReadonlyArray<string>> = [];
   const spawnedOptions: Array<{
     readonly args: ReadonlyArray<string>;
-    readonly env: Record<string, string | undefined> | undefined;
+    readonly env: Record<string, string | Redacted.Redacted<string> | undefined> | undefined;
     readonly extendEnv: boolean | undefined;
     readonly stdin: ChildProcess.CommandInput | ChildProcess.StdinConfig | undefined;
   }> = [];
 
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
-      const args = command._tag === "StandardCommand" ? command.args : [];
+      const args = command._tag === "StandardCommand" ? command.args.map(String) : [];
       spawned.push(args);
       if (command._tag === "StandardCommand") {
         spawnedOptions.push({
@@ -55,13 +61,19 @@ function mockSpawner(
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         stdout: Stream.fromIterable(
-          result.stdout !== undefined ? [encoder.encode(result.stdout)] : [],
+          result.stdout === undefined
+            ? []
+            : [typeof result.stdout === "string" ? encoder.encode(result.stdout) : result.stdout],
         ),
         stderr: Stream.fromIterable(
           result.stderr !== undefined ? [encoder.encode(result.stderr)] : [],
         ),
         all: Stream.empty,
         exitCode: Deferred.await(exitDeferred),
+        exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+          _tag: "Exited" as const,
+          code,
+        })),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,
@@ -124,11 +136,11 @@ function alwaysSucceed(stdout = "container-id-123\n") {
 
 describe("createContainer", () => {
   it.live(
-    "merges project + compose labels, provisions named volumes, then creates and starts",
+    "merges project + compose labels (Compose project supabase_-prefixed, lowercased), provisions named volumes, then creates and starts",
     () => {
       const mock = alwaysSucceed();
       return createContainer(mock.spawner, baseSpec, {
-        projectId: "proj",
+        projectId: "Proj",
         isBitbucketPipeline: false,
         workdir: workdir.current,
         extraHosts: [],
@@ -143,16 +155,19 @@ describe("createContainer", () => {
             "volume",
             "create",
             "--label",
-            "com.supabase.cli.project=proj",
+            "com.supabase.cli.project=Proj",
             "--label",
-            "com.docker.compose.project=proj",
+            "com.docker.compose.project=supabase_proj",
             "supabase_db_proj",
           ]);
 
           const create = mock.spawned.find((args) => args[0] === "create");
           expect(create).toContain("--label");
-          expect(create).toContain("com.supabase.cli.project=proj");
-          expect(create).toContain("com.docker.compose.project=proj");
+          expect(create).toContain("com.supabase.cli.project=Proj");
+          expect(create).toContain("com.docker.compose.project=supabase_proj");
+          expect(create).toContain("com.docker.compose.service=db");
+          expect(create).toContain("com.docker.compose.oneoff=False");
+          expect(create).toContain("com.docker.compose.config-hash=supabase-cli");
           expect(create).toContain("supabase_db_proj:/var/lib/postgresql/data");
           expect(create).toContain("/repo/backup.sql:/etc/backup.sql:ro");
           expect(create).toContain("--security-opt");
@@ -296,6 +311,65 @@ describe("createContainer", () => {
     );
   });
 
+  describe("Docker's first health check", () => {
+    const steady = { test: ["CMD", "true"], intervalSeconds: 10, timeoutSeconds: 2, retries: 3 };
+    const steadyFlags = {
+      "--health-cmd": "exec true",
+      "--health-interval": "10s",
+      "--health-timeout": "2s",
+      "--health-retries": "3",
+    };
+    const startFlags = { "--health-start-period": "10s", "--health-start-interval": "1s" };
+
+    it.live.each([
+      {
+        name: "adds start flags where the engine takes them",
+        healthcheck: steady,
+        supported: true,
+        expected: { ...steadyFlags, ...startFlags },
+      },
+      {
+        name: "keeps a service's own start period",
+        healthcheck: { ...steady, startPeriodSeconds: 20 },
+        supported: true,
+        expected: { ...steadyFlags, ...startFlags, "--health-start-period": "20s" },
+      },
+      {
+        name: "adds none where the engine rejects them",
+        healthcheck: steady,
+        supported: false,
+        expected: steadyFlags,
+      },
+      {
+        name: "adds none for a caller that never asked",
+        healthcheck: steady,
+        expected: steadyFlags,
+      },
+      { name: "adds none without a healthcheck", supported: true, expected: {} },
+    ])("$name", ({ healthcheck, supported, expected }) => {
+      const mock = alwaysSucceed();
+      return createContainer(
+        mock.spawner,
+        { ...baseSpec, binds: [], ...(healthcheck === undefined ? {} : { healthcheck }) },
+        {
+          projectId: "proj",
+          isBitbucketPipeline: false,
+          workdir: workdir.current,
+          extraHosts: [],
+          ...(supported === undefined ? {} : { healthStartInterval: supported }),
+        },
+      ).pipe(
+        Effect.map(() => {
+          const args = mock.spawned.find((spawned) => spawned[0] === "create") ?? [];
+          const flags = args.flatMap((arg, index) =>
+            arg.startsWith("--health-") ? [[arg, args[index + 1]]] : [],
+          );
+          expect(Object.fromEntries(flags)).toEqual(expected);
+        }),
+      );
+    });
+  });
+
   it.live("fails with ContainerStartError, unmodified, on a plain start failure", () => {
     const mock = mockSpawner((args) => {
       if (args[0] === "create") return { exitCode: 0, stdout: "abc\n" };
@@ -345,7 +419,7 @@ describe("createContainer", () => {
           expect(error).toBeInstanceOf(ContainerStartError);
           expect(error.message).toContain('failed to start docker container "supabase_db_proj"');
           expect(error.message).toContain("0.0.0.0:5432");
-          expect(error.message).toContain("db port in supabase/config.toml");
+          expect(error.message).toContain("db port in your config file");
         }),
       );
     },
@@ -522,6 +596,40 @@ describe("createContainer secretFiles", () => {
       }),
     );
   });
+});
+
+describe("createContainer beforeStart", () => {
+  it.live(
+    "runs the hook with the created container id after the secret copy and before start",
+    () => {
+      const mock = mockSpawner((args) => {
+        if (args[0] === "create") return { exitCode: 0, stdout: "container-id-hook\n" };
+        return { exitCode: 0 };
+      });
+      const spec: StartContainerSpec = {
+        ...baseSpec,
+        binds: [],
+        secretFiles: [{ containerPath: "/etc/kong/kong.yml", content: "super-secret-content" }],
+      };
+
+      return createContainer(
+        mock.spawner,
+        spec,
+        { projectId: "proj", isBitbucketPipeline: false, workdir: workdir.current, extraHosts: [] },
+        (containerId) => probePostgresDataDir(mock.spawner, containerId).pipe(Effect.asVoid),
+      ).pipe(
+        Effect.map((containerId) => {
+          expect(containerId).toBe("container-id-hook");
+          expect(mock.spawned).toEqual([
+            expect.arrayContaining(["create"]),
+            ["cp", "-", "container-id-hook:/"],
+            ["cp", "container-id-hook:/var/lib/postgresql/data/PG_VERSION", "-"],
+            ["start", "container-id-hook"],
+          ]);
+        }),
+      );
+    },
+  );
 });
 
 describe("ensureNetwork", () => {
@@ -720,6 +828,112 @@ describe("volumeExists", () => {
       Effect.flip,
       Effect.map((error) => {
         expect(error).toBeInstanceOf(VolumeInspectError);
+      }),
+    );
+  });
+});
+
+describe("probePostgresDataDir", () => {
+  const pgVersionProbe = ["cp", "container-id-pg:/var/lib/postgresql/data/PG_VERSION", "-"];
+
+  it.live("resolves true when PG_VERSION can be copied out (cp exits 0)", () => {
+    const mock = mockSpawner(() => ({ exitCode: 0 }));
+    return probePostgresDataDir(mock.spawner, "container-id-pg").pipe(
+      Effect.map((probe) => {
+        expect(probe.initialized).toBe(true);
+        expect(mock.spawned).toEqual([pgVersionProbe]);
+      }),
+    );
+  });
+
+  for (const [text, major] of [
+    ["15\n", 15],
+    ["17\n", 17],
+    ["not a version\n", undefined],
+  ] as const) {
+    it.live(`reads major ${String(major)} from a PG_VERSION holding ${JSON.stringify(text)}`, () =>
+      Effect.gen(function* () {
+        const stdout = yield* Effect.promise(() => containerArchiveBytes({ PG_VERSION: text }));
+        const mock = mockSpawner(() => ({ exitCode: 0, stdout }));
+        const probe = yield* probePostgresDataDir(mock.spawner, "container-id-pg");
+        expect(probe).toEqual({ initialized: true, major });
+      }),
+    );
+  }
+
+  it.live("leaves the major undefined when cp exits 0 without a tar stream", () => {
+    const mock = mockSpawner(() => ({ exitCode: 0, stdout: "15\n" }));
+    return probePostgresDataDir(mock.spawner, "container-id-pg").pipe(
+      Effect.map((probe) => {
+        expect(probe).toEqual({ initialized: true, major: undefined });
+      }),
+    );
+  });
+
+  const missingFileStderr = {
+    Docker:
+      "Error response from daemon: Could not find the file /var/lib/postgresql/data/PG_VERSION in container container-id-pg\n",
+    Podman:
+      'Error: "/var/lib/postgresql/data/PG_VERSION" could not be found on container container-id-pg: no such file or directory\n',
+    "an older Docker client":
+      "Error: No such container:path: container-id-pg:/var/lib/postgresql/data/PG_VERSION\n",
+    "Docker after a config warning":
+      "WARNING: Error loading config file: open /home/me/.docker/config.json: no such file or directory\nError response from daemon: Could not find the file /var/lib/postgresql/data/PG_VERSION in container container-id-pg\n",
+  };
+  for (const [runtime, stderr] of Object.entries(missingFileStderr)) {
+    it.live(`resolves false when ${runtime} reports the PG_VERSION file missing`, () => {
+      const mock = mockSpawner(() => ({ exitCode: 1, stderr }));
+      return probePostgresDataDir(mock.spawner, "container-id-pg").pipe(
+        Effect.map((probe) => {
+          expect(probe.initialized).toBe(false);
+        }),
+      );
+    });
+  }
+
+  const otherFailureStderr = {
+    "a missing container": "Error response from daemon: No such container: container-id-pg\n",
+    "a permission error": "Error response from daemon: permission denied\n",
+    "an unreachable daemon": "Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n",
+    "an unreadable Docker CLI config":
+      "open /home/me/.docker/config.json: no such file or directory\n",
+    "a Docker socket that does not exist":
+      'error during connect: Head "http://%2Fvar%2Frun%2Fdocker.sock/_ping": dial unix /var/run/docker.sock: connect: no such file or directory\n',
+    "a Docker socket that does not exist when requesting the PG_VERSION archive":
+      'error during connect: Head "http://%2Fvar%2Frun%2Fdocker.sock/v1.47/containers/container-id-pg/archive?path=%2Fvar%2Flib%2Fpostgresql%2Fdata%2FPG_VERSION": dial unix /var/run/docker.sock: connect: no such file or directory\n',
+    "a Podman socket that does not exist":
+      'Error: unable to connect to Podman socket: Get "http://d/v5.2.0/libpod/_ping": dial unix /run/user/1000/podman/podman.sock: connect: no such file or directory\n',
+    "a Podman socket that does not exist when requesting the PG_VERSION archive":
+      'Error: unable to connect to Podman socket: Get "http://d/v5.2.0/libpod/containers/container-id-pg/archive?path=%2Fvar%2Flib%2Fpostgresql%2Fdata%2FPG_VERSION": dial unix /run/user/1000/podman/podman.sock: connect: no such file or directory\n',
+    "a Docker config warning beside an unrelated PG_VERSION error":
+      "WARNING: Error loading config file: open /home/me/.docker/config.json: no such file or directory\nError response from daemon: permission denied reading /var/lib/postgresql/data/PG_VERSION\n",
+    "empty stderr": "",
+  };
+  for (const [cause, stderr] of Object.entries(otherFailureStderr)) {
+    it.live(`resolves true (never re-seeds) on a non-zero exit with ${cause}`, () => {
+      const mock = mockSpawner(() => ({ exitCode: 1, stderr }));
+      return probePostgresDataDir(mock.spawner, "container-id-pg").pipe(
+        Effect.map((probe) => {
+          expect(probe.initialized).toBe(true);
+        }),
+      );
+    });
+  }
+
+  it.live("resolves true when no container runtime can be spawned", () => {
+    const spawner = ChildProcessSpawner.make(() =>
+      Effect.fail(
+        PlatformError.systemError({
+          _tag: "NotFound",
+          module: "ChildProcess",
+          method: "spawn",
+          description: "spawn ENOENT",
+        }),
+      ),
+    );
+    return probePostgresDataDir(spawner, "container-id-pg").pipe(
+      Effect.map((probe) => {
+        expect(probe.initialized).toBe(true);
       }),
     );
   });

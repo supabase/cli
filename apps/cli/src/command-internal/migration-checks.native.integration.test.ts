@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { expect, layer } from "@effect/vitest";
 import { RULES } from "@supabase/pg-checks";
 import { vi } from "vitest";
@@ -16,6 +16,7 @@ import {
 } from "../../tests/helpers/command-mocks.ts";
 import { cliConfigValuesTestLayer } from "../../tests/helpers/config-values-layer.ts";
 import {
+  mockAnalytics,
   mockOutput,
   mockProcessControl,
   mockRuntimeInfo,
@@ -24,14 +25,24 @@ import {
 } from "../../tests/helpers/mocks.ts";
 import { selection } from "../../tests/helpers/pins.ts";
 import { destroyTestStack } from "../../tests/helpers/stack-cleanup.ts";
-import type { DbAdvisorsFlags } from "../commands/db/advisors/advisors.command.ts";
+import {
+  dbAdvisorsDeclaration,
+  type DbAdvisorsFlags,
+} from "../commands/db/advisors/advisors.command.ts";
 import type { DbResetFlags } from "../commands/db/reset/reset.command.ts";
 import { dbReset } from "../commands/db/reset/reset.handler.ts";
-import { dbAdvisors } from "../commands/db/advisors/advisors.handler.ts";
-import type { MigrationDownFlags } from "../commands/migration/down/down.command.ts";
-import { migrationDown } from "../commands/migration/down/down.handler.ts";
-import { migrationUp } from "../commands/migration/up/up.handler.ts";
-import type { MigrationUpFlags } from "../commands/migration/up/up.command.ts";
+import {
+  migrationDownDeclaration,
+  type MigrationDownFlags,
+} from "../commands/migration/down/down.command.ts";
+import { testMigration } from "../commands/migration/migration.test-helper.ts";
+import {
+  migrationUpDeclaration,
+  type MigrationUpFlags,
+} from "../commands/migration/up/up.command.ts";
+import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
+import { CommandExecutor, commandExecutorLayer } from "./command-executor.ts";
+import { commandProjectLayer } from "./command-project.service.ts";
 import { ProjectRefResolver } from "../config/project-ref.service.ts";
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import { DbConfigResolver } from "./db-config.service.ts";
@@ -98,8 +109,20 @@ const testDatabaseLayer = Layer.effect(
 ).pipe(
   Layer.provide(stackApiLayer),
   Layer.provideMerge(dbConnectionLayer),
-  Layer.provideMerge(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer)),
+  Layer.provideMerge(Layer.mergeAll(BunServices.layer, BunCrypto.layer, FetchHttpClient.layer)),
 );
+
+const migrationUp = testMigration("up", migrationUpDeclaration);
+const migrationDown = testMigration("down", migrationDownDeclaration);
+const dbAdvisors = (flags: DbAdvisorsFlags) =>
+  CommandExecutor.use((executor) => executor.run(dbAdvisorsDeclaration, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      commandRuntimeLayer(["db", "advisors"]),
+      mockAnalytics().layer,
+    ]),
+  );
 
 const localTarget = {
   dbUrl: Option.none(),
@@ -195,6 +218,7 @@ const runCommand = Effect.fnUntraced(function* <A, E, R>(
         mockProcessControl().layer,
         cliConfigValuesTestLayer,
         mockTty(),
+        BunCrypto.layer,
         Layer.succeed(TargetPolicy, { group: "selectable", consent: "no" }),
         Layer.succeed(YesFlag, opts.remote === true),
         Layer.succeed(OutputFlag, Option.none()),
@@ -208,7 +232,7 @@ const runCommand = Effect.fnUntraced(function* <A, E, R>(
               ref: Option.none(),
               target: resolveInput.target,
             }),
-          resolvePoolerFallback: () => Effect.succeed(Option.none()),
+          resolvePoolerFallback: () => Effect.succeedNone,
         }),
         Layer.succeed(ProjectRefResolver, {
           resolve: () => Effect.die("unused"),
@@ -247,8 +271,10 @@ const blockedError = (exit: Exit.Exit<unknown, unknown>): MigrationChecksBlocked
   return error;
 };
 
-const successChecks = (output: ReturnType<typeof mockOutput>) =>
-  output.messages.find((message) => message.type === "success")?.data?.["checks"];
+/** The `checks` report of the run's success message, or of its managed JSON result. */
+const successChecks = (output: ReturnType<typeof mockOutput>): unknown =>
+  output.messages.find((message) => message.type === "success")?.data?.["checks"] ??
+  (output.stdoutText.trim() === "" ? undefined : JSON.parse(output.stdoutText)["checks"]);
 
 /**
  * Every line fits the 80-column output width, except a URL, which stays whole on its own line, and

@@ -1,4 +1,6 @@
 import type { CliOutput, HelpDoc } from "effect/cli";
+import { normalizeHelpDoc, withDeprecatedDescriptions } from "./subcommand-help.ts";
+import { withOptionalSubcommandUsage } from "./optional-subcommand-usage.ts";
 import { permissionSectionForHelp } from "../../command-internal/command-permissions/help-section.ts";
 import type { CliErrorSuggestionContext } from "../cli/subcommand-flag-suggestions.ts";
 import { cliErrorCode, formatCliErrorsForDisplay } from "../cli/subcommand-flag-suggestions.ts";
@@ -6,11 +8,14 @@ import { subcommandScopes, targetHelpFor, withRemoteFlagValue } from "./target-h
 
 export function jsonCliOutputFormatter(context?: CliErrorSuggestionContext): CliOutput.Formatter {
   return {
-    formatHelpDoc: (doc: HelpDoc.HelpDoc) => {
+    formatHelpDoc: (rawDoc: HelpDoc.HelpDoc) => {
+      const doc = normalizeHelpDoc(rawDoc);
       const scopes = subcommandScopes(doc, context?.rootCommand);
       const target = targetHelpFor(doc);
       const permissions = permissionSectionForHelp(doc);
-      const { annotations: _annotations, ...serializable } = withRemoteFlagValue(doc);
+      const { annotations: _annotations, ...serializable } = withOptionalSubcommandUsage(
+        withRemoteFlagValue(withDeprecatedDescriptions(doc, context?.rootCommand)),
+      );
       return JSON.stringify({
         _tag: "Help",
         doc: {

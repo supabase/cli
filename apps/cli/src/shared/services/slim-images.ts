@@ -1,10 +1,13 @@
-import { catalogPins } from "@supabase/stack/internal/artifacts";
+import {
+  catalogPins,
+  SLIM_IMAGE_GHCR_REGISTRY,
+  SLIM_IMAGE_SUPABASE_ECR_MIRROR,
+} from "@supabase/stack/internal/artifacts";
 import { Config, ConfigProvider, Effect, Option } from "effect";
 
 const SLIM_IMAGES_ENV = "SUPABASE_USE_SLIM_IMAGES";
-const SLIM_IMAGE_PREFIX = "ghcr.io/supabase/cli/";
 
-/** Dockerfile alias to slim service; kong, `pg14`, and the job images have no slim build. */
+/** Dockerfile alias to slim service; kong and the job images have no slim build. */
 const SLIM_SERVICE_BY_ALIAS = {
   pg: "postgres",
   pg15: "postgres",
@@ -128,10 +131,23 @@ export function imageDigest(image: string): string | undefined {
 }
 
 /** Replaces `image`'s tag with `tag`, dropping any `@sha256:…` digest — a new tag invalidates it. */
-export function replaceImageTag(image: string, tag: string): string {
+function replaceImageTag(image: string, tag: string): string {
   const withoutDigest = image.split("@")[0] ?? image;
   const tagSeparator = withoutDigest.lastIndexOf(":");
   return tagSeparator === -1 ? image : `${withoutDigest.slice(0, tagSeparator + 1)}${tag}`;
+}
+
+/** Upstream PostgREST releases only even majors since 14; odd ones are Supabase's fork. */
+export function isPostgrestForkPin(pin: string): boolean {
+  const major = Number(/^v?(\d+)\./iu.exec(pin.trim())?.[1]);
+  return major >= 14 && major % 2 === 1;
+}
+
+/** `image` tagged `pin`; the PostgREST fork publishes only `supabase/postgrest:<pin>-middleware`. */
+export function imageForPin(alias: string, image: string, pin: string): string {
+  return alias === "postgrest" && isPostgrestForkPin(pin)
+    ? `supabase/postgrest:${pin}-middleware`
+    : replaceImageTag(image, pin);
 }
 
 /**
@@ -165,7 +181,8 @@ export function slimImageForCurrentPin(
   enabled: boolean,
 ): string {
   const trimmed = pin?.trim() ?? "";
-  const tagged = trimmed.length > 0 ? replaceImageTag(currentRawImage, trimmed) : currentRawImage;
+  const tagged =
+    trimmed.length > 0 ? imageForPin(alias, currentRawImage, trimmed) : currentRawImage;
   if (!enabled) {
     return tagged;
   }
@@ -175,14 +192,16 @@ export function slimImageForCurrentPin(
   return toSlimImage(alias, tagged) ?? tagged;
 }
 
-/** Slim images are published only under this prefix; single home for the check. */
+/** Slim images live on GHCR or its ECR Public mirror; single home for the check. */
 export function isSlimImageRef(image: string): boolean {
-  return image.startsWith(SLIM_IMAGE_PREFIX);
+  return (
+    image.startsWith(SLIM_IMAGE_GHCR_REGISTRY) || image.startsWith(SLIM_IMAGE_SUPABASE_ECR_MIRROR)
+  );
 }
 
 /**
- * True when the flag is on AND `image` is a slim ghcr ref. Spec builders and
- * one-shot jobs use this so a ghcr-shaped override with the flag off stays on
+ * True when the flag is on AND `image` is a slim ref. Spec builders and
+ * one-shot jobs use this so a slim-shaped override with the flag off stays on
  * the docker.io contract.
  */
 export function usesSlimImageRuntime(image: string, enabled: boolean): boolean {

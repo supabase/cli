@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { CliOutput, Command } from "effect/cli";
 import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
@@ -25,7 +25,7 @@ import { CliArgs } from "../../../../shared/cli/cli-args.service.ts";
 import { textCliOutputFormatter } from "../../../../shared/output/text-formatter.ts";
 import { GLOBAL_FLAGS, WorkdirFlag } from "../../../../command-internal/global-flags.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
-import { StackApi, StackTargetResolver } from "../stack.shared.ts";
+import { StackApi, StackTargetResolver } from "../../../../command-internal/stack-target.ts";
 import { stackStatusCommand } from "../status/status.command.ts";
 import { statusEnvPointer } from "./start-summary.format.ts";
 import { selection } from "../../../../../tests/helpers/pins.ts";
@@ -95,6 +95,8 @@ function makeDatabaseStack(sqlPort: number, credentials: StackCredentials): Stac
       get: () => Effect.succeed(databaseInstance),
       list: Effect.succeed([databaseInstance]),
     },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
+    apiTls: { get: Effect.undefined },
     credentials: { get: Effect.succeed(credentials) },
     composition: {
       plan: () => Effect.die("unused"),
@@ -167,7 +169,7 @@ const runStatusEnv = (input: {
     const resolver = Layer.succeed(StackTargetResolver, {
       resolve: (resolveInput) =>
         Effect.sync(() => {
-          const target = targets.get(targetKey(resolveInput.projectRoot, resolveInput.name));
+          const target = targets.get(targetKey(resolveInput.projectRoot, resolveInput.stack));
           return {
             projectRoot: resolveInput.projectRoot,
             ...(target === undefined ? {} : { id: target.id, definition: target.definition }),
@@ -201,6 +203,7 @@ const runStatusEnv = (input: {
           projectHost: "supabase.co",
           poolerHost: "supabase.com",
           dashboardUrl: "https://supabase.com/dashboard",
+          profileSource: "builtin",
           accessToken: Option.none(),
           githubToken: Option.none(),
           projectId: Option.none(),
@@ -208,6 +211,7 @@ const runStatusEnv = (input: {
           explicitWorkdir: Option.isSome(workdirFlag),
           workdirEnvValue: Option.none(),
           userAgent: "SupabaseCLI/pointer-test",
+          apiMaxRetries: Option.none(),
         });
       }),
     );
@@ -231,6 +235,7 @@ const runStatusEnv = (input: {
       Effect.provide(
         Layer.mergeAll(
           BunServices.layer,
+          BunCrypto.layer,
           CliOutput.layer(textCliOutputFormatter()),
           output.layer,
           analytics.layer,
@@ -247,7 +252,7 @@ const runStatusEnv = (input: {
     return yield* Schema.decodeEffect(
       Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
     )(output.rawChunks.map(({ text }) => text).join(""));
-  }).pipe(Effect.provide(BunServices.layer));
+  }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
 
 describe("stack start export pointer", () => {
   it.effect(
@@ -304,5 +309,26 @@ describe("stack start export pointer", () => {
           `supabase status --env --workdir '${projectRoot}' --stack 'feature one'"'"'s box'`,
         );
       }),
+  );
+
+  it.effect("joins a stack name that starts with - to --stack, and that pointer resolves it", () =>
+    Effect.gen(function* () {
+      const projectRoot = "/pointer-test/project-dash";
+      const pointer = statusEnvPointer(
+        { explicitWorkdir: true, projectRoot, stack: "-feature" },
+        "posix",
+      );
+      expect(pointer).toBe(`supabase status --env --workdir ${projectRoot} --stack=-feature`);
+
+      const values = yield* runStatusEnv({
+        argv: pointer.split(" ").slice(1),
+        ambientCwd: "/pointer-test/elsewhere",
+        specs: [
+          { projectRoot, sqlPort: 40006, tag: "default" },
+          { projectRoot, name: "-feature", sqlPort: 40007, tag: "named" },
+        ],
+      });
+      expect(values.DB_URL).toContain(":40007/");
+    }),
   );
 });

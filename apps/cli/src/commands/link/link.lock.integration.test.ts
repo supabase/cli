@@ -31,7 +31,10 @@ import { cliConfigValuesTestLayer } from "../../../tests/helpers/config-values-l
 import { projectStateModeLayer } from "../../shared/config/project-state-mode.ts";
 import { ExperimentalFlag } from "../../command-internal/global-flags.ts";
 import { stackUpdate } from "../experimental/stack/update/update.handler.ts";
-import { link } from "./link.handler.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { link as linkHandler } from "./link.handler.ts";
+
+const link = (flags: LinkFlags) => linkHandler(flags).pipe(Effect.provide(commandProjectLayer));
 import type { LinkFlags } from "./link.command.ts";
 
 const BRANCH_REF = "branchprojectrefabcd";
@@ -147,8 +150,8 @@ interface World {
   readonly host: ReleaseFixture;
   readonly tenant: Tenant;
   readonly workdir: string;
-  /** Switches the link target between the project and its feature branch, and sets the hosted database version. */
-  readonly target: { onBranch: boolean; database: string };
+  /** Switches the link target between the project and its feature branch, sets the hosted database version, and refuses `reveal=true`. */
+  readonly target: { onBranch: boolean; database: string; revealRefused: boolean };
 }
 
 const startWorld = Effect.gen(function* () {
@@ -162,7 +165,7 @@ const startWorld = Effect.gen(function* () {
     host,
     tenant: hostedTenant(),
     workdir,
-    target: { onBranch: false, database: PROJECT.database.version },
+    target: { onBranch: false, database: PROJECT.database.version, revealRefused: false },
   } satisfies World;
 });
 
@@ -182,7 +185,10 @@ const layerFor = (
             }),
       getABranchConfig: () =>
         Effect.succeed({ postgres_version: "15.1.0.117", postgres_engine: "15" }),
-      getProjectApiKeys: () => Effect.succeed(SERVICE_KEYS),
+      getProjectApiKeys: () =>
+        world.target.revealRefused
+          ? Effect.fail(statusCodeFailure(403))
+          : Effect.succeed(SERVICE_KEYS),
       getPoolerConfig: () => Effect.succeed(POOLER),
       listAllBranches: () => Effect.succeed(world.target.onBranch ? [FEATURE_BRANCH] : []),
     },
@@ -232,7 +238,7 @@ const runLink = (
   const out = mockOutput({ format });
   return withConfigEnv(env(world), link(linkFlags)).pipe(
     Effect.provide(layerFor(world, out)),
-    Effect.as(out),
+    Effect.map(({ output }) => Object.assign(out, { result: output })),
   );
 };
 
@@ -336,6 +342,22 @@ describe("link records hosted versions in the stack lock", () => {
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
+  it.live("links without probing the tenant when the token cannot read secret keys", () =>
+    Effect.gen(function* () {
+      const world: World = yield* startWorld;
+      world.target.revealRefused = true;
+
+      const out = yield* runLink(world);
+
+      const services = yield* readServices(world.workdir);
+      for (const kind of ["rest", "auth", "storage"] as const) {
+        expect(services[kind].resolution).toBe("unobserved");
+      }
+      expect(world.tenant.requests).toEqual([]);
+      expect(warnings(out).join("\n")).toContain("no API key to probe with");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
   it.live("takes the bundled pin as unobserved for a service the platform does not report", () =>
     Effect.gen(function* () {
       const world = yield* startWorld;
@@ -354,8 +376,7 @@ describe("link records hosted versions in the stack lock", () => {
       expect(services.storage.linked).toBeUndefined();
       expect(services.rest.resolution).toBe("resolved");
       expect(warnings(out).join("\n")).toContain("storage: the platform does not report");
-      const success = out.messages.find(({ type }) => type === "success");
-      expect(success?.data).toMatchObject({
+      expect(out.result).toMatchObject({
         project_ref: VALID_REF,
         lock: {
           file: "supabase/supabase.lock",
@@ -371,6 +392,31 @@ describe("link records hosted versions in the stack lock", () => {
           ]),
         },
       });
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.live("takes the bundled pin when the hosted version has no published release", () =>
+    Effect.gen(function* () {
+      const world = yield* startWorld;
+      world.tenant.rest = {
+        status: 200,
+        body: JSON.stringify({ info: { version: "17.1 (abc123)" } }),
+      };
+
+      const out = yield* runLink(world);
+
+      const services = yield* readServices(world.workdir);
+      expect(services.rest).toMatchObject({
+        resolution: "unpublished",
+        linked: { version: "v17.1" },
+        resolved: {
+          upstreamVersion: selection.rest.upstreamVersion,
+          revision: selection.rest.revision,
+        },
+      });
+      expect(warnings(out).join("\n")).toContain(
+        "rest: hosted 17.1 is not published by slim-services; using the bundled",
+      );
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
@@ -572,7 +618,7 @@ describe("link warns when a saved stack would refuse the versions it locks", () 
     warnings(out).filter((message) => message.startsWith("stack "));
 
   const destroy = (stackId: string) =>
-    `run \`supabase stack destroy --stack-id ${stackId}\` to recreate the stack — this permanently deletes its local database data`;
+    `run \`supabase stack destroy --stack ${stackId}\` to recreate the stack — this permanently deletes its local database data`;
 
   it.live(
     "offers pinning the recorded build when linking moves off the build that initialized the data",
@@ -585,7 +631,7 @@ describe("link warns when a saved stack would refuse the versions it locks", () 
         const out = yield* runLink(world);
 
         expect(stackWarnings(out)).toEqual([
-          `stack ${stackId}: the next supabase start refuses these pins: PostgreSQL data was initialized by stock PostgreSQL build ${BUILT}, but stock PostgreSQL build ${HOSTED_DATABASE} was requested; keep this data by pinning \`[local.services.database] version = "${BUILT}"\` in supabase/config.toml, or ${destroy(stackId)}`,
+          `stack ${stackId}: the next supabase start refuses these pins: PostgreSQL data was initialized by stock PostgreSQL build ${BUILT}, but stock PostgreSQL build ${HOSTED_DATABASE} was requested; keep this data by pinning \`local.services.database.version\` to \`"${BUILT}"\` in your config file, or ${destroy(stackId)}`,
         ]);
         expect((yield* readServices(world.workdir)).database.resolved.upstreamVersion).toBe(
           HOSTED_DATABASE,

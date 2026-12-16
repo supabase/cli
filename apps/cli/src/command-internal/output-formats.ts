@@ -1,4 +1,5 @@
 import { Data } from "effect";
+import { apiCommands } from "../commands/api/generated.ts";
 import {
   actionability,
   type CliErrorActionabilityDeclaration,
@@ -17,6 +18,17 @@ export const RESOURCE_OUTPUT_FORMATS = ["env", "pretty", "json", "toml", "yaml"]
 
 /** Accepted `-o`/`--output` values for `db query`. */
 export const QUERY_OUTPUT_FORMATS = ["json", "table", "csv"] as const;
+
+const commandOutputFormats: Readonly<Record<string, ReadonlyArray<string>>> = {
+  logs: [],
+  issues: [],
+  "logs sources": [],
+  traces: [],
+  ...Object.fromEntries(apiCommands.map((entry) => [entry.command.join(" "), []])),
+};
+
+export const outputFormatsForCommand = (path: ReadonlyArray<string>): ReadonlyArray<string> =>
+  commandOutputFormats[path.join(" ")] ?? RESOURCE_OUTPUT_FORMATS;
 
 /**
  * Raised when `-o`/`--output` carries a value the active command doesn't accept. The message

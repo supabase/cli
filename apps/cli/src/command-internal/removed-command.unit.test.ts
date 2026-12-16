@@ -66,9 +66,11 @@ describe("TelemetryState flush", () => {
         }),
       ),
       Effect.provide(
-        commandRuntimeLayer(["db", "branch", "create"]).pipe(Layer.provide(BunCrypto.layer)),
+        Layer.mergeAll(
+          commandRuntimeLayer(["db", "branch", "create"]).pipe(Layer.provide(BunCrypto.layer)),
+          telemetry.layer,
+        ),
       ),
-      Effect.provide(telemetry.layer),
     );
   });
 

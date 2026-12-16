@@ -15,7 +15,7 @@ import { Output } from "../../shared/output/output.service.ts";
 import { RuntimeInfo } from "../../shared/runtime/runtime-info.service.ts";
 import { NetworkIdFlag, resolveDebugWithProjectEnv } from "../global-flags.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
-import { checkDbToml } from "../db-config.toml-read.ts";
+import { checkDbConfig } from "../db-config.read.ts";
 import { DbConfigLoadError } from "../db-config.errors.ts";
 import {
   resolveAuthExternalProviders,
@@ -26,12 +26,19 @@ import { parseDuration, resolveHealthTimeoutSeconds } from "../duration.ts";
 import { ramInBytes } from "../size-units.ts";
 import { parseUrl } from "../storage-url.ts";
 import { loadLocalProjectContext } from "../local-project-context.ts";
-import { cliProjectFilterValue } from "../docker-ids.ts";
+import { containerLoopbackRejection } from "../stack-listen-address.ts";
+import { cliProjectFilterValue, localDbContainerId } from "../docker-ids.ts";
+import { isBitbucketPipeline } from "../bitbucket-pipeline.ts";
+import { dockerSupportsHealthStartInterval } from "../container-cli.ts";
+import { holdProjectLifecycleLock } from "../project-lifecycle-lock.ts";
+import { dbNotRunningError } from "../status-errors.ts";
 import { buildLocalDbContainerInputs } from "./local-container-inputs.ts";
-import { isLocalDbRunning } from "./local-db-running.ts";
+import { removeContainer } from "./container-lifecycle.ts";
+import { awaitDockerHealthSettled } from "./health-check.ts";
+import { localDbState } from "./local-db-running.ts";
 import { leavesMigrationsApplied } from "../migration-checks.ts";
-import { rollbackStart } from "./rollback.ts";
-import { startDatabase } from "./start-database.ts";
+import { rollbackDatabaseStart } from "./rollback.ts";
+import { backupVolumeExistsError, startDatabase } from "./start-database.ts";
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -39,23 +46,17 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/**
- * Wraps a synchronous resolver/parser that throws on a malformed config value into a typed
- * `DbConfigLoadError` failure — mirrors `commands/start/start.handler.ts`'s identical
- * `wrapConfigOverride`: config loading hard-fails on a bad decode before any Docker work runs.
- */
-function wrapDbConfigOverride<T>(
-  dottedFieldPath: string,
-  thunk: () => T,
-): Effect.Effect<T, DbConfigLoadError> {
-  return Effect.try({
-    try: thunk,
-    catch: (cause) =>
-      new DbConfigLoadError({
-        message: `invalid config for ${dottedFieldPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
-      }),
+const dbConfigOverrideError = (dottedFieldPath: string) => (cause: unknown) =>
+  new DbConfigLoadError({
+    message: `invalid config for ${dottedFieldPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
   });
-}
+
+/**
+ * Maps a synchronous parser's malformed-value failure into a typed `DbConfigLoadError` — config
+ * loading hard-fails on a bad decode before any Docker work runs.
+ */
+const wrapDbConfigParse = <T>(dottedFieldPath: string, thunk: () => T) =>
+  Effect.try({ try: thunk, catch: dbConfigOverrideError(dottedFieldPath) });
 
 type StartLocalDatabaseStatus = "already-running" | "started";
 
@@ -63,15 +64,8 @@ interface StartLocalDatabaseResult {
   readonly status: StartLocalDatabaseStatus;
 }
 
-/**
- * Starts the local Postgres database, or no-ops when it is already running. See this module's
- * own header for the full design rationale.
- *
- * `fromBackupFlag` is `db start`'s own `--from-backup` value, resolved against the caller's cwd
- * before being passed in; the declarative seam's `ensureLocalDatabaseStarted` always calls with
- * no argument.
- */
-export const startLocalDatabase = Effect.fn("DbBootstrap.startLocalDatabase")(function* (
+/** Takes the project lifecycle lock into its scope; {@link startLocalDatabase} closes that scope after rollback. */
+const startLocalDatabaseInScope = Effect.fn("DbBootstrap.startLocalDatabase")(function* (
   fromBackupFlag?: string,
 ) {
   const output = yield* Output;
@@ -84,11 +78,11 @@ export const startLocalDatabase = Effect.fn("DbBootstrap.startLocalDatabase")(fu
 
   // Config is loaded first thing: a missing config is tolerated (defaults), but a present config
   // that is malformed, references an undecryptable `encrypted:` secret, or fails validation
-  // aborts before any container work. `checkDbToml` does that load+validate, not
+  // aborts before any container work. `checkDbConfig` does that load+validate, not
   // `isLocalDbRunning`'s best-effort read, which swallows config errors.
-  const dbTomlValues = yield* checkDbToml(fs, path, cliSettings.workdir);
+  const dbTomlValues = yield* checkDbConfig(fs, path, cliSettings.workdir);
 
-  // Threaded into `rollbackStart`'s own teardown (gates its `Pruned …:` stderr reports) and into
+  // Threaded into `rollbackDatabaseStart`'s own teardown (gates its `Pruned …:` stderr reports) and into
   // `buildLocalDbContainerInputs`'s own `setup.debug`, so a failed fresh-volume migrate job tees
   // its own stderr. Resolved with the `SUPABASE_DEBUG` shell/project-`.env` fallback, not the
   // bare flag.
@@ -105,15 +99,18 @@ export const startLocalDatabase = Effect.fn("DbBootstrap.startLocalDatabase")(fu
   // `preloadedContext`; that function returns the same context back verbatim.
   // `hostnameForValidation` here still feeds the discarded `resolveLocalConfigValues` call below.
   const { config, resolvedConfig, hostname: hostnameForValidation } = context;
+  // Docker publishes every port on every interface, so a loopback-only request cannot be met.
+  const loopback = containerLoopbackRejection(config.local?.listen_address);
+  if (loopback !== undefined) return yield* new DbConfigLoadError(loopback);
   const document = resolvedConfig.loaded.document ?? {};
 
   // Every duration config field is decoded in this same unconditional pass, before Docker is
   // touched or the already-running check runs. The parsed values are discarded; only the
   // fail-fast behavior matters.
-  yield* wrapDbConfigOverride("auth.email.max_frequency", () =>
+  yield* wrapDbConfigParse("auth.email.max_frequency", () =>
     parseDuration(config.auth.email.max_frequency),
   );
-  yield* wrapDbConfigOverride("auth.sms.max_frequency", () =>
+  yield* wrapDbConfigParse("auth.sms.max_frequency", () =>
     parseDuration(config.auth.sms.max_frequency),
   );
   if (
@@ -129,24 +126,24 @@ export const startLocalDatabase = Effect.fn("DbBootstrap.startLocalDatabase")(fu
   }
   const { timebox, inactivity_timeout: inactivityTimeout } = config.auth.sessions ?? {};
   if (timebox !== undefined) {
-    yield* wrapDbConfigOverride("auth.sessions.timebox", () => parseDuration(timebox));
+    yield* wrapDbConfigParse("auth.sessions.timebox", () => parseDuration(timebox));
   }
   if (inactivityTimeout !== undefined) {
-    yield* wrapDbConfigOverride("auth.sessions.inactivity_timeout", () =>
+    yield* wrapDbConfigParse("auth.sessions.inactivity_timeout", () =>
       parseDuration(inactivityTimeout),
     );
   }
-  yield* wrapDbConfigOverride("auth.mfa.phone.max_frequency", () =>
+  yield* wrapDbConfigParse("auth.mfa.phone.max_frequency", () =>
     parseDuration(config.auth.mfa.phone.max_frequency),
   );
-  yield* wrapDbConfigOverride("auth.passkey", () => resolveGotruePasskeyWebauthn(document));
-  yield* wrapDbConfigOverride("auth.external", () =>
+  yield* wrapDbConfigParse("auth.passkey", () => resolveGotruePasskeyWebauthn(document));
+  yield* wrapDbConfigParse("auth.external", () =>
     resolveAuthExternalProviders(asRecord(document["auth"]), config.auth.external),
   );
-  yield* wrapDbConfigOverride("storage.file_size_limit", () =>
+  yield* wrapDbConfigParse("storage.file_size_limit", () =>
     ramInBytes(config.storage.file_size_limit),
   );
-  yield* wrapDbConfigOverride("db.health_timeout", () =>
+  yield* wrapDbConfigParse("db.health_timeout", () =>
     resolveHealthTimeoutSeconds(config.db.health_timeout),
   );
 
@@ -172,25 +169,43 @@ export const startLocalDatabase = Effect.fn("DbBootstrap.startLocalDatabase")(fu
 
   // `resolveLocalConfigValues` is the same resolver `buildLocalDbContainerInputs` calls again
   // below to build the real `values`. Calling it eagerly here too forces its internal
-  // decode-time throws (auth.captcha, jwt_secret length, signing_keys_path, api.tls cert/key
+  // decode-time failures (auth.captcha, jwt_secret length, signing_keys_path, api.tls cert/key
   // reads, auth.external required fields, email/notification template reads) to surface before
   // the already-running shortcut. The result is discarded; `buildLocalDbContainerInputs` below
   // re-resolves the real values.
-  yield* Effect.try({
-    try: () =>
-      resolveLocalConfigValues(config, hostnameForValidation, cliSettings.workdir, document),
-    catch: (cause) =>
-      new DbConfigLoadError({
-        message: cause instanceof Error ? cause.message : String(cause),
-      }),
-  });
+  yield* resolveLocalConfigValues(
+    config,
+    hostnameForValidation,
+    cliSettings.workdir,
+    document,
+    resolvedConfig.hasConfigFile ? resolvedConfig.loaded.path : undefined,
+  ).pipe(Effect.mapError((cause) => new DbConfigLoadError({ message: cause.message })));
+
+  // Held until this call returns, after any rollback has run.
+  yield* holdProjectLifecycleLock(context.projectId);
 
   // If the db container is already up, tell the caller and stop here. Runs after the config
   // load/validation above.
-  const running = yield* isLocalDbRunning(spawner, fs, path, cliSettings.workdir);
-  yield* Effect.annotateCurrentSpan("db.already_running", running);
+  // Probed by the same project id bring-up uses, so a stopped container is removed by the name
+  // that was inspected.
+  const dbState = yield* localDbState(spawner, fs, path, cliSettings.workdir, context.projectId);
+  const running = dbState.exists && dbState.running;
+  const recoverStopped = dbState.exists && !dbState.running;
+  yield* Effect.annotateCurrentSpan({
+    "db.already_running": running,
+    "db.recover_stopped": recoverStopped,
+  });
   if (running) {
     return { status: "already-running" } satisfies StartLocalDatabaseResult;
+  }
+  // Bitbucket has no named volumes, so removing the container would destroy its data.
+  if (dbState.exists) {
+    const inBitbucketPipeline = yield* isBitbucketPipeline(context.projectEnvValues).pipe(
+      Effect.mapError((error) => new DbConfigLoadError({ message: error.message })),
+    );
+    if (inBitbucketPipeline) {
+      return yield* dbNotRunningError(localDbContainerId(context.projectId), dbState.status);
+    }
   }
 
   // Resolve a relative `--from-backup` against the caller's cwd, captured before any workdir
@@ -203,6 +218,12 @@ export const startLocalDatabase = Effect.fn("DbBootstrap.startLocalDatabase")(fu
         ? fromBackupFlag
         : path.join(runtimeInfo.cwd, fromBackupFlag);
 
+  // A stopped container's named volume always exists, so a restore is refused before the
+  // container is removed.
+  if (recoverStopped && fromBackup !== undefined) {
+    return yield* backupVolumeExistsError();
+  }
+
   // Not running → bring up the container natively. `context` (loaded eagerly above) is threaded
   // through as `preloadedContext` so this call reuses it instead of calling
   // `loadLocalProjectContext` a second time.
@@ -214,6 +235,7 @@ export const startLocalDatabase = Effect.fn("DbBootstrap.startLocalDatabase")(fu
     debug,
     undefined,
     context,
+    dbState.exists ? dbState.network : undefined,
   );
   const {
     context: { projectId, hostname },
@@ -229,6 +251,13 @@ export const startLocalDatabase = Effect.fn("DbBootstrap.startLocalDatabase")(fu
 
   const filterValue = cliProjectFilterValue(projectId);
 
+  // Only the db container: `db start` leaves the project's other services alone.
+  if (recoverStopped) {
+    yield* removeContainer(spawner, dbContainerId).pipe(
+      Effect.withSpan("DbBootstrap.recoverStoppedDatabase"),
+    );
+  }
+
   // Assigned by `startDatabase`'s own pre-create volume-existence check; defaults to
   // `false` so a rollback triggered by an earlier failure (e.g. network creation) never
   // deletes a volume this run never confirmed was fresh.
@@ -236,8 +265,7 @@ export const startLocalDatabase = Effect.fn("DbBootstrap.startLocalDatabase")(fu
 
   // Runs the exact start-database sequence (network -> volume probe -> container create+start
   // -> health wait -> fresh-volume setup -> `_current_branch`) — shared with `supabase start`,
-  // see `startDatabase`'s own header. Any failure rolls back via the same `Effect.onError`
-  // wrapper `supabase start` uses.
+  // see `startDatabase`'s own header. Any failure rolls back only what `db start` creates.
   yield* startDatabase(spawner, {
     fs,
     path,
@@ -247,12 +275,16 @@ export const startLocalDatabase = Effect.fn("DbBootstrap.startLocalDatabase")(fu
     hostname,
     dbContainerId,
     dbPort: values.dbPort,
-    containerOpts,
+    containerOpts: {
+      ...containerOpts,
+      healthStartInterval: yield* dockerSupportsHealthStartInterval(spawner),
+    },
     // `db reset` has no `fromBackup` concept at all, so `postgresSpecBase` omits it.
     postgresSpec: { ...postgresSpecBase, fromBackup },
     // Only the `db` container's own image, resolved lazily, right where it would be
     // resolved internally otherwise — no other service's image is pre-pulled here.
     resolvePostgresImage,
+    postgresMajorVersion: bootstrapConfig.postgresMajorVersion,
     dbHealthTimeoutSeconds: bootstrapConfig.dbHealthTimeoutSeconds,
     setup,
     webhooksEnabled: dbTomlValues.webhooksEnabled,
@@ -264,9 +296,24 @@ export const startLocalDatabase = Effect.fn("DbBootstrap.startLocalDatabase")(fu
     Effect.onError((cause) =>
       leavesMigrationsApplied(cause)
         ? Effect.void
-        : rollbackStart(spawner, filterValue, isFreshVolume, cliSettings.workdir, debug),
+        : rollbackDatabaseStart(spawner, filterValue, dbContainerId, isFreshVolume, debug),
     ),
   );
 
+  // The connect probe returns before Docker's first health probe, and `status` and the
+  // already-running gate still read Docker health.
+  yield* awaitDockerHealthSettled(spawner, dbContainerId);
+
   return { status: "started" } satisfies StartLocalDatabaseResult;
 });
+
+/**
+ * Starts the local Postgres database, or no-ops when it is already running. See this module's
+ * own header for the full design rationale.
+ *
+ * `fromBackupFlag` is `db start`'s own `--from-backup` value, resolved against the caller's cwd
+ * before being passed in; the declarative seam's `ensureLocalDatabaseStarted` always calls with
+ * no argument.
+ */
+export const startLocalDatabase = (fromBackupFlag?: string) =>
+  Effect.scoped(startLocalDatabaseInScope(fromBackupFlag));

@@ -8,7 +8,8 @@
  * separately-resolved `--experimental` gate (needed earlier, before `cfg.isLocal` is known).
  */
 
-import { Crypto, Effect, FileSystem, Option, Path } from "effect";
+import { Effect, FileSystem, Option, Path } from "effect";
+import { Digest } from "effect/crypto";
 import { HttpClient } from "effect/http";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import type { GlobalFlag } from "effect/cli";
@@ -44,7 +45,7 @@ export interface LocalDbContainerInputs {
   readonly context: LocalProjectContext;
   readonly values: LocalConfigValues;
   readonly bootstrapConfig: DbBootstrapConfig;
-  /** The forced `--network-id`, or the generated `supabase_network_<project>` fallback. */
+  /** The Docker network, as resolved by {@link resolveDockerNetworkMode}. */
   readonly networkId: string;
   readonly containerOpts: ContainerOpts;
   /** Also this project's volume name and internal Docker network name. */
@@ -87,13 +88,15 @@ export const buildLocalDbContainerInputs = (
   // provided, this function skips its own load. Must correspond to the same `workdir`/`projectRef`
   // this call would otherwise use.
   preloadedContext?: LocalProjectContext,
+  /** The existing db container's network, used when the flag is absent and the env names none. */
+  existingDbNetworkId?: string,
 ): Effect.Effect<
   LocalDbContainerInputs,
   DbConfigLoadError | InvalidServiceVersionTagError,
   | FileSystem.FileSystem
   | Path.Path
   | RuntimeInfo
-  | Crypto.Crypto
+  | Digest.Digest
   | GlobalFlag.Setting.Identifier<"experimental">
   | CliArgs
   | HttpClient.HttpClient
@@ -111,10 +114,14 @@ export const buildLocalDbContainerInputs = (
     const document = resolvedConfig.loaded.document ?? {};
     const experimental = yield* resolveExperimentalWithProjectEnv(projectEnvValues);
 
-    const values = yield* Effect.try({
-      try: () => resolveLocalConfigValues(config, hostname, workdir, document),
-      catch: (cause) => mapError(cause instanceof Error ? cause.message : String(cause)),
-    });
+    const values = yield* resolveLocalConfigValues(
+      config,
+      hostname,
+      workdir,
+      document,
+      resolvedConfig.hasConfigFile ? resolvedConfig.loaded.path : undefined,
+      resolvedConfig.loaded.appliedRemote,
+    ).pipe(Effect.mapError((cause) => mapError(cause.message)));
 
     const bootstrapConfig = yield* resolveDbBootstrapConfig(
       fs,
@@ -131,6 +138,7 @@ export const buildLocalDbContainerInputs = (
         projectEnvValues,
       ),
       projectId,
+      existingDbNetworkId,
     });
     // Only needed on Linux; Docker Desktop already resolves `host.docker.internal` elsewhere.
     const extraHosts = platform === "linux" ? ["host.docker.internal:host-gateway"] : [];
@@ -203,6 +211,8 @@ export const buildLocalDbContainerInputs = (
       // Lazy: only evaluated when `runFreshDbSetup` reaches realtime setup and it's enabled.
       jwks: resolveLocalJwks(config, workdir, values.jwtSecret).pipe(
         Effect.provideService(HttpClient.HttpClient, httpClient),
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
         Effect.mapError((cause) => mapError(cause.message)),
       ),
       apiUrl: values.apiUrl,

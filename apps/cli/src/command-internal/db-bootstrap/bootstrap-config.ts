@@ -13,7 +13,7 @@ import { Effect, type FileSystem, type Path } from "effect";
 import type { LocalServiceVersionOverrides } from "../../shared/services/services.shared.ts";
 import { resolveDbImage } from "../db-image.ts";
 import { resolveHealthTimeoutSeconds } from "../duration.ts";
-import { narrowConfigEnum } from "../local-config-values.ts";
+import { narrowConfigEnum } from "../config-validate.ts";
 import {
   InvalidServiceVersionTagError,
   readServiceVersionOverrides,
@@ -47,31 +47,15 @@ export interface DbBootstrapConfig {
   readonly postgresImage: string;
   /** Unprefixed docker.io identity for INITDB version-compare. Never a slim ghcr ref. */
   readonly postgresConfigImage: string;
+  /** Postgres major of {@link postgresImage}; a `.temp/postgres-version` pin can differ from `majorVersion`. */
+  readonly postgresMajorVersion: number;
   readonly serviceVersionOverrides: LocalServiceVersionOverrides;
   readonly dbHealthTimeoutSeconds: number;
   readonly storageTargetMigration: string;
 }
 
-/**
- * Wraps a synchronous validation that throws on a malformed value into a typed failure
- * instead of an untyped Effect defect.
- *
- * @param dottedFieldPath - Config path embedded in the error message (`invalid config for
- * <path>: <cause>`).
- */
-function wrapConfigOverride<T, E>(
-  dottedFieldPath: string,
-  thunk: () => T,
-  mapConfigError: (message: string) => E,
-): Effect.Effect<T, E> {
-  return Effect.try({
-    try: thunk,
-    catch: (cause) =>
-      mapConfigError(
-        `invalid config for ${dottedFieldPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
-      ),
-  });
-}
+const configOverrideMessage = (dottedFieldPath: string, cause: unknown) =>
+  `invalid config for ${dottedFieldPath}: ${cause instanceof Error ? cause.message : String(cause)}`;
 
 /**
  * Resolves every field {@link startDatabase} needs from the effective `config`, ready to feed the
@@ -97,40 +81,32 @@ export const resolveDbBootstrapConfig = <E>(
     const realtimeEnabledForSetup = config.realtime.enabled;
     const storageEnabledForSetup = config.storage.enabled;
     const authEnabledForSetup = config.auth.enabled;
-    const realtimeIpVersion = yield* wrapConfigOverride(
-      "realtime.ip_version",
-      () => narrowConfigEnum("realtime.ip_version", config.realtime.ip_version, ["IPv4", "IPv6"]),
-      mapConfigError,
-    );
+    const realtimeIpVersion = yield* Effect.try({
+      try: () =>
+        narrowConfigEnum("realtime.ip_version", config.realtime.ip_version, ["IPv4", "IPv6"]),
+      catch: (cause) => mapConfigError(configOverrideMessage("realtime.ip_version", cause)),
+    });
     const realtimeMaxHeaderLength = config.realtime.max_header_length;
 
     // `@supabase/config`'s schema stores `file_size_limit` as a plain string without parsing it,
     // so a malformed value must be validated eagerly here rather than surfacing later inside a
     // container env builder.
     const storageFileSizeLimit = config.storage.file_size_limit;
-    yield* wrapConfigOverride(
-      "storage.file_size_limit",
-      () => ramInBytes(storageFileSizeLimit),
-      mapConfigError,
-    );
+    yield* Effect.try({
+      try: () => ramInBytes(storageFileSizeLimit),
+      catch: (cause) => mapConfigError(configOverrideMessage("storage.file_size_limit", cause)),
+    });
 
     // Reads a `supabase/.temp/postgres-version` pin written by `supabase link`; a missing or
     // unreadable pin falls back to the embedded default, so this never fails.
-    const { image: postgresImage, configImage: postgresConfigImage } = yield* resolveDbImage(
-      fs,
-      path,
-      workdir,
-      majorVersion,
-      orioledbVersion,
-    );
+    const {
+      image: postgresImage,
+      configImage: postgresConfigImage,
+      effectiveMajorVersion: postgresMajorVersion,
+    } = yield* resolveDbImage(fs, path, workdir, majorVersion, orioledbVersion);
     // Read once and reused by the fresh-DB one-shot setup jobs regardless of whether this run's
     // volume turns out to be fresh. A missing pin is skipped; an unusable tag fails.
-    const serviceVersionOverrides = yield* readServiceVersionOverrides(
-      fs,
-      path,
-      workdir,
-      majorVersion,
-    );
+    const serviceVersionOverrides = yield* readServiceVersionOverrides(fs, path, workdir);
 
     const dbHealthTimeoutSeconds = yield* Effect.try({
       try: () => resolveHealthTimeoutSeconds(config.db.health_timeout),
@@ -164,6 +140,7 @@ export const resolveDbBootstrapConfig = <E>(
       storageFileSizeLimit,
       postgresImage,
       postgresConfigImage,
+      postgresMajorVersion,
       serviceVersionOverrides,
       dbHealthTimeoutSeconds,
       storageTargetMigration,

@@ -16,9 +16,11 @@ import { ChildProcessSpawner } from "effect/process";
 import { parse as parseDotenv } from "dotenv";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
 import {
-  makeTempHome,
+  createTempHome,
   runSupabaseEffect,
+  type SpawnedSupabase,
   spawnSupabase,
+  type TempHome,
 } from "../../../../../tests/helpers/cli.ts";
 
 const START_TIMEOUT_MS = 15 * 60_000;
@@ -95,8 +97,8 @@ const StartResultSchema = Schema.Struct({ id: Schema.String });
 
 const minimalConfig = `project_id = "compiled-stack-start-e2e"
 
-[experimental]
-stack = true
+[experimental.stack]
+enabled = true
 
 [api]
 enabled = true
@@ -129,10 +131,10 @@ enabled = false
 const inspectStackState = (home: string, stackId: string) => {
   return Effect.gen(function* () {
     const result = yield* runSupabaseEffect(
-      ["stack", "status", "--stack-id", stackId, "--output-format", "json"],
+      ["stack", "status", "--stack", stackId, "--output-format", "json"],
       {
         home,
-        env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+        env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
         exitTimeoutMs: CLEANUP_TIMEOUT_MS,
       },
     );
@@ -149,9 +151,9 @@ const inspectStackState = (home: string, stackId: string) => {
 
 const destroyStack = (home: string, stackId: string) =>
   Effect.flatMap(
-    runSupabaseEffect(["stack", "destroy", "--stack-id", stackId, "--yes"], {
+    runSupabaseEffect(["stack", "destroy", "--stack", stackId, "--yes"], {
       home,
-      env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+      env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
       exitTimeoutMs: CLEANUP_TIMEOUT_MS,
     }),
     (result) =>
@@ -162,22 +164,19 @@ const destroyStack = (home: string, stackId: string) =>
           }),
   );
 
-const waitForOutput = (
-  spawned: ReturnType<typeof spawnSupabase>,
-  pattern: RegExp,
-  timeoutMs: number,
-) =>
-  Effect.tryPromise({
-    try: () => spawned.waitForOutput(pattern, timeoutMs),
-    catch: (cause) =>
-      new StartE2eProcessError({
-        message: "stack logs follower did not produce live output",
-        cause,
-      }),
-  });
+const waitForOutput = (spawned: SpawnedSupabase, pattern: RegExp, timeoutMs: number) =>
+  spawned.waitForOutput(pattern, timeoutMs).pipe(
+    Effect.mapError(
+      (cause) =>
+        new StartE2eProcessError({
+          message: "stack logs follower did not produce live output",
+          cause,
+        }),
+    ),
+  );
 
 describe("stack start (compiled e2e)", () => {
-  let home: ReturnType<typeof makeTempHome> | undefined;
+  let home: TempHome | undefined;
   let projectDir: string | undefined;
   let stackId: string | undefined;
   let stackDestroyed = false;
@@ -214,11 +213,14 @@ describe("stack start (compiled e2e)", () => {
     if (projectDir !== undefined) {
       yield* remove(projectDir, { recursive: true, force: true });
     }
-    yield* Effect.try({
-      try: () => home?.[Symbol.dispose](),
-      catch: (cause) =>
-        new StartE2eProcessError({ message: "Failed to dispose temporary CLI home", cause }),
-    });
+    if (home !== undefined) {
+      yield* home.dispose.pipe(
+        Effect.mapError(
+          (cause) =>
+            new StartE2eProcessError({ message: "Failed to dispose temporary CLI home", cause }),
+        ),
+      );
+    }
     home = undefined;
     projectDir = undefined;
     stackId = undefined;
@@ -233,7 +235,7 @@ describe("stack start (compiled e2e)", () => {
     () =>
       runNode(
         Effect.gen(function* () {
-          home = makeTempHome();
+          home = yield* createTempHome;
           projectDir = yield* makeTempDirectory("/tmp/supabase-compiled-stack-start-e2e-");
           yield* makeDirectory(join(projectDir, "supabase"), { recursive: true });
           yield* writeText(join(projectDir, "supabase", "config.toml"), minimalConfig);
@@ -297,11 +299,11 @@ describe("stack start (compiled e2e)", () => {
           yield* access(join(databasePath, "data", "PG_VERSION"));
 
           const stoppedRunningStack = yield* runSupabaseEffect(
-            ["stack", "stop", "--stack-id", idText],
+            ["stack", "stop", "--stack", idText],
             {
               cwd: projectRoot,
               home: homeDir.dir,
-              env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+              env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
               exitTimeoutMs: CLEANUP_TIMEOUT_MS,
             },
           );
@@ -339,44 +341,30 @@ describe("stack start (compiled e2e)", () => {
 
           const followResult = yield* Effect.scoped(
             Effect.gen(function* () {
-              const followed = yield* Effect.acquireRelease(
-                Effect.try({
-                  try: () =>
-                    spawnSupabase(
-                      [
-                        "stack",
-                        "logs",
-                        "--follow",
-                        "--stack-id",
-                        idText,
-                        "--service",
-                        "database",
-                        "--output-format",
-                        "stream-json",
-                      ],
-                      {
-                        cwd: projectRoot,
-                        home: homeDir.dir,
-                        env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
-                        exitTimeoutMs: CLEANUP_TIMEOUT_MS,
-                      },
-                    ),
-                  catch: (cause) =>
+              /* The scope owns the follower: closing it SIGKILLs the group and awaits its exit. */
+              const followed = yield* spawnSupabase(
+                [
+                  "stack",
+                  "logs",
+                  "--follow",
+                  "--stack",
+                  idText,
+                  "--service",
+                  "database",
+                  "--output-format",
+                  "stream-json",
+                ],
+                {
+                  cwd: projectRoot,
+                  home: homeDir.dir,
+                  env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
+                  exitTimeoutMs: CLEANUP_TIMEOUT_MS,
+                },
+              ).pipe(
+                Effect.mapError(
+                  (cause) =>
                     new StartE2eProcessError({ message: "failed to spawn logs follower", cause }),
-                }),
-                (spawned) =>
-                  Effect.sync(() => spawned.releaseOwned({ successOptOut: false })).pipe(
-                    Effect.flatMap(() => spawned.exitEffect(CLEANUP_TIMEOUT_MS)),
-                    Effect.asVoid,
-                    Effect.catchTag("CliHomeDisposeError", (cause) =>
-                      Effect.die(
-                        new StartE2eProcessError({
-                          message: "Follower reused the shared CLI home; disposal must not fail",
-                          cause,
-                        }),
-                      ),
-                    ),
-                  ),
+                ),
               );
               // History precedes the follow, whose start is the last printed record.
               yield* waitForOutput(
@@ -384,15 +372,12 @@ describe("stack start (compiled e2e)", () => {
                 /"type":"log-entry".*"source":"history"/u,
                 START_TIMEOUT_MS,
               );
-              const restarted = yield* runSupabaseEffect(
-                ["stack", "restart", "--stack-id", idText],
-                {
-                  cwd: projectRoot,
-                  home: homeDir.dir,
-                  env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
-                  exitTimeoutMs: START_TIMEOUT_MS,
-                },
-              );
+              const restarted = yield* runSupabaseEffect(["stack", "restart", "--stack", idText], {
+                cwd: projectRoot,
+                home: homeDir.dir,
+                env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
+                exitTimeoutMs: START_TIMEOUT_MS,
+              });
               expect(
                 restarted.exitCode,
                 `stdout:\n${restarted.stdout}\nstderr:\n${restarted.stderr}`,
@@ -402,8 +387,8 @@ describe("stack start (compiled e2e)", () => {
                 /"type":"log-entry".*"source":"live"/u,
                 START_TIMEOUT_MS,
               );
-              yield* Effect.sync(() => followed.kill("SIGINT"));
-              return yield* followed.exitEffect(CLEANUP_TIMEOUT_MS);
+              yield* followed.kill("SIGINT");
+              return yield* followed.waitForExit(CLEANUP_TIMEOUT_MS);
             }),
           );
           expect(
@@ -429,7 +414,7 @@ describe("stack start (compiled e2e)", () => {
           expect(
             afterFollow.composition.members.find(({ service }) => service === "database")?.state,
           ).toBe("running");
-          const status = yield* runSupabaseEffect(["stack", "status", "--stack-id", idText], {
+          const status = yield* runSupabaseEffect(["stack", "status", "--stack", idText], {
             cwd: projectRoot,
             home: homeDir.dir,
             exitTimeoutMs: CLEANUP_TIMEOUT_MS,
@@ -439,10 +424,10 @@ describe("stack start (compiled e2e)", () => {
           expect(status.stdout).toMatch(/database +│ running · healthy · eager +│/u);
           expect(status.stdout).not.toContain(idText);
 
-          const topLevelStatus = yield* runSupabaseEffect(["status", "--stack-id", idText], {
+          const topLevelStatus = yield* runSupabaseEffect(["status", "--stack", idText], {
             cwd: projectRoot,
             home: homeDir.dir,
-            env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+            env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
             exitTimeoutMs: CLEANUP_TIMEOUT_MS,
           });
           expect(
@@ -452,7 +437,7 @@ describe("stack start (compiled e2e)", () => {
           expect(topLevelStatus.stdout).toContain(" · ready · native · ");
 
           const env = yield* runSupabaseEffect(
-            ["stack", "status", "--env", "--stack-id", idText, "--output-format", "json"],
+            ["stack", "status", "--env", "--stack", idText, "--output-format", "json"],
             { cwd: projectRoot, home: homeDir.dir, exitTimeoutMs: CLEANUP_TIMEOUT_MS },
           );
           expect(env.exitCode, `stdout:\n${env.stdout}\nstderr:\n${env.stderr}`).toBe(0);
@@ -473,7 +458,7 @@ describe("stack start (compiled e2e)", () => {
           expect(variables.SECRET_KEY).toMatch(/^sb_secret_.+$/u);
 
           const dotenv = yield* runSupabaseEffect(
-            ["stack", "status", "--env", "--stack-id", idText, "--output-format", "text"],
+            ["stack", "status", "--env", "--stack", idText, "--output-format", "text"],
             { cwd: projectRoot, home: homeDir.dir, exitTimeoutMs: CLEANUP_TIMEOUT_MS },
           );
           expect(dotenv.exitCode, `stdout:\n${dotenv.stdout}\nstderr:\n${dotenv.stderr}`).toBe(0);
@@ -483,10 +468,10 @@ describe("stack start (compiled e2e)", () => {
             recursive: false,
             force: false,
           });
-          const stop = yield* runSupabaseEffect(["stack", "stop", "--stack-id", idText], {
+          const stop = yield* runSupabaseEffect(["stack", "stop", "--stack", idText], {
             cwd: projectRoot,
             home: homeDir.dir,
-            env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+            env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
             exitTimeoutMs: CLEANUP_TIMEOUT_MS,
           });
           expect(stop.exitCode, `stdout:\n${stop.stdout}\nstderr:\n${stop.stderr}`).toBe(0);
@@ -500,15 +485,12 @@ describe("stack start (compiled e2e)", () => {
             observed.composition.members.find(({ service }) => service === "database")?.state,
           ).toBe("unavailable");
 
-          const stoppedStatus = yield* runSupabaseEffect(
-            ["stack", "status", "--stack-id", idText],
-            {
-              cwd: projectRoot,
-              home: homeDir.dir,
-              env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
-              exitTimeoutMs: CLEANUP_TIMEOUT_MS,
-            },
-          );
+          const stoppedStatus = yield* runSupabaseEffect(["stack", "status", "--stack", idText], {
+            cwd: projectRoot,
+            home: homeDir.dir,
+            env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
+            exitTimeoutMs: CLEANUP_TIMEOUT_MS,
+          });
           expect(
             stoppedStatus.exitCode,
             `stdout:\n${stoppedStatus.stdout}\nstderr:\n${stoppedStatus.stderr}`,
@@ -517,11 +499,11 @@ describe("stack start (compiled e2e)", () => {
           expect(stoppedStatus.stdout).toContain("The stack owner is not running.");
 
           const stoppedEnv = yield* runSupabaseEffect(
-            ["stack", "status", "--env", "--stack-id", idText],
+            ["stack", "status", "--env", "--stack", idText],
             {
               cwd: projectRoot,
               home: homeDir.dir,
-              env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+              env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
               exitTimeoutMs: CLEANUP_TIMEOUT_MS,
             },
           );
@@ -536,7 +518,7 @@ describe("stack start (compiled e2e)", () => {
           const stoppedLogsArgs = [
             "stack",
             "logs",
-            "--stack-id",
+            "--stack",
             idText,
             "--service",
             "database",
@@ -546,7 +528,7 @@ describe("stack start (compiled e2e)", () => {
           const stoppedOptions = {
             cwd: projectRoot,
             home: homeDir.dir,
-            env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+            env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
             exitTimeoutMs: CLEANUP_TIMEOUT_MS,
           };
           const stoppedHistory = yield* runSupabaseEffect(stoppedLogsArgs, stoppedOptions);
@@ -569,6 +551,43 @@ describe("stack start (compiled e2e)", () => {
                 event.service === "database",
             ),
           ).toBe(true);
+          const unifiedHistory = yield* runSupabaseEffect(
+            [
+              "logs",
+              "--stack",
+              idText,
+              "--service",
+              "postgres",
+              "--since",
+              "start",
+              "--limit",
+              "1000",
+              "--output-format",
+              "json",
+            ],
+            stoppedOptions,
+          );
+          expect(
+            unifiedHistory.exitCode,
+            `stdout:\n${unifiedHistory.stdout}\nstderr:\n${unifiedHistory.stderr}`,
+          ).toBe(0);
+          const unifiedRecords = yield* Schema.decodeEffect(
+            Schema.fromJsonString(Schema.Array(Schema.JsonObject)),
+          )(unifiedHistory.stdout);
+          const retainedLine = unifiedRecords.find(
+            (record) =>
+              (record["kind"] === "stdout" || record["kind"] === "stderr") &&
+              typeof record["text"] === "string" &&
+              record["text"].length > 0,
+          );
+          expect(retainedLine).toMatchObject({
+            instanceId: databaseId,
+            service: "database",
+            launchId: expect.any(Number),
+            timestamp: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/u),
+            text: expect.any(String),
+            position: { generation: expect.any(Number), byteOffset: expect.any(Number) },
+          });
           const stoppedFollow = yield* runSupabaseEffect(
             [...stoppedLogsArgs, "--follow"],
             stoppedOptions,

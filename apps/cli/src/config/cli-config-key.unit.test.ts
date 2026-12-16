@@ -380,8 +380,9 @@ describe("pickCliConfigKey failure text", () => {
 
     expect(stringKeys.length).toBeGreaterThan(10);
     for (const key of stringKeys) {
-      const picked = pickCliConfigKey(key, makeSources({ config: { [key.path]: 123456789 } }));
-      if (Result.isSuccess(picked)) throw new Error(`${key.path} accepted a number`);
+      const invalidValue = key.path === "storage.file_size_limit" ? [123456789] : 123456789;
+      const picked = pickCliConfigKey(key, makeSources({ config: { [key.path]: invalidValue } }));
+      if (Result.isSuccess(picked)) throw new Error(`${key.path} accepted the invalid fixture`);
       expect(picked.failure.message, key.path).not.toContain("123456789");
     }
   });
@@ -455,6 +456,41 @@ describe("pickCliConfigKey failure text", () => {
     expect(
       failureOf(jwtExpiry, { config: { "auth.jwt_expiry": "9007199254740993" } }).message,
     ).toBe('Invalid auth.jwt_expiry: "9007199254740993" is not a non-negative integer.');
+  });
+
+  it("rejects a zero api.db_pool at the codec, naming its source", () => {
+    const dbPool = cliConfigRegistry.keyAt("api.db_pool");
+    if (dbPool === undefined) throw new Error("api.db_pool is not registered");
+
+    expect(failureOf(dbPool, { shell: { SUPABASE_API_DB_POOL: "0" } }).message).toBe(
+      'Invalid SUPABASE_API_DB_POOL="0" (sets api.db_pool): expected a positive integer.',
+    );
+    expect(failureOf(dbPool, { config: { "api.db_pool": 0 } }).message).toBe(
+      'Invalid api.db_pool: "0" is not a positive integer.',
+    );
+    expect(valueOf(dbPool, { shell: { SUPABASE_API_DB_POOL: "1" } }).value).toEqual(Option.some(1));
+  });
+
+  it("rejects a stack heap_mb outside 64 to 65536 MiB, naming its source", () => {
+    const heapMb = cliConfigRegistry.keyAt("experimental.stack.pgmeta.heap_mb");
+    if (heapMb === undefined)
+      throw new Error("experimental.stack.pgmeta.heap_mb is not registered");
+
+    for (const raw of ["63", "65537"]) {
+      expect(
+        failureOf(heapMb, { shell: { SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB: raw } }).message,
+      ).toBe(
+        `Invalid SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB="${raw}" (sets experimental.stack.pgmeta.heap_mb): expected a whole number between 64 and 65536 MiB.`,
+      );
+    }
+    expect(failureOf(heapMb, { config: { "experimental.stack.pgmeta.heap_mb": 10 } }).message).toBe(
+      'Invalid experimental.stack.pgmeta.heap_mb: "10" is not a whole number between 64 and 65536 MiB.',
+    );
+    for (const raw of ["64", "65536"]) {
+      expect(
+        valueOf(heapMb, { shell: { SUPABASE_EXPERIMENTAL_STACK_PGMETA_HEAP_MB: raw } }).value,
+      ).toEqual(Option.some(Number(raw)));
+    }
   });
 
   it("lists the allowed values of an enum", () => {

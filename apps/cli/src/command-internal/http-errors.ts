@@ -1,7 +1,9 @@
 import { SupabaseApiInputError, type SupabaseApiError } from "@supabase/api/effect";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClientError from "effect/http/HttpClientError";
+
+import type { PlanGateEntitlement } from "../shared/output/normalize-error.ts";
 
 // HttpClientError reasons that indicate the server returned an actual response (vs a transport
 // failure). Anything in this set surfaces as an `UnexpectedStatusError`; everything else maps
@@ -95,7 +97,80 @@ export type StatusErrorFactory<E> = new (args: {
   readonly status: number;
   readonly body: string;
   readonly message: string;
+  readonly entitlement?: PlanGateEntitlement;
 }) => E;
+
+const FEATURE_KEY_PATTERN = /^[\w.-]{1,128}$/;
+const MAX_UPGRADE_URL_LEN = 2048;
+const ORG_BILLING_PATH = /\/org\/[^/]+\/billing\/?$/;
+
+function readString(obj: unknown, key: string): string {
+  if (typeof obj === "object" && obj !== null && key in obj) {
+    const value = (obj as Record<string, unknown>)[key];
+    return typeof value === "string" ? value : "";
+  }
+  return "";
+}
+
+// The parsed `href` percent-encodes control and bidi characters, so the URL is safe to print.
+function normalizeUpgradeUrl(raw: string): string | undefined {
+  if (raw.length > MAX_UPGRADE_URL_LEN || !URL.canParse(raw)) return undefined;
+  const url = new URL(raw);
+  const isWebUrl = url.protocol === "https:" || url.protocol === "http:";
+  const hasCredentials = url.username !== "" || url.password !== "";
+  if (!isWebUrl || hasCredentials) return undefined;
+  // The dashboard's plan panel reports `source` as where the visit came from.
+  const opensNoPanel = !url.searchParams.has("panel");
+  if (ORG_BILLING_PATH.test(url.pathname) && opensNoPanel) {
+    url.searchParams.set("panel", "subscriptionPlan");
+  }
+  url.searchParams.set("source", "cli");
+  return url.href;
+}
+
+interface PlanGate {
+  readonly entitlement: PlanGateEntitlement;
+  readonly apiUpgradeUrl: string;
+}
+
+/**
+ * Reads the Management API's plan-gate error body,
+ * `{ error: { code: "entitlement_required", feature, upgrade_url } }`.
+ * Hand-validated: the packages/api codegen emits no non-2xx schemas.
+ */
+function parsePlanGateEnvelope(body: unknown): PlanGate | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const error = (body as { readonly error?: unknown }).error;
+  if (readString(error, "code") !== "entitlement_required") return undefined;
+  const feature = readString(error, "feature");
+  const apiUpgradeUrl = readString(error, "upgrade_url");
+  const upgradeUrl = normalizeUpgradeUrl(apiUpgradeUrl);
+  if (!FEATURE_KEY_PATTERN.test(feature) || upgradeUrl === undefined) return undefined;
+  return { entitlement: { feature, upgrade_url: upgradeUrl }, apiUpgradeUrl };
+}
+
+const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+function readPlanGate(status: number, rawBody: string): PlanGate | undefined {
+  if (status < 400 || status >= 500) return undefined;
+  return parsePlanGateEnvelope(Option.getOrUndefined(decodeJson(rawBody)));
+}
+
+/** The `entitlement` field a Management API response adds to a status error built by `mapHttpError` or an `executeRaw` caller. */
+export function planGateFromResponse(
+  status: number,
+  rawBody: string,
+): { readonly entitlement?: PlanGateEntitlement } {
+  const planGate = readPlanGate(status, rawBody);
+  return planGate === undefined ? {} : { entitlement: planGate.entitlement };
+}
+
+/** Swaps the API's upgrade link in error text that embeds the response body for the link `planGateFromResponse` returns, so a plan-gated error prints one link. */
+export function markPlanGateLink(text: string, status: number, rawBody: string): string {
+  const planGate = readPlanGate(status, rawBody);
+  if (planGate === undefined) return text;
+  return text.replaceAll(planGate.apiUpgradeUrl, () => planGate.entitlement.upgrade_url);
+}
 
 /**
  * Builds an error mapper that classifies a `SupabaseApiError` into either a
@@ -119,7 +194,7 @@ export function mapHttpError<N, S>(opts: {
       if (cause instanceof SupabaseApiInputError || cause instanceof HttpBody.HttpBodyError) {
         // Client-side validation/build failures: keep their identity, since
         // this generic mapper can't safely reclassify them as response errors.
-        return yield* Effect.fail(cause);
+        return yield* cause;
       }
       if (HttpClientError.isHttpClientError(cause)) {
         if (RESPONSE_ERROR_TAGS.has(cause.reason._tag) && cause.response !== undefined) {
@@ -132,7 +207,8 @@ export function mapHttpError<N, S>(opts: {
             new opts.statusError({
               status,
               body,
-              message: opts.statusMessage(status, body),
+              message: opts.statusMessage(status, markPlanGateLink(body, status, rawBody)),
+              ...planGateFromResponse(status, rawBody),
             }),
           );
         }

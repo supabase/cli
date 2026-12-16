@@ -725,7 +725,7 @@ describe("hasTransactionControl", () => {
 });
 
 layer(BunServices.layer)("migration failure rendering", (it) => {
-  // Error message layout: `<pg error>\n[Detail]\n[42704 hint]\n` then
+  // Error message layout: `<pg error>\n[Detail]\n[42704 or 25P01 hint]\n` then
   // `At statement: <i>\n<caret-marked statement>`.
   const failing = (
     sql: string,
@@ -778,7 +778,7 @@ layer(BunServices.layer)("migration failure rendering", (it) => {
     }),
   );
 
-  it.effect("skips the hint when the SQLSTATE is not 42704", () =>
+  it.effect("skips the 42704 hint when the SQLSTATE is not 42704", () =>
     Effect.gen(function* () {
       const stat = "CREATE TABLE test (path ltree NOT NULL)";
       const message = yield* failing(stat, {
@@ -804,6 +804,25 @@ layer(BunServices.layer)("migration failure rendering", (it) => {
         'ERROR: type "extensions.ltree" does not exist (SQLSTATE 42704)\n' +
           "At statement: 0\n" +
           "CREATE TABLE test (path extensions.ltree NOT NULL)",
+      );
+    }),
+  );
+
+  it.effect("recommends an authored BEGIN/COMMIT when LOCK TABLE needs a transaction block", () =>
+    Effect.gen(function* () {
+      const stat = "LOCK TABLE public.t IN ACCESS EXCLUSIVE MODE";
+      const message = yield* failing(stat, {
+        message: "ERROR: LOCK TABLE can only be used in transaction blocks (SQLSTATE 25P01)",
+        code: "25P01",
+      });
+      expect(message).toBe(
+        "ERROR: LOCK TABLE can only be used in transaction blocks (SQLSTATE 25P01)\n" +
+          "\n" +
+          "Hint: This statement must run inside an explicit BEGIN; ... COMMIT; block;\n" +
+          "      the CLI adds none. Review any existing transaction boundaries.\n" +
+          "      Move each non-transactional statement (e.g. VACUUM) to its own file.\n" +
+          "At statement: 0\n" +
+          "LOCK TABLE public.t IN ACCESS EXCLUSIVE MODE",
       );
     }),
   );
@@ -847,9 +866,21 @@ describe("markError", () => {
     expect(markError("abcde", 5)).toBe("abcde\n    ^");
   });
 
-  it("consumes the position in UTF-8 bytes, not characters", () => {
-    expect(markError("héllo\nworld", 8)).toBe("héllo\nworld\n^");
+  it("consumes the position in characters, not UTF-8 bytes", () => {
+    expect(markError("héllo\nworld", 7)).toBe("héllo\nworld\n^");
     expect(markError("sélect 1", 3)).toBe("sélect 1\n  ^");
+  });
+
+  it("places the caret under the error after multibyte text on an earlier line", () => {
+    expect(markError("insert into notes (body) values ('éééééééé'),\n  (foo bar);", 54)).toBe(
+      "insert into notes (body) values ('éééééééé'),\n  (foo bar);\n       ^",
+    );
+  });
+
+  it("counts astral characters as one code point, not two UTF-16 units", () => {
+    expect(markError("insert into notes (body) values ('😀😀'),\n  (foo bar);", 48)).toBe(
+      "insert into notes (body) values ('😀😀'),\n  (foo bar);\n       ^",
+    );
   });
 });
 

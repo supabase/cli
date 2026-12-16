@@ -109,6 +109,7 @@ function mockResolver(
   isLocal: boolean | undefined,
   resolveFails = false,
   resolvedTargets: Array<DbConnectionInput["target"]> = [],
+  exposedSchemas: ReadonlyArray<string> | undefined = ["public"],
 ) {
   return Layer.succeed(DbConfigResolver, {
     resolveConnection: (input: DbConnectionInput) =>
@@ -123,11 +124,12 @@ function mockResolver(
           : Effect.succeed({
               conn: LOCAL_CONN,
               isLocal: isLocal ?? input.target.kind === "local",
+              ...(exposedSchemas !== undefined ? { exposedSchemas } : {}),
               ref: input.target.kind === "linked" ? Option.some(input.target.ref) : Option.none(),
               target: input.target,
             } satisfies ResolvedDbConnection);
       }),
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 }
 
@@ -137,6 +139,7 @@ const READ_ONLY_LOCK_TIMEOUT_SQL = "SET LOCAL lock_timeout = '5s'";
 function mockDbConnection(opts: {
   result?: QueryResult;
   rlsTables?: ReadonlyArray<string>;
+  rlsParams?: Array<ReadonlyArray<unknown> | undefined>;
   rlsFails?: boolean;
   queryFails?: boolean;
 }) {
@@ -148,20 +151,17 @@ function mockDbConnection(opts: {
       Effect.succeed({
         exec: () => Effect.void,
         execBatch: () => Effect.void,
-        query: () => Effect.succeed([]),
+        query: (sql: string, params?: ReadonlyArray<unknown>) => {
+          if (sql !== RLS_CHECK_SQL) return Effect.succeed([]);
+          opts.rlsParams?.push(params);
+          return opts.rlsFails === true
+            ? Effect.fail(new DbExecError({ message: "advisory failed" }))
+            : Effect.succeed((opts.rlsTables ?? []).map((table) => ({ table_name: table })));
+        },
         extensionExists: () => Effect.succeed(false),
         copyToCsv: () => Effect.succeed(new Uint8Array()),
         queryRaw: (sql: string) =>
           Effect.suspend(() => {
-            if (sql === RLS_CHECK_SQL) {
-              return opts.rlsFails === true
-                ? Effect.fail(new DbExecError({ message: "advisory failed" }))
-                : Effect.succeed({
-                    fields: ["format"],
-                    rows: (opts.rlsTables ?? []).map((table) => [table]),
-                    commandTag: `SELECT ${(opts.rlsTables ?? []).length}`,
-                  });
-            }
             statements.push(sql);
             if (sql === "BEGIN READ ONLY") {
               inReadOnly = true;
@@ -279,6 +279,7 @@ function mockCredentials(invalid = false, accessToken?: Option.Option<Redacted.R
 interface SetupOpts {
   format?: "text" | "json" | "stream-json";
   isLocal?: boolean;
+  exposedSchemas?: ReadonlyArray<string>;
   agent?: "auto" | "yes" | "no";
   outputFlag?: "env" | "json" | "pretty" | "toml" | "yaml" | "table" | "csv";
   aiTool?: string;
@@ -286,6 +287,7 @@ interface SetupOpts {
   piped?: string;
   result?: QueryResult;
   rlsTables?: ReadonlyArray<string>;
+  rlsParams?: Array<ReadonlyArray<unknown> | undefined>;
   rlsFails?: boolean;
   queryFails?: boolean;
   linkedStatus?: number;
@@ -366,7 +368,7 @@ function setup(opts: SetupOpts = {}) {
           dbConnection: dbConnection.layer,
           env: { SUPABASE_ACCESS_TOKEN: VALID_TOKEN },
         })
-      : mockResolver(opts.isLocal, opts.resolveFails, resolvedTargets),
+      : mockResolver(opts.isLocal, opts.resolveFails, resolvedTargets, opts.exposedSchemas),
     dbConnection.layer,
     mockProjectRef(opts.unlinked, opts.refReadFails),
     cliConfigValuesTestLayer,
@@ -619,6 +621,15 @@ describe("db query integration", () => {
     });
   }
 
+  it.effect("defaults to table output for a human without -o", () => {
+    const { layer, out } = setup({ result: SELECT_RESULT, agent: "no" });
+    return Effect.gen(function* () {
+      yield* dbQuery(flags({ sql: Option.some("select 1") }));
+      expect(out.stdoutText).toContain("│ id │ name  │");
+      expect(out.stdoutText).toContain("alice");
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("renders plain JSON (no envelope) for a human with -o json", () => {
     const { layer, out } = setup({ result: SELECT_RESULT, agent: "no", outputFlag: "json" });
     return Effect.gen(function* () {
@@ -751,6 +762,33 @@ describe("db query integration", () => {
     return Effect.gen(function* () {
       yield* dbQuery(flags({ sql: Option.some("select 1") }));
       expect(yield* decodeJson(out.stdoutText)).toHaveProperty(["advisory", "id"], "rls_disabled");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("checks the configured exposed schemas for the RLS advisory", () => {
+    const rlsParams: Array<ReadonlyArray<unknown> | undefined> = [];
+    const { layer } = setup({
+      result: SELECT_RESULT,
+      agent: "yes",
+      exposedSchemas: ["app", "public"],
+      rlsParams,
+    });
+    return Effect.gen(function* () {
+      yield* dbQuery(flags({ sql: Option.some("select 1"), local: true }));
+      expect(rlsParams).toEqual([[["app", "public"]]]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("omits the advisory when the Data API is disabled", () => {
+    const { layer, out } = setup({
+      result: SELECT_RESULT,
+      agent: "yes",
+      exposedSchemas: [],
+      rlsTables: ["public.users"],
+    });
+    return Effect.gen(function* () {
+      yield* dbQuery(flags({ sql: Option.some("select 1"), local: true }));
+      expect(yield* decodeJson(out.stdoutText)).not.toHaveProperty("advisory");
     }).pipe(Effect.provide(layer));
   });
 

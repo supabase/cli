@@ -41,13 +41,11 @@ export const removedCommand = (suggestion: string) =>
     return yield* Effect.gen(function* () {
       const commandRuntime = yield* CommandRuntime;
       const command = getCommandRuntimeCommand(commandRuntime);
-      return yield* Effect.fail(
-        new RemovedSurfaceError({
-          message: `supabase ${command} was removed.`,
-          suggestion,
-          kind: "command",
-        }),
-      );
+      return yield* new RemovedSurfaceError({
+        message: `supabase ${command} was removed.`,
+        suggestion,
+        kind: "command",
+      });
     }).pipe(Effect.ensuring(telemetryState.flush));
   });
 

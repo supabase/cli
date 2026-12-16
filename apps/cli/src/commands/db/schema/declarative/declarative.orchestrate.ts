@@ -1,7 +1,7 @@
 import { Effect, FileSystem, Path } from "effect";
 
 import type { PgDeltaContext } from "../../../../command-internal/pgdelta.ts";
-import type { DbTomlValues } from "../../../../command-internal/db-config.toml-read.ts";
+import type { DbConfigValues } from "../../../../command-internal/db-config.read.ts";
 import { findDropStatements } from "../../../../command-internal/sql-split.ts";
 import {
   PgDeltaEngine,
@@ -30,6 +30,8 @@ export interface DeclarativeRunContext {
   readonly noCache: boolean;
   readonly debug: boolean;
   readonly strictCoverage: boolean;
+  /** Fail the plan when a routine body is invalid or could not be validated. Sync only. */
+  readonly strictFunctionBodies: boolean;
   readonly dnsResolver: "native" | "https";
   readonly linkedProjectRef?: string;
 }
@@ -73,7 +75,7 @@ const formatImplicitExtensionLoadFailure = (
  */
 export const diffDeclarativeToMigrations = Effect.fn("DeclarativeSchema.plan")(function* (
   run: DeclarativeRunContext,
-  toml: DbTomlValues,
+  toml: DbConfigValues,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -102,6 +104,7 @@ export const diffDeclarativeToMigrations = Effect.fn("DeclarativeSchema.plan")(f
       formatOptions: run.formatOptions,
       debug: run.debug,
       strictCoverage: run.strictCoverage,
+      strictFunctionBodies: run.strictFunctionBodies,
       files,
       noCache: run.noCache,
       toml,

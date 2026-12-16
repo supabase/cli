@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Console, Effect, Exit, Layer, Stdio } from "effect";
+import { Cause, Console, Effect, Exit, Layer, Schema, Stdio } from "effect";
 import { Argument, CliOutput, Command, Flag } from "effect/cli";
+import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { branchesCommand } from "../../commands/branches/branches.command.ts";
 import { GLOBAL_FLAGS, OutputFormatFlag } from "../../command-internal/global-flags.ts";
+import { jsonCliOutputFormatter } from "../output/json-formatter.ts";
 import { textCliOutputFormatter } from "../output/text-formatter.ts";
 import { useTempWorkdir, withEnvVar } from "../../../tests/helpers/command-mocks.ts";
 import { emptyEnv, fakeConsole, mockAnalytics, mockOutput } from "../../../tests/helpers/mocks.ts";
@@ -19,7 +21,11 @@ import {
 
 const textOutputLayer = () => {
   const out = mockOutput({ format: "text" });
-  return Layer.mergeAll(out.layer, commandTargetLayer.pipe(Layer.provide(out.layer)));
+  return Layer.mergeAll(
+    out.layer,
+    commandTargetLayer.pipe(Layer.provide(out.layer)),
+    commandExecutorLayer,
+  );
 };
 
 const testBranchesCommand = branchesCommand.pipe(
@@ -208,6 +214,50 @@ describe("withoutParseErrorHelpDump (CLI-1901)", () => {
       }),
   );
 
+  it.effect("an invalid global flag value fails without any help dump", () =>
+    Effect.gen(function* () {
+      const { console, calls } = fakeConsole();
+      const exit = yield* runBranches(["--output-format", "xml"], console).pipe(Effect.exit);
+
+      expect(calls).toEqual([]);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (!Exit.isFailure(exit)) return;
+      expect(exitCodeForFailure(exit.cause)).toBe(1);
+      expect(Cause.hasDies(exit.cause)).toBe(false);
+      expect(Cause.squash(exit.cause)).toMatchObject({
+        _tag: "InvalidValue",
+        option: "output-format",
+        value: "xml",
+      });
+    }),
+  );
+
+  it.effect(
+    "an invalid leaf flag value wins over an invalid global flag value: the help dump goes to stderr and the leaf error is reported",
+    () =>
+      Effect.gen(function* () {
+        const command = requiredFlagCommand.pipe(
+          Command.withGlobalFlags([OutputFormatFlag, ...GLOBAL_FLAGS]),
+        );
+        const args = ["--output-format", "xml", "--type", "bogus"];
+        const { console, calls } = fakeConsole();
+        const exit = yield* withoutParseErrorHelpDump(
+          Command.runWith(command, { version: "0.0.0-test" })(args),
+          { rootCommand: command, args },
+        ).pipe(Effect.provide(layerFor(args, console)), Effect.exit);
+
+        expect(calls.length).toBeGreaterThan(0);
+        expect(calls.every((call) => call.startsWith("error:"))).toBe(true);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (!Exit.isFailure(exit)) return;
+        expect(exitCodeForFailure(exit.cause)).toBe(1);
+        expect(Cause.squash(exit.cause)).toMatchObject({
+          _tag: "ShowHelp",
+          errors: [{ _tag: "InvalidValue", option: "type", value: "bogus" }],
+        });
+      }),
+  );
+
   it.effect(
     "`--help` on a command with a required flag still prints the full help doc to stdout and exits 0 (untouched)",
     () =>
@@ -232,11 +282,50 @@ describe("withoutParseErrorHelpDump (CLI-1901)", () => {
       const result = yield* withoutParseErrorHelpDump(program, {
         rootCommand: requiredFlagCommand,
         args: [],
-      }).pipe(Effect.provide(Layer.succeed(Console.Console, console)));
+      }).pipe(Effect.provideService(Console.Console, console));
 
       expect(result).toBe("done");
       expect(calls.length).toBeGreaterThan(0);
       expect(calls.some((call) => call.includes("hello from a handler"))).toBe(true);
+    }),
+  );
+});
+
+describe("subcommand help doc", () => {
+  it.effect("lists a parent's shared flags among the subcommand's own flags in JSON help", () =>
+    Effect.gen(function* () {
+      const generate = Command.make("generate", { force: Flag.Boolean("force") });
+      const declarative = Command.make("declarative").pipe(
+        Command.withSharedFlags({ noCache: Flag.Boolean("no-cache") }),
+        Command.withSubcommands([generate]),
+      );
+      const root = Command.make("supabase").pipe(Command.withSubcommands([declarative]));
+      const args = ["declarative", "generate", "--help"];
+      const { console, calls } = fakeConsole();
+
+      yield* Command.runWith(root, { version: "0.0.0-test" })(args).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            CliOutput.layer(jsonCliOutputFormatter()),
+            Layer.succeed(CliArgs, { args }),
+            Layer.succeed(Console.Console, console),
+            textOutputLayer(),
+            emptyEnv(),
+          ),
+        ),
+      );
+
+      expect(calls).toHaveLength(1);
+      const { doc } = yield* Schema.decodeUnknownEffect(
+        Schema.fromJsonString(Schema.Struct({ doc: Schema.Record(Schema.String, Schema.Unknown) })),
+      )(calls[0]?.replace(/^log:/, ""));
+      expect(doc["flags"]).toEqual([
+        expect.objectContaining({ name: "no-cache" }),
+        expect.objectContaining({ name: "force" }),
+      ]);
+      expect(Object.keys(doc)).not.toContain("inheritedFlags");
+      expect(Object.keys(doc)).not.toContain("globalFlagsScope");
+      expect(Object.keys(doc)).not.toContain("commandPath");
     }),
   );
 });
@@ -322,6 +411,81 @@ describe("argv rewrite reaches handlers", () => {
 
       expect(cliArgs.args).toEqual(["gen", "types", `--remote=${REF}`]);
       expect(seenByHandler).toEqual(cliArgs.args);
+    }),
+  );
+});
+
+describe("built-in --completions flag", () => {
+  const tempHome = useTempWorkdir("supabase-run-completions-");
+
+  const projectHomeLayer = () => {
+    const projectHomeDir = `${tempHome.current}/.supabase`;
+    return Layer.succeed(
+      CliProjectHome,
+      CliProjectHome.of({
+        projectRoot: tempHome.current,
+        supabaseDir: `${tempHome.current}/supabase`,
+        projectHomeDir,
+        projectLinkPath: `${projectHomeDir}/project.json`,
+        projectLocalVersionsPath: `${projectHomeDir}/local-versions.json`,
+        ensureCliProjectHomeDir: Effect.void,
+      }),
+    );
+  };
+
+  const runRoot = (args: ReadonlyArray<string>, console: Console.Console) => {
+    const root = Command.make("supabase").pipe(
+      Command.withSubcommands([Command.make("hello", {}, () => Effect.void)]),
+    );
+    return withEnvVar(
+      "SUPABASE_HOME",
+      tempHome.current,
+      cliProgramFor(
+        root,
+        prepareCliArgs(root, args),
+        {
+          beforeParse: Effect.void,
+          agentDefaultOutputFormat: "text",
+          analyticsLayer: mockAnalytics().layer,
+        },
+        "text",
+      ).pipe(Effect.provideService(Console.Console, console)),
+    ).pipe(Effect.provide(projectHomeLayer()), Effect.exit);
+  };
+
+  it.live("`sh` prints the bash script", () =>
+    Effect.gen(function* () {
+      const { console, calls } = fakeConsole();
+      const exit = yield* runRoot(["--completions", "sh"], console);
+
+      expect(Exit.isSuccess(exit)).toBe(true);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain("Static completion script for Bash");
+    }),
+  );
+
+  it.live("rejects a shell the CLI ships no script for", () =>
+    Effect.gen(function* () {
+      const { console, calls } = fakeConsole();
+      const exit = yield* runRoot(["--completions", "powershell"], console);
+
+      expect(calls).toEqual([]);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (!Exit.isFailure(exit)) return;
+      expect(Cause.squash(exit.cause)).toMatchObject({
+        _tag: "InvalidValue",
+        option: "completions",
+        value: "powershell",
+      });
+    }),
+  );
+
+  it.live("help lists the accepted shells", () =>
+    Effect.gen(function* () {
+      const { console, calls } = fakeConsole();
+      yield* runRoot(["--help"], console);
+
+      expect(calls.join("\n")).toContain("--completions <bash|zsh|fish|sh>");
     }),
   );
 });

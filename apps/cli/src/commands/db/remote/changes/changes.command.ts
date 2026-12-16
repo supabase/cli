@@ -41,7 +41,7 @@ export const dbRemoteChangesCommand = Command.make("changes", config).pipe(
   }),
   Command.withHandler(() =>
     removedCommand("Use `supabase db diff --remote` instead.").pipe(
-      withCommandTelemetry(),
+      withCommandTelemetry({ aliasConfig: config }),
       withJsonErrorHandling,
     ),
   ),

@@ -1,4 +1,5 @@
-import { Clock, Crypto, Effect, FileSystem, Layer, Path, Ref } from "effect";
+import { Clock, Effect, FileSystem, Layer, Path, Ref } from "effect";
+import { Digest } from "effect/crypto";
 import type { Pool } from "pg";
 
 import { CommandSettings } from "../../../config/command-settings.service.ts";
@@ -38,6 +39,7 @@ import {
   reportPgDeltaNextDiagnostics,
 } from "./pgdelta-next-diagnostics.ts";
 import { PgDeltaNextShadow } from "./pgdelta-next-shadow.service.ts";
+import { DeclarativeShadowDbError } from "./pgdelta.errors.ts";
 
 function pgDeltaNextConnectSuggestion(cause: unknown): string | undefined {
   if (cause instanceof DbConnectError) return cause.suggestion;
@@ -48,7 +50,9 @@ function pgDeltaNextConnectSuggestion(cause: unknown): string | undefined {
 
 export const pgDeltaNextEngineError = (cause: unknown) => {
   if (cause instanceof PgDeltaEngineError) return cause;
-  const suggestion = pgDeltaNextConnectSuggestion(cause);
+  const suggestion =
+    pgDeltaNextConnectSuggestion(cause) ??
+    (cause instanceof DeclarativeShadowDbError ? cause.suggestion : undefined);
   const diagnostics = cause instanceof PgDeltaNextError ? cause.diagnostics : undefined;
   return new PgDeltaEngineError({
     message:
@@ -134,7 +138,7 @@ export const pgDeltaNextEngineLayer = Layer.effect(
     const shadowService = yield* PgDeltaNextShadow;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const crypto = yield* Crypto.Crypto;
+    const crypto = yield* Digest.Digest;
     const debugLogger = yield* DebugLogger;
     const settings = yield* CommandSettings;
     const output = yield* Output;
@@ -152,7 +156,7 @@ export const pgDeltaNextEngineLayer = Layer.effect(
           path,
           yield* pgdeltaScratchDir(workdir).pipe(
             Effect.provideService(CommandSettings, settings),
-            Effect.provideService(Crypto.Crypto, crypto),
+            Effect.provideService(Digest.Digest, crypto),
           ),
           id,
           operation,
@@ -371,6 +375,7 @@ export const pgDeltaNextEngineLayer = Layer.effect(
             files: filesForDeclarativeShadowLoad(input.files, prep.restorePgjwt),
             allowDrops: true,
             ...(shadow.allowSameDatabaseIdentity ? { allowSameDatabaseIdentity: true } : {}),
+            ...(input.strictFunctionBodies ? { strictFunctionBodies: true } : {}),
             debug: input.debug,
             schema: input.schema,
             formatOptions: input.formatOptions,

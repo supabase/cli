@@ -3,6 +3,7 @@ import {
   diffProjectConfig,
   fromApiProjectConfig,
   type CliConfigParseError,
+  type ConfigChange,
   type ConfigChangeSet,
   type ConfigFormat,
   type LoadedCliConfig,
@@ -12,8 +13,8 @@ import {
   writeCliConfigDocumentText,
   type ConfigEdit,
   type ConfigEditRefusalReason,
+  parseCliConfigDocument,
 } from "@supabase/config/internal";
-import type { ConfigChange } from "@supabase/config";
 import { operationDefinitions } from "@supabase/api/effect";
 import { Effect, FileSystem, Option, Result, Schema, SchemaIssue } from "effect";
 
@@ -34,6 +35,7 @@ import {
   configIsRecord,
   configPathKey,
 } from "../commands/config/config.paths.ts";
+import { configFileName } from "./config-advice.ts";
 import { loadDeclaredFileConfig, relativeConfigPath } from "../commands/config/config.load.ts";
 import {
   CONFIG_CLASS_LABELS,
@@ -570,6 +572,11 @@ export const openConfigPullSource = Effect.fn("ConfigPull.openSource")(function*
   return { loaded, text: loaded.rawText };
 });
 
+function configPullSourceDocument(source: ConfigPullSource): Readonly<Record<string, unknown>> {
+  const parsed = parseCliConfigDocument(source.text, source.loaded.format);
+  return configIsRecord(parsed) ? parsed : {};
+}
+
 /** `planConfigPullRun`'s remote config read, shared by `config pull` and `pull`. */
 export const configPullRun = block("config-pull-run", [
   { operationId: "v2-get-project-config", kind: "required" },
@@ -698,6 +705,7 @@ export const planConfigPullRun = Effect.fn("ConfigPull.plan")(function* (
     changeSet,
     destination,
     rootDocument: request.source.loaded.document ?? {},
+    sourceDocument: configPullSourceDocument(request.source),
     projectRef: ref,
   });
   const planWithDefectCheck = yield* configPullDefectAndUnpushableCheck(plan, fixpoint.residual);
@@ -826,10 +834,10 @@ function writtenCount(plan: ConfigPullPlan, outcome: ConfigPullOutcome): number 
   return outcome.dryRun || outcome.declined ? 0 : plan.writes.length;
 }
 
-function renderLocal(local: unknown, declared: boolean): string {
+function renderLocal(local: unknown, declared: boolean, configPath: string): string {
   const value = configRenderValue(local, "(unset)");
   return local !== undefined && !declared
-    ? `${value} (schema default — not declared in config.toml)`
+    ? `${value} (schema default — not declared in ${configFileName(configPath)})`
     : value;
 }
 
@@ -935,7 +943,7 @@ export function renderConfigPullText(
       change.envVariables === undefined
         ? ""
         : ` (from env ${sanitizeInlineName(change.envVariables.join(", "))})`;
-    lines.push(`  local:  ${renderLocal(change.local, change.declared)}${env}`);
+    lines.push(`  local:  ${renderLocal(change.local, change.declared, configPath)}${env}`);
     lines.push(`  remote: ${configRenderValue(change.remote, "(not returned)")}`);
     lines.push("");
   }

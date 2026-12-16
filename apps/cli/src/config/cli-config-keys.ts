@@ -5,10 +5,11 @@ import {
   CLI_CONFIG_CODEC_OVERRIDES,
   CLI_CONFIG_CONTEXT_DEFAULTS,
   CLI_CONFIG_DOCUMENT_KEYS,
+  CLI_CONFIG_ENV_NAME_PATHS,
   CLI_CONFIG_FAMILIES,
   CLI_CONFIG_FLAGS,
   CLI_CONFIG_LINKED_KEYS,
-  CLI_CONFIG_NO_ENV_SECTIONS,
+  CLI_CONFIG_NO_ENV_TABLES,
   CLI_CONFIG_NORMALIZERS,
   CLI_CONFIG_SCHEMA_EXCLUDED,
   envRequiresSectionFor,
@@ -22,7 +23,9 @@ import {
   boolCodec,
   uintCodec,
   literalCodec,
+  literalListCodec,
   makeCliConfigKey,
+  floatCodec,
   portCodec,
   stringCodec,
   type CliConfigKey,
@@ -77,18 +80,23 @@ const codecForLeaf = (segments: ReadonlyArray<string>, node: SchemaAST.AST) => {
       return boolCodec;
     case "Number": {
       const last = segments[segments.length - 1] ?? "";
+      if (last === "cpus") return floatCodec;
       return last === "port" || last.endsWith("_port") ? portCodec : uintCodec;
     }
     case "String":
       return stringCodec;
     case "Arrays": {
       const [item] = node.rest;
-      return node.elements.length === 0 &&
-        node.rest.length === 1 &&
-        item !== undefined &&
-        unwrap(item)._tag === "String"
-        ? commaListCodec
-        : undefined;
+      const element = item === undefined ? undefined : unwrap(item);
+      if (node.elements.length !== 0 || node.rest.length !== 1) return undefined;
+      if (element?._tag === "String") return commaListCodec;
+      if (element?._tag !== "Union") return undefined;
+      const values: Array<string> = [];
+      for (const member of element.types) {
+        if (member._tag !== "Literal" || typeof member.literal !== "string") return undefined;
+        values.push(member.literal);
+      }
+      return literalListCodec(values);
     }
     case "Union": {
       const values: Array<string> = [];
@@ -166,8 +174,11 @@ export const cliConfigSchemaKeyDefs = (root: SchemaAST.Objects): ReadonlyArray<C
     // A refined leaf such as `Schema.Finite` carries its annotations on its last check.
     const annotations = SchemaAST.resolve(leaf.node);
     const configured = annotations?.["default"];
-    const noEnv = leaf.segments[0] !== undefined && leaf.segments[0] in CLI_CONFIG_NO_ENV_SECTIONS;
-    // Every leaf of a no-env section sits under an optional table, so one with no default is absent.
+    const noEnv = Object.keys(CLI_CONFIG_NO_ENV_TABLES).some((table) =>
+      path.startsWith(`${table}.`),
+    );
+    const envNamePaths = CLI_CONFIG_ENV_NAME_PATHS[path];
+    // Every leaf of a no-env table sits under an optional table, so one with no default is absent.
     const optional = leaf.optional || (noEnv && configured === undefined);
     return [
       {
@@ -180,6 +191,7 @@ export const cliConfigSchemaKeyDefs = (root: SchemaAST.Objects): ReadonlyArray<C
             : { defaultFrom }),
         ...(annotations?.["x-secret"] === true ? { secret: true as const } : {}),
         ...(noEnv ? { noEnv: true as const } : {}),
+        ...(envNamePaths === undefined ? {} : { env: envNamePaths.map(deriveCliConfigEnvName) }),
       },
     ];
   });

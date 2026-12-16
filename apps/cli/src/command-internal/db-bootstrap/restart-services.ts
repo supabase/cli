@@ -1,9 +1,10 @@
 /**
- * Post-recreate satellite-container restart + Kong reload, shared by both PG14's and PG15's
- * `db reset` paths. Neither `db start` nor `supabase start` calls this: it exists purely to
- * bring the satellite containers (storage/auth/realtime/pooler) back in sync with a `db`
- * container that was just recreated or force-restarted out from under them, and to reload Kong's
- * nginx so its cached upstream addresses (which may have changed) stop 502ing.
+ * Post-recreate satellite-container restart + Kong reload for `db reset`. Neither `db start` nor
+ * `supabase start` calls this: it exists purely to bring the satellite containers
+ * (storage/auth/realtime/pooler) back in sync with a `db` container that was just recreated out
+ * from under them, and to reload Kong's nginx so its cached upstream addresses (which may have
+ * changed) stop 502ing. `db reset` also
+ * stops those satellites before it removes the `db` container ({@link stopSatelliteServices}).
  */
 
 import { Data, Effect, Option, Result } from "effect";
@@ -27,7 +28,7 @@ import { serviceContainerName } from "../docker-ids.ts";
 
 type Spawner = ChildProcessSpawner["Service"];
 
-/** `docker restart <id>` (the db container itself) failed — used only by PG14's reset path. */
+/** `docker restart <id>` failed for {@link restartContainer}. */
 export class ContainerRestartError extends Data.TaggedError("ContainerRestartError")<{
   readonly message: string;
 }> {
@@ -37,9 +38,8 @@ export class ContainerRestartError extends Data.TaggedError("ContainerRestartErr
 }
 
 /**
- * Restarts the `db` container itself, used only by PG14's reset path after
- * `pg_terminate_backend` (pg_cron must restart). Unlike the satellite restarts below, this does
- * not tolerate "not found" — any failure is a hard error.
+ * Restarts one container (PostgREST after a local reset). Unlike the satellite restarts below, this does not tolerate
+ * "not found" — any failure is a hard error.
  */
 export function restartContainer(
   spawner: Spawner,
@@ -54,18 +54,19 @@ export function restartContainer(
 }
 
 /**
- * One satellite service's restart, tolerant of "not found" — a service excluded from the stack
- * has no container to restart, and that's not an error. Never fails the surrounding `Effect.all`
+ * One satellite service's stop or restart, tolerant of "not found" — a service excluded from the
+ * stack has no container, and that's not an error. Never fails the surrounding `Effect.all`
  * itself: resolves `Option.some(message)` on a genuine failure so the caller can join every
  * service's outcome, and `Option.none()` on success or a tolerated not-found.
  */
-const restartSatelliteService = (
+const runSatelliteService = (
   spawner: Spawner,
+  verb: "stop" | "restart",
   containerId: string,
 ): Effect.Effect<Option.Option<string>> =>
   Effect.scoped(
     Effect.gen(function* () {
-      const child = yield* spawnContainerCli(spawner, ["restart", containerId], {
+      const child = yield* spawnContainerCli(spawner, [verb, containerId], {
         stdin: "ignore",
         stdout: "ignore",
         stderr: "pipe",
@@ -78,18 +79,16 @@ const restartSatelliteService = (
       const trimmed = stderr.trim();
       if (isContainerNotFoundMessage(trimmed)) return Option.none();
       return Option.some(
-        `failed to restart ${containerId}: ${trimmed.length > 0 ? trimmed : `exit ${exitCode}`}`,
+        `failed to ${verb} ${containerId}: ${trimmed.length > 0 ? trimmed : `exit ${exitCode}`}`,
       );
     }),
   ).pipe(
     Effect.catch((cause) =>
-      Effect.succeed(
-        Option.some(`failed to restart ${containerId}: ${describeContainerCliFailure(cause)}`),
-      ),
+      Effect.succeedSome(`failed to ${verb} ${containerId}: ${describeContainerCliFailure(cause)}`),
     ),
   );
 
-/** One or more satellite-service restarts failed. Messages are newline-joined. */
+/** One or more satellite-service stops or restarts failed. Messages are newline-joined. */
 export class RestartServicesError extends Data.TaggedError("RestartServicesError")<{
   readonly message: string;
 }> {
@@ -99,13 +98,14 @@ export class RestartServicesError extends Data.TaggedError("RestartServicesError
 }
 
 /**
- * Restarts storage/auth/realtime/pooler concurrently — not PostgREST, which reconnects and
- * listens for schema changes on its own — without waiting for them to become healthy
- * afterward, since some may be excluded from the stack. Every per-service failure (excluding a
+ * Stops or restarts storage/auth/realtime/pooler concurrently — not PostgREST, which
+ * `resetLocalDatabase` restarts after migrations and seeds — and never waits for them to become healthy, since
+ * some may be excluded from the stack. Every per-service failure (excluding a
  * tolerated not-found) is joined into one newline-separated message.
  */
-function restartSatelliteServices(
+function runSatelliteServices(
   spawner: Spawner,
+  verb: "stop" | "restart",
   projectId: string,
 ): Effect.Effect<void, RestartServicesError> {
   const containerIds = [
@@ -115,15 +115,27 @@ function restartSatelliteServices(
     serviceContainerName("pooler", projectId),
   ];
   return Effect.gen(function* () {
-    const results = yield* Effect.all(
-      containerIds.map((containerId) => restartSatelliteService(spawner, containerId)),
+    const results = yield* Effect.forEach(
+      containerIds,
+      (containerId) => runSatelliteService(spawner, verb, containerId),
       { concurrency: "unbounded" },
     );
     const failures = results.filter(Option.isSome).map((result) => result.value);
     if (failures.length > 0) {
       return yield* new RestartServicesError({ message: failures.join("\n") });
     }
-  }).pipe(Effect.withSpan("RestartServices.restartSatellites"));
+  }).pipe(Effect.withSpan(`RestartServices.${verb}Satellites`));
+}
+
+/**
+ * Stops storage/auth/realtime/pooler before `db reset` removes the db container: left running,
+ * `unless-stopped` restarts them and their own migrations race the one-shot init jobs (#6915).
+ */
+export function stopSatelliteServices(
+  spawner: Spawner,
+  projectId: string,
+): Effect.Effect<void, RestartServicesError> {
+  return runSatelliteServices(spawner, "stop", projectId);
 }
 
 /** Gateway-recovery hint, rendered as a `Suggestion:` line by `Output.fail`. */
@@ -181,20 +193,23 @@ function execCaptureCombined(
  * other inspect failure or a non-zero reload exit fails hard with the recovery suggestion; not
  * running means there's no stale cache to flush. The `--nginx-conf` flag is required — a bare
  * `kong reload` regenerates nginx.conf from Kong's default template and drops the custom
- * `email_templates` server.
+ * `email_templates` server. Resolves whether Kong was reloaded.
  */
-function reloadKong(spawner: Spawner, projectId: string): Effect.Effect<void, KongReloadError> {
+export function reloadKong(
+  spawner: Spawner,
+  projectId: string,
+): Effect.Effect<boolean, KongReloadError> {
   const kongId = serviceContainerName("kong", projectId);
   return Effect.gen(function* () {
     const inspected = yield* inspectContainerState(spawner, kongId).pipe(Effect.result);
     if (Result.isFailure(inspected)) {
-      if (isContainerNotFoundMessage(inspected.failure.message)) return;
+      if (isContainerNotFoundMessage(inspected.failure.message)) return false;
       return yield* new KongReloadError({
         message: `failed to inspect kong: ${inspected.failure.message}`,
         suggestion: kongRecoverySuggestion(kongId),
       });
     }
-    if (!inspected.success.running) return;
+    if (!inspected.success.running) return false;
     const result = yield* execCaptureCombined(spawner, kongId, [
       "kong",
       "reload",
@@ -213,6 +228,7 @@ function reloadKong(spawner: Spawner, projectId: string): Effect.Effect<void, Ko
         suggestion: kongRecoverySuggestion(kongId),
       });
     }
+    return true;
   }).pipe(Effect.withSpan("RestartServices.reloadKong"));
 }
 
@@ -225,7 +241,7 @@ export function restartServicesAndReloadKong(
   projectId: string,
 ): Effect.Effect<void, RestartServicesError | KongReloadError> {
   return Effect.gen(function* () {
-    yield* restartSatelliteServices(spawner, projectId);
+    yield* runSatelliteServices(spawner, "restart", projectId);
     yield* reloadKong(spawner, projectId);
   }).pipe(Effect.withSpan("RestartServices.restartAndReloadKong"));
 }

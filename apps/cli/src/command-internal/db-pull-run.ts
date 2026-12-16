@@ -8,7 +8,7 @@ import { CommandSettings } from "../config/command-settings.service.ts";
 import { CliConfigKeys } from "../config/cli-config-keys.ts";
 import { CliConfigValues } from "../config/cli-config-values.service.ts";
 import { bold } from "./colors.ts";
-import { ipv6Suggestion, isIPv6ConnectivityError } from "./connect-errors.ts";
+import { isIPv6ConnectivityError, pgDumpFailureSuggestion } from "./connect-errors.ts";
 import { DbConfigResolver } from "./db-config.service.ts";
 import {
   hostedMutationPreapproval,
@@ -19,7 +19,7 @@ import type { ResolvedTarget } from "./target/resolve-target.ts";
 import { flagsForTarget } from "./target/target-flags.ts";
 import { resolveDbImage } from "./db-image.ts";
 import { DbConnection, type PgConnInput } from "./db-connection.service.ts";
-import { loadProjectEnvValues, readDbToml, resolveDeclarativeDir } from "./db-config.toml-read.ts";
+import { loadProjectEnvValues, readDbConfig, resolveDeclarativeDir } from "./db-config.read.ts";
 import { makeDir } from "./make-dir.ts";
 import { toPostgresURL } from "./postgres-url.ts";
 import { buildLocalDbContainerInputs } from "./db-bootstrap/local-container-inputs.ts";
@@ -57,6 +57,7 @@ import {
 import { type PgDeltaContext, isPgDeltaDebugEnabled } from "./pgdelta.ts";
 import { prepareShadowSource } from "../commands/db/shared/shadow-source.ts";
 import { currentStackBackend, usesStackState } from "./stack-backend.ts";
+import { selectedStackFlags } from "./stack-target.ts";
 import { selectionForRequest } from "./stack-project-selection.ts";
 import { stackRejectNativeDockerDiffEngine } from "./stack-local-database.ts";
 import { stackPrepareShadowSource, stackWithShadowDatabase } from "./stack-shadow.ts";
@@ -156,7 +157,7 @@ export const runDbPull = Effect.fn("db.pull.run")(function* (
 
     // Read the config for the matching `[remotes.<ref>]` block before connecting, so a
     // connection failure still reports which override matched.
-    const toml = yield* readDbToml(fs, path, cliSettings.workdir, linkedRef);
+    const toml = yield* readDbConfig(fs, path, cliSettings.workdir, linkedRef);
     if (toml.appliedRemote !== undefined) {
       yield* output.raw(`Loading config override: [remotes.${toml.appliedRemote}]\n`, "stderr");
     }
@@ -314,7 +315,7 @@ export const runDbPull = Effect.fn("db.pull.run")(function* (
 
         // pg-delta ignores schema_paths in favor of the migrations baseline.
         if (usePgDeltaDiff && toml.schemaPaths !== undefined && toml.schemaPaths.length > 0) {
-          yield* output.raw(schemaPathsTransitionWarning, "stderr");
+          yield* output.raw(schemaPathsTransitionWarning(toml.configFile), "stderr");
         }
 
         // Migration-file path.
@@ -328,7 +329,15 @@ export const runDbPull = Effect.fn("db.pull.run")(function* (
           path,
           path.join(cliSettings.workdir, "supabase", "migrations"),
         );
-        const sync = reconcileMigrations(remote, local, flagsForTarget(target));
+        const stackFlags =
+          target.kind === "local" && (yield* currentStackBackend).kind === "stack"
+            ? (yield* selectedStackFlags).trim()
+            : "";
+        const sync = reconcileMigrations(
+          remote,
+          local,
+          [flagsForTarget(target), stackFlags].filter((part) => part !== "").join(" "),
+        );
         if (sync.kind === "conflict") {
           return yield* new DbPullMigrationConflictError({
             message:
@@ -458,11 +467,10 @@ export const runDbPull = Effect.fn("db.pull.run")(function* (
             reprintOnRetry: Effect.void,
           });
           if (dumpResult.exitCode !== 0) {
+            const suggestion = pgDumpFailureSuggestion(dumpResult.stderr);
             return yield* new DbPullDumpError({
               message: `error running container: exit ${dumpResult.exitCode}`,
-              ...(isIPv6ConnectivityError(dumpResult.stderr)
-                ? { suggestion: ipv6Suggestion() }
-                : {}),
+              ...(suggestion === undefined ? {} : { suggestion }),
             });
           }
         }
@@ -492,7 +500,7 @@ export const runDbPull = Effect.fn("db.pull.run")(function* (
               targetLocal: resolved.isLocal,
               migrationMode,
               // `toml.schemaPathPatterns` is used here, not the raw `@supabase/config` field on
-              // `localInputs`, since only `toml` (via `readDbToml`) resolves the
+              // `localInputs`, since only `toml` (via `readDbConfig`) resolves the
               // `SUPABASE_DB_MIGRATIONS_SCHEMA_PATHS` env override.
               schemaPaths: toml.schemaPathPatterns,
               pgDelta: toml.pgDelta,

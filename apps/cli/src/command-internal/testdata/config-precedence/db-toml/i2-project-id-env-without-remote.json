@@ -12,7 +12,15 @@
       "storageEnabled": true,
       "vaultNames": []
     },
+    "configFile": {
+      "format": "toml",
+      "path": "supabase/config.toml"
+    },
     "denoVersion": 2,
+    "exposedSchemas": [
+      "public",
+      "base_api"
+    ],
     "majorVersion": 17,
     "migrationChecks": {
       "exclude": [],

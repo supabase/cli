@@ -5,22 +5,26 @@ import { OutputFlag } from "../../../../command-internal/global-flags.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import {
+  failedOutcomesDetail,
+  mapTargetError,
+  missingStackAdvice,
+  rejectStackOutput,
+  sharedMemorySuggestion,
   StackApi,
   StackTargetResolver,
-  failedOutcomesDetail,
-  rejectStackOutput,
-  validateStackTarget,
-  mapTargetError,
-} from "../stack.shared.ts";
+} from "../../../../command-internal/stack-target.ts";
+import { wideListenAddressWarning } from "../../../../command-internal/stack-listen-address.ts";
 import { StackCommandRestartError } from "./restart.errors.ts";
 import type { StackRestartFlags } from "./restart.command.ts";
 
 const runtimeError = (cause: StackError) => {
   const detail = failedOutcomesDetail(cause);
+  const suggestion = sharedMemorySuggestion(`${cause.message}\n${detail ?? ""}`);
   return new StackCommandRestartError({
     reason: "stack",
     message: cause.message,
     ...(detail === undefined ? {} : { detail }),
+    ...(suggestion === undefined ? {} : { suggestion }),
     cause,
   });
 };
@@ -39,23 +43,17 @@ export const stackRestart = Effect.fn("experimental.stack.restart")(function* (
     yield* rejectStackOutput(yield* Effect.serviceOption(OutputFlag)).pipe(
       Effect.mapError(targetError),
     );
-    yield* validateStackTarget({
-      stack: Option.getOrUndefined(flags.stack),
-      stackId: Option.getOrUndefined(flags.stackId),
-    }).pipe(Effect.mapError(targetError));
     const target = yield* resolver
       .resolve({
         projectRoot: settings.workdir,
         runtime: "auto",
-        ...(Option.isSome(flags.stack) ? { name: flags.stack.value } : {}),
-        ...(Option.isSome(flags.stackId) ? { id: flags.stackId.value } : {}),
+        ...(Option.isSome(flags.stack) ? { stack: flags.stack.value } : {}),
       })
       .pipe(Effect.mapError(targetError));
     if (target.id === undefined)
       return yield* new StackCommandRestartError({
         reason: "not-found",
-        message: "No managed stack exists for the selected project.",
-        suggestion: "Run supabase stack start first.",
+        ...missingStackAdvice(target.name),
       });
     const stack = yield* api
       .open({
@@ -90,6 +88,13 @@ export const stackRestart = Effect.fn("experimental.stack.restart")(function* (
       wake_enabled: wakeEnabled,
     }));
     yield* Effect.annotateCurrentSpan({ "stack.service_count": services.length });
+    // `target.id` is set, so the target carries the saved runtime.
+    const warning =
+      target.runtime === undefined
+        ? undefined
+        : yield* wideListenAddressWarning(stack, target.runtime).pipe(
+            Effect.mapError(runtimeError),
+          );
     if (output.format === "text") {
       yield* output.raw(`Stack ${stack.id} restarted using its saved configuration.\n`);
       for (const service of services)
@@ -97,6 +102,7 @@ export const stackRestart = Effect.fn("experimental.stack.restart")(function* (
           `  ${service.service}: ${service.lifecycle}, health ${service.health ?? "unavailable"}\n`,
         );
     } else yield* output.success("", { id: stack.id, services });
+    if (warning !== undefined) yield* output.warn(warning);
     return services;
   }).pipe(Effect.ensuring(telemetry.flush));
 });

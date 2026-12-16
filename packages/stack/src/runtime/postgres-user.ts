@@ -1,4 +1,5 @@
-import { Config, Context, Crypto, Effect, FileSystem, Option, Path } from "effect";
+import { Config, Context, Effect, FileSystem, Option, Path } from "effect";
+import { Digest } from "effect/crypto";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { PlatformError } from "effect/PlatformError";
 import { contentDigestHex } from "../internal/content-digest.ts";
@@ -141,9 +142,33 @@ const ancestorsOf = (path: Path.Path, start: string): ReadonlyArray<string> => {
 const isAlreadyExists = (error: PlatformError): boolean => error.reason._tag === "AlreadyExists";
 
 /**
+ * Whether `owner` may own a directory `uid` trusts: `uid` itself, or when `allowRootOwner` uid 0
+ * or, inside a user namespace (a `uidMap` other than the initial one, which maps every uid to
+ * itself), the overflow uid 65534 it reports for any unmapped owner, normally host root. An
+ * unreadable map counts as no namespace.
+ */
+export const isTrustedOwner = (input: {
+  readonly owner: number;
+  readonly uid: number;
+  readonly allowRootOwner: boolean;
+  readonly uidMap: string | undefined;
+}): boolean =>
+  input.owner === input.uid ||
+  (input.allowRootOwner &&
+    (input.owner === 0 ||
+      (input.owner === 65_534 &&
+        input.uidMap !== undefined &&
+        input.uidMap.trim().split(/\s+/u).join(" ") !== "0 0 4294967295")));
+
+const readUidMap = Effect.fn("NativePostgresUser.readUidMap")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.readFileString("/proc/self/uid_map").pipe(Effect.orElseSucceed(() => undefined));
+});
+
+/**
  * Confirms `target`'s unresolved state (one `lstat`, so a symlink is never followed) is a
- * directory worth trusting: owned by `uid`, or by root when `allowRootOwner`, and never writable by
- * group or others unless `allowStickyWritable` and the sticky bit guard it, as `/tmp` itself is.
+ * directory worth trusting: owned as `isTrustedOwner` allows, and never writable by group or
+ * others unless `allowStickyWritable` and the sticky bit guard it, as `/tmp` itself is.
  */
 const confirmPrivateDirectory = Effect.fn("NativePostgresUser.confirmPrivateDirectory")(function* (
   target: string,
@@ -166,7 +191,9 @@ const confirmPrivateDirectory = Effect.fn("NativePostgresUser.confirmPrivateDire
       operation: "launch",
       message: `${target} is not a directory; refusing to use it for the native runtime root`,
     });
-  if (info.uid !== uid && !(policy.allowRootOwner && info.uid === 0))
+  const { allowRootOwner } = policy;
+  const uidMap = allowRootOwner && info.uid === 65_534 ? yield* readUidMap() : undefined;
+  if (!isTrustedOwner({ owner: info.uid, uid, allowRootOwner, uidMap }))
     return yield* new ServiceError({
       operation: "launch",
       message: `${target} belongs to uid ${String(info.uid)}, not the current user; refusing to use it for the native runtime root`,
@@ -235,16 +262,16 @@ const resolveNativeRuntimeRootForRecovery = Effect.fn(
 /**
  * The socket directory of one native database instance: a function of its data root and id alone,
  * so launch and recovery agree on it with nothing persisted. PostgreSQL limits a Unix socket path
- * (this directory plus `/.s.PGSQL.5432`) to 103 bytes, which bounds the runtime root base.
+ * (this directory plus `/.s.PGSQL.<port>`) to 103 bytes, which bounds the runtime root base.
  */
 export const nativeSocketDirectoryPath = (
-  crypto: Crypto.Crypto,
+  digest: Digest.Digest["Service"],
   path: Path.Path,
   runtimeRoot: string,
   dataRoot: string,
   instanceId: string,
 ) =>
-  contentDigestHex(crypto, `${dataRoot}\0${instanceId}`).pipe(
+  contentDigestHex(digest, `${dataRoot}\0${instanceId}`).pipe(
     Effect.map((digest) => path.join(runtimeRoot, `pg-${digest}`)),
   );
 
@@ -257,7 +284,7 @@ export const removeNativeSocketDirectory = Effect.fn("NativePostgresUser.removeS
   function* (dataRoot: string, instanceId: string) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const crypto = yield* Crypto.Crypto;
+    const digest = yield* Digest.Digest;
     const runtimeRoot = yield* resolveNativeRuntimeRootForRecovery().pipe(Effect.option);
     if (Option.isNone(runtimeRoot)) {
       const base = yield* NativeRuntimeRootBase;
@@ -269,7 +296,7 @@ export const removeNativeSocketDirectory = Effect.fn("NativePostgresUser.removeS
       return;
     }
     yield* fs.remove(
-      yield* nativeSocketDirectoryPath(crypto, path, runtimeRoot.value, dataRoot, instanceId),
+      yield* nativeSocketDirectoryPath(digest, path, runtimeRoot.value, dataRoot, instanceId),
       { recursive: true, force: true },
     );
   },
@@ -278,11 +305,20 @@ export const removeNativeSocketDirectory = Effect.fn("NativePostgresUser.removeS
 /**
  * Restricts a directory to its owner but keeps an existing traverse-only grant, because a
  * stepped-down PostgreSQL resolves bundle and data paths through the cache and state roots while it runs.
+ * An already-restricted directory is left unchanged, so a concurrent stat-then-chmod cannot write
+ * back a mode that predates another process's traverse grant.
  */
 export const restrictDirectoryToOwner = (fs: FileSystem.FileSystem, directory: string) =>
-  fs
-    .stat(directory)
-    .pipe(Effect.flatMap(({ mode }) => fs.chmod(directory, 0o700 | (mode & 0o001))));
+  fs.stat(directory).pipe(
+    Effect.flatMap(({ mode, uid }) => {
+      const restricted = 0o700 | (mode & 0o001);
+      // chmod fails on another user's directory, so only an owned directory may skip it.
+      const owned = Option.getOrUndefined(uid) === process.getuid?.();
+      return owned && (mode & 0o7777) === restricted
+        ? Effect.void
+        : fs.chmod(directory, restricted);
+    }),
+  );
 
 const allowTraverse = Effect.fn("NativePostgresUser.allowTraverse")(function* (
   user: PasswdEntry,

@@ -7,7 +7,7 @@
  * `level` / `message` have no `omitempty` and are always present.
  */
 
-import { Predicate } from "effect";
+import { Option, Predicate, Schema } from "effect";
 
 import { encodeHtmlSafeJsonIndented } from "../../../command-internal/html-safe-json.ts";
 import { makeLevelEnum } from "../../../command-internal/fail-on.ts";
@@ -18,35 +18,29 @@ export const LINT_ALLOWED_LEVELS = ["warning", "error"] as const;
 /** Prefix match over the allowed levels. */
 export const LINT_LEVEL_ENUM = makeLevelEnum(LINT_ALLOWED_LEVELS, "prefix");
 
-/** A single statement reference within a lint issue. */
-interface LintStatement {
-  readonly lineNumber: string;
-  readonly text: string;
-}
+const LintStatementSchema = Schema.Struct({ lineNumber: Schema.String, text: Schema.String });
+const LintQuerySchema = Schema.Struct({ position: Schema.String, text: Schema.String });
 
-/** A single query reference within a lint issue. */
-interface LintQuery {
-  readonly position: string;
-  readonly text: string;
-}
+/** A single lint issue, with fields in the established output-contract order. */
+const LintIssueSchema = Schema.Struct({
+  level: Schema.String,
+  message: Schema.String,
+  statement: Schema.optionalKey(LintStatementSchema),
+  query: Schema.optionalKey(LintQuerySchema),
+  hint: Schema.optionalKey(Schema.String),
+  detail: Schema.optionalKey(Schema.String),
+  context: Schema.optionalKey(Schema.String),
+  sqlState: Schema.optionalKey(Schema.String),
+});
 
-/** A single lint issue — fields in the established output-contract order. */
-interface LintIssue {
-  readonly level: string;
-  readonly message: string;
-  readonly statement?: LintStatement;
-  readonly query?: LintQuery;
-  readonly hint?: string;
-  readonly detail?: string;
-  readonly context?: string;
-  readonly sqlState?: string;
-}
-
-/** The lint result for a single function. */
-export interface LintResult {
-  readonly function: string;
-  readonly issues: ReadonlyArray<LintIssue>;
-}
+export const LintResultSchema = Schema.Struct({
+  function: Schema.String,
+  issues: Schema.Array(LintIssueSchema),
+});
+type LintStatement = typeof LintStatementSchema.Type;
+type LintQuery = typeof LintQuerySchema.Type;
+type LintIssue = typeof LintIssueSchema.Type;
+export type LintResult = typeof LintResultSchema.Type;
 
 /**
  * Decodes a JSON value into a plain string field of the issue/statement/query
@@ -156,14 +150,38 @@ export function parseLintResult(jsonText: string, functionName: string): LintRes
   return { function: functionName, issues: issuesRaw.map(normalizeIssue) };
 }
 
-/** Drops issues below `minLevel` and results left without any issue. */
+/** One `--ignore` rule; `text` is a literal, case-sensitive part of the message ("" matches any). */
+export interface LintIgnoreRule {
+  readonly sqlState: string;
+  readonly text: string;
+}
+
+/** Parses one `--ignore <sqlstate>[:<text>]` value, splitting at the first colon. */
+export function parseLintIgnoreRule(raw: string): Option.Option<LintIgnoreRule> {
+  const separator = raw.indexOf(":");
+  const sqlState = separator === -1 ? raw : raw.slice(0, separator);
+  const text = separator === -1 ? "" : raw.slice(separator + 1);
+  if (!/^[0-9A-Za-z]{5}$/u.test(sqlState) || (separator !== -1 && text === "")) {
+    return Option.none();
+  }
+  return Option.some({ sqlState: sqlState.toUpperCase(), text });
+}
+
+/** Drops ignored issues, issues below `minLevel`, and results left without any issue. */
 export function filterLintResult(
   results: ReadonlyArray<LintResult>,
   minLevel: number,
+  ignore: ReadonlyArray<LintIgnoreRule>,
 ): ReadonlyArray<LintResult> {
   const filtered: Array<LintResult> = [];
   for (const result of results) {
-    const issues = result.issues.filter((issue) => LINT_LEVEL_ENUM.toEnum(issue.level) >= minLevel);
+    const issues = result.issues.filter(
+      (issue) =>
+        LINT_LEVEL_ENUM.toEnum(issue.level) >= minLevel &&
+        !ignore.some(
+          (rule) => issue.sqlState === rule.sqlState && issue.message.includes(rule.text),
+        ),
+    );
     if (issues.length > 0) filtered.push({ function: result.function, issues });
   }
   return filtered;

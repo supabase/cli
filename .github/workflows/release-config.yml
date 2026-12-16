@@ -11,7 +11,7 @@ on:
   # to `true` so a stray "Run workflow" click can't accidentally publish.
   #
   # There is no `version` input: the publish job's registry probe already skips versions that
-  # exist on npm with matching bytes. See packages/config/AGENTS.md's recovery section for the
+  # exist on npm with matching bytes. See the recovery section of packages/config/docs/build-and-release.md for the
   # published-but-untagged case.
   workflow_dispatch:
     inputs:
@@ -45,7 +45,7 @@ jobs:
       # `dry_run: true` mode, so the token needs push access to the protected develop branch —
       # the default GITHUB_TOKEN doesn't have it.
       - id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GH_APP_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
@@ -91,7 +91,7 @@ jobs:
           resume_token="$(openssl rand -hex 16)"
           echo "::stop-commands::${resume_token}"
           trap 'echo "::${resume_token}::"' EXIT
-          pnpm exec bun packages/config/scripts/release-plan.ts --notes-out "$RUNNER_TEMP/config-release-notes.md"
+          bun packages/config/scripts/release-plan.ts --notes-out "$RUNNER_TEMP/config-release-notes.md"
 
       # Build/gate/pack also run on private-blocked pushes (should_release=false, version set):
       # if `private` is ever flipped back on, the plan half of the release train is already
@@ -127,12 +127,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/config-release-gate-local"
           tar -xzf "$RUNNER_TEMP/config-release-artifact/supabase-config-${VERSION}.tgz" \
             -C "$RUNNER_TEMP/config-release-gate-local" --no-same-owner --no-same-permissions
-          pnpm exec bun tools/config-release-gate.ts --version "$VERSION" \
+          bun tools/config-release-gate.ts --version "$VERSION" \
             --local-dist "$RUNNER_TEMP/config-release-gate-local/package/dist"
 
       - name: Upload release artifact
         if: steps.plan.outputs.version != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: config-release
           path: ${{ runner.temp }}/config-release-artifact/
@@ -168,7 +168,7 @@ jobs:
             *required_reviewers*) echo "config-release gate armed: ${rules}" ;;
             *)
               echo "The config-release environment has no required_reviewers rule (found: '${rules:-none}')." >&2
-              echo "Configure required reviewers in repo settings before releasing — see packages/config/AGENTS.md." >&2
+              echo "Configure required reviewers in repo settings before releasing — see packages/config/docs/build-and-release.md." >&2
               exit 1
               ;;
           esac
@@ -201,7 +201,7 @@ jobs:
     steps:
       - name: Generate release repository token
         id: app-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GH_APP_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
@@ -216,14 +216,14 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
 
       # npm only — no `pnpm install`, no workspace toolchain. npm ≥ 11.5.1 (required for OIDC
-      # trusted publishing) is newer than the runner image's system npm; node 24 bundles it.
+      # trusted publishing) is newer than the runner image's system npm; node 26 bundles it.
       - name: Install node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
 
       - name: Download the reviewed release artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: config-release
           path: ${{ runner.temp }}/config-release
@@ -236,7 +236,16 @@ jobs:
           # The root .gitignore's bare `dist` line once pruned dist/ from the
           # packlist entirely (the reason packages/config/.npmignore exists) —
           # never publish a tarball without its compiled entrypoint.
-          test -f package/dist/index.js
+          # Node only resolves export targets that start with `./` and stay inside the package.
+          root_export="$(jq -r '.exports["."].default' package/package.json)"
+          if [[ "${root_export}" != ./* || "${root_export}" == *..* ]]; then
+            echo "exports[\".\"].default is ${root_export}; Node requires a ./-relative target inside the package." >&2
+            exit 1
+          fi
+          if [[ ! -f "package/${root_export}" ]]; then
+            echo "Release tarball is missing its root entrypoint ${root_export} (exports[\".\"].default)." >&2
+            exit 1
+          fi
           [[ "$(jq -r .name package/package.json)" == "@supabase/config" ]]
           [[ "$(jq -r .version package/package.json)" == "${VERSION}" ]]
           if [[ "$(jq -r .private package/package.json)" == "true" ]]; then
@@ -260,7 +269,7 @@ jobs:
               echo "  registry: ${registry_integrity}" >&2
               echo "  reviewed: ${reviewed_integrity}" >&2
               echo "Refusing to tag a commit for bytes this run never reviewed." >&2
-              echo "See packages/config/AGENTS.md's recovery section if config-v${VERSION} is also missing from origin." >&2
+              echo "See the recovery section of packages/config/docs/build-and-release.md if config-v${VERSION} is also missing from origin." >&2
               exit 1
             fi
             echo "@supabase/config@${VERSION} already on npm with matching integrity; skipping publish."
@@ -280,7 +289,7 @@ jobs:
 
       # Runs ahead of the verification steps: once npm accepts the bytes, the tag must land
       # regardless of how the probes below fare, since release-plan.ts derives the next version
-      # from the last config-v* tag, never from npm (recovery: packages/config/AGENTS.md). Idempotent.
+      # from the last config-v* tag, never from npm (recovery: packages/config/docs/build-and-release.md). Idempotent.
       - name: Push version tag
         run: |
           set -euo pipefail
@@ -355,19 +364,24 @@ jobs:
           fi
           echo "dist-tag ${NPM_TAG} -> ${VERSION} confirmed."
 
+      # The CLI's install scripts and setup-cli resolve releases/latest/download/..., so a
+      # config release must never become the repo's "latest" release. Re-runs skip this step
+      # when the release already exists.
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
-        with:
-          token: ${{ github.token }}
-          tag_name: config-v${{ needs.plan.outputs.version }}
-          name: "@supabase/config v${{ needs.plan.outputs.version }}"
-          body_path: ${{ runner.temp }}/config-release/config-release-notes.md
-          draft: false
-          prerelease: false
-          # The CLI's install scripts and setup-cli resolve
-          # releases/latest/download/..., so a config release must never
-          # become the repo's "latest" release.
-          make_latest: "false"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="config-v${VERSION}"
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            echo "Release ${tag} already exists; skipping."
+          else
+            gh release create "${tag}" \
+              --verify-tag \
+              --title "@supabase/config v${VERSION}" \
+              --notes-file "${RUNNER_TEMP}/config-release/config-release-notes.md" \
+              --latest=false
+          fi
 
   # Pages Slack the moment a real run arms the config-release approval gate. Runs in parallel
   # with the publish job's `waiting` state (needs only `plan`), so the ping and the pending

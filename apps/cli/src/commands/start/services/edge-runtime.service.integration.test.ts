@@ -34,7 +34,7 @@ function mockDockerSpawner(
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.sync(() => {
       const standard = ChildProcess.isStandardCommand(command);
-      const args = standard ? command.args : [];
+      const args = standard ? command.args.map(String) : [];
       calls.push({
         args,
         stdin: standard ? command.options.stdin : undefined,
@@ -48,6 +48,10 @@ function mockDockerSpawner(
           result.stderr === undefined ? Stream.empty : Stream.make(encoder.encode(result.stderr)),
         all: Stream.empty,
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode)),
+        exitStatus: Effect.succeed({
+          _tag: "Exited" as const,
+          code: ChildProcessSpawner.ExitCode(result.exitCode),
+        }),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,
@@ -152,20 +156,25 @@ layer(BunServices.layer)("startStackEdgeRuntimeContainer", (it) => {
   );
 
   it.effect(
-    "sends the real internal db url (db container name, port 5432, config.db.password) — NOT functions serve's `db`-alias default",
+    "sends the internal db url on the project's db alias (port 5432, password from dbUrl)",
     () =>
       Effect.gen(function* () {
         const mock = mockDockerSpawner();
         const out = mockOutput();
+        const input = {
+          ...baseInput(tempWorkdir.current),
+          projectId: "my_proj",
+          dbUrl: "postgresql://postgres:p%40ss@127.0.0.1:54322/postgres",
+        };
 
-        yield* startStackEdgeRuntimeContainer(baseInput(tempWorkdir.current)).pipe(
+        yield* startStackEdgeRuntimeContainer(input).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, mock.spawner),
           Effect.provide(out.layer),
         );
 
         const entries = yield* envEntries(mock.runCall);
         expect(entries).toContain(
-          "SUPABASE_DB_URL=postgresql://postgres:postgres@supabase_db_proj:5432/postgres",
+          "SUPABASE_DB_URL=postgresql://postgres:p%40ss@db-my-proj:5432/postgres",
         );
       }),
   );
@@ -283,19 +292,31 @@ layer(BunServices.layer)("startStackEdgeRuntimeContainer", (it) => {
   );
 
   it.effect(
-    "stamps its own com.supabase.cli.workdir label so a later stop from a different cwd can reclaim this container's staged-secret directory",
+    "labels its workdir, so a stop from another cwd can reclaim its staged secrets, and its Compose service, so Docker Desktop's group Stop finds it",
     () =>
       Effect.gen(function* () {
         const mock = mockDockerSpawner();
         const out = mockOutput();
 
-        yield* startStackEdgeRuntimeContainer(baseInput(tempWorkdir.current)).pipe(
+        yield* startStackEdgeRuntimeContainer({
+          ...baseInput(tempWorkdir.current),
+          projectId: "My_Proj",
+        }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, mock.spawner),
           Effect.provide(out.layer),
         );
 
-        const runCall = mock.runCall;
-        expect(runCall.args).toContain(`com.supabase.cli.workdir=${tempWorkdir.current}`);
+        const args = mock.runCall.args;
+        expect(args.filter((_, index) => args[index - 1] === "--label")).toEqual(
+          expect.arrayContaining([
+            `com.supabase.cli.workdir=${tempWorkdir.current}`,
+            "com.supabase.cli.project=My_Proj",
+            "com.docker.compose.project=supabase_my_proj",
+            "com.docker.compose.service=edge_runtime",
+            "com.docker.compose.oneoff=False",
+            "com.docker.compose.config-hash=supabase-cli",
+          ]),
+        );
       }),
   );
 

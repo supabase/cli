@@ -38,6 +38,9 @@ function mockCliSettings(opts: {
   userAgent?: string;
   profile?: string;
   projectHost?: string;
+  dashboardUrl?: string;
+  profileSource?: "builtin" | "file";
+  apiMaxRetries?: number;
 }) {
   return Layer.succeed(CommandSettings, {
     githubToken: Option.none(),
@@ -48,13 +51,15 @@ function mockCliSettings(opts: {
     apiUrl: opts.apiUrl ?? "https://api.supabase.com",
     projectHost: opts.projectHost ?? "supabase.co",
     poolerHost: "supabase.com",
-    dashboardUrl: "https://supabase.com/dashboard",
+    dashboardUrl: opts.dashboardUrl ?? "https://supabase.com/dashboard",
+    profileSource: opts.profileSource ?? "builtin",
     accessToken:
       opts.accessToken === undefined ? Option.none() : Option.some(Redacted.make(opts.accessToken)),
     projectId: Option.none(),
     workdir: "/tmp",
     explicitWorkdir: false,
     userAgent: opts.userAgent ?? "SupabaseCLI/0.0.0-dev",
+    apiMaxRetries: Option.fromUndefinedOr(opts.apiMaxRetries),
   });
 }
 
@@ -184,7 +189,7 @@ function withBaseDeps(
     );
 }
 
-function captureRequests(responseHeaders: Record<string, string> = {}) {
+function captureRequests(responseHeaders: Record<string, string> = {}, status = 200) {
   const requests: Array<{
     url: string;
     headers: Readonly<Record<string, string | undefined>>;
@@ -195,7 +200,7 @@ function captureRequests(responseHeaders: Record<string, string> = {}) {
       HttpClientResponse.fromWeb(
         request,
         new Response(JSON.stringify([]), {
-          status: 200,
+          status,
           headers: { "content-type": "application/json", ...responseHeaders },
         }),
       ),
@@ -262,6 +267,69 @@ describe("commandPlatformApiLayer", () => {
     });
   });
 
+  it.effect("stamps the active profile and its dashboard on the missing-token error", () => {
+    const http = captureRequests();
+    const layer = commandPlatformApiLayer.pipe(
+      Layer.provide(
+        mockCliSettings({
+          profile: "acme",
+          dashboardUrl: "https://dash.acme.dev",
+          profileSource: "file",
+        }),
+      ),
+      Layer.provide(mockCredentials(Option.none())),
+      Layer.provide(http.layer),
+      withBaseDeps(),
+    );
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        Effect.gen(function* () {
+          const api = yield* CommandPlatformApi;
+          return yield* api.v1.listAllProjects();
+        }).pipe(Effect.provide(layer)),
+      );
+      expect(error).toMatchObject({
+        _tag: "AccessTokenRequiredError",
+        profile: "acme",
+        dashboardUrl: "https://dash.acme.dev",
+        profileSource: "file",
+      });
+    });
+  });
+
+  it.effect("reads the stored token once while building the API", () => {
+    const http = captureRequests();
+    let reads = 0;
+    const credentials = Layer.succeed(CommandCredentials, {
+      getAccessToken: Effect.sync(() =>
+        reads++ === 0 ? Option.some(Redacted.make(VALID_TOKEN)) : Option.none(),
+      ),
+      saveAccessToken: () => Effect.void,
+      deleteAccessToken: Effect.void,
+      deleteAllProjectCredentials: Effect.void,
+      deleteProjectCredential: () => Effect.succeed(false),
+    });
+    const layer = commandPlatformApiLayer.pipe(
+      Layer.provide(
+        mockCliSettings({
+          profile: "acme",
+          dashboardUrl: "https://dash.acme.dev",
+          profileSource: "file",
+        }),
+      ),
+      Layer.provide(credentials),
+      Layer.provide(http.layer),
+      withBaseDeps(),
+    );
+    return Effect.gen(function* () {
+      const api = yield* CommandPlatformApi;
+      yield* api.v1.listAllProjects();
+      expect(reads).toBe(1);
+      expect(http.requests).toHaveLength(1);
+      expect(http.requests[0]?.headers.authorization).toBe(`Bearer ${VALID_TOKEN}`);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("fails with the invalid-token error when the env token is malformed", () => {
     const http = captureRequests();
     const layer = commandPlatformApiLayer.pipe(
@@ -306,6 +374,39 @@ describe("commandPlatformApiLayer", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("sends a failing request once when SUPABASE_API_MAX_RETRIES is 0", () => {
+    // `Retry-After: 0` keeps any retry from waiting on the test clock.
+    const http = captureRequests({ "Retry-After": "0" }, 500);
+    const layer = commandPlatformApiLayer.pipe(
+      Layer.provide(mockCliSettings({ accessToken: VALID_TOKEN, apiMaxRetries: 0 })),
+      Layer.provide(mockCredentials(Option.none())),
+      Layer.provide(http.layer),
+      withBaseDeps(),
+    );
+    return Effect.gen(function* () {
+      const api = yield* CommandPlatformApi;
+      const exit = yield* Effect.exit(api.v1.listAllProjects());
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(http.requests).toHaveLength(1);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("keeps the client's default retries when SUPABASE_API_MAX_RETRIES is unset", () => {
+    const http = captureRequests({ "Retry-After": "0" }, 500);
+    const layer = commandPlatformApiLayer.pipe(
+      Layer.provide(mockCliSettings({ accessToken: VALID_TOKEN })),
+      Layer.provide(mockCredentials(Option.none())),
+      Layer.provide(http.layer),
+      withBaseDeps(),
+    );
+    return Effect.gen(function* () {
+      const api = yield* CommandPlatformApi;
+      const exit = yield* Effect.exit(api.v1.listAllProjects());
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(http.requests).toHaveLength(6);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("targets the configured apiUrl rather than SUPABASE_API_URL env", () => {
     const http = captureRequests();
     const layer = commandPlatformApiLayer.pipe(
@@ -345,7 +446,7 @@ describe("commandPlatformApiLayer", () => {
       const output = stderr.mock.calls.map(([chunk]) => String(chunk)).join("");
       expect(output).toContain("Supabase CLI ");
       expect(output).toContain("Using profile: supabase-staging (supabase.red)\n");
-      expect(output.match(/Using access token from env var\.\.\.\n/g)).toHaveLength(2);
+      expect(output.match(/Using access token from env var\.\.\.\n/g)).toHaveLength(1);
       expect(output).toMatch(
         /\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2} HTTP GET: https:\/\/api\.supabase\.green\/v1\/projects\n/,
       );

@@ -17,6 +17,18 @@ export class DbConnectError extends Data.TaggedError("DbConnectError")<{
    * fresh-db bootstrap's connect retry keys off this field.
    */
   readonly retryable?: boolean;
+  /** Transient hosted-project readiness failures; bootstrap may retry connecting only. */
+  readonly projectNotReady?: boolean;
+  /**
+   * True when the server certificate failed verification; the temp-role probe keys off this
+   * field to fail fast, since no retry can change the certificate.
+   */
+  readonly certificateRejected?: boolean;
+  /**
+   * True when the pooler rejected the caller's IP for project network restrictions; the
+   * temp-role probe keys off this field to fail fast, since no retry can change the allow list.
+   */
+  readonly networkRestricted?: boolean;
   /**
    * True when the failure is an IPv6 dial failure that an IPv4 pooler retry can recover;
    * `gen types`' pooler fallback keys off this field.
@@ -55,6 +67,11 @@ export class DbExecError extends Data.TaggedError("DbExecError")<{
    * renders a `^` caret under it.
    */
   readonly position?: number;
+  /**
+   * Postgres `Hint` field of a server error response. Translated with the server locale, but
+   * setting names inside it stay in English.
+   */
+  readonly hint?: string;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.dbFinding;
@@ -64,8 +81,8 @@ export class DbExecError extends Data.TaggedError("DbExecError")<{
 /**
  * A server-side `COPY (...) TO STDOUT` stream failed. The report handler maps a later
  * file-write failure to its own separate error, since bytes are collected before the output
- * file is opened. See `inspect/report/SIDE_EFFECTS.md`, "Divergence on the query that was in
- * flight when `COPY` failed", for the on-disk consequences.
+ * file is opened: a failed query writes no file, and a same-day re-run leaves the previous
+ * run's CSV for that query in place.
  */
 export class DbCopyError extends Data.TaggedError("DbCopyError")<{
   readonly message: string;

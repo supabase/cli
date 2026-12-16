@@ -1,11 +1,16 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 
 import { TS_DOCKERFILE_PATH, renderDockerfile } from "./render-service-dockerfile.ts";
 
+/* Decoded as UTF-8 with a leading byte order mark kept (`.text()` would drop it). */
+const readDockerfile = (path: string) =>
+  Bun.file(path)
+    .bytes()
+    .then((bytes) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes));
+
 // Both against the real, checked-in Dockerfile and the real catalog — no hardcoded version
 // literal, so a catalog bump never makes this drift-detection test itself go stale.
-const currentTsDockerfile = readFileSync(TS_DOCKERFILE_PATH, "utf8");
+const currentTsDockerfile = await readDockerfile(TS_DOCKERFILE_PATH);
 
 describe("renderDockerfile against the real catalog and Dockerfile", () => {
   test("round-trips: rewriting the checked-in Dockerfile reproduces it byte for byte (no drift)", () => {

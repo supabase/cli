@@ -1,21 +1,18 @@
 import { generateKeyPairSync } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 
+import { BunServices } from "@effect/platform-bun";
 import { CliConfigSchema, type CliConfig } from "@supabase/config";
-import { Effect, Schema } from "effect";
+import { Effect, FileSystem, Path, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { importJWK, jwtVerify } from "jose";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 
 import { useTempWorkdir } from "../../tests/helpers/command-mocks.ts";
 import { CliConfigValueError } from "../config/cli-config.errors.ts";
+import { InvalidJwtSecretError, narrowConfigEnum, rawUnmodeledBool } from "./config-validate.ts";
 import { DEFAULT_SIGNING_KEY } from "./local-jwt.ts";
 import {
   POSTGRES_DEFAULT_ROOT_KEY,
-  InvalidJwtSecretError,
-  narrowConfigEnum,
-  rawUnmodeledBool,
   resolveAuthCaptcha,
   resolveAuthEmail,
   resolveAuthExternalProviders,
@@ -26,12 +23,28 @@ import {
   resolveLocalJwks,
 } from "./local-config-values.ts";
 
+const join = (...segments: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    return path.join(...segments);
+  });
+
+const mkdirp = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.makeDirectory(directory, { recursive: true });
+  });
+
+const writeFile = (file: string, contents: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.writeFileString(file, contents);
+  });
+
 const runLocalJwks = (...args: Parameters<typeof resolveLocalJwks>) =>
-  Effect.runPromise(
-    resolveLocalJwks(...args).pipe(
-      Effect.provide(FetchHttpClient.layer),
-      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
-    ),
+  resolveLocalJwks(...args).pipe(
+    Effect.provide(FetchHttpClient.layer),
+    Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
   );
 
 const decodeConfig = Schema.decodeUnknownSync(CliConfigSchema);
@@ -48,208 +61,277 @@ function generateRsaJwk(): Record<string, unknown> {
   return { ...jwk, alg: "RS256", kid: "test-rsa-kid" };
 }
 
-function writeSigningKeys(workdir: string, jwks: ReadonlyArray<Record<string, unknown>>) {
-  const supabaseDir = join(workdir, "supabase");
-  mkdirSync(supabaseDir, { recursive: true });
-  writeFileSync(join(supabaseDir, "signing_keys.json"), JSON.stringify(jwks));
-}
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+const writeSigningKeys = (workdir: string, jwks: ReadonlyArray<Record<string, unknown>>) =>
+  Effect.gen(function* () {
+    const supabaseDir = yield* join(workdir, "supabase");
+    yield* mkdirp(supabaseDir);
+    yield* writeFile(yield* join(supabaseDir, "signing_keys.json"), yield* encodeJson(jwks));
+  });
 
 describe("resolveLocalConfigValues", () => {
-  it("derives every URL from api.external_url when unset", () => {
-    const config = baseConfig();
-    const values = resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
+  it.live("derives every URL from api.external_url when unset", () =>
+    Effect.gen(function* () {
+      const config = baseConfig();
+      const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
 
-    expect(values.apiUrl).toBe("http://127.0.0.1:54321");
-    expect(values.restUrl).toBe("http://127.0.0.1:54321/rest/v1");
-    expect(values.graphqlUrl).toBe("http://127.0.0.1:54321/graphql/v1");
-    expect(values.functionsUrl).toBe("http://127.0.0.1:54321/functions/v1");
-    expect(values.mcpUrl).toBe("http://127.0.0.1:54321/mcp");
-    expect(values.storageS3Url).toBe("http://127.0.0.1:54321/storage/v1/s3");
-    expect(values.studioUrl).toBe("http://127.0.0.1:54323");
-    expect(values.mailpitUrl).toBe("http://127.0.0.1:54324");
-  });
+      expect(values.apiUrl).toBe("http://127.0.0.1:54321");
+      expect(values.restUrl).toBe("http://127.0.0.1:54321/rest/v1");
+      expect(values.graphqlUrl).toBe("http://127.0.0.1:54321/graphql/v1");
+      expect(values.functionsUrl).toBe("http://127.0.0.1:54321/functions/v1");
+      expect(values.mcpUrl).toBe("http://127.0.0.1:54321/mcp");
+      expect(values.storageS3Url).toBe("http://127.0.0.1:54321/storage/v1/s3");
+      expect(values.studioUrl).toBe("http://127.0.0.1:54323");
+      expect(values.mailpitUrl).toBe("http://127.0.0.1:54324");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("uses https and the configured port when api.tls.enabled", () => {
-    const config = baseConfig({ api: { tls: { enabled: true }, port: 54321 } });
-    const values = resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
-    expect(values.apiUrl).toBe("https://127.0.0.1:54321");
-  });
+  it.live("uses https and the configured port when api.tls.enabled", () =>
+    Effect.gen(function* () {
+      const config = baseConfig({ api: { tls: { enabled: true }, port: 54321 } });
+      const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
+      expect(values.apiUrl).toBe("https://127.0.0.1:54321");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("uses api.external_url verbatim when configured", () => {
-    const config = baseConfig({ api: { external_url: "https://example.test" } });
-    const values = resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
-    expect(values.apiUrl).toBe("https://example.test");
-    expect(values.restUrl).toBe("https://example.test/rest/v1");
-  });
+  it.live("uses api.external_url verbatim when configured", () =>
+    Effect.gen(function* () {
+      const config = baseConfig({ api: { external_url: "https://example.test" } });
+      const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
+      expect(values.apiUrl).toBe("https://example.test");
+      expect(values.restUrl).toBe("https://example.test/rest/v1");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("brackets an IPv6 hostname when building host:port", () => {
-    const config = baseConfig();
-    const values = resolveLocalConfigValues(config, "::1", WORKDIR);
-    expect(values.apiUrl).toBe("http://[::1]:54321");
-  });
+  it.live("accepts a malformed auth max_frequency, which only start checks", () =>
+    Effect.gen(function* () {
+      const config = baseConfig({ auth: { email: { max_frequency: "5x" } } });
+      const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
+      expect(values.apiUrl).toBe("http://127.0.0.1:54321");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("builds the db URL with the hardcoded postgres password", () => {
-    const config = baseConfig({ db: { port: 54322 } });
-    const values = resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
-    expect(values.dbUrl).toBe("postgresql://postgres:postgres@127.0.0.1:54322/postgres");
-  });
+  it.live("brackets an IPv6 hostname when building host:port", () =>
+    Effect.gen(function* () {
+      const config = baseConfig();
+      const values = yield* resolveLocalConfigValues(config, "::1", WORKDIR);
+      expect(values.apiUrl).toBe("http://[::1]:54321");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("falls back to the default JWT secret and opaque keys when unset", () => {
-    const config = baseConfig();
-    const values = resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
-    expect(values.jwtSecret).toBe("super-secret-jwt-token-with-at-least-32-characters-long");
-    expect(values.publishableKey).toBe("sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH");
-    expect(values.secretKey).toBe("sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz");
-  });
+  it.live("builds the db URL with the hardcoded postgres password", () =>
+    Effect.gen(function* () {
+      const config = baseConfig({ db: { port: 54322 } });
+      const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
+      expect(values.dbUrl).toBe("postgresql://postgres:postgres@127.0.0.1:54322/postgres");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("uses configured opaque keys verbatim when set", () => {
-    const config = baseConfig({
-      auth: { publishable_key: "sb_publishable_custom", secret_key: "sb_secret_custom" },
-    });
-    const values = resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
-    expect(values.publishableKey).toBe("sb_publishable_custom");
-    expect(values.secretKey).toBe("sb_secret_custom");
-  });
+  it.live("falls back to the default JWT secret and opaque keys when unset", () =>
+    Effect.gen(function* () {
+      const config = baseConfig();
+      const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
+      expect(values.jwtSecret).toBe("super-secret-jwt-token-with-at-least-32-characters-long");
+      expect(values.publishableKey).toBe("sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH");
+      expect(values.secretKey).toBe("sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("signs the default anon/service_role JWTs from the resolved secret", () => {
-    const config = baseConfig();
-    const values = resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
-    const [, anonPayload] = values.anonKey.split(".");
-    const [, serviceRolePayload] = values.serviceRoleKey.split(".");
-    expect(JSON.parse(Buffer.from(anonPayload ?? "", "base64url").toString())).toMatchObject({
-      role: "anon",
-    });
-    expect(JSON.parse(Buffer.from(serviceRolePayload ?? "", "base64url").toString())).toMatchObject(
-      { role: "service_role" },
-    );
-  });
+  it.live("uses configured opaque keys verbatim when set", () =>
+    Effect.gen(function* () {
+      const config = baseConfig({
+        auth: { publishable_key: "sb_publishable_custom", secret_key: "sb_secret_custom" },
+      });
+      const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
+      expect(values.publishableKey).toBe("sb_publishable_custom");
+      expect(values.secretKey).toBe("sb_secret_custom");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("uses configured anon/service_role keys verbatim when set", () => {
-    const config = baseConfig({
-      auth: { anon_key: "configured-anon", service_role_key: "configured-service-role" },
-    });
-    const values = resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
-    expect(values.anonKey).toBe("configured-anon");
-    expect(values.serviceRoleKey).toBe("configured-service-role");
-  });
+  it.live("signs the default anon/service_role JWTs from the resolved secret", () =>
+    Effect.gen(function* () {
+      const config = baseConfig();
+      const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
+      const [, anonPayload] = values.anonKey.split(".");
+      const [, serviceRolePayload] = values.serviceRoleKey.split(".");
+      expect(
+        yield* decodeJson(Buffer.from(anonPayload ?? "", "base64url").toString()),
+      ).toMatchObject({
+        role: "anon",
+      });
+      expect(
+        yield* decodeJson(Buffer.from(serviceRolePayload ?? "", "base64url").toString()),
+      ).toMatchObject({ role: "service_role" });
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("signs anon/service_role JWTs from a configured jwt_secret", () => {
-    const config = baseConfig({ auth: { jwt_secret: "a".repeat(32) } });
-    const values = resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
-    expect(values.jwtSecret).toBe("a".repeat(32));
-    expect(values.anonKey).not.toBe("");
-  });
+  it.live("uses configured anon/service_role keys verbatim when set", () =>
+    Effect.gen(function* () {
+      const config = baseConfig({
+        auth: { anon_key: "configured-anon", service_role_key: "configured-service-role" },
+      });
+      const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
+      expect(values.anonKey).toBe("configured-anon");
+      expect(values.serviceRoleKey).toBe("configured-service-role");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("rejects a configured jwt_secret shorter than 16 characters", () => {
-    const config = baseConfig({ auth: { jwt_secret: "a".repeat(15) } });
-    expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toThrow(
-      InvalidJwtSecretError,
-    );
-  });
+  it.live("signs anon/service_role JWTs from a configured jwt_secret", () =>
+    Effect.gen(function* () {
+      const config = baseConfig({ auth: { jwt_secret: "a".repeat(32) } });
+      const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
+      expect(values.jwtSecret).toBe("a".repeat(32));
+      expect(values.anonKey).not.toBe("");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("rejects an explicit empty project_id", () => {
-    // An explicit `project_id = ""` overwrites the workdir-basename default with the literal
-    // empty string, unlike an absent key.
-    const config = baseConfig({ project_id: "" });
-    expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toThrow(
-      "Missing required field in config: project_id",
-    );
-  });
+  it.live("rejects a configured jwt_secret shorter than 16 characters", () =>
+    Effect.gen(function* () {
+      const config = baseConfig({ auth: { jwt_secret: "a".repeat(15) } });
+      expect(
+        yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)),
+      ).toBeInstanceOf(InvalidJwtSecretError);
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("hardcodes the local S3 credentials", () => {
-    const config = baseConfig();
-    const values = resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
-    expect(values.storageS3AccessKeyId).toBe("625729a08b95bf1b7ff351a663f3a23c");
-    expect(values.storageS3SecretAccessKey).toBe(
-      "850181e4652dd023b7a98c58ae0d2d34bd487ee0cc3254aed6eda37307425907",
-    );
-    expect(values.storageS3Region).toBe("local");
-  });
+  it.live("rejects an explicit empty project_id", () =>
+    Effect.gen(function* () {
+      // An explicit `project_id = ""` overwrites the workdir-basename default with the literal
+      // empty string, unlike an absent key.
+      const config = baseConfig({ project_id: "" });
+      expect(
+        (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", WORKDIR))).message,
+      ).toContain("Missing required field in config: project_id");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.live("hardcodes the local S3 credentials", () =>
+    Effect.gen(function* () {
+      const config = baseConfig();
+      const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
+      expect(values.storageS3AccessKeyId).toBe("625729a08b95bf1b7ff351a663f3a23c");
+      expect(values.storageS3SecretAccessKey).toBe(
+        "850181e4652dd023b7a98c58ae0d2d34bd487ee0cc3254aed6eda37307425907",
+      );
+      expect(values.storageS3Region).toBe("local");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
   describe("non-auth port validation", () => {
     // Unlike the malformed/out-of-range cases above, db.port=0 is a required-field failure with
     // no `enabled` gate, unlike api.port/studio.port/local_smtp.port.
     // api.enabled defaults to true, so this rejection applies without an explicit
     // `api.enabled = true`.
-    it("rejects a configured api.port of 0 when api is enabled", () => {
-      const config = baseConfig({ api: { port: 0 } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toThrow(
-        "Missing required field in config: api.port",
-      );
-    });
+    it.live("rejects a configured api.port of 0 when api is enabled", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ api: { port: 0 } });
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", WORKDIR))).message,
+        ).toContain("Missing required field in config: api.port");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("does not reject a zero api.port when api is disabled", () => {
-      const config = baseConfig({ api: { enabled: false, port: 0 } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).not.toThrow();
-    });
+    it.live("does not reject a zero api.port when api is disabled", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ api: { enabled: false, port: 0 } });
+        expect(yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
     // studio.enabled defaults to true, so this rejection applies without an explicit
     // `studio.enabled = true`.
-    it("rejects a configured studio.port of 0 when studio is enabled", () => {
-      const config = baseConfig({ studio: { port: 0 } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toThrow(
-        "Missing required field in config: studio.port",
-      );
-    });
+    it.live("rejects a configured studio.port of 0 when studio is enabled", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ studio: { port: 0 } });
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", WORKDIR))).message,
+        ).toContain("Missing required field in config: studio.port");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("does not reject a zero studio.port when studio is disabled", () => {
-      const config = baseConfig({ studio: { enabled: false, port: 0 } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).not.toThrow();
-    });
+    it.live("does not reject a zero studio.port when studio is disabled", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ studio: { enabled: false, port: 0 } });
+        expect(yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("rejects a malformed studio.api_url (unterminated IPv6 literal) when studio is enabled", () => {
-      const config = baseConfig({ studio: { api_url: "http://[::1" } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toThrow(
-        `Invalid config for studio.api_url: parse "http://[::1": missing ']' in host`,
-      );
-    });
+    it.live(
+      "rejects a malformed studio.api_url (unterminated IPv6 literal) when studio is enabled",
+      () =>
+        Effect.gen(function* () {
+          const config = baseConfig({ studio: { api_url: "http://[::1" } });
+          expect(
+            (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", WORKDIR))).message,
+          ).toContain(
+            `Invalid config for studio.api_url: parse "http://[::1": missing ']' in host`,
+          );
+        }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("does not reject a malformed studio.api_url when studio is disabled", () => {
-      const config = baseConfig({ studio: { enabled: false, api_url: "http://[::1" } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).not.toThrow();
-    });
+    it.live("does not reject a malformed studio.api_url when studio is disabled", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ studio: { enabled: false, api_url: "http://[::1" } });
+        expect(yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("does not throw for the default studio.api_url", () => {
-      const config = baseConfig();
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).not.toThrow();
-    });
+    it.live("does not throw for the default studio.api_url", () =>
+      Effect.gen(function* () {
+        const config = baseConfig();
+        expect(yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
     // local_smtp.enabled defaults to true, so this rejection applies without an explicit
     // `local_smtp.enabled = true`.
-    it("rejects a configured local_smtp.port of 0 when local_smtp is enabled", () => {
-      const config = baseConfig({ local_smtp: { port: 0 } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toThrow(
-        "Missing required field in config: local_smtp.port",
-      );
-    });
+    it.live("rejects a configured local_smtp.port of 0 when local_smtp is enabled", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ local_smtp: { port: 0 } });
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", WORKDIR))).message,
+        ).toContain("Missing required field in config: local_smtp.port");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("does not reject a zero local_smtp.port when local_smtp is disabled", () => {
-      const config = baseConfig({ local_smtp: { enabled: false, port: 0 } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).not.toThrow();
-    });
+    it.live("does not reject a zero local_smtp.port when local_smtp is disabled", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ local_smtp: { enabled: false, port: 0 } });
+        expect(yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
   });
 
   describe("db.root_key (unmodeled raw-document field)", () => {
-    it("falls back to the default root key when absent", () => {
-      const config = baseConfig();
-      const values = resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
-      expect(values.rootKey).toBe(POSTGRES_DEFAULT_ROOT_KEY);
-    });
+    it.live("falls back to the default root key when absent", () =>
+      Effect.gen(function* () {
+        const config = baseConfig();
+        const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR);
+        expect(values.rootKey).toBe(POSTGRES_DEFAULT_ROOT_KEY);
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("uses a configured string root_key verbatim", () => {
-      const config = baseConfig();
-      const document = { db: { root_key: "custom-root-key" } };
-      const values = resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document);
-      expect(values.rootKey).toBe("custom-root-key");
-    });
+    it.live("uses a configured string root_key verbatim", () =>
+      Effect.gen(function* () {
+        const config = baseConfig();
+        const document = { db: { root_key: "custom-root-key" } };
+        const values = yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document);
+        expect(values.rootKey).toBe("custom-root-key");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("rejects a non-string root_key (e.g. a bare TOML integer)", () => {
-      const config = baseConfig();
-      const document = { db: { root_key: 12345 } };
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document)).toThrow(
-        "failed to parse config:\ndb.root_key: expected a table",
-      );
-    });
+    it.live("rejects a non-string root_key (e.g. a bare TOML integer)", () =>
+      Effect.gen(function* () {
+        const config = baseConfig();
+        const document = { db: { root_key: 12345 } };
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document)))
+            .message,
+        ).toContain("failed to parse config:\ndb.root_key: expected a table");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
   });
 
   // storage.buckets validation lives entirely in config-validate.unit.test.ts; this file has no
@@ -258,10 +340,14 @@ describe("resolveLocalConfigValues", () => {
   describe("experimental.* (experimental.validate())", () => {
     // Exercises this function's own fallback when no `document` (5th param) is supplied; the
     // required-field/enabled checks themselves live in config-validate.unit.test.ts.
-    it("does not throw a present [experimental.webhooks] section without enabled when no document is provided", () => {
-      const config = baseConfig({ experimental: { webhooks: {} } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).not.toThrow();
-    });
+    it.live(
+      "does not throw a present [experimental.webhooks] section without enabled when no document is provided",
+      () =>
+        Effect.gen(function* () {
+          const config = baseConfig({ experimental: { webhooks: {} } });
+          expect(yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toBeDefined();
+        }).pipe(Effect.provide(BunServices.layer)),
+    );
   });
 
   describe("resolveAuthCaptcha", () => {
@@ -415,113 +501,184 @@ describe("resolveLocalConfigValues", () => {
   describe("auth.signing_keys_path (asymmetric JWT signing)", () => {
     const tempRoot = useTempWorkdir("supabase-signing-keys-test-");
 
-    it("signs anon/service_role with the first RS256 key in the file", async () => {
-      const jwk = generateRsaJwk();
-      writeSigningKeys(tempRoot.current, [jwk]);
-      const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
-      const values = resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current);
+    it.live("signs anon/service_role with the first RS256 key in the file", () =>
+      Effect.gen(function* () {
+        const jwk = generateRsaJwk();
+        yield* writeSigningKeys(tempRoot.current, [jwk]);
+        const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
+        const values = yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current);
 
-      const publicJwk = { ...jwk, d: undefined, p: undefined, q: undefined, dp: undefined };
-      const publicKey = await importJWK(publicJwk, "RS256");
-      const { payload, protectedHeader } = await jwtVerify(values.anonKey, publicKey);
-      expect(payload).toMatchObject({ iss: "supabase-demo", role: "anon" });
-      expect(protectedHeader).toMatchObject({ alg: "RS256", kid: "test-rsa-kid" });
+        const publicJwk = { ...jwk, d: undefined, p: undefined, q: undefined, dp: undefined };
+        const publicKey = yield* Effect.promise(() => importJWK(publicJwk, "RS256"));
+        const { payload, protectedHeader } = yield* Effect.promise(() =>
+          jwtVerify(values.anonKey, publicKey),
+        );
+        expect(payload).toMatchObject({ iss: "supabase-demo", role: "anon" });
+        expect(protectedHeader).toMatchObject({ alg: "RS256", kid: "test-rsa-kid" });
 
-      const serviceRole = await jwtVerify(values.serviceRoleKey, publicKey);
-      expect(serviceRole.payload).toMatchObject({ role: "service_role" });
-    });
+        const serviceRole = yield* Effect.promise(() =>
+          jwtVerify(values.serviceRoleKey, publicKey),
+        );
+        expect(serviceRole.payload).toMatchObject({ role: "service_role" });
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("resolves a relative signing_keys_path against <workdir>/supabase", async () => {
-      const jwk = generateRsaJwk();
-      writeSigningKeys(tempRoot.current, [jwk]);
-      const config = baseConfig({ auth: { signing_keys_path: "./signing_keys.json" } });
-      const values = resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current);
-      expect(values.anonKey.split(".")).toHaveLength(3);
-    });
+    it.live("resolves a relative signing_keys_path against <workdir>/supabase", () =>
+      Effect.gen(function* () {
+        const jwk = generateRsaJwk();
+        yield* writeSigningKeys(tempRoot.current, [jwk]);
+        const config = baseConfig({ auth: { signing_keys_path: "./signing_keys.json" } });
+        const values = yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current);
+        expect(values.anonKey.split(".")).toHaveLength(3);
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("uses an absolute signing_keys_path as-is, without joining the workdir", async () => {
-      const jwk = generateRsaJwk();
-      writeSigningKeys(tempRoot.current, [jwk]);
-      const absolutePath = join(tempRoot.current, "supabase", "signing_keys.json");
-      const config = baseConfig({ auth: { signing_keys_path: absolutePath } });
-      const values = resolveLocalConfigValues(config, "127.0.0.1", "/some/unrelated/workdir");
-      expect(values.anonKey.split(".")).toHaveLength(3);
-    });
+    it.live("uses an absolute signing_keys_path as-is, without joining the workdir", () =>
+      Effect.gen(function* () {
+        const jwk = generateRsaJwk();
+        yield* writeSigningKeys(tempRoot.current, [jwk]);
+        const absolutePath = yield* join(tempRoot.current, "supabase", "signing_keys.json");
+        const config = baseConfig({ auth: { signing_keys_path: absolutePath } });
+        const values = yield* resolveLocalConfigValues(
+          config,
+          "127.0.0.1",
+          "/some/unrelated/workdir",
+        );
+        expect(values.anonKey.split(".")).toHaveLength(3);
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("still prefers an explicit anon_key/service_role_key over signing keys", () => {
-      writeSigningKeys(tempRoot.current, [generateRsaJwk()]);
-      const config = baseConfig({
-        auth: {
-          signing_keys_path: "signing_keys.json",
-          anon_key: "configured-anon",
-          service_role_key: "configured-service-role",
-        },
-      });
-      const values = resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current);
-      expect(values.anonKey).toBe("configured-anon");
-      expect(values.serviceRoleKey).toBe("configured-service-role");
-    });
+    it.live("still prefers an explicit anon_key/service_role_key over signing keys", () =>
+      Effect.gen(function* () {
+        yield* writeSigningKeys(tempRoot.current, [generateRsaJwk()]);
+        const config = baseConfig({
+          auth: {
+            signing_keys_path: "signing_keys.json",
+            anon_key: "configured-anon",
+            service_role_key: "configured-service-role",
+          },
+        });
+        const values = yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current);
+        expect(values.anonKey).toBe("configured-anon");
+        expect(values.serviceRoleKey).toBe("configured-service-role");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("falls back to HMAC signing when signing_keys_path resolves to an empty array", () => {
-      writeSigningKeys(tempRoot.current, []);
-      const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
-      const values = resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current);
-      const [, payload] = values.anonKey.split(".");
-      expect(JSON.parse(Buffer.from(payload ?? "", "base64url").toString())).toMatchObject({
-        iss: "supabase-demo",
-      });
-    });
+    it.live("falls back to HMAC signing when signing_keys_path resolves to an empty array", () =>
+      Effect.gen(function* () {
+        yield* writeSigningKeys(tempRoot.current, []);
+        const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
+        const values = yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current);
+        const [, payload] = values.anonKey.split(".");
+        expect(yield* decodeJson(Buffer.from(payload ?? "", "base64url").toString())).toMatchObject(
+          {
+            iss: "supabase-demo",
+          },
+        );
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("throws an error when the signing keys file does not exist", () => {
-      const config = baseConfig({ auth: { signing_keys_path: "missing.json" } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).toThrow(
-        "failed to read signing keys: ",
-      );
-    });
+    it.live("throws an error when the signing keys file does not exist", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ auth: { signing_keys_path: "missing.json" } });
+        const { message } = yield* Effect.flip(
+          resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        );
+        expect(message).toContain("failed to read signing keys: ");
+        expect(message).toContain("Run `supabase gen signing-key --append` to create it.");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("throws an error when the signing keys file is malformed JSON", () => {
-      const supabaseDir = join(tempRoot.current, "supabase");
-      mkdirSync(supabaseDir, { recursive: true });
-      writeFileSync(join(supabaseDir, "signing_keys.json"), "not valid json");
-      const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).toThrow(
-        'failed to decode signing keys: JSON Parse error: Unexpected identifier "not"',
-      );
-    });
+    it.live("does not suggest generating a key for an unresolved env() keys path", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ auth: { signing_keys_path: "env(CLI_3471_UNSET_KEYS_PATH)" } });
+        const { message } = yield* Effect.flip(
+          resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        );
+        expect(message).toContain("failed to read signing keys: ");
+        expect(message).not.toContain("gen signing-key");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("throws when the first key uses an unsupported algorithm", () => {
-      writeSigningKeys(tempRoot.current, [{ ...generateRsaJwk(), alg: "RS512" }]);
-      const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).toThrow(
-        "unsupported algorithm: RS512",
-      );
-    });
+    it.live.skipIf(process.platform === "win32")(
+      "does not suggest generating a key for a dangling keys path link",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const supabaseDir = path.join(tempRoot.current, "supabase");
+          yield* fs.makeDirectory(supabaseDir, { recursive: true });
+          yield* fs.symlink(
+            path.join(supabaseDir, "nowhere.json"),
+            path.join(supabaseDir, "keys.json"),
+          );
+          const config = baseConfig({ auth: { signing_keys_path: "keys.json" } });
+          const { message } = yield* Effect.flip(
+            resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+          );
+          expect(message).toContain("failed to read signing keys: ");
+          expect(message).not.toContain("gen signing-key");
+        }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("skips reading a missing signing_keys_path when auth is disabled", () => {
-      const config = baseConfig({
-        auth: { enabled: false, signing_keys_path: "missing.json" },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).not.toThrow();
-    });
+    it.live("throws an error when the signing keys file is malformed JSON", () =>
+      Effect.gen(function* () {
+        const supabaseDir = yield* join(tempRoot.current, "supabase");
+        yield* mkdirp(supabaseDir);
+        yield* writeFile(yield* join(supabaseDir, "signing_keys.json"), "not valid json");
+        const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)))
+            .message,
+        ).toContain('failed to decode signing keys: JSON Parse error: Unexpected identifier "not"');
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("skips reading a malformed signing_keys_path when auth is disabled, but still signs asymmetrically with the default key", async () => {
-      const supabaseDir = join(tempRoot.current, "supabase");
-      mkdirSync(supabaseDir, { recursive: true });
-      writeFileSync(join(supabaseDir, "signing_keys.json"), "not valid json");
-      const config = baseConfig({
-        auth: { enabled: false, signing_keys_path: "signing_keys.json" },
-      });
-      const values = resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current);
-      // Disabled auth with a configured signing-keys path still signs with the default ES256 key,
-      // not HMAC — signing depends on whether keys were loaded, not on auth being enabled.
-      const publicKey = await importJWK(
-        { ...DEFAULT_SIGNING_KEY, d: undefined, key_ops: undefined },
-        "ES256",
-      );
-      const { payload, protectedHeader } = await jwtVerify(values.anonKey, publicKey);
-      expect(payload).toMatchObject({ iss: "supabase-demo", role: "anon" });
-      expect(protectedHeader).toMatchObject({ alg: "ES256", kid: DEFAULT_SIGNING_KEY.kid });
-    });
+    it.live("throws when the first key uses an unsupported algorithm", () =>
+      Effect.gen(function* () {
+        yield* writeSigningKeys(tempRoot.current, [{ ...generateRsaJwk(), alg: "RS512" }]);
+        const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)))
+            .message,
+        ).toContain("unsupported algorithm: RS512");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live("skips reading a missing signing_keys_path when auth is disabled", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({
+          auth: { enabled: false, signing_keys_path: "missing.json" },
+        });
+        expect(
+          yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        ).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live(
+      "skips reading a malformed signing_keys_path when auth is disabled, but still signs asymmetrically with the default key",
+      () =>
+        Effect.gen(function* () {
+          const supabaseDir = yield* join(tempRoot.current, "supabase");
+          yield* mkdirp(supabaseDir);
+          yield* writeFile(yield* join(supabaseDir, "signing_keys.json"), "not valid json");
+          const config = baseConfig({
+            auth: { enabled: false, signing_keys_path: "signing_keys.json" },
+          });
+          const values = yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current);
+          // Disabled auth with a configured signing-keys path still signs with the default ES256 key,
+          // not HMAC — signing depends on whether keys were loaded, not on auth being enabled.
+          const publicKey = yield* Effect.promise(() =>
+            importJWK({ ...DEFAULT_SIGNING_KEY, d: undefined, key_ops: undefined }, "ES256"),
+          );
+          const { payload, protectedHeader } = yield* Effect.promise(() =>
+            jwtVerify(values.anonKey, publicKey),
+          );
+          expect(payload).toMatchObject({ iss: "supabase-demo", role: "anon" });
+          expect(protectedHeader).toMatchObject({ alg: "ES256", kid: DEFAULT_SIGNING_KEY.kid });
+        }).pipe(Effect.provide(BunServices.layer)),
+    );
   });
 
   // Required-field/range assertions live in config-validate.unit.test.ts; only env-override
@@ -531,141 +688,186 @@ describe("resolveLocalConfigValues", () => {
     // `auth.passkey`/`auth.webauthn` have no decoded-schema presence signal, so these tests thread
     // a raw `document` object through explicitly instead of relying on `baseConfig`.
 
-    it("throws on an unparsable raw auth.passkey.enabled string instead of silently disabling it", () => {
-      const config = baseConfig();
-      const document = { auth: { passkey: { enabled: "not-a-bool" } } };
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document)).toThrow(
-        '"not-a-bool" is not a valid boolean',
-      );
-    });
+    it.live(
+      "throws on an unparsable raw auth.passkey.enabled string instead of silently disabling it",
+      () =>
+        Effect.gen(function* () {
+          const config = baseConfig();
+          const document = { auth: { passkey: { enabled: "not-a-bool" } } };
+          expect(
+            (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document)))
+              .message,
+          ).toContain('"not-a-bool" is not a valid boolean');
+        }).pipe(Effect.provide(BunServices.layer)),
+    );
   });
 
   describe("auth.email.template/notification (content_path validation)", () => {
     const tempRoot = useTempWorkdir("supabase-email-templates-test-");
 
-    it("rejects a template content_path pointing at a missing file", () => {
-      const config = baseConfig({
-        auth: {
-          enabled: true,
-          site_url: "http://localhost:3000",
-          email: { template: { invite: { content_path: "missing-invite.html" } } },
-        },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).toThrow(
-        "Invalid config for auth.email.template.invite.content_path: ",
-      );
-    });
-
-    it("rejects an absolute template content_path outside the project root", () => {
-      const config = baseConfig({
-        auth: {
-          enabled: true,
-          site_url: "http://localhost:3000",
-          email: { template: { invite: { content_path: "/etc/hosts" } } },
-        },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).toThrow(
-        'Invalid config for auth.email.template.invite.content_path: "/etc/hosts" resolves outside the project root',
-      );
-    });
-
-    it("resolves a relative template content_path against the workdir itself, not <workdir>/supabase", () => {
-      writeFileSync(join(tempRoot.current, "invite.html"), "<html></html>");
-      const config = baseConfig({
-        auth: {
-          enabled: true,
-          site_url: "http://localhost:3000",
-          email: { template: { invite: { content_path: "invite.html" } } },
-        },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).not.toThrow();
-    });
-
-    it("does not throw a template with no content_path configured", () => {
-      const config = baseConfig({
-        auth: {
-          enabled: true,
-          site_url: "http://localhost:3000",
-          email: { template: { invite: {} } },
-        },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).not.toThrow();
-    });
-
-    it("rejects an enabled notification content_path pointing at a missing file", () => {
-      const config = baseConfig({
-        auth: {
-          enabled: true,
-          site_url: "http://localhost:3000",
-          email: {
-            notification: { password_changed: { enabled: true, content_path: "missing.html" } },
+    it.live("rejects a template content_path pointing at a missing file", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({
+          auth: {
+            enabled: true,
+            site_url: "http://localhost:3000",
+            email: { template: { invite: { content_path: "missing-invite.html" } } },
           },
-        },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).toThrow(
-        "Invalid config for auth.email.notification.password_changed.content_path: ",
-      );
-    });
+        });
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)))
+            .message,
+        ).toContain("Invalid config for auth.email.template.invite.content_path: ");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("resolves a relative notification content_path against the workdir", () => {
-      const templateDir = join(tempRoot.current, "supabase", "templates");
-      mkdirSync(templateDir, { recursive: true });
-      writeFileSync(join(templateDir, "pw-changed.html"), "<html></html>");
-      const config = baseConfig({
-        auth: {
-          enabled: true,
-          site_url: "http://localhost:3000",
-          email: {
-            notification: {
-              password_changed: {
-                enabled: true,
-                content_path: "supabase/templates/pw-changed.html",
+    it.live("rejects an absolute template content_path outside the project root", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({
+          auth: {
+            enabled: true,
+            site_url: "http://localhost:3000",
+            email: { template: { invite: { content_path: "/etc/hosts" } } },
+          },
+        });
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)))
+            .message,
+        ).toContain(
+          'Invalid config for auth.email.template.invite.content_path: "/etc/hosts" resolves outside the project root',
+        );
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live(
+      "resolves a relative template content_path against the workdir itself, not <workdir>/supabase",
+      () =>
+        Effect.gen(function* () {
+          yield* writeFile(yield* join(tempRoot.current, "invite.html"), "<html></html>");
+          const config = baseConfig({
+            auth: {
+              enabled: true,
+              site_url: "http://localhost:3000",
+              email: { template: { invite: { content_path: "invite.html" } } },
+            },
+          });
+          expect(
+            yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+          ).toBeDefined();
+        }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live("does not throw a template with no content_path configured", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({
+          auth: {
+            enabled: true,
+            site_url: "http://localhost:3000",
+            email: { template: { invite: {} } },
+          },
+        });
+        expect(
+          yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        ).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live("rejects an enabled notification content_path pointing at a missing file", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({
+          auth: {
+            enabled: true,
+            site_url: "http://localhost:3000",
+            email: {
+              notification: { password_changed: { enabled: true, content_path: "missing.html" } },
+            },
+          },
+        });
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)))
+            .message,
+        ).toContain("Invalid config for auth.email.notification.password_changed.content_path: ");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live("resolves a relative notification content_path against the workdir", () =>
+      Effect.gen(function* () {
+        const templateDir = yield* join(tempRoot.current, "supabase", "templates");
+        yield* mkdirp(templateDir);
+        yield* writeFile(yield* join(templateDir, "pw-changed.html"), "<html></html>");
+        const config = baseConfig({
+          auth: {
+            enabled: true,
+            site_url: "http://localhost:3000",
+            email: {
+              notification: {
+                password_changed: {
+                  enabled: true,
+                  content_path: "supabase/templates/pw-changed.html",
+                },
               },
             },
           },
-        },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).not.toThrow();
-    });
+        });
+        expect(
+          yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        ).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("does not throw a disabled notification's missing content_path", () => {
-      const config = baseConfig({
-        auth: {
-          enabled: true,
-          site_url: "http://localhost:3000",
-          email: {
-            notification: {
-              password_changed: { enabled: false, content_path: "missing.html" },
+    it.live("does not throw a disabled notification's missing content_path", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({
+          auth: {
+            enabled: true,
+            site_url: "http://localhost:3000",
+            email: {
+              notification: {
+                password_changed: { enabled: false, content_path: "missing.html" },
+              },
             },
           },
-        },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).not.toThrow();
-    });
+        });
+        expect(
+          yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        ).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("does not throw a missing template content_path when auth is disabled", () => {
-      const config = baseConfig({
-        auth: { enabled: false, email: { template: { invite: { content_path: "missing.html" } } } },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).not.toThrow();
-    });
+    it.live("does not throw a missing template content_path when auth is disabled", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({
+          auth: {
+            enabled: false,
+            email: { template: { invite: { content_path: "missing.html" } } },
+          },
+        });
+        expect(
+          yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        ).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("rejects a template content key present without content_path", () => {
-      const config = baseConfig({
-        auth: {
-          enabled: true,
-          site_url: "http://localhost:3000",
-          email: { template: { invite: {} } },
-        },
-      });
-      expect(() =>
-        resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current, {
-          auth: { email: { template: { invite: { content: "<html>Hi</html>" } } } },
-        }),
-      ).toThrow(
-        "Invalid config for auth.email.template.invite.content: please use content_path instead",
-      );
-    });
+    it.live("rejects a template content key present without content_path", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({
+          auth: {
+            enabled: true,
+            site_url: "http://localhost:3000",
+            email: { template: { invite: {} } },
+          },
+        });
+        expect(
+          (yield* Effect.flip(
+            resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current, {
+              auth: { email: { template: { invite: { content: "<html>Hi</html>" } } } },
+            }),
+          )).message,
+        ).toContain(
+          "Invalid config for auth.email.template.invite.content: please use content_path instead",
+        );
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
   });
 
   // Required-field/range assertions live in config-validate.unit.test.ts; only env-override
@@ -674,42 +876,58 @@ describe("resolveLocalConfigValues", () => {
   describe("auth.external (external.validate(), D-only, ported to L)", () => {
     // Unmodeled external providers are silently dropped by the decoded config, so this reads the
     // raw `document` (5th param) instead.
-    it("rejects an enabled unmodeled external provider missing client_id", () => {
-      const config = baseConfig();
-      const document = { auth: { external: { custom: { enabled: true } } } };
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document)).toThrow(
-        "Missing required field in config: auth.external.custom.client_id",
-      );
-    });
+    it.live("rejects an enabled unmodeled external provider missing client_id", () =>
+      Effect.gen(function* () {
+        const config = baseConfig();
+        const document = { auth: { external: { custom: { enabled: true } } } };
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document)))
+            .message,
+        ).toContain("Missing required field in config: auth.external.custom.client_id");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("rejects an enabled unmodeled external provider missing secret", () => {
-      const config = baseConfig();
-      const document = {
-        auth: { external: { custom: { enabled: true, client_id: "abc" } } },
-      };
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document)).toThrow(
-        "Missing required field in config: auth.external.custom.secret",
-      );
-    });
+    it.live("rejects an enabled unmodeled external provider missing secret", () =>
+      Effect.gen(function* () {
+        const config = baseConfig();
+        const document = {
+          auth: { external: { custom: { enabled: true, client_id: "abc" } } },
+        };
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document)))
+            .message,
+        ).toContain("Missing required field in config: auth.external.custom.secret");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("does not require a secret for apple/google providers", () => {
-      const config = baseConfig();
-      const document = {
-        auth: { external: { apple: { enabled: true, client_id: "abc" } } },
-      };
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document)).not.toThrow();
-    });
+    it.live("does not require a secret for apple/google providers", () =>
+      Effect.gen(function* () {
+        const config = baseConfig();
+        const document = {
+          auth: { external: { apple: { enabled: true, client_id: "abc" } } },
+        };
+        expect(
+          yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document),
+        ).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("does not validate a disabled unmodeled external provider", () => {
-      const config = baseConfig();
-      const document = { auth: { external: { custom: { enabled: false } } } };
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document)).not.toThrow();
-    });
+    it.live("does not validate a disabled unmodeled external provider", () =>
+      Effect.gen(function* () {
+        const config = baseConfig();
+        const document = { auth: { external: { custom: { enabled: false } } } };
+        expect(
+          yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR, document),
+        ).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("skips the check entirely when no document is threaded through", () => {
-      const config = baseConfig();
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).not.toThrow();
-    });
+    it.live("skips the check entirely when no document is threaded through", () =>
+      Effect.gen(function* () {
+        const config = baseConfig();
+        expect(yield* resolveLocalConfigValues(config, "127.0.0.1", WORKDIR)).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
   });
 
   describe("resolveAuthSms (top-level scalars)", () => {
@@ -752,70 +970,95 @@ describe("resolveLocalConfigValues", () => {
   describe("api.tls (cert/key validation)", () => {
     const tempRoot = useTempWorkdir("supabase-api-tls-test-");
 
-    function writeTlsFile(workdir: string, name: string, contents = "dummy") {
-      const supabaseDir = join(workdir, "supabase");
-      mkdirSync(supabaseDir, { recursive: true });
-      writeFileSync(join(supabaseDir, name), contents);
-    }
+    const writeTlsFile = (workdir: string, name: string, contents = "dummy") =>
+      Effect.gen(function* () {
+        const supabaseDir = yield* join(workdir, "supabase");
+        yield* mkdirp(supabaseDir);
+        yield* writeFile(yield* join(supabaseDir, name), contents);
+      });
 
-    it("does not throw when tls.enabled with neither cert_path nor key_path set", () => {
-      const config = baseConfig({ api: { tls: { enabled: true } } });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).not.toThrow();
-    });
+    it.live("does not throw when tls.enabled with neither cert_path nor key_path set", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ api: { tls: { enabled: true } } });
+        expect(
+          yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        ).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
     // The "exactly one of cert/key set" checks live in config-validate.unit.test.ts; the file-read
     // behavior below is tested here.
 
-    it("throws an error when the configured cert file does not exist", () => {
-      writeTlsFile(tempRoot.current, "key.pem");
-      const config = baseConfig({
-        api: { tls: { enabled: true, cert_path: "missing-cert.pem", key_path: "key.pem" } },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).toThrow(
-        "failed to read TLS cert: ",
-      );
-    });
+    it.live("throws an error when the configured cert file does not exist", () =>
+      Effect.gen(function* () {
+        yield* writeTlsFile(tempRoot.current, "key.pem");
+        const config = baseConfig({
+          api: { tls: { enabled: true, cert_path: "missing-cert.pem", key_path: "key.pem" } },
+        });
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)))
+            .message,
+        ).toContain("failed to read TLS cert: ");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("throws an error when the configured key file does not exist", () => {
-      writeTlsFile(tempRoot.current, "cert.pem");
-      const config = baseConfig({
-        api: { tls: { enabled: true, cert_path: "cert.pem", key_path: "missing-key.pem" } },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).toThrow(
-        "failed to read TLS key: ",
-      );
-    });
+    it.live("throws an error when the configured key file does not exist", () =>
+      Effect.gen(function* () {
+        yield* writeTlsFile(tempRoot.current, "cert.pem");
+        const config = baseConfig({
+          api: { tls: { enabled: true, cert_path: "cert.pem", key_path: "missing-key.pem" } },
+        });
+        expect(
+          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)))
+            .message,
+        ).toContain("failed to read TLS key: ");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("succeeds when both cert_path and key_path are readable", () => {
-      writeTlsFile(tempRoot.current, "cert.pem");
-      writeTlsFile(tempRoot.current, "key.pem");
-      const config = baseConfig({
-        api: { tls: { enabled: true, cert_path: "cert.pem", key_path: "key.pem" } },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).not.toThrow();
-    });
+    it.live("succeeds when both cert_path and key_path are readable", () =>
+      Effect.gen(function* () {
+        yield* writeTlsFile(tempRoot.current, "cert.pem");
+        yield* writeTlsFile(tempRoot.current, "key.pem");
+        const config = baseConfig({
+          api: { tls: { enabled: true, cert_path: "cert.pem", key_path: "key.pem" } },
+        });
+        expect(
+          yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        ).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("resolves cert_path/key_path against <workdir>/supabase unconditionally, no isAbsolute guard", () => {
-      writeTlsFile(tempRoot.current, "cert.pem");
-      writeTlsFile(tempRoot.current, "key.pem");
-      const config = baseConfig({
-        api: {
-          tls: {
-            enabled: true,
-            cert_path: "/cert.pem",
-            key_path: "/key.pem",
-          },
-        },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).not.toThrow();
-    });
+    it.live(
+      "resolves cert_path/key_path against <workdir>/supabase unconditionally, no isAbsolute guard",
+      () =>
+        Effect.gen(function* () {
+          yield* writeTlsFile(tempRoot.current, "cert.pem");
+          yield* writeTlsFile(tempRoot.current, "key.pem");
+          const config = baseConfig({
+            api: {
+              tls: {
+                enabled: true,
+                cert_path: "/cert.pem",
+                key_path: "/key.pem",
+              },
+            },
+          });
+          expect(
+            yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+          ).toBeDefined();
+        }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("skips TLS validation entirely when api is disabled", () => {
-      const config = baseConfig({
-        api: { enabled: false, tls: { enabled: true, cert_path: "missing-cert.pem" } },
-      });
-      expect(() => resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)).not.toThrow();
-    });
+    it.live("skips TLS validation entirely when api is disabled", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({
+          api: { enabled: false, tls: { enabled: true, cert_path: "missing-cert.pem" } },
+        });
+        expect(
+          yield* resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        ).toBeDefined();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
   });
 });
 
@@ -829,6 +1072,7 @@ describe("narrowConfigEnum", () => {
       new CliConfigValueError({
         path: "realtime.ip_version",
         tier: "config",
+        expected: "one of IPv4, IPv6",
         message: 'Invalid config for realtime.ip_version: "v9" must be one of "IPv4", "IPv6"',
       }),
     );
@@ -838,217 +1082,336 @@ describe("narrowConfigEnum", () => {
 describe("resolveLocalJwks", () => {
   const tempRoot = useTempWorkdir("supabase-local-jwks-test-");
 
-  it("includes the default ES256 signing key and the oct JWT-secret fallback when no signing_keys_path is configured", async () => {
-    const config = baseConfig();
-    const jwks = await runLocalJwks(config, tempRoot.current, "a".repeat(32));
-    expect(JSON.parse(jwks)).toEqual({
-      keys: [
-        {
-          kty: "EC",
-          kid: "b81269f1-21d8-4f2e-b719-c2240a840d90",
-          use: "sig",
-          key_ops: ["verify"],
-          alg: "ES256",
-          ext: true,
-          crv: "P-256",
-          x: "M5Sjqn5zwC9Kl1zVfUUGvv9boQjCGd45G8sdopBExB4",
-          y: "P6IXMvA2WYXSHSOMTBH2jsw_9rrzGy89FjPf6oOsIxQ",
-        },
-        { kty: "oct", k: Buffer.from("a".repeat(32)).toString("base64url") },
-      ],
-    });
-  });
+  it.live(
+    "includes the default ES256 signing key and the oct JWT-secret fallback when no signing_keys_path is configured",
+    () =>
+      Effect.gen(function* () {
+        const config = baseConfig();
+        const jwks = yield* runLocalJwks(config, tempRoot.current, "a".repeat(32));
+        expect(yield* decodeJson(jwks)).toEqual({
+          keys: [
+            {
+              kty: "EC",
+              kid: "b81269f1-21d8-4f2e-b719-c2240a840d90",
+              use: "sig",
+              key_ops: ["verify"],
+              alg: "ES256",
+              ext: true,
+              crv: "P-256",
+              x: "M5Sjqn5zwC9Kl1zVfUUGvv9boQjCGd45G8sdopBExB4",
+              y: "P6IXMvA2WYXSHSOMTBH2jsw_9rrzGy89FjPf6oOsIxQ",
+            },
+            { kty: "oct", k: Buffer.from("a".repeat(32)).toString("base64url") },
+          ],
+        });
+      }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("publishes the public form of every signing key and omits the oct fallback", async () => {
-    const jwk = generateRsaJwk();
-    writeSigningKeys(tempRoot.current, [jwk]);
-    const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
-    const jwks = await runLocalJwks(config, tempRoot.current, "a".repeat(32));
-    const parsed = JSON.parse(jwks) as { keys: ReadonlyArray<Record<string, unknown>> };
+  it.live("publishes the public form of every signing key and omits the oct fallback", () =>
+    Effect.gen(function* () {
+      const jwk = generateRsaJwk();
+      yield* writeSigningKeys(tempRoot.current, [jwk]);
+      const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
+      const jwks = yield* runLocalJwks(config, tempRoot.current, "a".repeat(32));
+      const parsed = (yield* decodeJson(jwks)) as { keys: ReadonlyArray<Record<string, unknown>> };
 
-    expect(parsed.keys).toHaveLength(1);
-    expect(parsed.keys[0]).toMatchObject({
-      kty: "RSA",
-      kid: "test-rsa-kid",
-      n: jwk["n"],
-      e: jwk["e"],
-    });
-    expect(parsed.keys[0]).not.toHaveProperty("d");
-    expect(parsed.keys[0]).not.toHaveProperty("p");
-    expect(parsed.keys.some((key) => key["kty"] === "oct")).toBe(false);
-  });
+      expect(parsed.keys).toHaveLength(1);
+      expect(parsed.keys[0]).toMatchObject({
+        kty: "RSA",
+        kid: "test-rsa-kid",
+        n: jwk["n"],
+        e: jwk["e"],
+      });
+      expect(parsed.keys[0]).not.toHaveProperty("d");
+      expect(parsed.keys[0]).not.toHaveProperty("p");
+      expect(parsed.keys.some((key) => key["kty"] === "oct")).toBe(false);
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("preserves a configured signing key's use/ext and filters key_ops to verify-only", async () => {
-    const jwk = { ...generateRsaJwk(), use: "sig", ext: true, key_ops: ["sign", "verify"] };
-    writeSigningKeys(tempRoot.current, [jwk]);
-    const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
-    const jwks = await runLocalJwks(config, tempRoot.current, "a".repeat(32));
-    const parsed = JSON.parse(jwks) as { keys: ReadonlyArray<Record<string, unknown>> };
+  it.live("preserves a configured signing key's use/ext and filters key_ops to verify-only", () =>
+    Effect.gen(function* () {
+      const jwk = { ...generateRsaJwk(), use: "sig", ext: true, key_ops: ["sign", "verify"] };
+      yield* writeSigningKeys(tempRoot.current, [jwk]);
+      const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
+      const jwks = yield* runLocalJwks(config, tempRoot.current, "a".repeat(32));
+      const parsed = (yield* decodeJson(jwks)) as { keys: ReadonlyArray<Record<string, unknown>> };
 
-    expect(parsed.keys[0]).toMatchObject({ use: "sig", ext: true, key_ops: ["verify"] });
-  });
+      expect(parsed.keys[0]).toMatchObject({ use: "sig", ext: true, key_ops: ["verify"] });
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("falls back to the default ES256 signing key (not the configured file, not the oct fallback) when auth is disabled but signing_keys_path is set", async () => {
-    writeSigningKeys(tempRoot.current, [generateRsaJwk()]);
-    const config = baseConfig({
-      auth: { enabled: false, signing_keys_path: "signing_keys.json" },
-    });
-    const jwks = await runLocalJwks(config, tempRoot.current, "a".repeat(32));
-    expect(JSON.parse(jwks)).toEqual({
-      keys: [
-        {
-          kty: "EC",
-          kid: "b81269f1-21d8-4f2e-b719-c2240a840d90",
-          use: "sig",
-          key_ops: ["verify"],
-          alg: "ES256",
-          ext: true,
-          crv: "P-256",
-          x: "M5Sjqn5zwC9Kl1zVfUUGvv9boQjCGd45G8sdopBExB4",
-          y: "P6IXMvA2WYXSHSOMTBH2jsw_9rrzGy89FjPf6oOsIxQ",
-        },
-      ],
-    });
-  });
+  it.live(
+    "falls back to the default ES256 signing key (not the configured file, not the oct fallback) when auth is disabled but signing_keys_path is set",
+    () =>
+      Effect.gen(function* () {
+        yield* writeSigningKeys(tempRoot.current, [generateRsaJwk()]);
+        const config = baseConfig({
+          auth: { enabled: false, signing_keys_path: "signing_keys.json" },
+        });
+        const jwks = yield* runLocalJwks(config, tempRoot.current, "a".repeat(32));
+        expect(yield* decodeJson(jwks)).toEqual({
+          keys: [
+            {
+              kty: "EC",
+              kid: "b81269f1-21d8-4f2e-b719-c2240a840d90",
+              use: "sig",
+              key_ops: ["verify"],
+              alg: "ES256",
+              ext: true,
+              crv: "P-256",
+              x: "M5Sjqn5zwC9Kl1zVfUUGvv9boQjCGd45G8sdopBExB4",
+              y: "P6IXMvA2WYXSHSOMTBH2jsw_9rrzGy89FjPf6oOsIxQ",
+            },
+          ],
+        });
+      }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("throws an error when the signing keys file does not exist", async () => {
-    const config = baseConfig({ auth: { signing_keys_path: "missing.json" } });
-    await expect(runLocalJwks(config, tempRoot.current, "a".repeat(32))).rejects.toThrow(
-      "failed to read signing keys: ",
-    );
-  });
+  it.live("throws an error when the signing keys file does not exist", () =>
+    Effect.gen(function* () {
+      const config = baseConfig({ auth: { signing_keys_path: "missing.json" } });
+      expect(
+        (yield* Effect.flip(runLocalJwks(config, tempRoot.current, "a".repeat(32)))).message,
+      ).toContain("failed to read signing keys: ");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
-  it("throws an error when the signing keys file is malformed JSON", async () => {
-    const supabaseDir = join(tempRoot.current, "supabase");
-    mkdirSync(supabaseDir, { recursive: true });
-    writeFileSync(join(supabaseDir, "signing_keys.json"), "not valid json");
-    const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
-    await expect(runLocalJwks(config, tempRoot.current, "a".repeat(32))).rejects.toThrow(
-      "failed to decode signing keys: ",
-    );
-  });
+  it.live("throws an error when the signing keys file is malformed JSON", () =>
+    Effect.gen(function* () {
+      const supabaseDir = yield* join(tempRoot.current, "supabase");
+      yield* mkdirp(supabaseDir);
+      yield* writeFile(yield* join(supabaseDir, "signing_keys.json"), "not valid json");
+      const config = baseConfig({ auth: { signing_keys_path: "signing_keys.json" } });
+      expect(
+        (yield* Effect.flip(runLocalJwks(config, tempRoot.current, "a".repeat(32)))).message,
+      ).toContain("failed to decode signing keys: ");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
 
   describe("auth.third_party", () => {
     afterEach(() => {
       vi.restoreAllMocks();
     });
 
-    it("rejects an enabled third-party provider missing its required field", async () => {
-      const config = baseConfig({ auth: { third_party: { firebase: { enabled: true } } } });
-      await expect(runLocalJwks(config, WORKDIR, "a".repeat(32))).rejects.toThrow(
-        "Invalid config: auth.third_party.firebase is enabled but without a project_id.",
-      );
-    });
+    it.live("rejects an enabled third-party provider missing its required field", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ auth: { third_party: { firebase: { enabled: true } } } });
+        expect(
+          (yield* Effect.flip(runLocalJwks(config, WORKDIR, "a".repeat(32)))).message,
+        ).toContain(
+          "Invalid config: auth.third_party.firebase is enabled but without a project_id.",
+        );
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("rejects more than one enabled third-party provider", async () => {
-      const config = baseConfig({
-        auth: {
-          third_party: {
-            firebase: { enabled: true, project_id: "my-project" },
-            workos: { enabled: true, issuer_url: "https://issuer.example" },
+    it.live("rejects more than one enabled third-party provider", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({
+          auth: {
+            third_party: {
+              firebase: { enabled: true, project_id: "my-project" },
+              workos: { enabled: true, issuer_url: "https://issuer.example" },
+            },
           },
-        },
-      });
-      await expect(runLocalJwks(config, WORKDIR, "a".repeat(32))).rejects.toThrow(
-        "Invalid config: Only one third_party provider allowed to be enabled at a time.",
-      );
-    });
+        });
+        expect(
+          (yield* Effect.flip(runLocalJwks(config, WORKDIR, "a".repeat(32)))).message,
+        ).toContain(
+          "Invalid config: Only one third_party provider allowed to be enabled at a time.",
+        );
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("does not validate third-party providers when auth is disabled", async () => {
-      const remoteKeys = [{ kty: "RSA", kid: "firebase-key", n: "abc", e: "AQAB" }];
-      const issuerUrl = "https://securetoken.google.com/my-project";
-      const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-        const url =
-          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-        if (url === `${issuerUrl}/.well-known/openid-configuration`) {
-          return new Response(JSON.stringify({ jwks_uri: `${issuerUrl}/jwks.json` }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
-        }
-        if (url === `${issuerUrl}/jwks.json`) {
-          return new Response(JSON.stringify({ keys: remoteKeys }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
-        }
-        throw new Error(`unexpected fetch: ${url}`);
-      });
-      const config = baseConfig({
-        auth: {
-          enabled: false,
-          third_party: {
-            firebase: { enabled: true, project_id: "my-project" },
-            workos: { enabled: true, issuer_url: "https://issuer.example" },
+    it.live("does not validate third-party providers when auth is disabled", () =>
+      Effect.gen(function* () {
+        const remoteKeys = [{ kty: "RSA", kid: "firebase-key", n: "abc", e: "AQAB" }];
+        const issuerUrl = "https://securetoken.google.com/my-project";
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+          const url =
+            typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          if (url === `${issuerUrl}/.well-known/openid-configuration`) {
+            return Promise.resolve(
+              new Response(JSON.stringify({ jwks_uri: `${issuerUrl}/jwks.json` }), {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              }),
+            );
+          }
+          if (url === `${issuerUrl}/jwks.json`) {
+            return Promise.resolve(
+              new Response(JSON.stringify({ keys: remoteKeys }), {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              }),
+            );
+          }
+          return Promise.reject(new Error(`unexpected fetch: ${url}`));
+        });
+        const config = baseConfig({
+          auth: {
+            enabled: false,
+            third_party: {
+              firebase: { enabled: true, project_id: "my-project" },
+              workos: { enabled: true, issuer_url: "https://issuer.example" },
+            },
           },
-        },
-      });
-      const jwksJson = await runLocalJwks(config, WORKDIR, "a".repeat(32));
-      const jwks = JSON.parse(jwksJson) as { keys: ReadonlyArray<{ kid?: string }> };
-      expect(jwks.keys.some((key) => key.kid === "firebase-key")).toBe(true);
-      fetchMock.mockRestore();
-    });
+        });
+        const jwksJson = yield* runLocalJwks(config, WORKDIR, "a".repeat(32));
+        const jwks = (yield* decodeJson(jwksJson)) as { keys: ReadonlyArray<{ kid?: string }> };
+        expect(jwks.keys.some((key) => key.kid === "firebase-key")).toBe(true);
+        fetchMock.mockRestore();
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
 
-    it("does not attempt a remote JWKS fetch for an enabled third-party provider with an empty issuer_url", async () => {
-      const fetchMock = vi.spyOn(globalThis, "fetch");
-      const config = baseConfig({
-        auth: {
-          enabled: false,
-          third_party: { workos: { enabled: true, issuer_url: "" } },
-        },
-      });
-
-      const jwksJson = await runLocalJwks(config, WORKDIR, "a".repeat(32));
-      const jwks = JSON.parse(jwksJson) as { keys: ReadonlyArray<unknown> };
-
-      expect(fetchMock).not.toHaveBeenCalled();
-      expect(jwks.keys.length).toBeGreaterThan(0);
-      fetchMock.mockRestore();
-    });
-
-    it("fetches and includes the remote JWKS for an enabled third-party provider", async () => {
-      const remoteKeys = [{ kty: "RSA", kid: "remote-key", n: "abc", e: "AQAB" }];
-      const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-        const url =
-          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-        if (url === "https://issuer.example/.well-known/openid-configuration") {
-          return new Response(JSON.stringify({ jwks_uri: "https://issuer.example/jwks.json" }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
+    it.live(
+      "does not attempt a remote JWKS fetch for an enabled third-party provider with an empty issuer_url",
+      () =>
+        Effect.gen(function* () {
+          const fetchMock = vi.spyOn(globalThis, "fetch");
+          const config = baseConfig({
+            auth: {
+              enabled: false,
+              third_party: { workos: { enabled: true, issuer_url: "" } },
+            },
           });
-        }
-        if (url === "https://issuer.example/jwks.json") {
-          return new Response(JSON.stringify({ keys: remoteKeys }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
+
+          const jwksJson = yield* runLocalJwks(config, WORKDIR, "a".repeat(32));
+          const jwks = (yield* decodeJson(jwksJson)) as { keys: ReadonlyArray<unknown> };
+
+          expect(fetchMock).not.toHaveBeenCalled();
+          expect(jwks.keys.length).toBeGreaterThan(0);
+          fetchMock.mockRestore();
+        }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live("fetches and includes the remote JWKS for an enabled third-party provider", () =>
+      Effect.gen(function* () {
+        const remoteKeys = [{ kty: "RSA", kid: "remote-key", n: "abc", e: "AQAB" }];
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+          const url =
+            typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          if (url === "https://issuer.example/.well-known/openid-configuration") {
+            return Promise.resolve(
+              new Response(JSON.stringify({ jwks_uri: "https://issuer.example/jwks.json" }), {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              }),
+            );
+          }
+          if (url === "https://issuer.example/jwks.json") {
+            return Promise.resolve(
+              new Response(JSON.stringify({ keys: remoteKeys }), {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              }),
+            );
+          }
+          return Promise.reject(new Error(`unexpected fetch url: ${url}`));
+        });
+
+        const config = baseConfig({
+          auth: {
+            third_party: { workos: { enabled: true, issuer_url: "https://issuer.example" } },
+          },
+        });
+        const jwks = yield* runLocalJwks(config, WORKDIR, "a".repeat(32));
+        const parsed = (yield* decodeJson(jwks)) as {
+          keys: ReadonlyArray<Record<string, unknown>>;
+        };
+
+        expect(parsed.keys).toEqual(
+          expect.arrayContaining([expect.objectContaining({ kid: "remote-key" })]),
+        );
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live("publishes every custom issuer's keys after the named provider's", () =>
+      Effect.gen(function* () {
+        const keysByIssuer: Record<string, ReadonlyArray<Record<string, unknown>>> = {
+          "https://issuer.example": [{ kty: "RSA", kid: "workos-key", n: "abc", e: "AQAB" }],
+          "http://localhost:8080/realms/demo": [{ kty: "RSA", kid: "keycloak-key" }],
+          "https://zitadel.example": [{ kty: "RSA", kid: "zitadel-key" }],
+        };
+        vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+          const url =
+            typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          const discovery = url.endsWith("/.well-known/openid-configuration");
+          const issuer = discovery
+            ? url.slice(0, -"/.well-known/openid-configuration".length)
+            : url.slice(0, -"/jwks.json".length);
+          const body = discovery
+            ? { jwks_uri: `${issuer}/jwks.json` }
+            : { keys: keysByIssuer[issuer] };
+          return Promise.resolve(
+            new Response(JSON.stringify(body), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        });
+
+        const config = baseConfig({
+          auth: {
+            third_party: {
+              workos: { enabled: true, issuer_url: "https://issuer.example" },
+              custom: {
+                zitadel: { enabled: true, issuer_url: "https://zitadel.example" },
+                keycloak: { enabled: true, issuer_url: "http://localhost:8080/realms/demo" },
+              },
+            },
+          },
+        });
+        const jwks = (yield* decodeJson(yield* runLocalJwks(config, WORKDIR, "a".repeat(32)))) as {
+          keys: ReadonlyArray<{ kid?: string }>;
+        };
+
+        expect(jwks.keys.slice(0, 3).map((key) => key.kid)).toEqual([
+          "workos-key",
+          "keycloak-key",
+          "zitadel-key",
+        ]);
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live("names the custom issuer whose JWKS fetch fails", () =>
+      Effect.gen(function* () {
+        vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+          Promise.reject(new Error("oidc discovery failed")),
+        );
+
+        const config = baseConfig({
+          auth: {
+            third_party: {
+              custom: {
+                keycloak: { enabled: true, issuer_url: "http://localhost:8080/realms/demo" },
+              },
+            },
+          },
+        });
+        expect((yield* Effect.flip(runLocalJwks(config, WORKDIR, "a".repeat(32)))).message).toBe(
+          "auth.third_party.custom.keycloak: Failed to fetch http://localhost:8080/realms/demo/.well-known/openid-configuration",
+        );
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live(
+      "fails the whole resolution when the remote JWKS fetch fails, unlike functions serve's leniency",
+      () =>
+        Effect.gen(function* () {
+          vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+            Promise.reject(new Error("oidc discovery failed")),
+          );
+
+          const config = baseConfig({
+            auth: {
+              third_party: { workos: { enabled: true, issuer_url: "https://issuer.example" } },
+            },
           });
-        }
-        throw new Error(`unexpected fetch url: ${url}`);
-      });
-
-      const config = baseConfig({
-        auth: { third_party: { workos: { enabled: true, issuer_url: "https://issuer.example" } } },
-      });
-      const jwks = await runLocalJwks(config, WORKDIR, "a".repeat(32));
-      const parsed = JSON.parse(jwks) as { keys: ReadonlyArray<Record<string, unknown>> };
-
-      expect(parsed.keys).toEqual(
-        expect.arrayContaining([expect.objectContaining({ kid: "remote-key" })]),
-      );
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-    });
-
-    it("fails the whole resolution when the remote JWKS fetch fails, unlike functions serve's leniency", async () => {
-      vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
-        throw new Error("oidc discovery failed");
-      });
-
-      const config = baseConfig({
-        auth: { third_party: { workos: { enabled: true, issuer_url: "https://issuer.example" } } },
-      });
-      await expect(runLocalJwks(config, WORKDIR, "a".repeat(32))).rejects.toThrow(
-        "Failed to fetch https://issuer.example/.well-known/openid-configuration",
-      );
-    });
+          expect(
+            (yield* Effect.flip(runLocalJwks(config, WORKDIR, "a".repeat(32)))).message,
+          ).toContain("Failed to fetch https://issuer.example/.well-known/openid-configuration");
+        }).pipe(Effect.provide(BunServices.layer)),
+    );
   });
 });

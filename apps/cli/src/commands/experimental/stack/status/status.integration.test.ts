@@ -1,10 +1,22 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Layer, Option, Redacted, Schema, Stream } from "effect";
+import {
+  Cause,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Redacted,
+  Schema,
+  Stream,
+} from "effect";
 import {
   type Observation,
   type PlannedInstance,
   type ServiceCreation,
+  type ServiceCreationInput,
   type StackCredentials,
   StackError,
 } from "@supabase/stack/effect";
@@ -15,7 +27,12 @@ import {
   mockTelemetryStateTracked,
 } from "../../../../../tests/helpers/command-mocks.ts";
 import { runtimeInfoLayer } from "../../../../shared/runtime/runtime-info.layer.ts";
-import { StackApi, StackTargetResolver } from "../stack.shared.ts";
+import {
+  StackApi,
+  stackApiLayer,
+  StackTargetResolver,
+  stackTargetResolverLayer,
+} from "../../../../command-internal/stack-target.ts";
 import type { StackStatusFlags } from "./status.command.ts";
 import { stackStatus } from "./status.handler.ts";
 import { selection } from "../../../../../tests/helpers/pins.ts";
@@ -23,6 +40,7 @@ import { seedLock } from "../../../../../tests/helpers/stack-lock.ts";
 import { cliConfigValuesTestLayer } from "../../../../../tests/helpers/config-values-layer.ts";
 
 const stackId = "a".repeat(64);
+const live = Layer.provideMerge(stackApiLayer, Layer.merge(BunServices.layer, BunCrypto.layer));
 type StatusOutputFormat = "text" | "json" | "stream-json";
 type OpenedStack = Effect.Success<ReturnType<(typeof StackApi.Service)["open"]>>;
 type StackInstance = Effect.Success<OpenedStack["services"]["list"]>[number];
@@ -99,7 +117,6 @@ const StatusEndpointsReport = Schema.Struct({
 });
 const flags = (input?: Partial<StackStatusFlags>): StackStatusFlags => ({
   stack: Option.none(),
-  stackId: Option.none(),
   env: false,
   overrideName: [],
   ...input,
@@ -163,6 +180,7 @@ const makeStack = (
   credentials: StackCredentials = savedCredentials,
   planned: ReadonlyArray<PlannedInstance> = [],
   credentialsUnavailable = false,
+  requested: Array<ServiceCreationInput> = [],
 ): OpenedStack => ({
   id: stackId,
   services: {
@@ -170,13 +188,19 @@ const makeStack = (
     get: (_id) => Effect.die("unused"),
     list: Effect.succeed([...services]),
   },
+  listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
+  apiTls: { get: Effect.undefined },
   credentials: {
     get: credentialsUnavailable
       ? Effect.fail(new StackError({ operation: "credentials", message: "owner unreachable" }))
       : Effect.succeed(credentials),
   },
   composition: {
-    plan: () => Effect.succeed(planned),
+    plan: (creations) =>
+      Effect.sync(() => {
+        requested.push(...creations);
+        return planned;
+      }),
     supabase: (_services, _options) => Effect.die("unused"),
     configure: (_config) => Effect.die("unused"),
     describe: Effect.succeed({ members: [...members], dependencies: [] }),
@@ -203,6 +227,7 @@ const runStatus = (input: {
   readonly credentialsUnavailable?: boolean;
   readonly planned?: ReadonlyArray<PlannedInstance>;
   readonly flags?: StackStatusFlags;
+  readonly saved?: ReadonlyArray<{ readonly id: string; readonly creation: ServiceCreation }>;
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -226,16 +251,18 @@ const runStatus = (input: {
       );
       yield* fs.writeFileString(
         `${root}/supabase/functions/.env`,
-        'PRIVATE_KEY="-----BEGIN KEY-----\nsecret\n-----END KEY-----"\n',
+        'PRIVATE_KEY="-----BEGIN KEY-----\nsecret\n-----END KEY-----"\nSUPABASE_SKIP=x\n',
       );
     }
     const projectRoot = root;
+    const requested: Array<ServiceCreationInput> = [];
     const stack = makeStack(
       input.services,
       input.members ?? input.services.map(({ id }) => ({ id, activation: "lazy" as const })),
       input.stackCredentials,
       input.planned,
       input.credentialsUnavailable ?? false,
+      requested,
     );
     const definition = {
       id: stackId,
@@ -245,10 +272,12 @@ const runStatus = (input: {
         stackName: "status-stack",
       },
       runtime: "native" as const,
-      instances: input.services.map(({ id, service }) => ({
-        id,
-        creation: service === "database" ? database : rest,
-      })),
+      instances:
+        input.saved ??
+        input.services.map(({ id, service }) => ({
+          id,
+          creation: service === "database" ? database : rest,
+        })),
       composition: { members: input.members ?? [], dependencies: [] },
       lifetime: "detached" as const,
     };
@@ -279,13 +308,14 @@ const runStatus = (input: {
       mockCommandSettings({ workdir: projectRoot, supabaseHome: root }),
       cliConfigValuesTestLayer,
       BunServices.layer,
+      BunCrypto.layer,
       runtimeInfoLayer,
     );
     if (input.config === "explicit" || input.config === "multiline-functions-env")
       yield* seedLock(root).pipe(Effect.provide(layer));
     const effect = stackStatus(input.flags ?? flags()).pipe(Effect.provide(layer));
-    return { effect, out, root };
-  }).pipe(Effect.provide(BunServices.layer));
+    return { effect, out, root, requested };
+  }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
 
 it.effect("renders connections and a services summary without internal IDs", () =>
   Effect.gen(function* () {
@@ -693,12 +723,9 @@ it.effect("omits Storage S3 details for a Storage member saved without S3 keys",
   }),
 );
 
-for (const { functionsMember, status } of [
-  { functionsMember: false, status: "unchanged" },
-  { functionsMember: true, status: "unavailable" },
-] as const)
+for (const functionsMember of [false, true])
   it.effect(
-    `reports ${status} drift for a multiline Functions dotenv when Functions is ${functionsMember ? "" : "not "}a member`,
+    `reports unchanged drift for a multiline Functions dotenv when Functions is ${functionsMember ? "" : "not "}a member`,
     () =>
       Effect.gen(function* () {
         const services = [
@@ -717,9 +744,40 @@ for (const { functionsMember, status } of [
         });
         yield* run.effect;
         const result = run.out.messages.find((message) => message.type === "success")?.data;
-        expect(result).toMatchObject({ config_drift: { status } });
+        expect(result).toMatchObject({ config_drift: { status: "unchanged" } });
+        expect(run.out.stderrText).not.toContain("Env name cannot start with SUPABASE_");
+        const requested = run.requested.find(({ service }) => service === "functions");
+        expect(requested?.service === "functions" && requested.config.env).toEqual(
+          functionsMember ? { PRIVATE_KEY: "-----BEGIN KEY-----\nsecret\n-----END KEY-----" } : {},
+        );
       }),
   );
+
+it.effect("plans drift with the saved debug mode of a debug-started stack", () =>
+  Effect.gen(function* () {
+    const saved: ServiceCreation = { ...functions, config: { ...functions.config, debug: true } };
+    const run = yield* runStatus({
+      services: [
+        makeService({ id: "database-id", creation: database, statusCalls: { value: 0 } }),
+        makeService({ id: "functions-id", creation: saved, statusCalls: { value: 0 } }),
+      ],
+      members: [
+        { id: "database-id", activation: "eager" },
+        { id: "functions-id", activation: "eager" },
+      ],
+      saved: [
+        { id: "database-id", creation: database },
+        { id: "functions-id", creation: saved },
+      ],
+      config: "multiline-functions-env",
+      reachable: false,
+      outputFormat: "json",
+    });
+    yield* run.effect;
+    const requested = run.requested.find(({ service }) => service === "functions");
+    expect(requested?.service === "functions" && requested.config.debug).toBe(true);
+  }),
+);
 
 it.effect("reports unavailable owner and does not query service status", () =>
   Effect.gen(function* () {
@@ -738,6 +796,70 @@ it.effect("reports unavailable owner and does not query service status", () =>
     expect(run.out.stdoutText).toMatch(/database +│ unavailable · lazy +│/u);
     expect(statusCalls.value).toBe(0);
   }),
+);
+
+it.live("names the stacks a project had before `git init` and selects one by the hinted ID", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const api = yield* StackApi;
+    const home = yield* fs
+      .makeTempDirectoryScoped({ prefix: "stack-status-" })
+      .pipe(Effect.flatMap(fs.realPath));
+    const app = path.join(home, "app");
+    const elsewhere = path.join(home, "elsewhere");
+    yield* fs.makeDirectory(app);
+    yield* fs.makeDirectory(elsewhere);
+    const create = (projectRoot: string, name?: string) =>
+      api.create({
+        stateRoot: path.join(home, "stacks"),
+        cacheRoot: path.join(home, "cache", "stack"),
+        projectRoot,
+        runtime: "native",
+        ...(name === undefined ? {} : { name }),
+      });
+    const hexName = "c0ffee".repeat(4);
+    const before = yield* create(app);
+    const hexNamed = yield* create(app, hexName);
+    yield* create(elsewhere);
+    for (const dir of ["objects", "refs"])
+      yield* fs.makeDirectory(path.join(app, ".git", dir), { recursive: true });
+    yield* fs.writeFileString(path.join(app, ".git", "HEAD"), "ref: refs/heads/main\n");
+
+    const status = (stack?: string) => {
+      const out = mockOutput({ format: "text" });
+      const layer = Layer.mergeAll(
+        stackTargetResolverLayer,
+        out.layer,
+        mockTelemetryStateTracked().layer,
+        cliConfigValuesTestLayer,
+        runtimeInfoLayer,
+      ).pipe(
+        Layer.provideMerge(mockCommandSettings({ workdir: app, supabaseHome: home })),
+        Layer.provideMerge(live),
+      );
+      return stackStatus(flags(stack === undefined ? {} : { stack: Option.some(stack) })).pipe(
+        Effect.provide(layer),
+        Effect.as(out),
+      );
+    };
+    const hint = (id: string) => `--stack ${id.slice(0, 8)} (ordinary-workspace)`;
+
+    expect(yield* Effect.flip(status())).toMatchObject({
+      reason: "not-found",
+      message: "No managed stack exists for the selected project.",
+      suggestion: `This project has stacks on other branches: ${hint(before.id)}. Rerun with one of them, or run supabase stack start to create one for this branch.`,
+    });
+    const hexError = yield* Effect.flip(status(hexName));
+    expect(hexError).toMatchObject({
+      reason: "not-found",
+      message: `No managed stack named "${hexName}" exists for this project.`,
+    });
+    expect(hexError.suggestion).toContain(`stacks on other branches: ${hint(hexNamed.id)}.`);
+
+    const selected = yield* status(before.id.slice(0, 8));
+    expect(selected.stdoutText).toMatch(/^Stack default · unavailable · /u);
+  }).pipe(Effect.provide(live)),
 );
 
 it.effect("rejects environment export when the owner is unavailable", () =>

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -11,6 +11,7 @@ import {
   mockShadowContainerCliSpawner,
   shadowCacheDisabledLayer,
   useTempWorkdir,
+  withEmptyConfigEnv,
 } from "../../../../tests/helpers/command-mocks.ts";
 import { configValuesLayer } from "../../../../tests/helpers/config-values-layer.ts";
 import { mockOutput, mockRuntimeInfo } from "../../../../tests/helpers/mocks.ts";
@@ -28,7 +29,9 @@ import {
 } from "../../../command-internal/db-connection.service.ts";
 import { DockerRun } from "../../../command-internal/docker-run.service.ts";
 import { dockerfileServiceImageRaw } from "../../../shared/services/dockerfile-images.ts";
+import { LocalDockerEngine } from "../../../command-internal/db-bootstrap/local-db-running.ts";
 import { SUGGEST_DOCKER_INSTALL } from "../../../command-internal/docker-suggest.ts";
+import { StackApi } from "../../../command-internal/stack-api.ts";
 import { stackBackendLayer } from "../../../command-internal/stack-backend.ts";
 import { DeclarativeShadowDbError } from "./pgdelta.errors.ts";
 import { declarativeSeamLayer } from "./pgdelta.seam.layer.ts";
@@ -53,28 +56,31 @@ const pgTag = vi.hoisted(() => {
   return match[1];
 });
 
-vi.mock("@supabase/stack/internal/artifacts", () => {
-  const digest = "d348483ad1141c54bfb4eaae801f5385fe1c2970fc106f95f531b5247092d52c";
-  const nativePin = { archive: digest, manifest: digest };
-  return {
-    catalogPins: () => [
-      {
-        service: "database",
-        sourceService: "postgres",
-        pin: {
-          upstreamVersion: pgTag,
-          revision: 0,
-          image: `ghcr.io/supabase/cli/postgres:${pgTag}-r0@sha256:${digest}`,
-          natives: {
-            "darwin-arm64": nativePin,
-            "linux-amd64": nativePin,
-            "linux-arm64": nativePin,
+vi.mock("@supabase/stack/internal/artifacts", (importOriginal) =>
+  importOriginal<typeof import("@supabase/stack/internal/artifacts")>().then((actual) => {
+    const digest = "d348483ad1141c54bfb4eaae801f5385fe1c2970fc106f95f531b5247092d52c";
+    const nativePin = { archive: digest, manifest: digest };
+    return {
+      ...actual,
+      catalogPins: () => [
+        {
+          service: "database",
+          sourceService: "postgres",
+          pin: {
+            upstreamVersion: pgTag,
+            revision: 0,
+            image: `ghcr.io/supabase/cli/postgres:${pgTag}-r0@sha256:${digest}`,
+            natives: {
+              "darwin-arm64": nativePin,
+              "linux-amd64": nativePin,
+              "linux-arm64": nativePin,
+            },
           },
         },
-      },
-    ],
-  };
-});
+      ],
+    };
+  }),
+);
 
 /**
  * Integration coverage for the fully-native `declarativeSeamLayer`: `generate`/`sync`'s own
@@ -107,7 +113,7 @@ function fakeShadowDbConnection() {
   return { layer };
 }
 
-/** The shadow's own PG15+ one-shot platform-baseline job(s). */
+/** The shadow's own one-shot platform-baseline job(s). */
 function fakeShadowSetupDocker() {
   const layer = Layer.succeed(DockerRun, {
     run: () => Effect.die("run unused"),
@@ -126,7 +132,12 @@ function setup(
     readonly dbInspectFailsWith?: string;
     readonly dbInspectImage?: string;
     readonly stackBackend?: boolean;
+    /** The Engine API's answer for an existing local db container. */
+    readonly dbContainer?: { readonly running: boolean; readonly status: string };
     readonly env?: Readonly<Record<string, string>>;
+    /** `--stack`, and the project stacks the stack API reports. */
+    readonly stack?: string;
+    readonly stackApi?: Layer.Layer<StackApi>;
   } = {},
 ) {
   const out = mockOutput();
@@ -137,14 +148,30 @@ function setup(
   });
   const dbConnection = fakeShadowDbConnection();
   const docker = fakeShadowSetupDocker();
-  const cliSettings = mockCommandSettings({ workdir, projectId: Option.none() });
+  const cliSettings = mockCommandSettings({
+    workdir,
+    projectId: Option.none(),
+    ...(opts.stack === undefined ? {} : { stack: opts.stack }),
+  });
 
   // Every service `declarativeSeamLayer` needs must be provided directly into `seam`
-  // itself — the "provide doesn't share to siblings inside Layer.mergeAll" rule (legacy
-  // CLAUDE.md item 5) applies here too: `out.layer`/`mockRuntimeInfo()`/the global-flag
+  // itself — the "provide doesn't share to siblings inside Layer.mergeAll" rule
+  // applies here too: `out.layer`/`mockRuntimeInfo()`/the global-flag
   // `Layer.succeed`s below are ALSO listed as `layer`'s own top-level members (so the test
   // body itself can resolve `Output`/etc.), but that doesn't satisfy `seam`'s OWN identical
   // requirements as a sibling entry in the same merge.
+  const { dbContainer } = opts;
+  const engine =
+    dbContainer === undefined
+      ? mockLocalDockerEngineUnavailableLayer
+      : Layer.succeed(LocalDockerEngine, {
+          inspectContainer: () =>
+            Effect.succeedSome({
+              exists: true as const,
+              running: dbContainer.running,
+              status: dbContainer.status,
+            }),
+        });
   const seam = declarativeSeamLayer.pipe(
     Layer.provide(configValuesLayer({ output: out.layer, env: opts.env })),
     Layer.provide(cliSettings),
@@ -157,18 +184,20 @@ function setup(
     Layer.provide(Layer.succeed(ExperimentalFlag, false)),
     Layer.provide(Layer.succeed(DebugFlag, false)),
     Layer.provide(Layer.succeed(CliArgs, { args: [] })),
-    // The fake `ChildProcessSpawner` must be provided BEFORE the real `BunServices.layer`
-    // fallback below, so it wins over the real one for whatever `ChildProcessSpawner`
-    // `seam` itself resolves — `Layer.provide` fully resolves each requirement it can
-    // satisfy as it's applied, so `BunServices.layer` only ever fills in `FileSystem`/`Path`.
+    // The fake `ChildProcessSpawner` must be provided before the real `BunServices.layer` and
+    // `BunCrypto.layer` fallback below, so it wins for whatever `ChildProcessSpawner` `seam`
+    // resolves — `Layer.provide` resolves each requirement as it's applied, so the fallback only
+    // fills the remaining platform services (`FileSystem`, `Path`) and crypto (`Digest`, `SecureRandom`).
     Layer.provide(shadowSpawner.layer),
-    Layer.provide(mockLocalDockerEngineUnavailableLayer),
+    Layer.provide(engine),
+    Layer.provide(opts.stackApi ?? Layer.empty),
     Layer.provide(unusedStackServices),
-    Layer.provide(BunServices.layer),
+    Layer.provide([BunServices.layer, BunCrypto.layer]),
   );
 
   const layer = Layer.mergeAll(
     BunServices.layer,
+    BunCrypto.layer,
     out.layer,
     shadowSpawner.layer,
     dbConnection.layer,
@@ -211,6 +240,78 @@ describe("declarativeSeamLayer.ensureLocalDatabaseStarted", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+});
+
+describe("declarativeSeamLayer.ensureLocalDatabaseStarted under a selected stack", () => {
+  it.effect("fails instead of creating a --stack that does not exist", () => {
+    const { layer } = setup(tmp.current, {
+      stackBackend: true,
+      stack: "typo",
+      stackApi: Layer.succeed(StackApi, {
+        create: () => Effect.die("a missing selected stack must not be created"),
+        open: () => Effect.die("unused"),
+        discover: () => Effect.die("unused"),
+        find: () => Effect.succeedNone,
+        findDeleted: () => Effect.die("unused"),
+      }),
+    });
+    return Effect.gen(function* () {
+      const seam = yield* DeclarativeSeam;
+      const error = yield* seam.ensureLocalDatabaseStarted.pipe(Effect.flip);
+      expect(error.message).toContain('The local stack "typo" does not exist for this project.');
+      expect(error.suggestion).toBe("Run supabase start --stack typo.");
+    }).pipe(Effect.provide(layer));
+  });
+});
+
+describe("declarativeSeamLayer.ensureLocalDatabaseStarted with an existing db container", () => {
+  beforeEach(() => {
+    vi.stubEnv("BITBUCKET_CLONE_DIR", undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const writeProjectId = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.makeDirectory(path.join(tmp.current, "supabase"), { recursive: true });
+    yield* fs.writeFileString(
+      path.join(tmp.current, "supabase", "config.toml"),
+      'project_id = "seam-existing"\n',
+    );
+  });
+
+  it.effect.each(["exited", "created"] as const)(
+    "replaces a db container left %s with a fresh start instead of treating it as running",
+    (status) => {
+      const { layer, shadowSpawned } = setup(tmp.current, {
+        dbContainer: { running: false, status },
+      });
+      return Effect.gen(function* () {
+        yield* writeProjectId;
+        const seam = yield* DeclarativeSeam;
+        yield* seam.ensureLocalDatabaseStarted;
+        expect(
+          shadowSpawned.filter((s) => s.args[0] === "container" && s.args[1] === "rm"),
+        ).toEqual([{ args: ["container", "rm", "-f", "supabase_db_seam-existing"] }]);
+        const create = shadowSpawned.find((s) => s.args[0] === "create");
+        expect(create?.args[create.args.indexOf("--name") + 1]).toBe("supabase_db_seam-existing");
+      }).pipe(Effect.provide(layer), withEmptyConfigEnv);
+    },
+  );
+
+  it.effect("leaves a running db container untouched", () => {
+    const { layer, shadowSpawned } = setup(tmp.current, {
+      dbContainer: { running: true, status: "running" },
+    });
+    return Effect.gen(function* () {
+      yield* writeProjectId;
+      const seam = yield* DeclarativeSeam;
+      yield* seam.ensureLocalDatabaseStarted;
+      expect(shadowSpawned).toEqual([]);
+    }).pipe(Effect.provide(layer));
+  });
 });
 
 describe("declarativeSeamLayer.ensureLocalPostgresImageCurrent", () => {
@@ -287,6 +388,19 @@ describe("declarativeSeamLayer.ensureLocalPostgresImageCurrent", () => {
     // The exact image (release version and digest) the fixture catalog pins at r0.
     const { layer } = setup(dir, {
       dbInspectImage: `ghcr.io/supabase/cli/postgres:${pgTag}-r0@sha256:d348483ad1141c54bfb4eaae801f5385fe1c2970fc106f95f531b5247092d52c`,
+    });
+    return Effect.gen(function* () {
+      const seam = yield* DeclarativeSeam;
+      const exit = yield* seam.ensureLocalPostgresImageCurrent.pipe(Effect.exit);
+      expect(Exit.isSuccess(exit)).toBe(true);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("passes when a slim container was pulled from the ECR Public mirror", () => {
+    vi.stubEnv("SUPABASE_USE_SLIM_IMAGES", "true");
+    const dir = tmp.current;
+    const { layer } = setup(dir, {
+      dbInspectImage: `public.ecr.aws/supabase/cli/postgres:${pgTag}-r0@sha256:d348483ad1141c54bfb4eaae801f5385fe1c2970fc106f95f531b5247092d52c`,
     });
     return Effect.gen(function* () {
       const seam = yield* DeclarativeSeam;

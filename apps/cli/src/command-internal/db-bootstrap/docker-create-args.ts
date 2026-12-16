@@ -23,6 +23,8 @@ interface StartHealthcheckSpec {
   readonly retries?: number;
   /** Emitted as `--health-start-period <n>s`; omitted when unset. */
   readonly startPeriodSeconds?: number;
+  /** Emitted as `--health-start-interval <n>s`; see {@link applyHealthStartInterval}. */
+  readonly startIntervalSeconds?: number;
 }
 
 /** One `-p <hostPort>:<containerPort>[/<protocol>]` entry. */
@@ -170,13 +172,13 @@ function shellQuoteArg(arg: string): string {
  * Converts a healthcheck `Test` array into the single string `docker create --health-cmd`
  * expects — there's no CLI equivalent for an exec-form test, so a `["CMD-SHELL", script]` test
  * forwards unmodified, and a `["CMD", ...args]` test has each argument shell-quoted (see
- * {@link shellQuoteArg}) and joined with spaces so Docker's own `/bin/sh -c` re-splits it back
- * into the same argv.
+ * {@link shellQuoteArg}) and joined with spaces after `exec` so Docker's own `/bin/sh -c`
+ * re-splits it back into the same argv and replaces itself with the probe.
  */
 export function buildHealthCmdArg(test: ReadonlyArray<string>): string {
   const [mode, ...rest] = test;
   if (mode === "CMD-SHELL") return rest[0] ?? "";
-  return rest.map(shellQuoteArg).join(" ");
+  return `exec ${rest.map(shellQuoteArg).join(" ")}`;
 }
 
 function formatPortBindingFlag(port: StartPortBindingSpec): string {
@@ -202,6 +204,12 @@ function buildHealthcheckArgs(healthcheck: StartHealthcheckSpec): ReadonlyArray<
   }
   if (healthcheck.startPeriodSeconds !== undefined) {
     args.push("--health-start-period", formatDockerDurationSeconds(healthcheck.startPeriodSeconds));
+  }
+  if (healthcheck.startIntervalSeconds !== undefined) {
+    args.push(
+      "--health-start-interval",
+      formatDockerDurationSeconds(healthcheck.startIntervalSeconds),
+    );
   }
   return args;
 }
@@ -286,5 +294,28 @@ export function applyBitbucketStartContainerFilter(
     ...spec,
     binds: spec.binds.filter((bind) => isBindMountSource(bindMountSpecSource(bind))),
     securityOpt: [],
+  };
+}
+
+/* Docker returns to `--health-interval` after the first pass or the end of the start period. */
+const HEALTH_START_INTERVAL_SECONDS = 1;
+/* The start interval only runs inside a start period, whose failures do not count. One steady
+   interval keeps `unhealthy` where it was, or one interval later if a slow probe straddles it. */
+const HEALTH_START_PERIOD_SECONDS = 10;
+
+/* Runs a container's first health checks right after it starts instead of a full interval later.
+   `supported` comes from `dockerSupportsHealthStartInterval`; without it the spec is unchanged. */
+export function applyHealthStartInterval(
+  spec: StartContainerSpec,
+  supported: boolean,
+): StartContainerSpec {
+  if (!supported || spec.healthcheck === undefined) return spec;
+  return {
+    ...spec,
+    healthcheck: {
+      ...spec.healthcheck,
+      startPeriodSeconds: spec.healthcheck.startPeriodSeconds ?? HEALTH_START_PERIOD_SECONDS,
+      startIntervalSeconds: HEALTH_START_INTERVAL_SECONDS,
+    },
   };
 }

@@ -309,15 +309,15 @@ export const checkScannerBufferSize = <E>(
 
 /**
  * Renders a `^` caret line under the error position of a failing statement. `pos` is the
- * server's 1-based error cursor, measured in UTF-8 bytes, so multibyte statements shift the caret
- * correctly. The caret line replaces every line after the error line. Position 0 (absent), a
+ * server's 1-based error cursor, measured in characters (code points), not UTF-8 bytes or UTF-16
+ * units. The caret line replaces every line after the error line. Position 0 (absent), a
  * position past the end of the statement, or one landing exactly on a line break leave the
  * statement untouched.
  */
 export const markError = (stat: string, pos: number): string => {
   const lines = stat.split("\n");
   for (const [j, line] of lines.entries()) {
-    const c = utf8ByteLength(line);
+    const c = [...line].length;
     if (pos > c) {
       pos -= c + 1;
       continue;
@@ -337,15 +337,11 @@ const TYPE_NAME_PATTERN = /type "([^"]+)" does not exist/;
 
 /**
  * Renders a failed statement's error context: the `^` caret under the server-reported error
- * position, the `Detail` line when present, the SQLSTATE-42704 extension hint, then
+ * position, the `Detail` line when present, the SQLSTATE-42704 or 25P01 hint, then
  * `At statement: <index>` and the caret-marked statement text. The structured `detail`/`position`
  * fields are only set by the driver for real server error responses.
- *
- * Exported so any caller that runs a raw batch-equivalent statement set outside a migration file
- * (e.g. `resetRecreateDatabases`'s PG14 `DROP`/`CREATE DATABASE` statements) gets the same rich
- * error context instead of the bare driver error.
  */
-export const formatExecBatchError = (e: DbExecError, index: number, stat: string): Error => {
+const formatExecBatchError = (e: DbExecError, index: number, stat: string): Error => {
   const marked = markError(stat, e.position ?? 0);
   const msg: Array<string> = [];
   if (e.detail !== undefined && e.detail.length > 0) {
@@ -359,6 +355,12 @@ export const formatExecBatchError = (e: DbExecError, index: number, stat: string
     msg.push("      Use schema-qualified type references to avoid this error:");
     msg.push(`        CREATE TABLE example (col extensions.${typeName});`);
     msg.push("      Learn more: supabase migration new --help");
+  }
+  if (e.code === "25P01") {
+    msg.push("");
+    msg.push("Hint: This statement must run inside an explicit BEGIN; ... COMMIT; block;");
+    msg.push("      the CLI adds none. Review any existing transaction boundaries.");
+    msg.push("      Move each non-transactional statement (e.g. VACUUM) to its own file.");
   }
   msg.push(`At statement: ${index}`, marked);
   return formattedExecBatchFailure(`${errorMessage(e)}\n${msg.join("\n")}`, e);

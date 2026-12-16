@@ -226,10 +226,19 @@ export const exerciseMetadataAndPooler = Effect.fn("WholeStack.exerciseMetadataA
       const metadataBody = yield* metadata.text;
       if (metadata.status !== 200 || !metadataBody.includes("whole_stack_items"))
         return yield* Effect.die(`Pgmeta did not return the fixture table: ${metadata.status}`);
+      // A cold Studio image can take longer to prepare than the traffic wake budget allows;
+      // preparing it first keeps the request below exercising only the lazy wake.
+      yield* service(fixture, "studio").prepare;
       const studioRequest = HttpClientRequest.setHeader(
         "authorization",
         `Bearer ${token}`,
-      )(HttpClientRequest.get(`${studioUrl}/api/platform/pg-meta/default/tables`));
+      )(
+        HttpClientRequest.post(`${studioUrl}/api/platform/pg-meta/default/query`).pipe(
+          HttpClientRequest.bodyJsonUnsafe({
+            query: "select table_name from information_schema.tables where table_schema = 'public'",
+          }),
+        ),
+      );
       const studio = yield* execute(studioRequest);
       const studioBody = yield* studio.text;
       if (studio.status >= 400 || !studioBody.includes("whole_stack_items"))

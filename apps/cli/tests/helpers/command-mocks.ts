@@ -1,18 +1,22 @@
 import { legacyProjectStateLayer } from "../../src/shared/config/legacy-project-state.layer.ts";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
-import { BunServices } from "@effect/platform-bun";
-import { type ApiClient, makeApiClient, type SupabaseApiConfigError } from "@supabase/api/effect";
+import { BunCrypto, BunFileSystem, BunPath, BunServices } from "@effect/platform-bun";
+import {
+  type ApiClient,
+  makeApiClient,
+  type SupabaseApiConfigError,
+  type SupabaseApiError,
+} from "@supabase/api/effect";
 import {
   ConfigProvider,
   Effect,
   FileSystem,
   Layer,
   Option,
+  Path,
   Predicate,
   Redacted,
+  Schema,
   Sink,
   Stream,
 } from "effect";
@@ -53,10 +57,8 @@ import {
   LoginVerificationError,
 } from "../../src/commands/login/login.errors.ts";
 import { CommandSettings } from "../../src/config/command-settings.service.ts";
-import {
-  PGDATA_BASELINE_MARKER_NAME,
-  PGDATA_PATH,
-} from "../../src/command-internal/db-bootstrap/pgdata-snapshot.ts";
+import { PGDATA_BASELINE_MARKER_NAME } from "../../src/command-internal/db-bootstrap/pgdata-snapshot.ts";
+import { POSTGRES_DATA_DIR } from "../../src/command-internal/db-bootstrap/postgres.service.ts";
 import { projectRefLayer } from "../../src/config/project-ref.layer.ts";
 import { commandTargetLayer } from "../../src/shared/output/command-target.layer.ts";
 import { LocalDockerEngine } from "../../src/command-internal/db-bootstrap/local-db-running.ts";
@@ -66,6 +68,10 @@ import { CliArgs } from "../../src/shared/cli/cli-args.service.ts";
 import { commandRuntimeLayer } from "../../src/shared/runtime/command-runtime.layer.ts";
 import type { Stdin } from "../../src/shared/runtime/stdin.service.ts";
 import { OutputFlag } from "../../src/command-internal/global-flags.ts";
+import {
+  type StackSelectorFlags,
+  stackSelectorFlagsLayer,
+} from "../../src/command-internal/stack-target.ts";
 import type { Output } from "../../src/shared/output/output.service.ts";
 import type { ProcessControl } from "../../src/shared/runtime/process-control.service.ts";
 import type { RuntimeInfo } from "../../src/shared/runtime/runtime-info.service.ts";
@@ -80,6 +86,13 @@ import {
   mockTty,
   processEnvLayer,
 } from "./mocks.ts";
+import { EXEC_FAILED_STATE } from "./docker-health.ts";
+
+const hostPath = Effect.runSync(Path.Path.pipe(Effect.provide(BunPath.layer)));
+
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const encodeUnknownJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const encodeJson = (value: unknown) => encodeUnknownJson(value).pipe(Effect.orDie);
 
 // Fixtures shared across every native-port integration test. Centralized so a change to the
 // project-ref schema (e.g. updated length) only needs to update one constant.
@@ -103,7 +116,7 @@ export const mockLinkedProjectCacheLayer = Layer.succeed(LinkedProjectCache, {
  * socket. Direct-path tests provide their own definitive `LocalDockerEngine`.
  */
 export const mockLocalDockerEngineUnavailableLayer = Layer.succeed(LocalDockerEngine, {
-  containerExists: () => Effect.succeed(Option.none()),
+  inspectContainer: () => Effect.succeedNone,
 });
 
 export const mockTelemetryStateLayer = Layer.succeed(TelemetryState, {
@@ -185,11 +198,9 @@ export function mockCommandCredentialsTracked(
       Effect.gen(function* () {
         deletedRefs.push(projectRef);
         if (opts.deleteFails === true) {
-          return yield* Effect.fail(
-            new CredentialDeleteError({
-              message: "failed to delete project credential: permission denied",
-            }),
-          );
+          return yield* new CredentialDeleteError({
+            message: "failed to delete project credential: permission denied",
+          });
         }
         return true;
       }),
@@ -227,7 +238,9 @@ export function mockLoginCrypto(
       : Effect.succeed({
           ecdh: {} as import("node:crypto").ECDH,
           publicKeyHex: opts.publicKeyHex ?? "04abcd",
+          privateKeyHex: "0badc0de",
         }),
+    restoreKeyPair: () => Effect.succeed({} as import("node:crypto").ECDH),
     generateSessionId: Effect.sync(() => opts.sessionId ?? "test-session-id"),
     defaultTokenName: Effect.sync(() => opts.tokenName ?? "cli_test@host_123"),
     decryptToken: () =>
@@ -248,6 +261,7 @@ export function mockLoginApi(
     // Number of `fetchLoginSession` failures before it succeeds (drives the
     // verification retry loop).
     readonly failTimes?: number;
+    readonly failure?: LoginVerificationError;
     // `gotrue_id` returned by `fetchGotrueId` (Some); `profileFails` returns None.
     readonly gotrueId?: string;
     readonly profileFails?: boolean;
@@ -270,14 +284,16 @@ export function mockLoginApi(
     fetchLoginSession: () => {
       loginCallCount += 1;
       if (loginCallCount <= failTimes) {
-        return Effect.fail(new LoginVerificationError({ message: "Error status 404: not found" }));
+        return Effect.fail(
+          opts.failure ?? new LoginVerificationError({ message: "Error status 404: not found" }),
+        );
       }
       return Effect.succeed(session);
     },
     fetchGotrueId: () => {
       gotrueCallCount += 1;
       if (opts.profileFails === true) return Effect.succeed(Option.none<string>());
-      return Effect.succeed(Option.some(opts.gotrueId ?? "gotrue-user-123"));
+      return Effect.succeedSome(opts.gotrueId ?? "gotrue-user-123");
     },
   });
   return {
@@ -415,21 +431,26 @@ export function mockCommandSettings(opts: {
   readonly projectHost?: string;
   readonly poolerHost?: string;
   readonly dashboardUrl?: string;
+  readonly profileSource?: "builtin" | "file";
   readonly accessToken?: Option.Option<Redacted.Redacted<string>>;
   readonly projectId?: Option.Option<string>;
   readonly userAgent?: string;
   readonly supabaseHome?: string;
   readonly githubToken?: Option.Option<Redacted.Redacted<string>>;
-}): Layer.Layer<CommandSettings> {
-  return Layer.succeed(CommandSettings, {
+  readonly apiMaxRetries?: Option.Option<number>;
+  /** The `--stack` the command was run with; none by default. */
+  readonly stack?: string;
+}): Layer.Layer<CommandSettings | StackSelectorFlags> {
+  const settings = Layer.succeed(CommandSettings, {
     githubToken: opts.githubToken ?? Option.none(),
     profile: opts.profile ?? "supabase",
     profileEnvValue: opts.profileEnvValue ?? Option.none(),
-    supabaseHome: opts.supabaseHome ?? join(opts.workdir, ".supabase"),
+    supabaseHome: opts.supabaseHome ?? hostPath.join(opts.workdir, ".supabase"),
     apiUrl: opts.apiUrl ?? DEFAULT_API_URL,
     projectHost: opts.projectHost ?? "supabase.co",
     poolerHost: opts.poolerHost ?? "supabase.com",
     dashboardUrl: opts.dashboardUrl ?? "https://supabase.com/dashboard",
+    profileSource: opts.profileSource ?? "builtin",
     accessToken: opts.accessToken ?? Option.some(Redacted.make(VALID_TOKEN)),
     projectId: opts.projectId ?? Option.some(VALID_REF),
     workdir: opts.workdir,
@@ -437,7 +458,10 @@ export function mockCommandSettings(opts: {
     workdirEnvValue:
       opts.workdirEnvValue === undefined ? Option.none() : Option.some(opts.workdirEnvValue),
     userAgent: opts.userAgent ?? DEFAULT_USER_AGENT,
+    apiMaxRetries: opts.apiMaxRetries ?? Option.none(),
   });
+  const selector = stackSelectorFlagsLayer({ stack: Option.fromNullishOr(opts.stack) });
+  return Layer.mergeAll(settings, selector);
 }
 
 // Low-level building blocks for tests that need a custom `handler` in `mockCommandPlatformApi`.
@@ -531,6 +555,7 @@ export interface MockCommandPlatformApiOpts {
   readonly apiUrl?: string;
   readonly userAgent?: string;
   readonly accessToken?: string;
+  readonly clientMaxRetries?: number;
 }
 
 export interface MockCommandPlatformApiResult {
@@ -559,11 +584,7 @@ export function mockCommandPlatformApi(
       let body: unknown = undefined;
       if (request.body._tag === "Uint8Array") {
         const decoded = new TextDecoder().decode(request.body.body);
-        try {
-          body = JSON.parse(decoded);
-        } catch {
-          body = decoded;
-        }
+        body = yield* decodeJson(decoded).pipe(Effect.orElseSucceed(() => decoded));
       }
       const params = UrlParams.toString(request.urlParams);
       const recorded: RecordedRequest = {
@@ -577,7 +598,7 @@ export function mockCommandPlatformApi(
       requests.push(recorded);
 
       if (opts.network === "fail") {
-        return yield* Effect.fail(transportFailure(request));
+        return yield* transportFailure(request);
       }
       if (opts.handler !== undefined) {
         return yield* opts.handler(request, recorded);
@@ -606,7 +627,7 @@ export function mockCommandPlatformApi(
         accessToken: opts.accessToken ?? VALID_TOKEN,
         userAgent: opts.userAgent ?? DEFAULT_USER_AGENT,
       },
-      { retry: { maxRetries: 0 } },
+      { retry: { maxRetries: opts.clientMaxRetries ?? 0 } },
     ),
   ).pipe(Layer.provide(httpClientLayer));
 
@@ -666,7 +687,7 @@ export function mockCommandPlatformApiService(
         Effect.gen(function* () {
           requests.push({ method: prop, input });
           const stub = (stubs as Record<string, unknown>)[prop] as
-            | ((i: unknown) => Effect.Effect<unknown, unknown>)
+            | ((i: unknown) => Effect.Effect<unknown, SupabaseApiError>)
             | undefined;
           if (stub === undefined) {
             return yield* Effect.die(`Unmocked CommandPlatformApi.v1.${prop}`);
@@ -697,7 +718,7 @@ export function mockCommandPlatformApiService(
         `https://api.supabase.com/mock-raw/${definition.id}`,
       );
       if (stub === "fail") {
-        return yield* Effect.fail(transportFailure(request));
+        return yield* transportFailure(request);
       }
       return jsonResponse(request, stub.status, stub.body);
     });
@@ -743,15 +764,30 @@ export function useTempWorkdir(prefix = "supabase-test-"): {
   readonly current: string;
 } {
   let root: string | undefined;
-  beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), prefix));
-  });
-  afterEach(() => {
-    if (root !== undefined) {
-      rmSync(root, { recursive: true, force: true });
-      root = undefined;
-    }
-  });
+  beforeEach(() =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      root = yield* fs.makeTempDirectory({ prefix });
+    }).pipe(
+      /* A host failure rejects the hook with the raw host error. */
+      Effect.catch((error) => Effect.die(error.cause ?? error)),
+      Effect.provide(BunFileSystem.layer),
+      Effect.runPromise,
+    ),
+  );
+  afterEach(() =>
+    Effect.gen(function* () {
+      if (root !== undefined) {
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.remove(root, { recursive: true, force: true });
+        root = undefined;
+      }
+    }).pipe(
+      Effect.catch((error) => Effect.die(error.cause ?? error)),
+      Effect.provide(BunFileSystem.layer),
+      Effect.runPromise,
+    ),
+  );
   return {
     get current() {
       if (root === undefined) {
@@ -762,6 +798,14 @@ export function useTempWorkdir(prefix = "supabase-test-"): {
       return root;
     },
   };
+}
+
+/* Sets or unsets `name` in `env` and returns the value it replaced. */
+function setEnvVar(env: NodeJS.ProcessEnv, name: string, value: string | undefined) {
+  const previous = env[name];
+  if (value === undefined) delete env[name];
+  else env[name] = value;
+  return previous;
 }
 
 /**
@@ -776,20 +820,14 @@ export const withEnvVar = <A, E, R>(
   body: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> =>
   Effect.acquireUseRelease(
-    Effect.sync(() => {
-      const previous = process.env[name];
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-      return previous;
-    }),
+    Effect.sync(() => setEnvVar(process.env, name, value)),
     () =>
       value === undefined
         ? withoutConfigEnvPin(name, body)
         : withConfigEnv({ [name]: value }, body),
     (previous) =>
       Effect.sync(() => {
-        if (previous === undefined) delete process.env[name];
-        else process.env[name] = previous;
+        setEnvVar(process.env, name, previous);
       }),
   );
 
@@ -940,26 +978,14 @@ export const FAKE_SHADOW_CONTAINER_ID = "abc123456789shadow0".padEnd(64, "0").sl
 const SHADOW_HEALTHY_STATE = '{"Running":true,"Status":"running","Health":{"Status":"healthy"}}';
 
 /**
- * A real (Docker-valid) "still starting" state, not `Effect.never`, so
- * {@link waitForHealthyServices}'s retry loop genuinely retries on its real 1-second
- * `Schedule.spaced` backoff instead of hanging on a single probe forever — a fiber interrupted
- * mid-retry must be observed actually suspended inside the retry loop, not merely past the
- * initial `create` call.
- */
-const SHADOW_STARTING_STATE = '{"Running":true,"Status":"running","Health":{"Status":"starting"}}';
-
-/**
  * Fakes every `docker`/`podman` subprocess call the native shadow-provisioning path issues:
  * `buildLocalDbContainerInputs`'s image-cache check, `createShadowDatabase`'s network-create +
- * container create/start, `waitForHealthyServices`'s container inspect, and
+ * container create/start, `waitForPostgresReady`'s container inspect, and
  * `removeShadowDatabase`'s cleanup. Both callers only ever create one (shadow) container, never
  * named.
  *
- * `neverHealthy` (default `false`) makes every `container inspect` report `"starting"` instead of
- * `"healthy"`, for interrupt-during-health-wait coverage: with the default healthy-immediately
- * response, a forked fiber can run the entire shadow-provisioning sequence to completion
- * synchronously before a test's own polling loop is even scheduled, making `Fiber.interrupt` a
- * no-op on an already-finished fiber.
+ * `execFailedHealth` (default `false`) makes every `container inspect` report the health state of a
+ * host where Docker cannot `docker exec` a HEALTHCHECK (`EXEC_FAILED_STATE`) instead of `"healthy"`.
  *
  * `failCreate`/`failRemove` (both default `false`) make `docker create`/`docker rm` exit
  * non-zero instead.
@@ -968,7 +994,7 @@ const SHADOW_STARTING_STATE = '{"Running":true,"Status":"running","Health":{"Sta
  * supabase_db_<projectId>` probe `isLocalDbRunning` issues before `--use-pgadmin` provisions
  * anything — distinguished from the shadow's own `container inspect <64-hex-id>` health probe by
  * the target id's `supabase_db_` prefix, so both options leave the shadow's own health check on
- * its normal (healthy/never-healthy) path. `dbNotRunning` reports Docker's "container doesn't
+ * its normal path. `dbNotRunning` reports Docker's "container doesn't
  * exist" shape (`isContainerNotFoundMessage`); mutually exclusive with `dbInspectFailsWith`,
  * which instead reports a daemon-unreachable failure (`isDockerDaemonUnreachable`) with the given
  * stderr text — enforced below (a test that sets both throws immediately, rather than one option
@@ -980,7 +1006,7 @@ const SHADOW_STARTING_STATE = '{"Running":true,"Status":"running","Health":{"Sta
  */
 export function mockShadowContainerCliSpawner(
   opts: {
-    readonly neverHealthy?: boolean;
+    readonly execFailedHealth?: boolean;
     readonly failCreate?: boolean;
     readonly failRemove?: boolean;
     readonly dbNotRunning?: boolean;
@@ -996,7 +1022,7 @@ export function mockShadowContainerCliSpawner(
       "mockShadowContainerCliSpawner: dbNotRunning and dbInspectFailsWith are mutually exclusive",
     );
   }
-  const neverHealthy = opts.neverHealthy ?? false;
+  const execFailedHealth = opts.execFailedHealth ?? false;
   const failCreate = opts.failCreate ?? false;
   const failRemove = opts.failRemove ?? false;
   const spawned: Array<{ readonly args: ReadonlyArray<string> }> = [];
@@ -1006,18 +1032,16 @@ export function mockShadowContainerCliSpawner(
     ChildProcessSpawner.ChildProcessSpawner,
     ChildProcessSpawner.make((command) =>
       Effect.gen(function* () {
-        const args = command._tag === "StandardCommand" ? command.args : [];
+        const args = command._tag === "StandardCommand" ? command.args.map(String) : [];
         spawned.push({ args });
         if (command._tag !== "StandardCommand") {
-          return yield* Effect.fail(
-            new PlatformError(
-              new SystemError({
-                _tag: "NotFound",
-                module: "ChildProcess",
-                method: "spawn",
-                description: "spawn failed",
-              }),
-            ),
+          return yield* new PlatformError(
+            new SystemError({
+              _tag: "NotFound",
+              module: "ChildProcess",
+              method: "spawn",
+              description: "spawn failed",
+            }),
           );
         }
         const isLocalDbInspect =
@@ -1036,6 +1060,10 @@ export function mockShadowContainerCliSpawner(
             stderr: Stream.fromIterable([encoder.encode(stderrText)]),
             all: Stream.empty,
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+            exitStatus: Effect.succeed({
+              _tag: "Exited" as const,
+              code: ChildProcessSpawner.ExitCode(1),
+            }),
             isRunning: Effect.succeed(false),
             stdin: Sink.drain,
             kill: () => Effect.void,
@@ -1045,13 +1073,17 @@ export function mockShadowContainerCliSpawner(
           });
         }
         if (isLocalDbInspect && opts.dbInspectImage !== undefined) {
-          const inspectJson = JSON.stringify([{ Config: { Image: opts.dbInspectImage } }]);
+          const inspectJson = yield* encodeJson([{ Config: { Image: opts.dbInspectImage } }]);
           return ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(7000 + spawned.length),
             stdout: Stream.fromIterable([encoder.encode(inspectJson)]),
             stderr: Stream.empty,
             all: Stream.empty,
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            exitStatus: Effect.succeed({
+              _tag: "Exited" as const,
+              code: ChildProcessSpawner.ExitCode(0),
+            }),
             isRunning: Effect.succeed(false),
             stdin: Sink.drain,
             kill: () => Effect.void,
@@ -1071,7 +1103,7 @@ export function mockShadowContainerCliSpawner(
             stdoutLines = [FAKE_SHADOW_CONTAINER_ID];
           }
         } else if (args[0] === "container" && args[1] === "inspect") {
-          stdoutLines = [neverHealthy ? SHADOW_STARTING_STATE : SHADOW_HEALTHY_STATE];
+          stdoutLines = [execFailedHealth ? EXEC_FAILED_STATE : SHADOW_HEALTHY_STATE];
         } else if (args[0] === "rm") {
           if (failRemove) {
             exitCode = 1;
@@ -1088,6 +1120,10 @@ export function mockShadowContainerCliSpawner(
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(exitCode),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -1268,7 +1304,7 @@ export function mockDockerDaemonCliSpawner(
 
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.gen(function* () {
-      const args = command._tag === "StandardCommand" ? command.args : [];
+      const args = command._tag === "StandardCommand" ? command.args.map(String) : [];
       spawned.push(args);
 
       let exitCode = 0;
@@ -1327,7 +1363,7 @@ export function mockDockerDaemonCliSpawner(
         const container = containers.get(id);
         const received = yield* readStdin(command);
         const isSecret = containerPath === "" || containerPath === "/";
-        const isStamp = containerPath === PGDATA_PATH;
+        const isStamp = containerPath === POSTGRES_DATA_DIR;
         const failed =
           (isStamp && opts.failStamp === true) ||
           (!isSecret && !isStamp && opts.failCopyIn === true);
@@ -1361,7 +1397,7 @@ export function mockDockerDaemonCliSpawner(
         stdout =
           container === undefined
             ? ""
-            : JSON.stringify({
+            : yield* encodeJson({
                 Running: container.running,
                 Status: container.running ? "running" : "exited",
                 Health: { Status: "healthy" },
@@ -1375,6 +1411,10 @@ export function mockDockerDaemonCliSpawner(
         stderr: Stream.fromIterable(stderr.length > 0 ? [encoder.encode(stderr)] : []),
         all: Stream.empty,
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+        exitStatus: Effect.succeed({
+          _tag: "Exited" as const,
+          code: ChildProcessSpawner.ExitCode(exitCode),
+        }),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,
@@ -1400,7 +1440,7 @@ export function mockDockerDaemonCliSpawner(
         const dest = args[2] ?? "";
         const containerPath = dest.slice(dest.indexOf(":") + 1);
         if (containerPath === "" || containerPath === "/") return "cp-secret";
-        return containerPath === PGDATA_PATH ? "cp-stamp" : "cp-in";
+        return containerPath === POSTGRES_DATA_DIR ? "cp-stamp" : "cp-in";
       }
       if (args[2] === "-") return "cp-out";
       return "cp-secret";
@@ -1472,8 +1512,8 @@ export function buildTestRuntime(opts: BuildTestRuntimeOpts) {
   const httpClient = opts.api.httpClientLayer;
   const platform =
     opts.fileSystem === undefined
-      ? BunServices.layer
-      : Layer.merge(BunServices.layer, opts.fileSystem);
+      ? Layer.merge(BunServices.layer, BunCrypto.layer)
+      : Layer.mergeAll(BunServices.layer, BunCrypto.layer, opts.fileSystem);
 
   // When the caller doesn't expose an HttpClient layer, use a stub that fails
   // loudly if any code path tries to consume it. Always wiring HttpClient at
@@ -1519,7 +1559,9 @@ export function buildTestRuntime(opts: BuildTestRuntimeOpts) {
     Layer.succeed(CliArgs, { args: opts.cliArgs ?? [] }),
     opts.commandPath === undefined
       ? Layer.empty
-      : commandRuntimeLayer(opts.commandPath).pipe(Layer.provide(BunServices.layer)),
+      : commandRuntimeLayer(opts.commandPath).pipe(
+          Layer.provide([BunServices.layer, BunCrypto.layer]),
+        ),
     linkedProjectCache,
     telemetry,
     analytics,

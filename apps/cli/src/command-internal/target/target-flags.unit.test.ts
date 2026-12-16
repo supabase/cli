@@ -23,25 +23,32 @@ const silentFormatter: CliOutput.Formatter = {
   formatVersion: () => "",
 };
 
-const parseWith = <Config extends CliCommand.Command.Config>(
+const runParse = <Config extends CliCommand.Command.Config>(
   config: Config,
   args: ReadonlyArray<string>,
+  parsed: Array<unknown>,
 ) => {
-  const parsed: Array<unknown> = [];
   const command = Command.make("target-test", config).pipe(
     Command.withHandler((flags) => Effect.sync(() => parsed.push(flags))),
   );
   return Command.runWith(command, { version: "0.0.0-test" })(args).pipe(
     Effect.provide(Layer.mergeAll(BunServices.layer, CliOutput.layer(silentFormatter))),
-    Effect.map(() => parsed[0]),
   );
+};
+
+const parseWith = <Config extends CliCommand.Command.Config>(
+  config: Config,
+  args: ReadonlyArray<string>,
+) => {
+  const parsed: Array<unknown> = [];
+  return runParse(config, args, parsed).pipe(Effect.map(() => parsed[0]));
 };
 
 const rejectedMessage = <Config extends CliCommand.Command.Config>(
   config: Config,
   args: ReadonlyArray<string>,
 ) =>
-  parseWith(config, args).pipe(
+  runParse(config, args, []).pipe(
     Effect.flip,
     Effect.map((error) => {
       if (!CliError.isCliError(error) || error._tag !== "ShowHelp") {
@@ -251,11 +258,11 @@ describe("targetFlags", () => {
 
   it("describes --remote by what the command can target", () => {
     expect(describeFlag(withDbUrl.remote).description).toBe(
-      "Target a remote database: the linked project, or --remote=<ref|branch|url>.",
+      "Target a remote database: the linked project, or `--remote=<ref|branch|url>`.",
     );
     expect(
       describeFlag(targetFlags({ subject: "Storage API", dbUrl: false }).remote).description,
-    ).toBe("Target a remote Storage API: the linked project, or --remote=<ref|branch>.");
+    ).toBe("Target a remote Storage API: the linked project, or `--remote=<ref|branch>`.");
   });
 });
 
@@ -298,14 +305,14 @@ describe("projectTargetFlags", () => {
         "--remote takes a project ref.",
       );
       expect(describeFlag(parent.remote).description).toBe(
-        "Target another project: --remote=<ref>. Defaults to the linked project.",
+        "Target another project: `--remote=<ref>`. Defaults to the linked project.",
       );
     }),
   );
 
   it("describes --remote as another project and hides --project-ref", () => {
     expect(describeFlag(hosted.remote).description).toBe(
-      "Target another project: --remote=<ref|branch>. Defaults to the linked project.",
+      "Target another project: `--remote=<ref|branch>`. Defaults to the linked project.",
     );
     expect(describeFlag(hosted.projectRef).hidden).toBe(true);
   });
@@ -354,7 +361,7 @@ describe("isRemoteFlag", () => {
 describe("seedTargetGlobalFlags", () => {
   it("takes a ref or a branch, never a database URL", () => {
     expect(describeFlag(seedTargetGlobalFlags.remote.flag).description).toBe(
-      "Target a remote Storage API: the linked project, or --remote=<ref|branch>.",
+      "Target a remote Storage API: the linked project, or `--remote=<ref|branch>`.",
     );
   });
 

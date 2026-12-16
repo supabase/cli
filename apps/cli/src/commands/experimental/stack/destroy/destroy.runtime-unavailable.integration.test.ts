@@ -1,6 +1,6 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Layer, Option, Path } from "effect";
+import { Effect, FileSystem, Layer, Path } from "effect";
 import { StackError } from "@supabase/stack/effect";
 import { CliArgs } from "../../../../shared/cli/cli-args.service.ts";
 import { YesFlag } from "../../../../command-internal/global-flags.ts";
@@ -9,11 +9,15 @@ import {
   mockTelemetryStateTracked,
 } from "../../../../../tests/helpers/command-mocks.ts";
 import { mockOutput, mockStdin, mockTty } from "../../../../../tests/helpers/mocks.ts";
-import { StackApi, stackApiLayer, stackTargetResolverLayer } from "../stack.shared.ts";
+import {
+  StackApi,
+  stackApiLayer,
+  stackTargetResolverLayer,
+} from "../../../../command-internal/stack-target.ts";
 import { stackDestroy } from "./destroy.handler.ts";
 import { StackCommandDestroyError } from "./destroy.errors.ts";
 
-const live = Layer.provideMerge(stackApiLayer, BunServices.layer);
+const live = Layer.provideMerge(stackApiLayer, Layer.merge(BunServices.layer, BunCrypto.layer));
 
 /**
  * A real registration whose `destroy` fails the way the stack owner reports an unreachable engine:
@@ -67,7 +71,7 @@ const fixture = Effect.fn("StackDestroyRuntimeUnavailableTest.fixture")(function
     stack,
     output,
     layer,
-    flags: { stack: Option.none<string>(), stackId: [stack.id] },
+    flags: { stack: [stack.id] },
   };
 });
 
@@ -82,9 +86,7 @@ for (const format of ["text", "json"] as const)
 
         expect(failure).toBeInstanceOf(StackCommandDestroyError);
         expect(failure.reason).toBe("runtime");
-        expect(failure.suggestion).toContain(
-          `supabase stack destroy --stack-id ${f.stack.id} --yes`,
-        );
+        expect(failure.suggestion).toContain(`supabase stack destroy --stack ${f.stack.id} --yes`);
         expect(f.output.stdoutText).not.toContain("destroyed");
         expect(f.output.messages.filter(({ type }) => type === "success")).toEqual([]);
         expect(yield* f.api.discover(f.locations)).toHaveLength(1);

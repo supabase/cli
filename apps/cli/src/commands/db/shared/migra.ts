@@ -2,11 +2,7 @@ import { Config, Effect, Option } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
 import { isBitbucketPipeline } from "../../../command-internal/bitbucket-pipeline.ts";
-import {
-  COMPOSE_PROJECT_LABEL,
-  ensureVolume,
-} from "../../../command-internal/db-bootstrap/container-lifecycle.ts";
-import { CLI_PROJECT_LABEL } from "../../../command-internal/docker-ids.ts";
+import { ensureVolume } from "../../../command-internal/db-bootstrap/container-lifecycle.ts";
 import { NetworkIdFlag } from "../../../command-internal/global-flags.ts";
 import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import {
@@ -16,7 +12,11 @@ import {
 import { parseConnectionString } from "../../../command-internal/db-config.parse.ts";
 import { DockerRun } from "../../../command-internal/docker-run.service.ts";
 import { EdgeRuntimeScript } from "../../../command-internal/edge-runtime-script.service.ts";
-import { PG_DELTA_CA_BUNDLE } from "../../../command-internal/pgdelta-ssl.ts";
+import {
+  MIGRA_EXCLUDED_SCHEMAS,
+  USER_SCHEMA_EXCLUDED_PATTERNS,
+} from "../../../command-internal/supabase-managed.ts";
+import { rootCaBundle } from "../../../command-internal/supabase-tls.ts";
 import { PgDeltaSslProbe } from "../../../command-internal/pgdelta-ssl-probe.service.ts";
 import {
   rewriteDumpHostForToolContainer,
@@ -26,64 +26,13 @@ import { currentStackBackend } from "../../../command-internal/stack-backend.ts"
 import { migraDiffScript, migraDiffShellScript } from "./migra.deno-templates.ts";
 import { MigraDiffError, MigraSchemaLoadError } from "./migra.errors.ts";
 import { edgeRuntimeId, type PgDeltaContext } from "../../../command-internal/pgdelta.ts";
+import { dockerProjectLabels } from "../../../shared/functions/functions-docker.ts";
 
 /**
  * The migra Docker image, used only by the OOM bash fallback; the common edge-runtime path
  * runs `@pgkit/migra` instead.
  */
 const MIGRA_IMAGE = "supabase/migra:3.0.1663481299";
-
-/**
- * Schemas excluded from a no-`--schema` migra diff: local-dev, extension-owned,
- * deprecated-extension, and Supabase-managed schemas. Passed as `EXCLUDED_SCHEMAS` to the
- * edge-runtime template.
- */
-const MIGRA_MANAGED_SCHEMAS: ReadonlyArray<string> = [
-  // Local development
-  "_analytics",
-  "_realtime",
-  "_supavisor",
-  // Owned by extensions
-  "cron",
-  "graphql",
-  "graphql_public",
-  "net",
-  "pgroonga",
-  "pgtle",
-  "repack",
-  "tiger_data",
-  "vault",
-  // Deprecated extensions
-  "pgsodium",
-  "pgsodium_masks",
-  "timescaledb_experimental",
-  "timescaledb_information",
-  "_timescaledb_cache",
-  "_timescaledb_catalog",
-  "_timescaledb_config",
-  "_timescaledb_debug",
-  "_timescaledb_functions",
-  "_timescaledb_internal",
-  // Managed by Supabase
-  "pgbouncer",
-  "supabase_functions",
-  "supabase_migrations",
-];
-
-/** LIKE patterns excluded when resolving the migra bash fallback's schema list. */
-const LIST_SCHEMAS_EXCLUDE: ReadonlyArray<string> = [
-  "information\\_schema",
-  "pg\\_%",
-  "\\_analytics",
-  "\\_realtime",
-  "\\_supavisor",
-  "pgbouncer",
-  "pgmq",
-  "pgsodium",
-  "pgtle",
-  "supabase\\_migrations",
-  "vault",
-];
 
 /**
  * Lists user-defined schemas, excluding extension-created ones (the `pg_depend` anti-join is
@@ -148,11 +97,11 @@ const buildMigraEnv = Effect.fn("Migra.buildEnv")(function* (params: {
   if (yield* isSslDebugEnabled) env["SUPABASE_SSL_DEBUG"] = "true";
   // Probe the target for TLS; if it speaks TLS, inject the embedded CA bundle as SSL_CA.
   const requireSsl = yield* probe.requireSsl(params.target);
-  if (requireSsl) env["SSL_CA"] = PG_DELTA_CA_BUNDLE;
+  if (requireSsl) env["SSL_CA"] = rootCaBundle();
   if (params.schema.length > 0) {
     env["INCLUDED_SCHEMAS"] = params.schema.join(",");
   } else {
-    env["EXCLUDED_SCHEMAS"] = MIGRA_MANAGED_SCHEMAS.join(",");
+    env["EXCLUDED_SCHEMAS"] = MIGRA_EXCLUDED_SCHEMAS.join(",");
   }
   return env;
 });
@@ -175,7 +124,7 @@ const loadTargetUserSchemas = Effect.fn("Migra.loadTargetUserSchemas")(function*
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const session = yield* connection.connect(input, connectOptions);
-      const rows = yield* session.query(listSchemasSql, [LIST_SCHEMAS_EXCLUDE]);
+      const rows = yield* session.query(listSchemasSql, [USER_SCHEMA_EXCLUDED_PATTERNS]);
       return rows.map((row) => String(row["nspname"]));
     }).pipe(
       Effect.mapError(
@@ -266,10 +215,11 @@ const ensureCacheVolume = Effect.fn("Migra.ensureCacheVolume")(function* (ctx: P
   );
   if (inBitbucket) return;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  yield* ensureVolume(spawner, edgeRuntimeId(ctx.projectId), {
-    [CLI_PROJECT_LABEL]: ctx.projectId,
-    [COMPOSE_PROJECT_LABEL]: ctx.projectId,
-  }).pipe(
+  yield* ensureVolume(
+    spawner,
+    edgeRuntimeId(ctx.projectId),
+    dockerProjectLabels(ctx.projectId),
+  ).pipe(
     Effect.mapError((cause) => {
       const message = `error diffing schema: ${cause.message}`;
       return cause.reason === "runtime"

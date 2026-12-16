@@ -8,7 +8,7 @@ import {
   rulesAt,
   validateCheckInputs,
 } from "@supabase/pg-checks";
-import { Cause, Context, Data, Effect, Option, type Ref } from "effect";
+import { Cause, Context, Data, Effect, Option, type Ref, Schema } from "effect";
 
 import { Output } from "../shared/output/output.service.ts";
 import { stripControlSequences } from "../shared/output/strip-control-sequences.ts";
@@ -19,7 +19,7 @@ import {
 } from "../shared/telemetry/error-actionability.ts";
 import { bold, red, yellow } from "./colors.ts";
 import type { DbSession } from "./db-connection.service.ts";
-import type { DbTomlValues } from "./db-config.toml-read.ts";
+import type { DbConfigValues } from "./db-config.read.ts";
 import { errorMessage } from "./error-message.ts";
 import { withTargetFlags } from "./migration-history.ts";
 import type { MigrationChecksPolicy } from "./migration-checks-policy.ts";
@@ -38,7 +38,7 @@ export interface MigrationChecksRun {
 
 /** Builds the run settings from the loaded `config.toml`. */
 export const migrationChecksRun = (
-  toml: Pick<DbTomlValues, "migrationChecks" | "apiSchemas">,
+  toml: Pick<DbConfigValues, "migrationChecks" | "apiSchemas">,
   skip: boolean,
   targetFlags = "",
 ): MigrationChecksRun => ({
@@ -94,6 +94,32 @@ export interface MigrationChecksReport {
   /** Files whose error-level rules ran after commit instead of inside their transaction. */
   readonly checkedAfterCommit: ReadonlyArray<string>;
 }
+
+/** {@link MigrationChecksReport} as a command's machine-readable output field. */
+export const MigrationChecksReportSchema = Schema.Struct({
+  outcome: Schema.Literals(["skipped", "off", "passed", "applied_with_findings", "read_failed"]),
+  findings: Schema.Array(
+    Schema.Struct({
+      rule: Schema.String,
+      severity: Schema.Literals(["error", "warn"]),
+      schema: Schema.NullOr(Schema.String),
+      name: Schema.NullOr(Schema.String),
+      type: Schema.NullOr(Schema.String),
+      splinterLevel: Schema.NullOr(Schema.Literals(["ERROR", "WARN", "INFO"])),
+      detail: Schema.String,
+      fixes: Schema.Array(
+        Schema.Struct({
+          kind: Schema.Literals(["statement", "template", "guidance"]),
+          label: Schema.String,
+          sql: Schema.NullOr(Schema.String),
+          why: Schema.String,
+        }),
+      ),
+      docs: Schema.NullOr(Schema.String),
+    }),
+  ),
+  checkedAfterCommit: Schema.Array(Schema.String),
+});
 
 /**
  * Security checks stopped a migration run: an error-level finding, the check timing out, an
@@ -515,7 +541,7 @@ export const startMigrationChecks = Effect.fn("MigrationChecks.start")(function*
   const timeoutMs = yield* MigrationChecksTimeoutMs;
 
   const before = yield* readFindings(session, run).pipe(
-    Effect.map(Option.some),
+    Effect.asSome,
     Effect.catch((error) =>
       output
         .raw(

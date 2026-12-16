@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import {
   ConfigProvider,
@@ -25,7 +25,9 @@ import {
 } from "../../../tests/helpers/command-mocks.ts";
 import { mockOutput, mockRuntimeInfo } from "../../../tests/helpers/mocks.ts";
 import { DbExecError } from "../../command-internal/db-connection.errors.ts";
-import { projectsList } from "../../commands/projects/list/list.handler.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../runtime/command-runtime.layer.ts";
+import { projectsListDelivery } from "../../commands/projects/list/list.command.ts";
 import { withTraceExport, type TraceSettings } from "./trace-export.layer.ts";
 
 interface ExportedAttribute {
@@ -74,7 +76,7 @@ const spansOf = (
 
 const traceFilePath = Effect.map(Path.Path, (path) => path.join(tempRoot.current, "trace.jsonl"));
 
-const runtime = Layer.mergeAll(mockRuntimeInfo(), BunServices.layer);
+const runtime = Layer.mergeAll(mockRuntimeInfo(), BunServices.layer, BunCrypto.layer);
 
 describe("withTraceExport with a trace file", () => {
   it.live("creates the file with owner-only permissions and writes one line per batch", () =>
@@ -339,7 +341,10 @@ describe("withTraceExport around a command handler", () => {
         }),
       });
 
-      yield* projectsList({}).pipe(
+      yield* CommandExecutor.use((executor) =>
+        executor.run(projectsListDelivery, {}, Layer.empty),
+      ).pipe(
+        Effect.provide([commandExecutorLayer, commandRuntimeLayer(["projects", "list"])]),
         Effect.provide(layer),
         withTraceExport(fileSink(tracePath), { "process.boot_ms": 5 }),
       );

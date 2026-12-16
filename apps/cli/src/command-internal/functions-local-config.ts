@@ -15,22 +15,20 @@ function toError(cause: unknown): Error {
  * Delegates to the same `loadLocalProjectContext`/`resolveLocalConfigValues` pair
  * `start`/`stop`/`status` already use, rather than re-implementing either. Their derived
  * local-dev values (JWTs, URLs) are discarded here; only `projectId`/`edgeRuntimeDenoVersion` and
- * the validation side effect (throws on the first failure) matter to these three commands.
+ * the validation side effect (fails on the first error) matter to these three commands.
  */
 export const functionsLocalConfigLoader: FunctionsLocalConfigLoader = {
   load: ({ projectRoot, projectRef }) =>
     Effect.gen(function* () {
       const context = yield* loadLocalProjectContext(projectRoot, toError, projectRef);
-      const validated = yield* Effect.try({
-        try: () =>
-          resolveLocalConfigValues(
-            context.config,
-            context.hostname,
-            projectRoot,
-            context.resolvedConfig.loaded.document,
-          ),
-        catch: toError,
-      });
+      const validated = yield* resolveLocalConfigValues(
+        context.config,
+        context.hostname,
+        projectRoot,
+        context.resolvedConfig.loaded.document,
+        context.resolvedConfig.hasConfigFile ? context.resolvedConfig.loaded.path : undefined,
+        context.resolvedConfig.loaded.appliedRemote,
+      ).pipe(Effect.mapError(toError));
       return {
         loaded: { config: context.config, document: context.resolvedConfig.loaded.document },
         resolvedConfig: context.resolvedConfig,
@@ -39,7 +37,7 @@ export const functionsLocalConfigLoader: FunctionsLocalConfigLoader = {
           : undefined,
         projectEnvValues: context.projectEnvValues,
         // `context.projectId` is the id built for Docker naming/labels; `validated.projectId`
-        // exists only to feed `validateResolvedConfig`'s emptiness check.
+        // exists only to feed the `project_id` config check unit's emptiness check.
         projectId: context.projectId,
         denoVersion: validated.edgeRuntimeDenoVersion,
       };

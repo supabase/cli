@@ -4,7 +4,7 @@ import { ServiceCreation, ServiceCreationInput, ServiceRestartInput } from "./se
 import { snapshotScopes } from "./services/DatabaseSnapshot.ts";
 import { causeMessage, CompositionConfig, OrchestratorError } from "./Orchestrator.ts";
 import { CommandInvocation } from "./Commands.ts";
-import { StackKeysInput } from "./StackNamespace.ts";
+import { ApiTls, StackKeysInput } from "./StackNamespace.ts";
 import { failureKind } from "./FailureKind.ts";
 import { failureMessage } from "./internal/failure-message.ts";
 import { rejectExcessKeys } from "./internal/reject-excess-keys.ts";
@@ -30,23 +30,26 @@ export const Conflict = Schema.Struct({
 });
 
 /** A typed failure returned by the stack owner. */
-export class StackError extends Schema.TaggedError<StackError>()("StackError", {
-  operation: Schema.String,
-  message: Schema.String,
-  outcomes: Schema.optionalKey(Schema.Array(Outcome)),
-  /**
-   * Why the client could not use an owner: none serves the stack (`owner-unavailable`), one of
-   * another release does (`release-mismatch`), or its container engine is unreachable
-   * (`runtime-unavailable`).
-   */
-  reason: Schema.optionalKey(
-    Schema.Literals(["owner-unavailable", "release-mismatch", "runtime-unavailable"]),
-  ),
-  /** A `StackFailureKind`, kept an open string so an older release ignores newer kinds. */
-  kind: Schema.optionalKey(Schema.String),
-  /** The contested public port, when the failure is a port reservation conflict. */
-  conflict: Schema.optionalKey(Conflict),
-}) {}
+export class StackError extends Schema.TaggedError<StackError, { readonly brand: unique symbol }>()(
+  "StackError",
+  {
+    operation: Schema.String,
+    message: Schema.String,
+    outcomes: Schema.optionalKey(Schema.Array(Outcome)),
+    /**
+     * Why the client could not use an owner: none serves the stack (`owner-unavailable`), one of
+     * another release does (`release-mismatch`), or its container engine is unreachable
+     * (`runtime-unavailable`).
+     */
+    reason: Schema.optionalKey(
+      Schema.Literals(["owner-unavailable", "release-mismatch", "runtime-unavailable"]),
+    ),
+    /** A `StackFailureKind`, kept an open string so an older release ignores newer kinds. */
+    kind: Schema.optionalKey(Schema.String),
+    /** The contested public port, when the failure is a port reservation conflict. */
+    conflict: Schema.optionalKey(Conflict),
+  },
+) {}
 
 const kindOf = (cause: unknown) => {
   const kind = failureKind(cause);
@@ -133,6 +136,8 @@ export const Observation = Schema.Struct({
       protocol: Schema.Literals(["tcp", "http"]),
       host: Schema.String,
       port: Schema.Int,
+      /** `https` on the shared API endpoint while it serves TLS. */
+      scheme: Schema.optionalKey(Schema.Literal("https")),
     }),
   ),
   config: ServiceCreation,
@@ -226,6 +231,7 @@ export const OwnerRpc = RpcGroup.make(
       keys: Schema.optionalKey(StackKeysInput),
       eager: Schema.optionalKey(Schema.Boolean),
       retainMembers: Schema.optionalKey(Schema.Boolean),
+      apiTls: Schema.optionalKey(ApiTls),
     },
     success: Schema.Array(Definition),
     error: StackError,

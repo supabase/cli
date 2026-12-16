@@ -33,11 +33,7 @@ on:
         type: number
         default: 4
     secrets:
-      SENTRY_DSN:
-        required: false
       POSTHOG_API_KEY:
-        required: false
-      POSTHOG_ENDPOINT:
         required: false
       DF_FIREWALL_TOKEN:
         required: false
@@ -52,9 +48,8 @@ jobs:
     timeout-minutes: ${{ inputs.timeout_minutes }}
     env:
       VERSION: ${{ inputs.version }}
-      SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
       POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
-      POSTHOG_ENDPOINT: ${{ secrets.POSTHOG_ENDPOINT }}
+      POSTHOG_ENDPOINT: ${{ vars.POSTHOG_ENDPOINT }}
       # Fail the build if the macOS signing tool is missing — release artifacts
       # must be signed (CLI-1621). Local builds without rcodesign degrade to a
       # warning instead.
@@ -100,11 +95,11 @@ jobs:
           rcodesign --version
 
       - name: Sync versions
-        run: pnpm exec bun apps/cli/scripts/sync-versions.ts --version "${VERSION}"
+        run: bun apps/cli/scripts/sync-versions.ts --version "${VERSION}"
 
       - name: Build CLI artifacts
         timeout-minutes: ${{ inputs.build_timeout_minutes }}
-        run: pnpm exec bun apps/cli/scripts/build.ts --version "${VERSION}"
+        run: bun apps/cli/scripts/build.ts --version "${VERSION}"
 
       - name: Verify build artifacts
         run: |

@@ -5,7 +5,7 @@ import {
   GroupProject,
   MaxEnvSignalValueLength,
 } from "../shared/telemetry/event-catalog.ts";
-import { collectEnvSignals, resolveGroups } from "./analytics.layer.ts";
+import { collectEnvSignals, detectEval, resolveGroups } from "./analytics.layer.ts";
 
 function readEnvSignals(
   env: Record<string, string> = {},
@@ -18,6 +18,16 @@ function readEnvSignals(
     ),
   );
   return Option.isSome(signals) ? signals.value : undefined;
+}
+
+function readEval(env: Record<string, string> = {}): boolean {
+  return Effect.runSync(
+    detectEval.pipe(
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromEnvRecord(env, { preserveEmptyStrings: true })),
+      ),
+    ),
+  );
 }
 
 const linkedCacheValue = (over: Partial<Record<string, string>> = {}) => ({
@@ -49,6 +59,27 @@ describe("collectEnvSignals", () => {
     });
   });
 
+  it.each([
+    ["1", "true"],
+    ["TRUE", "true"],
+    ["0", "false"],
+    ["yes", "invalid"],
+  ])("records SUPABASE_EXPERIMENTAL_STACK_ENABLED=%j as %j", (value, expected) => {
+    expect(readEnvSignals({ SUPABASE_EXPERIMENTAL_STACK_ENABLED: value })).toEqual({
+      SUPABASE_EXPERIMENTAL_STACK_ENABLED: expected,
+    });
+  });
+
+  it("records the deprecated SUPABASE_EXPERIMENTAL_STACK name", () => {
+    expect(readEnvSignals({ SUPABASE_EXPERIMENTAL_STACK: "1" })).toEqual({
+      SUPABASE_EXPERIMENTAL_STACK: "true",
+    });
+  });
+
+  it("skips an empty SUPABASE_EXPERIMENTAL_STACK_ENABLED", () => {
+    expect(readEnvSignals({ SUPABASE_EXPERIMENTAL_STACK_ENABLED: "" })).toBeUndefined();
+  });
+
   it("caps value-key strings at MaxEnvSignalValueLength chars", () => {
     const long = "a".repeat(MaxEnvSignalValueLength + 50);
     const signals = readEnvSignals({ AI_AGENT: long });
@@ -63,6 +94,20 @@ describe("collectEnvSignals", () => {
 
   it("skips value keys with empty/whitespace-only values", () => {
     expect(readEnvSignals({ AI_AGENT: "   " })).toBeUndefined();
+  });
+});
+
+describe("detectEval", () => {
+  it.each(["1", "true", "TRUE", " TRUE "])("is true when SUPABASE_EVAL is %j", (value) => {
+    expect(readEval({ SUPABASE_EVAL: value })).toBe(true);
+  });
+
+  it.each(["", "0", "false", "yes"])("is false when SUPABASE_EVAL is %j", (value) => {
+    expect(readEval({ SUPABASE_EVAL: value })).toBe(false);
+  });
+
+  it("is false when SUPABASE_EVAL is unset", () => {
+    expect(readEval()).toBe(false);
   });
 });
 
@@ -97,5 +142,14 @@ describe("resolveGroups", () => {
       [GroupOrganization]: "ctx-org-id",
       [GroupProject]: "ctx-ref",
     });
+  });
+
+  it("keys a project-only context group, taking the org from a matching linked project", () => {
+    expect(
+      resolveGroups({ groups: { project: "proj-ref" } }, Option.some(linkedCacheValue())),
+    ).toEqual({ [GroupOrganization]: "org-id-123", [GroupProject]: "proj-ref" });
+    expect(
+      resolveGroups({ groups: { project: "other-ref" } }, Option.some(linkedCacheValue())),
+    ).toEqual({ [GroupProject]: "other-ref" });
   });
 });

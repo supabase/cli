@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import {
   create as createStack,
@@ -22,7 +22,11 @@ import {
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { homedir } from "node:os";
 
-import { spawnSupabase } from "../../../../tests/helpers/cli.ts";
+import {
+  requireCliSuccess,
+  type SpawnedSupabase,
+  spawnSupabase,
+} from "../../../../tests/helpers/cli.ts";
 import { generateLocalJwt } from "../../../command-internal/local-jwt.ts";
 import { destroyTestStack } from "../../../../tests/helpers/stack-cleanup.ts";
 import { stackArtifactCacheRoot } from "../../../../tests/helpers/stack-artifacts.ts";
@@ -61,7 +65,7 @@ const fixture = Effect.fn("FunctionsServeE2e.fixture")(function* (
   yield* fs.makeDirectory(path.join(functionsRoot, "hello"), { recursive: true });
   yield* fs.writeFileString(
     path.join(root, "supabase", "config.toml"),
-    'project_id = "functions-serve-e2e"\n[experimental]\nstack = true\n[db]\nmajor_version = 17\n[edge_runtime]\nenabled = true\n',
+    'project_id = "functions-serve-e2e"\n[experimental.stack]\nenabled = true\n[db]\nmajor_version = 17\n[edge_runtime]\nenabled = true\n',
   );
   yield* fs.writeFileString(
     path.join(functionsRoot, "hello", "index.ts"),
@@ -72,6 +76,9 @@ const fixture = Effect.fn("FunctionsServeE2e.fixture")(function* (
       databaseUrl: Deno.env.get("SUPABASE_DB_URL") ?? null,
     }));`,
   );
+  /* serve re-reads this file, so it must hold the member's saved env. */
+  if (included)
+    yield* fs.writeFileString(path.join(functionsRoot, ".env"), "CUSTOM_VALUE=original\n");
   yield* fs.writeFileString(path.join(root, "override.env"), "CUSTOM_VALUE=overridden\n");
   yield* fs.makeDirectory(path.join(home, "cache"), { recursive: true });
   yield* fs.makeDirectory(stackArtifactCacheRoot, { recursive: true });
@@ -109,6 +116,7 @@ const fixture = Effect.fn("FunctionsServeE2e.fixture")(function* (
               functionsRoot,
               jwtSecret,
               verifyJwt: true,
+              functions: {},
               env: { CUSTOM_VALUE: "original" },
             },
             endpoints: { http: { port: "auto" as const } },
@@ -129,9 +137,10 @@ const fixture = Effect.fn("FunctionsServeE2e.fixture")(function* (
   if (rest === undefined || database === undefined)
     return yield* Effect.die("fixture services missing");
   const apiUrl = (yield* rest.credentials()).apiUrl;
-  const databaseUrl = (yield* database.credentials({ from: "runtime" })).databaseUrl;
-  if (apiUrl === undefined || databaseUrl === undefined)
+  const { databaseUrl, functionsDatabaseUrl } = yield* database.credentials({ from: "runtime" });
+  if (apiUrl === undefined || databaseUrl === undefined || functionsDatabaseUrl === undefined)
     return yield* Effect.die("fixture URLs missing");
+  expect(new URL(functionsDatabaseUrl).username).toBe("postgres");
   if (!included) {
     const httpPort = (yield* rest.status).endpoints.find(({ name }) => name === "http")?.port;
     if (httpPort === undefined) return yield* Effect.die("API port missing");
@@ -147,7 +156,15 @@ const fixture = Effect.fn("FunctionsServeE2e.fixture")(function* (
       endpoints: { http: { port: httpPort } },
     });
   }
-  return { root, home, stack, services: yield* stack.services.list, apiUrl, databaseUrl };
+  return {
+    root,
+    home,
+    stack,
+    services: yield* stack.services.list,
+    apiUrl,
+    databaseUrl,
+    functionsDatabaseUrl,
+  };
 });
 
 const serve = Effect.fn("FunctionsServeE2e.serve")(function* (
@@ -155,32 +172,28 @@ const serve = Effect.fn("FunctionsServeE2e.serve")(function* (
   home: string,
   flags: ReadonlyArray<string> = [],
 ) {
-  const child = yield* Effect.acquireRelease(
-    Effect.try({
-      try: () =>
-        spawnSupabase(["functions", "serve", ...flags], {
-          cwd: root,
-          home,
-          env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
-          exitTimeoutMs: 120_000,
-        }),
-      catch: (cause) => new FunctionsServeE2eError({ message: "CLI spawn failed", cause }),
-    }),
-    (process) => Effect.sync(() => process.releaseOwned({ successOptOut: false })),
+  const child = yield* spawnSupabase(["functions", "serve", ...flags], {
+    cwd: root,
+    home,
+    env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
+    exitTimeoutMs: 120_000,
+  }).pipe(
+    Effect.mapError((cause) => new FunctionsServeE2eError({ message: "CLI spawn failed", cause })),
   );
-  yield* Effect.tryPromise({
-    try: () => child.waitForOutput(/Serving Functions at /, 120_000),
-    catch: (cause) => new FunctionsServeE2eError({ message: "serve did not become ready", cause }),
-  });
+  yield* child
+    .waitForOutput(/Serving Functions at /, 120_000)
+    .pipe(
+      Effect.mapError(
+        (cause) => new FunctionsServeE2eError({ message: "serve did not become ready", cause }),
+      ),
+    );
   return child;
 });
 
-const interrupt = Effect.fn("FunctionsServeE2e.interrupt")(function* (
-  child: ReturnType<typeof spawnSupabase>,
-) {
-  yield* Effect.sync(() => child.kill("SIGINT"));
-  const exit = yield* child.exitEffect(120_000);
-  expect(exit.exitCode, `stdout:\n${child.stdout()}\nstderr:\n${child.stderr()}`).toBe(0);
+const interrupt = Effect.fn("FunctionsServeE2e.interrupt")(function* (child: SpawnedSupabase) {
+  yield* child.kill("SIGINT");
+  const exit = yield* child.waitForExit(120_000);
+  requireCliSuccess(exit, "supabase functions serve shutdown");
 });
 
 const invoke = Effect.fn("FunctionsServeE2e.invoke")(function* (
@@ -204,7 +217,7 @@ const payload = Effect.fn("FunctionsServeE2e.payload")(function* (
   return yield* Schema.decodeUnknownEffect(Payload)(yield* response.json);
 });
 
-const layer = Layer.mergeAll(BunServices.layer, FetchHttpClient.layer);
+const layer = Layer.mergeAll(BunServices.layer, BunCrypto.layer, FetchHttpClient.layer);
 
 /**
  * Follows a service's statuses from the first one it delivers and returns a fiber that resolves
@@ -249,7 +262,7 @@ describe("functions serve (stack e2e)", () => {
       `attaches and restores temporary overrides on the ${runtime} Functions member`,
       () =>
         Effect.gen(function* () {
-          const { root, home, stack, services, apiUrl, databaseUrl } = yield* fixture(
+          const { root, home, stack, services, apiUrl, functionsDatabaseUrl } = yield* fixture(
             runtime,
             true,
           );
@@ -276,7 +289,7 @@ describe("functions serve (stack e2e)", () => {
             value: "original",
             anon: true,
             service: true,
-            databaseUrl,
+            databaseUrl: functionsDatabaseUrl,
           });
           const fs = yield* FileSystem.FileSystem;
           const sourcePath = `${root}/supabase/functions/hello/index.ts`;
@@ -303,7 +316,7 @@ describe("functions serve (stack e2e)", () => {
             value: "overridden",
             anon: true,
             service: true,
-            databaseUrl,
+            databaseUrl: functionsDatabaseUrl,
           });
           yield* interrupt(overridden);
           // The override's own restart is the only launch before its configuration is running.
@@ -328,10 +341,8 @@ describe("functions serve (stack e2e)", () => {
       `removes temporary ${runtime} Functions and keeps it excluded on Ctrl-C`,
       () =>
         Effect.gen(function* () {
-          const { root, home, stack, services, apiUrl, databaseUrl } = yield* fixture(
-            runtime,
-            false,
-          );
+          const { root, home, stack, services, apiUrl, databaseUrl, functionsDatabaseUrl } =
+            yield* fixture(runtime, false);
           const composition = yield* stack.composition.describe;
           const startedAt = yield* postmasterStartTime(stack, databaseUrl);
           const child = yield* serve(root, home);
@@ -339,7 +350,7 @@ describe("functions serve (stack e2e)", () => {
             value: null,
             anon: true,
             service: true,
-            databaseUrl,
+            databaseUrl: functionsDatabaseUrl,
           });
           expect(yield* stack.composition.describe).toEqual(composition);
           expect(yield* stack.services.list).toHaveLength(services.length + 1);

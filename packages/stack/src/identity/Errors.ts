@@ -7,7 +7,7 @@ export class InvalidStackIdentityError extends Data.TaggedError("InvalidStackIde
   readonly path?: string;
   readonly reason?: string;
   readonly stackId?: StackId;
-  readonly name?: string;
+  readonly stackName?: string;
 }> {}
 
 export class InvalidProjectRootError extends Data.TaggedError("InvalidProjectRootError")<{

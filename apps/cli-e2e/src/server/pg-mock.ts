@@ -22,6 +22,8 @@
  *   - Terminate ('X') → closes connection gracefully
  */
 
+import { Console, Effect } from "effect";
+
 export interface PgFixture {
   /** Lowercase column names, matching the field names the inspect commands map query results onto. */
   columns: string[];
@@ -44,10 +46,25 @@ interface PgError {
   severity?: string;
 }
 
-type PgMockState =
+type PgQueryState =
   | { type: "empty" }
   | { type: "fixture"; fixture: PgFixture }
   | { type: "error"; error: PgError };
+
+export type PgMockState =
+  | PgQueryState
+  | {
+      type: "simple-query-fixtures";
+      fixtures: readonly { matches: (sql: string) => boolean; fixture: PgFixture }[];
+    };
+
+function resolveQueryState(state: PgMockState, sql: string): PgQueryState {
+  if (state.type !== "simple-query-fixtures") return state;
+  const match = state.fixtures.find(({ matches }) => matches(sql));
+  return match
+    ? { type: "fixture", fixture: match.fixture }
+    : { type: "error", error: { code: "08000", message: "pg-mock: no fixture matches the query" } };
+}
 
 export interface PgMockHandle {
   readonly port: number;
@@ -245,7 +262,7 @@ function buildProbeResponse(): Buffer {
   ]);
 }
 
-function buildSelectResponse(state: PgMockState): Buffer {
+function buildSelectResponse(state: PgQueryState): Buffer {
   if (state.type === "error") {
     const { code, message, severity = "ERROR" } = state.error;
     return Buffer.concat([buildErrorResponse(code, severity, message), buildReadyForQuery()]);
@@ -376,7 +393,7 @@ function processMessages(socket: Bun.Socket<SocketData>, getState: () => PgMockS
           ? buildProbeResponse()
           : isCopy
             ? buildCopyResponse(getState())
-            : buildSelectResponse(getState()),
+            : buildSelectResponse(resolveQueryState(getState(), query)),
       );
     } else if (msgType === 0x50) {
       // 'P' Parse → extract param count from SQL, then ParseComplete
@@ -440,13 +457,13 @@ export function startPgMock(): PgMockHandle {
         try {
           processMessages(socket, () => state);
         } catch (err) {
-          console.error("[pg-mock] error processing message:", err);
+          Effect.runSync(Console.error("[pg-mock] error processing message:", err));
           socket.end();
         }
       },
       close(_socket) {},
       error(_socket, err) {
-        console.error("[pg-mock] socket error:", err);
+        Effect.runSync(Console.error("[pg-mock] socket error:", err));
       },
     },
   });

@@ -45,7 +45,9 @@ export function mockChildProcessSpawner(
       ChildProcessSpawner.make((command) =>
         Effect.gen(function* () {
           const cmd = Predicate.isTagged(command, "StandardCommand") ? command.command : "";
-          const args = Predicate.isTagged(command, "StandardCommand") ? command.args : [];
+          const args = Predicate.isTagged(command, "StandardCommand")
+            ? command.args.map(String)
+            : [];
           const record: SpawnRecord = { command: cmd, args };
           yield* opts.beforeSpawn?.(record) ?? Effect.void;
           spawned.push(record);
@@ -79,6 +81,10 @@ export function mockChildProcessSpawner(
             stderr: Stream.fromIterable(stderrBytes),
             all: Stream.empty,
             exitCode: Deferred.await(exitDeferred),
+            exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+              _tag: "Exited" as const,
+              code,
+            })),
             isRunning: Effect.sync(() => running),
             stdin: Sink.drain,
             kill: (killOpts) =>
@@ -132,7 +138,7 @@ export function containerEngineSpawner(engines: {
   const spawner = (delegate?: ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
     ChildProcessSpawner.make((command) => {
       const cmd = Predicate.isTagged(command, "StandardCommand") ? command.command : "";
-      const args = Predicate.isTagged(command, "StandardCommand") ? command.args : [];
+      const args = Predicate.isTagged(command, "StandardCommand") ? command.args.map(String) : [];
       if (cmd !== "docker" && cmd !== "podman")
         return delegate === undefined ? Effect.fail(notFound(cmd)) : delegate.spawn(command);
       spawned.push({ command: cmd, args });
@@ -148,6 +154,10 @@ export function containerEngineSpawner(engines: {
             : Stream.make(encoder.encode("Cannot connect to the engine")),
           all: Stream.empty,
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(running ? 0 : 1)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(running ? 0 : 1),
+          }),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,

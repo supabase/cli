@@ -24,6 +24,7 @@ import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
 
 const config = {
   // The engine flags are a mutually-exclusive group, modelled as `Option` so the mutex check keys
@@ -119,6 +120,28 @@ export const dbDiffCommand = Command.make("diff", config).pipe(
     "Compares a shadow built from supabase/migrations with a live database (the local database by default, or the one --remote selects). Declarative files under supabase/schemas are not part of this baseline. Output is printed by default; in normal mode, -f names and saves the complete diff as a migration and does not filter objects. Explicit --from/--to output is flattened review SQL, not a portable apply script.",
   ),
   Command.withShortDescription("Diffs a database for schema changes"),
+  Command.withExamples([
+    {
+      command: "supabase db diff -f add_profiles",
+      description: "Save local schema changes as a new migration",
+    },
+    {
+      command: "supabase db diff --schema public,extensions",
+      description: "Diff only the public and extensions schemas",
+    },
+  ]),
+  Command.withHandler((flags) =>
+    dbDiff(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
+  ),
+  Command.provide(dbDiffRuntimeLayer),
+  Command.provide(cliConfigValuesLayer),
+  withCliConfigFlags(config),
+  withTargetPolicy({
+    group: "selectable",
+    consent: "none",
+    consentExemptReason: "reads the target and writes only local migration files",
+  }),
+  Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(
       {
@@ -143,32 +166,4 @@ export const dbDiffCommand = Command.make("diff", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    dbDiff(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "use-migra": flags.useMigra,
-          "use-pgadmin": flags.usePgAdmin,
-          "use-pg-schema": flags.usePgSchema,
-          "use-pg-delta": flags.usePgDelta,
-          "strict-coverage": flags.strictCoverage,
-          from: flags.from,
-          to: flags.to,
-          output: flags.output,
-          file: flags.file,
-          schema: flags.schema,
-        },
-        aliases: { o: "output", f: "file", s: "schema" },
-      }),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(dbDiffRuntimeLayer),
-  Command.provide(cliConfigValuesLayer),
-  withCliConfigFlags(config),
-  withTargetPolicy({
-    group: "selectable",
-    consent: "none",
-    consentExemptReason: "reads the target and writes only local migration files",
-  }),
 );

@@ -20,9 +20,16 @@ interface DenoErrorConstructors {
 interface DenoApi {
   readonly env: { get(name: string): string | undefined; toObject(): Record<string, string> };
   readonly errors: DenoErrorConstructors;
-  lstat(path: string): Promise<{ isDirectory: boolean; isFile: boolean; isSymlink: boolean }>;
+  lstat(path: string): Promise<{
+    isDirectory: boolean;
+    isFile: boolean;
+    isSymlink: boolean;
+    size: number;
+    mtime?: Date | null;
+  }>;
   realPath(path: string): Promise<string>;
   readDir(path: string): AsyncIterable<{ name: string }>;
+  readTextFile(path: string): Promise<string>;
   makeTempDirSync(options: { prefix: string }): string;
   readonly version: { deno: string };
   serve(options: {
@@ -40,6 +47,7 @@ interface EdgeRuntimeApi {
 }
 interface WorkerCreateOptions {
   readonly servicePath: string;
+  readonly poolKey?: string;
   readonly memoryLimitMb: number;
   readonly workerTimeoutMs: number;
   readonly noModuleCache: boolean;
@@ -63,6 +71,7 @@ import {
   isDenoConfigPath,
   packageJsonContainedFor,
   resolveFunctionConfig,
+  sourceTreeVersion,
   type FunctionConfig,
   type FunctionFileSystem,
   FunctionFileSystemError,
@@ -76,6 +85,7 @@ const bootstrapConfig = Effect.runSync(
     const read = <A>(config: Config.Config<A>) => config.pipe(Config.option);
     return {
       hostPort: yield* read(Config.String("SUPABASE_INTERNAL_HOST_PORT")),
+      hostUrl: yield* read(Config.String("SUPABASE_INTERNAL_HOST_URL")),
       functionsRoot: yield* read(Config.String("SUPABASE_INTERNAL_FUNCTIONS_ROOT")),
       filesRoot: yield* read(Config.String("SUPABASE_INTERNAL_FUNCTIONS_FILES_ROOT")),
       jwtSecret: yield* read(Config.String("SUPABASE_INTERNAL_JWT_SECRET")),
@@ -86,6 +96,7 @@ const bootstrapConfig = Effect.runSync(
       functionsConfig: yield* read(Config.String("SUPABASE_INTERNAL_FUNCTIONS_CONFIG")),
       debug: yield* read(Config.String("SUPABASE_INTERNAL_DEBUG")),
       jwks: yield* read(Config.String("SUPABASE_JWKS")),
+      policy: yield* read(Config.String("EDGE_RUNTIME_POLICY")),
     };
   }).pipe(
     Effect.provideService(
@@ -97,6 +108,8 @@ const bootstrapConfig = Effect.runSync(
 const valueOr = (value: Option.Option<string>, fallback = "") =>
   Option.getOrElse(value, () => fallback);
 const HOST_PORT = valueOr(bootstrapConfig.hostPort, "8081");
+/* The host's HTTPS API origin when the stack serves TLS, otherwise plain loopback on its port. */
+const HOST_URL = valueOr(bootstrapConfig.hostUrl, `http://127.0.0.1:${HOST_PORT}`);
 const FUNCTIONS_ROOT = valueOr(bootstrapConfig.functionsRoot);
 const JWT_SECRET = valueOr(bootstrapConfig.jwtSecret);
 const SUPABASE_URL = valueOr(bootstrapConfig.supabaseUrl, "http://127.0.0.1:54321");
@@ -179,7 +192,8 @@ const parseConfig = (): FunctionOverrides =>
       ),
   });
 const configured: FunctionOverrides = parseConfig();
-if (Option.getOrUndefined(bootstrapConfig.debug) === "true") {
+const DEBUG = Option.getOrUndefined(bootstrapConfig.debug) === "true";
+if (DEBUG) {
   const debugConfig = Object.fromEntries(
     Object.entries(configured).map(([name, config]) => [
       name,
@@ -208,10 +222,17 @@ const getResponse = (
   return new Response(body, { status, headers });
 };
 
+/** Lets browsers read router errors on requests that skip the preflight; preflights still fail. */
+const ERROR_CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey",
+  "Access-Control-Expose-Headers": "sb-error-code",
+};
+
 const getAuthErrorResponse = ({ code, message = "Invalid JWT" }: AuthFailure) =>
   getResponse({ code, message, msg: message }, STATUS_CODE.Unauthorized, {
+    ...ERROR_CORS_HEADERS,
     "sb-error-code": code,
-    "Access-Control-Expose-Headers": "sb-error-code",
   });
 
 const getWorkerErrorResponse = (error: unknown) => {
@@ -223,6 +244,7 @@ const getWorkerErrorResponse = (error: unknown) => {
           message: SB_SPECIFIC_ERROR_REASON[sbCode],
         },
         sbCode,
+        ERROR_CORS_HEADERS,
       );
     }
   }
@@ -232,6 +254,7 @@ const getWorkerErrorResponse = (error: unknown) => {
       message: "Request failed due to an internal server error",
     },
     STATUS_CODE.InternalServerError,
+    ERROR_CORS_HEADERS,
   );
 };
 
@@ -257,10 +280,8 @@ class BootstrapOperationError extends Data.TaggedError("BootstrapOperationError"
 const localJwks = Effect.runSync(
   Option.match(bootstrapConfig.jwks, {
     onNone: () =>
-      Effect.succeed(
-        Option.some<ReturnType<typeof jose.createLocalJWKSet>>(
-          jose.createLocalJWKSet({ keys: [] }),
-        ),
+      Effect.succeedSome<ReturnType<typeof jose.createLocalJWKSet>>(
+        jose.createLocalJWKSet({ keys: [] }),
       ),
     onSome: (value) =>
       Effect.gen(function* () {
@@ -325,6 +346,8 @@ const denoFileSystem: FunctionFileSystem = {
         isDirectory: info.isDirectory,
         isFile: info.isFile,
         isSymbolicLink: info.isSymlink,
+        size: info.size,
+        ...(info.mtime ? { modifiedAtMs: info.mtime.getTime() } : {}),
       })),
     ),
   realPath: (path) =>
@@ -339,6 +362,10 @@ const denoFileSystem: FunctionFileSystem = {
       ).pipe(Stream.map((entry) => entry.name)),
     ).pipe(
       Stream.runCollect,
+      Effect.mapError((cause) => new FunctionFileSystemError({ cause })),
+    ),
+  readTextFile: (path) =>
+    foreign(() => Deno.readTextFile(path)).pipe(
       Effect.mapError((cause) => new FunctionFileSystemError({ cause })),
     ),
 };
@@ -368,6 +395,17 @@ const warnPlainDenoConfig = (slug: string, config: FunctionConfig): Effect.Effec
 const workerServicePath = createWorkerServicePathResolver(() =>
   Deno.makeTempDirSync({ prefix: "supabase-worker-" }),
 );
+
+/* `oneshot` retires a worker after one request; every other policy reuses it until the source changes. */
+const REUSES_WORKERS = valueOr(bootstrapConfig.policy, "per_worker") !== "oneshot";
+/* Walked per request, so a request sent after an edit never reaches a worker built before it. */
+const currentSourceVersion = (config: FunctionConfig) =>
+  sourceTreeVersion({
+    root: FUNCTIONS_ROOT,
+    filesRoot: valueOr(bootstrapConfig.filesRoot, FUNCTIONS_ROOT),
+    config,
+    fs: denoFileSystem,
+  });
 
 const shouldUsePackageJsonDiscovery = (config: FunctionConfig): Effect.Effect<boolean> =>
   config.importMapPath
@@ -423,9 +461,11 @@ Deno.serve({
         if (pathname === "/_internal/metric")
           return Response.json(yield* foreign(() => EdgeRuntime.getRuntimeMetrics()));
         const functionName = pathname.split("/")[1];
-        if (!functionName) return getResponse("Function not found", STATUS_CODE.NotFound);
+        if (!functionName)
+          return getResponse("Function not found", STATUS_CODE.NotFound, ERROR_CORS_HEADERS);
         const config = yield* functionConfig(functionName);
-        if (!config) return getResponse("Function not found", STATUS_CODE.NotFound);
+        if (!config)
+          return getResponse("Function not found", STATUS_CODE.NotFound, ERROR_CORS_HEADERS);
         yield* warnPlainDenoConfig(functionName, config);
         if (request.method !== "OPTIONS" && config.verifyJWT) {
           const token = getAuthToken(request);
@@ -452,18 +492,36 @@ Deno.serve({
           ([name]) => !EXCLUDED_ENVS.has(name) && !name.startsWith("SUPABASE_INTERNAL_"),
         );
         const noNpm = !(yield* shouldUsePackageJsonDiscovery(config));
+        const servicePath = workerServicePath(functionName, config);
+        /* A tree that cannot be read is not proven unchanged, so that request gets a fresh worker. */
+        /* After an edit the old key's worker is not retired, so it can keep its memory until its wall clock limit, if one is set. */
+        const poolKey = REUSES_WORKERS
+          ? yield* currentSourceVersion(config).pipe(
+              Effect.map((version) => `${servicePath}#${version}`),
+              Effect.catchTag("FunctionFileSystemError", ({ cause }) =>
+                DEBUG
+                  ? Console.log(
+                      `[functions] ${functionName}: cannot read its source, so this request gets a fresh worker: ${String(cause instanceof BootstrapOperationError ? cause.cause : cause)}`,
+                    ).pipe(Effect.as(undefined))
+                  : Effect.undefined,
+              ),
+            )
+          : undefined;
         const workerRequest = Effect.gen(function* () {
           const worker = yield* foreign(() =>
             EdgeRuntime.userWorkers.create({
-              servicePath: workerServicePath(functionName, config),
+              servicePath,
+              ...(poolKey === undefined ? {} : { poolKey }),
               memoryLimitMb: 256,
               workerTimeoutMs: Number.isFinite(WALLCLOCK_LIMIT_SEC)
                 ? WALLCLOCK_LIMIT_SEC * 1000
                 : 400_000,
-              noModuleCache: true,
+              // Edge Runtime's reload mode re-extracts npm packages in place in the shared Deno cache,
+              // where concurrent worker boots race on the same files.
+              noModuleCache: false,
               noNpm,
               envVars,
-              forceCreate: true,
+              forceCreate: poolKey === undefined,
               customModuleRoot: "",
               cpuTimeSoftLimitMs: 1000,
               cpuTimeHardLimitMs: 2000,
@@ -503,12 +561,10 @@ Deno.serve({
     }),
   onListen: () => {
     const names = Object.keys(configured);
-    const examples = names
-      .slice(0, 5)
-      .map((name) => ` - http://127.0.0.1:${HOST_PORT}/functions/v1/${name}`);
+    const examples = names.slice(0, 5).map((name) => ` - ${HOST_URL}/functions/v1/${name}`);
     Effect.runSync(
       Console.log(
-        `Serving functions on http://127.0.0.1:${HOST_PORT}/functions/v1/<function-name>${examples.length ? `\n${examples.join("\n")}` : ""}\nUsing ${Deno.version.deno}`,
+        `Serving functions on ${HOST_URL}/functions/v1/<function-name>${examples.length ? `\n${examples.join("\n")}` : ""}\nUsing ${Deno.version.deno}`,
       ),
     );
   },
@@ -519,5 +575,6 @@ Deno.serve({
         message: "Request failed due to an internal server error",
       },
       500,
+      ERROR_CORS_HEADERS,
     ),
 });

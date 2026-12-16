@@ -19,7 +19,7 @@ import { useTempWorkdir } from "../../tests/helpers/command-mocks.ts";
 import { mockRuntimeInfo } from "../../tests/helpers/mocks.ts";
 import { debugLoggerLayer } from "../command-internal/debug-logger.layer.ts";
 import { ProfileLoadError } from "../command-internal/profile-load.ts";
-import { commandSettingsLayer } from "./command-settings.layer.ts";
+import { ApiMaxRetriesError, commandSettingsLayer } from "./command-settings.layer.ts";
 import { CommandSettings } from "./command-settings.service.ts";
 
 const path = Effect.runSync(Effect.provide(Path.Path, BunPath.layer));
@@ -124,6 +124,7 @@ describe("commandSettingsLayer", () => {
       expect(config.projectHost).toBe("supabase.co");
       expect(config.poolerHost).toBe("supabase.com");
       expect(config.dashboardUrl).toBe("https://supabase.com/dashboard");
+      expect(config.profileSource).toBe("builtin");
     }).pipe(Effect.provide(makeLayer({ cwd: tempRoot.current }))),
   );
 
@@ -254,6 +255,53 @@ describe("commandSettingsLayer", () => {
     );
   });
 
+  it.effect("debug logs a missing persisted profile file as the default profile", () => {
+    const home = path.join(tempRoot.current, "home");
+    const profilePath = path.join(home, ".supabase", "profile");
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const rawError = yield* fs.readFileString(profilePath).pipe(Effect.flip);
+      const config = yield* Effect.provide(
+        Effect.service(CommandSettings),
+        makeLayer({ home, cwd: tempRoot.current, debug: true }),
+      );
+      const logged = stderr.mock.calls.map(([chunk]) => String(chunk)).join("");
+      expect(config.profile).toBe("supabase");
+      expect(logged).toContain(`No profile file at ${profilePath}; using the default profile.\n`);
+      expect(logged).not.toContain(rawError.message);
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => stderr.mockRestore())),
+      Effect.provide(BunServices.layer),
+    );
+  });
+
+  it.effect(
+    "debug logs the read error, not the missing-file line, for an unreadable profile",
+    () => {
+      const home = path.join(tempRoot.current, "home");
+      const profilePath = path.join(home, ".supabase", "profile");
+      const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.makeDirectory(profilePath, { recursive: true });
+        const rawError = yield* fs.readFileString(profilePath).pipe(Effect.flip);
+        const config = yield* Effect.provide(
+          Effect.service(CommandSettings),
+          makeLayer({ home, cwd: tempRoot.current, debug: true }),
+        );
+        const logged = stderr.mock.calls.map(([chunk]) => String(chunk)).join("");
+        expect(rawError.reason._tag).not.toBe("NotFound");
+        expect(config.profile).toBe("supabase");
+        expect(logged).toContain(`${rawError.message}\n`);
+        expect(logged).not.toContain("No profile file at");
+      }).pipe(
+        Effect.ensuring(Effect.sync(() => stderr.mockRestore())),
+        Effect.provide(BunServices.layer),
+      );
+    },
+  );
+
   it.effect("flag and env take precedence over the persisted profile file", () => {
     const home = path.join(tempRoot.current, "home");
     return Effect.gen(function* () {
@@ -376,6 +424,7 @@ describe("commandSettingsLayer", () => {
       expect(config.poolerHost).toBe("staging.example.com");
       // dashboard_url feeds the connect-failure hint; cli-e2e points it at its replay server.
       expect(config.dashboardUrl).toBe("http://127.0.0.1:9999");
+      expect(config.profileSource).toBe("file");
     }).pipe(Effect.provide(BunServices.layer));
   });
 
@@ -487,6 +536,40 @@ describe("commandSettingsLayer", () => {
         makeLayer({ env: { SUPABASE_ACCESS_TOKEN: "sbp_test" }, cwd: tempRoot.current }),
       ),
     ),
+  );
+
+  it.effect("captures SUPABASE_API_MAX_RETRIES, treating an empty value as unset", () =>
+    Effect.gen(function* () {
+      const read = (value: string | undefined) =>
+        Effect.service(CommandSettings).pipe(
+          Effect.provide(
+            makeLayer({ env: { SUPABASE_API_MAX_RETRIES: value }, cwd: tempRoot.current }),
+          ),
+          Effect.map((config) => config.apiMaxRetries),
+        );
+      expect(yield* read("0")).toEqual(Option.some(0));
+      expect(yield* read("3")).toEqual(Option.some(3));
+      expect(yield* read("")).toEqual(Option.none());
+      expect(yield* read(undefined)).toEqual(Option.none());
+    }),
+  );
+
+  it.effect("rejects a SUPABASE_API_MAX_RETRIES that is not a non-negative integer", () =>
+    Effect.gen(function* () {
+      for (const value of ["-1", "1.5", "1e2", " 3", "abc"]) {
+        const exit = yield* configExit({
+          env: { SUPABASE_API_MAX_RETRIES: value },
+          cwd: tempRoot.current,
+        });
+        const error = Exit.isFailure(exit)
+          ? exit.cause.reasons.find(Cause.isFailReason)?.error
+          : undefined;
+        expect(error).toBeInstanceOf(ApiMaxRetriesError);
+        expect(error).toMatchObject({
+          message: `invalid SUPABASE_API_MAX_RETRIES "${value}": expected a non-negative integer`,
+        });
+      }
+    }),
   );
 
   it.effect("captures SUPABASE_PROJECT_ID env", () =>

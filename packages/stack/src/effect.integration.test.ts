@@ -1,7 +1,9 @@
-import { NodeHttpClient, NodeServices } from "@effect/platform-node";
+import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node";
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import {
   Cause,
+  Data,
+  Deferred,
   Effect,
   Exit,
   Fiber,
@@ -9,9 +11,13 @@ import {
   Layer,
   Option,
   Redacted,
+  Ref,
+  Schema,
   Scope,
   Stream,
 } from "effect";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the test binds a dead owner's exact port.
 import * as Net from "node:net";
 import {
@@ -23,13 +29,15 @@ import {
   type DatabaseInstance,
   type ServiceCreationInput,
   type ServiceInstance,
+  type Stack,
   type StackError,
 } from "./effect.ts";
 import { initialization, postgres } from "./Commands.ts";
 import { fileURLToPath } from "node:url";
 import { testEngine } from "../tests/test-engine.ts";
 import type { ContainerEngine } from "./runtime/Container.ts";
-import { launchHost } from "./HostProcess.ts";
+import { currentRelease, launchHost } from "./HostProcess.ts";
+import { bindControl } from "./StackHost.ts";
 import * as PromiseApi from "./index.ts";
 import * as StackNamespace from "./StackNamespace.ts";
 import * as PortReservations from "./namespace/PortReservations.ts";
@@ -37,11 +45,14 @@ import { assertOwnerExited, watchLeaseRelease } from "../tests/owner.ts";
 import { foreignRelease } from "../tests/release-owner-fixture.ts";
 import { engineStub } from "../tests/docker-fixture.ts";
 import { destroyTestStack } from "../tests/stack-cleanup.ts";
+import { failOnStall } from "../tests/stall-guard.ts";
 import { deriveStackId, resolveStackIdentity } from "./identity/Identity.ts";
 import { testArtifactCacheRoot } from "../tests/artifact-cache.ts";
 import { database15, selection } from "../tests/pins.ts";
+import { externalAddress } from "../tests/api-tls.ts";
+import { accepts } from "./Ports.ts";
 
-const layer = Layer.merge(NodeServices.layer, NodeHttpClient.layerNodeHttp);
+const layer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp);
 // Below the stack's native and auto port ranges and every OS ephemeral range, so neither another
 // test's auto allocation nor an outbound socket can already hold it.
 const FIXED_API_PORT = 9_393;
@@ -226,54 +237,103 @@ it.live(
   { timeout: 30_000 },
 );
 
+/** Below the test's own timeout, so a stall fails with its phase instead of a bare timeout. */
+const IDLE_TCP_DEADLINE = "50 seconds";
+
+class IdleTcpStallError extends Data.TaggedError("IdleTcpStallError")<{
+  readonly phase: string;
+  readonly cause?: unknown;
+}> {
+  override get message() {
+    return `idle TCP stop test stalled in ${this.phase} after ${IDLE_TCP_DEADLINE}`;
+  }
+}
+
 it.live(
   "stops a running database promptly while a client holds an idle TCP connection",
   () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-stop-idle-tcp-" });
-        const options = {
-          projectRoot: root,
-          stateRoot: `${root}/state`,
-          cacheRoot: testArtifactCacheRoot,
-          runtime: "native",
-        } satisfies Parameters<typeof create>[0];
-        const stack = yield* create(options);
-        yield* Effect.addFinalizer(() => destroyTestStack(stack));
-        const database = yield* stack.services.create({
-          service: "database",
-          pin: selection.database,
-          config: {
-            databasePassword: Redacted.make("idle-tcp-password"),
-            jwtSecret: Redacted.make("idle-tcp-jwt-secret-at-least-thirty-two-characters"),
-            jwtExpiry: 3600,
-          },
-          endpoints: { sql: { port: "auto" } },
-        });
-        yield* database.start;
-        yield* database.ready;
-        const { databaseUrl } = yield* database.credentials({ from: "runtime" });
-        if (databaseUrl === undefined) return yield* Effect.die("database credentials missing");
-        const url = new URL(databaseUrl);
-        const client = yield* Effect.callback<Net.Socket, Error>((resume) => {
-          const connection = Net.createConnection({
-            host: url.hostname,
-            port: Number(url.port),
+    Effect.gen(function* () {
+      const phase = yield* Ref.make("setup");
+      const failure = yield* Ref.make<unknown>(undefined);
+      const enter = (name: string) => Ref.set(phase, name);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-stop-idle-tcp-" });
+          const options = {
+            projectRoot: root,
+            stateRoot: `${root}/state`,
+            cacheRoot: testArtifactCacheRoot,
+            runtime: "native",
+          } satisfies Parameters<typeof create>[0];
+          yield* enter("stack create");
+          const stack = yield* create(options);
+          yield* Effect.addFinalizer(() => destroyTestStack(stack));
+          yield* enter("database create");
+          const database = yield* stack.services.create({
+            service: "database",
+            pin: selection.database,
+            config: {
+              databasePassword: Redacted.make("idle-tcp-password"),
+              jwtSecret: Redacted.make("idle-tcp-jwt-secret-at-least-thirty-two-characters"),
+              jwtExpiry: 3600,
+            },
+            endpoints: { sql: { port: "auto" } },
           });
-          connection.once("connect", () => resume(Effect.succeed(connection)));
-          connection.once("error", (cause) => resume(Effect.fail(cause)));
-          return Effect.sync(() => connection.destroy());
-        });
+          yield* enter("database start (artifact preparation and launch)");
+          yield* database.start;
+          yield* enter("database ready");
+          yield* database.ready;
+          yield* enter("database credentials");
+          const { databaseUrl } = yield* database.credentials({ from: "runtime" });
+          if (databaseUrl === undefined) return yield* Effect.die("database credentials missing");
+          const url = new URL(databaseUrl);
+          yield* enter("client connect");
+          // Released before the stack finalizer registered above, even when the stop fails.
+          const client = yield* Effect.acquireRelease(
+            Effect.callback<Net.Socket, Error>((resume) => {
+              const connection = Net.createConnection({
+                host: url.hostname,
+                port: Number(url.port),
+              });
+              connection.once("connect", () => resume(Effect.succeed(connection)));
+              connection.once("error", (cause) => resume(Effect.fail(cause)));
+              return Effect.sync(() => connection.destroy());
+            }),
+            (connection) => Effect.sync(() => connection.destroy()),
+            { interruptible: true },
+          );
 
-        // An idle client must not hold the stop open.
-        yield* stack.stop.pipe(Effect.timeout("5 seconds"));
+          // An idle client must not hold the stop open.
+          yield* enter("stack stop");
+          yield* stack.stop.pipe(Effect.timeout("5 seconds"));
 
-        client.destroy();
-        expect(yield* discover(options)).toHaveLength(1);
-        expect((yield* discover(options))[0]?.host).toBeUndefined();
-      }),
-    ).pipe(Effect.provide(layer)),
+          client.destroy();
+          yield* enter("discover");
+          expect(yield* discover(options)).toHaveLength(1);
+          expect((yield* discover(options))[0]?.host).toBeUndefined();
+        }).pipe(
+          Effect.onExit((exit) =>
+            Exit.isSuccess(exit)
+              ? enter("teardown")
+              : Ref.set(failure, Cause.squash(exit.cause)).pipe(
+                  Effect.andThen(Ref.update(phase, (last) => `teardown after ${last} failed`)),
+                ),
+          ),
+        ),
+      ).pipe(
+        // Provided inside the guard, so a stalled run's background cleanup keeps its HTTP agent.
+        Effect.provide(layer),
+        failOnStall(
+          IDLE_TCP_DEADLINE,
+          Effect.all([Ref.get(phase), Ref.get(failure)]).pipe(
+            Effect.flatMap(([stalled, cause]) =>
+              Effect.fail(new IdleTcpStallError({ phase: stalled, cause })),
+            ),
+          ),
+        ),
+      );
+    }),
   { timeout: 60_000 },
 );
 
@@ -969,6 +1029,129 @@ it.live("sends no call to a process that took the port of a replaced owner", () 
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+const runVersion = (stack: Stack, stdout: (bytes: Uint8Array) => Effect.Effect<void>) =>
+  stack.commands
+    .run(postgres.psql({ pin: selection.database }), {
+      args: ["--version"],
+      stdout,
+      stderr: () => Effect.void,
+    })
+    .pipe(Effect.asVoid);
+
+const RpcRequestLine = Schema.fromJsonString(Schema.TaggedStruct("Request", { id: Schema.Int }));
+
+const lostOwnerCases: ReadonlyArray<{
+  readonly name: string;
+  readonly streamsOutput: boolean;
+  readonly trigger: (
+    stack: Stack,
+    ready: Deferred.Deferred<void>,
+  ) => Effect.Effect<void, StackError>;
+}> = [
+  {
+    name: "a pending call",
+    streamsOutput: false,
+    trigger: (stack) => Effect.asVoid(stack.composition.start),
+  },
+  {
+    name: "a pending command",
+    streamsOutput: false,
+    trigger: (stack) => runVersion(stack, () => Effect.void),
+  },
+  {
+    name: "a command streaming output",
+    streamsOutput: true,
+    trigger: (stack, ready) =>
+      runVersion(stack, () => Effect.asVoid(Deferred.succeed(ready, undefined))),
+  },
+];
+
+it.live.each(lostOwnerCases)(
+  "reports the released lease and log tail of an owner lost during $name",
+  ({ streamsOutput, trigger }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-lost-owner-" });
+      const options = {
+        projectRoot: root,
+        stateRoot: `${root}/state`,
+        cacheRoot: `${root}/cache`,
+        runtime: "native",
+      } satisfies Parameters<typeof create>[0];
+      const stack = yield* create(options);
+      const state = yield* StackNamespace.Service.pipe(
+        Effect.provide(StackNamespace.layer({ root: options.stateRoot })),
+      );
+      const saved = yield* state.read(stack.id);
+      if (saved === undefined) return yield* Effect.die("Expected a registered stack");
+      // This process stands in for the owner so the test orders the lease release before the drop.
+      const ownership = yield* Scope.fork(yield* Scope.Scope, "sequential");
+      const lease = yield* state.acquireLease(stack.id).pipe(Scope.provide(ownership));
+      const control = yield* bindControl();
+      const endpoint = {
+        stackId: stack.id,
+        identity: saved.identity,
+        pid: process.pid,
+        port: control.port,
+        release: yield* currentRelease,
+      };
+      const ready = yield* Deferred.make<void>();
+      yield* control.server.serve(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          if (request.method === "GET" && request.url === "/identity")
+            return HttpServerResponse.jsonUnsafe(endpoint);
+          if (request.method !== "POST" || !request.url.startsWith("/rpc"))
+            return HttpServerResponse.empty({ status: 404 });
+          if (!streamsOutput) {
+            yield* Deferred.succeed(ready, undefined);
+            return yield* Effect.interruptible(Effect.never);
+          }
+          // Response headers go out with the first frame, so the drop happens during the body read.
+          const body = yield* Effect.orDie(request.text);
+          const { id } = yield* Effect.orDie(
+            Schema.decodeUnknownEffect(RpcRequestLine)(body.trim().split("\n")[0]),
+          );
+          const frame = `{"_tag":"Chunk","requestId":${id},"values":[{"_tag":"Stdout","bytes":"b3V0cHV0"}]}\n`;
+          return HttpServerResponse.stream(
+            Stream.concat(Stream.make(new TextEncoder().encode(frame)), Stream.never),
+          );
+        }),
+      );
+      yield* lease.publishHolder({
+        role: "owner",
+        pid: endpoint.pid,
+        port: endpoint.port,
+        secret: "lost-owner-secret",
+        release: endpoint.release,
+        lifetime: "detached",
+        startedAt: "2026-01-01T00:00:00.000Z",
+      });
+      const log = state.ownerLog(stack.id);
+      yield* fs.writeFileString(log, "owner started\npanic: owner lost mid-call\n");
+      const pending = yield* Effect.forkScoped(trigger(stack, ready));
+      yield* Effect.raceFirst(
+        Deferred.await(ready),
+        Fiber.await(pending).pipe(
+          Effect.flatMap((exit) =>
+            Effect.die(`The request settled before the owner was ready to drop it: ${exit}`),
+          ),
+        ),
+      );
+      yield* Scope.close(ownership, Exit.void);
+      yield* control.closeConnections;
+
+      const lost = yield* Effect.flip(Fiber.join(pending));
+
+      expect(lost.message).toContain(
+        "Owner response unavailable; the request outcome is uncertain",
+      );
+      expect(lost.message).toContain(
+        `; owner ${process.pid} no longer holds the stack lease (owner log: ${log})\nowner started\npanic: owner lost mid-call`,
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.live(
   "releases each call's owner connection in the call's scope, not the handle's",
   () =>
@@ -1652,19 +1835,20 @@ it.live(
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-/** Binds an ephemeral port picked by the OS, so the conflict never collides with another test. */
-const holdPort = Effect.acquireRelease(
-  Effect.callback<Net.Server, Error>((resume) => {
-    const server = Net.createServer();
-    server.once("error", (cause) => resume(Effect.fail(cause)));
-    server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)));
-  }),
-  (server) =>
-    Effect.callback<void>((resume) => {
-      if (!server.listening) return resume(Effect.void);
-      server.close(() => resume(Effect.void));
+/** Binds a fixed port this file owns; a released OS ephemeral port could be taken before the stack rebinds it. */
+const holdPort = (port: number, host = "127.0.0.1") =>
+  Effect.acquireRelease(
+    Effect.callback<Net.Server, Error>((resume) => {
+      const server = Net.createServer();
+      server.once("error", (cause) => resume(Effect.fail(cause)));
+      server.listen(port, host, () => resume(Effect.succeed(server)));
     }),
-);
+    (server) =>
+      Effect.callback<void>((resume) => {
+        if (!server.listening) return resume(Effect.void);
+        server.close(() => resume(Effect.void));
+      }),
+  );
 
 it.live(
   "fails a start whose requested fixed port is taken, keeping the requested intent saved",
@@ -1695,11 +1879,8 @@ it.live(
             "the stopped stack keeps its automatic port",
           ).toEqual(expect.any(Number));
 
-          const holder = yield* holdPort;
-          const address = holder.address();
-          const conflictingPort =
-            typeof address === "object" && address !== null ? address.port : 0;
-          expect(conflictingPort).toBeGreaterThan(0);
+          const conflictingPort = FIXED_API_PORT + 2;
+          const holder = yield* holdPort(conflictingPort);
 
           const requestedConflicting = {
             ...rest,
@@ -2162,8 +2343,9 @@ it.live(
           const requestedAuto = { ...rest, endpoints: { http: { port: "auto" } } } as const;
           // Several concurrent starts race on the same lease; only its winner re-plans, and the
           // others attach to it instead, so every caller observes the identical applied change.
-          const opened = yield* Effect.all(
-            [1, 2, 3].map(() =>
+          const opened = yield* Effect.forEach(
+            [1, 2, 3],
+            () =>
               open({
                 id: stack.id,
                 stateRoot,
@@ -2171,7 +2353,6 @@ it.live(
                 startOwner: true,
                 requestedCreations: [database, requestedAuto],
               }),
-            ),
             { concurrency: "unbounded" },
           );
           const changeSets = yield* Effect.forEach(
@@ -2188,5 +2369,187 @@ it.live(
         }),
         destroyTestStack(stack),
       );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+const databaseSqlPort = (status: {
+  readonly endpoints: ReadonlyArray<{ name: string; port: number }>;
+}) => status.endpoints.find(({ name }) => name === "sql")?.port;
+
+it.live(
+  "binds a native stack's listeners to the address its owner was launched with, for that owner only",
+  () =>
+    Effect.gen(function* () {
+      const lan = yield* externalAddress;
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-api-listen-address-" });
+      const stateRoot = `${root}/state`;
+      const cacheRoot = testArtifactCacheRoot;
+      const stack = yield* create({ projectRoot: root, stateRoot, cacheRoot, runtime: "native" });
+      const locations = { id: stack.id, stateRoot, cacheRoot, startOwner: true } as const;
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          const database = replanDatabase("listen-address");
+          const rest = {
+            service: "rest",
+            pin: selection.rest,
+            config: {},
+            endpoints: { http: { port: "auto" } },
+          } as const;
+          /* The shared API and the database's dedicated SQL endpoint, from the LAN address. */
+          const reachable = (
+            handle: Pick<typeof stack, "services">,
+            ids: { readonly databaseId: string; readonly restId: string },
+          ) =>
+            Effect.gen(function* () {
+              const api = restPort(yield* (yield* handle.services.get(ids.restId)).status);
+              const sql = databaseSqlPort(
+                yield* (yield* handle.services.get(ids.databaseId)).status,
+              );
+              if (api === undefined || sql === undefined)
+                return yield* Effect.die("A listener port is missing");
+              expect(yield* accepts("127.0.0.1", api)).toBe(true);
+              expect(yield* accepts("127.0.0.1", sql)).toBe(true);
+              return [yield* accepts(lan, api), yield* accepts(lan, sql)];
+            });
+
+          const wide = yield* open({ ...locations, listenAddress: "0.0.0.0" });
+          const members = yield* wide.composition.supabase([database, rest], { eager: true });
+          const databaseId = members.find(({ service }) => service === "database")?.id;
+          const restId = members.find(({ service }) => service === "rest")?.id;
+          if (databaseId === undefined || restId === undefined)
+            return yield* Effect.die("Composition is missing a member");
+          const ids = { databaseId, restId };
+          expect(yield* wide.listenAddress.get).toBe("0.0.0.0");
+          expect(yield* reachable(wide, ids)).toEqual([true, true]);
+          /* The owner's control socket stays on loopback. */
+          const hosted = yield* find({ stateRoot, id: stack.id });
+          const control = Option.getOrUndefined(hosted)?.host?.port;
+          if (control === undefined) return yield* Effect.die("The owner is not running");
+          expect(yield* accepts("127.0.0.1", control)).toBe(true);
+          expect(yield* accepts(lan, control)).toBe(false);
+
+          /* A running owner keeps its address: another is refused, and the same one attaches. */
+          const refused = yield* Effect.flip(open({ ...locations, listenAddress: "127.0.0.1" }));
+          expect(refused.kind).toBe("configuration");
+          expect(refused.message).toContain("stop it before starting it on 127.0.0.1");
+          expect(yield* wide.listenAddress.get).toBe("0.0.0.0");
+          yield* open({ ...locations, listenAddress: "0.0.0.0" });
+          expect(yield* wide.listenAddress.get).toBe("0.0.0.0");
+
+          /* The address dies with its owner: a stopped stack reports the default, and a launch
+             that names none, like a restart, binds loopback. */
+          yield* wide.stop;
+          expect(yield* wide.listenAddress.get).toBe("127.0.0.1");
+          const restarted = yield* open(locations);
+          yield* restarted.composition.supabase([database, rest], {
+            reuseIds: [databaseId, restId],
+            eager: true,
+          });
+          expect(yield* restarted.listenAddress.get).toBe("127.0.0.1");
+          expect(yield* reachable(restarted, ids)).toEqual([false, false]);
+
+          /* A stopped stack takes whatever address the next launch requests. */
+          yield* restarted.stop;
+          const rewide = yield* open({ ...locations, listenAddress: "0.0.0.0" });
+          yield* rewide.composition.supabase([database, rest], {
+            reuseIds: [databaseId, restId],
+            eager: true,
+          });
+          expect(yield* rewide.listenAddress.get).toBe("0.0.0.0");
+          expect(yield* reachable(rewide, ids)).toEqual([true, true]);
+        }),
+        destroyTestStack(stack),
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  90_000,
+);
+
+it.live(
+  "leaves no listen address behind when a start that requested every interface fails",
+  () =>
+    Effect.gen(function* () {
+      const lan = yield* externalAddress;
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-api-listen-failed-" });
+      const stateRoot = `${root}/state`;
+      const cacheRoot = testArtifactCacheRoot;
+      const stack = yield* create({ projectRoot: root, stateRoot, cacheRoot, runtime: "native" });
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          const database = replanDatabase("listen-failed");
+          const rest = {
+            service: "rest",
+            pin: selection.rest,
+            config: {},
+            endpoints: { http: { port: "auto" } },
+          } as const;
+          const members = yield* stack.composition.supabase([database, rest], { eager: true });
+          const databaseId = members.find(({ service }) => service === "database")?.id;
+          const restId = members.find(({ service }) => service === "rest")?.id;
+          if (databaseId === undefined || restId === undefined)
+            return yield* Effect.die("Composition is missing a member");
+          yield* stack.stop;
+
+          /* The wide start re-plans the API onto a port another process holds, so its owner fails
+             while binding the endpoints, after it chose the address. Nothing it chose outlives it. */
+          const taken = FIXED_API_PORT + 3;
+          const holder = yield* holdPort(taken, "0.0.0.0");
+          const requested = { ...rest, endpoints: { http: { port: taken } } } as const;
+          const failure = yield* open({
+            id: stack.id,
+            stateRoot,
+            cacheRoot,
+            startOwner: true,
+            listenAddress: "0.0.0.0",
+            requestedCreations: [database, requested],
+          }).pipe(Effect.flip);
+          expect(failure.message).toMatch(new RegExp(`\\b${taken}\\b.*\\bin use\\b`));
+
+          const reopened = yield* open({ id: stack.id, stateRoot, cacheRoot });
+          expect(yield* reopened.listenAddress.get).toBe("127.0.0.1");
+
+          /* A later start that names no address stays on loopback. */
+          yield* Effect.callback<void>((resume) => {
+            holder.close(() => resume(Effect.void));
+          });
+          const restarted = yield* open({ id: stack.id, stateRoot, cacheRoot, startOwner: true });
+          yield* restarted.composition.supabase([database, requested], {
+            reuseIds: [databaseId, restId],
+            eager: true,
+          });
+          expect(yield* restarted.listenAddress.get).toBe("127.0.0.1");
+          expect(yield* accepts("127.0.0.1", taken)).toBe(true);
+          expect(yield* accepts(lan, taken)).toBe(false);
+        }),
+        destroyTestStack(stack),
+      );
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  90_000,
+);
+
+it.live(
+  "keeps a container engine stack on every interface and refuses a loopback-only request",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-api-listen-engine-" });
+      const options = {
+        projectRoot: root,
+        stateRoot: `${root}/state`,
+        cacheRoot: `${root}/cache`,
+        runtime: "docker",
+      } satisfies Parameters<typeof create>[0];
+      const refused = yield* Effect.flip(create({ ...options, listenAddress: "127.0.0.1" }));
+      expect(refused.kind).toBe("configuration");
+      expect(refused.message).toContain("Docker or Podman");
+      expect(yield* discover(options)).toEqual([]);
+
+      const stack = yield* create({ ...options, listenAddress: "0.0.0.0" });
+      expect(yield* stack.listenAddress.get).toBe("0.0.0.0");
+      const reopened = yield* Effect.flip(
+        open({ ...options, id: stack.id, startOwner: true, listenAddress: "127.0.0.1" }),
+      );
+      expect(reopened.kind).toBe("configuration");
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );

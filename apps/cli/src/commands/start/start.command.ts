@@ -1,3 +1,4 @@
+import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Effect, Layer } from "effect";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
@@ -24,6 +25,7 @@ import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { START_EXCLUDABLE_KEYS } from "./start.exclude.ts";
 import { start } from "./start.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { noStackSelectorFlags } from "../../command-internal/stack-target.ts";
 
 /**
  * A string-slice flag: CSV-splits each occurrence (`--exclude gotrue,realtime` -> two
@@ -81,6 +83,7 @@ const platformApiFactory = commandPlatformApiFactoryLayer.pipe(
 
 const startRuntimeLayer = Layer.mergeAll(
   cliSettings,
+  debugLoggerLayer,
   telemetryStateLayer,
   commandRuntimeLayer(["start"]),
   dockerRunLayer,
@@ -95,6 +98,7 @@ const startRuntimeLayer = Layer.mergeAll(
 );
 
 export const startCommand = Command.make("start", config).pipe(
+  withSidebar({ category: "general" }),
   Command.withDescription("Start containers for Supabase local development."),
   Command.withShortDescription("Start local Supabase stack"),
   withPermissions({
@@ -104,11 +108,12 @@ export const startCommand = Command.make("start", config).pipe(
   Command.withHandler((flags) =>
     start(flags).pipe(
       Effect.provideService(MigrationChecksSkipped, flags.skipChecks),
-      withCommandTelemetry({ flags }),
+      withCommandTelemetry({ flags, aliasConfig: config }),
       withJsonErrorHandling,
     ),
   ),
   Command.provide(startRuntimeLayer),
+  Command.provide(noStackSelectorFlags),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "local-only", consent: "none" }),

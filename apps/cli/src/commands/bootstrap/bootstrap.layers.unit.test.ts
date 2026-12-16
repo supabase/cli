@@ -1,7 +1,7 @@
 /** See `db/lint/lint.layers.unit.test.ts` for the canonical pattern this test follows. */
 
 import { describe, expect, it } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { Effect, Layer, Option } from "effect";
 
 import {
@@ -89,13 +89,14 @@ function ambientStubs() {
 
   return Layer.mergeAll(
     BunServices.layer,
+    BunCrypto.layer,
     // Builds the real `commandSettingsLayer` against the real filesystem (see
     // `isolatedHomeLayer`'s docs). `commandPlatformApiLayer` eagerly validates the access token at
     // construction time, so inject a valid one via the isolated env (`SUPABASE_ACCESS_TOKEN`).
     isolatedHomeLayer(tempRoot.current, { SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     mockTty(),
     mockProcessControl().layer,
-    mockBrowser(),
+    mockBrowser,
     mockStdin(false),
     analytics.layer,
     mockTelemetryRuntime(),

@@ -1,4 +1,5 @@
-import { Effect, FileSystem, Path, Schema } from "effect";
+import { Effect, FileSystem, Path, Predicate, Schema } from "effect";
+import { parseJsonc, updateJsonDocument } from "@supabase/config/internal";
 import { promptYesNo } from "../../command-internal/prompt-yes-no.ts";
 import { supabaseEnvBool } from "../../command-internal/supabase-env.ts";
 import { sanitizeProjectId } from "../config/project-id.ts";
@@ -6,95 +7,16 @@ import { Output } from "../output/output.service.ts";
 import { Tty } from "../runtime/tty.service.ts";
 import {
   INIT_GITIGNORE_TEMPLATE,
+  INIT_README_TEMPLATE,
   INTELLIJ_DENO_TEMPLATE,
   VSCODE_EXTENSIONS_TEMPLATE,
+  VSCODE_SCHEMA_TRUST_TEMPLATE,
   VSCODE_SETTINGS_TEMPLATE,
   renderCliConfigTemplate,
 } from "./project-init.templates.ts";
 import { InitParseSettingsError } from "./project-init.errors.ts";
 
-// Strips line and block comments and trailing commas while preserving
-// string contents, so an existing JSONC settings file parses correctly.
-function stripJsonComments(contents: string): string {
-  const src = contents.replace(/^\uFEFF/, "");
-  const out: Array<string> = [];
-  let pendingCommaIndex = -1;
-  let i = 0;
-  while (i < src.length) {
-    const char = src.charAt(i);
-
-    if (char === '"') {
-      pendingCommaIndex = -1;
-      out.push(char);
-      i++;
-      while (i < src.length) {
-        const stringChar = src.charAt(i);
-        out.push(stringChar);
-        i++;
-        if (stringChar === "\\") {
-          if (i < src.length) {
-            out.push(src.charAt(i));
-            i++;
-          }
-        } else if (stringChar === '"') {
-          break;
-        }
-      }
-      continue;
-    }
-
-    if (char === "/" && src.charAt(i + 1) === "/") {
-      i += 2;
-      while (i < src.length && src.charAt(i) !== "\n") {
-        i++;
-      }
-      continue;
-    }
-
-    if (char === "/" && src.charAt(i + 1) === "*") {
-      i += 2;
-      while (i < src.length && !(src.charAt(i) === "*" && src.charAt(i + 1) === "/")) {
-        i++;
-      }
-      i += 2;
-      continue;
-    }
-
-    // A comma is "trailing" if the next significant token is a closing brace or
-    // bracket; drop it in that case to match jsonc's trailing-comma handling.
-    if (char === ",") {
-      pendingCommaIndex = out.length;
-      out.push(char);
-      i++;
-      continue;
-    }
-
-    if (char === "}" || char === "]") {
-      if (pendingCommaIndex >= 0) {
-        out[pendingCommaIndex] = "";
-        pendingCommaIndex = -1;
-      }
-      out.push(char);
-      i++;
-      continue;
-    }
-
-    if (char === " " || char === "\t" || char === "\n" || char === "\r") {
-      out.push(char);
-      i++;
-      continue;
-    }
-
-    pendingCommaIndex = -1;
-    out.push(char);
-    i++;
-  }
-  return out.join("");
-}
-
-const decodeJsonObject = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
-);
+const decodeJsonObject = Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Unknown));
 
 const encodePrettyJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
@@ -102,13 +24,17 @@ const encodePrettyJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknow
 // as a typed `InitParseSettingsError` (never a fiber defect) and a
 // non-object document is rejected.
 function parseJsonObject(pathname: string, contents: string) {
-  return decodeJsonObject(stripJsonComments(contents)).pipe(
-    Effect.mapError(
-      (error) =>
-        new InitParseSettingsError({
-          detail: `Could not parse JSON in ${pathname}: ${error.message}`,
-          suggestion: `Fix or remove ${pathname}, then rerun \`supabase init\`.`,
-        }),
+  const parseFailure = (reason: string) =>
+    new InitParseSettingsError({
+      detail: `Could not parse JSON in ${pathname}: ${reason}`,
+      suggestion: `Fix or remove ${pathname}, then rerun \`supabase init\`.`,
+    });
+  return Effect.try({
+    try: () => parseJsonc(contents),
+    catch: (error) => parseFailure(error instanceof Error ? error.message : String(error)),
+  }).pipe(
+    Effect.flatMap((value) =>
+      decodeJsonObject(value).pipe(Effect.mapError((error) => parseFailure(error.message))),
     ),
   );
 }
@@ -127,7 +53,7 @@ export interface ProjectInitOptions {
   readonly yes: boolean;
   readonly withVscodeSettings: boolean;
   readonly withIntellijSettings: boolean;
-  /** Persist `experimental.stack` and omit default stack listener ports. */
+  /** Persist `experimental.stack.enabled` and omit default stack listener ports. */
   readonly experimentalStack?: boolean;
   /** Write `[db.migrations.checks]`; see {@link resolveInitMigrationChecks}. */
   readonly migrationChecks?: boolean;
@@ -153,7 +79,23 @@ function writeJsonFile(pathname: string, contents: Record<string, unknown>) {
   });
 }
 
-function updateJsonFile(pathname: string, template: string) {
+function mergeJsonObjects(
+  existing: Readonly<Record<string, unknown>>,
+  template: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...existing };
+  for (const [key, value] of Object.entries(template)) {
+    const current = merged[key];
+    merged[key] =
+      Predicate.isObject(current) && Predicate.isObject(value)
+        ? mergeJsonObjects(current, value)
+        : value;
+  }
+  return merged;
+}
+
+/** Merges `template` into the JSON(C) file at `pathname`, keeping existing comments unless a minimal edit is impossible; writes the template when the file is absent or empty. */
+function mergeJsonSettingsFile(pathname: string, template: string) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
 
@@ -168,13 +110,96 @@ function updateJsonFile(pathname: string, template: string) {
       return;
     }
 
-    const merged = {
-      ...(yield* parseJsonObject(pathname, existing)),
-      ...(yield* parseJsonObject(pathname, template)),
-    };
-    yield* writeJsonFile(pathname, merged);
+    const merged = mergeJsonObjects(
+      yield* parseJsonObject(pathname, existing),
+      yield* parseJsonObject(pathname, template),
+    );
+    const edited = updateJsonDocument(existing, merged);
+    if (edited === undefined) {
+      yield* writeJsonFile(pathname, merged);
+      return;
+    }
+    yield* fs.writeFileString(pathname, edited, { mode: INIT_FILE_MODE });
   });
 }
+
+const SCHEMA_TRUST_KEY = "json.schemaDownload.trustedDomains";
+const SCHEMA_TRUST_DOMAIN = "https://supabase.com/schemas/";
+
+/** Adds the hosted schema domain to an existing `.vscode/settings.json` unless it already lists it,
+ * failing rather than dropping the file's comments; resolves to whether the file changes (or would,
+ * with `dryRun`). */
+export const trustSupabaseSchemaDomain = Effect.fnUntraced(function* (
+  cwd: string,
+  options?: { readonly dryRun?: boolean },
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+
+  const settingsPath = path.join(cwd, ".vscode", "settings.json");
+  if (!(yield* fs.exists(settingsPath))) {
+    return false;
+  }
+  const before = yield* fs.readFileString(settingsPath);
+  let after = VSCODE_SCHEMA_TRUST_TEMPLATE;
+  if (before.trim().length > 0) {
+    const existing = yield* parseJsonObject(settingsPath, before);
+    const trusted = existing[SCHEMA_TRUST_KEY];
+    if (Predicate.isObject(trusted) && Object.hasOwn(trusted, SCHEMA_TRUST_DOMAIN)) {
+      return false;
+    }
+    const merged = mergeJsonObjects(
+      existing,
+      yield* parseJsonObject(settingsPath, VSCODE_SCHEMA_TRUST_TEMPLATE),
+    );
+    const edited = updateJsonDocument(before, merged);
+    if (edited === undefined) {
+      return yield* new InitParseSettingsError({
+        detail: `${settingsPath} could not be edited without dropping its comments, so it was left unchanged`,
+        suggestion: `Add "${SCHEMA_TRUST_DOMAIN}": true under "${SCHEMA_TRUST_KEY}" in ${settingsPath}.`,
+      });
+    }
+    after = edited;
+  }
+  if (after === before) {
+    return false;
+  }
+  if (options?.dryRun !== true) {
+    yield* fs.writeFileString(settingsPath, after, { mode: INIT_FILE_MODE });
+  }
+  return true;
+});
+
+// Text mode only: structured output has no field to disclose a settings edit in.
+const trustSchemaDomainAfterInit = Effect.fn("Init.trustSchemaDomain")(function* (cwd: string) {
+  const output = yield* Output;
+  if (output.format !== "text") {
+    yield* Effect.annotateCurrentSpan("init.vscode_trust", "skipped");
+    return;
+  }
+  const result = yield* trustSupabaseSchemaDomain(cwd).pipe(
+    Effect.match({
+      onSuccess: (updated) => ({ updated, failure: undefined }),
+      onFailure: (error) => ({
+        updated: false,
+        failure: error instanceof InitParseSettingsError ? error.detail : error.message,
+      }),
+    }),
+  );
+  yield* Effect.annotateCurrentSpan(
+    "init.vscode_trust",
+    result.failure !== undefined ? "failed" : result.updated ? "updated" : "unchanged",
+  );
+  if (result.updated) {
+    yield* output.raw(`Updated .vscode/settings.json (trusts ${SCHEMA_TRUST_DOMAIN}).\n`);
+  }
+  if (result.failure !== undefined) {
+    yield* output.raw(
+      `Warning: Could not update .vscode/settings.json: ${result.failure}. Add "${SCHEMA_TRUST_DOMAIN}": true under "${SCHEMA_TRUST_KEY}" to trust the config schema.\n`,
+      "stderr",
+    );
+  }
+});
 
 export const writeVscodeConfig = Effect.fnUntraced(function* (
   cwd: string,
@@ -189,8 +214,8 @@ export const writeVscodeConfig = Effect.fnUntraced(function* (
   const settingsPath = path.join(vscodeDir, "settings.json");
 
   yield* fs.makeDirectory(vscodeDir, { recursive: true, mode: INIT_DIR_MODE });
-  yield* updateJsonFile(extensionsPath, VSCODE_EXTENSIONS_TEMPLATE);
-  yield* updateJsonFile(settingsPath, VSCODE_SETTINGS_TEMPLATE);
+  yield* mergeJsonSettingsFile(extensionsPath, VSCODE_EXTENSIONS_TEMPLATE);
+  yield* mergeJsonSettingsFile(settingsPath, VSCODE_SETTINGS_TEMPLATE);
 
   if (options?.announce ?? true) {
     yield* output.raw("Generated VS Code settings in .vscode/settings.json.\n");
@@ -277,13 +302,29 @@ const ensureSupabaseGitignore = Effect.fnUntraced(function* (cwd: string) {
   yield* fs.writeFileString(gitignorePath, INIT_GITIGNORE_TEMPLATE, { mode: INIT_FILE_MODE });
 });
 
+const ensureSupabaseReadme = Effect.fn("Init.ensureReadme")(function* (supabaseDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+
+  const readmePath = path.join(supabaseDir, "README.md");
+  const created = yield* fs
+    .writeFileString(readmePath, INIT_README_TEMPLATE, { flag: "wx", mode: INIT_FILE_MODE })
+    .pipe(
+      Effect.as(true),
+      Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.succeed(false)),
+    );
+  yield* Effect.annotateCurrentSpan("init.readme", created ? "created" : "kept");
+});
+
 /**
- * Scaffolds the local project files (config.toml, .gitignore, optional IDE
+ * Scaffolds the local project files (config.jsonc, .gitignore, README.md, optional IDE
  * settings). This owns the mechanical filesystem work only — it does not
- * decide how an already-initialized project is reported. When
- * `config.toml` already exists and `force` is not set it short-circuits
- * with `created: false` and writes nothing, leaving the caller free to
- * treat that as a hard error or a graceful no-op.
+ * decide how an already-initialized project is reported. When a
+ * `config.json`, `config.jsonc` or `config.toml` already exists and `force` is
+ * not set it short-circuits with `created: false` and the existing file's path,
+ * leaving the caller free to treat that as a hard error or a graceful no-op.
+ * With `force`, `config.json` and `config.toml` are removed once the fresh
+ * `config.jsonc` is written, so it is the one the loader reads.
  */
 export const initProject = Effect.fnUntraced(function* (options: ProjectInitOptions) {
   const fs = yield* FileSystem.FileSystem;
@@ -292,24 +333,36 @@ export const initProject = Effect.fnUntraced(function* (options: ProjectInitOpti
   const output = yield* Output;
 
   const supabaseDir = path.join(options.cwd, "supabase");
+  const configJsoncPath = path.join(supabaseDir, "config.jsonc");
+  const configJsonPath = path.join(supabaseDir, "config.json");
   const configTomlPath = path.join(supabaseDir, "config.toml");
-  const existingToml = yield* fs.exists(configTomlPath);
 
-  if (existingToml && !options.force) {
-    return { created: false, configPath: configTomlPath };
+  if (!options.force) {
+    for (const candidate of [configJsonPath, configJsoncPath, configTomlPath]) {
+      if (yield* fs.exists(candidate)) {
+        return { created: false, configPath: candidate };
+      }
+    }
   }
 
   const projectId = sanitizeProjectId(path.basename(options.cwd)) || "supabase";
 
   yield* fs.makeDirectory(supabaseDir, { recursive: true, mode: INIT_DIR_MODE });
+  // Runs before the config write, which marks the project initialized and makes a retry stop early.
+  yield* ensureSupabaseReadme(supabaseDir);
+  // Replaces a symlinked config.jsonc instead of writing through to its target.
+  yield* fs.remove(configJsoncPath, { force: true });
   yield* fs.writeFileString(
-    configTomlPath,
+    configJsoncPath,
     renderCliConfigTemplate(projectId, options.useOrioledb, {
       experimentalStack: options.experimentalStack,
       migrationChecks: options.migrationChecks,
     }),
     { mode: INIT_FILE_MODE },
   );
+  for (const staleConfigPath of [configJsonPath, configTomlPath]) {
+    yield* fs.remove(staleConfigPath, { force: true });
+  }
   yield* ensureSupabaseGitignore(options.cwd);
 
   // Requires text mode (json/stream-json stay payload-only and never scaffold
@@ -331,6 +384,7 @@ export const initProject = Effect.fnUntraced(function* (options: ProjectInitOpti
   if (options.withIntellijSettings) {
     yield* writeIntelliJConfig(options.cwd);
   }
+  yield* trustSchemaDomainAfterInit(options.cwd);
 
-  return { created: true, configPath: configTomlPath };
+  return { created: true, configPath: configJsoncPath };
 });

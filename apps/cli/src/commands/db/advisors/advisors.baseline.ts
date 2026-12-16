@@ -10,17 +10,14 @@ import { Effect, FileSystem, Option, Path } from "effect";
 import { getDocumentValue } from "../../../config/cli-config-document.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
-import { readDbToml } from "../../../command-internal/db-config.toml-read.ts";
+import { readDbConfig } from "../../../command-internal/db-config.read.ts";
 import type { MigrationChecksPolicy } from "../../../command-internal/migration-checks-policy.ts";
-import { OutputFlag } from "../../../command-internal/global-flags.ts";
-import { encodeSortedJson } from "../../../command-internal/output.encoders.ts";
-import { Output } from "../../../shared/output/output.service.ts";
 import { stripControlSequences } from "../../../shared/output/strip-control-sequences.ts";
 import {
   missingProjectConfigMessageEffect,
   relativeConfigPath,
 } from "../../../command-internal/workdir-project.ts";
-import { DbAdvisorsBaselineError } from "./advisors.errors.ts";
+import { DbAdvisorsBaselineError } from "../../../command-internal/advisors/advisors.errors.ts";
 
 /** A finding to baseline: the rule and the object's raw schema and name. */
 interface BaselineFinding {
@@ -63,7 +60,7 @@ export const loadBaselinePolicy = Effect.fn("db.advisors.baseline.policy")(funct
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const cliSettings = yield* CommandSettings;
-  const toml = yield* readDbToml(fs, path, cliSettings.workdir, ref);
+  const toml = yield* readDbConfig(fs, path, cliSettings.workdir, ref);
   return {
     policy: toml.migrationChecks,
     exposedSchemas: toml.apiSchemas,
@@ -140,16 +137,14 @@ const entryKey = (rule: string, entry: string): string | undefined => {
 /**
  * Appends `findings` the policy does not already exclude to the target's
  * `[db.migrations.checks.exclude]` lists in the project config file, keeping existing entries and
- * the rest of the file byte for byte, and reports what it added. Nothing is written when nothing
- * is added.
+ * the rest of the file byte for byte, and returns what it added with its text rendering. Nothing
+ * is written when nothing is added.
  */
 export const writeBaseline = Effect.fn("db.advisors.baseline.write")(function* (
   policy: MigrationChecksPolicy,
   findings: ReadonlyArray<BaselineFinding>,
   appliedRemote: string | undefined,
 ) {
-  const output = yield* Output;
-  const outputFlag = yield* OutputFlag;
   const cliSettings = yield* CommandSettings;
   const configValues = yield* CliConfigValues;
   const configError = (cause: { readonly message: string }) =>
@@ -246,16 +241,11 @@ export const writeBaseline = Effect.fn("db.advisors.baseline.write")(function* (
       : added.length === 0
         ? `No findings added to ${configPath}.${unwritten}`
         : `Added ${added.length} ${added.length === 1 ? "object" : "objects"} to ${table} in ${configPath}.${unwritten}`;
-  const result = { baseline: { config: configPath, added, message } };
-  if (Option.getOrUndefined(outputFlag) === "json") {
-    yield* output.raw(encodeSortedJson(result));
-    return;
-  }
-  if (output.format !== "text") {
-    yield* output.success(message, result);
-    return;
-  }
-  yield* output.raw(
-    lines.length === 0 ? `${message}\n` : `${message.replace(/\.$/u, ":")}\n${lines.join("\n")}\n`,
-  );
+  return {
+    baseline: { config: configPath, added, message },
+    text:
+      lines.length === 0
+        ? `${message}\n`
+        : `${message.replace(/\.$/u, ":")}\n${lines.join("\n")}\n`,
+  };
 });

@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 
 import type { V1ListAllBranchesOutput } from "@supabase/api/effect";
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -39,6 +39,11 @@ import {
   useTempWorkdir,
   withEnvVar,
 } from "../../../tests/helpers/command-mocks.ts";
+import {
+  EXEC_FAILED_STATE,
+  PROBE_TIMEOUT_OUTPUT,
+  inspectedState,
+} from "../../../tests/helpers/docker-health.ts";
 import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
 import type { CommandPlatformApiFactoryError } from "../../auth/command-platform-api-factory.service.ts";
 import { CommandPlatformApiFactory } from "../../auth/command-platform-api-factory.service.ts";
@@ -220,7 +225,7 @@ function mockRoutedContainerCliSpawner(
       Effect.gen(function* () {
         const standard = ChildProcess.isStandardCommand(command);
         const cmd = standard ? command.command : "";
-        const args = standard ? command.args : [];
+        const args = standard ? command.args.map(String) : [];
         spawned.push({ command: cmd, args });
 
         if (opts.dockerMissing === true && cmd === "docker") {
@@ -260,6 +265,10 @@ function mockRoutedContainerCliSpawner(
           stderr: Stream.fromIterable(stderrBytes),
           all: Stream.empty,
           exitCode: Deferred.await(exitDeferred),
+          exitStatus: Effect.map(Deferred.await(exitDeferred), (code) => ({
+            _tag: "Exited" as const,
+            code,
+          })),
           isRunning: Effect.succeed(false),
           stdin: Sink.drain,
           kill: () => Effect.void,
@@ -369,6 +378,7 @@ function setup(opts: SetupOpts = {}) {
   const layer = Layer.mergeAll(
     cliConfigValuesTestLayer,
     BunServices.layer,
+    BunCrypto.layer,
     recorder.layer,
     runtimeInfoLayer,
     out.layer,
@@ -460,6 +470,7 @@ function setupFailureEnvelope(opts: FailureEnvelopeOpts) {
   const layer = Layer.mergeAll(
     cliConfigValuesTestLayer,
     BunServices.layer,
+    BunCrypto.layer,
     runtimeInfoLayer,
     outputLayer.pipe(Layer.provide(stdio.layer)),
     cliSettings,
@@ -556,6 +567,31 @@ describe("status integration", () => {
       yield* status(flags());
       const missing = ALL_RUNNING_NAMES[0];
       expect(out.stderrText).toContain(`Stopped services: [${missing}]`);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("does not report services the config disables as stopped", () => {
+    const notRunning = ["kong", "imgproxy", "pg_meta", "studio", "pooler"].map(
+      (service) => `supabase_${service}_demo`,
+    );
+    const { layer, out } = setup({
+      route: defaultRoute({
+        runningNames: ALL_RUNNING_NAMES.filter((name) => !notRunning.includes(name)),
+      }),
+    });
+    return Effect.gen(function* () {
+      yield* writeConfig('project_id = "demo"\n[studio]\nenabled = false\n');
+      yield* status(flags());
+      expect(out.stderrText).toContain("Stopped services: [supabase_kong_demo]\n");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("reports status despite a bucket's invalid file_size_limit", () => {
+    const { layer, out } = setup();
+    return Effect.gen(function* () {
+      yield* writeConfig('project_id = "demo"\n[storage.buckets.a]\nfile_size_limit = "5XB"\n');
+      yield* status(flags());
+      expect(out.stderrText).toContain("local development setup is running.");
     }).pipe(Effect.provide(layer));
   });
 
@@ -666,7 +702,7 @@ project_id = "short"
         );
       }
       expect(child.spawned).toEqual([]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
   it.effect("fails when --workdir/SUPABASE_WORKDIR points at a file, not a directory", () =>
@@ -683,7 +719,7 @@ project_id = "short"
         expect(causeText).toContain(`failed to change workdir: chdir ${filePath}: not a directory`);
       }
       expect(child.spawned).toEqual([]);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
   it.effect("fails when auth.jwt_secret is configured but shorter than 16 characters", () => {
@@ -774,7 +810,7 @@ content_path = "./supabase/templates/password_changed_notification.html"
       expect(out.stderrText).toContain("local development setup is running.");
       expect(out.stdoutText).toContain("Project URL");
       expect(out.stdoutText).toContain("Database");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
   it.effect("resolves SUPABASE_PROJECT_ID from supabase/.env over config.toml", () => {
@@ -862,7 +898,7 @@ content_path = "./supabase/templates/password_changed_notification.html"
         );
         expect(inspectCall?.args).toContain(localDbContainerId(projectId));
         expect(inspectCall?.args).not.toContain(localDbContainerId("ancestor-project"));
-      }).pipe(Effect.provide(BunServices.layer)),
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 
   it.effect(
@@ -1023,6 +1059,39 @@ content_path = "./supabase/templates/password_changed_notification.html"
       if (Exit.isFailure(exit)) {
         expect(Cause.pretty(exit.cause)).toContain("StatusDbNotReadyError");
       }
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("reports a db whose health check cannot exec as running, with a stderr warning", () => {
+    const { layer, out } = setup({ route: defaultRoute({ dbInspectStdout: EXEC_FAILED_STATE }) });
+    return Effect.gen(function* () {
+      yield* writeConfig();
+      yield* status(flags());
+      expect(out.stderrText).toContain("WARNING:");
+      expect(out.stderrText).toContain("Readiness of supabase_db_demo was not verified.");
+      expect(out.stdoutText).toContain("⛁ Database");
+      expect(out.stdoutText).not.toContain("WARNING");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("still fails a db whose last health probe timed out, naming the probe", () => {
+    const { layer, out } = setup({
+      route: defaultRoute({
+        dbInspectStdout: inspectedState({
+          health: "unhealthy",
+          probes: [{ exitCode: -1, output: PROBE_TIMEOUT_OUTPUT }],
+        }),
+      }),
+    });
+    return Effect.gen(function* () {
+      yield* writeConfig();
+      const error = yield* status(flags()).pipe(Effect.flip);
+      expect(error).toMatchObject({
+        _tag: "StatusDbNotReadyError",
+        message:
+          "supabase_db_demo container is not ready: unhealthy (last health check exit code -1: Health check exceeded timeout (2s))",
+      });
+      expect(out.stderrText).not.toContain("Docker cannot run health checks");
     }).pipe(Effect.provide(layer));
   });
 
@@ -1337,15 +1406,17 @@ content_path = "./supabase/templates/password_changed_notification.html"
       "stack mode: never reads or writes supabase/.temp and ignores a legacy link there",
       () => {
         const { layer, out, workdir, accessed } = setup({ projectStateMode: "stack" });
-        seedLegacyStateDecoys(workdir);
-        return Effect.gen(function* () {
-          yield* writeConfig();
-          yield* status(flags());
-          expect(out.stdoutText).not.toContain("Linked Project");
-          expect(out.stdoutText).not.toContain("decoy");
-          expect(accessed.some((entry) => entry.endsWith("config.toml"))).toBe(true);
-          expect(legacyStateAccesses(accessed)).toEqual([]);
-        }).pipe(Effect.provide(layer));
+        return Effect.andThen(
+          seedLegacyStateDecoys(workdir),
+          Effect.gen(function* () {
+            yield* writeConfig();
+            yield* status(flags());
+            expect(out.stdoutText).not.toContain("Linked Project");
+            expect(out.stdoutText).not.toContain("decoy");
+            expect(accessed.some((entry) => entry.endsWith("config.toml"))).toBe(true);
+            expect(legacyStateAccesses(accessed)).toEqual([]);
+          }).pipe(Effect.provide(layer)),
+        );
       },
     );
 

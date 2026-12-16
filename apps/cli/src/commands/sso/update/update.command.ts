@@ -1,3 +1,4 @@
+import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -7,7 +8,6 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { upgradeSuggestion } from "../../../command-internal/upgrade-suggest.ts";
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
 import { stringSliceFlag } from "../../../command-internal/string-slice-flag.ts";
@@ -75,6 +75,7 @@ const config = {
 export type SsoUpdateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const ssoUpdateCommand = Command.make("update", config).pipe(
+  withSidebar({ title: "Update an identity provider" }),
   // The `of a already added` grammar slip is part of the established output
   // string — don't fix it here.
   Command.withDescription(
@@ -106,7 +107,6 @@ export const ssoUpdateCommand = Command.make("update", config).pipe(
           "name-id-format",
         ],
       },
-      upgradeSuggestion,
       projectRefPicker,
       linkedProjectCache,
       branchResolution,

@@ -1,8 +1,9 @@
 import { type CliConfig, CliConfigSchema } from "@supabase/config/effect";
 import { BunPath } from "@effect/platform-bun";
-import { Effect, FileSystem, Option, Path, Schema } from "effect";
+import { Effect, FileSystem, Option, Path, Predicate, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 
+import { escapeControlCharacters } from "../shared/output/escape-control-characters.ts";
 import { Output } from "../shared/output/output.service.ts";
 import { resolveYesWithProjectEnv } from "./global-flags.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
@@ -18,6 +19,8 @@ import {
   type StorageCredentials,
 } from "./storage-credentials.ts";
 import { currentStackBackend } from "./stack-backend.ts";
+import { stackRequireSelected } from "./stack-local-database.ts";
+import { type ConfigFileRef, configFileRefOf, DEFAULT_CONFIG_FILE } from "./config-advice.ts";
 import { withStackStorageGuidance } from "./stack-storage.ts";
 import { parseFileSizeLimit, resolveBucketProps } from "./storage-bucket-config.ts";
 import {
@@ -34,12 +37,12 @@ import {
 import { SeedConfigLoadError } from "../commands/seed/buckets/buckets.errors.ts";
 import { describeConfigParseError } from "./workdir-project.ts";
 import { bucketObjectKey } from "../commands/seed/buckets/buckets.upload.ts";
+import { canonicalPathForContainment, isPathContainedInRoot } from "./path-containment.ts";
 
 // Re-exported so `stack start` can report a project-context config-load failure with the
 // same tag `seedBucketsRun` itself fails with, without importing across command boundaries.
 export { SeedConfigLoadError };
 
-const CONFIG_PATH = "supabase/config.toml";
 const UPLOAD_CONCURRENCY = 5;
 
 /** Whether `[storage.buckets]` or `[storage.vector.buckets]` declares anything to seed. */
@@ -72,6 +75,20 @@ interface CollectedFile {
   readonly displayPath: string;
 }
 
+interface SeedObject extends CollectedFile {
+  readonly key: string;
+  readonly metadata: Schema.JsonObject | undefined;
+}
+
+/* Relative config paths resolve under `supabase/`; absolute paths are used as-is. */
+const resolveSupabasePath = (path: Path.Path, workdir: string, configured: string): CollectedFile =>
+  path.isAbsolute(configured)
+    ? { absPath: configured, displayPath: configured }
+    : {
+        absPath: path.join(workdir, "supabase", configured),
+        displayPath: path.join("supabase", configured),
+      };
+
 /** Mutable run summary, emitted as the structured result in json/stream-json mode. */
 interface SeedSummary {
   readonly buckets_created: Array<string>;
@@ -98,6 +115,19 @@ function emptySummary(): SeedSummary {
     analytics_pruned: [],
   };
 }
+
+/** Names present only in the configured or existing bucket lists, without duplicates. */
+const bucketChanges = (
+  configuredNames: ReadonlyArray<string>,
+  existingNames: ReadonlyArray<string>,
+) => {
+  const configured = new Set(configuredNames);
+  const existing = new Set(existingNames);
+  return {
+    toCreate: new Set(configuredNames.filter((name) => !existing.has(name))),
+    toDelete: [...existing].filter((name) => !configured.has(name)),
+  };
+};
 
 // Embedded-default config, decoded from an empty object — the same decoding the loader
 // uses internally. A missing `config.toml` behaves like this default rather than aborting.
@@ -150,6 +180,8 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
   readonly credentials?: StorageCredentials;
   /** Explicit project root for config/env loading and `objects_path` resolution. */
   readonly workdir?: string;
+  /** The project config file named in prune messages; defaults to the loaded config, else the default config file. */
+  readonly configFile?: ConfigFileRef;
   /**
    * When true, overwrite/prune decisions resolve from consent alone and no prompt runs, so the
    * caller cannot consume a line of its parent's stdin. `start` sets this: it has already
@@ -208,6 +240,11 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
     ));
   // `--yes` OR `SUPABASE_YES`.
   const yes = opts.yes ?? (yield* resolveYesWithProjectEnv(projectEnvValues));
+  const configPath =
+    opts.configFile?.path ??
+    (context === undefined
+      ? DEFAULT_CONFIG_FILE.path
+      : configFileRefOf(path, workdir, context.resolvedConfig).path);
   const config = opts.resolvedConfig?.config ?? context?.config ?? decodeDefaultCliConfig({});
   const document = opts.resolvedConfig?.document ?? context?.document;
 
@@ -247,16 +284,25 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
     // Config validation (SUPABASE_API_*/SUPABASE_AUTH_* overrides, TLS cert/key pairing)
     // still runs here even with nothing to seed; it's validate-only — the seeding path
     // re-resolves these values through `resolveStorageCredentials`. The stack backend never
-    // consults these legacy-only inputs, so it skips this validation entirely.
+    // consults these legacy-only inputs; it only checks that a selected stack exists.
     const backend = yield* currentStackBackend;
-    if (backend.kind !== "stack") {
-      yield* validateLocalStorageConfig();
-    }
+    if (backend.kind === "stack") yield* stackRequireSelected;
+    else yield* validateLocalStorageConfig();
     if (emitSummary && output.format !== "text") {
       yield* output.success("", { ...emptySummary() });
     }
     return;
   }
+
+  /* An invalid manifest fails before any credential lookup or Storage request. Files of a
+     bucket with a manifest are collected here, so their skip notices print before bucket setup. */
+  const plannedObjects = yield* planObjectUploads(
+    fs,
+    { path, posixPath },
+    output,
+    workdir,
+    bucketsConfig,
+  );
 
   // Build the Storage service-gateway client (local or remote).
   const credentials = opts.credentials ?? (yield* resolveStorageCredentials({ projectRef }));
@@ -281,7 +327,13 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
     // A hosted run never prompts per item: one consent covers every overwrite and prune.
     const confirmHostedWrites = projectRef === "" ? undefined : opts.confirmHostedWrites;
     if (confirmHostedWrites !== undefined) {
-      const details = yield* planHostedWrites(gateway, config, bucketPropsByName, existingBuckets);
+      const details = yield* planHostedWrites(
+        gateway,
+        config,
+        bucketPropsByName,
+        existingBuckets,
+        configPath,
+      );
       if (details.length > 0) yield* confirmHostedWrites(details);
     }
     const approved = confirmHostedWrites !== undefined || yes;
@@ -309,6 +361,7 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
         gateway,
         Object.keys(config.storage.analytics.buckets),
         summary,
+        configPath,
       );
     }
 
@@ -323,11 +376,21 @@ export const seedBucketsRun = Effect.fnUntraced(function* <
         gateway,
         vectorBucketNames,
         summary,
+        configPath,
       ).pipe(Effect.catch((error) => handleVectorError(output, error, summary)));
     }
 
     // Upload objects for each bucket with a configured objects_path.
-    yield* uploadObjects(fs, { path, posixPath }, output, gateway, workdir, bucketsConfig, summary);
+    yield* uploadObjects(
+      fs,
+      { path, posixPath },
+      output,
+      gateway,
+      workdir,
+      bucketsConfig,
+      plannedObjects,
+      summary,
+    );
 
     // Machine-readable summary; text mode emits nothing extra.
     if (emitSummary && output.format !== "text") {
@@ -348,6 +411,7 @@ type BucketsConfig = Readonly<
       readonly file_size_limit: string;
       readonly allowed_mime_types: ReadonlyArray<string>;
       readonly objects_path: string;
+      readonly objects_metadata_path?: string;
     }
   >
 >;
@@ -426,14 +490,13 @@ const upsertVectorBuckets = Effect.fnUntraced(function* (
   gateway: StorageGateway,
   configuredNames: ReadonlyArray<string>,
   summary: SeedSummary,
+  configPath: string,
 ) {
   const existing = yield* gateway.listVectorBuckets;
-  const existingSet = new Set(existing);
-  const configuredSet = new Set(configuredNames);
-  const toDelete = existing.filter((name) => !configuredSet.has(name));
+  const { toCreate, toDelete } = bucketChanges(configuredNames, existing);
 
   for (const name of configuredNames) {
-    if (existingSet.has(name)) {
+    if (!toCreate.has(name)) {
       yield* output.raw(`Bucket already exists: ${name}\n`, "stderr");
       continue;
     }
@@ -448,14 +511,14 @@ const upsertVectorBuckets = Effect.fnUntraced(function* (
       : yield* promptYesNo(
           output,
           yes,
-          `Bucket ${bold(name)} not found in ${bold(CONFIG_PATH)}. Do you want to prune it?`,
+          `Bucket ${bold(name)} not found in ${bold(configPath)}. Do you want to prune it?`,
           false,
           interactive,
         );
     if (!prune) {
       if (promptless) {
         yield* output.raw(
-          `Keeping vector bucket ${bold(name)}: not declared in ${bold(CONFIG_PATH)}. Run ${bold("supabase seed buckets")} to prune.\n`,
+          `Keeping vector bucket ${bold(name)}: not declared in ${bold(configPath)}. Run ${bold("supabase seed buckets")} to prune.\n`,
           "stderr",
         );
       }
@@ -475,14 +538,13 @@ const upsertAnalyticsBuckets = Effect.fnUntraced(function* (
   gateway: StorageGateway,
   configuredNames: ReadonlyArray<string>,
   summary: SeedSummary,
+  configPath: string,
 ) {
   const existing = yield* gateway.listAnalyticsBuckets;
-  const existingSet = new Set(existing);
-  const configuredSet = new Set(configuredNames);
-  const toDelete = existing.filter((name) => !configuredSet.has(name));
+  const { toCreate, toDelete } = bucketChanges(configuredNames, existing);
 
   for (const name of configuredNames) {
-    if (existingSet.has(name)) {
+    if (!toCreate.has(name)) {
       yield* output.raw(`Bucket already exists: ${name}\n`, "stderr");
       continue;
     }
@@ -497,14 +559,14 @@ const upsertAnalyticsBuckets = Effect.fnUntraced(function* (
       : yield* promptYesNo(
           output,
           yes,
-          `Bucket ${bold(name)} not found in ${bold(CONFIG_PATH)}. Do you want to prune it?`,
+          `Bucket ${bold(name)} not found in ${bold(configPath)}. Do you want to prune it?`,
           false,
           interactive,
         );
     if (!prune) {
       if (promptless) {
         yield* output.raw(
-          `Keeping analytics bucket ${bold(name)}: not declared in ${bold(CONFIG_PATH)}. Run ${bold("supabase seed buckets")} to prune.\n`,
+          `Keeping analytics bucket ${bold(name)}: not declared in ${bold(configPath)}. Run ${bold("supabase seed buckets")} to prune.\n`,
           "stderr",
         );
       }
@@ -527,6 +589,7 @@ const planHostedWrites = Effect.fnUntraced(function* (
   config: CliConfig,
   propsByName: ReadonlyMap<string, UpsertBucketProps>,
   existingBuckets: ReadonlyArray<ExistingBucket>,
+  configPath: string,
 ) {
   const details: Array<string> = [];
   const existing = new Set(existingBuckets.map((bucket) => bucket.name));
@@ -548,33 +611,30 @@ const planHostedWrites = Effect.fnUntraced(function* (
 
   if (config.storage.analytics.enabled) {
     const declared = Object.keys(config.storage.analytics.buckets);
-    const present = new Set(yield* gateway.listAnalyticsBuckets);
-    const created = declared.filter((name) => !present.has(name));
-    const pruned = [...present].filter((name) => !declared.includes(name));
-    if (created.length > 0) details.push(`Create analytics buckets: ${joinNames(created)}`);
+    const present = yield* gateway.listAnalyticsBuckets;
+    const { toCreate: created, toDelete: pruned } = bucketChanges(declared, present);
+    if (created.size > 0) details.push(`Create analytics buckets: ${joinNames([...created])}`);
     if (pruned.length > 0) {
-      details.push(`Delete analytics buckets not declared in ${CONFIG_PATH}: ${joinNames(pruned)}`);
+      details.push(`Delete analytics buckets not declared in ${configPath}: ${joinNames(pruned)}`);
     }
   }
 
   const declaredVector = Object.keys(config.storage.vector.buckets);
   if (config.storage.vector.enabled && declaredVector.length > 0) {
     const listed = yield* gateway.listVectorBuckets.pipe(
-      Effect.map(Option.some),
-      Effect.catch((error) =>
-        isVectorBucketsFeatureNotEnabled(error.message) ||
-        isLocalVectorBucketsUnavailable(error.message)
-          ? Effect.succeed(Option.none<ReadonlyArray<string>>())
-          : Effect.fail(error),
+      Effect.asSome,
+      Effect.catchIf(
+        (error) =>
+          isVectorBucketsFeatureNotEnabled(error.message) ||
+          isLocalVectorBucketsUnavailable(error.message),
+        () => Effect.succeed(Option.none<ReadonlyArray<string>>()),
       ),
     );
     if (Option.isSome(listed)) {
-      const present = new Set(listed.value);
-      const created = declaredVector.filter((name) => !present.has(name));
-      const pruned = listed.value.filter((name) => !declaredVector.includes(name));
-      if (created.length > 0) details.push(`Create vector buckets: ${joinNames(created)}`);
+      const { toCreate: created, toDelete: pruned } = bucketChanges(declaredVector, listed.value);
+      if (created.size > 0) details.push(`Create vector buckets: ${joinNames([...created])}`);
       if (pruned.length > 0) {
-        details.push(`Delete vector buckets not declared in ${CONFIG_PATH}: ${joinNames(pruned)}`);
+        details.push(`Delete vector buckets not declared in ${configPath}: ${joinNames(pruned)}`);
       }
     }
   }
@@ -616,6 +676,7 @@ const uploadObjects = Effect.fnUntraced(function* (
   gateway: StorageGateway,
   workdir: string,
   bucketsConfig: BucketsConfig,
+  plannedObjects: ReadonlyMap<string, ReadonlyArray<SeedObject>>,
   summary: SeedSummary,
 ) {
   for (const [name, bucket] of Object.entries(bucketsConfig)) {
@@ -623,21 +684,19 @@ const uploadObjects = Effect.fnUntraced(function* (
     if (objectsPath.length === 0) {
       continue;
     }
-    // A relative `objects_path` resolves against the `supabase/` dir; absolute paths are
-    // left untouched. `displayRoot` (workdir-relative) drives the `Uploading:` stderr line
-    // and the destination key.
-    const displayRoot = path.isAbsolute(objectsPath)
-      ? objectsPath
-      : path.join("supabase", objectsPath);
-    const absRoot = path.isAbsolute(objectsPath)
-      ? objectsPath
-      : path.join(workdir, "supabase", objectsPath);
-    const files = yield* collectFiles(fs, path, output, absRoot, displayRoot);
+    const files =
+      plannedObjects.get(name) ??
+      (yield* collectSeedObjects(
+        fs,
+        { path, posixPath },
+        output,
+        resolveSupabasePath(path, workdir, objectsPath),
+      ));
     yield* Effect.forEach(
       files,
       (file) =>
         Effect.gen(function* () {
-          const dstPath = bucketObjectKey({ path, posixPath }, name, displayRoot, file.displayPath);
+          const dstPath = posixPath.join(name, file.key);
           yield* output.raw(`Uploading: ${file.displayPath} => ${dstPath}\n`, "stderr");
           // Content type is sniffed from the first 512 bytes, refining only a generic
           // text/plain by file extension.
@@ -646,6 +705,7 @@ const uploadObjects = Effect.fnUntraced(function* (
             contentType: contentTypeForUpload(path, sniff, file.absPath),
             cacheControl: "max-age=3600",
             overwrite: true,
+            metadata: file.metadata,
           });
           summary.objects_uploaded.push(dstPath);
         }),
@@ -653,6 +713,176 @@ const uploadObjects = Effect.fnUntraced(function* (
     );
   }
 });
+
+/* The reason can quote manifest keys, so control characters in it are escaped. */
+const invalidObjectsMetadata = (bucket: string, reason: string) =>
+  new SeedConfigLoadError({
+    message: `Invalid objects_metadata_path for bucket ${bucket}: ${escapeControlCharacters(reason)}`,
+  });
+
+/* A long key list is cut short so the hint after it stays readable. */
+const listKeys = (keys: ReadonlyArray<string>) =>
+  keys.length > 5 ? `${keys.slice(0, 5).join(", ")} and ${keys.length - 5} more` : keys.join(", ");
+
+const planObjectUploads = Effect.fn("SeedBuckets.planObjectUploads")(function* (
+  fs: FileSystem.FileSystem,
+  { path, posixPath }: { readonly path: Path.Path; readonly posixPath: Path.Path },
+  output: typeof Output.Service,
+  workdir: string,
+  bucketsConfig: BucketsConfig,
+) {
+  /* An empty objects_path uploads nothing, so its manifest is ignored. */
+  const objectRoots = Object.entries(bucketsConfig).flatMap(([name, bucket]) =>
+    bucket.objects_path.length === 0
+      ? []
+      : [{ name, bucket, root: resolveSupabasePath(path, workdir, bucket.objects_path) }],
+  );
+  /* Canonical paths, so a symlinked objects_path cannot hide a manifest inside it. */
+  const canonicalRoots = yield* Effect.cached(
+    Effect.forEach(objectRoots, ({ name, root }) =>
+      canonicalPathForContainment(root.absPath).pipe(
+        Effect.map((canonicalRoot) => ({ name, canonicalRoot })),
+      ),
+    ),
+  );
+
+  const plannedObjects = new Map<string, ReadonlyArray<SeedObject>>();
+  for (const { name, bucket, root } of objectRoots) {
+    const metadataPath = bucket.objects_metadata_path;
+    if (metadataPath === undefined || metadataPath.length === 0) {
+      continue;
+    }
+    const manifest = resolveSupabasePath(path, workdir, metadataPath);
+    /* A symlinked manifest is checked where it sits and where it points: either one inside
+       an objects_path would be uploaded as an object. */
+    const roots = yield* canonicalRoots;
+    const [location, target] = yield* Effect.all([
+      canonicalPathForContainment(path.dirname(manifest.absPath)).pipe(
+        Effect.map((directory) => path.join(directory, path.basename(manifest.absPath))),
+      ),
+      canonicalPathForContainment(manifest.absPath),
+    ]).pipe(
+      Effect.mapError(() =>
+        invalidObjectsMetadata(
+          name,
+          `${manifest.displayPath} cannot be checked against objects_path.`,
+        ),
+      ),
+    );
+    const owner = roots.find(
+      ({ canonicalRoot }) =>
+        isPathContainedInRoot(path, canonicalRoot, location) ||
+        isPathContainedInRoot(path, canonicalRoot, target),
+    );
+    if (owner !== undefined) {
+      return yield* invalidObjectsMetadata(
+        name,
+        `${manifest.displayPath} is inside objects_path for bucket ${owner.name}.`,
+      );
+    }
+    const objects = yield* collectSeedObjects(fs, { path, posixPath }, output, root);
+    const metadataByKey = yield* loadObjectsMetadata(
+      fs,
+      name,
+      manifest,
+      root.displayPath,
+      objects.map((object) => object.key),
+    );
+    plannedObjects.set(
+      name,
+      objects.map((object) => ({ ...object, metadata: metadataByKey.get(object.key) })),
+    );
+  }
+  return plannedObjects;
+});
+
+const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeJsonObject = Schema.decodeUnknownEffect(Schema.JsonObject);
+
+/* Metadata travels base64 encoded in one request header, and the local API gateway rejects a
+   header line over 8 KB: 6000 bytes of JSON encode to 8000. */
+const MAX_METADATA_JSON_BYTES = 6000;
+
+/** Reads and checks an `objects_metadata_path` manifest; failures never quote metadata values. */
+const loadObjectsMetadata = Effect.fn("SeedBuckets.loadObjectsMetadata")(function* (
+  fs: FileSystem.FileSystem,
+  bucket: string,
+  { absPath, displayPath }: CollectedFile,
+  displayRoot: string,
+  keys: ReadonlyArray<string>,
+) {
+  const unreadable = (error: PlatformError) =>
+    invalidObjectsMetadata(
+      bucket,
+      Predicate.isTagged(error.reason, "NotFound")
+        ? `${displayPath} does not exist.`
+        : Predicate.isTagged(error.reason, "BadResource")
+          ? `${displayPath} is not a file.`
+          : `${displayPath} cannot be read.`,
+    );
+  /* Reading a FIFO blocks until a writer appears, so only regular files are read. */
+  const info = yield* fs.stat(absPath).pipe(Effect.mapError(unreadable));
+  if (info.type !== "File") {
+    return yield* invalidObjectsMetadata(bucket, `${displayPath} is not a file.`);
+  }
+  const text = yield* fs.readFileString(absPath).pipe(Effect.mapError(unreadable));
+  const json = yield* decodeJson(text).pipe(
+    Effect.mapError(() => invalidObjectsMetadata(bucket, `${displayPath} is not valid JSON.`)),
+  );
+  const manifest = yield* decodeJsonObject(json).pipe(
+    Effect.mapError(() =>
+      invalidObjectsMetadata(bucket, `${displayPath} must contain a JSON object.`),
+    ),
+  );
+  const entries = yield* Effect.validate(Object.entries(manifest), ([key, value]) =>
+    decodeJsonObject(value).pipe(
+      Effect.map((metadata): readonly [string, Schema.JsonObject] => [key, metadata]),
+      Effect.mapError(() => key),
+    ),
+  ).pipe(
+    Effect.mapError((badKeys) =>
+      invalidObjectsMetadata(
+        bucket,
+        `${displayPath} has non-object metadata for keys: ${listKeys(badKeys)}.`,
+      ),
+    ),
+  );
+  const known = new Set(keys);
+  const unmatched = entries.flatMap(([key]) => (known.has(key) ? [] : [key]));
+  if (unmatched.length > 0) {
+    const example = keys[0] === undefined ? "" : `, such as ${keys[0]}`;
+    return yield* invalidObjectsMetadata(
+      bucket,
+      `${displayPath} lists keys with no matching file under ${displayRoot}: ${listKeys(unmatched)}. Keys must be exact object paths${example}, with / separators.`,
+    );
+  }
+  const oversized = entries.flatMap(([key, metadata]) =>
+    Buffer.byteLength(JSON.stringify(metadata)) > MAX_METADATA_JSON_BYTES ? [key] : [],
+  );
+  if (oversized.length > 0) {
+    return yield* invalidObjectsMetadata(
+      bucket,
+      `${displayPath} has metadata over ${MAX_METADATA_JSON_BYTES} bytes of JSON for keys: ${listKeys(oversized)}.`,
+    );
+  }
+  return new Map(entries);
+});
+
+const collectSeedObjects = (
+  fs: FileSystem.FileSystem,
+  { path, posixPath }: { readonly path: Path.Path; readonly posixPath: Path.Path },
+  output: typeof Output.Service,
+  root: CollectedFile,
+): Effect.Effect<ReadonlyArray<SeedObject>, PlatformError> =>
+  collectFiles(fs, path, output, root.absPath, root.displayPath).pipe(
+    Effect.map((files) =>
+      files.map((file) => ({
+        ...file,
+        key: bucketObjectKey({ path, posixPath }, root.displayPath, file.displayPath),
+        metadata: undefined,
+      })),
+    ),
+  );
 
 /**
  * Collects uploadable files under `absRoot`, lexically ordered.

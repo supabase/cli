@@ -7,6 +7,10 @@ import * as Publication from "./Publication.ts";
 import { removeEmptyDirectory } from "./drivers/FileSystem.ts";
 import { acquireLock, errcode, isBusy, isMissing, takeLock } from "./drivers/Sqlite.ts";
 
+/** The address a native stack's owner listeners bind; a container engine's always bind every interface. */
+export const ListenAddress = Schema.Literals(["127.0.0.1", "0.0.0.0"]);
+export type ListenAddress = Schema.Schema.Type<typeof ListenAddress>;
+
 /** What the current lease holder publishes: an owner's control endpoint, or a sweeper's marker. */
 export const LeaseHolder = Schema.Union([
   Schema.Struct({
@@ -17,19 +21,21 @@ export const LeaseHolder = Schema.Union([
     lifetime: Schema.Literals(["session", "detached"]),
     startedAt: Schema.String,
     secret: Schema.String,
+    /** The address this owner's listeners bind; absent is an owner from a release that bound its runtime's default. */
+    listenAddress: Schema.optionalKey(ListenAddress),
   }),
   Schema.Struct({ role: Schema.Literal("sweeper"), pid: Schema.Int, startedAt: Schema.String }),
 ]);
 export type LeaseHolder = Schema.Schema.Type<typeof LeaseHolder>;
 
 /** A live owner already holds this stack's lease. */
-export class LeaseHeldError extends Schema.TaggedError<LeaseHeldError>()(
-  "Namespace.LeaseHeldError",
-  {
-    stackId: Schema.String,
-    message: Schema.String,
-  },
-) {}
+export class LeaseHeldError extends Schema.TaggedError<
+  LeaseHeldError,
+  { readonly brand: unique symbol }
+>()("Namespace.LeaseHeldError", {
+  stackId: Schema.String,
+  message: Schema.String,
+}) {}
 
 /**
  * Obtained only by acquiring a stack's owner lease, for the life of that acquisition's scope.
@@ -157,7 +163,7 @@ export const make = (
             const attemptScope = yield* Scope.fork(scope, "sequential");
             const connection = yield* acquireLock(target, "create").pipe(
               Scope.provide(attemptScope),
-              Effect.map(Option.some),
+              Effect.asSome,
               Effect.catchIf(isMissing, () => Effect.succeed(Option.none<DatabaseSync>())),
               Effect.catch((error) => abandon(attemptScope, error)),
             );
@@ -260,7 +266,7 @@ export const make = (
       // The holder may retract its record at any moment, so a missing record is not an error.
       const text = yield* fs.readFileString(target).pipe(
         retryRead,
-        Effect.map(Option.some),
+        Effect.asSome,
         Effect.catchIf(
           (error) => error.reason._tag === "NotFound",
           () => Effect.succeed(Option.none<string>()),

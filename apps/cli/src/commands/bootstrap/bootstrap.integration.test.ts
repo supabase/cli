@@ -2,6 +2,7 @@ import { legacyProjectStateLayer } from "../../shared/config/legacy-project-stat
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { holdLock } from "@supabase/stack/effect";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
   Cause,
@@ -56,8 +57,11 @@ import {
   softProjectStateMode,
 } from "../../shared/config/project-state-mode.ts";
 import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
-import { DbConnectError } from "../../command-internal/db-connection.errors.ts";
+import { DbConnectError, DbExecError } from "../../command-internal/db-connection.errors.ts";
+import { resolveHostsOverHttps } from "../../command-internal/db-dns.ts";
+import { toConnectError } from "../../command-internal/db-connection.sql-pg.layer.ts";
 import { DbConnection, type PgConnInput } from "../../command-internal/db-connection.service.ts";
+import { rootCaBundle } from "../../command-internal/supabase-tls.ts";
 import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
 import { TargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { TemplateService, type StarterTemplate } from "./bootstrap.templates.ts";
@@ -105,6 +109,9 @@ interface SetupOpts {
   readonly samples?: ReadonlyArray<StarterTemplate>;
   readonly apiKeysFailTimes?: number;
   readonly pushConnectFailTimes?: number;
+  readonly pushConnectFailure?: unknown;
+  readonly pushConnectNonRetryable?: boolean;
+  readonly failMigrationExec?: boolean;
   /**
    * When `false`, the pooler-config route reports no PRIMARY pooler, so `linkServicesCore` never
    * writes `<workdir>/supabase/.temp/pooler-url` and `resolveLinkedConn` has no pooler URL to
@@ -120,6 +127,8 @@ interface SetupOpts {
   /** Raw `SUPABASE_WORKDIR` the settings captured; used verbatim, so no prompt fires. */
   readonly workdirEnvValue?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /** The cwd the handler sees; defaults to the workdir's parent. */
+  readonly cwd?: string;
 }
 
 function bootstrapApiHandler(opts: SetupOpts) {
@@ -181,9 +190,10 @@ function bootstrapApiHandler(opts: SetupOpts) {
 
 function fakeDbConnection(opts: SetupOpts) {
   // The scratch/downloaded-template fixtures never scaffold migrations/seed.sql/roles.sql, so
-  // `dbPushCore` always reaches the "up to date" short-circuit right after connecting — no query
-  // results or edge-runtime invocation are needed.
+  // `dbPushCore` reaches the "up to date" short-circuit right after connecting.
   const pushConnectCalls: Array<PgConnInput> = [];
+  let rolesExecCount = 0;
+  let migrationExecCount = 0;
   const dbConnectionLayer = Layer.succeed(DbConnection, {
     connect: (conn: PgConnInput) =>
       Effect.suspend(() => {
@@ -191,19 +201,49 @@ function fakeDbConnection(opts: SetupOpts) {
         // Fails the first N connect attempts (retry coverage for the push step's own retry
         // wrap), succeeding after, mirroring `apiKeysFailTimes` above.
         if (pushConnectCalls.length <= (opts.pushConnectFailTimes ?? 0)) {
-          return Effect.fail(new DbConnectError({ message: "connection refused" }));
+          return Effect.fail(
+            opts.pushConnectFailure === undefined
+              ? new DbConnectError({
+                  message: "connection refused",
+                  retryable: opts.pushConnectNonRetryable !== true,
+                })
+              : opts.pushConnectFailure instanceof DbConnectError
+                ? opts.pushConnectFailure
+                : toConnectError(conn, false, opts.pushConnectFailure),
+          );
         }
         return Effect.succeed({
           extensionExists: () => Effect.succeed(false),
           copyToCsv: () => Effect.succeed(new Uint8Array()),
           queryRaw: () => Effect.succeed({ fields: [], rows: [], commandTag: "" }),
           exec: () => Effect.void,
-          execBatch: () => Effect.void,
+          execBatch: (statements) => {
+            if (statements.some(({ sql }) => sql.includes("create role app"))) {
+              rolesExecCount += 1;
+            }
+            if (statements.some(({ sql }) => sql.includes("create table t"))) {
+              migrationExecCount += 1;
+              if (opts.failMigrationExec) {
+                return Effect.fail(
+                  new DbExecError({
+                    message: "migration failed",
+                    statementIndex: 0,
+                  }),
+                );
+              }
+            }
+            return Effect.void;
+          },
           query: () => Effect.succeed([]),
         });
       }),
   });
-  return { dbConnectionLayer, pushConnectCalls };
+  return {
+    dbConnectionLayer,
+    pushConnectCalls,
+    rolesExecCount: () => rolesExecCount,
+    migrationExecCount: () => migrationExecCount,
+  };
 }
 
 function setup(path: Path.Path, opts: SetupOpts = {}) {
@@ -257,7 +297,8 @@ function setup(path: Path.Path, opts: SetupOpts = {}) {
       }),
   });
 
-  const { dbConnectionLayer, pushConnectCalls } = fakeDbConnection(opts);
+  const { dbConnectionLayer, pushConnectCalls, rolesExecCount, migrationExecCount } =
+    fakeDbConnection(opts);
   const loginApi = mockLoginApi({ gotrueId: "gotrue-user" });
   const loginCrypto = mockLoginCrypto();
 
@@ -270,8 +311,8 @@ function setup(path: Path.Path, opts: SetupOpts = {}) {
     api.httpClientLayer,
     cliSettings,
     mockTty({ stdinIsTty: opts.stdinIsTty ?? true, stdoutIsTty: false }),
-    // cwd differs from the workdir so the "Using workdir" line prints.
-    mockRuntimeInfo({ cwd: path.dirname(tempRoot.current) }),
+    // By default cwd differs from the workdir so the "Using workdir" line prints.
+    mockRuntimeInfo({ cwd: opts.cwd ?? path.dirname(tempRoot.current) }),
     telemetry.layer,
     linkedCache.layer,
     analytics.layer,
@@ -280,7 +321,7 @@ function setup(path: Path.Path, opts: SetupOpts = {}) {
     dbConnectionLayer,
     loginApi.layer,
     loginCrypto.layer,
-    mockBrowser(),
+    mockBrowser,
     mockStdin(opts.stdinIsTty ?? true),
     Layer.succeed(OutputFlag, Option.none()),
     Layer.succeed(WorkdirFlag, opts.workdir ?? Option.some(tempRoot.current)),
@@ -307,6 +348,8 @@ function setup(path: Path.Path, opts: SetupOpts = {}) {
     downloads,
     createBodies,
     pushConnectCalls,
+    rolesExecCount,
+    migrationExecCount,
     loginApi,
     get apiKeysCalls() {
       return apiKeyCalls();
@@ -331,7 +374,7 @@ describe("bootstrap integration", () => {
       yield* bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
         Effect.provide(s.layer),
       );
-      expect(yield* fs.exists(path.join(s.workdir, "supabase", "config.toml"))).toBe(true);
+      expect(yield* fs.exists(path.join(s.workdir, "supabase", "config.jsonc"))).toBe(true);
       expect(
         yield* fs.readFileString(path.join(s.workdir, "supabase", ".temp", "project-ref")),
       ).toBe(VALID_REF);
@@ -346,28 +389,28 @@ describe("bootstrap integration", () => {
   );
 
   it.live(
-    "scratch scaffolding writes the stack-opt-in template when SUPABASE_EXPERIMENTAL_STACK=1",
+    "scratch scaffolding writes the stack-opt-in template when SUPABASE_EXPERIMENTAL_STACK_ENABLED=1",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const s = setup(path, { env: { SUPABASE_EXPERIMENTAL_STACK: "1" } });
+        const s = setup(path, { env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" } });
         yield* bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
           Effect.provide(s.layer),
         );
-        const content = yield* fs.readFileString(path.join(s.workdir, "supabase", "config.toml"));
-        expect(content).toContain("stack = true");
-        expect(content).not.toMatch(/^port = 54321$/m);
+        const content = yield* fs.readFileString(path.join(s.workdir, "supabase", "config.jsonc"));
+        expect(content).toMatch(/"stack": \{[^}]*"enabled": true/);
+        expect(content).not.toMatch(/^\s*"port": 54321,?$/m);
       }).pipe(Effect.provide(BunServices.layer)),
   );
 
   it.live(
-    "links through supabase/.link.json instead of .temp when SUPABASE_EXPERIMENTAL_STACK=1",
+    "links through supabase/.link.json instead of .temp when SUPABASE_EXPERIMENTAL_STACK_ENABLED=1",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const s = setup(path, { env: { SUPABASE_EXPERIMENTAL_STACK: "1" } });
+        const s = setup(path, { env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" } });
         const cacheModes: Array<ProjectStateMode> = [];
         const modeRecordingCache = Layer.succeed(LinkedProjectCache, {
           cache: () => softProjectStateMode.pipe(Effect.map((mode) => void cacheModes.push(mode))),
@@ -399,7 +442,7 @@ describe("bootstrap integration", () => {
           {
             groupType: "project",
             groupKey: VALID_REF,
-            properties: { name: CREATED.name, organization_slug: CREATED.organization_slug },
+            properties: { organization_slug: CREATED.organization_slug },
           },
         ]);
       }).pipe(Effect.provide(BunServices.layer)),
@@ -409,7 +452,7 @@ describe("bootstrap integration", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const s = setup(path, { env: { SUPABASE_EXPERIMENTAL_STACK: "1" } });
+      const s = setup(path, { env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" } });
       yield* fs.makeDirectory(path.join(s.workdir, "supabase"), { recursive: true });
       yield* holdLock(
         path.join(s.workdir, "supabase", ".supabase.lock.lease"),
@@ -434,29 +477,31 @@ describe("bootstrap integration", () => {
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
-  it.effect("a downloaded template fails closed on an invalid SUPABASE_EXPERIMENTAL_STACK", () =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      const s = setup(path, {
-        env: { SUPABASE_EXPERIMENTAL_STACK: "yes" },
-        samples: [NEXTJS_TEMPLATE],
-      });
-      const error = yield* bootstrap(flags({ template: Option.some("nextjs") }), FAST_BACKOFF).pipe(
-        Effect.provide(s.layer),
-        Effect.flip,
-      );
-      expect(error._tag).toBe("ExperimentalFeatureFlagError");
-      expect(s.createBodies).toEqual([]);
-    }).pipe(Effect.provide(BunServices.layer)),
+  it.effect(
+    "a downloaded template fails closed on an invalid SUPABASE_EXPERIMENTAL_STACK_ENABLED",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const s = setup(path, {
+          env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "yes" },
+          samples: [NEXTJS_TEMPLATE],
+        });
+        const error = yield* bootstrap(
+          flags({ template: Option.some("nextjs") }),
+          FAST_BACKOFF,
+        ).pipe(Effect.provide(s.layer), Effect.flip);
+        expect(error._tag).toBe("ExperimentalFeatureFlagError");
+        expect(s.createBodies).toEqual([]);
+      }).pipe(Effect.provide(BunServices.layer)),
   );
 
   it.effect(
-    "scratch scaffolding fails closed on an invalid SUPABASE_EXPERIMENTAL_STACK before writing config",
+    "scratch scaffolding fails closed on an invalid SUPABASE_EXPERIMENTAL_STACK_ENABLED before writing config",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const s = setup(path, { env: { SUPABASE_EXPERIMENTAL_STACK: "yes" } });
+        const s = setup(path, { env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "yes" } });
         const exit = yield* Effect.exit(
           bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
             Effect.provide(s.layer),
@@ -466,10 +511,10 @@ describe("bootstrap integration", () => {
         if (Exit.isFailure(exit)) {
           expect(Cause.pretty(exit.cause)).toContain("ExperimentalFeatureFlagError");
           expect(Cause.pretty(exit.cause)).toContain(
-            'Invalid SUPABASE_EXPERIMENTAL_STACK="yes" (sets experimental.stack): expected true or false.',
+            'Invalid SUPABASE_EXPERIMENTAL_STACK_ENABLED="yes" (sets experimental.stack.enabled): expected true or false.',
           );
         }
-        expect(yield* fs.exists(path.join(s.workdir, "supabase", "config.toml"))).toBe(false);
+        expect(yield* fs.exists(path.join(s.workdir, "supabase", "config.jsonc"))).toBe(false);
         expect(s.out.stderrText).not.toContain("Created a new project at");
       }).pipe(Effect.provide(BunServices.layer)),
   );
@@ -484,17 +529,17 @@ describe("bootstrap integration", () => {
       );
       expect(s.downloads).toHaveLength(1);
       expect(s.downloads[0]).toEqual({ url: NEXTJS_TEMPLATE.url, targetDir: s.workdir });
-      expect(yield* fs.exists(path.join(s.workdir, "supabase", "config.toml"))).toBe(false);
+      expect(yield* fs.exists(path.join(s.workdir, "supabase", "config.jsonc"))).toBe(false);
       expect(s.out.stdoutText).toContain(`Downloading: ${NEXTJS_TEMPLATE.url}`);
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
-  it.live("ignores SUPABASE_EXPERIMENTAL_STACK on a downloaded template", () =>
+  it.live("ignores SUPABASE_EXPERIMENTAL_STACK_ENABLED on a downloaded template", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
       const s = setup(path, {
         samples: [NEXTJS_TEMPLATE],
-        env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+        env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
       });
       yield* bootstrap(flags({ template: Option.some("NextJS") }), FAST_BACKOFF).pipe(
         Effect.provide(s.layer),
@@ -546,7 +591,7 @@ describe("bootstrap integration", () => {
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
-  it.live("prompts for a workdir when none is configured", () =>
+  it.live("prompts for a workdir prefilled with the current directory", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -558,7 +603,37 @@ describe("bootstrap integration", () => {
       yield* bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
         Effect.provide(s.layer),
       );
-      expect(yield* fs.exists(path.join(s.workdir, "supabase", "config.toml"))).toBe(true);
+      expect(s.out.promptTextCalls).toEqual([
+        {
+          message: "Enter a directory to bootstrap your project: ",
+          opts: { initialValue: path.join(path.dirname(s.workdir), path.sep) },
+        },
+      ]);
+      expect(yield* fs.exists(path.join(s.workdir, "supabase", "config.jsonc"))).toBe(true);
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.live("bootstraps into the current directory when the prefilled path is accepted", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const prefill = path.join(tempRoot.current, path.sep);
+      const s = setup(path, {
+        workdir: Option.none(),
+        cwd: tempRoot.current,
+        promptTextResponses: [prefill],
+      });
+      yield* bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
+        Effect.provide(s.layer),
+      );
+      expect(s.out.promptTextCalls).toEqual([
+        {
+          message: "Enter a directory to bootstrap your project: ",
+          opts: { initialValue: prefill },
+        },
+      ]);
+      expect(yield* fs.exists(path.join(tempRoot.current, "supabase", "config.jsonc"))).toBe(true);
+      expect(s.out.stderrText).not.toContain("Using workdir");
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
@@ -573,7 +648,7 @@ describe("bootstrap integration", () => {
         Effect.provide(s.layer),
       );
       expect(s.out.promptTextCalls).toEqual([]);
-      expect(yield* fs.exists(path.join(s.workdir, "supabase", "config.toml"))).toBe(true);
+      expect(yield* fs.exists(path.join(s.workdir, "supabase", "config.jsonc"))).toBe(true);
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
@@ -606,7 +681,7 @@ describe("bootstrap integration", () => {
       );
       expect(s.out.stderrText).toContain("Do you want to overwrite existing files in ");
       expect(s.out.stderrText).toContain(" directory? [Y/n] y\n");
-      expect(yield* fs.exists(path.join(s.workdir, "supabase", "config.toml"))).toBe(true);
+      expect(yield* fs.exists(path.join(s.workdir, "supabase", "config.jsonc"))).toBe(true);
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
@@ -618,9 +693,17 @@ describe("bootstrap integration", () => {
         Effect.provide(s.layer),
       );
       expect(s.credentials.savedToken).toBeDefined();
+      expect(s.loginApi.loginCallCount).toBe(1);
+      expect(s.loginApi.gotrueCallCount).toBe(1);
+      expect(s.out.stdoutText).toContain(
+        "Hello from Supabase! Press Enter to open browser and login automatically.\n" +
+          "Here is your login link in case browser did not open https://supabase.com/dashboard/cli/login?session_id=test-session-id&token_name=cli_test%40host_123&public_key=04abcd\n\n" +
+          "Token cli_test@host_123 created successfully.\n\nYou are now logged in. Happy coding!\n",
+      );
       expect(
         s.analytics.captured.map((c) => c.event).filter((e) => e === "cli_login_completed"),
       ).toHaveLength(1);
+      expect(s.telemetry.flushCount).toBe(1);
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
@@ -662,6 +745,100 @@ describe("bootstrap integration", () => {
       // (`debug: true` above) catches both attempts with only 2 failures here.
       const retryLines = s.out.stderrText.match(/connection refused\nRetry \(\d\/8\): /g) ?? [];
       expect(retryLines.length).toBe(2);
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.live.each([
+    { name: "DNS lookup failure", cause: { code: "ENOTFOUND" } },
+    { name: "connection reset during the handshake", cause: { code: "ECONNRESET" } },
+    {
+      name: "database still starting up",
+      cause: { message: "the database system is starting up", code: "57P03", severity: "FATAL" },
+    },
+    { name: "temporary DNS failure", cause: { code: "EAI_AGAIN" } },
+    {
+      name: "missing tenant or user",
+      cause: { message: "Tenant or user not found", code: "XX000", severity: "FATAL" },
+    },
+  ])("retries a transient push connection failure: $name", ({ cause }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const s = setup(path, {
+        pushConnectFailTimes: 1,
+        pushConnectFailure: cause,
+        debug: true,
+      });
+      yield* bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
+        Effect.provide(s.layer),
+      );
+      expect(s.pushConnectCalls).toHaveLength(2);
+      expect(s.out.stderrText).toContain("Retry (1/8):");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.live("retries a DNS-over-HTTPS transport failure", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const failingFetch = Object.assign(() => Promise.reject(new TypeError("network down")), {
+        preconnect: () => Promise.resolve(),
+      });
+      const dohError = yield* resolveHostsOverHttps("db.example.com").pipe(
+        Effect.provideService(FetchHttpClient.Fetch, failingFetch),
+        Effect.flip,
+      );
+      const s = setup(path, {
+        pushConnectFailTimes: 1,
+        pushConnectFailure: dohError,
+        debug: true,
+      });
+      yield* bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
+        Effect.provide(s.layer),
+      );
+      expect(s.pushConnectCalls).toHaveLength(2);
+      expect(s.out.stderrText).toContain("Retry (1/8):");
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.live("does not retry a non-retryable push connection failure", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const s = setup(path, {
+        pushConnectFailTimes: 1,
+        pushConnectNonRetryable: true,
+        debug: true,
+      });
+      const error = yield* bootstrap(
+        flags({ template: Option.some("scratch") }),
+        FAST_BACKOFF,
+      ).pipe(Effect.provide(s.layer), Effect.flip);
+      expect(error).toBeInstanceOf(DbConnectError);
+      expect(s.pushConnectCalls).toHaveLength(1);
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.live("does not replay successful custom roles after a migration fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const s = setup(path, { failMigrationExec: true });
+      const migrationsDir = path.join(s.workdir, "supabase", "migrations");
+      yield* fs.makeDirectory(migrationsDir, { recursive: true });
+      yield* fs.writeFileString(path.join(s.workdir, "supabase", "roles.sql"), "create role app;");
+      yield* fs.writeFileString(
+        path.join(migrationsDir, "20240101000000_test.sql"),
+        "create table t ();",
+      );
+      const exit = yield* Effect.exit(
+        bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
+          Effect.provide(s.layer),
+        ),
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain("migration failed");
+      }
+      expect(s.rolesExecCount()).toBe(1);
+      expect(s.migrationExecCount()).toBe(1);
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
@@ -768,6 +945,10 @@ describe("bootstrap integration", () => {
         expect(s.pushConnectCalls[0]?.user).toBe("postgres");
         expect(s.pushConnectCalls[0]?.database).toBe("postgres");
         expect(s.pushConnectCalls[0]?.password).toBe("s3cret");
+        expect(s.pushConnectCalls[0]).toMatchObject({
+          sslmode: "require",
+          sslrootcertInline: rootCaBundle(),
+        });
         expect(s.out.stdoutText).toContain("Remote database is up to date.");
       }).pipe(Effect.provide(BunServices.layer)),
   );
@@ -887,7 +1068,7 @@ describeHostedConsent("bootstrap", {
       fakeDbConnection({}).dbConnectionLayer,
       login.layer,
       mockLoginCrypto().layer,
-      mockBrowser(),
+      mockBrowser,
       Layer.succeed(WorkdirFlag, Option.some(workdir)),
       Layer.succeed(DnsResolverFlag, "native"),
       Layer.succeed(NetworkIdFlag, Option.none()),

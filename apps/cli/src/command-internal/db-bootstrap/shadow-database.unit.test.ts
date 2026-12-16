@@ -95,7 +95,7 @@ function mockDockerRun() {
       runs.push(runOpts);
       return Effect.succeed({ exitCode: 0, stdout: new Uint8Array(), stderr: "" });
     },
-    // The shadow's own PG15+ one-shot platform-baseline jobs (`runStartMigrateJob`)
+    // The shadow's own one-shot platform-baseline jobs (`runStartMigrateJob`)
     // go through `runStream`, not `runCapture` — see `db-setup.ts`'s own doc comment.
     runStream: (runOpts) => {
       runs.push(runOpts);
@@ -110,7 +110,7 @@ function mockSpawner() {
   const encoder = new TextEncoder();
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.sync(() => {
-      const args = command._tag === "StandardCommand" ? command.args : [];
+      const args = command._tag === "StandardCommand" ? command.args.map(String) : [];
       spawned.push(args);
       // `ensureNetwork` probes with `network inspect` first; report it as missing so
       // `createShadowDatabase` actually reaches `network create` instead of short-circuiting.
@@ -122,6 +122,10 @@ function mockSpawner() {
         stderr: Stream.empty,
         all: Stream.empty,
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+        exitStatus: Effect.succeed({
+          _tag: "Exited" as const,
+          code: ChildProcessSpawner.ExitCode(exitCode),
+        }),
         isRunning: Effect.succeed(false),
         stdin: Sink.drain,
         kill: () => Effect.void,
@@ -191,13 +195,14 @@ describe("createShadowDatabase / removeShadowDatabase", () => {
             "--label",
             "com.supabase.cli.project=proj",
             "--label",
-            "com.docker.compose.project=proj",
+            "com.docker.compose.project=supabase_proj",
             "supabase_network_proj",
           ]);
           expect(networkCreateIdx).toBeGreaterThanOrEqual(0);
           expect(networkCreateIdx).toBeLessThan(createIdx);
           expect(mock.spawned[createIdx]).not.toContain("--name");
           expect(mock.spawned[createIdx]).toContain("--rm");
+          expect(mock.spawned[createIdx]).not.toContain("com.docker.compose.oneoff=False");
           // The flag is rendered into the entrypoint script, the last `docker create` argv element.
           const script = mock.spawned[createIdx]?.at(-1) ?? "";
           expect(script).toContain(
@@ -617,61 +622,7 @@ describe("setupShadowDatabase / migrateShadowDatabase", () => {
     },
   );
 
-  it.effect(
-    "supports the extension-free declarative baseline on PG14 without resolving JWKS",
-    () => {
-      const { session, calls } = fakeSession();
-      const workdir = tempRoot.current;
-      const mock = mockSpawner();
-      let jwksEvaluated = false;
-      return Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        yield* setupShadowDatabase(
-          mock.spawner,
-          {
-            fs,
-            path,
-            workdir,
-            projectId: "proj",
-            container: "shadow-container-id-0123456789abcdef",
-            networkId: "supabase_network_proj",
-            connConfig: {
-              host: "127.0.0.1",
-              port: 54320,
-              user: "postgres",
-              password: "postgres",
-              database: "postgres",
-            },
-            setup: baseShadowSetup({
-              majorVersion: 14,
-              realtimeEnabledForSetup: true,
-              jwks: Effect.sync(() => {
-                jwksEvaluated = true;
-                return '{"keys":[]}';
-              }),
-            }),
-          },
-          { webhooks: "disabled" },
-        );
-        expect(jwksEvaluated).toBe(false);
-        expect(calls.some((call) => call.sql === "drop extension if exists pg_net")).toBe(true);
-        expect(calls.some((call) => call.sql === SHADOW_CREATE_TEMPLATE_SQL)).toBe(false);
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            BunServices.layer,
-            mockOutput().layer,
-            mockDockerRun(),
-            mockRuntimeInfo(),
-            mockDbConnection(session),
-          ),
-        ),
-      );
-    },
-  );
-
-  it.effect("resolves JWKS on PG15+ when realtime is enabled", () => {
+  it.effect("resolves JWKS when realtime is enabled", () => {
     const { session } = fakeSession();
     const workdir = tempRoot.current;
     const mock = mockSpawner();
@@ -753,7 +704,7 @@ describe("setupShadowDatabase / migrateShadowDatabase", () => {
         {
           baselinePresent: true,
           snapshotRequired: false,
-          snapshotBaseline: Effect.void,
+          snapshotBaseline: () => Effect.void,
         },
       );
       expect(jwksEvaluated).toBe(false);

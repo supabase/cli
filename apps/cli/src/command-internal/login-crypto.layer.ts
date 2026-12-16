@@ -14,11 +14,25 @@ export const loginCryptoLayer = Layer.sync(LoginCrypto, () =>
       try: () => {
         const ecdh = createECDH("prime256v1");
         ecdh.generateKeys();
-        return { ecdh, publicKeyHex: ecdh.getPublicKey("hex", "uncompressed") };
+        return {
+          ecdh,
+          publicKeyHex: ecdh.getPublicKey("hex", "uncompressed"),
+          privateKeyHex: ecdh.getPrivateKey("hex"),
+        };
       },
       catch: (cause) =>
         new LoginCryptoError({ message: `cannot generate crypto keys: ${String(cause)}` }),
     }),
+    restoreKeyPair: (privateKeyHex: string) =>
+      Effect.try({
+        try: () => {
+          const ecdh = createECDH("prime256v1");
+          ecdh.setPrivateKey(privateKeyHex, "hex");
+          return ecdh;
+        },
+        catch: (cause) =>
+          new LoginCryptoError({ message: `cannot restore crypto keys: ${String(cause)}` }),
+      }),
     generateSessionId: Effect.sync(() => randomUUID()),
     defaultTokenName: Effect.map(Clock.currentTimeMillis, (millis) => {
       const ts = Math.floor(millis / 1000);

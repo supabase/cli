@@ -60,6 +60,7 @@ function authInput(overrides: Partial<AuthEncoderInput> = {}): AuthEncoderInput 
     secrets: [],
     emailContent: EMPTY_EMAIL_CONTENT,
     remoteAuthAttributes: {},
+    config: getDefaultCliConfig(),
     now: DateTime.makeUnsafe("2030-01-01T00:00:00.000Z"),
     ...overrides,
   };
@@ -946,6 +947,45 @@ describe("encodeAuthBody", () => {
     });
   });
 
+  describe("oauth server enabled + authorization path pair", () => {
+    it("a path-only change against a project that doesn't report enabled sends the local flag and discloses it", () => {
+      const result = encodeAuthBody(
+        authInput({
+          changes: [change(["auth", "oauth_server", "authorization_url_path"], "/new/consent")],
+          remote: { auth: { oauth_server: { authorization_url_path: "/oauth/consent" } } },
+          local: {
+            auth: { oauth_server: { enabled: true, authorization_url_path: "/new/consent" } },
+          },
+        }),
+      );
+      expect(result.body).toEqual({
+        oauth_server_enabled: true,
+        oauth_server_authorization_path: "/new/consent",
+      });
+      expect(result.forced).toEqual([{ path: ["auth", "oauth_server", "enabled"], value: true }]);
+    });
+
+    it("a disable on a project with no stored path sends the config's path and discloses it", () => {
+      const result = encodeAuthBody(
+        authInput({
+          changes: [change(["auth", "oauth_server", "enabled"], false, true)],
+          remote: { auth: { oauth_server: { enabled: true } } },
+          remoteAuthAttributes: {
+            oauth_server_enabled: true,
+            oauth_server_authorization_path: null,
+          },
+        }),
+      );
+      expect(result.body).toEqual({
+        oauth_server_enabled: false,
+        oauth_server_authorization_path: "/oauth/consent",
+      });
+      expect(result.forced).toEqual([
+        { path: ["auth", "oauth_server", "authorization_url_path"], value: "/oauth/consent" },
+      ]);
+    });
+  });
+
   describe("external provider containers", () => {
     it("disabled → only external_<id>_enabled: false", () => {
       const result = encodeAuthBody(
@@ -1623,9 +1663,9 @@ describe("auth encoder key-name drift guard", () => {
     ...notificationPairs,
   ];
 
-  it("covers exactly 192 (configPath, apiKey) pairs (47 leaf + 6 smtp + 3 captcha + 18 hooks + 84 providers + 14 sms credentials + 6 template subjects + 14 notifications)", () => {
-    expect(leafPairs.length).toBe(47);
-    expect(allPairs.length).toBe(192);
+  it("covers exactly 193 (configPath, apiKey) pairs (48 leaf + 6 smtp + 3 captcha + 18 hooks + 84 providers + 14 sms credentials + 6 template subjects + 14 notifications)", () => {
+    expect(leafPairs.length).toBe(48);
+    expect(allPairs.length).toBe(193);
   });
 
   it.each(allPairs.map((pair) => [pair.configPath.join("."), pair] as const))(

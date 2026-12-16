@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { type V1ListAllProjectsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Stdio } from "effect";
@@ -6,6 +6,7 @@ import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Stdio } f
 import { cliConfigValuesTestLayer } from "../../../../tests/helpers/config-values-layer.ts";
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
 import {
+  mockContextualAnalytics,
   mockOutput,
   mockProcessControl,
   mockRuntimeInfo,
@@ -709,7 +710,9 @@ describe("config diff integration", () => {
         const causeText = Cause.pretty(exit.cause);
         expect(causeText).toContain("ConfigDiffLoadConfigError");
         // The config load probes both config.toml and config.json, so the message names both.
-        expect(causeText).toContain("supabase/config.toml or supabase/config.json: file not found");
+        expect(causeText).toContain(
+          "supabase/config.toml, config.json or config.jsonc: file not found",
+        );
         expect(causeText).toContain("supabase init");
       }
       expect(api.requests).toHaveLength(0);
@@ -1416,6 +1419,28 @@ describe("config diff integration", () => {
   );
 });
 
+describe("config diff --exit-code telemetry wiring", () => {
+  it.effect("records exit 2 from the real wrapper as a result, not a failure", () => {
+    const { layer } = setup({ toml: 'project_id = "test"\n[api]\nmax_rows = 500\n' });
+    const analytics = mockContextualAnalytics();
+    return Effect.gen(function* () {
+      yield* configDiffHandler({ ...noFlags, exitCode: true });
+      expect(analytics.captured[0]?.properties.exit_code).toBe(2);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layer,
+          analytics.layer,
+          commandRuntimeLayer(["config", "diff"]).pipe(
+            Layer.provide([BunServices.layer, BunCrypto.layer]),
+          ),
+          Stdio.layerTest({ args: Effect.succeed(["config", "diff", "--exit-code"]) }),
+        ),
+      ),
+    );
+  });
+});
+
 describe("config diff -o/--output wrapper wiring", () => {
   // diff.command.ts's `outputFormats` override widens the flag's enum to the full choice list;
   // without it, `-o table` would hit the wrapper's own generic rejection before reaching this
@@ -1435,7 +1460,9 @@ describe("config diff -o/--output wrapper wiring", () => {
       Effect.provide(
         Layer.mergeAll(
           layer,
-          commandRuntimeLayer(["config", "diff"]).pipe(Layer.provide(BunServices.layer)),
+          commandRuntimeLayer(["config", "diff"]).pipe(
+            Layer.provide([BunServices.layer, BunCrypto.layer]),
+          ),
           Stdio.layerTest({ args: Effect.succeed(["config", "diff", "-o", "table"]) }),
         ),
       ),

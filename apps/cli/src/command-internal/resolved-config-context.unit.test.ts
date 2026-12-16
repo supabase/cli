@@ -1,8 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, FileSystem, Layer, Path } from "effect";
 
 import { useTempWorkdir } from "../../tests/helpers/command-mocks.ts";
 import { mockOutput, processEnvLayer } from "../../tests/helpers/mocks.ts";
@@ -13,77 +11,90 @@ import { loadLocalResolvedConfigContext } from "./resolved-config-context.ts";
 
 const tempRoot = useTempWorkdir("supabase-resolved-config-context-");
 
-function writeProjectEnv(workdir: string, contents: string): void {
-  const supabaseDir = join(workdir, "supabase");
-  mkdirSync(supabaseDir, { recursive: true });
-  writeFileSync(join(supabaseDir, ".env"), contents);
-}
+const writeProjectEnv = (workdir: string, contents: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const supabaseDir = path.join(workdir, "supabase");
+    yield* fs.makeDirectory(supabaseDir, { recursive: true });
+    yield* fs.writeFileString(path.join(supabaseDir, ".env"), contents);
+  }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
 
 /** Runs against a shell environment of exactly `env`, with the real config service and an empty Docker config dir. */
 const layerWithShellEnv = (workdir: string, env: Readonly<Record<string, string>> = {}) =>
   Layer.fresh(
     Layer.mergeAll(
       BunServices.layer,
+      BunCrypto.layer,
       runtimeInfoLayer,
       cliConfigValuesLayer.pipe(
         Layer.provide(
           Layer.mergeAll(
             BunServices.layer,
+            BunCrypto.layer,
             mockOutput().layer,
             Layer.succeed(CliConfigFlagInputs, makeCliConfigFlagInputs()),
           ),
         ),
       ),
-      processEnvLayer({ DOCKER_CONFIG: join(workdir, "docker-config"), ...env }),
+      processEnvLayer({ DOCKER_CONFIG: `${workdir}/docker-config`, ...env }),
     ),
   );
 
 describe("loadLocalResolvedConfigContext hostname", () => {
-  it.effect("reads SUPABASE_SERVICES_HOSTNAME from a project .env", () => {
-    const workdir = tempRoot.current;
-    writeProjectEnv(workdir, "SUPABASE_SERVICES_HOSTNAME=dotenv-host\n");
+  it.effect("reads SUPABASE_SERVICES_HOSTNAME from a project .env", () =>
+    Effect.gen(function* () {
+      const workdir = tempRoot.current;
+      yield* writeProjectEnv(workdir, "SUPABASE_SERVICES_HOSTNAME=dotenv-host\n");
 
-    return loadLocalResolvedConfigContext(workdir).pipe(
-      Effect.map((context) => {
-        expect(context.hostname).toBe("dotenv-host");
-      }),
-      Effect.provide(layerWithShellEnv(workdir)),
-    );
-  });
+      return yield* loadLocalResolvedConfigContext(workdir).pipe(
+        Effect.map((context) => {
+          expect(context.hostname).toBe("dotenv-host");
+        }),
+        Effect.provide(layerWithShellEnv(workdir)),
+      );
+    }),
+  );
 
-  it.effect("prefers a shell SUPABASE_SERVICES_HOSTNAME over a project .env", () => {
-    const workdir = tempRoot.current;
-    writeProjectEnv(workdir, "SUPABASE_SERVICES_HOSTNAME=dotenv-host\n");
+  it.effect("prefers a shell SUPABASE_SERVICES_HOSTNAME over a project .env", () =>
+    Effect.gen(function* () {
+      const workdir = tempRoot.current;
+      yield* writeProjectEnv(workdir, "SUPABASE_SERVICES_HOSTNAME=dotenv-host\n");
 
-    return loadLocalResolvedConfigContext(workdir).pipe(
-      Effect.map((context) => {
-        expect(context.hostname).toBe("shell-host");
-      }),
-      Effect.provide(layerWithShellEnv(workdir, { SUPABASE_SERVICES_HOSTNAME: "shell-host" })),
-    );
-  });
+      return yield* loadLocalResolvedConfigContext(workdir).pipe(
+        Effect.map((context) => {
+          expect(context.hostname).toBe("shell-host");
+        }),
+        Effect.provide(layerWithShellEnv(workdir, { SUPABASE_SERVICES_HOSTNAME: "shell-host" })),
+      );
+    }),
+  );
 
-  it.effect("ignores a project .env DOCKER_HOST when discovering the daemon", () => {
-    const workdir = tempRoot.current;
-    writeProjectEnv(workdir, "DOCKER_HOST=tcp://x:2375\n");
+  it.effect("ignores a project .env DOCKER_HOST when discovering the daemon", () =>
+    Effect.gen(function* () {
+      const workdir = tempRoot.current;
+      yield* writeProjectEnv(workdir, "DOCKER_HOST=tcp://x:2375\n");
 
-    return loadLocalResolvedConfigContext(workdir).pipe(
-      Effect.map((context) => {
-        expect(context.hostname).toBe("127.0.0.1");
-      }),
-      Effect.provide(layerWithShellEnv(workdir)),
-    );
-  });
+      return yield* loadLocalResolvedConfigContext(workdir).pipe(
+        Effect.map((context) => {
+          expect(context.hostname).toBe("127.0.0.1");
+        }),
+        Effect.provide(layerWithShellEnv(workdir)),
+      );
+    }),
+  );
 
-  it.effect("takes the daemon host from a shell DOCKER_HOST", () => {
-    const workdir = tempRoot.current;
-    writeProjectEnv(workdir, "DOCKER_HOST=tcp://project-dotenv-host:2375\n");
+  it.effect("takes the daemon host from a shell DOCKER_HOST", () =>
+    Effect.gen(function* () {
+      const workdir = tempRoot.current;
+      yield* writeProjectEnv(workdir, "DOCKER_HOST=tcp://project-dotenv-host:2375\n");
 
-    return loadLocalResolvedConfigContext(workdir).pipe(
-      Effect.map((context) => {
-        expect(context.hostname).toBe("shell-daemon-host");
-      }),
-      Effect.provide(layerWithShellEnv(workdir, { DOCKER_HOST: "tcp://shell-daemon-host:2375" })),
-    );
-  });
+      return yield* loadLocalResolvedConfigContext(workdir).pipe(
+        Effect.map((context) => {
+          expect(context.hostname).toBe("shell-daemon-host");
+        }),
+        Effect.provide(layerWithShellEnv(workdir, { DOCKER_HOST: "tcp://shell-daemon-host:2375" })),
+      );
+    }),
+  );
 });

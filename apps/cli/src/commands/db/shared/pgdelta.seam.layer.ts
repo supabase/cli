@@ -1,19 +1,21 @@
 import { Effect, FileSystem, Layer, Option, Path, Schema, Stream } from "effect";
+import type { SecureRandom } from "effect/crypto";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { CliArgs } from "../../../shared/cli/cli-args.service.ts";
+import { Output } from "../../../shared/output/output.service.ts";
 import { ExperimentalFlag } from "../../../command-internal/global-flags.ts";
 import { spawnContainerCli } from "../../../command-internal/container-cli.ts";
 import { resolveDbImage } from "../../../command-internal/db-image.ts";
-import { readDbToml } from "../../../command-internal/db-config.toml-read.ts";
+import { readDbConfig } from "../../../command-internal/db-config.read.ts";
 import { getRegistryImageUrl } from "../../../command-internal/docker-registry.ts";
 import { isDockerDaemonUnreachable } from "../../../command-internal/docker-suggest.ts";
 import { imageDigest, imageTag, isSlimImageRef } from "../../../shared/services/slim-images.ts";
 import { upstreamVersionFromTag } from "../../../shared/services/services.shared.ts";
-import { isLocalDbRunning } from "../../../command-internal/db-bootstrap/local-db-running.ts";
+import { localDbState } from "../../../command-internal/db-bootstrap/local-db-running.ts";
 import { startLocalDatabase } from "../../../command-internal/db-bootstrap/start-local-database.ts";
 import { localDbContainerId } from "../../../command-internal/docker-ids.ts";
 import { DeclarativeShadowDbError } from "./pgdelta.errors.ts";
@@ -22,6 +24,7 @@ import { currentStackBackend } from "../../../command-internal/stack-backend.ts"
 import { StackApi, stackApiLayer } from "../../../command-internal/stack-api.ts";
 import { stackEnsurePostgresOnlyStarted } from "../../../command-internal/stack-local-database.ts";
 import { StackCatalogSetup } from "../../../command-internal/stack-catalog-setup.ts";
+import { captureStackSelectorFlags } from "../../../command-internal/stack-target.ts";
 
 const shadowDockerCause = (stderr: string): { readonly docker: "daemon" } | Record<never, never> =>
   isDockerDaemonUnreachable(stderr) ? { docker: "daemon" } : {};
@@ -80,17 +83,24 @@ export const declarativeSeamLayer = Layer.effect(
     // closure below can `Effect.provideContext` it and satisfy `DeclarativeSeamShape` without
     // hand-enumerating every transitive dependency.
     const experimentalFlag = yield* ExperimentalFlag;
+    const provideStackSelector = yield* captureStackSelectorFlags;
     const cliArgs = yield* CliArgs;
     const stackCatalogSetup = yield* StackCatalogSetup;
     const cliConfigValues = yield* CliConfigValues;
-    const context = yield* Effect.context<StartLocalDatabaseDeps>();
+    const context = yield* Effect.context<StartLocalDatabaseDeps | SecureRandom.SecureRandom>();
 
     return DeclarativeSeam.of({
       ensureLocalDatabaseStarted: Effect.gen(function* () {
         const backend = yield* currentStackBackend;
         if (backend.kind === "stack") {
-          return yield* stackEnsurePostgresOnlyStarted().pipe(
-            Effect.asVoid,
+          /* A schema command only needs the database up, so it uses a running owner on whatever
+             address it listens on. When it launches the owner itself, the configured address
+             applies. The wide-listen warning follows `db start`. */
+          return yield* Effect.gen(function* () {
+            const { warning } = yield* stackEnsurePostgresOnlyStarted({ adoptRunningOwner: true });
+            if (warning !== undefined) yield* (yield* Output).warn(warning);
+          }).pipe(
+            provideStackSelector,
             Effect.scoped,
             Effect.provideContext(context),
             Effect.provideService(StackApi, stackApi),
@@ -108,13 +118,7 @@ export const declarativeSeamLayer = Layer.effect(
             ),
           );
         }
-        const running = yield* isLocalDbRunning(
-          spawner,
-          fs,
-          path,
-          cliSettings.workdir,
-          Option.getOrUndefined(cliSettings.projectId),
-        ).pipe(
+        const dbState = yield* localDbState(spawner, fs, path, cliSettings.workdir).pipe(
           // Satisfies the probe's `LocalDockerEngine` requirement from the captured deps.
           Effect.provideContext(context),
           Effect.mapError(
@@ -128,7 +132,7 @@ export const declarativeSeamLayer = Layer.effect(
               }),
           ),
         );
-        if (running) return; // already running — the seam never prints anything here.
+        if (dbState.exists && dbState.running) return; // the seam never prints anything here.
         yield* startLocalDatabase().pipe(
           Effect.provideContext(context),
           Effect.asVoid,
@@ -149,7 +153,7 @@ export const declarativeSeamLayer = Layer.effect(
         if (backend.kind === "stack") return;
         return yield* Effect.scoped(
           Effect.gen(function* () {
-            const toml = yield* readDbToml(fs, path, cliSettings.workdir).pipe(
+            const toml = yield* readDbConfig(fs, path, cliSettings.workdir).pipe(
               Effect.provideService(CliConfigValues, cliConfigValues),
               Effect.mapError(
                 (error) =>
@@ -257,7 +261,7 @@ export const declarativeSeamLayer = Layer.effect(
             if (actual.length === 0 || actualTag === undefined || expectedTag === undefined) {
               return;
             }
-            // Slim refs never go through a registry mirror, so a family mismatch
+            // A slim ref's ECR Public mirror is the same family; any other family mismatch
             // (e.g. a docker.io container satisfying a ghcr.io/supabase/cli
             // expectation) is stale even when the upstream versions happen to match.
             const familyMismatch = isSlimImageRef(expected) !== isSlimImageRef(actual);

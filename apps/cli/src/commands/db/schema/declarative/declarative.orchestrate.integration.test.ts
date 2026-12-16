@@ -3,7 +3,7 @@ import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
 
-import type { DbTomlValues } from "../../../../command-internal/db-config.toml-read.ts";
+import type { DbConfigValues } from "../../../../command-internal/db-config.read.ts";
 import {
   PgDeltaEngine,
   type PgDeltaDeclarativePlanInput,
@@ -28,16 +28,18 @@ const ctx = (cwd: string, declarativeDir: string): DeclarativeRunContext => ({
   noCache: false,
   debug: false,
   strictCoverage: false,
+  strictFunctionBodies: false,
   dnsResolver: "native",
 });
 
-// A minimal, valid `DbTomlValues` — matches `db-config.toml-read.ts`'s
+// A minimal, valid `DbConfigValues` — matches `db-config.read.ts`'s
 // own unconfigured defaults so this fixture doesn't silently drift from what
-// `readDbToml` would resolve for these tests' bare temp dirs (none of them
+// `readDbConfig` would resolve for these tests' bare temp dirs (none of them
 // write a `config.toml`).
-const toml: DbTomlValues = {
+const toml: DbConfigValues = {
   projectEnv: {},
   apiSchemas: ["public", "graphql_public"],
+  exposedSchemas: ["public", "graphql_public"],
   port: 54322,
   shadowPort: 54320,
   password: "postgres",
@@ -65,6 +67,7 @@ const toml: DbTomlValues = {
   seed: { enabled: true, sqlPaths: [] },
   vault: [],
   appliedRemote: undefined,
+  configFile: { format: "toml", path: "supabase/config.toml" },
 };
 
 function jsonParseErrorMessage(raw: string): string {
@@ -128,7 +131,13 @@ describe("diffDeclarativeToMigrations", () => {
         '{"formatVersion":1,"redactSecrets":true,"scope":"database"}',
       );
       const result = yield* diffDeclarativeToMigrations(
-        { ...ctx(dir, declDir), debug: true, noCache: true, strictCoverage: true },
+        {
+          ...ctx(dir, declDir),
+          debug: true,
+          noCache: true,
+          strictCoverage: true,
+          strictFunctionBodies: true,
+        },
         toml,
       );
       expect(calls[0]?.files).toEqual([
@@ -139,6 +148,7 @@ describe("diffDeclarativeToMigrations", () => {
       expect(calls[0]?.debug).toBe(true);
       expect(calls[0]?.noCache).toBe(true);
       expect(calls[0]?.strictCoverage).toBe(true);
+      expect(calls[0]?.strictFunctionBodies).toBe(true);
       expect(result.manifestPresent).toBe(true);
       expect(result.dropWarnings).toEqual([
         "ALTER TABLE public.accounts ALTER COLUMN email TYPE text;",

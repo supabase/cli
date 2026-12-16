@@ -1,9 +1,5 @@
-/**
- * Native TS implementation of `start` — see `SIDE_EFFECTS.md` for the full
- * behavior contract.
- */
 import { BunPath } from "@effect/platform-bun";
-import { inferFunctionsManifest } from "@supabase/config/effect";
+import { inferFunctionsManifest } from "@supabase/config/effect/io";
 import { Effect, FileSystem, Option, Path, Predicate, Ref, Result } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -29,6 +25,7 @@ import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import { resolveStudioApiUrl } from "../../command-internal/api-url.ts";
 import { isBitbucketPipeline } from "../../command-internal/bitbucket-pipeline.ts";
 import { aqua, yellow } from "../../command-internal/colors.ts";
+import { containerLoopbackRejection } from "../../command-internal/stack-listen-address.ts";
 import {
   MigrationChecksDeferral,
   type MigrationChecksBlockedError,
@@ -38,34 +35,41 @@ import {
 import {
   apiTlsCertReadErrorMessage,
   apiTlsKeyReadErrorMessage,
+  ConfigValidateError,
   emailContentPathReadErrorMessage,
+  fsErrorCause,
   resolveApiTlsPath,
   resolveEmailTemplateContentPath,
 } from "../../command-internal/config-validate.ts";
-import { isContainerNotFoundMessage } from "../../command-internal/container-cli.ts";
-import { checkDbToml } from "../../command-internal/db-config.toml-read.ts";
+import {
+  containerCliOutput,
+  dockerSupportsHealthStartInterval,
+  isContainerNotFoundMessage,
+} from "../../command-internal/container-cli.ts";
+import { checkDbConfig } from "../../command-internal/db-config.read.ts";
 import { resolveEdgeRuntimeImage } from "../../command-internal/edge-runtime-image.ts";
 import {
   resolveStorageCredentials,
   withStorageGatewayFetch,
 } from "../../command-internal/storage-credentials.ts";
 import { decryptSecretMap } from "../../shared/config/vault-decrypt.ts";
-import { parseDuration } from "../../command-internal/duration.ts";
 import { configureLoopbackProxyBypass } from "../../command-internal/hostname.ts";
 import {
   cliProjectFilterValue,
-  serviceContainerIds,
   serviceContainerName,
   localDbContainerId,
 } from "../../command-internal/docker-ids.ts";
 import { resolveDockerNetworkMode } from "../../shared/functions/functions-docker.ts";
 import { supabaseEnvStringWithProjectFallback } from "../../command-internal/supabase-env.ts";
 import {
+  formatNotReadyReason,
+  healthCheckCannotExec,
   inspectContainerState,
   listContainersByLabel,
   type ContainerIdName,
 } from "../../command-internal/docker-lifecycle.ts";
 import { dockerRemoveAll } from "../../command-internal/docker-remove-all.ts";
+import { holdProjectLifecycleLock } from "../../command-internal/project-lifecycle-lock.ts";
 import {
   resolveAuthCaptcha,
   resolveAuthEmail,
@@ -83,29 +87,34 @@ import {
   resolveGotrueSessions,
   resolveGotrueWeb3,
   resolveLocalConfigValues,
+  resolveStartAuthDurations,
   resolveLocalJwks,
   resolveThirdPartyProviders,
   type LocalConfigValues,
   type ResolvedAuthEmail,
 } from "../../command-internal/local-config-values.ts";
 import {
+  configLoadFailureSuggestion,
   describeConfigLoadFailure,
   loadLocalResolvedConfigContext,
   type LocalResolvedConfigContext,
 } from "../../command-internal/resolved-config-context.ts";
 import { resolveConfigSubtree } from "../../config/cli-config-subtree.ts";
 import { CliConfigValueError } from "../../config/cli-config.errors.ts";
+import { configFileRefOf } from "../../command-internal/config-advice.ts";
 import { seedBucketsRun } from "../../command-internal/seed-buckets.ts";
 import { cleanupStartSecrets } from "../../command-internal/start-secrets-cleanup.ts";
 import {
+  dbNotRunningError,
   StatusDbInspectError,
   StatusDbNotReadyError,
-  StatusDbNotRunningError,
   StatusInvalidConfigError,
   StatusListError,
 } from "../../command-internal/status-errors.ts";
 import { renderStatusPretty } from "../../command-internal/status-pretty.ts";
+import { maybeShowStartStackNudge } from "../../command-internal/stack-nudge.ts";
 import {
+  configEnabledServiceIds,
   gateStatusState,
   resolveStatusLocalState,
   statusContainerIds,
@@ -134,15 +143,20 @@ import {
   rollbackStart,
 } from "../../command-internal/db-bootstrap/rollback.ts";
 import { resolveDbBootstrapConfig } from "../../command-internal/db-bootstrap/bootstrap-config.ts";
+import { stoppedDbNetworkName } from "../../command-internal/db-bootstrap/local-db-running.ts";
 import { startDatabase } from "../../command-internal/db-bootstrap/start-database.ts";
 import { START_SERVICES } from "./start.services.ts";
 import {
   createContainer,
   type ContainerOpts,
 } from "../../command-internal/db-bootstrap/container-lifecycle.ts";
-import { ensureImagesCached } from "../../command-internal/db-bootstrap/image-prepull.ts";
+import { ensurePinnedImagesCached } from "../../command-internal/db-bootstrap/image-prepull.ts";
 import {
+  awaitDockerHealthSettled,
+  HealthCheckTimeoutSeconds,
+  healthCheckExecUnavailableWarning,
   waitForHealthyServices,
+  type ExecFallbackProbe,
   type HealthCheckPostgrestGateway,
   type HealthCheckTimeoutError,
 } from "../../command-internal/db-bootstrap/health-check.ts";
@@ -181,18 +195,23 @@ import { buildSupavisorContainerSpec } from "./services/supavisor.service.ts";
 /** The analytics API key's only possible value; never configurable. */
 const ANALYTICS_API_KEY = "api-key";
 
+/**
+ * Multiplies the service health budget when Logflare or Vector start: Logflare migrates its
+ * database before serving `/health`, and Vector starts only after Logflare answers.
+ */
+const ANALYTICS_HEALTH_TIMEOUT_FACTOR = 2;
+
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return Predicate.isObject(value) ? value : undefined;
 }
 
-function tryStartConfig<T>(thunk: () => T): Effect.Effect<T, StartInvalidConfigError> {
-  return Effect.try({
-    try: thunk,
-    catch: (cause) =>
-      new StartInvalidConfigError({
-        message: cause instanceof Error ? cause.message : String(cause),
-      }),
+const startConfigError = (cause: unknown) =>
+  new StartInvalidConfigError({
+    message: cause instanceof Error ? cause.message : String(cause),
   });
+
+function tryStartConfig<T>(thunk: () => T): Effect.Effect<T, StartInvalidConfigError> {
+  return Effect.try({ try: thunk, catch: startConfigError });
 }
 
 const startConfigFailure = (cause: unknown) =>
@@ -200,7 +219,10 @@ const startConfigFailure = (cause: unknown) =>
     ? new StartInvalidConfigError({
         message: `invalid config for ${cause.path}: ${cause.message}`,
       })
-    : new StartConfigLoadError({ message: describeConfigLoadFailure(cause) });
+    : new StartConfigLoadError({
+        message: describeConfigLoadFailure(cause),
+        suggestion: configLoadFailureSuggestion(cause),
+      });
 
 /**
  * Wraps a synchronous config resolver that throws on a malformed value into a typed
@@ -231,14 +253,14 @@ function wrapConfigOverride<T>(
  * or auth is disabled.
  */
 
-function resolveGotrueEnvInput(params: {
+const resolveGotrueEnvInput = Effect.fnUntraced(function* (params: {
   readonly context: LocalResolvedConfigContext;
   readonly values: LocalConfigValues;
   readonly workdir: string;
   readonly kongContainerName: string;
   readonly mailpitContainerName: string;
   readonly resolvedEmail: ResolvedAuthEmail;
-}): Omit<BuildGotrueEnvInput, "dbHost" | "dbPassword"> {
+}) {
   const { context, values, workdir, kongContainerName, mailpitContainerName, resolvedEmail } =
     params;
   const { config, document } = context;
@@ -308,9 +330,9 @@ function resolveGotrueEnvInput(params: {
     passkeyEnabled,
     webauthn,
     externalProviders,
-    signingKeys: resolveConfiguredSigningKeys(config, workdir),
-  };
-}
+    signingKeys: yield* resolveConfiguredSigningKeys(config, workdir),
+  } satisfies Omit<BuildGotrueEnvInput, "dbHost" | "dbPassword">;
+});
 
 /**
  * Existence/readability check for one already-resolved `content_path`. Without it, a
@@ -358,14 +380,16 @@ const resolveKongEmailTemplateMounts = Effect.fn("start.resolveEmailTemplateMoun
     name: string,
     contentPath: string,
   ) =>
-    tryStartConfig(() =>
-      resolveEmailTemplateContentPath({
-        section,
-        name,
-        contentPath,
-        contentPresent: false,
-        base: workdir,
-      }),
+    resolveEmailTemplateContentPath({
+      section,
+      name,
+      contentPath,
+      contentPresent: false,
+      base: workdir,
+    }).pipe(
+      Effect.mapError((error) =>
+        startConfigError(error instanceof ConfigValidateError ? error : fsErrorCause(error)),
+      ),
     );
   const mounts: Array<KongEmailTemplateMount> = [];
   for (const [id, template] of Object.entries(email.template)) {
@@ -433,15 +457,18 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     const context = yield* loadLocalResolvedConfigContext(cliSettings.workdir).pipe(
       Effect.mapError(startConfigFailure),
     );
-    const values = yield* tryStartConfig(() =>
-      resolveLocalConfigValues(
-        context.config,
-        context.hostname,
-        cliSettings.workdir,
-        context.document,
-      ),
-    );
+    const values = yield* resolveLocalConfigValues(
+      context.config,
+      context.hostname,
+      cliSettings.workdir,
+      context.document,
+      context.resolvedConfig.hasConfigFile ? context.resolvedConfig.loaded.path : undefined,
+    ).pipe(Effect.mapError(startConfigError));
     const { config, projectId, projectEnvValues } = context;
+    // Docker publishes every port on every interface, so a loopback-only request cannot be met.
+    const loopback = containerLoopbackRejection(config.local?.listen_address);
+    if (loopback !== undefined) return yield* new StartInvalidConfigError(loopback);
+    const configFile = configFileRefOf(path, cliSettings.workdir, context.resolvedConfig);
     // Resolved here (project `.env` aware) so it can be threaded through to `startDatabase`'s
     // own `setup.experimental` below.
     const experimental = yield* resolveExperimentalWithProjectEnv(projectEnvValues);
@@ -459,19 +486,17 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       cliSettings.workdir,
       fs,
     );
-    // Duration fields (duration syntax) are otherwise only parsed inside GoTrue's own env
-    // builder, which never runs when auth is disabled or `gotrue` is excluded — so a malformed
-    // value must be validated eagerly here or it would be silently accepted.
-    const gotrueSessionsForValidation = resolveGotrueSessions(config.auth.sessions);
-    yield* wrapConfigOverride("auth.email.max_frequency", () =>
-      parseDuration(resolvedEmail.max_frequency),
-    );
+    // Durations are otherwise only parsed inside GoTrue's env builder, which never runs when
+    // auth is disabled or `gotrue` is excluded.
+    yield* resolveStartAuthDurations(
+      config,
+      cliSettings.workdir,
+      context.document,
+      context.resolvedConfig.hasConfigFile ? context.resolvedConfig.loaded.path : undefined,
+    ).pipe(Effect.mapError(startConfigError));
     // `resolveLocalConfigValues`'s own SMS validation only runs when auth is enabled, so this is
     // the only place a malformed `auth.sms.*` override is caught when auth is disabled.
     const smsForValidation = yield* tryStartConfig(() => resolveAuthSms(config.auth.sms));
-    yield* wrapConfigOverride("auth.sms.max_frequency", () =>
-      parseDuration(smsForValidation.max_frequency),
-    );
     // `resolveAuthSms` already downgrades `enable_signup` when no provider is enabled; this only
     // detects whether that branch fired, to print the matching warning.
     if (
@@ -484,19 +509,6 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     ) {
       yield* output.raw("WARN: no SMS provider is enabled. Disabling phone login\n", "stderr");
     }
-    const sessionsTimebox = gotrueSessionsForValidation?.timebox;
-    if (sessionsTimebox !== undefined) {
-      yield* wrapConfigOverride("auth.sessions.timebox", () => parseDuration(sessionsTimebox));
-    }
-    const sessionsInactivityTimeout = gotrueSessionsForValidation?.inactivity_timeout;
-    if (sessionsInactivityTimeout !== undefined) {
-      yield* wrapConfigOverride("auth.sessions.inactivity_timeout", () =>
-        parseDuration(sessionsInactivityTimeout),
-      );
-    }
-    yield* wrapConfigOverride("auth.mfa.phone.max_frequency", () =>
-      parseDuration(resolveAuthMfa(config.auth.mfa).phone.max_frequency),
-    );
     // These GoTrue overrides must validate unconditionally too, regardless of
     // `auth.enabled`/`--exclude gotrue`. The resolvers already throw internally on a bad
     // override, so calling each once here is simpler than re-deriving every field individually.
@@ -533,12 +545,16 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     // `SUPABASE_DB_SEED_ENABLED` or an undecryptable `[db.vault]` secret would go unvalidated
     // whenever `start` reuses an existing volume instead of provisioning a fresh one.
     // `startSetupLocalDatabase` still resolves its own fresh-setup values independently when it runs.
-    const dbTomlValues = yield* checkDbToml(fs, path, cliSettings.workdir).pipe(
+    const dbTomlValues = yield* checkDbConfig(fs, path, cliSettings.workdir).pipe(
       Effect.withSpan("start.validateDbConfig"),
     );
 
     const dbContainerId = localDbContainerId(projectId);
     const filterValue = cliProjectFilterValue(projectId);
+    const dbNotRunning = (status: string) => dbNotRunningError(dbContainerId, status);
+
+    // Held until the handler scope closes, after recovery, bring-up, and any rollback have run.
+    yield* holdProjectLifecycleLock(projectId);
 
     // Shared by the already-running branch (full status pipeline, re-health-checked) and the
     // success path (a direct pretty-print, no re-health-check).
@@ -551,21 +567,15 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       excluded: ReadonlyArray<string>,
       precomputedLocal?: LocalConfigValues,
     ) {
-      const localState = yield* Effect.try({
-        try: () =>
-          resolveStatusLocalState(
-            context.config,
-            context.hostname,
-            cliSettings.workdir,
-            context.projectEnvValues,
-            context.document,
-            precomputedLocal,
-          ),
-        catch: (cause) =>
-          new StatusInvalidConfigError({
-            message: cause instanceof Error ? cause.message : String(cause),
-          }),
-      });
+      const localState = yield* resolveStatusLocalState(
+        context.config,
+        context.hostname,
+        cliSettings.workdir,
+        context.projectEnvValues,
+        context.document,
+        context.resolvedConfig.hasConfigFile ? context.resolvedConfig.loaded.path : undefined,
+        precomputedLocal,
+      ).pipe(Effect.mapError((cause) => new StatusInvalidConfigError({ message: cause.message })));
       const containerIds = statusContainerIds(projectId);
       const state = gateStatusState(localState, containerIds, excluded);
       return statusValuesFromState(state, new Map());
@@ -594,37 +604,54 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     const isRecoverableStoppedState = (
       state: { readonly running: boolean; readonly status: string } | void,
     ) =>
-      // `created` may own a just-provisioned volume that Postgres never initialized.
-      state?.running === false && state.status.length > 0 && state.status !== "created";
+      // Bring-up's data-directory probe decides whether a reused volume still needs setup.
+      state?.running === false && state.status.length > 0;
     const shouldRecoverStoppedStack = isRecoverableStoppedState(dbState) && !inBitbucketPipeline;
+    const networkIdFlag = yield* NetworkIdFlag;
+    const envNetworkId = yield* supabaseEnvStringWithProjectFallback(
+      "SUPABASE_NETWORK_ID",
+      projectEnvValues,
+    );
+    /* Read right after the state inspect, and only when it can decide. Recovery prunes the
+       project's networks, which can leave an id stale, so the network is kept by name. */
+    const stoppedDbNetwork =
+      shouldRecoverStoppedStack && Option.isNone(networkIdFlag) && envNetworkId.length === 0
+        ? yield* containerCliOutput(spawner, ["container", "inspect", dbContainerId]).pipe(
+            Effect.map(({ stdout }) => stoppedDbNetworkName(stdout)),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : undefined;
     yield* Effect.annotateCurrentSpan({
-      "start.already_running": dbState !== undefined && !shouldRecoverStoppedStack,
+      "start.already_running": dbState?.running === true,
       "start.recover_stopped_stack": shouldRecoverStoppedStack,
     });
 
     const reportAlreadyRunningStatus = Effect.fn("start.reportAlreadyRunning")(function* () {
+      // The full status pipeline for this branch: health-check plus "stopped services" diffing,
+      // distinct from the success path's direct pretty-print call below.
+      const state = flags.ignoreHealthCheck
+        ? undefined
+        : yield* inspectContainerState(spawner, dbContainerId).pipe(
+            Effect.mapError((cause) => new StatusDbInspectError({ message: cause.message })),
+          );
+      if (state !== undefined && !state.running) {
+        return yield* dbNotRunning(state.status);
+      }
+
       // Gated on text mode for consistency with every other supplementary stderr line this
       // handler prints — json/stream-json callers get a clean structured payload with no noise.
       if (output.format === "text") {
         yield* output.raw(startAlreadyRunningMessage(), "stderr");
       }
 
-      // The full status pipeline for this branch: health-check plus "stopped services" diffing,
-      // distinct from the success path's direct pretty-print call below.
-      if (!flags.ignoreHealthCheck) {
-        const state = yield* inspectContainerState(spawner, dbContainerId).pipe(
-          Effect.mapError((cause) => new StatusDbInspectError({ message: cause.message })),
-        );
-        if (!state.running) {
-          return yield* new StatusDbNotRunningError({
-            message: `${dbContainerId} container is not running: ${state.status}`,
-          });
-        }
-        if (state.health !== undefined && state.health !== "healthy") {
+      if (state?.health !== undefined && state.health !== "healthy") {
+        if (!healthCheckCannotExec(state)) {
           return yield* new StatusDbNotReadyError({
-            message: `${dbContainerId} container is not ready: ${state.health}`,
+            message: `${dbContainerId} ${formatNotReadyReason(state)}`,
           });
         }
+        yield* Effect.annotateCurrentSpan("db.health_exec_unavailable", true);
+        yield* output.raw(healthCheckExecUnavailableWarning([dbContainerId]), "stderr");
       }
 
       const runningNames = yield* listContainersByLabel(spawner, {
@@ -633,7 +660,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         format: "names",
       }).pipe(Effect.mapError((cause) => new StatusListError({ message: cause.message })));
       const runningSet = new Set(runningNames);
-      const serviceIds = serviceContainerIds(projectId);
+      const serviceIds = configEnabledServiceIds(config, projectId);
       const stopped = serviceIds.filter((id) => !runningSet.has(id));
       yield* Effect.annotateCurrentSpan({ "service.stopped_count": stopped.length });
       // Unconditional here — stderr text, never corrupts a JSON stdout payload.
@@ -654,6 +681,9 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     });
 
     if (dbState !== undefined && !shouldRecoverStoppedStack) {
+      if (!dbState.running) {
+        return yield* dbNotRunning(dbState.status);
+      }
       return yield* reportAlreadyRunningStatus();
     }
 
@@ -689,6 +719,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       storageFileSizeLimit,
       postgresImage,
       postgresConfigImage,
+      postgresMajorVersion,
       serviceVersionOverrides,
       dbHealthTimeoutSeconds,
       storageTargetMigration,
@@ -730,7 +761,14 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
             projectId,
             cliSettings.workdir,
             `${cliSettings.workdir}/supabase`,
-            { configDeclaredFunctions, configFunctions, rawConfigFunctions },
+            {
+              configDeclaredFunctions,
+              configFunctions,
+              rawConfigFunctions,
+              configPath: context.resolvedConfig.hasConfigFile
+                ? context.resolvedConfig.loaded.path
+                : undefined,
+            },
             Option.none(),
             Option.none(),
             cliSettings.workdir,
@@ -749,14 +787,22 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       : undefined;
     // Pre-pull only touches non-excluded services; the one-shot setup-job images are resolved
     // lazily, only when the fresh-DB setup job actually runs.
-    const resolvedImages = yield* ensureImagesCached(
+    const { resolved: resolvedImages, fellBack } = yield* ensurePinnedImagesCached(
       spawner,
       [
         postgresImage,
         ...imagePlan.map((entry) => entry.image),
         ...(edgeRuntimeDefaultImage !== undefined ? [edgeRuntimeDefaultImage] : []),
       ],
+      imagePlan.flatMap((entry) => entry.fallback ?? []),
       projectEnvValues,
+    );
+    // A service that fell back to its bundled image starts without its pin, so the one-shot
+    // setup jobs below use the same image instead of pulling the unpublished pin again.
+    const setupServiceVersionOverrides = Object.fromEntries(
+      Object.entries(serviceVersionOverrides).filter(
+        ([service]) => !fellBack.some((fallen) => fallen === service),
+      ),
     );
     const resolveImage = (image: string) => resolvedImages.get(image) ?? image;
     /* Docker creates a missing bind source, but `podman create -v` rejects it. */
@@ -773,18 +819,24 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
           ),
         );
 
-    // `--network-id` wins over the generated `supabase_network_<project>` fallback, falling back
-    // to `SUPABASE_NETWORK_ID` only when the flag was never passed. See
-    // {@link resolveDockerNetworkMode} for the full flag/env precedence.
-    const networkIdFlag = yield* NetworkIdFlag;
+    // `--network-id`, then `SUPABASE_NETWORK_ID`, then a stopped stack's network, then the
+    // generated `supabase_network_<project>`; see {@link resolveDockerNetworkMode}.
     const networkId = resolveDockerNetworkMode({
       explicit: Option.getOrUndefined(networkIdFlag),
-      envNetworkId: yield* supabaseEnvStringWithProjectFallback(
-        "SUPABASE_NETWORK_ID",
-        projectEnvValues,
-      ),
+      envNetworkId,
       projectId,
+      existingDbNetworkId: stoppedDbNetwork,
     });
+    yield* Effect.annotateCurrentSpan(
+      "start.network.source",
+      Option.isSome(networkIdFlag)
+        ? "flag"
+        : envNetworkId.length > 0
+          ? "env"
+          : stoppedDbNetwork === undefined
+            ? "generated"
+            : "stopped_db",
+    );
     // Linux-only `host.docker.internal:host-gateway` extra host; empty on darwin/windows, where
     // Docker Desktop already resolves that hostname.
     const extraHosts =
@@ -792,6 +844,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     const startOpts: ContainerOpts = {
       projectId,
       isBitbucketPipeline: inBitbucketPipeline,
+      healthStartInterval: yield* dockerSupportsHealthStartInterval(spawner),
       workdir: cliSettings.workdir,
       extraHosts,
     };
@@ -831,7 +884,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       apiTlsKeyPath.length > 0
     ) {
       tlsCertContent = yield* fs
-        .readFileString(resolveApiTlsPath(cliSettings.workdir, apiTlsCertPath))
+        .readFileString(resolveApiTlsPath(path, cliSettings.workdir, apiTlsCertPath))
         .pipe(
           Effect.mapError(
             (cause) =>
@@ -841,7 +894,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
           ),
         );
       tlsKeyContent = yield* fs
-        .readFileString(resolveApiTlsPath(cliSettings.workdir, apiTlsKeyPath))
+        .readFileString(resolveApiTlsPath(path, cliSettings.workdir, apiTlsKeyPath))
         .pipe(
           Effect.mapError(
             (cause) =>
@@ -858,6 +911,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     const apiSchemas = config.api.schemas;
     const apiExtraSearchPath = config.api.extra_search_path;
     const apiMaxRows = config.api.max_rows;
+    const apiDbPool = config.api.db_pool;
 
     // `smtp_port`/`pop3_port` have no TOML default, so `?? 0` preserves the "unconfigured" signal
     // `mailpit.service.ts`'s `!== 0` publish guard checks.
@@ -980,14 +1034,14 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
               projectId,
               networkId,
               dbUrl: values.dbUrl,
-              env: resolveGotrueEnvInput({
+              env: yield* resolveGotrueEnvInput({
                 context,
                 values,
                 workdir: cliSettings.workdir,
                 kongContainerName,
                 mailpitContainerName,
                 resolvedEmail,
-              }),
+              }).pipe(Effect.mapError(startConfigError)),
             }),
           };
 
@@ -1027,6 +1081,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
               schemas: apiSchemas,
               extraSearchPath: apiExtraSearchPath,
               maxRows: apiMaxRows,
+              dbPool: apiDbPool,
               dbUrl: values.dbUrl,
               jwks,
             }),
@@ -1107,7 +1162,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
                   apiSchemas: apiSchemas,
                   apiExtraSearchPath: apiExtraSearchPath,
                   apiMaxRows: apiMaxRows,
-                  analyticsEnabled: values.analyticsEnabled,
+                  analyticsEnabled: gates.logflare,
                   analyticsBackend: values.analyticsBackend,
                 },
               },
@@ -1147,6 +1202,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     // interrupt), and there's no non-mutable way to thread a value computed mid-effect into a
     // sibling failure handler.
     let isFreshVolume = false;
+    let healthFailureIgnored = false;
 
     // 8. Bring-up order: network -> Postgres (+ health wait, gated on `--ignore-health-check`
     // like every other service below) -> the fresh-volume-gated `SetupLocalDatabase` equivalent,
@@ -1209,6 +1265,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         // Already resolved as part of this run's batched pre-pull above — `start` has no
         // per-container lazy resolve of its own, unlike `db start`.
         resolvePostgresImage: Effect.succeed(resolveImage(postgresImage)),
+        postgresMajorVersion,
         dbHealthTimeoutSeconds,
         webhooksEnabled: dbTomlValues.webhooksEnabled,
         setup: {
@@ -1250,7 +1307,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
           realtimeEnabledForSetup,
           storageEnabledForSetup,
           authEnabledForSetup,
-          serviceVersionOverrides,
+          serviceVersionOverrides: setupServiceVersionOverrides,
           projectEnvValues,
           debug: bringUpDebug,
         },
@@ -1264,6 +1321,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         if (flags.ignoreHealthCheck && isUnhealthyStartError(error)) {
           // Downgrades to a warning and short-circuits the rest of this phase, falling through
           // to the same unconditional tail every other path reaches.
+          healthFailureIgnored = true;
           yield* output.raw(`${healthWarningText(error)}\n`, "stderr");
           return { kind: "postgresUnhealthyIgnored" as const };
         }
@@ -1278,6 +1336,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       // `docker create` returns) so an unhealthy container reports as `supabase_auth_demo`
       // rather than 64 hex characters, and the watch list stays in sync with its images.
       const started = new Map<string, string>();
+      const execFallbacks = new Map<string, ExecFallbackProbe>();
       let postgrestGateway: HealthCheckPostgrestGateway | undefined;
       let edgeRuntimeGateway: HealthCheckPostgrestGateway | undefined;
       let storageContainerId: string | undefined;
@@ -1303,7 +1362,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
           // Runtime container receives plaintext. `toPlainEdgeRuntimeConfig` only interpolates
           // `env()` and unwraps `Redacted` — it never decrypts a dotenvx `encrypted:` value, so
           // without this step the literal ciphertext would reach the container's env file.
-          // `checkDbToml` already validates every secret is decryptable, but discards the
+          // `checkDbConfig` already validates every secret is decryptable, but discards the
           // decrypted plaintext there.
           const decryptedEdgeRuntimeSecrets = decryptSecretMap(
             toPlainEdgeRuntimeConfig(resolvedEdgeRuntime).secrets,
@@ -1329,6 +1388,9 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
             configDeclaredFunctions,
             configFunctions,
             rawConfigFunctions,
+            configPath: context.resolvedConfig.hasConfigFile
+              ? context.resolvedConfig.loaded.path
+              : undefined,
             authArtifacts: {
               publishableKey: values.publishableKey,
               secretKey: values.secretKey,
@@ -1341,11 +1403,9 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
             platform: runtimeInfo.platform,
           };
           const runtime: StartedRuntime = yield* startStackEdgeRuntimeContainer(edgeRuntimeInput);
-          // Not calling `runtime.cleanup` here: unlike every other service (`createContainer`'s
-          // `restartPolicy: "unless-stopped"`), Edge Runtime sets no Docker restart policy, so
-          // its bind-mounted host temp files must still exist for as long as the container can
-          // be reattached to. `startStackEdgeRuntimeContainer` already runs cleanup internally on
-          // a failed or interrupted bring-up, so only the success path must leave it alone.
+          // Not calling `runtime.cleanup` here: `stop` or a failed-start rollback reclaims Edge
+          // Runtime's staged env file, and `startStackEdgeRuntimeContainer` already runs cleanup
+          // internally on a failed or interrupted bring-up.
           started.set(runtime.containerId, edgeRuntimeInput.image);
           edgeRuntimeGateway = {
             containerId: runtime.containerId,
@@ -1380,6 +1440,16 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         yield* createContainer(spawner, spec, startOpts);
         if (excludeFromHealthWatch !== true) {
           started.set(spec.containerName, spec.image);
+          // Routed services fall back to `running` when Kong is excluded.
+          const gateway = { apiExternalUrl: values.apiUrl, secretKey: values.secretKey };
+          execFallbacks.set(
+            spec.containerName,
+            entry.gatewayReachable === true
+              ? { kind: "gateway-reachable", gateway }
+              : entry.gatewayReadyPath !== undefined && gates.kong
+                ? { kind: "gateway", gateway, path: entry.gatewayReadyPath }
+                : { kind: "running" },
+          );
         }
         if (entry.service === "postgrest") {
           postgrestGateway = {
@@ -1399,6 +1469,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         postgrestGateway,
         edgeRuntimeGateway,
         storageContainerId,
+        execFallbacks,
       };
     }).pipe(
       // The rollback's `NoBackupVolume` value is `true` only when this run's Postgres volume was
@@ -1417,6 +1488,9 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       // Recheck after preflight in case Docker or another process restarted the stack.
       const recheckedState = yield* inspectDbState;
       if (recheckedState !== undefined && !isRecoverableStoppedState(recheckedState)) {
+        if (!recheckedState.running) {
+          return yield* dbNotRunning(recheckedState.status);
+        }
         return yield* reportAlreadyRunningStatus();
       }
       // cliProjectFilterValue("") targets every CLI-managed project; never use it here.
@@ -1460,15 +1534,16 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     // Only reached when Postgres itself became healthy — the `postgresUnhealthyIgnored`
     // short-circuit above skips this entire block and falls through to the tail below instead.
     if (bringUpResult.kind === "started") {
-      const { started, postgrestGateway, edgeRuntimeGateway, storageContainerId } = bringUpResult;
+      const { started, postgrestGateway, edgeRuntimeGateway, storageContainerId, execFallbacks } =
+        bringUpResult;
 
       // Wraps steps 9-11 below in the same `Effect.onError` rollback `bringUp`'s own pipe uses
       // above, so a SIGINT/SIGTERM landing anywhere in this tail also rolls back. Per-step manual
       // `rollbackStart` calls would miss a pure fiber interrupt between steps (see the `bringUp`
       // pipe's comment for why `onError`, not `tapError`, is required).
       yield* Effect.gen(function* () {
-        // 9. Bulk health check over every non-Postgres started container, at
-        // the generic 30s service timeout.
+        // 9. Bulk health check over every non-Postgres started container, at the service
+        // timeout (doubled when Logflare or Vector start; see `ANALYTICS_HEALTH_TIMEOUT_FACTOR`).
         if (output.format === "text") {
           yield* output.raw(START_WAITING_FOR_HEALTH_CHECKS_MESSAGE, "stderr");
         }
@@ -1502,11 +1577,20 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
           localKongCa === undefined ? effect : effect.pipe(withStorageGatewayFetch(localKongCa));
         // Keep the synthetic value out of project dotenv resolution and container environments.
         configureLoopbackProxyBypass();
+        // Logflare runs its migrations before serving `/health`, and Vector waits on Logflare, so
+        // their readiness needs a longer budget than the other services.
+        const serviceTimeoutSeconds = yield* HealthCheckTimeoutSeconds;
+        const healthTimeoutSeconds =
+          started.has(logflareContainerName) || started.has(vectorContainerName)
+            ? serviceTimeoutSeconds * ANALYTICS_HEALTH_TIMEOUT_FACTOR
+            : serviceTimeoutSeconds;
         const healthResult = yield* withLocalKongCa(
           waitForHealthyServices(spawner, [...started.keys()], {
+            timeoutSeconds: healthTimeoutSeconds,
             postgrest: postgrestGateway,
             edgeRuntime: edgeRuntimeGateway,
             images: started,
+            execFallbacks,
           }),
         ).pipe(Effect.result);
         if (Result.isFailure(healthResult)) {
@@ -1524,6 +1608,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
               const storageHealthResult = yield* withLocalKongCa(
                 waitForHealthyServices(spawner, [storageContainerId], {
                   images: started,
+                  execFallbacks,
                 }),
               ).pipe(Effect.result);
               if (Result.isSuccess(storageHealthResult)) {
@@ -1538,22 +1623,39 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
                   },
                   credentials: storageCredentials,
                   projectEnvValues,
+                  configFile,
                 }).pipe(Effect.withSpan("start.seedBuckets"), Effect.result);
                 if (Result.isFailure(seedResult)) {
                   // No manual `rollbackStart` here — the outer
                   // `Effect.onError` below rolls back on this failure too.
-                  return yield* Effect.fail(seedResult.failure);
+                  return yield* seedResult.failure;
                 }
               }
             }
             // Downgrade to a warning and fall through to the success path, no rollback.
+            healthFailureIgnored = true;
             yield* output.raw(`${healthWarningText(error)}\n`, "stderr");
+            if (error.readinessAssumed !== undefined) {
+              yield* output.raw(
+                healthCheckExecUnavailableWarning(error.readinessAssumed),
+                "stderr",
+              );
+            }
           } else {
             // No manual `rollbackStart` here — the outer `Effect.onError`
             // below rolls back on this failure too.
             return yield* error;
           }
         }
+
+        if (Result.isSuccess(healthResult) && healthResult.success.execUnavailable.length > 0) {
+          yield* output.raw(
+            healthCheckExecUnavailableWarning(healthResult.success.readinessAssumed),
+            "stderr",
+          );
+        }
+
+        yield* awaitDockerHealthSettled(spawner, dbContainerId);
 
         // 10. Storage-bucket seeding, gated on a freshly created volume and Storage having
         // started. Reached only on a genuine health-check success — mutually exclusive with the
@@ -1575,6 +1677,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
             },
             credentials: storageCredentials,
             projectEnvValues,
+            configFile,
           }).pipe(Effect.withSpan("start.seedBuckets"));
         }
 
@@ -1608,9 +1711,11 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       const { values: statusValues, names } = yield* buildStatusValues(statusExcluded, values);
       yield* output.raw(renderStatusPretty(statusValues, names));
       yield* output.raw(startSecurityNotice(), "stderr");
+      if (!healthFailureIgnored) yield* maybeShowStartStackNudge(configFile);
     } else if (Option.isNone(checksFailure)) {
       // Machine output carries one document, so a check failure replaces the status result.
       const { values: statusValues } = yield* buildStatusValues(statusExcluded, values);
+      if (!healthFailureIgnored) yield* maybeShowStartStackNudge(configFile);
       const report = yield* Ref.get(checksReport);
       yield* output.success("", {
         ...statusValues,
@@ -1619,5 +1724,5 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     }
 
     if (Option.isSome(checksFailure)) return yield* checksFailure.value;
-  }).pipe(Effect.ensuring(telemetryState.flush));
+  }).pipe(Effect.scoped, Effect.ensuring(telemetryState.flush));
 });

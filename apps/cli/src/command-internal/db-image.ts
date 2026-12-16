@@ -71,11 +71,19 @@ export const recordOrioleDbTelemetry = (
   majorVersion: number,
 ) => recordCommandTelemetry({ [PropOrioleDb]: selectsOrioleDb(orioledbVersion, majorVersion) });
 
+/** Leading numeric segment of a pinned image tag (`15.8.1.085` -> 15), or `fallback` if it has none. */
+const pinMajorVersion = (pin: string, fallback: number): number => {
+  const major = /^\d+/.exec(pin)?.[0];
+  return major === undefined ? fallback : Number(major);
+};
+
 /**
  * Resolves the Postgres image for `majorVersion`, honoring the pinned version written by
  * `supabase start` to `supabase/.temp/postgres-version`. The tag is only replaced when the
  * configured image is at/above 15.1.0.55. Stack state mode has no `.temp` pin: the bundled
  * image applies, and callers that run it take the stack's selection instead.
+ * `effectiveMajorVersion` is the Postgres major of the returned image, which a pin can move away
+ * from `majorVersion`.
  */
 export const resolveDbImage = Effect.fn("DbImage.resolve")(function* (
   fs: FileSystem.FileSystem,
@@ -92,11 +100,15 @@ export const resolveDbImage = Effect.fn("DbImage.resolve")(function* (
       versionCompare(orioledbVersion, "15.1.1.13") > 0
         ? `supabase/postgres:${orioledbVersion}-orioledb`
         : `supabase/postgres:orioledb-${orioledbVersion}`;
-    return { image: slimImageForAlias("pg", image, slim), configImage: image };
+    return {
+      image: slimImageForAlias("pg", image, slim),
+      configImage: image,
+      effectiveMajorVersion: majorVersion,
+    };
   }
   const currentRaw = postgresImageForDbMajorVersion(majorVersion) ?? pgImageRaw();
   let appliedPin: string | undefined;
-  if (majorVersion > 14 && !(yield* usesStackState)) {
+  if (!(yield* usesStackState)) {
     const pinned = yield* fs
       .readFileString(legacyProjectStatePaths(path, workdir).postgresVersion)
       .pipe(
@@ -111,14 +123,12 @@ export const resolveDbImage = Effect.fn("DbImage.resolve")(function* (
       }
     }
   }
-  // PG14 has no slim build.
-  if (majorVersion === 14) {
-    return { image: currentRaw, configImage: currentRaw };
-  }
   const configImage =
     appliedPin !== undefined ? replaceImageTag(currentRaw, appliedPin) : currentRaw;
   return {
     image: slimImageForCurrentPin("pg", currentRaw, appliedPin, slim),
     configImage,
+    effectiveMajorVersion:
+      appliedPin !== undefined ? pinMajorVersion(appliedPin, majorVersion) : majorVersion,
   };
 });

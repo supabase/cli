@@ -1,98 +1,11 @@
 import type { PgConnInput } from "./db-connection.service.ts";
+import { DATA_DUMP_EXCLUDED_SCHEMAS, MANAGED_SCHEMAS, RESERVED_ROLES } from "./supabase-managed.ts";
 
 /**
- * Pure pg_dump environment builders — no Effect or service dependencies, so the schema/role/
- * config lists and the dry-run expansion stay unit-testable in isolation. Shared by `db dump`,
+ * Pure pg_dump environment builders — no Effect or service dependencies, so the config list and
+ * the dry-run expansion stay unit-testable in isolation. Shared by `db dump`,
  * `db pull`'s initial-migra schema dump, and `migration squash`'s before/after/full dumps.
  */
-
-/** Schemas excluded from a schema dump. */
-export const INTERNAL_SCHEMAS: ReadonlyArray<string> = [
-  "information_schema",
-  "pg_*", // Wildcard pattern follows pg_dump
-  // Initialised by supabase/postgres image and owned by postgres role
-  "_analytics",
-  "_realtime",
-  "_supavisor",
-  "auth",
-  "etl",
-  "extensions",
-  "pgbouncer",
-  "realtime",
-  "storage",
-  "supabase_functions",
-  "supabase_migrations",
-  // Owned by extensions
-  "cron",
-  "dbdev",
-  "graphql",
-  "graphql_public",
-  "net",
-  "pgmq",
-  "pgsodium",
-  "pgsodium_masks",
-  "pgtle",
-  "repack",
-  "tiger",
-  "tiger_data",
-  "timescaledb_*",
-  "_timescaledb_*",
-  "topology",
-  "vault",
-];
-
-/** Schemas excluded from a data dump. */
-export const EXCLUDED_SCHEMAS: ReadonlyArray<string> = [
-  "information_schema",
-  "pg_*", // Wildcard pattern follows pg_dump
-  // Owned by extensions
-  // "cron",
-  "graphql",
-  "graphql_public",
-  // "net",
-  // "pgmq",
-  "pgsodium",
-  "pgsodium_masks",
-  "pgtle",
-  "repack",
-  "tiger",
-  "tiger_data",
-  "timescaledb_*",
-  "_timescaledb_*",
-  "topology",
-  "vault",
-  // Managed by Supabase
-  // "auth",
-  "etl",
-  "extensions",
-  "pgbouncer",
-  "realtime",
-  // "storage",
-  // "supabase_functions",
-  "supabase_migrations",
-  // TODO: Remove in a few version in favor of _supabase internal db
-  "_analytics",
-  "_realtime",
-  "_supavisor",
-];
-
-/** Roles preserved verbatim by a role dump. */
-export const RESERVED_ROLES: ReadonlyArray<string> = [
-  "anon",
-  "authenticated",
-  "authenticator",
-  "cli_login_.*",
-  "dashboard_user",
-  "pgbouncer",
-  "postgres",
-  "service_role",
-  "supabase_.*",
-  // Managed by extensions
-  "pgsodium_keyholder",
-  "pgsodium_keyiduser",
-  "pgsodium_keymaker",
-  "pgtle_admin",
-];
 
 /** Config settings preserved verbatim by a role dump. */
 export const ALLOWED_CONFIGS: ReadonlyArray<string> = [
@@ -117,6 +30,12 @@ export interface DumpOptions {
 
 const TLS_DEMANDING_SSLMODES = new Set(["require", "verify-ca", "verify-full"]);
 
+/**
+ * Carries an inline root CA (the pinned Supabase CA) to the pg_dump runner, which writes it to a
+ * file and points `PGSSLROOTCERT` at it, since libpq reads root certs only from files.
+ */
+export const INLINE_ROOT_CERT_ENV = "PGSSLROOTCERT_PEM";
+
 export function toDumpEnv(conn: PgConnInput, remote = false): Record<string, string> {
   const env: Record<string, string> = {
     PGHOST: conn.host,
@@ -126,16 +45,27 @@ export function toDumpEnv(conn: PgConnInput, remote = false): Record<string, str
     PGDATABASE: conn.database,
   };
   if (!remote) return env;
-  /* libpq's `system` root cert implies and only allows `verify-full`. */
+  const inlineRootCert =
+    conn.sslrootcert === undefined && (conn.sslrootcertInline?.length ?? 0) > 0
+      ? conn.sslrootcertInline
+      : undefined;
+  /* libpq's `system` root cert implies and only allows `verify-full`; any other root CA promotes
+     `require` to `verify-ca`, as the driver does. */
   const sslmode =
-    conn.sslrootcert === "system" && conn.sslmode !== "disable" ? "verify-full" : conn.sslmode;
+    conn.sslrootcert === "system" && conn.sslmode !== "disable"
+      ? "verify-full"
+      : (conn.sslrootcert ?? inlineRootCert) !== undefined && conn.sslmode === "require"
+        ? "verify-ca"
+        : conn.sslmode;
   if (sslmode !== undefined) env["PGSSLMODE"] = sslmode;
   if (conn.connectTimeoutSeconds !== undefined)
     env["PGCONNECT_TIMEOUT"] = String(conn.connectTimeoutSeconds);
   if (sslmode === "disable") return env;
   /* Under `prefer`, libpq falls back to plaintext when the root cert does not match. */
-  if (conn.sslrootcert !== undefined && TLS_DEMANDING_SSLMODES.has(sslmode ?? ""))
-    env["PGSSLROOTCERT"] = conn.sslrootcert;
+  if (TLS_DEMANDING_SSLMODES.has(sslmode ?? "")) {
+    if (conn.sslrootcert !== undefined) env["PGSSLROOTCERT"] = conn.sslrootcert;
+    else if (inlineRootCert !== undefined) env[INLINE_ROOT_CERT_ENV] = inlineRootCert;
+  }
   /* libpq takes no key passphrase from the env, so an encrypted key would stop `pg_dump`. */
   if (conn.sslcert !== undefined && conn.sslkey !== undefined && conn.sslpassword === undefined) {
     env["PGSSLCERT"] = conn.sslcert;
@@ -151,7 +81,7 @@ export function buildSchemaDumpEnv(conn: PgConnInput, opt: DumpOptions): Record<
     // Must append flag because empty string results in error.
     env["EXTRA_FLAGS"] = `--schema=${opt.schema.join("|")}`;
   } else {
-    env["EXCLUDED_SCHEMAS"] = INTERNAL_SCHEMAS.join("|");
+    env["EXCLUDED_SCHEMAS"] = MANAGED_SCHEMAS.join("|");
   }
   if (!opt.keepComments) {
     env["EXTRA_SED"] = "/^--/d";
@@ -166,7 +96,7 @@ export function buildDataDumpEnv(conn: PgConnInput, opt: DumpOptions): Record<st
     env["INCLUDED_SCHEMAS"] = opt.schema.join("|");
   } else {
     env["INCLUDED_SCHEMAS"] = "*";
-    env["EXCLUDED_SCHEMAS"] = EXCLUDED_SCHEMAS.join("|");
+    env["EXCLUDED_SCHEMAS"] = DATA_DUMP_EXCLUDED_SCHEMAS.join("|");
   }
   const extraFlags: Array<string> = [];
   if (opt.columnInsert) {

@@ -1,3 +1,5 @@
+import { styleText } from "node:util";
+
 import { Cause, Option } from "effect";
 import { CliError } from "effect/cli";
 import { unwrapNativeFailure } from "../telemetry/error-actionability.ts";
@@ -6,11 +8,59 @@ import { stripControlSequences } from "./strip-control-sequences.ts";
 import type { CliErrorSuggestionContext } from "../cli/subcommand-flag-suggestions.ts";
 import { formatCliErrorsForDisplay } from "../cli/subcommand-flag-suggestions.ts";
 
+/** The plan-gate signal machine-mode errors carry, mirroring the Management API's `entitlement_required` body. */
+export type PlanGateEntitlement = {
+  readonly feature: string;
+  readonly upgrade_url: string;
+};
+
+/** What clears a plan-gated denial, read from the dashboard page its `upgrade_url` points at. */
+export type UpgradeFixKind = "plan" | "addon";
+
+const PROJECT_ADDONS_PAGE = /^[^?#]*\/project\/([a-z]{20})\/settings\/addons\/?(?:[?#]|$)/;
+
+/** The project whose add-ons page an `upgrade_url` points at, when it points at one. */
+export const addonProjectRefFromUpgradeUrl = (upgradeUrl: string | undefined): string | undefined =>
+  PROJECT_ADDONS_PAGE.exec(upgradeUrl ?? "")?.[1];
+
+export const fixKindFromUpgradeUrl = (upgradeUrl: string | undefined): UpgradeFixKind =>
+  addonProjectRefFromUpgradeUrl(upgradeUrl) === undefined ? "plan" : "addon";
+
+const UPGRADE_HINT_LEAD: Record<UpgradeFixKind, string> = {
+  plan: "Your organization's plan does not include this feature. Plans and add-ons:",
+  addon: "This feature needs a project add-on. Add-ons:",
+};
+
+/** The text-mode stderr line that points the user at the page that clears a plan-gated denial. */
+export const upgradeHint = (upgradeUrl: string): string =>
+  `${UPGRADE_HINT_LEAD[fixKindFromUpgradeUrl(upgradeUrl)]} ${styleText("bold", upgradeUrl)}`;
+
+const UPGRADE_INSTRUCTION_LEAD: Record<UpgradeFixKind, string> = {
+  plan: "Show the user this link to change their organization's plan:",
+  addon: "Show the user this link to enable the add-on for this project:",
+};
+
+/** Tells an agent to pass the upgrade link on to the person, after any suggestion a plan-gated error already carries. */
+export const withUpgradeSuggestion = <
+  E extends { readonly suggestion?: string; readonly entitlement?: PlanGateEntitlement },
+>(
+  err: E,
+): E => {
+  if (err.entitlement === undefined) return err;
+  const { upgrade_url } = err.entitlement;
+  const instruction = `${UPGRADE_INSTRUCTION_LEAD[fixKindFromUpgradeUrl(upgrade_url)]} ${upgrade_url}`;
+  return {
+    ...err,
+    suggestion: err.suggestion === undefined ? instruction : `${err.suggestion} ${instruction}`,
+  };
+};
+
 type NormalizedCliError = {
   readonly code: string;
   readonly message: string;
   readonly detail?: string;
   readonly suggestion?: string;
+  readonly entitlement?: PlanGateEntitlement;
 };
 
 type ErrorRecord = Record<string, unknown>;
@@ -30,6 +80,14 @@ const readString = (value: ErrorRecord, key: string): string | undefined => {
 const readRawString = (value: ErrorRecord, key: string): string | undefined => {
   const field = value[key];
   return typeof field === "string" ? field : undefined;
+};
+
+const readEntitlement = (error: ErrorRecord): PlanGateEntitlement | undefined => {
+  const entitlement = error["entitlement"];
+  if (!isErrorRecord(entitlement)) return undefined;
+  const feature = readString(entitlement, "feature");
+  const upgradeUrl = readString(entitlement, "upgrade_url");
+  return feature && upgradeUrl ? { feature, upgrade_url: upgradeUrl } : undefined;
 };
 
 /** A config parse failure's reason and position, without the source text it quotes, which can hold secrets. */
@@ -93,11 +151,15 @@ const mappedError = (
             message: `failed to parse ${path}: ${configParseCauseMessage(error["cause"])}`,
           };
     }
-    case "UnknownSubcommand":
+    case "UnknownSubcommand": {
+      const hinted = CliError.isCliError(error)
+        ? formatCliErrorsForDisplay([error], context).errors[0]
+        : undefined;
       return {
         code: "UnknownSubcommand",
-        message: readString(error, "message") ?? "Unknown subcommand",
+        message: hinted?.message ?? readString(error, "message") ?? "Unknown subcommand",
       };
+    }
     case "ShowHelp": {
       // `ShowHelp` wraps parse errors; if exactly one inner error has a known
       // mapping here, surface that instead of the generic "Help requested"
@@ -162,11 +224,13 @@ export function normalizeCliError(
     // whitespace (e.g. `suggestUseApiRetry`'s leading `\n` for a blank
     // separator line); `readString` would trim exactly that away.
     const suggestion = readRawString(error, "suggestion");
+    const entitlement = readEntitlement(error);
     return {
       code,
       message,
       ...(detail && detail !== message ? { detail } : {}),
       ...(suggestion !== undefined && suggestion.length > 0 ? { suggestion } : {}),
+      ...(entitlement === undefined ? {} : { entitlement }),
     };
   }
 

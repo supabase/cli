@@ -1,12 +1,12 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { renderDockerfile } from "./render-service-dockerfile.ts";
+import { dockerfileImageFor, renderDockerfile } from "./render-service-dockerfile.ts";
 
 // A minimal fixture catalog covering every slim-capable alias, so `renderDockerfile`'s
 // one-line-per-alias check is satisfied by default; each test only mutates what it's
 // exercising. `vi.mock` factories are hoisted above every other top-level statement, so the
 // fixture pins are built inline here rather than imported from an outer module.
-vi.mock("@supabase/stack/internal/artifacts", async (importOriginal) => {
+vi.mock("@supabase/stack/internal/artifacts", (importOriginal) => {
   const nativePin = { archive: "a".repeat(64), manifest: "b".repeat(64) };
   const natives = { "darwin-arm64": nativePin, "linux-amd64": nativePin, "linux-arm64": nativePin };
   const pin = (sourceService: string, upstreamImage: string, isDefault: boolean) => ({
@@ -21,8 +21,8 @@ vi.mock("@supabase/stack/internal/artifacts", async (importOriginal) => {
       natives,
     },
   });
-  return {
-    ...(await importOriginal<typeof import("@supabase/stack/internal/artifacts")>()),
+  return importOriginal<typeof import("@supabase/stack/internal/artifacts")>().then((actual) => ({
+    ...actual,
     catalogPins: () => [
       pin("postgres", "supabase/postgres:17.0.0", true),
       pin("postgres", "supabase/postgres:15.0.0", false),
@@ -40,14 +40,14 @@ vi.mock("@supabase/stack/internal/artifacts", async (importOriginal) => {
       pin("storage", "supabase/storage-api:v1.0.0", true),
       pin("analytics", "supabase/logflare:1.0.0", true),
     ],
-  };
+  }));
 });
 
-/** A minimal Dockerfile with every slim-capable alias, plus kong and pg14 (hand-managed). */
+/** A minimal Dockerfile with every slim-capable alias, plus kong (hand-managed). */
 function baseDockerfile(overrides: Readonly<Record<string, string>> = {}): string {
   const lines: Readonly<Record<string, string>> = {
     pg: "FROM supabase/postgres:16.9.9 AS pg",
-    pg15: "FROM supabase/postgres:14.9.9 AS pg15",
+    pg15: "FROM supabase/postgres:15.9.9 AS pg15",
     mailpit: "FROM axllent/mailpit:v0.9.9 AS mailpit",
     postgrest: "FROM postgrest/postgrest:v0.9.9 AS postgrest",
     pgmeta: "FROM supabase/postgres-meta:v0.9.9 AS pgmeta",
@@ -100,11 +100,18 @@ describe("renderDockerfile: repository rule", () => {
       ),
     ).toThrow(/imgproxy.*REPOSITORY_OVERRIDES/i);
   });
+
+  test("dockerfileImageFor names the image the Dockerfile pulls, not the pin, for imgproxy", () => {
+    expect(dockerfileImageFor("imgproxy", "ghcr.io/imgproxy/imgproxy:v3.27.0")).toBe(
+      "darthsim/imgproxy:v3.27.0",
+    );
+    expect(dockerfileImageFor("auth", "supabase/gotrue:v2.199.0")).toBe("supabase/gotrue:v2.199.0");
+  });
 });
 
 describe("renderDockerfile: line preservation", () => {
   test("never inserts a line for a missing slim-capable alias", () => {
-    const withoutPg15 = baseDockerfile().replace(/FROM supabase\/postgres:14\.9\.9 AS pg15\n/, "");
+    const withoutPg15 = baseDockerfile().replace(/FROM supabase\/postgres:15\.9\.9 AS pg15\n/, "");
     expect(() => renderDockerfile(withoutPg15)).toThrow(/pg15/);
   });
 
