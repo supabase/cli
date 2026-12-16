@@ -340,7 +340,7 @@ function seconds(r: RunResult | null): string {
 }
 
 /** One terminal pane showing `run`, or piped JSON for a `--output json` card. */
-function terminal(rec: GalleryRecord, run: RunResult, label: string): string {
+function terminal(rec: GalleryRecord, run: RunResult, label: string, set = ""): string {
   const json = isJson(rec.args);
   const pane = json
     ? esc(prettyJson(rec.piped?.stdout ?? ""))
@@ -348,7 +348,7 @@ function terminal(rec: GalleryRecord, run: RunResult, label: string): string {
       ? esc(run.error)
       : renderTty(run.stdout);
   const cmd = ["supabase", ...rec.args].map(shellQuote).join(" ");
-  return `<div class="look"><div class="look-label">${label}</div><div class="term"><div class="chrome"><i></i><i></i><i></i><span>my-app — zsh — 100×40</span></div>
+  return `<div class="look${set === "" ? "" : ` set-${set}`}"><div class="look-label">${label}</div><div class="term"><div class="chrome"><i></i><i></i><i></i><span>my-app — zsh — 100×40</span></div>
     <div class="ctx">~/my-app git:(main)${seconds(json ? rec.piped : run)}</div><div class="cmd warp">${esc(cmd)}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}</div><pre>${pane}</pre></div></div>`;
 }
 
@@ -360,10 +360,10 @@ function card(rec: GalleryRecord): string {
     json || rec.ttyNext === undefined
       ? terminal(rec, rec.tty, "")
       : terminal(rec, rec.tty, "Current") +
-        terminal(rec, rec.ttyNext, "Next (v4)") +
         (rec.ttyNextAlt === undefined
-          ? ""
-          : terminal(rec, rec.ttyNextAlt, "Next · heavy glyphs, brand colours"));
+          ? terminal(rec, rec.ttyNext, "Next")
+          : terminal(rec, rec.ttyNext, "Next", "ours") +
+            terminal(rec, rec.ttyNextAlt, "Next", "alt"));
   const nextBadge = rec.ttyNext === undefined || json ? "" : ` ${exitBadge(rec.ttyNext, "next")}`;
   return `<div class="card" data-kind="${kindOf(rec.args)}">
   <div class="head"><div class="title">${esc(rec.test)}</div>
@@ -497,6 +497,7 @@ h2{font-size:16px;margin:64px 0 12px;color:var(--accent);font-family:ui-monospac
 .grid{display:grid;grid-template-columns:minmax(0,1fr)}
 .looks{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:56px}
 .look{min-width:0}
+body[data-sets="ours"] .look.set-alt,body[data-sets="alt"] .look.set-ours{display:none}
 .look-label{font-size:11px;color:var(--faint);margin:0 0 4px}
 .look-label:empty{display:none}
 .card{padding:24px 0;border-top:1px solid var(--rule)}
@@ -534,7 +535,8 @@ ${nav}</nav>
 <button data-f="json">JSON (${jsonCount})</button>
 <button data-f="help">--help (${count("help")})</button>
 <button data-f="all">All (${records.length})</button>
-<span class="count">${GALLERY_COLUMNS}-column terminal, current and next (v4) looks</span>
+<span class="count">${GALLERY_COLUMNS}-column terminal, current and next looks</span>
+<button id="sets" title="Switch the next look's glyphs, colours, spinner and picker">Style: ours</button>
 <button id="termstyle" title="Switch terminal style">Warp / Terminal</button>
 <button id="theme" title="Switch light or dark">Light / dark</button>
 </div>
@@ -543,6 +545,10 @@ ${sections}
 <script>
 document.body.dataset.term=localStorage.getItem('gallery-term')||'warp';
 document.getElementById('termstyle').onclick=()=>{document.body.dataset.term=document.body.dataset.term==='warp'?'macos':'warp';localStorage.setItem('gallery-term',document.body.dataset.term);};
+const setsButton=document.getElementById('sets');
+const applySets=(sets)=>{document.body.dataset.sets=sets;setsButton.textContent=sets==='ours'?'Style: ours':'Style: Julian’s';localStorage.setItem('gallery-sets',sets);};
+applySets(localStorage.getItem('gallery-sets')||'ours');
+setsButton.onclick=()=>applySets(document.body.dataset.sets==='ours'?'alt':'ours');
 const root=document.documentElement;
 root.dataset.theme=localStorage.getItem('gallery-theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
 
