@@ -80,7 +80,10 @@ describe.each(BACKENDS)("search hints on the %s backend tree", (backend) => {
             : []),
           ...intents
             .filter((intent) => intent.length > MAX_INTENT_LENGTH)
-            .map((intent) => `${path} --${name}: intent over ${MAX_INTENT_LENGTH} characters`),
+            .map(
+              (intent) =>
+                `${path} --${name}: intent over ${MAX_INTENT_LENGTH} characters: ${intent}`,
+            ),
           ...repeated(intents).map((text) => `${path} --${name}: repeated intent "${text}"`),
           ...repeated(keywords).map((text) => `${path} --${name}: repeated keyword "${text}"`),
         ];
