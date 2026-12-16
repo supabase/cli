@@ -29,7 +29,7 @@ export type StorageMvFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const storageMvCommand = Command.make("mv", config).pipe(
   withSearchHints({
-    intents: ["rename a storage file", "move a file to another folder or bucket path"],
+    intents: ["rename a storage file", "move a file to another path in the same bucket"],
     keywords: ["rename"],
   }),
   withSidebar({ title: "Move objects within a bucket" }),

@@ -14,7 +14,7 @@ import { stop } from "./stop.handler.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
-import { type SearchHintsInput, withSearchHints } from "../../command-internal/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   projectId: Flag.String("project-id").pipe(
@@ -53,18 +53,15 @@ const stopRuntimeLayer = Layer.mergeAll(
   commandRuntimeLayer(["stop"]),
 );
 
-/** Shared with the stack backend's top-level `stop` alias. */
-export const stopSearchHints = {
-  intents: [
-    "shut down the local stack",
-    "turn off local development containers",
-    "tear down local services and optionally wipe data",
-  ],
-  keywords: ["docker", "shutdown", "kill"],
-} satisfies SearchHintsInput;
-
 export const stopCommand = Command.make("stop", config).pipe(
-  withSearchHints(stopSearchHints),
+  withSearchHints({
+    intents: [
+      "shut down the local stack",
+      "turn off local development containers",
+      "tear down local services and optionally wipe data",
+    ],
+    keywords: ["docker", "shutdown", "kill"],
+  }),
   withSidebar({ category: "general" }),
   Command.withDescription("Stop all local Supabase containers."),
   Command.withShortDescription("Stop all local Supabase containers"),
