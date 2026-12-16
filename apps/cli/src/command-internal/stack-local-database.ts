@@ -6,6 +6,7 @@ import {
   type CliErrorActionabilityDeclaration,
   ErrorActionabilityId,
 } from "../shared/telemetry/error-actionability.ts";
+import { startLocalStackSuggestion } from "./connect-errors.ts";
 import { parseConnectionString } from "./db-config.parse.ts";
 import { toUserFacingDatabaseUrl } from "./postgres-url.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
@@ -53,6 +54,12 @@ const cacheRoot = (settings: Settings, path: Path.Path) =>
   path.join(settings.supabaseHome, "cache", "stack");
 const notRunning = (message = "The local stack is not running.") =>
   new LocalDbRunningError({ message });
+/** The project has no ready stack; names the root `supabase start` should run in. */
+const projectNotRunning = (projectRoot: string) =>
+  new LocalDbRunningError({
+    message: "The local stack is not running.",
+    suggestion: startLocalStackSuggestion(projectRoot),
+  });
 const unavailable = (cause: { readonly message: string; readonly suggestion?: string }) =>
   cause instanceof LocalDbRunningError
     ? cause
@@ -278,7 +285,7 @@ export const stackRejectNativeDockerDiffEngine = (
 const stackLocalDatabaseUrl: Effect.Effect<string, LocalDbRunningError, ProjectStackServices> =
   Effect.gen(function* () {
     const opened = yield* stackOpenReadyProject.pipe(Effect.mapError(unavailable));
-    if (Option.isNone(opened)) return yield* notRunning();
+    if (Option.isNone(opened)) return yield* projectNotRunning((yield* CommandSettings).workdir);
     const status = yield* opened.value.database.status.pipe(Effect.mapError(unavailable));
     const endpoint = status.endpoints.find(({ name }) => name === "sql");
     if (status.config.service !== "database")
