@@ -7,7 +7,11 @@
       "name": "Opening line and step header",
       "description": "Every run opens with the CLI version, then a ➜ line that says what the command does and how long it took. The rest of the output is indented beneath it.",
       "before": "Target: project my-app (abcdefghijklmnopqrst) · production\n…",
-      "after": "Supabase CLI 2.70.0\n\n➜ List all preview branches [20ms]\n  Target          my-app  abcdefghijklmnopqrst  ▲ Production\n  …"
+      "after": "Supabase CLI 2.70.0\n\n➜ List all preview branches [20ms]\n  Target          my-app  abcdefghijklmnopqrst  ▲ Production\n  …",
+      "focus": {
+        "current": "^Target:",
+        "next": "^(Supabase CLI|➜ )"
+      }
     },
     {
       "id": "target-row",
@@ -16,7 +20,11 @@
       "description": "The project or database the command acts on is a Target row: name, ref and a ▲ marker for production, or Local stack / Custom Postgres with the address.",
       "before": "Target: project my-app (abcdefghijklmnopqrst) · production\nTarget: local stack (127.0.0.1:54322) · default; pass --remote for …",
       "after": "  Target          my-app  abcdefghijklmnopqrst  ▲ Production\n  Target          Local stack  127.0.0.1:54322  default; pass --remote for …",
-      "trackGained": true
+      "trackGained": true,
+      "focus": {
+        "current": "^Target:",
+        "next": "^\\s+Target\\s"
+      }
     },
     {
       "id": "branch-target",
@@ -24,7 +32,11 @@
       "name": "Branch commands target the branch",
       "description": "For preview branch commands the Target row names the branch with a ▲ Preview marker, and the parent project moves to its own Project row.",
       "before": "Target: project my-app (abcdefghijklmnopqrst) · production",
-      "after": "  Target          my-branch  bbbbbbbbbbbbbbbbbbbb  ▲ Preview\n  Project         my-app  abcdefghijklmnopqrst"
+      "after": "  Target          my-branch  bbbbbbbbbbbbbbbbbbbb  ▲ Preview\n  Project         my-app  abcdefghijklmnopqrst",
+      "focus": {
+        "current": "^Target:",
+        "next": "^\\s+(Target|Project)\\s"
+      }
     },
     {
       "id": "yes-confirmation",
@@ -32,7 +44,11 @@
       "name": "Short --yes confirmation",
       "description": "When --yes answers the confirmation, one short line says so. The current look repeats the whole action and target in a sentence.",
       "before": "Confirmed by --yes: Delete preview branch my-branch on project my-app (abcdefghijklmnopqrst) · production",
-      "after": "✓ Confirmed with --yes"
+      "after": "✓ Confirmed with --yes",
+      "focus": {
+        "current": "^Confirmed by --yes",
+        "next": "Confirmed with --yes"
+      }
     },
     {
       "id": "outcome-confirmation",
@@ -41,7 +57,11 @@
       "description": "A command that changes something ends with a ✓ line saying what it did, followed by the key details of the result.",
       "before": "Created preview branch:\n\n   ID                   | NAME      | DEFAULT | GIT BRANCH | …",
       "after": "✓ Created preview branch my-branch\n  ID              bbbbbbbbbbbbbbbbbbbb\n  Git Branch      main\n  Status          ● Ready",
-      "trackGained": true
+      "trackGained": true,
+      "focus": {
+        "current": "^(Created|Updated|Deleted|Restored|Disabled|Finished|Paused)\\b",
+        "next": "^✓ "
+      }
     },
     {
       "id": "error-block",
@@ -49,7 +69,11 @@
       "name": "Errors: ✗ headline, detail, way forward",
       "description": "Errors start with a ✗ headline. The raw detail sits dimmed below it, then either the command's own advice or a ready-to-run --debug command. The generic \"Try rerunning the command with --debug\" sentence is gone.",
       "before": "unexpected list backup status 401: {\"message\":\"Invalid token\"}\nTry rerunning the command with --debug to troubleshoot the error.",
-      "after": "✗ Couldn't list backup. The API returned 401 Unauthorized.\n  {\"message\":\"Invalid token\"}\n\n  See what went wrong:\n    supabase backups list --remote=abcdefghijklmnopqrst --debug"
+      "after": "✗ Couldn't list backup. The API returned 401 Unauthorized.\n  {\"message\":\"Invalid token\"}\n\n  See what went wrong:\n    supabase backups list --remote=abcdefghijklmnopqrst --debug",
+      "focus": {
+        "current": "(unexpected|status \\d{3}|Try rerunning)",
+        "next": "^(✗ |\\s+\\{|\\s+See what went wrong|\\s+supabase .*--debug)"
+      }
     },
     {
       "id": "api-error-wording",
@@ -57,7 +81,11 @@
       "name": "API errors in plain words",
       "description": "When the API rejects a request, the headline says what failed and names the HTTP status in words (401 Unauthorized, 404 Not Found) instead of \"unexpected … status 401\".",
       "before": "unexpected create branch status 409: {\"message\":\"Branch name already in use\"}",
-      "after": "✗ Couldn't create branch. The API returned 409 Conflict.\n  {\"message\":\"Branch name already in use\"}"
+      "after": "✗ Couldn't create branch. The API returned 409 Conflict.\n  {\"message\":\"Branch name already in use\"}",
+      "focus": {
+        "current": "status \\d{3}",
+        "next": "^✗ Couldn't|^\\s+\\{\"message\""
+      }
     },
     {
       "id": "plain-tables",
@@ -65,7 +93,11 @@
       "name": "Plain tables in Title Case",
       "description": "Tables have Title Case headings and columns separated by spaces: no pipes, dashed rules or box borders.",
       "before": "   ID                   | NAME\n  ----------------------|-------------\n   abcdefghijklmnopqrst | My Org",
-      "after": "  ID                     Name\n  abcdefghijklmnopqrst   My Org"
+      "after": "  ID                     Name\n  abcdefghijklmnopqrst   My Org",
+      "focus": {
+        "current": "\\|",
+        "next": "^\\s{2}\\S.*\\S\\s{3,}\\S"
+      }
     },
     {
       "id": "single-row-details",
@@ -73,7 +105,11 @@
       "name": "Single records as details",
       "description": "A table with one row, or a PROPERTY | VALUE table, is shown as label/value rows instead.",
       "before": "   REGION                   | WALG | PITR  | …\n  --------------------------|------|-------|…\n   East US (North Virginia) | true | false | …",
-      "after": "  Region              East US (North Virginia)\n  WALG                Yes\n  PITR                No"
+      "after": "  Region              East US (North Virginia)\n  WALG                Yes\n  PITR                No",
+      "focus": {
+        "current": "\\|",
+        "next": "^\\s{2}[A-Z][\\w ()/.-]*\\s{2,}\\S"
+      }
     },
     {
       "id": "empty-state",
@@ -82,7 +118,11 @@
       "description": "When there is nothing to list, one sentence says so instead of an empty table or [].",
       "before": "   ID | NAME | SLUG | STATUS | VERSION | UPDATED_AT (UTC)\n  ----|------|------|--------|---------|------------------",
       "after": "  No Edge Functions deployed",
-      "trackGained": true
+      "trackGained": true,
+      "focus": {
+        "current": "\\|",
+        "next": "^\\s*No "
+      }
     },
     {
       "id": "status-dot",
@@ -91,7 +131,11 @@
       "description": "API status codes are shown as a coloured ● and a plain word.",
       "before": "ACTIVE_HEALTHY\nMIGRATIONS_PASSED",
       "after": "● Healthy\n● Ready",
-      "trackGained": true
+      "trackGained": true,
+      "focus": {
+        "current": "\\b[A-Z]+_[A-Z_]+\\b",
+        "next": "●"
+      }
     },
     {
       "id": "yes-no",
@@ -99,7 +143,11 @@
       "name": "Yes / No instead of true / false",
       "description": "Boolean settings read Yes or No (or Enabled) in details rows.",
       "before": "WALG | true\nRestrictions applied successfully: false",
-      "after": "WALG                Yes\nApplied         No"
+      "after": "WALG                Yes\nApplied         No",
+      "focus": {
+        "current": "\\b(true|false)\\b",
+        "next": "\\b(Yes|No)\\b"
+      }
     },
     {
       "id": "relative-time",
@@ -107,7 +155,11 @@
       "name": "Times as ages",
       "description": "Timestamps are shown as how long ago they happened.",
       "before": "CREATED AT (UTC) | 2000-01-01 00:00:00\nLast Vacuum      | 2026-04-24 00:00",
-      "after": "Created               26y ago\nLast Vacuum          7mo ago"
+      "after": "Created               26y ago\nLast Vacuum          7mo ago",
+      "focus": {
+        "current": "\\d{4}-\\d{2}-\\d{2}",
+        "next": "\\b\\d+(s|m|h|d|mo|y) ago\\b"
+      }
     },
     {
       "id": "next-step-hint",
@@ -116,7 +168,11 @@
       "description": "After a result, a short label and a ready-to-run command suggest what to do next.",
       "before": "Finished supabase link.",
       "after": "✓ Linked to my-app\n  …\n\n  Pull the remote schema into this folder:\n    supabase db pull",
-      "trackGained": true
+      "trackGained": true,
+      "focus": {
+        "current": "^Finished",
+        "next": "^(✓ |\\s{4}supabase |\\s{2}[A-Z].*:$)"
+      }
     },
     {
       "id": "config-diff",
@@ -124,7 +180,11 @@
       "name": "Config push diff",
       "description": "config push shows one diff grouped by service, with a count of changes and a single Up to date row, before it pushes.",
       "before": "Remote API config is up to date.\nRemote DB config is up to date.\nWould update Auth service with:\nauth.site_url [update]\n  local:  \"https://example.com\"\n  remote: \"http://localhost:3000\"",
-      "after": "  3 changes to push\n\n  Auth\n    ~ site_url\n        \"https://example.com\"  ← \"http://localhost:3000\"\n\n  Up to date      API, Database, Network restrictions, Storage"
+      "after": "  3 changes to push\n\n  Auth\n    ~ site_url\n        \"https://example.com\"  ← \"http://localhost:3000\"\n\n  Up to date      API, Database, Network restrictions, Storage",
+      "focus": {
+        "current": "(\\[update\\]|local:|remote:|Would update|up to date)",
+        "next": "(changes? to push|^\\s+[~+-] |←|Up to date|^\\s{2}[A-Z][a-z]+$)"
+      }
     },
     {
       "id": "warning-mark",
@@ -132,7 +192,11 @@
       "name": "! warnings",
       "description": "Warnings start with ! and are followed by the command that helps.",
       "before": "Note: 5 remote properties are not declared in supabase/config.toml and were left unchanged (…; run `supabase config diff` to inspect).",
-      "after": "! 5 remote properties are not declared in supabase/config.toml and were left unchanged.\n\n  See them:\n    supabase config diff"
+      "after": "! 5 remote properties are not declared in supabase/config.toml and were left unchanged.\n\n  See them:\n    supabase config diff",
+      "focus": {
+        "current": "^Note:",
+        "next": "^! |^\\s+See them|^\\s+supabase config diff"
+      }
     },
     {
       "id": "update-notice",
@@ -140,7 +204,11 @@
       "name": "Shorter update notice",
       "description": "The new-version notice is reworded, indented, and puts the link on its own line.",
       "before": "A new version of Supabase CLI is available: v3.6.0 (currently installed v2.70.0)\nWe recommend updating regularly for new features and bug fixes: https://supabase.com/docs/…",
-      "after": "  Supabase CLI v3.6.0 is available. You have v2.70.0.\n  Update to get new features and fixes:\n    https://supabase.com/docs/…"
+      "after": "  Supabase CLI v3.6.0 is available. You have v2.70.0.\n  Update to get new features and fixes:\n    https://supabase.com/docs/…",
+      "focus": {
+        "current": "(new version|recommend updating)",
+        "next": "(is available|Update to get|supabase\\.com/docs)"
+      }
     },
     {
       "id": "debug-under-step",
@@ -148,7 +216,11 @@
       "name": "--debug output inside the step",
       "description": "With --debug, the HTTP trace is indented inside the step, between the Target row and the result. Start-up lines (profile, token) print dimmed above the opening line.",
       "before": "Target: project my-app (…) · production\n2026/12/16 12:40:33 HTTP GET: http://…/v1/projects/…/database/backups\n   REGION | …",
-      "after": "➜ Lists available physical backups [85ms]\n  Target          my-app  …  ▲ Production\n\n  2026/12/16 12:40:36 HTTP GET: http://…/v1/projects/…/database/backups\n\n  Region              East US (North Virginia)"
+      "after": "➜ Lists available physical backups [85ms]\n  Target          my-app  …  ▲ Production\n\n  2026/12/16 12:40:36 HTTP GET: http://…/v1/projects/…/database/backups\n\n  Region              East US (North Virginia)",
+      "focus": {
+        "current": "HTTP (GET|POST)",
+        "next": "HTTP (GET|POST)|^➜ "
+      }
     },
     {
       "id": "prompt-style",
@@ -156,7 +228,11 @@
       "name": "Plain ? prompts",
       "description": "Questions start with ? and drop the boxed ◆ │ └ frame.",
       "before": "│\n◆  Enter your project name:\n│  _\n└",
-      "after": "? Enter your project name:\n  _"
+      "after": "? Enter your project name:\n  _",
+      "focus": {
+        "current": "[◆◇]",
+        "next": "^\\? "
+      }
     },
     {
       "id": "gap-no-outcome",
@@ -164,7 +240,11 @@
       "name": "Changes something but no ✓ outcome yet",
       "description": "The command ran a change (confirmed with --yes) and succeeded, but the next look still ends without a ✓ line saying what happened.",
       "before": "Confirmed by --yes: Pause preview branch my-branch on project …",
-      "after": "✓ Confirmed with --yes\n(nothing after this)"
+      "after": "✓ Confirmed with --yes\n(nothing after this)",
+      "focus": {
+        "current": "Confirmed by --yes",
+        "next": "Confirmed with --yes"
+      }
     },
     {
       "id": "gap-raw-api-error",
@@ -172,7 +252,11 @@
       "name": "API error not yet in plain words",
       "description": "An API error that still uses the old wording (\"unexpected status 401\", \"Error status 400\") or its own sentence, without the status in words.",
       "before": "unexpected status 401: {\"message\":\"Invalid token\"}",
-      "after": "✗ unexpected status 401.\n  {\"message\":\"Invalid token\"}"
+      "after": "✗ unexpected status 401.\n  {\"message\":\"Invalid token\"}",
+      "focus": {
+        "current": "status \\d{3}",
+        "next": "^✗ unexpected|\\{\"message\""
+      }
     },
     {
       "id": "gap-no-opening",
@@ -180,7 +264,11 @@
       "name": "Output without the opening line",
       "description": "Some cards in the next look have no ➜ step header: errors raised while reading flags, and gen types without --debug.",
       "before": "Error: required flag(s) \"status\" not set",
-      "after": "\n✗ Error: required flag(s) \"status\" not set"
+      "after": "\n✗ Error: required flag(s) \"status\" not set",
+      "focus": {
+        "current": "Error:",
+        "next": "✗ Error:"
+      }
     }
   ],
   "commands": {
