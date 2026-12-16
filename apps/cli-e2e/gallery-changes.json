@@ -11,7 +11,8 @@
       "focus": {
         "current": "^Target:",
         "next": "^(Supabase CLI|➜ )"
-      }
+      },
+      "note": "every run starts the same way: what it's doing, and how long it took"
     },
     {
       "id": "target-row",
@@ -24,7 +25,8 @@
       "focus": {
         "current": "^Target:",
         "next": "^\\s+Target\\s"
-      }
+      },
+      "note": "what you're acting on, before anything happens"
     },
     {
       "id": "branch-target",
@@ -36,7 +38,8 @@
       "focus": {
         "current": "^Target:",
         "next": "^\\s+(Target|Project)\\s"
-      }
+      },
+      "note": "the branch you're changing, and the project it belongs to"
     },
     {
       "id": "yes-confirmation",
@@ -48,7 +51,8 @@
       "focus": {
         "current": "^Confirmed by --yes",
         "next": "Confirmed with --yes"
-      }
+      },
+      "note": "--yes acknowledged in one short line"
     },
     {
       "id": "outcome-confirmation",
@@ -61,7 +65,8 @@
       "focus": {
         "current": "^(Created|Updated|Deleted|Restored|Disabled|Finished|Paused)\\b",
         "next": "^✓ "
-      }
+      },
+      "note": "says what changed, then the details"
     },
     {
       "id": "error-block",
@@ -73,7 +78,8 @@
       "focus": {
         "current": "(unexpected|status \\d{3}|Try rerunning)",
         "next": "^(✗ |\\s+\\{|\\s+See what went wrong|\\s+supabase .*--debug)"
-      }
+      },
+      "note": "what failed, the raw detail dimmed, and the command to dig in"
     },
     {
       "id": "api-error-wording",
@@ -85,7 +91,8 @@
       "focus": {
         "current": "status \\d{3}",
         "next": "^✗ Couldn't|^\\s+\\{\"message\""
-      }
+      },
+      "note": "the HTTP status in words, not a code dump"
     },
     {
       "id": "plain-tables",
@@ -97,7 +104,8 @@
       "focus": {
         "current": "\\|",
         "next": "^\\s{2}\\S.*\\S\\s{3,}\\S"
-      }
+      },
+      "note": "no pipes or rules, just aligned columns"
     },
     {
       "id": "single-row-details",
@@ -109,7 +117,8 @@
       "focus": {
         "current": "\\|",
         "next": "^\\s{2}[A-Z][\\w ()/.-]*\\s{2,}\\S"
-      }
+      },
+      "note": "one record reads as label and value"
     },
     {
       "id": "empty-state",
@@ -122,7 +131,8 @@
       "focus": {
         "current": "\\|",
         "next": "^\\s*No "
-      }
+      },
+      "note": "an empty list says so"
     },
     {
       "id": "status-dot",
@@ -135,7 +145,8 @@
       "focus": {
         "current": "\\b[A-Z]+_[A-Z_]+\\b",
         "next": "●"
-      }
+      },
+      "note": "status as a coloured dot and a word"
     },
     {
       "id": "yes-no",
@@ -147,7 +158,8 @@
       "focus": {
         "current": "\\b(true|false)\\b",
         "next": "\\b(Yes|No)\\b"
-      }
+      },
+      "note": "Yes / No, not true / false"
     },
     {
       "id": "relative-time",
@@ -159,7 +171,8 @@
       "focus": {
         "current": "\\d{4}-\\d{2}-\\d{2}",
         "next": "\\b\\d+(s|m|h|d|mo|y) ago\\b"
-      }
+      },
+      "note": "how long ago, not a timestamp to decode"
     },
     {
       "id": "next-step-hint",
@@ -172,7 +185,8 @@
       "focus": {
         "current": "^Finished",
         "next": "^(✓ |\\s{4}supabase |\\s{2}[A-Z].*:$)"
-      }
+      },
+      "note": "what to run next, ready to copy"
     },
     {
       "id": "config-diff",
@@ -184,7 +198,8 @@
       "focus": {
         "current": "(\\[update\\]|local:|remote:|Would update|up to date)",
         "next": "(changes? to push|^\\s+[~+-] |←|Up to date|^\\s{2}[A-Z][a-z]+$)"
-      }
+      },
+      "note": "only what will change, as a diff"
     },
     {
       "id": "warning-mark",
@@ -196,7 +211,8 @@
       "focus": {
         "current": "^Note:",
         "next": "^! |^\\s+See them|^\\s+supabase config diff"
-      }
+      },
+      "note": "warnings get a ! and a way to look closer"
     },
     {
       "id": "update-notice",
@@ -208,7 +224,8 @@
       "focus": {
         "current": "(new version|recommend updating)",
         "next": "(is available|Update to get|supabase\\.com/docs)"
-      }
+      },
+      "note": "shorter, with the link on its own line"
     },
     {
       "id": "debug-under-step",
@@ -220,7 +237,8 @@
       "focus": {
         "current": "HTTP (GET|POST)",
         "next": "HTTP (GET|POST)|^➜ "
-      }
+      },
+      "note": "debug output stays inside the step it belongs to"
     },
     {
       "id": "prompt-style",
@@ -232,7 +250,8 @@
       "focus": {
         "current": "[◆◇]",
         "next": "^\\? "
-      }
+      },
+      "note": "a plain ? prompt, no box drawing"
     },
     {
       "id": "gap-no-outcome",
@@ -244,7 +263,8 @@
       "focus": {
         "current": "Confirmed by --yes",
         "next": "Confirmed with --yes"
-      }
+      },
+      "note": "still to fix: it changes something, but nothing says it worked"
     },
     {
       "id": "gap-raw-api-error",
@@ -256,7 +276,8 @@
       "focus": {
         "current": "status \\d{3}",
         "next": "^✗ unexpected|\\{\"message\""
-      }
+      },
+      "note": "still to fix: the API error isn't in plain words yet"
     },
     {
       "id": "gap-no-opening",
@@ -268,7 +289,8 @@
       "focus": {
         "current": "Error:",
         "next": "✗ Error:"
-      }
+      },
+      "note": "still to fix: no opening line before the error"
     }
   ],
   "commands": {

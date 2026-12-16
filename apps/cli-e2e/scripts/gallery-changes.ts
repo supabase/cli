@@ -11,6 +11,8 @@ interface ChangePattern {
   readonly description: string;
   readonly before: string;
   readonly after: string;
+  /** A short margin note on what changed, pointing at the example. */
+  readonly note?: string;
   /** Line patterns that pick a real example and keep its relevant lines bright; the rest fade. */
   readonly focus?: { readonly current: string; readonly next: string };
   /** Mark commands whose current look did not do this at all, so the change is new for them. */

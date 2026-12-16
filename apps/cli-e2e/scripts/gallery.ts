@@ -606,10 +606,12 @@ function renderFocused(raw: string, focus: RegExp): string {
       out.push(`<span class="fold">  ⋯ ${folded} more line${folded === 1 ? "" : "s"}</span>`);
     folded = 0;
   };
+  let anchored = false;
   html.forEach((line, i) => {
     if (keep[i]) {
       fold();
-      out.push(line);
+      out.push(anchored ? line : `<span class="anchor"></span>${line}`);
+      anchored = true;
     } else if (near(i)) {
       fold();
       out.push(`<span class="fade">${line}</span>`);
@@ -656,12 +658,20 @@ function changesSummary(): string {
       .map(([command, d]) => ({ command, d }));
   const link = (command: string, isNew: boolean, cards: number) =>
     `<a href="#${sectionId(command)}" data-to-interactive class="${isNew ? "new" : ""}" title="${cards} card${cards === 1 ? "" : "s"}">${esc(command)}${isNew ? "<b>new</b>" : ""}</a>`;
-  const beforeAfter = (p: (typeof changesFile.patterns)[number], commands: string[]) => {
-    const example = p.focus ? exampleFor(p.focus, commands) : undefined;
-    if (!example || !p.focus) {
-      return `<div class="ba"><div><div class="look-label">Current</div><pre class="raw">${esc(p.before)}</pre></div><div><div class="look-label">Next</div><pre class="raw">${esc(p.after)}</pre></div></div>`;
-    }
-    return `<div class="ba">${focusedTerminal(example, example.tty, "Current", p.focus.current)}${focusedTerminal(example, example.ttyNext!, "Next", p.focus.next)}</div>`;
+  const commandList = (links: string[]) =>
+    links.length <= 6
+      ? `<div class="cmds">${links.join("")}</div>`
+      : `<details class="cmds-more"><summary>Used by ${links.length} commands, such as ${links.slice(0, 4).join(", ")}</summary><div class="cmds">${links.join("")}</div></details>`;
+  const example = (p: (typeof changesFile.patterns)[number], commands: string[]) => {
+    const rec = p.focus ? exampleFor(p.focus, commands) : undefined;
+    const pane =
+      rec && p.focus
+        ? focusedTerminal(rec, rec.ttyNext!, "", p.focus.next)
+        : `<pre class="raw">${esc(p.after)}</pre>`;
+    const note = p.note
+      ? `<div class="note ex-note">${NOTE_ARROW}<span>${esc(p.note)}</span></div>`
+      : "";
+    return `<div class="ex"><div class="ex-pane">${pane}</div>${note}</div>`;
   };
   const block = (p: (typeof changesFile.patterns)[number]) => {
     const used = usage(p.id);
@@ -669,11 +679,11 @@ function changesSummary(): string {
     const cards = used.reduce((n, { d }) => n + (d.counts[p.id] ?? 0), 0);
     const counts = `${used.length} command${used.length === 1 ? "" : "s"} · ${cards} card${cards === 1 ? "" : "s"}${p.trackGained ? ` · new for ${gained}` : ""}`;
     return `<div class="pattern ${p.kind}" id="p-${p.id}"><h3>${esc(p.name)} <span>${counts}</span></h3><p>${esc(p.description)}</p>
-${beforeAfter(
+${example(
   p,
   used.map(({ command }) => command),
 )}
-<div class="cmds">${used.map(({ command, d }) => link(command, d.gained.includes(p.id), d.counts[p.id] ?? 0)).join("")}</div></div>`;
+${commandList(used.map(({ command, d }) => link(command, d.gained.includes(p.id), d.counts[p.id] ?? 0)))}</div>`;
   };
   const standards = changesFile.patterns.filter((p) => p.kind === "standard");
   const gaps = changesFile.patterns.filter((p) => p.kind === "gap");
@@ -796,7 +806,13 @@ ${["interactive", "json", "help"].map((k) => `body[data-filter=${k}] .card:not([
 .note{display:flex;align-items:flex-start;gap:6px;margin:0 0 8px 28px;color:var(--note);font:22px/1.1 "Bradley Hand","Segoe Print","Comic Sans MS",cursive}
 .note-arrow{width:44px;height:30px;flex:none;transform:translateY(6px)}
 :root{--note:#3b82f6}:root[data-theme=light]{--note:#1d4ed8}
-.fade{opacity:.28}
+.fade{opacity:.4;filter:grayscale(1)}
+.fade [style*="opacity"]{opacity:1!important}
+.ex{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start;margin:8px 0}
+.ex .look-label:empty{display:none}
+.ex-note{margin:0;transform:translateY(var(--note-y,0px))}
+.ex-note .note-arrow{transform:translateY(6px) scaleX(1)}
+.cmds-more{margin-top:10px}.cmds-more summary{color:var(--muted);font-size:12px}.cmds-more summary a{color:var(--muted)}
 .fold{color:var(--faint);font-style:italic}
 .dur{float:right;font-weight:400;color:var(--faint)}
 </style></head><body data-filter="interactive">
@@ -855,6 +871,10 @@ const jump=(f,e,a)=>{e.preventDefault();if(document.body.dataset.filter!==f&&!(f
 document.querySelectorAll('a[data-to-changes]').forEach(a=>a.onclick=(e)=>jump('changes',e,a));
 document.querySelectorAll('a[data-to-interactive]').forEach(a=>a.onclick=(e)=>jump('interactive',e,a));
 syncNav();spy();
+// Line each note up with the first changed line of its example.
+const placeNotes=()=>document.querySelectorAll('.ex').forEach(ex=>{const a=ex.querySelector('.anchor');const n=ex.querySelector('.ex-note');if(!a||!n||ex.offsetParent===null)return;n.style.setProperty('--note-y',Math.max(0,a.getBoundingClientRect().top-ex.getBoundingClientRect().top-18)+'px');});
+document.querySelectorAll('.bar button[data-f]').forEach(b=>b.addEventListener('click',()=>requestAnimationFrame(placeNotes)));
+addEventListener('resize',placeNotes);placeNotes();
 </script>
 </body></html>`;
 
