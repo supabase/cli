@@ -167,20 +167,13 @@ function collectByteStream<E>(
   stream: Stream.Stream<Uint8Array, E>,
   onChunk?: (chunk: string) => Effect.Effect<void>,
 ): Effect.Effect<string, E> {
-  return Effect.suspend(() => {
-    const decoder = new TextDecoder();
-    let text = "";
-    const append = (chunk: string) => {
-      text += chunk;
-      return chunk.length > 0 && onChunk !== undefined ? onChunk(chunk) : Effect.void;
-    };
-    return Stream.runForEach(stream, (bytes) =>
-      append(decoder.decode(bytes, { stream: true })),
-    ).pipe(
-      Effect.flatMap(() => append(decoder.decode())),
-      Effect.map(() => text),
-    );
-  });
+  return stream.pipe(
+    Stream.decodeText(),
+    Stream.tap((chunk) =>
+      chunk.length > 0 && onChunk !== undefined ? onChunk(chunk) : Effect.void,
+    ),
+    Stream.mkString,
+  );
 }
 
 // Falls back to `podman` on Docker-less hosts via `spawnContainerCli`.

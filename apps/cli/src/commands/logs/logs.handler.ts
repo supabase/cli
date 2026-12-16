@@ -87,10 +87,7 @@ const sqlInput = Effect.fn("Logs.sqlInput")(function* (flags: LogsFlags) {
         });
       sql = yield* stdin.pipedBytesStream.pipe(
         Stream.decodeText(),
-        Stream.runFold(
-          () => "",
-          (text, chunk) => text + chunk,
-        ),
+        Stream.mkString,
         Effect.mapError(
           () =>
             new LogsInputError({
