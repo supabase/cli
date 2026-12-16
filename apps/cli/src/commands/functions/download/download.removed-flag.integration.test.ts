@@ -3,6 +3,7 @@ import { Cause, Effect, Exit, Layer, Stdio } from "effect";
 import { CliOutput, Command } from "effect/cli";
 
 import { AccessTokenRequiredError } from "../../../auth/errors.ts";
+import { commandExecutorLayer } from "../../../command-internal/command-executor.ts";
 import { GLOBAL_FLAGS } from "../../../command-internal/global-flags.ts";
 import { RemovedSurfaceError } from "../../../command-internal/removed-command.ts";
 import { textCliOutputFormatter } from "../../../shared/output/text-formatter.ts";
@@ -49,7 +50,7 @@ function runDownload(args: ReadonlyArray<string>, format: "text" | "json" = "tex
   );
   return Command.runWith(testRoot, { version: "0.0.0-test" })(args).pipe(
     Effect.exit,
-    Effect.provide(layer),
+    Effect.provide(Layer.merge(layer, commandExecutorLayer)),
     Effect.map((exit) => ({ exit, out, analytics })),
   );
 }
@@ -125,7 +126,7 @@ describe("functions download --legacy-bundle through command dispatch", () => {
         "json",
       );
 
-      expect(Exit.isSuccess(exit)).toBe(true);
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(RemovedSurfaceError);
       expect(out.failures).toHaveLength(1);
       expect(out.failures[0]).toMatchObject({
         code: "RemovedSurfaceError",

@@ -2,6 +2,7 @@ import { Exit, Option } from "effect";
 import { Argument, Command, Flag, GlobalFlag, Param } from "effect/cli";
 import { describe, expect, it } from "vitest";
 import { rootCommandForFeatures } from "../../cli/root.ts";
+import { CLI_BUILT_INS } from "../../command-internal/global-flags.ts";
 import { commandInternals, flattenSubcommands } from "../../docs/docs-introspection.ts";
 import { unwrapToSingleParam } from "../../command-internal/param-introspection.ts";
 import { descriptionMarkdownViolations } from "./description-markdown.ts";
@@ -53,7 +54,7 @@ function violationsForTree(root: Command.Command.Any): ReadonlyArray<string> {
   params(
     root.name,
     "builtInFlags",
-    GlobalFlag.BuiltIns.map((entry) => entry.flag),
+    CLI_BUILT_INS.map((entry) => entry.flag),
   );
   return failures;
 }
@@ -65,6 +66,7 @@ describe("command description contract", () => {
         const root = rootCommandForFeatures({
           stackBackend,
           computeEnabled,
+          apiFeatures: ["warehouse"],
           projectState: Exit.succeed(stackBackend),
         });
         expect(violationsForTree(root)).toEqual([]);

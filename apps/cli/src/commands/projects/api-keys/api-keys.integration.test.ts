@@ -1,6 +1,6 @@
 import type { V1GetProjectApiKeysOutput, V1ListAllProjectsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Option, Schema } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
 
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
@@ -14,7 +14,22 @@ import {
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
-import { projectsApiKeys } from "./api-keys.handler.ts";
+import { apiKeysDelivery, type ProjectsApiKeysFlags } from "./api-keys.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+
+const projectsApiKeys = (flags: ProjectsApiKeysFlags) =>
+  CommandExecutor.use((executor) => executor.run(apiKeysDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["projects", "api-keys"]),
+      commandProjectLayer,
+    ]),
+  );
 
 type ApiKeys = typeof V1GetProjectApiKeysOutput.Type;
 
@@ -161,8 +176,7 @@ describe("projects api-keys integration", () => {
     const { layer, out } = setup({ format: "json", response: REVEALED_KEYS });
     return Effect.gen(function* () {
       yield* projectsApiKeys({ remote: Option.none(), projectRef: Option.none(), reveal: true });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ keys: REVEALED_KEYS });
+      expect(JSON.parse(out.stdoutText)).toMatchObject({ keys: REVEALED_KEYS, message: "" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -191,8 +205,7 @@ describe("projects api-keys integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* projectsApiKeys({ remote: Option.none(), projectRef: Option.none(), reveal: false });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ keys: SAMPLE_KEYS });
+      expect(JSON.parse(out.stdoutText)).toMatchObject({ keys: SAMPLE_KEYS, message: "" });
     }).pipe(Effect.provide(layer));
   });
 
@@ -200,7 +213,7 @@ describe("projects api-keys integration", () => {
     const { layer, out } = setup({ format: "stream-json" });
     return Effect.gen(function* () {
       yield* projectsApiKeys({ remote: Option.none(), projectRef: Option.none(), reveal: false });
-      expect(out.messages.find((m) => m.type === "success")).toBeDefined();
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 

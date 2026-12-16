@@ -1,5 +1,5 @@
 import { BunPath } from "@effect/platform-bun";
-import { inferFunctionsManifest } from "@supabase/config/effect";
+import { inferFunctionsManifest } from "@supabase/config/effect/io";
 import { Effect, FileSystem, Option, Path, Predicate, Result } from "effect";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -25,6 +25,7 @@ import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import { resolveStudioApiUrl } from "../../command-internal/api-url.ts";
 import { isBitbucketPipeline } from "../../command-internal/bitbucket-pipeline.ts";
 import { aqua, yellow } from "../../command-internal/colors.ts";
+import { containerLoopbackRejection } from "../../command-internal/stack-listen-address.ts";
 import {
   apiTlsCertReadErrorMessage,
   apiTlsKeyReadErrorMessage,
@@ -35,6 +36,7 @@ import {
   resolveEmailTemplateContentPath,
 } from "../../command-internal/config-validate.ts";
 import {
+  containerCliOutput,
   dockerSupportsHealthStartInterval,
   isContainerNotFoundMessage,
 } from "../../command-internal/container-cli.ts";
@@ -48,7 +50,6 @@ import { decryptSecretMap } from "../../shared/config/vault-decrypt.ts";
 import { configureLoopbackProxyBypass } from "../../command-internal/hostname.ts";
 import {
   cliProjectFilterValue,
-  serviceContainerIds,
   serviceContainerName,
   localDbContainerId,
 } from "../../command-internal/docker-ids.ts";
@@ -107,6 +108,7 @@ import {
 import { renderStatusPretty } from "../../command-internal/status-pretty.ts";
 import { maybeShowStartStackNudge } from "../../command-internal/stack-nudge.ts";
 import {
+  configEnabledServiceIds,
   gateStatusState,
   resolveStatusLocalState,
   statusContainerIds,
@@ -135,7 +137,7 @@ import {
   rollbackStart,
 } from "../../command-internal/db-bootstrap/rollback.ts";
 import { resolveDbBootstrapConfig } from "../../command-internal/db-bootstrap/bootstrap-config.ts";
-import { warnIfPostgres14Deprecated } from "../../command-internal/db-image.ts";
+import { stoppedDbNetworkName } from "../../command-internal/db-bootstrap/local-db-running.ts";
 import { startDatabase } from "../../command-internal/db-bootstrap/start-database.ts";
 import { START_SERVICES } from "./start.services.ts";
 import {
@@ -457,6 +459,9 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       context.resolvedConfig.hasConfigFile ? context.resolvedConfig.loaded.path : undefined,
     ).pipe(Effect.mapError(startConfigError));
     const { config, projectId, projectEnvValues } = context;
+    // Docker publishes every port on every interface, so a loopback-only request cannot be met.
+    const loopback = containerLoopbackRejection(config.local?.listen_address);
+    if (loopback !== undefined) return yield* new StartInvalidConfigError(loopback);
     const configFile = configFileRefOf(path, cliSettings.workdir, context.resolvedConfig);
     // Resolved here (project `.env` aware) so it can be threaded through to `startDatabase`'s
     // own `setup.experimental` below.
@@ -537,7 +542,6 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
     const dbTomlValues = yield* checkDbConfig(fs, path, cliSettings.workdir).pipe(
       Effect.withSpan("start.validateDbConfig"),
     );
-    yield* warnIfPostgres14Deprecated(config.db.major_version);
 
     const dbContainerId = localDbContainerId(projectId);
     const filterValue = cliProjectFilterValue(projectId);
@@ -597,6 +601,20 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       // Bring-up's data-directory probe decides whether a reused volume still needs setup.
       state?.running === false && state.status.length > 0;
     const shouldRecoverStoppedStack = isRecoverableStoppedState(dbState) && !inBitbucketPipeline;
+    const networkIdFlag = yield* NetworkIdFlag;
+    const envNetworkId = yield* supabaseEnvStringWithProjectFallback(
+      "SUPABASE_NETWORK_ID",
+      projectEnvValues,
+    );
+    /* Read right after the state inspect, and only when it can decide. Recovery prunes the
+       project's networks, which can leave an id stale, so the network is kept by name. */
+    const stoppedDbNetwork =
+      shouldRecoverStoppedStack && Option.isNone(networkIdFlag) && envNetworkId.length === 0
+        ? yield* containerCliOutput(spawner, ["container", "inspect", dbContainerId]).pipe(
+            Effect.map(({ stdout }) => stoppedDbNetworkName(stdout)),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : undefined;
     yield* Effect.annotateCurrentSpan({
       "start.already_running": dbState?.running === true,
       "start.recover_stopped_stack": shouldRecoverStoppedStack,
@@ -636,7 +654,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         format: "names",
       }).pipe(Effect.mapError((cause) => new StatusListError({ message: cause.message })));
       const runningSet = new Set(runningNames);
-      const serviceIds = serviceContainerIds(projectId);
+      const serviceIds = configEnabledServiceIds(config, projectId);
       const stopped = serviceIds.filter((id) => !runningSet.has(id));
       yield* Effect.annotateCurrentSpan({ "service.stopped_count": stopped.length });
       // Unconditional here — stderr text, never corrupts a JSON stdout payload.
@@ -695,6 +713,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       storageFileSizeLimit,
       postgresImage,
       postgresConfigImage,
+      postgresMajorVersion,
       serviceVersionOverrides,
       dbHealthTimeoutSeconds,
       storageTargetMigration,
@@ -786,18 +805,24 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
           ),
         );
 
-    // `--network-id` wins over the generated `supabase_network_<project>` fallback, falling back
-    // to `SUPABASE_NETWORK_ID` only when the flag was never passed. See
-    // {@link resolveDockerNetworkMode} for the full flag/env precedence.
-    const networkIdFlag = yield* NetworkIdFlag;
+    // `--network-id`, then `SUPABASE_NETWORK_ID`, then a stopped stack's network, then the
+    // generated `supabase_network_<project>`; see {@link resolveDockerNetworkMode}.
     const networkId = resolveDockerNetworkMode({
       explicit: Option.getOrUndefined(networkIdFlag),
-      envNetworkId: yield* supabaseEnvStringWithProjectFallback(
-        "SUPABASE_NETWORK_ID",
-        projectEnvValues,
-      ),
+      envNetworkId,
       projectId,
+      existingDbNetworkId: stoppedDbNetwork,
     });
+    yield* Effect.annotateCurrentSpan(
+      "start.network.source",
+      Option.isSome(networkIdFlag)
+        ? "flag"
+        : envNetworkId.length > 0
+          ? "env"
+          : stoppedDbNetwork === undefined
+            ? "generated"
+            : "stopped_db",
+    );
     // Linux-only `host.docker.internal:host-gateway` extra host; empty on darwin/windows, where
     // Docker Desktop already resolves that hostname.
     const extraHosts =
@@ -1226,6 +1251,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
         // Already resolved as part of this run's batched pre-pull above — `start` has no
         // per-container lazy resolve of its own, unlike `db start`.
         resolvePostgresImage: Effect.succeed(resolveImage(postgresImage)),
+        postgresMajorVersion,
         dbHealthTimeoutSeconds,
         webhooksEnabled: dbTomlValues.webhooksEnabled,
         setup: {

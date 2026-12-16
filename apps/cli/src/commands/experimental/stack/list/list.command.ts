@@ -9,8 +9,6 @@ export const stackListCommand = Command.make("list").pipe(
   Command.withDescription("List persisted managed local Supabase stacks."),
   Command.withShortDescription("List managed local stacks"),
   withPermissions({ operations: [] }),
-  Command.withHandler(() =>
-    stackList().pipe(withCommandTelemetry({ flags: {} }), withJsonErrorHandling),
-  ),
+  Command.withHandler(() => stackList().pipe(withCommandTelemetry(), withJsonErrorHandling)),
   withTargetPolicy({ group: "local-only", consent: "none" }),
 );

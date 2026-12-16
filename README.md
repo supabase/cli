@@ -144,12 +144,6 @@ Useful source entry points:
 | `packages/api`         | Typed Supabase Management API client |
 | `packages/ui-terminal` | Terminal host for Effect UI          |
 
-After a fresh clone, install the reference repositories used for agent and developer inspection:
-
-```sh
-pnpm repos:install
-```
-
 ## Contributing
 
 We love focused pull requests with a clear problem, a small surface area, and tests that match the user-facing behavior.

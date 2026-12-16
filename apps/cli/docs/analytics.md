@@ -55,6 +55,32 @@ handler runs. The rejection happens inside the instrumented region, so it still 
 earlier, such as on a missing credential in its runtime layer, or that shows help, reports that
 instead.
 
+A runtime layer is acquired before the handler, outside this wrapper. When acquisition fails,
+`recordFailureBeforeHandler` sends the command's `cli_command_executed` with the same context, so
+a run that stops at a missing access token still names its command and has its own
+`command_run_id`. Two places do this:
+
+- The command executor, for its command's required layer. It has the command's parsed flags and
+  declarations, so flags are recorded as on the normal path.
+- `managementApiRuntimeLayer`, for the commands that provide it themselves. It has no parsed
+  flags or declarations, so it reads flag names from the arguments: a short flag the command
+  declares, or a flag that takes a value, can be recorded wrongly. The command's own flags have
+  their values redacted. The project flags and safe global flags (`--project-ref`, `--debug`,
+  `-o`) are recorded verbatim, as on the normal path.
+
+Other acquisition failures send nothing. That includes a completion layer that fails for an
+executor command (settings and profile errors, such as an invalid `SUPABASE_API_MAX_RETRIES`),
+a layer merged beside `managementApiRuntimeLayer` (`pull`, `config pull`,
+`encryption update-root-key`), and runtime layers a command builds itself, such as
+`bootstrapRuntimeLayer`. A missing or invalid access token fails in the platform API layer, so it
+is recorded for executor commands and for commands that provide `managementApiRuntimeLayer`, but
+not for `bootstrap`. `duration_ms` on the event does not include the acquisition, as on every
+other run.
+
+This is a measurement break for failure series: older clients sent no event for these runs, so
+failure counts and rates rise even if nothing else changed, most of all for
+`tag:AccessTokenRequiredError`. Segment comparisons by whether the client includes this change.
+
 ## Event Model
 
 The primary analytics event is:
@@ -107,7 +133,7 @@ rather than assumed.
 
 Local-runtime commands also carry properties that split error rates by runtime:
 
-- `stack_backend` (`legacy` or `stack`) on commands routed by `experimental.stack`; see
+- `stack_backend` (`legacy` or `stack`) on commands routed by `experimental.stack.enabled`; see
   [backend selection](stack-commands.md)
 - `stack_runtime` (`docker`, `podman`, or `native`): the runtime of the stack a stack-backend
   command looked up, which for `--remote=<url>` may be the project stack even when the URL targets
@@ -125,16 +151,72 @@ Local-runtime commands also carry properties that split error rates by runtime:
   known: its stop code for `container_stopped`, `0` for `container_exited`, its crash code for
   `container_crashed`
 
-Flag capture is intentionally conservative: `flags` records only flags changed on the command
-line, and redacts each value unless it is boolean, a choice flag, or listed in the command's
-`safeFlags`.
+`skill display` records `skill_topic` on success: the canonical topic it printed (`overview`,
+growing with the topic registry), never the raw input.
+
+Native CLI events record only explicitly supplied flags, not defaults. A flag's long spelling and
+parser-declared short aliases share one canonical key, even if more than one spelling is supplied
+in the same invocation. Value disclosure is unchanged: free-form inputs stay redacted, and
+booleans, telemetry-approved choices, `safeFlags`, and target metadata follow their existing rules.
+
+This is a measurement break for flag-usage series: older native events excluded some short
+spellings, so counts for those flags can rise even if usage has not changed. Segment comparisons
+by whether the client includes this change. Historical events are not backfilled.
 
 Current milestone events include:
 
-- `cli_login_completed`
+- `cli_login_completed`, with `login_method` while `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true:
+  `browser` (the terminal prompt), `token` (`--token`, `SUPABASE_ACCESS_TOKEN` or piped stdin) or
+  `relay` (`--session` with `--code`)
 - `cli_project_linked`
 - `cli_stack_started`
 - `cli_upgrade_suggested`
+
+## Relay Login Flag
+
+The CLI reads one feature flag, `relay-login-link`, and only where a logged-out agent is stuck: at
+the sign-up hint's not-logged-in errors and at `supabase login` with no terminal and no token. It
+is read only when `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true, and never in CI or with telemetry
+off. A command that never hits one of those login walls never reads it. The answer is cached per
+device for 24 hours; see [supabase-home.md](./supabase-home.md).
+
+Each process that reads the flag sends one `$feature_flag_called` event, on cached reads too:
+
+- `$feature_flag`: `relay-login-link`
+- `$feature_flag_response` and `$feature/relay-login-link`: `control` or `relay`; omitted when the
+  read got neither
+- `source`: `network` when the read asked for the flag, `cache` when the cached answer was used
+- `entry_point`: `hint` or `login_error`, the place that read it
+
+`relay_login_arm` is added to every event the CLI captures in a run that knows the device's arm,
+while `SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true:
+
+- `control` or `relay` after a read in the same run, and on later runs while the cached answer is
+  fresh, whoever runs them. A person finishing the login in their own terminal reports the arm the
+  agent was given.
+- `unassigned` on the rest of a run whose read got neither answer. Nothing is cached, so later
+  runs omit it.
+
+Reporting the arm reads the cache file only. No event asks for flags.
+
+`login_session_id` is the relay login session: the `session_id` in the login link and the
+`--session` value. It is not `$session_id`, the telemetry session. While
+`SUPABASE_EXPERIMENTAL_RELAY_LOGIN` is true, it is added to the events of:
+
+- the run that issues the link, from the moment the link exists. That run's exposure event is
+  sent before then and omits it.
+- a `supabase login --session <id> --code <code>` run on the machine that saved the link's key,
+  whether the code is accepted or not: its `cli_command_executed`, and `cli_login_completed` when
+  the login succeeds.
+
+An ID with no saved key on this machine is omitted, so a mistyped `--session` value is never sent.
+The private key, the access token and the `--code` value are never sent.
+
+When the hint reads the flag for a not-logged-in error that is recorded as the command's failure,
+from its handler or its runtime layer, the read happens before `cli_command_executed` is sent, so
+that event carries `relay_login_arm` and the exposure event carries the command. A failure that
+is not recorded, such as `bootstrap`'s missing access token, sends no `cli_command_executed`, and
+its exposure event names no command.
 
 ## Shared Properties and Identity
 
@@ -165,9 +247,10 @@ Identity is resolved from `SUPABASE_HOME/telemetry.json`:
 
 At login time, if the auth response includes a `user_id`, the CLI can:
 
-- `alias(device_id -> user_id)`
-- `identify(user_id, ...)`
+- `alias(device_id -> user_id)`, for the first identity a device sees
 - persist `distinct_id`
+
+The CLI does not call `identify()`.
 
 That stitching is intentionally best-effort. The current token format is opaque, so the CLI does
 not derive the user ID locally from the stored token.
@@ -179,14 +262,15 @@ When a project is linked, the CLI can also attach PostHog groups for:
 - `organization`
 - `project`
 
-The linked project snapshot cached in repo-local `.supabase/project.json` includes organization and
-project metadata used for this purpose, while the user-level telemetry state remains in
-`SUPABASE_HOME/telemetry.json`.
+The linked project snapshot cached in `supabase/.temp/linked-project.json` includes organization
+and project metadata used for this purpose (stack-mode projects read `supabase/.link.json`
+instead), while the user-level telemetry state remains in `SUPABASE_HOME/telemetry.json`.
 
 During `supabase link`, the CLI:
 
 - refreshes linked project metadata
-- calls `groupIdentify()` for organization and project
+- calls `groupIdentify()` for organization and project, with the organization slug as the only
+  group property. The project name is user-chosen and is never sent.
 - emits `cli_project_linked`
 - uses scoped analytics context so later captures in the same invocation can reuse those groups
 
@@ -212,6 +296,12 @@ The telemetry commands:
 - `supabase telemetry status`
 
 read and update that same `telemetry.json` file.
+
+A `telemetry.json` that cannot be read or decoded is treated as an opt-out, and
+`supabase telemetry disable` sends no event of its own.
+
+On the first interactive run the CLI prints the telemetry notice and sends nothing in that
+invocation, so `is_first_run` is only true on events from non-interactive first runs.
 
 ## Comparison: Vercel CLI
 

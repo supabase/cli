@@ -1,4 +1,4 @@
-import { findCliProjectPaths, type CliConfig } from "@supabase/config/effect";
+import { findCliProjectPaths, type CliConfig } from "@supabase/config/effect/io";
 import { Effect, FileSystem, Option } from "effect";
 
 import {
@@ -106,9 +106,9 @@ export const assertStorageWorkdir = Effect.fnUntraced(function* (workdir: string
  * Credential lookup runs before that scope, so it still honors `--dns-resolver https`
  * through the Management API client.
  */
-export const connectStorageGateway = <E, R>(
+export const connectStorageGateway = <A, E, R>(
   opts: { readonly projectRef: string; readonly config: CliConfig; readonly userAgent: string },
-  body: (gateway: StorageGateway) => Effect.Effect<void, E, R>,
+  body: (gateway: StorageGateway) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
     const credentials = yield* resolveStorageCredentials({ projectRef: opts.projectRef });

@@ -45,14 +45,14 @@ const toolPaths = Effect.gen(function* () {
   const path = yield* Path.Path;
   const repoRoot = path.resolve(import.meta.dir, "..");
   const packageRoot = path.join(repoRoot, "packages", "config");
-  const tscBinPath = path.join(packageRoot, "node_modules", ".bin", "tsc");
-  return { repoRoot, packageRoot, tscBinPath };
+  const tsrsBinPath = path.join(packageRoot, "node_modules", ".bin", "tsrs");
+  return { repoRoot, packageRoot, tsrsBinPath };
 });
 
-class ConfigApiCompareError extends Schema.TaggedError<ConfigApiCompareError>()(
-  "ConfigApiCompareError",
-  { message: Schema.String },
-) {}
+class ConfigApiCompareError extends Schema.TaggedError<
+  ConfigApiCompareError,
+  { readonly brand: unique symbol }
+>()("ConfigApiCompareError", { message: Schema.String }) {}
 
 const foreignFailure = (cause: unknown) =>
   new ConfigApiCompareError({ message: cause instanceof Error ? cause.message : String(cause) });
@@ -327,8 +327,8 @@ interface EmitResult {
 }
 
 /**
- * Spawns this package's own `node_modules/.bin/tsc` directly: a bun-shimmed `PATH` can route
- * `pnpm exec tsc` through Bun's `node:sqlite`-less Node-compat layer. `noEmitOnError` defaults to
+ * Spawns this package's own `node_modules/.bin/tsrs` directly: a bun-shimmed `PATH` can route
+ * `pnpm exec tsrs` through Bun's `node:sqlite`-less Node-compat layer. `noEmitOnError` defaults to
  * false, so declarations still emit against an old, non-type-checking base tree; only a fully
  * empty output counts as failure.
  */
@@ -337,10 +337,10 @@ const emitDeclarations = Effect.fnUntraced(function* (
   outDir: string,
   cwd: string,
 ) {
-  const { tscBinPath } = yield* toolPaths;
+  const { tsrsBinPath } = yield* toolPaths;
   const proc = yield* Effect.try({
     try: () =>
-      Bun.spawn([tscBinPath, "-p", projectPath, "--outDir", outDir], {
+      Bun.spawn([tsrsBinPath, "-p", projectPath, "--outDir", outDir], {
         cwd,
         stdout: "pipe",
         stderr: "pipe",

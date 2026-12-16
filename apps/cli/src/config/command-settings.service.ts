@@ -31,6 +31,7 @@ interface CommandSettingsShape {
   readonly poolerHost: string;
   /** Dashboard base URL for the active profile, used by the connect-failure network-restrictions hint. */
   readonly dashboardUrl: string;
+  readonly profileSource: "builtin" | "file";
   readonly accessToken: Option.Option<Redacted.Redacted<string>>;
   /** Ambient `GITHUB_TOKEN`; raises anonymous GitHub API rate limits. Empty captures as none. */
   readonly githubToken: Option.Option<Redacted.Redacted<string>>;

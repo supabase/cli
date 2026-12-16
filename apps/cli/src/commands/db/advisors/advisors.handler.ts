@@ -5,14 +5,12 @@ import {
   resolveTarget,
   type ResolvedTarget,
 } from "../../../command-internal/target/resolve-target.ts";
-import { Output } from "../../../shared/output/output.service.ts";
-import { ProcessControl } from "../../../shared/runtime/process-control.service.ts";
+import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { CommandCredentials } from "../../../auth/command-credentials.service.ts";
 import { aqua } from "../../../command-internal/colors.ts";
 import { missingAccessTokenMessage } from "../../../auth/access-token.ts";
 import { failsOn } from "../../../command-internal/fail-on.ts";
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { collectLocalAdvisorLints } from "../../../command-internal/advisors/advisors.local.ts";
 import type { DbAdvisorsFlags } from "./advisors.command.ts";
 import {
@@ -21,7 +19,6 @@ import {
   DbAdvisorsNotLoggedInError,
 } from "../../../command-internal/advisors/advisors.errors.ts";
 import {
-  encodeAdvisorLints,
   filterAdvisorLints,
   ADVISORS_LEVEL_ENUM,
   type AdvisorLint,
@@ -82,45 +79,12 @@ const collectLinkedAdvisorLints = Effect.fn("db.advisors.runLinked")(function* (
   }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
 });
 
-/** Prints the lints (or the empty-result message) and applies `--fail-on`. */
-const outputAndCheck = Effect.fnUntraced(function* (
-  lints: ReadonlyArray<AdvisorLint>,
-  failOn: string,
-) {
-  const output = yield* Output;
-  const processControl = yield* ProcessControl;
-
-  if (lints.length === 0) {
-    // The diagnostic goes to stderr in every mode (stdout stays payload-only);
-    // machine modes additionally emit the empty result envelope.
-    yield* output.raw("No issues found\n", "stderr");
-    if (output.format !== "text") {
-      yield* output.success("db advisors", { results: [] });
-    }
-    return;
-  }
-
-  if (output.format === "text") {
-    yield* output.raw(encodeAdvisorLints(lints));
-  } else {
-    yield* output.success("db advisors", { results: lints });
-  }
-
-  const failOnLevel = ADVISORS_LEVEL_ENUM.toEnum(failOn);
-  if (failsOn(lints, (lint) => lint.level, failOnLevel, ADVISORS_LEVEL_ENUM)) {
-    // Echoes the raw `--fail-on` flag value.
-    const message = `fail-on is set to ${failOn}, non-zero exit`;
-    if (output.format === "text") {
-      return yield* new DbAdvisorsFailOnError({ message });
-    }
-    yield* processControl.setExitCode(1);
-  }
-});
-
-const runAdvisors = Effect.fnUntraced(function* (
-  flags: DbAdvisorsFlags,
-  dnsResolver: "native" | "https",
-) {
+export const dbAdvisors = Effect.fn("db.advisors")(function* (flags: DbAdvisorsFlags) {
+  const ux = yield* CommandUX;
+  yield* ux.writeStderrLine(
+    "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.",
+  );
+  const dnsResolver = yield* DnsResolverFlag;
   const target = yield* resolveTarget(flags);
 
   const advisorType = Option.getOrElse(flags.type, () => "all");
@@ -144,17 +108,16 @@ const runAdvisors = Effect.fnUntraced(function* (
         );
   yield* Effect.annotateCurrentSpan("advisor.reported_count", filtered.length);
 
-  yield* outputAndCheck(filtered, failOn);
-});
-
-export const dbAdvisors = Effect.fn("db.advisors")(function* (flags: DbAdvisorsFlags) {
-  yield* (yield* Output).raw(
-    "supabase db advisors is planned for deprecation in a future release. It remains supported; consider supabase issues for security, performance, and health checks.\n",
-    "stderr",
+  const failed = failsOn(
+    filtered,
+    (lint) => lint.level,
+    ADVISORS_LEVEL_ENUM.toEnum(failOn),
+    ADVISORS_LEVEL_ENUM,
   );
-  const dnsResolver = yield* DnsResolverFlag;
-  const telemetryState = yield* TelemetryState;
-  // Flush telemetry on success and failure. Command-level instrumentation /
-  // JSON error handling are applied by `advisors.command.ts`.
-  yield* runAdvisors(flags, dnsResolver).pipe(Effect.ensuring(telemetryState.flush));
+  return {
+    output: { results: filtered, message: "db advisors" as const },
+    exitReason: failed
+      ? new DbAdvisorsFailOnError({ message: `fail-on is set to ${failOn}, non-zero exit` })
+      : undefined,
+  };
 });

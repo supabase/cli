@@ -975,7 +975,7 @@ filter __${programName}_escapeStringWithSpecialChars {
 
 
     # Check for flag with equal sign
-    $IsEqualFlag = ($WordToComplete -Like "--*=*" )
+    $IsEqualFlag = ($WordToComplete -Like "-?*=*" )
     if ( $IsEqualFlag ) {
         __${programName}_debug "Completing equal sign flag"
         # Remove the flag part

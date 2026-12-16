@@ -68,7 +68,7 @@ export const feedbackAddCommand = Command.make("add", config).pipe(
   Command.provide(stdinLayer),
   Command.provide(aiToolLayer),
   // `Layer.provide` does not share to siblings: the handler and the feedback
-  // client each get their own cli-config provision (CLI Agent Guide invariant 5).
+  // client each get their own cli-config provision.
   Command.provide(commandFeedbackClientLayer),
   Command.provide(feedbackCliConfigLayer),
   withTargetPolicy({

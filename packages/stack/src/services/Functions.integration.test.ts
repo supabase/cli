@@ -356,7 +356,7 @@ describe("service catalog", () => {
           );
           yield* fs.writeFileString(
             `${functionsRoot}/hello/index.ts`,
-            'import { message } from "message"; Deno.serve(() => new Response(message));',
+            'import { message } from "message"; let requests = 0; Deno.serve(() => new Response(`${message} ${++requests}`));',
           );
           const recipe = yield* makeServiceRecipe(
             {
@@ -392,10 +392,22 @@ describe("service catalog", () => {
           );
           const endpoint = yield* recipe.endpoint("http");
 
-          const response = yield* client.get(`http://${httpHost(endpoint)}:${endpoint.port}/hello`);
+          const hello = Effect.gen(function* () {
+            const response = yield* client.get(
+              `http://${httpHost(endpoint)}:${endpoint.port}/hello`,
+            );
+            expect(response.status, yield* Ref.get(logs)).toBe(200);
+            return yield* response.text;
+          });
 
-          expect(response.status, yield* Ref.get(logs)).toBe(200);
-          expect(yield* response.text).toBe("config");
+          /* One warm worker serves unchanged requests; an edit gets a fresh one. */
+          expect(yield* hello).toBe("config 1");
+          expect(yield* hello).toBe("config 2");
+          yield* fs.writeFileString(
+            `${functionsRoot}/hello/message.ts`,
+            'export const message = "changed";',
+          );
+          expect(yield* hello).toBe("changed 1");
           yield* instance.stop;
         }),
       ).pipe(

@@ -11,6 +11,7 @@ import {
   globListSchemas,
   literalSchemas,
   floatSchemas,
+  heapMbSchemas,
   portSchemas,
   positiveIntSchemas,
   stringSchemas,
@@ -147,6 +148,12 @@ export const positiveIntCodec = codecFromSchemas({
   schemas: positiveIntSchemas,
 });
 
+export const heapMbCodec = codecFromSchemas({
+  kind: "uint",
+  expected: "a whole number between 64 and 65536 MiB",
+  schemas: heapMbSchemas,
+});
+
 export const portCodec = codecFromSchemas({
   kind: "port",
   expected: "a port (0-65535)",
@@ -165,6 +172,27 @@ export const commaListCodec = codecFromSchemas({
   expected: "a comma-separated list",
   schemas: commaListSchemas,
 });
+
+/**
+ * A list whose every item must be one of `values`. Env vars spell it comma-separated; the config
+ * file must use an array, so a string there is rejected rather than split.
+ */
+export const literalListCodec = <const T extends string>(
+  values: ReadonlyArray<T>,
+): CliConfigCodec<ReadonlyArray<T>> => {
+  const allowed: ReadonlySet<string> = new Set(values);
+  const isAllowed = (item: string): item is T => allowed.has(item);
+  const check = (list: ReadonlyArray<string> | undefined) =>
+    list !== undefined && list.every(isAllowed) ? list : undefined;
+  return {
+    kind: "commaList",
+    literals: values,
+    parse: (raw) => check(commaListCodec.parse(raw)),
+    fromConfig: (value) =>
+      Array.isArray(value) ? check(commaListCodec.fromConfig(value)) : undefined,
+    expected: `a list of ${quoted(values)}`,
+  };
+};
 
 /**
  * A glob list that decodes weakly: a bare string is comma-split, a scalar or an array entry that

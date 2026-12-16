@@ -99,7 +99,7 @@ export const startCommand = Command.make("start", config).pipe(
     noApiEffectFlags: ["exclude", "ignore-health-check", "preview"],
   }),
   Command.withHandler((flags) =>
-    start(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
+    start(flags).pipe(withCommandTelemetry({ flags, aliasConfig: config }), withJsonErrorHandling),
   ),
   Command.provide(startRuntimeLayer),
   Command.provide(noStackSelectorFlags),
