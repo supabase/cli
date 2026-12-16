@@ -9,6 +9,7 @@ import {
   FileSystem,
   Fiber,
   Layer,
+  Option,
   Path,
   PlatformError,
   Predicate,
@@ -18,9 +19,10 @@ import {
   Stdio,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
-import { CliError, CliOutput, Command } from "effect/cli";
+import { CliConfig, CliError, CliOutput, Command } from "effect/cli";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
+import { CLI_BUILT_INS } from "../../command-internal/global-flags.ts";
 import { REMOTE_FLAG_NAME } from "../../command-internal/target/remote-vocabulary.ts";
 import { CLI_VERSION } from "./version.ts";
 import type { CliProjectHome } from "../config/cli-project-home.service.ts";
@@ -32,7 +34,12 @@ import { jsonCliOutputFormatter } from "../output/json-formatter.ts";
 import { textCliOutputLayer } from "../output/text-cli-output.layer.ts";
 import { outputLayerFor } from "../output/output.layer.ts";
 import { failureBesideClosedStdout, ignoreStdoutClosed } from "../output/errors.ts";
-import { normalizeCause } from "../output/normalize-error.ts";
+import { normalizeCause, withUpgradeSuggestion } from "../output/normalize-error.ts";
+import {
+  emitAgentSignupHint,
+  isMissingLoginError,
+  resolveRelayArmForHint,
+} from "../../command-internal/agent-signup-hint.ts";
 import type { OutputFormat } from "../output/types.ts";
 import { Output } from "../output/output.service.ts";
 import { cliSettingsLayer } from "../config/cli-settings.layer.ts";
@@ -622,10 +629,28 @@ export function classifyParseErrorConsoleOutput(
 }
 
 /**
+ * The inner error when `cause` is `ShowHelp` carrying only invalid values of global flags. The
+ * library wraps those in `ShowHelp`, but the CLI reports them as the plain `InvalidValue`.
+ */
+function globalFlagValueError(cause: Cause.Cause<unknown>): CliError.InvalidValue | undefined {
+  const error = Cause.squash(cause);
+  if (!CliError.isCliError(error) || !Predicate.isTagged(error, "ShowHelp")) return undefined;
+  const isGlobalFlagValueError = (
+    inner: (typeof error.errors)[number],
+  ): inner is CliError.InvalidValue =>
+    Predicate.isTagged(inner, "InvalidValue") &&
+    inner.kind === "flag" &&
+    globalFlagsWithValues.has(`--${inner.option}`);
+  const globalFlagErrors = error.errors.filter(isGlobalFlagValueError);
+  return globalFlagErrors.length === error.errors.length ? globalFlagErrors[0] : undefined;
+}
+
+/**
  * Wraps `Command.runWith(rootCommand, ...)(args)` so the vendored CLI library's own
  * `Console.log`/`Console.error` writes are captured instead of reaching the real console, then
  * disposed of per `classifyParseErrorConsoleOutput`: dropped for a missing-required-flag failure,
- * replayed to stderr for other parse/validation failures, and replayed unchanged otherwise. Safe
+ * replayed to stderr for other parse/validation failures, and replayed unchanged otherwise. An
+ * invalid global-flag value drops it all and fails with the bare `InvalidValue`. Safe
  * to wrap the whole call since no handler here writes through `Console` directly.
  *
  * TODO: remove once https://github.com/Effect-TS/effect/issues/6313 is fixed upstream.
@@ -633,13 +658,17 @@ export function classifyParseErrorConsoleOutput(
 export function withoutParseErrorHelpDump<A, E, R>(
   effect: Effect.Effect<A, E, R>,
   context: CliErrorSuggestionContext,
-): Effect.Effect<A, E, R> {
+): Effect.Effect<A, E | CliError.InvalidValue, R> {
   return Effect.gen(function* () {
     const sink: Array<BufferedConsoleWrite> = [];
     const exit = yield* effect.pipe(
       Effect.provideService(Console.Console, bufferingConsole(sink)),
       Effect.exit,
     );
+    const globalFlagError = Exit.isFailure(exit) ? globalFlagValueError(exit.cause) : undefined;
+    if (globalFlagError !== undefined) {
+      return yield* globalFlagError;
+    }
     const disposition = Exit.isFailure(exit)
       ? classifyParseErrorConsoleOutput(exit.cause, context)
       : "flush-unchanged";
@@ -768,6 +797,8 @@ export function cliProgramFor<
       Effect.andThen(
         Command.runWith(rootCommand, { version: CLI_VERSION })(
           argsWithoutHelpForUnknownSubcommand(rootCommand, args),
+        ).pipe(
+          Effect.provideService(CliConfig.CliConfig, CliConfig.make({ builtIns: CLI_BUILT_INS })),
         ),
       ),
     ),
@@ -775,7 +806,19 @@ export function cliProgramFor<
       rootCommand,
       args,
     },
-  ).pipe(Effect.provide(commandLayer), withDebugConsole, Effect.provide(cliProgramLayer));
+  ).pipe(
+    // The root reporter prints the sign-up hint after `commandLayer` has closed, so the relay
+    // login arm is read here.
+    Effect.tapCause((cause) => {
+      const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+      return agentMode && isMissingLoginError(error)
+        ? resolveRelayArmForHint({ error })
+        : Effect.void;
+    }),
+    Effect.provide(commandLayer),
+    withDebugConsole,
+    Effect.provide(cliProgramLayer),
+  );
 }
 
 /**
@@ -878,10 +921,18 @@ export const runCli = Effect.fnUntraced(function* <
       const terminalResponse = yield* Ref.make<"pending" | "attempted" | "writer-defect">(
         "pending",
       );
-      const reportFailure = (cause: Cause.Cause<unknown>) =>
-        shouldReportFailure(exitCodeForFailure(cause))
-          ? ignoreStdoutClosed(output.fail(normalizeCause(cause, suggestionContext)))
-          : Effect.void;
+      const failureToReport = (cause: Cause.Cause<unknown>) => {
+        const failure = normalizeCause(cause, suggestionContext);
+        const agentReadsText = agentMode && output.format === "text";
+        return agentReadsText ? withUpgradeSuggestion(failure) : failure;
+      };
+      const reportFailure = (cause: Cause.Cause<unknown>) => {
+        if (!shouldReportFailure(exitCodeForFailure(cause))) return Effect.void;
+        const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+        const hint =
+          agentMode && isMissingLoginError(error) ? emitAgentSignupHint({ error }) : Effect.void;
+        return ignoreStdoutClosed(hint.pipe(Effect.andThen(output.fail(failureToReport(cause)))));
+      };
       const exit = yield* program.pipe(
         Effect.provideService(TerminalResponse, {
           reportFailure: (cause) => {

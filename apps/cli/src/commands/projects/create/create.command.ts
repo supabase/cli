@@ -9,9 +9,16 @@ import {
 } from "../../../command-internal/command-permissions/model.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import { organizationPicker } from "../../../command-internal/organization-picker.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { Effect, Layer, Schema } from "effect";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+  type V3ResultEncodeContext,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { encodeProjectCreate } from "../../../command-internal/project-create-core.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { RecordTelemetryValue } from "../../../telemetry/command-telemetry.ts";
 import { projectsCreate } from "./create.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 
@@ -69,6 +76,7 @@ const config = {
   ),
   orgId: Flag.String("org-id").pipe(
     Flag.withDescription("Organization ID to create the project in."),
+    Flag.annotate(RecordTelemetryValue, true),
     Flag.optional,
   ),
   dbPassword: Flag.String("db-password").pipe(
@@ -120,6 +128,22 @@ const interactivePicker = withContext(
 
 export type ProjectsCreateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+const runtime = managementApiRuntime(["projects", "create"]);
+type ProjectResult = Effect.Success<ReturnType<typeof projectsCreate>>;
+export const projectsCreateDelivery = {
+  config,
+  handler: projectsCreate,
+  output: Schema.Record(Schema.String, Schema.Unknown),
+  hooks: {
+    onResultReady: ({ hookData }: ProjectResult, { ux }: ResultReadyContext) =>
+      ux
+        .writeStderrLine(`Created a new project at ${hookData.projectUrl}`)
+        .pipe(Effect.andThen(hookData.nextSteps)),
+    onV3ResultEncode: ({ hookData }: ProjectResult, context: V3ResultEncodeContext) =>
+      encodeProjectCreate(hookData.created, context),
+  },
+};
+
 export const projectsCreateCommand = Command.make("create", config).pipe(
   Command.withDescription("Create a project on Supabase."),
   Command.withShortDescription("Create a project"),
@@ -152,20 +176,12 @@ export const projectsCreateCommand = Command.make("create", config).pipe(
       linkedProjectCache,
     ),
   ),
-  Command.withHandler((flags) =>
-    projectsCreate(flags).pipe(
-      // `high-availability` is omitted from `safeFlags` since boolean flags are always logged
-      // verbatim regardless of that list. `config` auto-detects `region`/`size`/`release-channel`/
-      // `postgres-engine` as safe since they're `Flag.Literals`.
-      withCommandTelemetry({
-        flags,
-        safeFlags: ["org-id"],
-        config,
-        omitAliasesFor: ["interactive"],
-      }),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(managementApiRuntimeLayer(["projects", "create"])),
+  withManagedHandler({
+    ...projectsCreateDelivery,
+    runtime: {
+      ...runtime,
+      completion: commandProjectLayer.pipe(Layer.provideMerge(runtime.completion)),
+    },
+  }),
   withTargetPolicy({ group: "account", consent: "yes" }),
 );

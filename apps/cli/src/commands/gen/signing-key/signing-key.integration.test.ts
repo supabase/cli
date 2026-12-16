@@ -9,6 +9,7 @@ import {
   Layer,
   Option,
   Path,
+  PlatformError,
   Schema,
   Sink,
   Stream,
@@ -46,6 +47,7 @@ import { TelemetryRuntime } from "../../../shared/telemetry/runtime.service.ts";
 import { makeTelemetryIdentity } from "../../../shared/telemetry/identity.ts";
 import { genSigningKeyCommand } from "./signing-key.command.ts";
 import { genSigningKey } from "./signing-key.handler.ts";
+import { GenSigningKeyReadError, GenSigningKeyWriteError } from "./signing-key.errors.ts";
 import { DEFAULT_SIGNING_KEY } from "../../../command-internal/local-jwt.ts";
 import { DbConfigLoadError } from "../../../command-internal/db-config.errors.ts";
 
@@ -260,7 +262,12 @@ describe("gen signing-key integration", () => {
       expect(parsed.kty).toBe("EC");
       expect(typeof parsed.kid).toBe("string");
       expect(out.stderrText).toContain("To enable JWT signing keys in your local project:");
-      expect(out.stderrText).toContain(path.join("supabase", "signing_keys.json"));
+      expect(out.stderrText).toContain(
+        `2. Run supabase gen signing-key --algorithm ES256 --append to create ${path.join("supabase", "signing_keys.json")}`,
+      );
+      expect(out.stderrText).toContain(
+        "To save this key by hand instead, wrap it in [ ] in that file.",
+      );
       expect(out.stderrText.endsWith("\n\n")).toBe(true);
     }).pipe(Effect.provide(layer));
   });
@@ -649,6 +656,100 @@ describe("gen signing-key integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("creates the parent directory of a nested keys path", () => {
+    const { layer } = setup();
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      yield* writeConfig('[auth]\nsigning_keys_path = "./keys/signing_keys.json"\n');
+
+      yield* genSigningKey({ algorithm: "ES256", append: true });
+
+      expect(
+        yield* readSigningKeysFile(
+          path.join(tempRoot.current, "supabase", "keys", "signing_keys.json"),
+        ),
+      ).toHaveLength(1);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("keeps the read error and creates no file for an unresolved env() path", () => {
+    const { layer } = setup();
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* writeConfig('[auth]\nsigning_keys_path = "env(CLI_3471_UNSET_KEYS_PATH)"\n');
+
+      const error = yield* Effect.flip(genSigningKey({ algorithm: "ES256", append: true }));
+
+      expect(error).toBeInstanceOf(GenSigningKeyReadError);
+      expect(yield* fs.readDirectory(path.join(tempRoot.current, "supabase"))).toEqual([
+        "config.toml",
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("leaves no keys file behind when the first write fails", () => {
+    const { layer } = setup();
+    const failingWrite = Layer.effect(
+      FileSystem.FileSystem,
+      Effect.map(FileSystem.FileSystem, (fs) =>
+        FileSystem.make({
+          ...fs,
+          writeFile: (path, data, options) =>
+            fs.writeFile(path, data.subarray(0, 4), options).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  PlatformError.systemError({
+                    _tag: "Unknown",
+                    module: "FileSystem",
+                    method: "writeFile",
+                    description: "no space left on device",
+                  }),
+                ),
+              ),
+            ),
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* writeConfig('[auth]\nsigning_keys_path = "./signing_keys.json"\n');
+
+      const error = yield* Effect.flip(
+        genSigningKey({ algorithm: "ES256", append: true }).pipe(Effect.provide(failingWrite)),
+      );
+
+      expect(error).toBeInstanceOf(GenSigningKeyWriteError);
+      expect(yield* fs.readDirectory(path.join(tempRoot.current, "supabase"))).toEqual([
+        "config.toml",
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.skipIf(process.platform === "win32")(
+    "never creates the keys file through a dangling symlink",
+    () => {
+      const { layer } = setup();
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const target = path.join(tempRoot.current, "elsewhere.json");
+        yield* writeConfig('[auth]\nsigning_keys_path = "./signing_keys.json"\n');
+        const keysPath = path.join(tempRoot.current, "supabase", "signing_keys.json");
+        yield* fs.symlink(target, keysPath);
+
+        const error = yield* Effect.flip(genSigningKey({ algorithm: "ES256", append: true }));
+
+        expect(error).toBeInstanceOf(GenSigningKeyWriteError);
+        expect(error.message).toContain("rerun this command with --append to add a new key to it");
+        expect(error.message).toContain("point signing_keys_path at an unused path");
+        expect(yield* fs.exists(target)).toBe(false);
+        expect(yield* fs.readLink(keysPath)).toBe(target);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   it.effect(
     "ignores an unparseable supabase/.env.local when the injected SUPABASE_ENV is test",
     () => {
@@ -673,18 +774,40 @@ describe("gen signing-key integration", () => {
     },
   );
 
-  it.effect("fails when signing_keys_path is configured but the file is missing", () => {
+  it.effect.each([false, true])(
+    "creates a missing configured signing keys file with append=%s",
+    (append) => {
+      const { layer, out } = setup({ stdinIsTty: true });
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* writeConfig('[auth]\nsigning_keys_path = "./signing_keys.json"\n');
+
+        yield* genSigningKey({ algorithm: "ES256", append });
+
+        expect(yield* readSigningKeys()).toEqual([
+          expect.objectContaining({ alg: "ES256", d: expect.any(String) }),
+        ]);
+        expect(out.promptConfirmCalls).toHaveLength(0);
+        if (process.platform !== "win32") {
+          const info = yield* fs.stat(path.join(tempRoot.current, "supabase", "signing_keys.json"));
+          expect(info.mode & 0o777).toBe(0o600);
+        }
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("fails with a read error when the configured signing keys path is a directory", () => {
     const { layer } = setup();
     return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       yield* writeConfig('[auth]\nsigning_keys_path = "./signing_keys.json"\n');
+      yield* fs.makeDirectory(path.join(tempRoot.current, "supabase", "signing_keys.json"));
 
-      const exit = yield* Effect.exit(genSigningKey({ algorithm: "ES256", append: false }));
-      expect(Exit.isFailure(exit)).toBe(true);
-      if (Exit.isFailure(exit)) {
-        const dump = Cause.pretty(exit.cause);
-        expect(dump).toContain("GenSigningKeyReadError");
-        expect(dump).toContain("failed to read signing keys");
-      }
+      const error = yield* Effect.flip(genSigningKey({ algorithm: "ES256", append: true }));
+      expect(error).toBeInstanceOf(GenSigningKeyReadError);
+      expect(error.message).toContain("failed to read signing keys");
     }).pipe(Effect.provide(layer));
   });
 

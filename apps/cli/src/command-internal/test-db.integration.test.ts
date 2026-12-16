@@ -348,6 +348,7 @@ const REMOTE_LINKED = Option.some({ _tag: "Linked" } as const);
 
 const flags = (over: Partial<Parameters<typeof testDb>[0]> = {}) => ({
   paths: over.paths ?? [],
+  jobs: over.jobs ?? Option.none<number>(),
   remote: over.remote ?? Option.none(),
   dbUrl: over.dbUrl ?? Option.none<string>(),
   linked: over.linked ?? false,
@@ -447,11 +448,17 @@ describe("test db integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.live("appends --verbose when --debug is set", () => {
+  it.live("passes --jobs before the test paths and appends --verbose when --debug is set", () => {
     const { layer, docker } = setup({ debug: true });
     return Effect.gen(function* () {
-      yield* testDb(flags());
-      expect(docker.lastOpts?.cmd).toContain("--verbose");
+      yield* testDb(flags({ jobs: Option.some(4) }));
+      expect(docker.lastOpts?.cmd.slice(5)).toEqual([
+        "-r",
+        "-j",
+        "4",
+        "/work/project/supabase/tests",
+        "--verbose",
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -517,17 +524,18 @@ describe("test db integration", () => {
     }).pipe(Effect.provide(Layer.mergeAll(layer, stackBackendLayer("stack"))));
   });
 
-  it.live("stack --remote native keeps the remote PGHOST", () => {
+  it.live("stack --remote native keeps the remote PGHOST and passes --jobs", () => {
     const { layer, docker, bundled } = setup({
       conn: REMOTE_CONN,
       isLocal: false,
       dockerInstalled: false,
     });
     return Effect.gen(function* () {
-      yield* testDb(flags({ remote: REMOTE_LINKED }));
+      yield* testDb(flags({ remote: REMOTE_LINKED, jobs: Option.some(2) }));
       expect(docker.lastOpts).toBeUndefined();
       expect(bundled.lastOpts?.runtime).toEqual({ kind: "native" });
       expect(bundled.lastOpts?.env?.["PGHOST"]).toBe(REMOTE_CONN.host);
+      expect(bundled.lastOpts?.argv.slice(6, 8)).toEqual(["-j", "2"]);
     }).pipe(Effect.provide(Layer.mergeAll(layer, stackBackendLayer("stack"))));
   });
 

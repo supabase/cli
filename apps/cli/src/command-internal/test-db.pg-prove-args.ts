@@ -34,6 +34,15 @@ export const pgProveMajor = (version: string): 15 | 17 | undefined => {
   return major === "15" ? 15 : major === "17" ? 17 : undefined;
 };
 
+export const pgProveOptions = (jobs: Option.Option<number>) => [
+  "--ext",
+  ".pg",
+  "--ext",
+  ".sql",
+  "-r",
+  ...Option.match(jobs, { onNone: () => [], onSome: (jobs) => ["-j", String(jobs)] }),
+];
+
 /**
  * Builds the `pg_prove` command, volume binds, and working directory for a
  * `test db` run.
@@ -51,11 +60,12 @@ export function buildPgProveArgs(opts: {
   readonly cwd: string;
   readonly workdir: string;
   readonly debug: boolean;
+  readonly jobs: Option.Option<number>;
 }): PgProveArgs {
   const testFiles =
     opts.paths.length > 0 ? opts.paths : [nodePath.resolve(opts.workdir, "supabase", "tests")];
 
-  const cmd: string[] = ["pg_prove", "--ext", ".pg", "--ext", ".sql", "-r"];
+  const cmd: string[] = ["pg_prove", ...pgProveOptions(opts.jobs)];
   const mounts: PostgresClientMount[] = [];
   const binds: string[] = [];
   const hostPaths: string[] = [];

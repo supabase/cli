@@ -5,6 +5,7 @@ import { Data, Effect } from "effect";
 
 import { dropObjectsSql } from "../../../command-internal/drop-objects.ts";
 import { EDGE_RUNTIME_SCRIPT_ERROR_SENTINEL } from "../../../command-internal/edge-runtime-script.service.ts";
+import { MIGRA_EXCLUDED_SCHEMAS } from "../../../command-internal/supabase-managed.ts";
 import { migraDiffScript } from "./migra.deno-templates.ts";
 import { listSchemasSql } from "./migra.ts";
 
@@ -58,7 +59,13 @@ class FakeConnection extends EventEmitter {
 
 // Runs the embedded script against in-memory pools whose new connections start with server
 // defaults; `replaceConnections` hands out a fresh connection on every checkout.
-const runMigraScript = (opts: { replaceConnections?: boolean; failure?: SetupFailure } = {}) =>
+const runMigraScript = (
+  opts: {
+    replaceConnections?: boolean;
+    failure?: SetupFailure;
+    env?: Record<string, string>;
+  } = {},
+) =>
   Effect.suspend(() => {
     const inspections: Array<
       { side: Side; id: number; errorListeners: number } & FakeConnection["session"]
@@ -70,7 +77,9 @@ const runMigraScript = (opts: { replaceConnections?: boolean; failure?: SetupFai
     const env: Record<string, string> = {
       SOURCE: "postgres://source",
       TARGET: "postgres://target",
+      ...opts.env,
     };
+    const diffs: Array<{ options: unknown; changes: string[] }> = [];
 
     const createClient = (
       url: string,
@@ -116,17 +125,24 @@ const runMigraScript = (opts: { replaceConnections?: boolean; failure?: SetupFai
     };
     type Client = ReturnType<typeof createClient>;
 
-    const noop = () => "";
-    const migration = {
-      sql: "",
-      set_safety: noop,
-      add: noop,
-      add_all_changes: noop,
-      add_extension_changes: noop,
-      changes: { triggers: noop, rlspolicies: noop, schemas: noop },
+    const newMigration = (changes: string[]) => {
+      const change = (kind: string) => (options: Record<string, boolean>) =>
+        `${kind}:${Object.keys(options).join(",")}`;
+      return {
+        sql: "",
+        set_safety: () => {},
+        add: (name: string) => changes.push(name),
+        add_all_changes: () => changes.push("all"),
+        add_extension_changes: () => changes.push("extension"),
+        changes: {
+          triggers: change("triggers"),
+          rlspolicies: change("rlspolicies"),
+          schemas: change("schemas"),
+        },
+      };
     };
     const Migration = {
-      create: (base: Client, head: Client) =>
+      create: (base: Client, head: Client, options: unknown) =>
         Effect.runPromise(
           Effect.gen(function* () {
             for (const client of [base, head]) {
@@ -138,7 +154,9 @@ const runMigraScript = (opts: { replaceConnections?: boolean; failure?: SetupFai
                 ...connection.session,
               });
             }
-            return migration;
+            const changes: string[] = [];
+            diffs.push({ options, changes });
+            return newMigration(changes);
           }),
         ),
     };
@@ -163,7 +181,7 @@ const runMigraScript = (opts: { replaceConnections?: boolean; failure?: SetupFai
           },
         ),
       );
-      return { inspections, connections, stdout, stderr, ended };
+      return { inspections, connections, stdout, stderr, ended, diffs };
     });
   });
 
@@ -198,6 +216,49 @@ describe("embedded migra templates", () => {
           expect(connection.setupErrorListeners).toEqual([1]);
         }
       }),
+  );
+
+  it.effect("diff each managed schema the migra exclusions leave in through its own path", () =>
+    Effect.gen(function* () {
+      const run = yield* runMigraScript({
+        env: { EXCLUDED_SCHEMAS: MIGRA_EXCLUDED_SCHEMAS.join(",") },
+      });
+      const extensionOnly = ["schemas:creations_only", "extension"];
+      const triggersAndPolicies = [
+        "triggers:drops_only",
+        "rlspolicies:drops_only",
+        "rlspolicies:creations_only",
+        "triggers:creations_only",
+      ];
+      const perSchema = (schema: string, changes: string[]) => ({
+        options: { schema, ignore_extension_versions: true },
+        changes,
+      });
+
+      expect(run.diffs).toEqual([
+        ...["pg_catalog", "extensions", "pgmq", "tiger", "topology"].map((schema) =>
+          perSchema(schema, extensionOnly),
+        ),
+        {
+          options: {
+            exclude_schema: [
+              "auth",
+              "realtime",
+              "storage",
+              "pg_catalog",
+              "extensions",
+              "pgmq",
+              "tiger",
+              "topology",
+              ...MIGRA_EXCLUDED_SCHEMAS,
+            ],
+            ignore_extension_versions: true,
+          },
+          changes: ["all"],
+        },
+        ...["auth", "realtime", "storage"].map((schema) => perSchema(schema, triggersAndPolicies)),
+      ]);
+    }),
   );
 
   it.effect("report a failed session setup through the error sentinel", () =>

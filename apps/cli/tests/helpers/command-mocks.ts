@@ -238,7 +238,9 @@ export function mockLoginCrypto(
       : Effect.succeed({
           ecdh: {} as import("node:crypto").ECDH,
           publicKeyHex: opts.publicKeyHex ?? "04abcd",
+          privateKeyHex: "0badc0de",
         }),
+    restoreKeyPair: () => Effect.succeed({} as import("node:crypto").ECDH),
     generateSessionId: Effect.sync(() => opts.sessionId ?? "test-session-id"),
     defaultTokenName: Effect.sync(() => opts.tokenName ?? "cli_test@host_123"),
     decryptToken: () =>
@@ -259,6 +261,7 @@ export function mockLoginApi(
     // Number of `fetchLoginSession` failures before it succeeds (drives the
     // verification retry loop).
     readonly failTimes?: number;
+    readonly failure?: LoginVerificationError;
     // `gotrue_id` returned by `fetchGotrueId` (Some); `profileFails` returns None.
     readonly gotrueId?: string;
     readonly profileFails?: boolean;
@@ -281,7 +284,9 @@ export function mockLoginApi(
     fetchLoginSession: () => {
       loginCallCount += 1;
       if (loginCallCount <= failTimes) {
-        return Effect.fail(new LoginVerificationError({ message: "Error status 404: not found" }));
+        return Effect.fail(
+          opts.failure ?? new LoginVerificationError({ message: "Error status 404: not found" }),
+        );
       }
       return Effect.succeed(session);
     },
@@ -426,6 +431,7 @@ export function mockCommandSettings(opts: {
   readonly projectHost?: string;
   readonly poolerHost?: string;
   readonly dashboardUrl?: string;
+  readonly profileSource?: "builtin" | "file";
   readonly accessToken?: Option.Option<Redacted.Redacted<string>>;
   readonly projectId?: Option.Option<string>;
   readonly userAgent?: string;
@@ -444,6 +450,7 @@ export function mockCommandSettings(opts: {
     projectHost: opts.projectHost ?? "supabase.co",
     poolerHost: opts.poolerHost ?? "supabase.com",
     dashboardUrl: opts.dashboardUrl ?? "https://supabase.com/dashboard",
+    profileSource: opts.profileSource ?? "builtin",
     accessToken: opts.accessToken ?? Option.some(Redacted.make(VALID_TOKEN)),
     projectId: opts.projectId ?? Option.some(VALID_REF),
     workdir: opts.workdir,

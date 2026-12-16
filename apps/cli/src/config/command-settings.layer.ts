@@ -156,6 +156,7 @@ export const commandSettingsLayer = Layer.unwrap(
           projectHost,
           poolerHost,
           dashboardUrl,
+          source: profileSource,
         } = yield* resolveProfile(
           profileFlag,
           explicitProfileFlag,
@@ -221,6 +222,7 @@ export const commandSettingsLayer = Layer.unwrap(
           projectHost,
           poolerHost,
           dashboardUrl,
+          profileSource,
           accessToken,
           githubToken,
           projectId,

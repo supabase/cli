@@ -102,6 +102,7 @@ export type StatusErrorFactory<E> = new (args: {
 
 const FEATURE_KEY_PATTERN = /^[\w.-]{1,128}$/;
 const MAX_UPGRADE_URL_LEN = 2048;
+const ORG_BILLING_PATH = /\/org\/[^/]+\/billing\/?$/;
 
 function readString(obj: unknown, key: string): string {
   if (typeof obj === "object" && obj !== null && key in obj) {
@@ -117,7 +118,19 @@ function normalizeUpgradeUrl(raw: string): string | undefined {
   const url = new URL(raw);
   const isWebUrl = url.protocol === "https:" || url.protocol === "http:";
   const hasCredentials = url.username !== "" || url.password !== "";
-  return isWebUrl && !hasCredentials ? url.href : undefined;
+  if (!isWebUrl || hasCredentials) return undefined;
+  // The dashboard's plan panel reports `source` as where the visit came from.
+  const opensNoPanel = !url.searchParams.has("panel");
+  if (ORG_BILLING_PATH.test(url.pathname) && opensNoPanel) {
+    url.searchParams.set("panel", "subscriptionPlan");
+  }
+  url.searchParams.set("source", "cli");
+  return url.href;
+}
+
+interface PlanGate {
+  readonly entitlement: PlanGateEntitlement;
+  readonly apiUpgradeUrl: string;
 }
 
 /**
@@ -125,26 +138,38 @@ function normalizeUpgradeUrl(raw: string): string | undefined {
  * `{ error: { code: "entitlement_required", feature, upgrade_url } }`.
  * Hand-validated: the packages/api codegen emits no non-2xx schemas.
  */
-function parsePlanGateEnvelope(body: unknown): PlanGateEntitlement | undefined {
+function parsePlanGateEnvelope(body: unknown): PlanGate | undefined {
   if (typeof body !== "object" || body === null) return undefined;
   const error = (body as { readonly error?: unknown }).error;
   if (readString(error, "code") !== "entitlement_required") return undefined;
   const feature = readString(error, "feature");
-  const upgradeUrl = normalizeUpgradeUrl(readString(error, "upgrade_url"));
+  const apiUpgradeUrl = readString(error, "upgrade_url");
+  const upgradeUrl = normalizeUpgradeUrl(apiUpgradeUrl);
   if (!FEATURE_KEY_PATTERN.test(feature) || upgradeUrl === undefined) return undefined;
-  return { feature, upgrade_url: upgradeUrl };
+  return { entitlement: { feature, upgrade_url: upgradeUrl }, apiUpgradeUrl };
 }
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+function readPlanGate(status: number, rawBody: string): PlanGate | undefined {
+  if (status < 400 || status >= 500) return undefined;
+  return parsePlanGateEnvelope(Option.getOrUndefined(decodeJson(rawBody)));
+}
 
 /** The `entitlement` field a Management API response adds to a status error built by `mapHttpError` or an `executeRaw` caller. */
 export function planGateFromResponse(
   status: number,
   rawBody: string,
 ): { readonly entitlement?: PlanGateEntitlement } {
-  if (status < 400 || status >= 500) return {};
-  const entitlement = parsePlanGateEnvelope(Option.getOrUndefined(decodeJson(rawBody)));
-  return entitlement === undefined ? {} : { entitlement };
+  const planGate = readPlanGate(status, rawBody);
+  return planGate === undefined ? {} : { entitlement: planGate.entitlement };
+}
+
+/** Swaps the API's upgrade link in error text that embeds the response body for the link `planGateFromResponse` returns, so a plan-gated error prints one link. */
+export function markPlanGateLink(text: string, status: number, rawBody: string): string {
+  const planGate = readPlanGate(status, rawBody);
+  if (planGate === undefined) return text;
+  return text.replaceAll(planGate.apiUpgradeUrl, () => planGate.entitlement.upgrade_url);
 }
 
 /**
@@ -182,7 +207,7 @@ export function mapHttpError<N, S>(opts: {
             new opts.statusError({
               status,
               body,
-              message: opts.statusMessage(status, body),
+              message: opts.statusMessage(status, markPlanGateLink(body, status, rawBody)),
               ...planGateFromResponse(status, rawBody),
             }),
           );

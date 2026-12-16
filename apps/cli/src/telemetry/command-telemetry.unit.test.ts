@@ -12,6 +12,9 @@ import {
   WorkdirFlag,
 } from "../command-internal/global-flags.ts";
 import { Analytics } from "../shared/telemetry/analytics.service.ts";
+import { RelayLoginArm } from "../shared/telemetry/relay-login-arm.service.ts";
+import { CurrentAnalyticsContext } from "../shared/telemetry/analytics-context.ts";
+import { AccessTokenRequiredError } from "../auth/errors.ts";
 import {
   PropConfigKey,
   PropErrorCategory,
@@ -34,9 +37,14 @@ import { DbDumpRunError } from "../commands/db/dump/dump.errors.ts";
 import { DbConfigLoginRoleMissingPrivilegedRoleError } from "../command-internal/db-config.errors.ts";
 import { StdoutClosedError } from "../shared/output/errors.ts";
 import { IdentityStitch } from "../command-internal/identity-stitch.ts";
+import { OutputFlagPolicy } from "../command-internal/output-flag-policy.ts";
 import { RemovedSurfaceError } from "../command-internal/removed-command.ts";
 import { TargetPolicy, type TargetGroup } from "../command-internal/target/target-policy.ts";
-import { withCommandTelemetry } from "./command-telemetry.ts";
+import {
+  RecordTelemetryValue,
+  recordFailureBeforeHandler,
+  withCommandTelemetry,
+} from "./command-telemetry.ts";
 import { recordCommandTelemetry } from "./command-telemetry-attributes.ts";
 import { stackBackendLayer } from "../command-internal/stack-backend.ts";
 import {
@@ -684,36 +692,6 @@ describe("withCommandTelemetry", () => {
     );
   });
 
-  it.live("passes safeFlags values through verbatim", () => {
-    const analytics = mockContextualAnalytics();
-
-    return Effect.void.pipe(
-      withCommandTelemetry({
-        flags: { projectRef: Option.some("abcdefghijklmnopqrst") },
-        safeFlags: ["project-ref"],
-      }),
-      Effect.provide(
-        Layer.mergeAll(
-          analytics.layer,
-          mockProcessControl().layer,
-          mockOutput({ format: "text" }).layer,
-          Stdio.layerTest({
-            args: Effect.succeed(["link", "--project-ref", "abcdefghijklmnopqrst"]),
-          }),
-          commandRuntimeLayer(["link"]).pipe(Layer.provide(BunCrypto.layer)),
-        ),
-      ),
-      Effect.tap(() =>
-        Effect.sync(() => {
-          const event = analytics.captured[0];
-          expect(event?.properties.flags).toEqual({
-            "project-ref": "abcdefghijklmnopqrst",
-          });
-        }),
-      ),
-    );
-  });
-
   describe("target flags", () => {
     const REF = "abcdefghijklmnopqrst";
     const DB_URL = "postgresql://postgres:secret@db.example.com:5432/postgres";
@@ -723,7 +701,7 @@ describe("withCommandTelemetry", () => {
       args: ReadonlyArray<string>,
       options?: {
         readonly flags: Record<string, unknown>;
-        readonly safeFlags?: ReadonlyArray<string>;
+        readonly config?: Parameters<typeof withCommandTelemetry>[0]["config"];
       },
     ) => {
       const analytics = mockContextualAnalytics();
@@ -819,7 +797,10 @@ describe("withCommandTelemetry", () => {
             ["--remote", "--password", "s3cret", "--version", "20240101000000"],
             {
               flags: { password: Option.some("s3cret"), version: "20240101000000" },
-              safeFlags: ["version"],
+              config: {
+                password: Flag.String("password"),
+                version: Flag.String("version").pipe(Flag.annotate(RecordTelemetryValue, true)),
+              },
             },
           );
           expect(recorded).toEqual({
@@ -1100,6 +1081,89 @@ describe("withCommandTelemetry", () => {
         }),
       ),
       Effect.asVoid,
+    );
+  });
+
+  describe("relay login arm", () => {
+    const runAsAgent = (options: {
+      readonly program: Effect.Effect<void, AccessTokenRequiredError | DbDumpRunError>;
+      readonly agent: "yes" | "no";
+      readonly armRead?: Effect.Effect<"relay">;
+    }) => {
+      const analytics = mockContextualAnalytics();
+      const arm = Layer.succeed(RelayLoginArm, {
+        read: ({ entryPoint }) =>
+          options.armRead ??
+          Effect.gen(function* () {
+            const context = yield* CurrentAnalyticsContext;
+            analytics.captured.push({
+              event: "$feature_flag_called",
+              properties: { ...context, entry_point: entryPoint },
+            });
+            return "relay" as const;
+          }),
+        reportSession: () => Effect.void,
+      });
+      return withCommandTelemetry()(options.program).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            analytics.layer,
+            arm,
+            mockProcessControl().layer,
+            mockOutput({ format: "text" }).layer,
+            Stdio.layerTest({ args: Effect.succeed(["projects", "list"]) }),
+            commandRuntimeLayer(["projects", "list"]).pipe(Layer.provide(BunCrypto.layer)),
+            Layer.succeed(AgentFlag, options.agent),
+          ),
+        ),
+        Effect.exit,
+        Effect.as(analytics.captured),
+      );
+    };
+    const notLoggedIn = Effect.failSync(
+      () => new AccessTokenRequiredError({ message: "no token" }),
+    );
+
+    it.live("reads the arm at an agent's not-logged-in error, before the command event", () =>
+      Effect.gen(function* () {
+        const captured = yield* runAsAgent({ program: notLoggedIn, agent: "yes" });
+        expect(captured.map(({ event }) => event)).toEqual([
+          "$feature_flag_called",
+          "cli_command_executed",
+        ]);
+        expect(captured[0]?.properties).toMatchObject({
+          entry_point: "hint",
+          command: "projects list",
+          command_run_id: captured[1]?.properties["command_run_id"],
+        });
+      }),
+    );
+
+    it.live("still sends the command event when the arm read dies", () =>
+      Effect.gen(function* () {
+        const captured = yield* runAsAgent({
+          program: notLoggedIn,
+          agent: "yes",
+          armRead: Effect.die(new Error("flags exploded")),
+        });
+        expect(captured.map(({ event }) => event)).toEqual(["cli_command_executed"]);
+        expect(captured[0]?.properties.exit_code).toBe(1);
+      }),
+    );
+
+    it.live.each([
+      { name: "a person's not-logged-in error", program: notLoggedIn, agent: "no" as const },
+      {
+        name: "an agent's other failure",
+        program: Effect.fail(new DbDumpRunError({ message: "boom" })),
+        agent: "yes" as const,
+      },
+      { name: "an agent's successful command", program: Effect.void, agent: "yes" as const },
+    ])("does not read the arm on $name", ({ program, agent }) =>
+      Effect.gen(function* () {
+        const captured = yield* runAsAgent({ program, agent });
+        expect(captured.map(({ event }) => event)).toEqual(["cli_command_executed"]);
+      }),
     );
   });
 
@@ -1651,6 +1715,35 @@ describe("withCommandTelemetry", () => {
     );
   });
 
+  it.live.each([
+    { analytics: false, expected: 0 },
+    { analytics: undefined, expected: 1 },
+  ])(
+    "records a failure before the handler only when analytics are on ($analytics)",
+    ({ analytics: enabled, expected }) => {
+      const analytics = mockContextualAnalytics();
+
+      return recordFailureBeforeHandler(Cause.fail(new Error("layer failed")), {
+        analytics: enabled,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            analytics.layer,
+            mockProcessControl().layer,
+            mockOutput({ format: "text" }).layer,
+            Stdio.layerTest({ args: Effect.succeed(["projects", "list"]) }),
+            commandRuntimeLayer(["projects", "list"]).pipe(Layer.provide(BunCrypto.layer)),
+          ),
+        ),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            expect(analytics.captured).toHaveLength(expected);
+          }),
+        ),
+      );
+    },
+  );
+
   it.live("sorts flag names alphabetically", () => {
     const analytics = mockContextualAnalytics();
 
@@ -1717,11 +1810,12 @@ describe("withCommandTelemetry", () => {
     );
   });
 
-  it.live("accepts a command-specific -o value declared via outputFormats", () => {
+  it.live("accepts a command-specific -o value declared via legacy output policy", () => {
     const analytics = mockContextualAnalytics();
 
     return Effect.succeed("ok").pipe(
-      withCommandTelemetry({ flags: {}, outputFormats: QUERY_OUTPUT_FORMATS }),
+      withCommandTelemetry({ flags: {} }),
+      Effect.provideService(OutputFlagPolicy, { accepts: QUERY_OUTPUT_FORMATS }),
       Effect.provide(
         Layer.mergeAll(
           analytics.layer,
@@ -1770,7 +1864,8 @@ describe("withCommandTelemetry", () => {
     const analytics = mockContextualAnalytics();
 
     return Effect.succeed("must not run").pipe(
-      withCommandTelemetry({ flags: {}, outputFormats: QUERY_OUTPUT_FORMATS }),
+      withCommandTelemetry({ flags: {} }),
+      Effect.provideService(OutputFlagPolicy, { accepts: QUERY_OUTPUT_FORMATS }),
       Effect.provide(
         Layer.mergeAll(
           analytics.layer,
@@ -1787,6 +1882,7 @@ describe("withCommandTelemetry", () => {
           expect(error.message).toBe(
             'invalid argument "yaml" for "-o, --output" flag: must be one of [ json | table | csv ]',
           );
+          expect(analytics.captured).toEqual([]);
         }),
       ),
     );

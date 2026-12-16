@@ -8,7 +8,12 @@ import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service
 import { Analytics } from "../../shared/telemetry/analytics.service.ts";
 import { identifyProjectGroups } from "../../shared/telemetry/identify-project-groups.ts";
 import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
-import { DnsResolverFlag, WorkdirFlag, resolveYes } from "../../command-internal/global-flags.ts";
+import {
+  DebugFlag,
+  DnsResolverFlag,
+  WorkdirFlag,
+  resolveYes,
+} from "../../command-internal/global-flags.ts";
 import {
   emitSuccessTrailer,
   setSuccessWorkingDirectory,
@@ -40,12 +45,16 @@ import {
 } from "../../shared/config/project-state-mode.ts";
 import { ensureProjectDirectory, writeProjectLink } from "../../shared/config/project-link.ts";
 import { withProjectLease } from "../../command-internal/stack-lock.ts";
-import { projectCreateCore } from "../../command-internal/project-create-core.ts";
+import { OutputFlag } from "../../command-internal/global-flags.ts";
+import {
+  encodeProjectCreate,
+  projectCreateCore,
+} from "../../command-internal/project-create-core.ts";
 import { LegacyProjectState } from "../../shared/config/legacy-project-state.service.ts";
 import { extractServiceKeys } from "../../command-internal/tenant-keys.ts";
 import { parseDotEnv } from "../../shared/config/dotenv.ts";
 import { resolveExperimentalFeature } from "../../shared/config/experimental-feature.ts";
-import { initProject } from "../../shared/init/project-init.ts";
+import { initProject, resolveInitMigrationChecks } from "../../shared/init/project-init.ts";
 import { buildDotEnv, marshalDotEnv } from "./bootstrap.dotenv.ts";
 import {
   BootstrapDotEnvParseError,
@@ -55,11 +64,8 @@ import {
 } from "./bootstrap.errors.ts";
 import { deriveDbConfig } from "./bootstrap.pgconfig.ts";
 import { suggestAppStart } from "./bootstrap.suggest.ts";
-import {
-  BOOTSTRAP_MAX_RETRIES,
-  bootstrapBackoff,
-  bootstrapRetryNotify,
-} from "./bootstrap.retry.ts";
+import type { DbConnectError } from "../../command-internal/db-connection.errors.ts";
+import { bootstrapBackoff, bootstrapRetrySchedule } from "./bootstrap.retry.ts";
 import {
   type StarterTemplate,
   TemplateService,
@@ -157,7 +163,8 @@ const bootstrapLegacy = Effect.fn("bootstrap.legacy")(function* (
   const configValues = yield* CliConfigValues;
 
   const isText = output.format === "text";
-  const retry = { schedule: retrySchedule, times: BOOTSTRAP_MAX_RETRIES } as const;
+  const debug = yield* DebugFlag;
+  const retry = bootstrapRetrySchedule({ schedule: retrySchedule, debug, output });
 
   // Restores the original cwd once bootstrap returns, since `process.chdir` below is a global
   // process mutation; every step reads its own `workdir` var, never `process.cwd()`, so nothing
@@ -243,6 +250,7 @@ const bootstrapLegacy = Effect.fn("bootstrap.legacy")(function* (
           withVscodeSettings: false,
           withIntellijSettings: false,
           experimentalStack,
+          migrationChecks: yield* resolveInitMigrationChecks,
         }).pipe(Effect.withSpan("bootstrap.initProject")),
       );
     }
@@ -271,20 +279,22 @@ const bootstrapLegacy = Effect.fn("bootstrap.legacy")(function* (
         releaseChannel: undefined,
         postgresEngine: undefined,
         templateUrl: starter.url.length > 0 ? starter.url : undefined,
-        emitStructuredResult: false,
         consent,
       });
+      yield* output.raw(`Created a new project at ${created.projectUrl}\n`, "stderr");
+      const rendered = encodeProjectCreate(created.created, {
+        format: output.format,
+        outputFlag: Option.getOrUndefined(yield* OutputFlag),
+      });
+      if (rendered !== undefined) yield* output.raw(rendered);
       const projectRef = created.ref;
       yield* Ref.set(createdRef, projectRef.length > 0 ? projectRef : undefined);
       yield* Effect.annotateCurrentSpan("project.ref", projectRef);
 
-      // A fresh notifier per retry block keeps this step's "Retry (n/8)" counter independent of
-      // the health-poll and push retries below.
-      const apiKeysNotify = yield* bootstrapRetryNotify;
       const keys = yield* Effect.gen(function* () {
         if (isText) yield* output.raw("Linking project...\n", "stderr");
         return yield* getProjectApiKeys(projectRef);
-      }).pipe(apiKeysNotify, Effect.retry(retry), Effect.withSpan("bootstrap.fetchApiKeys"));
+      }).pipe(Effect.retry(retry), Effect.withSpan("bootstrap.fetchApiKeys"));
       const { anon } = extractServiceKeys(keys);
 
       // Config load must run before link/health/`.env` steps: a malformed config.toml aborts here
@@ -407,28 +417,36 @@ const bootstrapLegacy = Effect.fn("bootstrap.legacy")(function* (
       // Passes workdir/projectRef/toml through directly rather than calling the full `dbPush`
       // command, since its CommandSettings-based resolvers would be stale after this handler's
       // own chdir above.
-      const pushNotify = yield* bootstrapRetryNotify;
       const seed = yield* planDbSeed(
         yield* configValues.load({ workdir, projectRef: Option.some(projectRef) }),
         { workdir, ref: projectRef },
       );
-      yield* dbPushCore({
-        workdir,
-        projectRef,
-        conn,
-        isLocal: false,
-        repairTargetFlags: "--remote",
-        dryRun: false,
-        includeAll: false,
-        includeRoles: true,
-        includeSeed: true,
-        seed,
-        includeVault: true,
-        dnsResolver,
-        toml,
-        preapproved: Option.some(consent),
-        emitStructuredResult: false,
-      }).pipe(pushNotify, Effect.retry(retry), Effect.withSpan("bootstrap.pushMigrations"));
+      yield* Effect.useSpan("bootstrap.pushMigrations", (span) =>
+        dbPushCore({
+          workdir,
+          projectRef,
+          conn,
+          isLocal: false,
+          repairTargetFlags: "--remote",
+          dryRun: false,
+          includeAll: false,
+          includeRoles: true,
+          includeSeed: true,
+          seed,
+          includeVault: true,
+          dnsResolver,
+          toml,
+          preapproved: Option.some(consent),
+          emitStructuredResult: false,
+          connectRetry: bootstrapRetrySchedule<DbConnectError>({
+            schedule: retrySchedule,
+            debug,
+            output,
+            shouldRetry: (error) => error.retryable === true || error.projectNotReady === true,
+            span,
+          }),
+        }).pipe(Effect.withParentSpan(span)),
+      );
 
       if (isText) {
         const suggestion = suggestAppStart(path, runtimeInfo.cwd, workdir, starter.start, aqua);

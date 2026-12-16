@@ -52,24 +52,26 @@ export function parseResolvedIps(payload: unknown, host: string): string[] {
  */
 export function resolveHostsOverHttps(host: string): Effect.Effect<string[], DbConnectError> {
   if (net.isIP(host) !== 0) return Effect.succeed([host]);
-  const resolveError = (cause: unknown) =>
+  const resolveError = (cause: unknown, projectNotReady = false) =>
     new DbConnectError({
       message: `failed to resolve ${host} via DNS-over-HTTPS: ${
         cause instanceof Error ? cause.message : String(cause)
       }`,
+      projectNotReady,
     });
   return Effect.gen(function* () {
     const response = yield* HttpClient.execute(
       HttpClientRequest.get(`${CF_DOH_URL}?name=${encodeURIComponent(host)}`).pipe(
         HttpClientRequest.setHeader("accept", "application/dns-json"),
       ),
-    ).pipe(Effect.mapError((error) => resolveError(error.reason.cause)));
+    ).pipe(Effect.mapError((error) => resolveError(error.reason.cause, true)));
     yield* Effect.annotateCurrentSpan("http.response.status_code", response.status);
     if (response.status !== 200) {
-      return yield* resolveError(`unexpected DNS query status ${response.status}`);
+      const projectNotReady = response.status === 429 || response.status >= 500;
+      return yield* resolveError(`unexpected DNS query status ${response.status}`, projectNotReady);
     }
     const body = yield* response.arrayBuffer.pipe(
-      Effect.mapError((error) => resolveError(error.reason.cause)),
+      Effect.mapError((error) => resolveError(error.reason.cause, true)),
     );
     const payload = yield* Effect.tryPromise({
       try: (): Promise<unknown> => new Response(body).json(),
@@ -77,7 +79,7 @@ export function resolveHostsOverHttps(host: string): Effect.Effect<string[], DbC
     });
     const ips = yield* Effect.try({
       try: () => parseResolvedIps(payload, host),
-      catch: resolveError,
+      catch: (cause) => resolveError(cause, true),
     });
     yield* Effect.annotateCurrentSpan("dns.answer_count", ips.length);
     return ips;
@@ -90,6 +92,7 @@ export function resolveHostsOverHttps(host: string): Effect.Effect<string[], DbC
         Effect.fail(
           new DbConnectError({
             message: `failed to resolve ${host} via DNS-over-HTTPS: timed out`,
+            projectNotReady: true,
           }),
         ),
     }),

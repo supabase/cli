@@ -373,8 +373,6 @@ export const bootstrapHosted = Effect.fn("bootstrap.hosted")(function* (
           releaseChannel: undefined,
           postgresEngine: undefined,
           templateUrl: undefined,
-          emitStructuredResult: false,
-          emitProjectToStdout: false,
           consent,
         }).pipe(
           Effect.catchTags({

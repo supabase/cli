@@ -1,8 +1,7 @@
-import { Effect, FileSystem, Option, Path, Ref } from "effect";
+import { Effect, FileSystem, Option, Path } from "effect";
 
 import { CommandSettings } from "../../../config/command-settings.service.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
+import { resolveTargetAndRegisterLinkedProject } from "../../../command-internal/target/resolve-target.ts";
 import { resolveYesWithProjectEnv } from "../../../command-internal/global-flags.ts";
 import { Output } from "../../../shared/output/output.service.ts";
 import { bold } from "../../../command-internal/colors.ts";
@@ -21,7 +20,6 @@ import {
   connectStorageGateway,
   loadStorageConfig,
   parseStorageUrlEffect,
-  resolveStorageTarget,
 } from "../storage.frame.ts";
 import {
   StorageMissingBucketError,
@@ -50,133 +48,105 @@ interface RmSummary {
 export const storageRm = Effect.fn("storage.rm")(function* (flags: StorageRmFlags) {
   const output = yield* Output;
   const cliSettings = yield* CommandSettings;
-  const telemetryState = yield* TelemetryState;
-  const linkedProjectCache = yield* LinkedProjectCache;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  const linkedRef = yield* Ref.make(Option.none<string>());
+  yield* assertStorageWorkdir(cliSettings.workdir);
+  const target = yield* resolveTargetAndRegisterLinkedProject(flags);
+  const projectRef = target.kind === "linked" ? target.ref : "";
+  // Only the local per-bucket prompt honours a project `.env` `SUPABASE_YES`; loaded after the
+  // target so an unlinked workdir fails as not linked, not as an env-parse error.
+  const localYes =
+    target.kind === "local"
+      ? yield* resolveYesWithProjectEnv(yield* loadProjectEnvValues(fs, path, cliSettings.workdir))
+      : false;
+  const loaded = yield* loadStorageConfig(cliSettings, projectRef);
+  if (loaded.appliedRemote !== undefined) {
+    yield* output.raw(`Loading config override: [remotes.${loaded.appliedRemote}]\n`, "stderr");
+  }
 
-  yield* Effect.gen(function* () {
-    yield* assertStorageWorkdir(cliSettings.workdir);
-
-    const { target, projectRef } = yield* resolveStorageTarget(flags);
-    if (projectRef !== "") {
-      yield* Ref.set(linkedRef, Option.some(projectRef));
+  const groups = new Map<string, Array<string>>();
+  for (const objectPath of flags.files) {
+    const remotePath = yield* parseStorageUrlEffect(objectPath);
+    const [bucket, prefix] = splitBucketPrefix(remotePath);
+    if (bucket.length === 0) {
+      return yield* new StorageMissingBucketError();
     }
-    // Only the local per-bucket prompt honours a project `.env` `SUPABASE_YES`; loaded after the
-    // target so an unlinked workdir fails as not linked, not as an env-parse error.
-    const localYes =
-      target.kind === "local"
-        ? yield* resolveYesWithProjectEnv(
-            yield* loadProjectEnvValues(fs, path, cliSettings.workdir),
-          )
-        : false;
-    const loaded = yield* loadStorageConfig(cliSettings, projectRef);
-    if (loaded.appliedRemote !== undefined) {
-      yield* output.raw(`Loading config override: [remotes.${loaded.appliedRemote}]\n`, "stderr");
+    if (storageIsDir(prefix) && !flags.recursive) {
+      return yield* new StorageMissingFlagError();
     }
+    const existing = groups.get(bucket);
+    if (existing === undefined) groups.set(bucket, [prefix]);
+    else existing.push(prefix);
+  }
 
-    const groups = new Map<string, Array<string>>();
-    for (const objectPath of flags.files) {
-      const remotePath = yield* parseStorageUrlEffect(objectPath);
-      const [bucket, prefix] = splitBucketPrefix(remotePath);
-      if (bucket.length === 0) {
-        return yield* new StorageMissingBucketError();
-      }
-      if (storageIsDir(prefix) && !flags.recursive) {
-        return yield* new StorageMissingFlagError();
-      }
-      const existing = groups.get(bucket);
-      if (existing === undefined) groups.set(bucket, [prefix]);
-      else existing.push(prefix);
-    }
+  // No paths and no `-r` falls through to the missing-`-r` failure below.
+  const missingRecursive = groups.size === 0 && !flags.recursive;
+  if (target.kind === "local" && !localYes && !missingRecursive && output.format !== "text") {
+    return yield* new StorageRmConfirmationRequiredError();
+  }
 
-    // No paths and no `-r` falls through to the missing-`-r` failure below.
-    const missingRecursive = groups.size === 0 && !flags.recursive;
-    if (target.kind === "local" && !localYes && !missingRecursive && output.format !== "text") {
-      return yield* new StorageRmConfirmationRequiredError();
-    }
+  const summary: RmSummary = { deleted: [], buckets_deleted: [] };
 
-    const summary: RmSummary = { deleted: [], buckets_deleted: [] };
+  return yield* connectStorageGateway(
+    { projectRef, config: loaded.config, userAgent: cliSettings.userAgent },
+    (gateway) =>
+      Effect.gen(function* () {
+        // No paths given: `-r` deletes every bucket, otherwise it's a missing-flag error.
+        if (groups.size === 0) {
+          if (!flags.recursive) {
+            return yield* new StorageMissingFlagError();
+          }
+          const buckets = yield* gateway.listBuckets;
+          for (const b of buckets) groups.set(b.name, [""]);
+        }
 
-    yield* connectStorageGateway(
-      { projectRef, config: loaded.config, userAgent: cliSettings.userAgent },
-      (gateway) =>
-        Effect.gen(function* () {
-          // No paths given: `-r` deletes every bucket, otherwise it's a missing-flag error.
-          if (groups.size === 0) {
+        const consent =
+          groups.size === 0
+            ? Option.none<HostedMutationConsent>()
+            : yield* requireTargetMutationConsent(target, {
+                action: `Delete objects in ${groups.size} bucket${groups.size === 1 ? "" : "s"}`,
+                details: [...groups].map(
+                  ([bucket, prefixes]) =>
+                    `Delete from ${bucket}: ${prefixes.map(describePrefix).join(", ")}`,
+                ),
+              });
+
+        for (const [bucket, prefixes] of groups) {
+          const shouldDelete = Option.isSome(consent)
+            ? true
+            : yield* promptYesNo(
+                output,
+                localYes,
+                `Confirm deleting files in bucket ${bold(bucket)}?`,
+                false,
+              );
+          if (!shouldDelete) continue;
+
+          // Always try deleting first in case the paths are extensionless files.
+          yield* output.raw(`Deleting objects: [${prefixes.join(" ")}]\n`, "stderr");
+          const removed = yield* deleteObjects(gateway, bucket, prefixes, summary);
+          const removedSet = new Set(removed.map((o) => o.name));
+
+          for (const prefix of prefixes) {
+            if (removedSet.has(prefix)) continue;
             if (!flags.recursive) {
-              return yield* new StorageMissingFlagError();
+              yield* output.raw(`Object not found: ${prefix}\n`, "stderr");
+              continue;
             }
-            const buckets = yield* gateway.listBuckets;
-            for (const b of buckets) groups.set(b.name, [""]);
+            const dirPrefix = prefix.length > 0 ? `${prefix}/` : prefix;
+            yield* removeStoragePathAll(gateway, output, bucket, dirPrefix, summary);
           }
+        }
 
-          const consent =
-            groups.size === 0
-              ? Option.none<HostedMutationConsent>()
-              : yield* requireTargetMutationConsent(target, {
-                  action: `Delete objects in ${groups.size} bucket${groups.size === 1 ? "" : "s"}`,
-                  details: [...groups].map(
-                    ([bucket, prefixes]) =>
-                      `Delete from ${bucket}: ${prefixes.map(describePrefix).join(", ")}`,
-                  ),
-                });
+        yield* Effect.annotateCurrentSpan({
+          "bucket.count": groups.size,
+          "file.count": summary.deleted.length,
+          "bucket.deleted_count": summary.buckets_deleted.length,
+        });
 
-          for (const [bucket, prefixes] of groups) {
-            const shouldDelete = Option.isSome(consent)
-              ? true
-              : yield* promptYesNo(
-                  output,
-                  localYes,
-                  `Confirm deleting files in bucket ${bold(bucket)}?`,
-                  false,
-                );
-            if (!shouldDelete) continue;
-
-            // Always try deleting first in case the paths are extensionless files.
-            yield* output.raw(`Deleting objects: [${prefixes.join(" ")}]\n`, "stderr");
-            const removed = yield* deleteObjects(gateway, bucket, prefixes, summary);
-            const removedSet = new Set(removed.map((o) => o.name));
-
-            for (const prefix of prefixes) {
-              if (removedSet.has(prefix)) continue;
-              if (!flags.recursive) {
-                yield* output.raw(`Object not found: ${prefix}\n`, "stderr");
-                continue;
-              }
-              const dirPrefix = prefix.length > 0 ? `${prefix}/` : prefix;
-              yield* removeStoragePathAll(gateway, output, bucket, dirPrefix, summary);
-            }
-          }
-
-          yield* Effect.annotateCurrentSpan({
-            "bucket.count": groups.size,
-            "file.count": summary.deleted.length,
-            "bucket.deleted_count": summary.buckets_deleted.length,
-          });
-
-          if (output.format !== "text") {
-            yield* output.success("", {
-              deleted: summary.deleted,
-              buckets_deleted: summary.buckets_deleted,
-            });
-          }
-        }),
-    );
-  }).pipe(
-    Effect.ensuring(
-      Ref.get(linkedRef).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.void,
-            onSome: (ref) => linkedProjectCache.cache(ref),
-          }),
-        ),
-      ),
-    ),
-    Effect.ensuring(telemetryState.flush),
+        return { output: { ...summary, message: "" as const } };
+      }),
   );
 });
 

@@ -1,0 +1,34 @@
+{
+  "revision": "2db1eef5e8616822681544bdf8d8941a159b6a6c",
+  "argv": [
+    "inspect",
+    "db",
+    "locks",
+    "--remote=abcdefghijklmnopqrst",
+    "--agent=no",
+    "--output-format",
+    "<format>"
+  ],
+  "cases": {
+    "json/login-role-rejected": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"DbConfigLoginRoleStatusError\",\"message\":\"unexpected login role status 403: {\\\"message\\\":\\\"fixture login role denied\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nInitialising login role...\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/pooler",
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "POST /v1/projects/abcdefghijklmnopqrst/cli/login-role"
+      ]
+    },
+    "stream-json/login-role-rejected": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"DbConfigLoginRoleStatusError\",\"message\":\"unexpected login role status 403: {\\\"message\\\":\\\"fixture login role denied\\\"}\"},\"timestamp\":\"2026-12-08T20:18:37.244Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nInitialising login role...\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/config/database/pooler",
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "POST /v1/projects/abcdefghijklmnopqrst/cli/login-role"
+      ]
+    }
+  }
+}

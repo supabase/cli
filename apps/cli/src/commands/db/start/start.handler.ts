@@ -39,8 +39,8 @@ export const dbStart = Effect.fn("db.start")(function* (flags: DbStartFlags) {
             "Omit --from-backup, or disable [experimental.stack] enabled to restore a Compose backup.",
         });
       }
-      const result = yield* stackEnsurePostgresOnlyStarted({ createSelected: true });
-      if (result === "already-running") {
+      const { status, warning } = yield* stackEnsurePostgresOnlyStarted({ createSelected: true });
+      if (status === "already-running") {
         if (output.format === "text") {
           yield* output.raw("Postgres database is already running.\n", "stderr");
         } else {
@@ -48,11 +48,10 @@ export const dbStart = Effect.fn("db.start")(function* (flags: DbStartFlags) {
             status: "already-running",
           });
         }
-        return;
-      }
-      if (output.format !== "text") {
+      } else if (output.format !== "text") {
         yield* output.success("Started local database.", { status: "started" });
       }
+      if (warning !== undefined) yield* output.warn(warning);
       return;
     }
 

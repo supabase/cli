@@ -31,7 +31,7 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClientError from "effect/http/HttpClientError";
 import { bitbucketCloneDir } from "../../command-internal/bitbucket-pipeline.ts";
 import { requireHostedMutationConsent } from "../../command-internal/hosted-consent/hosted-consent.ts";
-import { planGateFromResponse } from "../../command-internal/http-errors.ts";
+import { markPlanGateLink, planGateFromResponse } from "../../command-internal/http-errors.ts";
 import { Output } from "../output/output.service.ts";
 import { supabaseEnvStringWithProjectFallback } from "../../command-internal/supabase-env.ts";
 import { findGitRootPath } from "../git/git-root.ts";
@@ -98,15 +98,13 @@ interface FunctionsDeployFlags {
   readonly legacyBundle: boolean;
 }
 
-interface DeployFunctionsDependencies<ResolveError, ResolveRequirements> {
+interface DeployFunctionsDependencies {
   readonly api: ApiClient;
   /** `SUPABASE_API_MAX_RETRIES`; none keeps this command's own retries. */
   readonly apiMaxRetries: Option.Option<number>;
-  readonly cwd: string;
   readonly flagCwd: string;
   readonly projectRoot: string;
   readonly supabaseDir: string;
-  readonly dashboardUrl: string;
   /**
    * The CLI injects `functionsLocalConfigLoader` so this file never imports the
    * command tree directly — see {@link FunctionsLocalConfigLoader}.
@@ -114,16 +112,18 @@ interface DeployFunctionsDependencies<ResolveError, ResolveRequirements> {
   readonly localConfigLoader: FunctionsLocalConfigLoader;
   readonly rawArgs: ReadonlyArray<string>;
   readonly edgeRuntimeVersion: string;
-  readonly resolveProjectRef: Effect.Effect<string, ResolveError, ResolveRequirements>;
+  readonly projectRef: string;
+  readonly onUploadComplete?: (
+    slugs: ReadonlyArray<string>,
+    nothingToDeployMessage: Option.Option<string>,
+  ) => Effect.Effect<void>;
   /**
    * Optional shell-specific styling hooks. All default to identity (plain text); keeping them
    * injected keeps this shared module free of CLI-specific rendering.
-   * - `styleIdentifier`: the project ref in the stdout success line.
    * - `styleEmphasis`: the slug in the stderr `Bundling Function:` line and the functions dir in
    *   the no-functions error.
    * - `styleWarning`: the `WARNING:` token on the "Docker is not running" fallback line.
    */
-  readonly styleIdentifier?: (text: string) => string;
   readonly styleEmphasis?: (text: string) => string;
   readonly styleWarning?: (text: string) => string;
 }
@@ -1802,7 +1802,7 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
   if (response.status !== 201) {
     return yield* new FunctionsApiStatusError({
       status: response.status,
-      message: `unexpected deploy status ${response.status}: ${formatUnexpectedStatusBody(body)}`,
+      message: `unexpected deploy status ${response.status}: ${markPlanGateLink(formatUnexpectedStatusBody(body), response.status, body)}`,
       ...planGateFromResponse(response.status, body),
     });
   }
@@ -1894,7 +1894,7 @@ const bulkUpdateRemoteFunctions = Effect.fn("functions.deploy.bulkUpdateFunction
     }
     return yield* new FunctionsApiStatusError({
       status: response.status,
-      message: `unexpected bulk update status ${response.status}: ${body}`,
+      message: `unexpected bulk update status ${response.status}: ${markPlanGateLink(body, response.status, body)}`,
       ...planGateFromResponse(response.status, body),
     });
   }).pipe(
@@ -1976,7 +1976,7 @@ const upsertBundledFunction = Effect.fn("functions.deploy.upsertFunction")(funct
     }
     return yield* new FunctionsApiStatusError({
       status: response.status,
-      message: `unexpected ${action} function status ${response.status}: ${body}`,
+      message: `unexpected ${action} function status ${response.status}: ${markPlanGateLink(body, response.status, body)}`,
       notFoundIsInvalidInput: yield* Ref.get(shouldUpdateRef),
       ...planGateFromResponse(response.status, body),
     });
@@ -2462,28 +2462,17 @@ const requireDeployConsent = (toDeploy: ReadonlyArray<string>, toPrune: Readonly
     ],
   });
 
-export const deployFunctions = Effect.fn("functions.deploy")(function* <
-  ResolveError,
-  ResolveRequirements,
->(
+export const validateDeployInputs = Effect.fnUntraced(function* (
   flags: FunctionsDeployFlags,
-  dependencies: DeployFunctionsDependencies<ResolveError, ResolveRequirements>,
+  rawArgs: ReadonlyArray<string>,
 ) {
-  const output = yield* Output;
-  const path = yield* Path.Path;
-  const styleIdentifier = dependencies.styleIdentifier ?? ((text: string) => text);
-  const styleEmphasis = dependencies.styleEmphasis ?? ((text: string) => text);
   const commandPath = ["functions", "deploy"] as const;
   // Presence-based (true for `--use-api=false`, not just bare `--use-api`) — used only for
   // the mutual-exclusivity check below. Behavior branches (bundler routing, --jobs guard) key
   // off the resolved `flags.useApi` value instead.
-  const explicitUseApi = hasExplicitLongFlag(dependencies.rawArgs, commandPath, "use-api");
-  const explicitUseDocker = hasExplicitLongFlag(dependencies.rawArgs, commandPath, "use-docker");
-  const explicitLegacyBundle = hasExplicitLongFlag(
-    dependencies.rawArgs,
-    commandPath,
-    "legacy-bundle",
-  );
+  const explicitUseApi = hasExplicitLongFlag(rawArgs, commandPath, "use-api");
+  const explicitUseDocker = hasExplicitLongFlag(rawArgs, commandPath, "use-docker");
+  const explicitLegacyBundle = hasExplicitLongFlag(rawArgs, commandPath, "legacy-bundle");
 
   const changedModes = [
     explicitUseApi ? "use-api" : undefined,
@@ -2510,7 +2499,18 @@ export const deployFunctions = Effect.fn("functions.deploy")(function* <
     });
   }
 
-  const projectRef = yield* dependencies.resolveProjectRef;
+  return { useLocalBundler, jobs };
+});
+
+export const deployFunctions = Effect.fn("functions.deploy.sources")(function* (
+  flags: FunctionsDeployFlags,
+  dependencies: DeployFunctionsDependencies,
+  { useLocalBundler, jobs }: Effect.Success<ReturnType<typeof validateDeployInputs>>,
+) {
+  const output = yield* Output;
+  const path = yield* Path.Path;
+  const styleEmphasis = dependencies.styleEmphasis ?? ((text: string) => text);
+  const { projectRef } = dependencies;
   // `@supabase/config` merges the matching `[remotes.*]` block over the base config, so this
   // already reflects any remote function/edge_runtime overrides, through the same
   // `Config.Validate`/dotenv/env-override pipeline `start`/`stop`/`status` use (see
@@ -2579,8 +2579,6 @@ export const deployFunctions = Effect.fn("functions.deploy")(function* <
     noVerifyJwtOverride,
     configPath: context.configPath,
   });
-  const dashboardUrl = `${dependencies.dashboardUrl}/project/${projectRef}/functions`;
-
   const toDeploy = configs.filter((config) => config.enabled).map((config) => config.slug);
   const toPrune = flags.prune
     ? yield* findPruneCandidates(projectRef, configs, dependencies.api, dependencies.apiMaxRetries)
@@ -2600,10 +2598,7 @@ export const deployFunctions = Effect.fn("functions.deploy")(function* <
     Effect.as(Option.none<string>()),
     Effect.catchIf(
       (error): error is NoFunctionsToDeployError => error instanceof NoFunctionsToDeployError,
-      (error) =>
-        (output.format === "text" ? output.raw(`${error.message}\n`, "stderr") : Effect.void).pipe(
-          Effect.as(Option.some(error.message)),
-        ),
+      (error) => Effect.succeedSome(error.message),
     ),
   );
 
@@ -2642,27 +2637,11 @@ export const deployFunctions = Effect.fn("functions.deploy")(function* <
       })
     : yield* deployWithApi;
 
-  if (output.format === "text" && Option.isNone(nothingToDeployMessage)) {
-    // Joins the raw `slugs` list, not the deduped set, so `functions deploy foo foo` prints
-    // "foo, foo".
-    yield* output.raw(
-      `Deployed Functions on project ${styleIdentifier(projectRef)}: ${slugs.join(", ")}\n`,
-    );
-    yield* output.raw(`You can inspect your deployment in the Dashboard: ${dashboardUrl}\n`);
-  }
+  yield* dependencies.onUploadComplete?.(slugs, nothingToDeployMessage) ?? Effect.void;
 
   if (flags.prune) {
     yield* pruneFunctions(projectRef, toPrune, dependencies.api);
   }
 
-  if (output.format !== "text") {
-    yield* output.success(
-      Option.getOrElse(nothingToDeployMessage, () => "Deployed Functions."),
-      {
-        project_ref: projectRef,
-        functions: uniqueSlugs,
-        dashboard_url: dashboardUrl,
-      },
-    );
-  }
+  return { uniqueSlugs, nothingToDeployMessage };
 });

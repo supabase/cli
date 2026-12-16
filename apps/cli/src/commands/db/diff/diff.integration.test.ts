@@ -90,6 +90,7 @@ import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts"
 import {
   ProjectRefResolver,
   PROJECT_NOT_LINKED_MESSAGE,
+  PROJECT_NOT_LINKED_SUGGESTION,
 } from "../../../config/project-ref.service.ts";
 import {
   DbConfigIpv6Error,
@@ -169,8 +170,9 @@ interface SetupOpts {
   // `Option.none()` to exercise the config.toml/workdir-basename fallback.
   readonly projectId?: Option.Option<string>;
   // Simulates an unlinked workdir: the project-ref resolver fails with
-  // `ProjectRefNotLinkedError` absent an explicit `--remote=<ref>`.
-  readonly linkedFails?: boolean;
+  // `ProjectRefNotLinkedError` absent an explicit `--remote=<ref>`. "no-suggestion" mimics an
+  // auth or API failure, which the resolver raises without a hint.
+  readonly linkedFails?: "with-suggestion" | "no-suggestion";
   readonly resolveFailsWith?: DbConfigIpv6Error;
   // Per-differ-run `--json-diff` stdout, indexed by run order; falls back to `""`
   // once exhausted, so a single-run test only needs one element.
@@ -293,6 +295,7 @@ const runningStackApi = (projectRoot: string, shadowStartFailure?: string) => {
   const stack: Stack = {
     id: "b".repeat(64),
     services: { create: () => unused, get: () => Effect.succeed(database), list: unused },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
     apiTls: { get: Effect.undefined },
     credentials: { get: unused },
     composition: {
@@ -549,8 +552,13 @@ function setup(workdir: string, opts: SetupOpts = {}) {
             const resolved =
               Option.isSome(flagValue) && flagValue.value.length > 0
                 ? { ref: flagValue.value, source: "flag" as const, matchesLinkedRef: false }
-                : opts.linkedFails === true
-                  ? yield* new ProjectRefNotLinkedError({ message: PROJECT_NOT_LINKED_MESSAGE })
+                : opts.linkedFails !== undefined
+                  ? yield* new ProjectRefNotLinkedError({
+                      message: PROJECT_NOT_LINKED_MESSAGE,
+                      ...(opts.linkedFails === "with-suggestion"
+                        ? { suggestion: PROJECT_NOT_LINKED_SUGGESTION }
+                        : {}),
+                    })
                   : {
                       ref: opts.linkedRef ?? VALID_REF,
                       source: "file" as const,
@@ -846,7 +854,7 @@ describe("db diff", () => {
         "--label",
         "com.supabase.cli.project=test",
         "--label",
-        "com.docker.compose.project=test",
+        "com.docker.compose.project=supabase_test",
         "supabase_edge_runtime_test",
       ]);
     }).pipe(Effect.provide(s.layer));
@@ -2595,6 +2603,41 @@ describe("db diff", () => {
     }).pipe(Effect.provide(s.layer));
   });
 
+  it.effect.each([
+    { from: "remote", to: "migrations", flag: "--from" },
+    { from: "migrations", to: "remote", flag: "--to" },
+  ] as const)(
+    "explicit $flag=remote with no linked project suggests $flag=<ref>, not --remote",
+    ({ from, to, flag }) => {
+      const s = setup(tmp.current, { isLocal: false, linkedFails: "with-suggestion" });
+      return Effect.gen(function* () {
+        const error = yield* dbDiff(flags({ from: Option.some(from), to: Option.some(to) })).pipe(
+          Effect.flip,
+        );
+        expect(error).toMatchObject({
+          _tag: "ProjectRefNotLinkedError",
+          message: PROJECT_NOT_LINKED_MESSAGE,
+          suggestion: `Pass ${flag}=<ref>, or run supabase link <ref>.`,
+        });
+        expect(s.explicitDiffCalls).toEqual([]);
+      }).pipe(Effect.provide(s.layer));
+    },
+  );
+
+  it.effect("explicit --from=remote leaves a resolver error without a hint unchanged", () => {
+    const s = setup(tmp.current, { isLocal: false, linkedFails: "no-suggestion" });
+    return Effect.gen(function* () {
+      const error = yield* dbDiff(
+        flags({ from: Option.some("remote"), to: Option.some("migrations") }),
+      ).pipe(Effect.flip);
+      expect(error).toMatchObject({
+        _tag: "ProjectRefNotLinkedError",
+        message: PROJECT_NOT_LINKED_MESSAGE,
+      });
+      expect(error).not.toHaveProperty("suggestion");
+    }).pipe(Effect.provide(s.layer));
+  });
+
   it.effect("empty --from/--to (shell vars) fall through to the normal diff", () => {
     // `--from "" --to ""` is unset and runs the normal local diff, not an
     // unknown-target error.
@@ -3265,7 +3308,7 @@ describe("db diff", () => {
           expect(call?.network).toEqual({ _tag: "named", name: `supabase_network_${projectId}` });
           expect(call?.labels).toEqual({
             "com.supabase.cli.project": projectId,
-            "com.docker.compose.project": projectId,
+            "com.docker.compose.project": `supabase_${projectId.toLowerCase()}`,
           });
           expect(call?.extraHosts).toEqual(["host.docker.internal:host-gateway"]);
           // The differ's stderr is never teed to the parent terminal.

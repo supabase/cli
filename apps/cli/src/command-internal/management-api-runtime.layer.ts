@@ -25,6 +25,7 @@ import { TelemetryState } from "../telemetry/telemetry-state.service.ts";
 import { telemetryStateLayer } from "../telemetry/telemetry-state.layer.ts";
 import { CommandRuntime } from "../shared/runtime/command-runtime.service.ts";
 import { commandRuntimeLayer } from "../shared/runtime/command-runtime.layer.ts";
+import { recordFailureBeforeHandler } from "../telemetry/command-telemetry.ts";
 
 function managementApiRuntimeParts(subcommand: ReadonlyArray<string>) {
   const settings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
@@ -44,14 +45,19 @@ function managementApiRuntimeParts(subcommand: ReadonlyArray<string>) {
 }
 
 export function managementApiRuntime(subcommand: ReadonlyArray<string>) {
-  const { settings, credentials, cache, runtime } = managementApiRuntimeParts(subcommand);
+  const { settings, httpClient, credentials, cache, runtime } =
+    managementApiRuntimeParts(subcommand);
   const platformApi = commandPlatformApiLayer.pipe(
     Layer.provide(Layer.fresh(FetchHttpClient.layer)),
     Layer.provide(dohFetchLayer),
   );
   const factory = commandPlatformApiFactoryFromApiLayer.pipe(Layer.provide(platformApi));
   return {
-    required: Layer.merge(platformApi, projectRefLayer.pipe(Layer.provide(factory))),
+    required: Layer.mergeAll(
+      httpClient,
+      platformApi,
+      projectRefLayer.pipe(Layer.provideMerge(factory)),
+    ),
     // Cache and accounting run after delivery and share identity with the handler.
     // Do not put resources that require pre-delivery release in this layer.
     completion: Layer.mergeAll(
@@ -119,6 +125,9 @@ export function managementApiRuntimeLayer(subcommand: ReadonlyArray<string>) {
     // Exposed at the top level so handlers can log a swallowed, non-fatal error directly
     // (e.g. `secrets set`).
     debugLoggerLayer,
+  ).pipe(
+    Layer.tapCause((cause) => recordFailureBeforeHandler(cause)),
+    Layer.provide(runtime),
   );
 
   // Compile-time guarantee that the merged layer exposes every service a Management-API handler

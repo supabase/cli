@@ -367,6 +367,7 @@ const leafOf = (entry: ApiCommandEntry) => {
         withCommandTelemetry({
           flags,
           config: telemetryConfig,
+          aliasConfig: config,
           outputFormats: GLOBAL_OUTPUT_FORMATS,
         }),
         withJsonErrorHandling,

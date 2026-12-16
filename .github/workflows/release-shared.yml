@@ -408,7 +408,23 @@ jobs:
 
       # Lets installers such as aqua and mise verify each asset with `gh attestation verify`; the
       # unversioned tarball aliases share their versioned twin's digest, so they are covered too.
+      # Sigstore's transparency log sometimes answers 500, so a failed attempt gets one retry.
       - name: Attest release assets
+        id: attest
+        continue-on-error: true
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/supabase_${{ inputs.version }}_*
+            dist/checksums.txt
+            install
+
+      - name: Wait for the transparency log to recover
+        if: steps.attest.outcome == 'failure'
+        run: sleep 30
+
+      - name: Retry attesting release assets
+        if: steps.attest.outcome == 'failure'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
@@ -428,7 +444,7 @@ jobs:
 
       - name: Sync stable release to Linear
         if: ${{ inputs.channel == 'stable' && env.LINEAR_CLI_STABLE_RELEASE_ACCESS_KEY != '' }}
-        uses: linear/linear-release-action@cfd42077dccdc0c26a38589934e2aa11046f57b7 # v0
+        uses: linear/linear-release-action@7c338db3f9f3930c39ad7931e80ff25d4271ba92 # v0
         with:
           access_key: ${{ env.LINEAR_CLI_STABLE_RELEASE_ACCESS_KEY }}
           version: v${{ inputs.version }}
@@ -439,7 +455,7 @@ jobs:
 
       - name: Sync beta release to Linear
         if: ${{ inputs.channel == 'beta' && env.LINEAR_CLI_BETA_RELEASE_ACCESS_KEY != '' }}
-        uses: linear/linear-release-action@cfd42077dccdc0c26a38589934e2aa11046f57b7 # v0
+        uses: linear/linear-release-action@7c338db3f9f3930c39ad7931e80ff25d4271ba92 # v0
         with:
           access_key: ${{ env.LINEAR_CLI_BETA_RELEASE_ACCESS_KEY }}
           version: v${{ inputs.version }}

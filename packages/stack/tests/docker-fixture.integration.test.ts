@@ -17,7 +17,7 @@ const query = (endpoint: BackendEndpoint, statement: string) =>
     Effect.gen(function* () {
       const services = yield* Layer.build(
         PgClient.layer({
-          host: endpoint.kind === "unix" ? endpoint.path : endpoint.host,
+          host: endpoint.host,
           port: endpoint.port,
           database: "postgres",
           username: "supabase_admin",
@@ -78,6 +78,7 @@ describe.runIf(testEngine === "docker")(
               root,
               cacheRoot: `${root}/cache`,
               runtime: "docker",
+              claimNativePort: () => Effect.succeed(true),
               engineTarget,
             });
           const [first, second] = yield* Effect.all([make(firstRoot), make(secondRoot)]);

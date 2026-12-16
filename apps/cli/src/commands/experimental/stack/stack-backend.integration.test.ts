@@ -304,6 +304,17 @@ enabled = true
     );
   });
 
+  it.effect("keeps the stack selected when a heap limit is not a number yet", () => {
+    return withServices(
+      Effect.gen(function* () {
+        const root = yield* project(
+          '[experimental.stack]\nenabled = true\n\n[experimental.stack.pgmeta]\nheap_mb = "env(PGMETA_HEAP)"\n',
+        );
+        expect(yield* resolve({ args: ["start"], cwd: root, env: {} })).toBe("stack");
+      }),
+    );
+  });
+
   it.effect("prefers config.json when both config formats exist", () => {
     return withServices(
       Effect.gen(function* () {

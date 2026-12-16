@@ -292,19 +292,31 @@ layer(BunServices.layer)("startStackEdgeRuntimeContainer", (it) => {
   );
 
   it.effect(
-    "stamps its own com.supabase.cli.workdir label so a later stop from a different cwd can reclaim this container's staged-secret directory",
+    "labels its workdir, so a stop from another cwd can reclaim its staged secrets, and its Compose service, so Docker Desktop's group Stop finds it",
     () =>
       Effect.gen(function* () {
         const mock = mockDockerSpawner();
         const out = mockOutput();
 
-        yield* startStackEdgeRuntimeContainer(baseInput(tempWorkdir.current)).pipe(
+        yield* startStackEdgeRuntimeContainer({
+          ...baseInput(tempWorkdir.current),
+          projectId: "My_Proj",
+        }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, mock.spawner),
           Effect.provide(out.layer),
         );
 
-        const runCall = mock.runCall;
-        expect(runCall.args).toContain(`com.supabase.cli.workdir=${tempWorkdir.current}`);
+        const args = mock.runCall.args;
+        expect(args.filter((_, index) => args[index - 1] === "--label")).toEqual(
+          expect.arrayContaining([
+            `com.supabase.cli.workdir=${tempWorkdir.current}`,
+            "com.supabase.cli.project=My_Proj",
+            "com.docker.compose.project=supabase_my_proj",
+            "com.docker.compose.service=edge_runtime",
+            "com.docker.compose.oneoff=False",
+            "com.docker.compose.config-hash=supabase-cli",
+          ]),
+        );
       }),
   );
 

@@ -629,7 +629,7 @@ describe("config check units first-error text, pinned per pipeline", () => {
 
       expect(d).toBe("Missing required field in config: db.port");
       expect(l).toBe(
-        "failed to read signing keys: ENOENT: no such file or directory, open '<workdir>/supabase/nope.json'",
+        "failed to read signing keys: ENOENT: no such file or directory, open '<workdir>/supabase/nope.json'. Run `supabase gen signing-key --append` to create it.",
       );
     }),
   );

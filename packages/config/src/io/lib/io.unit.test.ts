@@ -2603,6 +2603,23 @@ project_id = "stagingrefaaaaaaaaaa"
     expect(() => decode({ experimental: { orioledb_version: "17.0.1.084-orioledb" } })).toThrow();
   });
 
+  test("the config schema bounds heap_mb and accepts it only for pg-meta, Storage and Studio", () => {
+    const decode = (toml: string) =>
+      Schema.decodeSync(CliConfigSchema)(SmolToml.parse(toml), {
+        onExcessProperty: "error",
+      });
+    expect(
+      decode("[experimental.stack]\nenabled = true\n[experimental.stack.pgmeta]\nheap_mb = 1024\n")
+        .experimental.stack,
+    ).toEqual({ enabled: true, pgmeta: { heap_mb: 1024 } });
+    for (const heap of ["63", "65537", "1.5", '"1GiB"']) {
+      expect(() => decode(`[experimental.stack.studio]\nheap_mb = ${heap}\n`)).toThrow(
+        /\["studio"\]\["heap_mb"\]/u,
+      );
+    }
+    expect(() => decode("[experimental.stack.auth]\nheap_mb = 1024\n")).toThrow(/auth/u);
+  });
+
   test.each([
     {
       name: "[inbucket] whatever its contents",

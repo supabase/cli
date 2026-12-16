@@ -2,14 +2,11 @@ import { Effect, Schedule } from "effect";
 import type * as HttpClientError from "effect/http/HttpClientError";
 
 import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
+import { DebugFlag } from "../../command-internal/global-flags.ts";
 import { sanitizeErrorBody } from "../../command-internal/http-errors.ts";
 import { Output } from "../../shared/output/output.service.ts";
 import { BootstrapHealthError } from "./bootstrap.errors.ts";
-import {
-  BOOTSTRAP_MAX_RETRIES,
-  bootstrapBackoff,
-  bootstrapRetryNotify,
-} from "./bootstrap.retry.ts";
+import { bootstrapBackoff, bootstrapRetrySchedule } from "./bootstrap.retry.ts";
 
 export const waitForProjectHealth = Effect.fn("bootstrap.waitHealthy")(function* (
   projectRef: string,
@@ -18,7 +15,8 @@ export const waitForProjectHealth = Effect.fn("bootstrap.waitHealthy")(function*
 ) {
   const api = yield* CommandPlatformApi;
   const output = yield* Output;
-  const notify = yield* bootstrapRetryNotify;
+  const debug = yield* DebugFlag;
+  const retry = bootstrapRetrySchedule({ schedule, debug, output });
   yield* Effect.gen(function* () {
     if (output.format === "text") yield* output.raw("Checking project health...\n", "stderr");
     const services = yield* api.v1
@@ -44,11 +42,7 @@ export const waitForProjectHealth = Effect.fn("bootstrap.waitHealthy")(function*
           message: `Service not healthy: ${service.name} (${service.status})`,
         });
     }
-  }).pipe(
-    Effect.withTracerEnabled(false),
-    notify,
-    Effect.retry({ schedule, times: BOOTSTRAP_MAX_RETRIES }),
-  );
+  }).pipe(Effect.withTracerEnabled(false), Effect.retry(retry));
 });
 
 const healthTransportError = (cause: unknown) =>

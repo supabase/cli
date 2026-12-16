@@ -7,15 +7,12 @@ import type { DbSession } from "./db-connection.service.ts";
 import {
   createMigrationTable,
   createSeedTable,
-  findPendingMigrations,
   listRemoteMigrations,
   reconcileMigrations,
   resolveMigrationFile,
   suggestMigrationRepair,
   suggestRevertHistory,
 } from "./migration-history.ts";
-
-const mig = (version: string) => `supabase/migrations/${version}_test.sql`;
 
 /** Minimal session whose `query` fails with the given error. */
 const failingSession = (error: DbExecError): DbSession => ({
@@ -181,50 +178,6 @@ describe("listRemoteMigrations (suppress only undefined_table)", () => {
       expect(Exit.isFailure(exit)).toBe(true);
     }),
   );
-});
-
-describe("findPendingMigrations", () => {
-  it("returns the local paths after the remote count when in sync", () => {
-    const local = ["0", "1", "2"].map(mig);
-    const result = findPendingMigrations(local, ["0"]);
-    expect(result).toEqual({ kind: "pending", paths: [mig("1"), mig("2")] });
-  });
-
-  it("is up to date when an 8-digit and a 14-digit version share a prefix (#6036)", () => {
-    const local = ["20260420010000", "20260420"].map(mig);
-    const result = findPendingMigrations(local, ["20260420", "20260420010000"]);
-    expect(result).toEqual({ kind: "pending", paths: [] });
-  });
-
-  it("flags out-of-order local migrations as missing-remote", () => {
-    // local [0,1,2,3], remote [0,2] → unapplied [1] (1 sits before applied 2).
-    const local = ["20221201000000", "20221201000001", "20221201000002", "20221201000003"].map(mig);
-    const result = findPendingMigrations(local, ["20221201000000", "20221201000002"]);
-    expect(result).toEqual({ kind: "missing-remote", paths: [mig("20221201000001")] });
-  });
-
-  it("flags a remote version absent from local as missing-local", () => {
-    // local [0,2], remote [0,1,2,3,4] → missing [1,3,4].
-    const local = ["20221201000000", "20221201000002"].map(mig);
-    const result = findPendingMigrations(local, [
-      "20221201000000",
-      "20221201000001",
-      "20221201000002",
-      "20221201000003",
-      "20221201000004",
-    ]);
-    expect(result).toEqual({
-      kind: "missing-local",
-      versions: ["20221201000001", "20221201000003", "20221201000004"],
-    });
-  });
-
-  it("prefers missing-local when both missing-local and missing-remote occur", () => {
-    // local [0,1,2,3], remote [2,4] → unapplied [0,1,3] but remote 4 missing → missing-local [4].
-    const local = ["20221201000000", "20221201000001", "20221201000002", "20221201000003"].map(mig);
-    const result = findPendingMigrations(local, ["20221201000002", "20221201000004"]);
-    expect(result).toEqual({ kind: "missing-local", versions: ["20221201000004"] });
-  });
 });
 
 describe("suggestMigrationRepair", () => {

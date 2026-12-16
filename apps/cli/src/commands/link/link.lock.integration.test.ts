@@ -31,7 +31,10 @@ import { cliConfigValuesTestLayer } from "../../../tests/helpers/config-values-l
 import { projectStateModeLayer } from "../../shared/config/project-state-mode.ts";
 import { ExperimentalFlag } from "../../command-internal/global-flags.ts";
 import { stackUpdate } from "../experimental/stack/update/update.handler.ts";
-import { link } from "./link.handler.ts";
+import { commandProjectLayer } from "../../command-internal/command-project.service.ts";
+import { link as linkHandler } from "./link.handler.ts";
+
+const link = (flags: LinkFlags) => linkHandler(flags).pipe(Effect.provide(commandProjectLayer));
 import type { LinkFlags } from "./link.command.ts";
 
 const BRANCH_REF = "branchprojectrefabcd";
@@ -235,7 +238,7 @@ const runLink = (
   const out = mockOutput({ format });
   return withConfigEnv(env(world), link(linkFlags)).pipe(
     Effect.provide(layerFor(world, out)),
-    Effect.as(out),
+    Effect.map(({ output }) => Object.assign(out, { result: output })),
   );
 };
 
@@ -373,8 +376,7 @@ describe("link records hosted versions in the stack lock", () => {
       expect(services.storage.linked).toBeUndefined();
       expect(services.rest.resolution).toBe("resolved");
       expect(warnings(out).join("\n")).toContain("storage: the platform does not report");
-      const success = out.messages.find(({ type }) => type === "success");
-      expect(success?.data).toMatchObject({
+      expect(out.result).toMatchObject({
         project_ref: VALID_REF,
         lock: {
           file: "supabase/supabase.lock",
@@ -390,6 +392,31 @@ describe("link records hosted versions in the stack lock", () => {
           ]),
         },
       });
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
+  it.live("takes the bundled pin when the hosted version has no published release", () =>
+    Effect.gen(function* () {
+      const world = yield* startWorld;
+      world.tenant.rest = {
+        status: 200,
+        body: JSON.stringify({ info: { version: "17.1 (abc123)" } }),
+      };
+
+      const out = yield* runLink(world);
+
+      const services = yield* readServices(world.workdir);
+      expect(services.rest).toMatchObject({
+        resolution: "unpublished",
+        linked: { version: "v17.1" },
+        resolved: {
+          upstreamVersion: selection.rest.upstreamVersion,
+          revision: selection.rest.revision,
+        },
+      });
+      expect(warnings(out).join("\n")).toContain(
+        "rest: hosted 17.1 is not published by slim-services; using the bundled",
+      );
     }).pipe(Effect.provide(BunServices.layer)),
   );
 

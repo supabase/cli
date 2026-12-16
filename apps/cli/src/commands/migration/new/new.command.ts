@@ -28,12 +28,13 @@ export const migrationNewCommand = Command.make("new", config).pipe(
   Command.withShortDescription("Create an empty migration script"),
   withPermissions({ operations: [] }),
   withManagedHandler({
+    config,
     output: MigrationNewResult,
     handler: migrationNew,
     runtime: migrationNewRuntime,
     hooks: {
       onResultReady: ({ hookData }, { ux }) =>
-        ux.writeStdoutLine(createdMessage(hookData.displayPath)),
+        ux.writeStdoutLine(() => createdMessage(hookData.displayPath)),
     },
   }),
   withTargetPolicy({ group: "local-only", consent: "none" }),

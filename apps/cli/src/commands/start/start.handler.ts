@@ -25,6 +25,7 @@ import { TelemetryState } from "../../telemetry/telemetry-state.service.ts";
 import { resolveStudioApiUrl } from "../../command-internal/api-url.ts";
 import { isBitbucketPipeline } from "../../command-internal/bitbucket-pipeline.ts";
 import { aqua, yellow } from "../../command-internal/colors.ts";
+import { containerLoopbackRejection } from "../../command-internal/stack-listen-address.ts";
 import {
   apiTlsCertReadErrorMessage,
   apiTlsKeyReadErrorMessage,
@@ -143,7 +144,7 @@ import {
   createContainer,
   type ContainerOpts,
 } from "../../command-internal/db-bootstrap/container-lifecycle.ts";
-import { ensureImagesCached } from "../../command-internal/db-bootstrap/image-prepull.ts";
+import { ensurePinnedImagesCached } from "../../command-internal/db-bootstrap/image-prepull.ts";
 import {
   awaitDockerHealthSettled,
   HealthCheckTimeoutSeconds,
@@ -458,6 +459,9 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       context.resolvedConfig.hasConfigFile ? context.resolvedConfig.loaded.path : undefined,
     ).pipe(Effect.mapError(startConfigError));
     const { config, projectId, projectEnvValues } = context;
+    // Docker publishes every port on every interface, so a loopback-only request cannot be met.
+    const loopback = containerLoopbackRejection(config.local?.listen_address);
+    if (loopback !== undefined) return yield* new StartInvalidConfigError(loopback);
     const configFile = configFileRefOf(path, cliSettings.workdir, context.resolvedConfig);
     // Resolved here (project `.env` aware) so it can be threaded through to `startDatabase`'s
     // own `setup.experimental` below.
@@ -777,14 +781,22 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
       : undefined;
     // Pre-pull only touches non-excluded services; the one-shot setup-job images are resolved
     // lazily, only when the fresh-DB setup job actually runs.
-    const resolvedImages = yield* ensureImagesCached(
+    const { resolved: resolvedImages, fellBack } = yield* ensurePinnedImagesCached(
       spawner,
       [
         postgresImage,
         ...imagePlan.map((entry) => entry.image),
         ...(edgeRuntimeDefaultImage !== undefined ? [edgeRuntimeDefaultImage] : []),
       ],
+      imagePlan.flatMap((entry) => entry.fallback ?? []),
       projectEnvValues,
+    );
+    // A service that fell back to its bundled image starts without its pin, so the one-shot
+    // setup jobs below use the same image instead of pulling the unpublished pin again.
+    const setupServiceVersionOverrides = Object.fromEntries(
+      Object.entries(serviceVersionOverrides).filter(
+        ([service]) => !fellBack.some((fallen) => fallen === service),
+      ),
     );
     const resolveImage = (image: string) => resolvedImages.get(image) ?? image;
     /* Docker creates a missing bind source, but `podman create -v` rejects it. */
@@ -1289,7 +1301,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
           realtimeEnabledForSetup,
           storageEnabledForSetup,
           authEnabledForSetup,
-          serviceVersionOverrides,
+          serviceVersionOverrides: setupServiceVersionOverrides,
           projectEnvValues,
           debug: bringUpDebug,
         },

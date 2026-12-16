@@ -349,6 +349,7 @@ LoginCryptoError
 LoginDecryptError
 LoginFailedError
 LoginMissingTokenError
+LoginRelaySessionError
 LoginSaveTokenError
 LoginVerificationError
 LogoutCancelledError
@@ -594,6 +595,12 @@ TestDbRunError
 TestNewFileExistsError
 TestNewInvalidNameError
 TestNewWriteError
+TracesInvalidTraceIdError
+TracesMissingTraceIdError
+TracesNetworkError
+TracesNotFoundError
+TracesOutputFlagUnsupportedError
+TracesUnexpectedStatusError
 UnknownComputeExposureError
 UnknownComputeRuntimeError
 UnknownComputeSecretsScopeError
