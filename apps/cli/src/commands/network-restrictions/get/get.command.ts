@@ -19,6 +19,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { networkRestrictionsGet } from "./get.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -27,6 +28,14 @@ const config = {
 export type NetworkRestrictionsGetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const networkRestrictionsGetCommand = Command.make("get", config).pipe(
+  withSearchHints({
+    intents: [
+      "see which IP ranges are allowed to connect to my database",
+      "show the current IP allow list",
+      "check if network restrictions are enabled",
+    ],
+    keywords: ["allowlist"],
+  }),
   withSidebar({ title: "Retrieve network restrictions" }),
   Command.withDescription("Get the current network restrictions."),
   Command.withShortDescription("Get the current network restrictions"),

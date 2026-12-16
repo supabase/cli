@@ -13,6 +13,7 @@ import { managementApiRuntimeLayer } from "../../../command-internal/management-
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { ssoInfo } from "./info.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -20,6 +21,14 @@ const config = {
 export type SsoInfoFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const ssoInfoCommand = Command.make("info", config).pipe(
+  withSearchHints({
+    intents: [
+      "get the ACS URL and entity ID to give my identity provider",
+      "values to paste into my identity provider when configuring SAML",
+      "service provider details for SSO setup",
+    ],
+    keywords: ["acs url", "entity id", "sp metadata"],
+  }),
   withSidebar({ title: "See your project's SSO information" }),
   Command.withDescription(
     "Returns all of the important SSO information necessary for your project to be registered with a SAML 2.0 compatible identity provider.",

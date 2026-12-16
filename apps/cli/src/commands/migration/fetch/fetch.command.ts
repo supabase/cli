@@ -15,12 +15,21 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = targetFlags({ subject: "database", dbUrl: true });
 
 export type MigrationFetchFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const migrationFetchCommand = Command.make("fetch", config).pipe(
+  withSearchHints({
+    intents: [
+      "get migration files that exist on the remote project but not locally",
+      "recover migration sql from the remote history table",
+      "download missing migrations",
+    ],
+    keywords: ["recover", "missing migrations"],
+  }),
   Command.withDescription("Fetch migration files from history table."),
   Command.withShortDescription("Fetch migration files from history table"),
   Command.withHandler((flags) =>

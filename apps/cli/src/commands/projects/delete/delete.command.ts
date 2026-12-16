@@ -8,6 +8,7 @@ import { managementApiRuntimeLayer } from "../../../command-internal/management-
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { projectsDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ref: Argument.String("ref").pipe(
@@ -18,6 +19,10 @@ const config = {
 export type ProjectsDeleteFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const projectsDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: ["permanently remove a hosted project", "tear down a project I no longer need"],
+    keywords: ["destroy", "remove project"],
+  }),
   Command.withDescription("Delete a Supabase project."),
   Command.withShortDescription("Delete a project"),
   Command.withExamples([

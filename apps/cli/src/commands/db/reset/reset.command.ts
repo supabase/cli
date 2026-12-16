@@ -17,6 +17,7 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
@@ -44,6 +45,14 @@ const config = {
 export type DbResetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const dbResetCommand = Command.make("reset", config).pipe(
+  withSearchHints({
+    intents: [
+      "wipe my local database and start fresh",
+      "rebuild the database from my migrations and seed data",
+      "get back to a clean state after local experiments",
+    ],
+    keywords: ["wipe", "fresh", "seed", "recreate", "drop schemas"],
+  }),
   withSidebar({ title: "Reset local database" }),
   Command.withDescription("Resets a database to current migrations."),
   Command.withShortDescription("Resets a database to current migrations"),

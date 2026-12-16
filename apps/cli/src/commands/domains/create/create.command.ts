@@ -14,6 +14,7 @@ import { domainsCreate } from "./create.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -35,6 +36,14 @@ const managementApiLayer = managementApiRuntimeLayer(COMMAND_PATH);
 export type DomainsCreateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const domainsCreateCommand = Command.make("create", config).pipe(
+  withSearchHints({
+    intents: [
+      "register my own domain name for the project",
+      "start setting up a custom hostname",
+      "get the DNS records I need to add for my domain",
+    ],
+    keywords: ["cname"],
+  }),
   Command.withDescription(
     "Create a custom hostname for your Supabase project. Expects your custom hostname to have a CNAME record to your Supabase project's subdomain.",
   ),

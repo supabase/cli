@@ -6,11 +6,16 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { telemetryDisable } from "./disable.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {};
 export type TelemetryDisableFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const telemetryDisableCommand = Command.make("disable", config).pipe(
+  withSearchHints({
+    intents: ["stop the CLI sending usage data", "opt out of analytics", "turn off usage tracking"],
+    keywords: ["opt out", "analytics", "tracking"],
+  }),
   Command.withDescription("Disable CLI telemetry."),
   Command.withShortDescription("Disable telemetry"),
   withPermissions({ operations: [] }),

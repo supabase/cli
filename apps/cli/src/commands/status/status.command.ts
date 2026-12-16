@@ -22,6 +22,10 @@ import { status } from "./status.handler.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import {
+  type SearchHintsInput,
+  withSearchHints,
+} from "../../command-search/surface/search-hints.ts";
 
 // String-slice flags: each occurrence is CSV-split and accumulated across repeats,
 // so `--override-name a=1,b=2` is two overrides, not one. Malformed CSV fails at parse time.
@@ -61,7 +65,18 @@ const statusRuntimeLayer = Layer.mergeAll(
   commandRuntimeLayer(["status"]),
 );
 
+/** Shared with the stack backend's top-level `status` alias. */
+export const statusSearchHints = {
+  intents: [
+    "get local api url, anon key and database url",
+    "check whether the local stack is running",
+    "print local connection details and keys",
+  ],
+  keywords: ["urls", "keys", "running", "anon key"],
+} satisfies SearchHintsInput;
+
 export const statusCommand = Command.make("status", config).pipe(
+  withSearchHints(statusSearchHints),
   withSidebar({ category: "general", title: "Retrieve container status" }),
   Command.withDescription("Show status of local Supabase containers."),
   Command.withShortDescription("Show status of local Supabase containers"),

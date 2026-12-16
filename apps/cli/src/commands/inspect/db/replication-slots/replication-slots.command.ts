@@ -12,11 +12,20 @@ import {
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-search/surface/search-hints.ts";
 
 export const inspectDbReplicationSlotsCommand = Command.make(
   "replication-slots",
   INSPECT_DB_FLAGS,
 ).pipe(
+  withSearchHints({
+    intents: [
+      "check logical replication lag",
+      "find stuck or inactive replication slots",
+      "replication slot is retaining WAL and filling disk",
+    ],
+    keywords: ["slot", "realtime"],
+  }),
   withSidebar({ title: "Show information about replication slots" }),
   Command.withDescription("Show information about replication slots on the database."),
   Command.withShortDescription("Show replication slots"),

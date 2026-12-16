@@ -11,8 +11,17 @@ import {
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-search/surface/search-hints.ts";
 
 export const inspectDbXidAgeCommand = Command.make("xid-age", INSPECT_DB_FLAGS).pipe(
+  withSearchHints({
+    intents: [
+      "check for transaction ID wraparound risk",
+      "find tables close to xid wraparound",
+      "database refusing writes because of wraparound",
+    ],
+    keywords: ["wraparound", "xid", "freeze", "txid"],
+  }),
   Command.withDescription(
     "Lists user tables with their transaction ID (XID) age, oldest first. " +
       "Transactions remaining is the headroom to a 2 billion threshold, below PostgreSQL's ~2.1 billion wraparound limit. " +

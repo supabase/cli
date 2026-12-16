@@ -13,8 +13,17 @@ import { dbTestCommand } from "./test/test.command.ts";
 import { dbBranchCommand } from "./branch/branch.command.ts";
 import { dbRemoteCommand } from "./remote/remote.command.ts";
 import { dbSchemaCommand } from "./schema/schema.command.ts";
+import { withSearchHints } from "../../command-search/surface/search-hints.ts";
 
 export const dbCommand = Command.make("db").pipe(
+  withSearchHints({
+    intents: [
+      "work with the Postgres database schema and data",
+      "change my tables and sync them with the hosted project",
+      "database tasks for local or remote Postgres",
+    ],
+    keywords: ["postgres", "sql", "schema"],
+  }),
   withSidebar({ category: "database" }),
   Command.withDescription("Manage Postgres databases."),
   Command.withShortDescription("Manage databases"),

@@ -19,6 +19,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { networkBansGet } from "./get.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -27,6 +28,14 @@ const config = {
 export type NetworkBansGetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const networkBansGetCommand = Command.make("get", config).pipe(
+  withSearchHints({
+    intents: [
+      "list blocked IP addresses for the project database",
+      "check whether my IP got banned",
+      "why can't I connect to my database after wrong password attempts",
+    ],
+    keywords: ["banned ips"],
+  }),
   withSidebar({ title: "Retrieve network bans" }),
   Command.withDescription("Get the current network bans."),
   Command.withShortDescription("Get the current network bans"),

@@ -10,6 +10,7 @@ import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.lay
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { topicSlugs } from "../content/topics.ts";
 import { skillDisplay } from "./display.handler.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   topic: Argument.String("topic").pipe(
@@ -29,6 +30,14 @@ export const skillDisplayHandler = (flags: SkillDisplayFlags) =>
   );
 
 export const skillDisplayCommand = Command.make("display", config).pipe(
+  withSearchHints({
+    intents: [
+      "print the CLI usage guide for my AI agent",
+      "show the markdown instructions for AI assistants",
+      "read the agent skill topic for this CLI version",
+    ],
+    keywords: ["ai agent", "llm"],
+  }),
   withSidebar({ title: "Print agent guidance" }),
   Command.withDescription(
     "Print agent guidance for the installed CLI version. Prints markdown; with --output-format json or stream-json the document is returned in a `markdown` field.",

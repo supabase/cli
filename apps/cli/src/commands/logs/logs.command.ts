@@ -24,6 +24,7 @@ import { logsTerminalLayer } from "./logs.browser.ts";
 import { logsClipboardLayer } from "./logs.clipboard.ts";
 import { logs } from "./logs.handler.ts";
 import { logsSourcesDelivery, sourcesConfig, stackFlags } from "./logs.sources.ts";
+import { withSearchHints } from "../../command-search/surface/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "log source", dbUrl: false }),
@@ -121,6 +122,15 @@ const logsReadFlags = [
 
 export const logsCommandFor = () =>
   Command.make("logs", config).pipe(
+    withSearchHints({
+      intents: [
+        "view postgres, auth and edge function logs",
+        "debug errors from my project or local stack",
+        "search recent logs",
+        "query logs with SQL",
+      ],
+      keywords: ["edge logs"],
+    }),
     withSidebar({ category: "logs" }),
     Command.annotate(OptionalSubcommand, true),
     Command.withDescription(
@@ -167,6 +177,14 @@ export const logsCommandFor = () =>
     }),
     Command.withSubcommands([
       Command.make("sources", sourcesConfig).pipe(
+        withSearchHints({
+          intents: [
+            "see which services I can read logs from",
+            "list valid values for the --service flag",
+            "what log sources exist",
+          ],
+          keywords: ["services", "log filters"],
+        }),
         Command.withDescription(
           "List supported sources and filters. Hosted entries describe capabilities and do not imply that rows exist. Local entries list retained stack instances. Use --output-format json|stream-json for structured output; -o/--output is unsupported.",
         ),

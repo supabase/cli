@@ -12,8 +12,17 @@ import {
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-search/surface/search-hints.ts";
 
 export const inspectDbTableStatsCommand = Command.make("table-stats", INSPECT_DB_FLAGS).pipe(
+  withSearchHints({
+    intents: [
+      "see how big each table is",
+      "find the largest tables",
+      "estimate row counts per table",
+    ],
+    keywords: ["table size", "row count", "largest tables"],
+  }),
   withSidebar({ title: "Show sizes of individual tables" }),
   Command.withDescription("Show combined table size, index size, and estimated row count."),
   Command.withShortDescription("Show table stats"),

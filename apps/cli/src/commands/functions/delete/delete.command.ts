@@ -16,6 +16,7 @@ import { functionsDelete, resolveFunctionsDeleteProject } from "./delete.handler
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   functionName: Argument.String("Function name").pipe(
@@ -46,6 +47,14 @@ export const deleteExecution = {
 };
 
 export const functionsDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: [
+      "remove an edge function from the hosted project",
+      "undeploy a function",
+      "take a function offline",
+    ],
+    keywords: ["undeploy", "remove"],
+  }),
   withSidebar({ title: "Delete a function" }),
   Command.withDescription(
     "Delete a Function from the linked Supabase project. This does NOT remove the Function locally.",

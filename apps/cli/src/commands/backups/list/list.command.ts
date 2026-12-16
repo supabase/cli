@@ -28,6 +28,7 @@ import {
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -66,6 +67,14 @@ export const backupsListDelivery = {
 };
 
 export const backupsListCommand = Command.make("list", config).pipe(
+  withSearchHints({
+    intents: [
+      "see available database backups",
+      "check which restore points exist",
+      "find the earliest and latest point to recover to",
+    ],
+    keywords: ["restore points"],
+  }),
   withSidebar({ title: "List available physical backups" }),
   Command.withDescription("Lists available physical backups"),
   Command.withShortDescription("Lists available physical backups"),

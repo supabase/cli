@@ -12,6 +12,7 @@ import { backupsRestore } from "./restore.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -25,6 +26,14 @@ const config = {
 export type BackupsRestoreFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const backupsRestoreCommand = Command.make("restore", config).pipe(
+  withSearchHints({
+    intents: [
+      "roll my database back to an earlier point in time",
+      "undo a bad change by going back to a past timestamp",
+      "recover the project from a Unix epoch recovery time",
+    ],
+    keywords: ["pitr", "point-in-time recovery", "rollback", "recovery", "epoch"],
+  }),
   Command.withDescription("Restore to a specific timestamp using PITR"),
   Command.withShortDescription("Restore to a specific timestamp using PITR"),
   Command.withExamples([

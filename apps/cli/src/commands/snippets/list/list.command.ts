@@ -12,6 +12,7 @@ import { managementApiRuntimeLayer } from "../../../command-internal/management-
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { snippetsList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -19,6 +20,14 @@ const config = {
 export type SnippetsListFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const snippetsListCommand = Command.make("list", config).pipe(
+  withSearchHints({
+    intents: [
+      "see saved SQL queries from the dashboard",
+      "list SQL editor snippets of the project",
+      "find the id of a saved query",
+    ],
+    keywords: ["saved queries"],
+  }),
   Command.withDescription("List all SQL snippets of the linked project."),
   Command.withShortDescription("List all SQL snippets"),
   Command.withExamples([

@@ -12,8 +12,17 @@ import {
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-search/surface/search-hints.ts";
 
 export const inspectDbCallsCommand = Command.make("calls", INSPECT_DB_FLAGS).pipe(
+  withSearchHints({
+    intents: [
+      "find which queries run most often",
+      "see the most frequently executed queries",
+      "identify chatty or repeated queries",
+    ],
+    keywords: ["frequent", "hot queries"],
+  }),
   withSidebar({ title: "Show most frequently run queries" }),
   Command.withDescription("Show queries from pg_stat_statements ordered by total times called."),
   Command.withShortDescription("Show queries by call count"),

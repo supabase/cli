@@ -15,6 +15,10 @@ import { withManagedHandler } from "../../../command-internal/command-executor.t
 import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
 import { functionsDeploy, resolveDeployProject } from "./deploy.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import {
+  withFlagSearchHints,
+  withSearchHints,
+} from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   functionNames: Argument.String("Function name").pipe(
@@ -27,6 +31,13 @@ const config = {
     Flag.withDefault(false),
   ),
   useApi: Flag.Boolean("use-api").pipe(
+    withFlagSearchHints({
+      intents: [
+        "bundle function code server-side so Docker is not required",
+        "bundle on the server instead of locally",
+      ],
+      keywords: ["no docker", "docker-less", "server-side bundling"],
+    }),
     Flag.withDescription("Bundle functions server-side without using Docker."),
     Flag.withDefault(false),
   ),
@@ -80,6 +91,14 @@ const dockerPath = [
 ] as const;
 
 export const functionsDeployCommand = Command.make("deploy", config).pipe(
+  withSearchHints({
+    intents: [
+      "publish my edge function to my hosted project",
+      "put my changed function code live",
+      "ship every function in supabase/functions at once",
+    ],
+    keywords: ["publish", "ship", "edge function", "bundle", "import map"],
+  }),
   withSidebar({ title: "Deploy a function" }),
   Command.withDescription("Deploy a Function to the linked Supabase project."),
   Command.withShortDescription("Deploy a Function to Supabase"),

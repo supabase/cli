@@ -53,10 +53,11 @@ import { skillCommand } from "../commands/skill/skill.command.ts";
 import { snippetsCommand } from "../commands/snippets/snippets.command.ts";
 import { sslEnforcementCommand } from "../commands/ssl-enforcement/ssl-enforcement.command.ts";
 import { ssoCommand } from "../commands/sso/sso.command.ts";
-import { startCommand } from "../commands/start/start.command.ts";
-import { statusCommand } from "../commands/status/status.command.ts";
+import { startCommand, startSearchHints } from "../commands/start/start.command.ts";
+import { statusCommand, statusSearchHints } from "../commands/status/status.command.ts";
 import { stackModeStatusCommand } from "../commands/experimental/stack/status/stack-mode-status.command.ts";
-import { stopCommand } from "../commands/stop/stop.command.ts";
+import { stopCommand, stopSearchHints } from "../commands/stop/stop.command.ts";
+import { withSearchHints } from "../command-search/surface/search-hints.ts";
 import { storageCommand } from "../commands/storage/storage.command.ts";
 import { testCommand } from "../commands/test/test.command.ts";
 import { telemetryCommand } from "../commands/telemetry/telemetry.command.ts";
@@ -89,6 +90,7 @@ import {
 // start`/`stack status`/`stack stop`, aliased to the top level — their help text
 // is rewritten below so `--help` refers to `supabase start` etc., not `stack start`.
 export const stackStartAliasCommand = stackStartCommand.pipe(
+  withSearchHints(startSearchHints),
   Command.provide(commandRuntimeLayer(["start"])),
   Command.provide(stackRuntimeLayer),
   Command.provide(stackStartRuntimeLayer),
@@ -104,7 +106,9 @@ export const stackStartAliasCommand = stackStartCommand.pipe(
     },
   ]),
 );
+const stackStatusAliasCommand = stackModeStatusCommand.pipe(withSearchHints(statusSearchHints));
 export const stackStopAliasCommand = stackStopCommand.pipe(
+  withSearchHints(stopSearchHints),
   Command.provide(commandRuntimeLayer(["stop"])),
   Command.provide(stackRuntimeLayer),
   Command.withShortDescription("Stop the local Supabase stack"),
@@ -196,7 +200,7 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
           ssoCommand,
           ...(options.stackBackend === "stack" ? [stackCommand] : []),
           options.stackBackend === "stack" ? stackStartAliasCommand : startCommand,
-          options.stackBackend === "stack" ? stackModeStatusCommand : statusCommand,
+          options.stackBackend === "stack" ? stackStatusAliasCommand : statusCommand,
           options.stackBackend === "stack" ? stackStopAliasCommand : stopCommand,
           storageCommand,
           telemetryCommand,

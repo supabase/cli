@@ -15,6 +15,7 @@ import { domainsReverify } from "./reverify.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -33,6 +34,14 @@ const managementApiLayer = managementApiRuntimeLayer(COMMAND_PATH);
 export type DomainsReverifyFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const domainsReverifyCommand = Command.make("reverify", config).pipe(
+  withSearchHints({
+    intents: [
+      "retry DNS verification for my custom domain",
+      "recheck my CNAME or TXT records after changing DNS",
+      "domain stuck pending verification",
+    ],
+    keywords: ["recheck"],
+  }),
   withSidebar({ title: "Re-verify custom hostname config" }),
   Command.withDescription("Re-verify the custom hostname config for your project."),
   Command.withShortDescription("Re-verify the custom hostname config"),
