@@ -83,10 +83,11 @@ export type SnapshotRun = Data.TaggedEnum<{
 export const SnapshotRun = Data.taggedEnum<SnapshotRun>();
 
 /**
- * Where a snapshot lives: the shared cache keeps a bounded number of entries across stacks, and an
- * instance keeps its own entries, outside that retention, until the instance is destroyed.
+ * Where a snapshot lives: the shared cache keeps a bounded number of entries across stacks, the
+ * shared derived cache does the same in a separate store so derived entries never evict cache
+ * entries, and an instance keeps its own entries, outside retention, until it is destroyed.
  */
-export const snapshotScopes = ["cache", "instance"] as const;
+export const snapshotScopes = ["cache", "derived", "instance"] as const;
 export type SnapshotScope = (typeof snapshotScopes)[number];
 
 /** Directory in a database instance root that holds its instance-scoped snapshots. */
@@ -108,7 +109,7 @@ export interface SnapshotBackend {
   ) => Effect.Effect<SnapshotRun, DatabaseSnapshotError>;
 }
 
-/** Cache-scoped entries kept besides the one just saved; instance-scoped checkpoints are never pruned. */
+/** Shared-store entries kept besides the one just saved; instance-scoped checkpoints are never pruned. */
 const retainedPrevious = 2;
 const format = "supabase-database-snapshot-v1" as const;
 const runtimes = Schema.Literals(["native", "docker", "podman"]);
@@ -234,6 +235,7 @@ export const makeSnapshotStore = Effect.fn("DatabaseSnapshot.makeStore")(functio
   const saveSnapshot = Effect.fn("DatabaseSnapshot.save")(function* (
     logicalKey: string,
     scope: SnapshotScope = "cache",
+    replaces?: string,
   ) {
     const backend = backends[scope];
     const ready = yield* mapError(
@@ -250,6 +252,7 @@ export const makeSnapshotStore = Effect.fn("DatabaseSnapshot.makeStore")(functio
     )
       return yield* errorFor("ready", "Database readiness marker does not match the instance");
     const { keyDigest, descriptor } = yield* describe(logicalKey);
+    const replaced = replaces === undefined ? undefined : (yield* describe(replaces)).keyDigest;
     const writers = yield* mapError(
       "schema-writers",
       readSchemaWriters(fs, path, options.instanceRoot).pipe(Effect.flatMap(encodeSchemaWriters)),
@@ -283,7 +286,10 @@ export const makeSnapshotStore = Effect.fn("DatabaseSnapshot.makeStore")(functio
             Rename({ from: stage, to: target, optional: false }),
             Remove({ path: retired }),
             Touch({ path: target }),
-            ...(scope === "cache"
+            ...(replaced === undefined || replaced === keyDigest
+              ? []
+              : [Remove({ path: backend.join(backend.entries, replaced) })]),
+            ...(scope !== "instance"
               ? [Prune({ directory: backend.entries, keep: retainedPrevious, except: keyDigest })]
               : []),
           ])
@@ -576,7 +582,7 @@ const makeNativeSnapshotBackend = Effect.fnUntraced(function* (options: {
   return backend;
 });
 
-/** Wires a native database instance's cache-scoped and instance-scoped snapshot backends. */
+/** Wires a native database instance's cache, derived and instance snapshot backends. */
 export const makeDatabaseSnapshots = Effect.fn("DatabaseSnapshot.make")(function* (options: {
   readonly instanceRoot: string;
   readonly cacheRoot: string;
@@ -585,8 +591,9 @@ export const makeDatabaseSnapshots = Effect.fn("DatabaseSnapshot.make")(function
 }) {
   const path = yield* Path.Path;
   const cache = path.join(options.cacheRoot, "stack-database-snapshots");
+  const derived = `${cache}-derived`;
   const instance = path.join(options.instanceRoot, instanceSnapshotsDirectory);
-  // Both backends share the instance's data and restore stages. Service.storage runs one operation
+  // All backends share the instance's data and restore stages. Service.storage runs one operation
   // per instance at a time, so each lock only guards its own store across processes.
   return yield* makeSnapshotStore({
     backends: {
@@ -594,6 +601,11 @@ export const makeDatabaseSnapshots = Effect.fn("DatabaseSnapshot.make")(function
         instanceRoot: options.instanceRoot,
         root: cache,
         lockFile: path.join(cache, "locks", "native.sqlite"),
+      }),
+      derived: yield* makeNativeSnapshotBackend({
+        instanceRoot: options.instanceRoot,
+        root: derived,
+        lockFile: path.join(derived, "locks", "native.sqlite"),
       }),
       instance: yield* makeNativeSnapshotBackend({
         instanceRoot: options.instanceRoot,

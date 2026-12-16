@@ -215,7 +215,12 @@ export const OwnerRpc = RpcGroup.make(
     error: StackError,
   }),
   Rpc.make("saveSnapshot", {
-    payload: { ...Instance, key: Schema.String, scope: Schema.optionalKey(SnapshotScope) },
+    payload: {
+      ...Instance,
+      key: Schema.String,
+      scope: Schema.optionalKey(SnapshotScope),
+      replaces: Schema.optionalKey(Schema.String),
+    },
     error: StackError,
   }),
   Rpc.make("restoreSnapshot", {

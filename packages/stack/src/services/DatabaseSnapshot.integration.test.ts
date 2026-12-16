@@ -98,9 +98,14 @@ interface Instance {
   readonly root: string;
   readonly data: string;
   readonly entries: string;
+  readonly derived: string;
   readonly stages: string;
   readonly restoreStages: string;
-  readonly saveSnapshot: (key: string, scope?: SnapshotScope) => Effect.Effect<void, SnapshotError>;
+  readonly saveSnapshot: (
+    key: string,
+    scope?: SnapshotScope,
+    replaces?: string,
+  ) => Effect.Effect<void, SnapshotError>;
   readonly restoreSnapshot: (
     key: string,
     scope?: SnapshotScope,
@@ -162,6 +167,7 @@ const native = Effect.fnUntraced(function* () {
         root: instanceRoot,
         data,
         entries: `${cacheRoot}/stack-database-snapshots/entries`,
+        derived: `${cacheRoot}/stack-database-snapshots-derived/entries`,
         stages: `${cacheRoot}/stack-database-snapshots/stages`,
         restoreStages: `${instanceRoot}/.supabase-restore`,
         saveSnapshot: store.saveSnapshot,
@@ -297,9 +303,10 @@ const docker = Effect.fnUntraced(function* () {
         root: instanceRoot,
         data,
         entries: `${cache}/entries`,
+        derived: `${cache}-derived/entries`,
         stages: `${cache}/stages`,
         restoreStages: `${cache}/stages`,
-        saveSnapshot: (key, scope) => storage.saveSnapshot(pin, key, scope),
+        saveSnapshot: (key, scope, replaces) => storage.saveSnapshot(pin, key, scope, replaces),
         restoreSnapshot: (key, scope) => storage.restoreSnapshot(pin, key, scope),
         seed: (value) =>
           Effect.gen(function* () {
@@ -343,10 +350,10 @@ const setup = <E>(make: () => Effect.Effect<Engine, E, Services>) =>
       );
     const contents = (directory: string) =>
       shell(`if [ -d ${shellQuote(directory)} ]; then ${tool}ls -A ${shellQuote(directory)}; fi`);
-    const entries = (instance: Instance) =>
+    const entries = (instance: Instance, directory = instance.entries) =>
       Effect.gen(function* () {
         const listing = yield* shell(
-          `for entry in ${shellQuote(instance.entries)}/*; do [ -d "$entry" ] || continue; printf '%s ' "$entry"; ${tool}cat "$entry/descriptor.json"; echo; done`,
+          `for entry in ${shellQuote(directory)}/*; do [ -d "$entry" ] || continue; printf '%s ' "$entry"; ${tool}cat "$entry/descriptor.json"; echo; done`,
         );
         const result = new Map<string, string>();
         for (const line of listing.split("\n")) {
@@ -597,6 +604,63 @@ for (const { name, make } of engines)
           yield* source.saveSnapshot("four");
 
           expect([...(yield* entries(source)).keys()].sort()).toEqual(["four", "one", "three"]);
+        }),
+      ),
+    );
+
+    it.live("keeps derived snapshots in their own retention without evicting cache entries", () =>
+      live(
+        Effect.gen(function* () {
+          const { engine, entries, fixture } = yield* setup(make);
+          const source = yield* engine.instance("source");
+          yield* source.seed("baseline");
+          yield* source.saveSnapshot("baseline");
+          for (const key of ["one", "two", "three", "four"]) {
+            yield* source.seed(`derived-${key}`);
+            yield* source.saveSnapshot(key, "derived");
+          }
+
+          expect([...(yield* entries(source)).keys()]).toEqual(["baseline"]);
+          expect([...(yield* entries(source, source.derived)).keys()].sort()).toEqual([
+            "four",
+            "three",
+            "two",
+          ]);
+          const target = yield* engine.instance("target");
+          expect(yield* target.restoreSnapshot("four")).toBe(false);
+          expect(yield* target.restoreSnapshot("four", "derived")).toBe(true);
+          expect(yield* fixture(target)).toBe("derived-four\nderived-four");
+          yield* target.clear;
+          expect(yield* target.restoreSnapshot("baseline", "derived")).toBe(false);
+          expect(yield* target.restoreSnapshot("baseline")).toBe(true);
+          expect(yield* fixture(target)).toBe("baseline\nbaseline");
+        }),
+      ),
+    );
+
+    it.live("replaces the restored derived entry so another lineage survives a loop", () =>
+      live(
+        Effect.gen(function* () {
+          const { engine, entries } = yield* setup(make);
+          const other = yield* engine.instance("other");
+          yield* other.seed("other");
+          yield* other.saveSnapshot("other", "derived");
+          const source = yield* engine.instance("source");
+          yield* source.seed("loop-0");
+          yield* source.saveSnapshot("loop-0", "derived");
+          for (const [key, previous] of [
+            ["loop-1", "loop-0"],
+            ["loop-2", "loop-1"],
+            ["loop-3", "loop-2"],
+          ] as const) {
+            yield* source.seed(key);
+            yield* source.saveSnapshot(key, "derived", previous);
+          }
+
+          expect([...(yield* entries(source, source.derived)).keys()].sort()).toEqual([
+            "loop-3",
+            "other",
+          ]);
         }),
       ),
     );

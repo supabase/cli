@@ -263,7 +263,13 @@ and without the stack flag. Blank `supabase bootstrap` uses the same scaffold.
 When the flag is on, local targets of the `db`, `migration`, `test db`, `gen types`, and
 `inspect` families use the project stack and provision a throwaway shadow database owned by the
 stack runtime. The shadow runs the project's resolved database version, the OrioleDB build when
-`db.orioledb_version` is set, and its baseline cache is keyed by that version. Top-level
+`db.orioledb_version` is set, and its baseline cache is keyed by that version. `db schema
+declarative` also caches its migrated shadow, keyed by migration names and contents, once replay is
+slow; DDL that depends on time or outside state (such as `pg_partman` `create_parent`) is frozen at
+first publish. A replay that leaves session state behind (an open transaction, a role, temp object
+or type, cursor, prepared statement or new login default) is never cached; `currval`/`lastval`
+reading a sequence advanced by an earlier file is not detected. `PGOPTIONS`, `PGSERVICE`,
+`SUPABASE_SCANNER_BUFFER_SIZE`, `--no-cache` or `SUPABASE_SHADOW_CACHE=0` disables it. Top-level
 `supabase pull` uses the same stack shadow as `db pull`. Targets selected with `--remote` stay on the Management API for engine selection.
 A `--remote=<url>` database URL that matches the project config's host and port is still rewritten like a published
 stack target for dump's tool container. Compose names (`supabase_db_*`, `supabase_network_*`,

@@ -289,15 +289,20 @@ export interface ReadLogsOptions {
 export interface DatabaseSnapshotOptions {
   /**
    * `cache` shares bounded retention with every stack under the cache root and outlives the
-   * instance; `instance` is never evicted and is removed when the database instance is destroyed.
+   * instance; `derived` does the same in a separate store, so its entries never evict `cache`
+   * entries; `instance` is never evicted and is removed when the database instance is destroyed.
    */
   readonly scope?: SnapshotScope;
+}
+/** Save placement; `replaces` names a key whose entry is removed once this one is published. */
+export interface DatabaseSaveSnapshotOptions extends DatabaseSnapshotOptions {
+  readonly replaces?: string;
 }
 /** A database instance with stopped-data snapshot operations. */
 export interface DatabaseInstance extends ServiceInstance<"database"> {
   readonly saveSnapshot: (
     key: string,
-    options?: DatabaseSnapshotOptions,
+    options?: DatabaseSaveSnapshotOptions,
   ) => Effect.Effect<void, StackError>;
   readonly restoreSnapshot: (
     key: string,
@@ -818,7 +823,14 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
         return {
           ...common(id, "database"),
           saveSnapshot: (key, options) =>
-            call("saveSnapshot", (rpc) => rpc.saveSnapshot({ id, key, ...snapshotScope(options) })),
+            call("saveSnapshot", (rpc) =>
+              rpc.saveSnapshot({
+                id,
+                key,
+                ...snapshotScope(options),
+                ...(options?.replaces === undefined ? {} : { replaces: options.replaces }),
+              }),
+            ),
           restoreSnapshot: (key, options) =>
             call("restoreSnapshot", (rpc) =>
               rpc.restoreSnapshot({ id, key, ...snapshotScope(options) }),

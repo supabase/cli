@@ -1,10 +1,10 @@
 import { CliConfigSchema } from "@supabase/config";
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Option, Path, Schema } from "effect";
+import { ConfigProvider, Effect, FileSystem, Option, Path, Schema } from "effect";
 
 import type { ShadowSetupInput } from "./db-bootstrap/shadow-database.ts";
-import { stackShadowCacheEntry } from "./stack-shadow-cache.ts";
+import { stackDerivedShadowEligible, stackShadowCacheEntry } from "./stack-shadow-cache.ts";
 import { database15, orioledb, selection } from "../../tests/helpers/pins.ts";
 
 const defaultConfig = Schema.decodeSync(CliConfigSchema)({});
@@ -162,5 +162,25 @@ describe("stack shadow cache entry", () => {
       for (const other of keys) expect(other).toBeDefined();
       expect(new Set([stock, ...keys]).size).toBe(keys.length + 1);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect(
+    "turns derived shadows off when connection or scanner settings are set, even empty",
+    () =>
+      Effect.gen(function* () {
+        const eligible = (env: Record<string, string>) =>
+          stackDerivedShadowEligible.pipe(
+            Effect.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnvRecord(env, { preserveEmptyStrings: true }),
+              ),
+            ),
+          );
+        expect(yield* eligible({})).toBe(true);
+        expect(yield* eligible({ PGOPTIONS: "-c search_path=app,public" })).toBe(false);
+        expect(yield* eligible({ PGOPTIONS: "" })).toBe(false);
+        expect(yield* eligible({ PGSERVICE: "shadow" })).toBe(false);
+        expect(yield* eligible({ SUPABASE_SCANNER_BUFFER_SIZE: "" })).toBe(false);
+      }),
   );
 });

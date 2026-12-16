@@ -312,19 +312,25 @@ export const pgDeltaNextShadowLayer = Layer.effect(
     // Both shadows of one plan share a runtime, so the engines are probed at most once.
     const provideStackSelector = yield* captureStackSelectorFlags;
     const shadowRuntime = yield* Effect.cached(provideStackSelector(stackShadowRuntime));
-    const stackAcquire = (input: NativeShadowInput, opts: ShadowCacheOpts) =>
+    const stackAcquire = (input: NativeShadowInput, opts: ShadowCacheOpts, migrations = false) =>
       Effect.gen(function* () {
         return yield* stackAcquireShadowDatabase(input.base, {
           runtime: yield* shadowRuntime,
           ...(opts.webhooks === undefined ? {} : { webhooks: opts.webhooks }),
           ...(opts.bypassCache === true ? { bypassCache: true } : {}),
+          ...(migrations ? { migrations: true } : {}),
         }).pipe(provideStackSelector);
       });
 
-    const stackProvisionMigrations = (input: NativeShadowInput, opts: ShadowCacheOpts) =>
+    /* Only declarative planning reuses derived shadows; `db diff --from migrations` replays. */
+    const stackProvisionMigrations = (
+      input: NativeShadowInput,
+      opts: ShadowCacheOpts,
+      migrations = false,
+    ) =>
       Effect.gen(function* () {
-        const handle = yield* stackAcquire(input, opts);
-        yield* Effect.scoped(stackMigrateShadow(handle, input.base));
+        const handle = yield* stackAcquire(input, opts, migrations);
+        yield* stackMigrateShadow(handle, input.base);
         return {
           migrationsUrl: handle.url,
           snapshotKey: handle.snapshotKey,
@@ -371,6 +377,7 @@ export const pgDeltaNextShadowLayer = Layer.effect(
           const migrations = yield* stackProvisionMigrations(
             migrationsInput,
             cacheOpts(opts, "config"),
+            true,
           );
           const declarative = yield* stackProvisionDeclarative(
             declarativeInput,

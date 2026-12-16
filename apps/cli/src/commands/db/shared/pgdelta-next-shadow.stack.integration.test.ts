@@ -20,6 +20,7 @@ import { dbConnectionLayer } from "../../../command-internal/db-connection.sql-p
 import { parseConnectionString } from "../../../command-internal/db-config.parse.ts";
 import { StackApi, stackApiLayer } from "../../../command-internal/stack-api.ts";
 import { stackBackendLayer } from "../../../command-internal/stack-backend.ts";
+import { StackDerivedPublishMillis } from "../../../command-internal/stack-shadow.ts";
 import { pgDeltaNextShadowLayer } from "./pgdelta-next-shadow.layer.ts";
 import { PgDeltaNextShadow } from "./pgdelta-next-shadow.service.ts";
 import type { DbConfigValues } from "../../../command-internal/db-config.read.ts";
@@ -94,7 +95,8 @@ describe("pg-delta next stack shadow provisioning", () => {
         const stateRoot = `${root}/stacks`;
         const engines = containerEngineSpawner({ docker: "missing", podman: "missing" });
         const settings = mockCommandSettings({ workdir: root, supabaseHome: root });
-        const output = mockOutput().layer;
+        const recorded = mockOutput();
+        const output = recorded.layer;
         const apiLayer = stackApiLayer.pipe(
           Layer.provide(FetchHttpClient.layer),
           Layer.provide([BunServices.layer, BunCrypto.layer]),
@@ -128,6 +130,8 @@ describe("pg-delta next stack shadow provisioning", () => {
           Layer.succeed(ExperimentalFlag, false),
           Layer.succeed(NetworkIdFlag, Option.none()),
           Layer.succeed(CliArgs, { args: [] }),
+          /* Every replay publishes, so the warm plan below can restore it. */
+          Layer.succeed(StackDerivedPublishMillis, 0),
           shadowLayer,
         ).pipe(Layer.provideMerge(BunServices.layer));
 
@@ -159,6 +163,42 @@ describe("pg-delta next stack shadow provisioning", () => {
             return plan;
           }).pipe(Effect.provide(services)),
         );
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const db = yield* DbConnection;
+            const shadows = yield* PgDeltaNextShadow;
+            const warm = yield* shadows.provisionPlan({
+              context: { projectId: "test", cwd: root, denoVersion: 2, projectEnv: {} },
+              toml,
+              projectRef: "test",
+              bypassCache: false,
+            });
+            const identity = "SELECT system_identifier::text AS id FROM pg_control_system()";
+            expect(yield* query(db, warm.migrationsUrl, identity)).toEqual(
+              yield* query(db, warm.declarativeUrl, identity),
+            );
+            expect(warm.allowSameDatabaseIdentity).toBe(true);
+            expect(recorded.stderrText.split("Applying migration").length - 1).toBe(1);
+            expect(
+              yield* query(db, warm.migrationsUrl, "SELECT value FROM public.pgdelta_next_probe"),
+            ).toEqual([{ value: "migration" }]);
+            expect(
+              yield* query(
+                db,
+                warm.declarativeUrl,
+                "SELECT to_regclass('public.pgdelta_next_probe') AS table_name",
+              ),
+            ).toEqual([{ table_name: null }]);
+            /* `db diff --from migrations` never reuses the derived shadow. */
+            yield* shadows.provisionMigrations({
+              context: { projectId: "test", cwd: root, denoVersion: 2, projectEnv: {} },
+              toml,
+              projectRef: "test",
+              bypassCache: false,
+            });
+            expect(recorded.stderrText.split("Applying migration").length - 1).toBe(2);
+          }).pipe(Effect.provide(services)),
+        );
 
         expect(urls.migrationsUrl).toMatch(/^postgresql:/);
         const api = yield* Effect.gen(function* () {
@@ -171,6 +211,6 @@ describe("pg-delta next stack shadow provisioning", () => {
         (body) => withConfigEnv({ SUPABASE_SHADOW_CACHE: "1" }, body),
         Effect.provide(BunServices.layer),
       ),
-    180_000,
+    300_000,
   );
 });

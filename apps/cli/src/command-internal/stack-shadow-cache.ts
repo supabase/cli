@@ -1,4 +1,5 @@
-import { Effect, Schema } from "effect";
+import { createHash } from "node:crypto";
+import { Effect, Option, Schema } from "effect";
 import type { ArtifactPin, ArtifactSelection } from "@supabase/stack/internal/artifacts";
 import type { ShadowSetupInput } from "./db-bootstrap/shadow-database.ts";
 import {
@@ -9,6 +10,9 @@ import {
 import { resolveSetupWebhooksEnabled, type SetupDatabaseOptions } from "./db-bootstrap/db-setup.ts";
 import { supabaseEnvBoolWithProjectFallback } from "./supabase-env.ts";
 import { stackPreloadOptions } from "./stack-config.ts";
+import { listLocalMigrationPaths, sortMigrationPathsByVersion } from "./migration-history.ts";
+import { CLI_VERSION } from "../shared/cli/version.ts";
+import { envValue } from "../shared/config/env-option.ts";
 
 const encodeKeyParts = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 
@@ -95,3 +99,62 @@ export const stackShadowCacheEntry = Effect.fn("StackShadowCache.entry")(functio
 });
 
 export const stackShadowCacheRoles = readRoles;
+
+/** One local migration in replay order: its bytes' sha256 and the file state they were read at. */
+export interface StackShadowMigration {
+  readonly path: string;
+  readonly digest: string;
+  readonly size: number;
+  readonly mtime: number;
+}
+
+/** Digests migration files in the given order; the file state is read before the bytes. */
+export const stackShadowMigrationDigests = (
+  input: ShadowSetupInput<unknown>,
+  files: ReadonlyArray<string>,
+) =>
+  Effect.forEach(
+    files,
+    (file) =>
+      Effect.gen(function* () {
+        const info = yield* input.fs.stat(file);
+        const bytes = yield* input.fs.readFile(file);
+        return {
+          path: file,
+          digest: createHash("sha256").update(bytes).digest("hex"),
+          size: Number(info.size),
+          mtime: Option.match(info.mtime, { onNone: () => 0, onSome: (date) => date.getTime() }),
+        } satisfies StackShadowMigration;
+      }),
+    { concurrency: 16 },
+  );
+
+/** Lists the local migrations in replay order, the order `applyMigrations` runs them. */
+export const stackShadowMigrations = Effect.fn("StackShadowCache.migrations")(function* (
+  input: ShadowSetupInput<unknown>,
+) {
+  const dir = input.path.join(input.workdir, "supabase", "migrations");
+  const files = sortMigrationPathsByVersion(
+    yield* listLocalMigrationPaths(input.fs, input.path, dir),
+  );
+  return yield* stackShadowMigrationDigests(input, files);
+});
+
+/* `PGOPTIONS` or a `PGSERVICE` file can change the replay session's startup options, and the
+scanner limit decides which files replay at all. */
+export const stackDerivedShadowEligible = Effect.forEach(
+  ["PGOPTIONS", "PGSERVICE", "SUPABASE_SCANNER_BUFFER_SIZE"],
+  envValue,
+).pipe(Effect.map((values) => values.every((value) => value === undefined)));
+
+/** Keys a shadow with `prefix` replayed on the baseline; the CLI release covers apply semantics. */
+export const stackDerivedShadowKey = (
+  input: ShadowSetupInput<unknown>,
+  baselineKey: string,
+  prefix: ReadonlyArray<StackShadowMigration>,
+) =>
+  encodeKeyParts([
+    baselineKey,
+    CLI_VERSION,
+    ...prefix.flatMap((migration) => [input.path.basename(migration.path), migration.digest]),
+  ]).pipe(Effect.map((encoded) => createHash("sha256").update(encoded).digest("hex")));

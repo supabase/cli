@@ -245,10 +245,15 @@ const databaseRecipe = (
       : Effect.fail(
           new CatalogError({ operation: "reset", message: "Service kind cannot change" }),
         ),
-  saveDatabaseSnapshot: (context, key, scope) =>
+  saveDatabaseSnapshot: (context, key, scope, replaces) =>
     context.config.service === "database"
       ? component
-          .saveSnapshot({ ...context, config: pinnedDatabaseConfig(context.config) }, key, scope)
+          .saveSnapshot(
+            { ...context, config: pinnedDatabaseConfig(context.config) },
+            key,
+            scope,
+            replaces,
+          )
           .pipe(
             Effect.mapError(
               (cause) =>
@@ -442,6 +447,7 @@ export type CatalogRecipe = RecipeCatalogRecipe<ServiceCreation> & {
     context: ServiceInstanceContext<ServiceCreation>,
     key: string,
     scope: SnapshotScope,
+    replaces?: string,
   ) => Effect.Effect<void, CatalogError>;
   readonly restoreDatabaseSnapshot?: (
     context: ServiceInstanceContext<ServiceCreation>,

@@ -98,6 +98,7 @@ export interface DockerDatabaseStorage {
     pin: ArtifactPin,
     key: string,
     scope?: SnapshotScope,
+    replaces?: string,
   ) => Effect.Effect<void, DockerDatabaseStorageError>;
   readonly restoreSnapshot: (
     pin: ArtifactPin,
@@ -1310,28 +1311,37 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
         // A replayed snapshot program would find its own partial output and fail misleadingly.
         const exec = (script: string) =>
           runHelper(script, paths.mounts, pin, { replayLostExec: false });
+        /* Derived entries keep a sibling store, so neither store's helper walks the other. */
+        const shared = (directory: string, root: string) =>
+          makeDockerSnapshotBackend({
+            lockFile: options.path.join(
+              options.cacheRoot,
+              directory,
+              "locks",
+              `${host ? "host" : (store.volume ?? "volume")}-${store.cacheNamespace}.sqlite`,
+            ),
+            root,
+            data: paths.source,
+            restoreStages: host ? "/instance/.supabase-restore" : `${root}/stages`,
+            // Host-backed snapshots stay removable by the host user; restored data belongs
+            // to the database user.
+            ...(host
+              ? {
+                  adoptOwner: "100:101",
+                  epilogue: `owner=$(/usr/bin/busybox stat -c "%u:%g" /cache); /usr/bin/busybox mkdir -p /cache/${directory}-helper; /usr/bin/busybox chown "$owner" /cache/${directory}-helper; /usr/bin/busybox chown -R "$owner" ${shellQuote(root)}`,
+                }
+              : {}),
+            exec,
+          });
         return makeSnapshotStore({
           backends: {
-            cache: makeDockerSnapshotBackend({
-              lockFile: options.path.join(
-                options.cacheRoot,
-                "stack-database-snapshots",
-                "locks",
-                `${host ? "host" : (store.volume ?? "volume")}-${store.cacheNamespace}.sqlite`,
-              ),
-              root: paths.root,
-              data: paths.source,
-              restoreStages: host ? "/instance/.supabase-restore" : `${paths.root}/stages`,
-              // Host-backed snapshots stay removable by the host user; restored data belongs
-              // to the database user.
-              ...(host
-                ? {
-                    adoptOwner: "100:101",
-                    epilogue: `owner=$(/usr/bin/busybox stat -c "%u:%g" /cache); /usr/bin/busybox mkdir -p /cache/stack-database-snapshots-helper; /usr/bin/busybox chown "$owner" /cache/stack-database-snapshots-helper; /usr/bin/busybox chown -R "$owner" ${shellQuote(paths.root)}`,
-                  }
-                : {}),
-              exec,
-            }),
+            cache: shared("stack-database-snapshots", paths.root),
+            derived: shared(
+              "stack-database-snapshots-derived",
+              host
+                ? `/cache/stack-database-snapshots-derived-helper/${store.cacheNamespace}`
+                : `${paths.root}-derived`,
+            ),
             // Instance snapshots live beside the instance data, so destroying it removes them.
             instance: makeDockerSnapshotBackend({
               lockFile: options.path.join(
@@ -1359,13 +1369,13 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
         );
       };
       const saveSnapshot = Effect.fn("DockerDatabaseStorage.saveSnapshot")(
-        (pin: ArtifactPin, key: string, scope: SnapshotScope = "cache") =>
+        (pin: ArtifactPin, key: string, scope: SnapshotScope = "cache", replaces?: string) =>
           Effect.gen(function* () {
             yield* selected;
             const store = yield* getMarker;
             if (!store.initialized)
               return yield* errorFor("snapshot", "Database is not initialized");
-            yield* (yield* snapshots(store, pin)).saveSnapshot(key, scope);
+            yield* (yield* snapshots(store, pin)).saveSnapshot(key, scope, replaces);
           }).pipe(Effect.mapError((cause) => errorFor("snapshot", cause))),
       );
       const restoreSnapshot = Effect.fn("DockerDatabaseStorage.restoreSnapshot")(

@@ -258,6 +258,7 @@ export interface DatabaseComponent {
     context: ServiceInstanceContext<PinnedDatabaseConfig>,
     key: string,
     scope: SnapshotScope,
+    replaces?: string,
   ) => Effect.Effect<void, ServiceError>;
   readonly restoreSnapshot: (
     context: ServiceInstanceContext<PinnedDatabaseConfig>,
@@ -1417,13 +1418,13 @@ export const makeDatabase = (
     return {
       definition,
       resetData,
-      saveSnapshot: (context, key, scope) =>
+      saveSnapshot: (context, key, scope, replaces) =>
         storage === undefined
           ? Effect.flatMap(snapshots(context.config.pin), (store) =>
-              store.saveSnapshot(key, scope),
+              store.saveSnapshot(key, scope, replaces),
             ).pipe(Effect.mapError((cause) => errorFor("snapshot", cause)))
           : storage
-              .saveSnapshot(context.config.pin, key, scope)
+              .saveSnapshot(context.config.pin, key, scope, replaces)
               .pipe(Effect.mapError((cause) => errorFor("snapshot", cause))),
       restoreSnapshot: (context, key, scope) =>
         storage === undefined

@@ -1049,9 +1049,9 @@ const makeOwner = Effect.fn("Owner.make")(function* (
         ),
         rpcError("credentials"),
       ),
-    saveSnapshot: ({ id, key, scope = "cache" }) =>
+    saveSnapshot: ({ id, key, scope = "cache", replaces }) =>
       databaseData(id, ({ saveDatabaseSnapshot: save }) =>
-        save === undefined ? undefined : (context) => save(context, key, scope),
+        save === undefined ? undefined : (context) => save(context, key, scope, replaces),
       ).pipe(rpcError("saveSnapshot")),
     restoreSnapshot: ({ id, key, scope = "cache" }) =>
       databaseData(id, ({ restoreDatabaseSnapshot: restore }) =>

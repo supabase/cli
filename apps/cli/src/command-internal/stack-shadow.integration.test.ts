@@ -1,5 +1,6 @@
 import {
   StackError,
+  type DatabaseSnapshotOptions,
   type ServiceCreationInput,
   type ServiceInstances,
   type Stack,
@@ -29,6 +30,7 @@ import { StackApi, stackApiLayer } from "./stack-api.ts";
 import { StackCatalogSetup, stackCatalogSetupLayer } from "./stack-catalog-setup.ts";
 import { parseConnectionString } from "./db-config.parse.ts";
 import {
+  StackDerivedPublishMillis,
   stackAcquireShadowDatabase,
   stackMigrateShadow,
   stackShadowRuntime,
@@ -52,6 +54,7 @@ const recordingApi = (
   restoreFailures = 0,
   warmReadyFailures = 0,
   startFailure?: string,
+  derivedRestoreFailures = 0,
 ) =>
   Layer.effect(
     StackApi,
@@ -59,6 +62,7 @@ const recordingApi = (
       const api = yield* StackApi;
       const failures = yield* Ref.make(restoreFailures);
       const readyFailures = yield* Ref.make(warmReadyFailures);
+      const derivedFailures = yield* Ref.make(derivedRestoreFailures);
       return StackApi.of({
         ...api,
         create: Effect.fn("ShadowTest.create")((options) =>
@@ -90,17 +94,22 @@ const recordingApi = (
                     }
                     yield* instance.ready;
                   }),
-                  restoreSnapshot: (key: string) =>
+                  restoreSnapshot: (key: string, options?: DatabaseSnapshotOptions) =>
                     Effect.gen(function* () {
                       const remaining = yield* Ref.getAndUpdate(failures, (value) =>
                         Math.max(0, value - 1),
                       );
-                      if (remaining > 0)
+                      const derived =
+                        options?.scope === "derived" &&
+                        (yield* Ref.getAndUpdate(derivedFailures, (value) =>
+                          Math.max(0, value - 1),
+                        )) > 0;
+                      if (remaining > 0 || derived)
                         return yield* new StackError({
                           operation: "restoreSnapshot",
                           message: "injected restore failure",
                         });
-                      const restoredSnapshot = yield* instance.restoreSnapshot(key);
+                      const restoredSnapshot = yield* instance.restoreSnapshot(key, options);
                       yield* Ref.set(restored, restoredSnapshot);
                       return restoredSnapshot;
                     }),
@@ -382,6 +391,262 @@ describe("stack shadow databases", () => {
         }).pipe(Effect.provide(layers));
       }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
     420_000,
+  );
+
+  it.live(
+    "reuses a derived shadow for the longest recent migration prefix and replays only the tail",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-shadow-derived-" });
+        const migrationsDir = path.join(root, "supabase", "migrations");
+        yield* fs.makeDirectory(migrationsDir, { recursive: true });
+        const write = (name: string, sql: string) =>
+          fs.writeFileString(path.join(migrationsDir, `${name}.sql`), sql);
+        const table = (name: string) => `CREATE TABLE public.${name}_probe(value text);`;
+        yield* write("20260901000000_first", table("first"));
+        yield* write("20260902000000_second", table("second"));
+        const output = mockOutput();
+        const layers = Layer.mergeAll(
+          recordingApi([], []),
+          stackCatalogSetupLayer,
+          dbConnectionLayer,
+          runtimeInfoLayer,
+          mockCommandSettings({ workdir: root, supabaseHome: root }),
+          output.layer,
+          Layer.succeed(StackDerivedPublishMillis, 0),
+        );
+        const applied = () => output.stderrText.split("Applying migration").length - 1;
+        const tables = (url: string) =>
+          query(
+            url,
+            "SELECT string_agg(tablename, ',' ORDER BY tablename) AS names FROM pg_tables WHERE schemaname = 'public'",
+          );
+        const derivedEntries = fs.readDirectory(
+          path.join(root, "cache", "stack", "stack-database-snapshots-derived", "entries"),
+        );
+        const setup = input(fs, path, root);
+        const opts = { runtime: "native" as const, migrations: true };
+        const sync = (before: Effect.Effect<void> = Effect.void, shadowInput = setup) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const handle = yield* stackAcquireShadowDatabase(shadowInput, opts);
+              yield* before;
+              yield* stackMigrateShadow(handle, shadowInput);
+              return { handle, tables: yield* tables(handle.url) };
+            }),
+          );
+        yield* Effect.gen(function* () {
+          const cold = yield* sync();
+          expect(cold.handle.migratedPrefix).toBe(0);
+          expect(applied()).toBe(2);
+
+          const unchanged = yield* sync();
+          expect(unchanged.handle.migratedPrefix).toBe(2);
+          expect(unchanged.handle.snapshotKey).toBe(cold.handle.snapshotKey);
+          expect(unchanged.tables).toEqual([{ names: "first_probe,second_probe" }]);
+          expect(applied()).toBe(2);
+
+          yield* write("20260903000000_third", table("third"));
+          const tail = yield* sync();
+          expect(tail.handle.migratedPrefix).toBe(2);
+          expect(tail.tables).toEqual([{ names: "first_probe,second_probe,third_probe" }]);
+          expect(applied()).toBe(3);
+
+          yield* write("20260904000000_fourth", table("fourth"));
+          yield* write("20260905000000_fifth", table("fifth"));
+          const twoBack = yield* sync();
+          expect(twoBack.handle.migratedPrefix).toBe(3);
+          expect(applied()).toBe(5);
+          expect(yield* derivedEntries).toHaveLength(1);
+
+          /* The replay reads an edit that is reverted before the post-replay rehash. */
+          const sixth = path.join(migrationsDir, "20260906000000_sixth.sql");
+          yield* write("20260906000000_sixth", table("sixth"));
+          const racing: FileSystem.FileSystem = {
+            ...fs,
+            readFileString: (file, encoding) =>
+              file === sixth
+                ? fs.writeFileString(sixth, table("edited")).pipe(
+                    Effect.andThen(fs.readFileString(file, encoding)),
+                    Effect.tap(() => fs.writeFileString(sixth, table("sixth"))),
+                  )
+                : fs.readFileString(file, encoding),
+          };
+          const raced = yield* sync(Effect.void, { ...setup, fs: racing });
+          expect(raced.handle.migratedPrefix).toBe(5);
+          expect(raced.tables).toEqual([
+            { names: "edited_probe,fifth_probe,first_probe,fourth_probe,second_probe,third_probe" },
+          ]);
+          const guarded = yield* sync();
+          expect(guarded.handle.migratedPrefix).toBe(5);
+          expect(guarded.tables).toEqual([
+            { names: "fifth_probe,first_probe,fourth_probe,second_probe,sixth_probe,third_probe" },
+          ]);
+          expect(applied()).toBe(7);
+
+          /* A file added after acquire is replayed; a changed restored file is refused. */
+          const added = yield* sync(
+            write("20260907000000_seventh", table("seventh")).pipe(Effect.orDie),
+          );
+          expect(added.handle.migratedPrefix).toBe(6);
+          expect(added.tables[0]?.names).toContain("seventh_probe");
+          expect(applied()).toBe(8);
+          const changed = yield* sync(
+            write("20260902000000_second", table("renamed")).pipe(Effect.orDie),
+          ).pipe(Effect.flip);
+          expect(changed.message).toContain("Local migrations changed");
+          yield* write("20260902000000_second", table("second"));
+
+          const bypassed = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const handle = yield* stackAcquireShadowDatabase(setup, {
+                ...opts,
+                bypassCache: true,
+              });
+              yield* stackMigrateShadow(handle, setup);
+              return handle;
+            }),
+          );
+          expect(bypassed.migrations).toBeUndefined();
+          expect(bypassed.migratedPrefix).toBe(0);
+          expect(applied()).toBe(15);
+        }).pipe(Effect.provide(layers));
+        expect(output.stderrText).not.toContain("not cached");
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    600_000,
+  );
+
+  it.live(
+    "publishes a derived shadow only from a slow replay that leaves a fresh session's state",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-shadow-session-" });
+        const output = mockOutput();
+        const derivedEntries = fs.readDirectory(
+          path.join(root, "cache", "stack", "stack-database-snapshots-derived", "entries"),
+        );
+        /* Each project replays one file on the shared baseline, then reports the derived count. */
+        const sync = (name: string, sql: string, threshold = 0) =>
+          Effect.gen(function* () {
+            const workdir = path.join(root, name);
+            const migrations = path.join(workdir, "supabase", "migrations");
+            yield* fs.makeDirectory(migrations, { recursive: true });
+            yield* fs.writeFileString(path.join(migrations, "20260901000000_session.sql"), sql);
+            const setup = input(fs, path, workdir);
+            yield* Effect.scoped(
+              Effect.gen(function* () {
+                const acquired = yield* stackAcquireShadowDatabase(setup, {
+                  runtime: "native",
+                  migrations: true,
+                });
+                yield* stackMigrateShadow(acquired, setup);
+              }),
+            ).pipe(
+              Effect.provideService(StackDerivedPublishMillis, threshold),
+              Effect.provide(
+                Layer.mergeAll(
+                  recordingApi([], []),
+                  stackCatalogSetupLayer,
+                  dbConnectionLayer,
+                  runtimeInfoLayer,
+                  mockCommandSettings({ workdir, supabaseHome: root }),
+                  output.layer,
+                ),
+              ),
+            );
+            return (yield* derivedEntries).length;
+          });
+        const table = (name: string) => `CREATE TABLE public.${name}_probe(value text);`;
+        expect(yield* sync("fast", table("fast"), 3_600_000)).toBe(0);
+        expect(
+          yield* sync(
+            "temp",
+            "SELECT 1 AS value INTO TEMP scratch; CREATE TABLE public.temp_probe AS SELECT * FROM scratch;",
+          ),
+        ).toBe(0);
+        expect(
+          yield* sync(
+            "role",
+            "CREATE SCHEMA app; ALTER ROLE postgres SET search_path = app, public;",
+          ),
+        ).toBe(0);
+        expect(
+          yield* sync("type", `CREATE TYPE pg_temp.phase AS ENUM ('draft'); ${table("type")}`),
+        ).toBe(0);
+        expect(yield* sync("open", `BEGIN; ${table("open")}`)).toBe(0);
+        expect(
+          yield* sync(
+            "dropped",
+            `CREATE TEMP TABLE scratch(value text) ON COMMIT DROP; ${table("dropped")}`,
+          ),
+        ).toBe(1);
+        expect(
+          yield* sync(
+            "other",
+            `ALTER ROLE authenticated SET statement_timeout = '15s'; ${table("other")}`,
+          ),
+        ).toBe(2);
+        expect(output.stderrText.split("Applying migration").length - 1).toBe(7);
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    300_000,
+  );
+
+  it.live(
+    "falls back to the baseline after a failed derived restore",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({
+          prefix: "stack-shadow-derived-fallback-",
+        });
+        const migrationsDir = path.join(root, "supabase", "migrations");
+        yield* fs.makeDirectory(migrationsDir, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(migrationsDir, "20260901000000_probe.sql"),
+          "CREATE TABLE public.fallback_probe(value text);",
+        );
+        const output = mockOutput();
+        const setup = input(fs, path, root);
+        const run = (derivedRestoreFailures: number) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const handle = yield* stackAcquireShadowDatabase(setup, {
+                runtime: "native",
+                migrations: true,
+              });
+              yield* stackMigrateShadow(handle, setup);
+              expect(
+                yield* query(handle.url, "SELECT to_regclass('public.fallback_probe')::text AS t"),
+              ).toEqual([{ t: "fallback_probe" }]);
+              return handle;
+            }),
+          ).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                recordingApi([], [], 0, 0, undefined, derivedRestoreFailures),
+                stackCatalogSetupLayer,
+                dbConnectionLayer,
+                runtimeInfoLayer,
+                mockCommandSettings({ workdir: root, supabaseHome: root }),
+                output.layer,
+                Layer.succeed(StackDerivedPublishMillis, 0),
+              ),
+            ),
+          );
+        yield* run(0);
+        const fallback = yield* run(1);
+        expect(output.stderrText).toContain("migrated stack shadow unusable");
+        expect(output.stderrText).not.toContain("baseline unusable");
+        expect(fallback.restoredFromSnapshot).toBe(true);
+        expect(fallback.migratedPrefix).toBe(0);
+        expect((yield* run(0)).migratedPrefix).toBe(1);
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    300_000,
   );
 
   it.live(

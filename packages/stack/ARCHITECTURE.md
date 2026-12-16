@@ -800,8 +800,11 @@ Expose `saveSnapshot` and `restoreSnapshot` on `DatabaseInstance` only. The comm
 ```ts
 interface DatabaseInstance extends ServiceInstance {
   readonly service: "database";
-  saveSnapshot(key: string, options?: { scope?: "cache" | "instance" }): Promise<void>;
-  restoreSnapshot(key: string, options?: { scope?: "cache" | "instance" }): Promise<boolean>;
+  saveSnapshot(key: string, options?: { scope?: "cache" | "derived" | "instance" }): Promise<void>;
+  restoreSnapshot(
+    key: string,
+    options?: { scope?: "cache" | "derived" | "instance" },
+  ): Promise<boolean>;
 }
 
 // `baseline` has already been initialized; `shadow` is a fresh instance.
@@ -815,7 +818,7 @@ await shadow.start();
 await shadow.ready();
 ```
 
-The database implementation owns the snapshot format, PostgreSQL data selection, compatibility validation, initialization metadata and credential reconciliation. It uses native filesystem clone/copy operations or container volume/helper operations through the runtime backend. Native entries live below `cacheRoot`; Docker entries share the data volume, in a separate namespace derived from `cacheRoot`. Docker cache reuse requires the same daemon, `stateRoot`, and `cacheRoot`. When the `SUPABASE_STACK_TEST_RUN` environment variable is set, created volumes and containers also carry a `com.supabase.stack-test-run` label so the test run that created them can remove them. The cache store retains three entries by last use; saving a key replaces the previous complete entry for that key. Instance-scoped snapshots, which test checkpoints use, live beside the instance's data (native instance root, Docker data namespace or host-backed instance root), are outside cache retention, and are removed when the instance is destroyed; reset keeps them. Cache entries are disposable and do not promise durability across power loss. The orchestrator knows only admission, instance ownership and operation settlement; it never needs to understand PostgreSQL data contents.
+The database implementation owns the snapshot format, PostgreSQL data selection, compatibility validation, initialization metadata and credential reconciliation. It uses native filesystem clone/copy operations or container volume/helper operations through the runtime backend. Native entries live below `cacheRoot`; Docker entries share the data volume, in a separate namespace derived from `cacheRoot`. Docker cache reuse requires the same daemon, `stateRoot`, and `cacheRoot`. When the `SUPABASE_STACK_TEST_RUN` environment variable is set, created volumes and containers also carry a `com.supabase.stack-test-run` label so the test run that created them can remove them. The cache store retains three entries by last use; saving a key replaces the previous complete entry for that key. The derived store is a sibling shared store with its own lock and the same three-entry retention, for snapshots built on top of a cache entry; its entries never evict cache entries, and a save can name the entry it `replaces`, which is removed under the same lock. Instance-scoped snapshots, which test checkpoints use, live beside the instance's data (native instance root, Docker data namespace or host-backed instance root), are outside cache retention, and are removed when the instance is destroyed; reset keeps them. Cache entries are disposable and do not promise durability across power loss. The orchestrator knows only admission, instance ownership and operation settlement; it never needs to understand PostgreSQL data contents.
 
 Keep the contract narrow:
 
