@@ -13,6 +13,7 @@ import {
   type SlimNativeTarget,
 } from "../../packages/stack/src/preparation/SlimRelease.ts";
 import { dockerfileImageFor } from "../../apps/cli/scripts/render-service-dockerfile.ts";
+import { isPostgrestForkPin } from "../../apps/cli/src/shared/services/slim-images.ts";
 import {
   DIGEST_PATTERN,
   InvalidPayloadError,
@@ -889,6 +890,11 @@ export function planSlimUpdates(
     if (match === null) continue; // not this service, or a legacy tag with no `-rN`: ignored.
     const upstream = match[1] as string;
     const revision = Number(match[2]);
+    // Upstream PostgREST releases only even majors since 14; odd ones from 14 up are Supabase fork
+    // builds that linked projects run, never the bundled default.
+    if (service === "postgrest" && isPostgrestForkPin(upstream)) {
+      continue;
+    }
     let line: string;
     if (hasLines) {
       line = releaseLine(service, upstream);
