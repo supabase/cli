@@ -11,6 +11,8 @@ import { type ChangesFile, type TextRecord, detectChanges } from "./gallery-chan
 const GALLERY_COLUMNS = Number(process.env["GALLERY_COLUMNS"]) || 160;
 
 interface RunResult {
+  /** Journey captures only: the screen as it stood when each prompt was answered. */
+  prompts?: string[];
   stdout: string;
   stderr: string;
   exitCode: number;
@@ -563,6 +565,136 @@ const sections = [...groups]
   )
   .join("\n");
 
+/* ---------- journeys: one command after another, forking where an answer changes what happens ---------- */
+
+interface FlowStep {
+  id: string;
+  parent: string | null;
+  choice: string | null;
+  caption: string;
+  args: string[];
+  keys?: string[];
+  ending: "done" | "cancelled" | "failed" | null;
+  tty: RunResult;
+  ttyNext?: RunResult;
+  ttyNextAlt?: RunResult;
+}
+
+interface FlowRecord {
+  flow: string;
+  title: string;
+  summary: string;
+  steps: FlowStep[];
+}
+
+const flowsDir = join(recordsDir, "flows");
+const flows: FlowRecord[] = existsSync(flowsDir)
+  ? readdirSync(flowsDir)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => JSON.parse(readFileSync(join(flowsDir, f), "utf8")) as FlowRecord)
+      .sort((a, b) => a.title.localeCompare(b.title))
+  : [];
+
+const ENDINGS = {
+  done: { label: "Done", glyph: "✓", tone: "ok" },
+  cancelled: { label: "Cancelled", glyph: "–", tone: "muted" },
+  failed: { label: "Failed", glyph: "✗", tone: "err" },
+} as const;
+
+function flowSection(flow: FlowRecord): string {
+  const children = new Map<string | null, FlowStep[]>();
+  for (const step of flow.steps)
+    children.set(step.parent, [...(children.get(step.parent) ?? []), step]);
+  const kids = (id: string | null) => children.get(id) ?? [];
+  const leafEnding = (step: FlowStep): FlowStep["ending"] => {
+    const next = kids(step.id);
+    return next.length === 0 ? step.ending : leafEnding(next[0]!);
+  };
+  const looks = (step: FlowStep, pick: (run: RunResult) => RunResult): string => {
+    const rec = { args: step.args.slice(1) } as GalleryRecord;
+    return step.ttyNext === undefined
+      ? terminal(rec, pick(step.tty), "")
+      : terminal(rec, pick(step.tty), "Current") +
+          terminal(rec, pick(step.ttyNext), "Next", "ours") +
+          (step.ttyNextAlt === undefined
+            ? ""
+            : terminal(rec, pick(step.ttyNextAlt), "Next", "alt"));
+  };
+  const asked = (run: RunResult): RunResult => ({ ...run, stdout: run.prompts?.[0] ?? run.stdout });
+  const asks = (step: FlowStep) => (step.tty.prompts?.length ?? 0) > 0;
+  const keysHtml = (step: FlowStep) =>
+    (step.keys ?? [])
+      .map((k) => `<span class="key" title="Key pressed at the prompt">${esc(k)}</span>`)
+      .join("");
+  const promptHtml = (step: FlowStep, n: number): string =>
+    `<div class="tl-step"><div class="tl-dot">${n}</div>
+  <div class="tl-head"><span class="tl-caption">${esc(step.caption)}</span></div>
+  <div class="tl-sub">Asks</div><div class="looks">${looks(step, asked)}</div></div>`;
+  const outcomeHtml = (step: FlowStep): string =>
+    `<div class="tl-step tl-then" id="${flow.flow}-${step.id}"><div class="tl-pip"></div>
+  <div class="tl-sub">Presses ${keysHtml(step)} then</div><div class="looks">${looks(step, (run) => run)}</div></div>`;
+  const stepHtml = (step: FlowStep, n: number): string =>
+    asks(step)
+      ? promptHtml(step, n).replace(
+          '<div class="tl-step">',
+          `<div class="tl-step" id="${flow.flow}-${step.id}-ask">`,
+        ) + outcomeHtml(step)
+      : `<div class="tl-step" id="${flow.flow}-${step.id}"><div class="tl-dot">${n}</div>
+  <div class="tl-head"><span class="tl-caption">${esc(step.caption)}</span></div>
+  <div class="looks">${looks(step, (run) => run)}</div></div>`;
+  const endHtml = (ending: NonNullable<FlowStep["ending"]>): string => {
+    const e = ENDINGS[ending];
+    return `<div class="tl-end ${e.tone}"><div class="tl-dot">${e.glyph}</div><span>${e.label}</span></div>`;
+  };
+  const after = (step: FlowStep, n: number): string => {
+    const next = kids(step.id);
+    if (next.length === 0) return step.ending ? endHtml(step.ending) : "";
+    return next.length === 1 ? chain(next[0]!, n + 1) : fork(next, n + 1);
+  };
+  const chain = (step: FlowStep, n: number): string => stepHtml(step, n) + after(step, n);
+  const fork = (alternatives: FlowStep[], n: number): string => {
+    // Alternatives that are one command answered differently share the question and fork at the answer.
+    const first = alternatives[0]!;
+    const shared =
+      asks(first) && alternatives.every((alt) => alt.args.join(" ") === first.args.join(" "));
+    const buttons = alternatives
+      .map((alt, i) => {
+        const end = leafEnding(alt);
+        const tone = end ? ENDINGS[end].tone : "ok";
+        return `<button type="button" class="${i === 0 ? "on" : ""}" data-branch="${alt.id}"><i class="${tone}"></i>${esc(alt.choice ?? alt.caption)}</button>`;
+      })
+      .join("");
+    const panels = alternatives
+      .map(
+        (alt, i) =>
+          `<div class="tl-branch${i === 0 ? " on" : ""}" data-branch="${alt.id}">${shared ? outcomeHtml(alt) + after(alt, n) : chain(alt, n)}</div>`,
+      )
+      .join("");
+    return `${shared ? promptHtml(first, n) : ""}<div class="tl-fork"><div class="tl-fork-head"><span>${shared ? "The person" : "Then the person"}…</span><div class="seg" role="tablist">${buttons}</div></div>${panels}</div>`;
+  };
+  // A compact map of every path, so a branch can be opened without scrolling to its fork.
+  const mapNode = (step: FlowStep): string => {
+    const next = kids(step.id);
+    const end =
+      next.length === 0 && step.ending
+        ? ` <b class="${ENDINGS[step.ending].tone}">${ENDINGS[step.ending].glyph}</b>`
+        : "";
+    const label = `<a href="#${flow.flow}-${step.id}">${step.choice ? `<em>${esc(step.choice)}</em> ` : ""}${esc(step.args.slice(1).join(" "))}${end}</a>`;
+    if (next.length === 0) return `<li>${label}</li>`;
+    if (next.length === 1) return `<li>${label}</li>${mapNode(next[0]!)}`;
+    return `<li>${label}<ul class="fork">${next.map((alt) => `<li><ul>${mapNode(alt)}</ul></li>`).join("")}</ul></li>`;
+  };
+  const root = kids(null)[0];
+  if (!root) return "";
+  return `<section class="flow" id="flow-${flow.flow}"><h2>${esc(flow.title)}</h2><p class="flow-summary">${esc(flow.summary)}</p>
+<div class="flow-body"><div class="tl">${chain(root, 1)}</div><aside class="flow-map"><div class="changes-label">All paths</div><ul>${mapNode(root)}</ul></aside></div></section>`;
+}
+
+const flowSections = flows.map(flowSection).join("\n");
+const flowNav = flows.length
+  ? `<div class="branch"><div class="label">journeys</div>${flows.map((f) => `<a href="#flow-${f.flow}" data-section="flow-${f.flow}" data-path="journey ${esc(f.title)}">${esc(f.title)}<span>${f.steps.length}</span></a>`).join("")}</div>`
+  : "";
+
 const html = `<!doctype html><html><head><meta charset="utf-8"><title>Supabase CLI output gallery</title>
 <style>
 :root{color-scheme:dark;
@@ -651,9 +783,51 @@ body:not([data-filter=changes]) .changes-summary{display:none}
 body[data-filter=changes] main section:not(.changes-summary){display:none}
 body[data-filter=json] .changes,body[data-filter=help] .changes{display:none}
 ${["interactive", "json", "help"].map((k) => `body[data-filter=${k}] .card:not([data-kind=${k}]),body[data-filter=${k}] section:not(:has(.card[data-kind=${k}])){display:none}`).join("\n")}
+body:not([data-filter=journeys]) section.flow{display:none}
+body[data-filter=journeys] main section:not(.flow){display:none}
+:root{--seg-track:#262626;--seg-pill:#3a3a3a}
+:root[data-theme=light]{--seg-track:#ececec;--seg-pill:#fff}
+.flow-summary{color:var(--muted);margin:0 0 24px;max-width:80ch}
+.flow-body{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:40px;align-items:start}
+.flow-map{position:sticky;top:64px;font:12px ui-monospace,Menlo,monospace;border:1px solid var(--rule);border-radius:8px;padding:12px;background:var(--panel)}
+.flow-map ul{list-style:none;margin:0;padding:0}
+.flow-map li{margin:0}
+.flow-map a{display:block;padding:2px 6px;border-radius:4px;color:var(--muted);text-decoration:none;border-left:2px solid transparent}
+.flow-map a:hover{color:var(--text)}
+.flow-map a.shown{color:var(--text);border-left-color:var(--accent)}
+.flow-map em{font-style:normal;color:var(--accent)}
+.flow-map ul.fork{margin-left:10px;padding-left:8px;border-left:1px dashed var(--btn-border)}
+.flow-map b{font-weight:400}
+.ok{color:var(--ok)}.err{color:var(--err)}.muted{color:var(--muted)}
+.tl{position:relative;padding-left:48px;min-width:0}
+.tl-step{position:relative;padding:0 0 40px;scroll-margin-top:64px}
+.tl-step::before{content:"";position:absolute;left:-35px;top:30px;bottom:0;width:2px;background:var(--btn-border)}
+.tl-dot{position:absolute;left:-48px;top:0;width:28px;height:28px;box-sizing:border-box;border-radius:50%;background:var(--page);border:2px solid var(--accent);color:var(--accent);display:grid;place-items:center;font:600 12px ui-monospace,Menlo,monospace}
+.tl-head{display:flex;align-items:center;gap:12px;min-height:28px;margin-bottom:10px}
+.tl-caption{font-weight:600}
+.tl-keys{color:var(--faint);font-size:12px;display:inline-flex;gap:4px;align-items:center}
+.key{font:600 11px ui-monospace,Menlo,monospace;color:var(--text);padding:1px 7px;border:1px solid var(--btn-border);border-bottom-width:2px;border-radius:5px;background:var(--panel)}
+.tl-fork{position:relative;padding-bottom:8px}
+.tl-fork::before{content:"";position:absolute;left:-35px;top:0;height:34px;width:2px;background:var(--btn-border)}
+.tl-fork-head{display:flex;align-items:center;gap:12px;margin:0 0 24px;color:var(--faint);font-size:12px}
+.tl-fork-head::before{content:"";position:absolute;left:-41px;top:12px;width:14px;height:14px;transform:rotate(45deg);background:var(--page);border:2px solid var(--btn-border);box-sizing:border-box}
+.tl-branch{display:none}.tl-branch.on{display:block}
+.tl-sub{font-size:12px;color:var(--faint);margin:0 0 6px;display:flex;align-items:center;gap:6px}
+.tl-step .tl-sub+.looks{margin-bottom:4px}
+.tl-then{padding-top:0}
+.tl-pip{position:absolute;left:-40px;top:3px;width:12px;height:12px;box-sizing:border-box;border-radius:50%;background:var(--page);border:2px solid var(--btn-border)}
+.tl-end{position:relative;display:flex;align-items:center;min-height:28px;font-weight:600;padding-bottom:16px}
+.tl-end .tl-dot{border-color:currentColor;color:inherit}
+.tl-end.muted .tl-dot{border-style:dashed}
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:9px;background:var(--seg-track)}
+.seg button{display:inline-flex;align-items:center;gap:7px;border:0;background:none;color:var(--muted);padding:5px 14px;border-radius:7px;font:500 13px -apple-system,system-ui,sans-serif;cursor:pointer}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--seg-pill);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.14),0 0 0 .5px rgba(0,0,0,.06)}
+.seg i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.seg i.ok{color:var(--ok)}.seg i.err{color:var(--err)}.seg i.muted{color:var(--faint)}
 </style></head><body data-filter="interactive">
 <nav><input id="find" placeholder="Filter commands" autocomplete="off">
-${nav}</nav>
+${flowNav}${nav}</nav>
 <main>
 <h1>Supabase CLI output gallery</h1>
 <div class="bar">
@@ -661,6 +835,7 @@ ${nav}</nav>
 <button data-f="json">JSON (${jsonCount})</button>
 <button data-f="help">--help (${count("help")})</button>
 <button data-f="all">All (${records.length})</button>
+${flows.length ? `<button data-f="journeys">Journeys (${flows.length})</button>` : ""}
 ${changesFile ? `<button data-f="changes">What changed (${changesFile.patterns.filter((p) => p.kind === "standard").length})</button>` : ""}
 <span class="count">${GALLERY_COLUMNS}-column terminal, current and next looks</span>
 <button id="sets" title="Switch the next look's glyphs, colours, spinner and picker">Style: ours</button>
@@ -668,6 +843,7 @@ ${changesFile ? `<button data-f="changes">What changed (${changesFile.patterns.f
 <button id="theme" title="Switch light or dark">Light / dark</button>
 </div>
 ${changesSummary()}
+${flowSections}
 ${sections}
 </main>
 <script>
@@ -707,6 +883,13 @@ const jump=(f,e,a)=>{e.preventDefault();if(document.body.dataset.filter!==f&&!(f
 document.querySelectorAll('a[data-to-changes]').forEach(a=>a.onclick=(e)=>jump('changes',e,a));
 document.querySelectorAll('a[data-to-interactive]').forEach(a=>a.onclick=(e)=>jump('interactive',e,a));
 syncNav();spy();
+// Journeys: a segmented button opens one branch; the map opens every fork on the way to a step.
+const syncMap=()=>document.querySelectorAll('.flow').forEach(f=>f.querySelectorAll('.flow-map a').forEach(a=>{const el=document.getElementById(a.getAttribute('href').slice(1));a.classList.toggle('shown',!!el&&el.offsetParent!==null);}));
+const openBranch=(fork,id)=>{fork.querySelectorAll(':scope>.tl-fork-head .seg button').forEach(b=>b.classList.toggle('on',b.dataset.branch===id));fork.querySelectorAll(':scope>.tl-branch').forEach(p=>p.classList.toggle('on',p.dataset.branch===id));};
+document.querySelectorAll('.tl-fork').forEach(fork=>fork.querySelectorAll(':scope>.tl-fork-head .seg button').forEach(b=>b.onclick=()=>{openBranch(fork,b.dataset.branch);syncMap();}));
+document.querySelectorAll('.flow-map a').forEach(a=>a.onclick=(e)=>{e.preventDefault();const el=document.getElementById(a.getAttribute('href').slice(1));if(!el)return;
+for(let p=el.parentElement;p;p=p.parentElement){if(p.classList?.contains('tl-branch'))openBranch(p.parentElement,p.dataset.branch);}syncMap();el.scrollIntoView({behavior:'smooth'});});
+syncMap();
 </script>
 </body></html>`;
 
