@@ -13,6 +13,7 @@ import { login } from "./association.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
 import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
+import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
 import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
 import { inventoryVariants } from "./inventory-variants.scenario.ts";
@@ -179,6 +180,10 @@ for (const scenario of scenarios) {
             expect(extra).toBeUndefined();
             expect(normalizeStdout(testCase.format, actual.stdout)).toBe(`${error}\n`);
           } else if (
+            (scenario === networkBansGet &&
+              /^(json|stream-json)\/(mixed-denied|raw-env|env-denied)$/.test(testCase.name)) ||
+            (scenario === networkBansRemove &&
+              testCase.name === `${testCase.format}/mixed-denied`) ||
             (scenario === hostedInventory &&
               (testCase.name === "branches/denied/yaml-stream-json" ||
                 /^(branches|functions|secrets)\/env\/(json|stream-json)$/.test(testCase.name))) ||

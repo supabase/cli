@@ -1,7 +1,6 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer, Option, FileSystem, Schema } from "effect";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
@@ -25,7 +24,23 @@ import {
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
 import { networkBansRemoveDbUnbanIpFlag } from "./remove.command.ts";
-import { networkBansRemove } from "./remove.handler.ts";
+import { networkBansRemoveDelivery, type NetworkBansRemoveFlags } from "./remove.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const networkBansRemove = (flags: NetworkBansRemoveFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(networkBansRemoveDelivery, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["network-bans", "remove"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -281,8 +296,9 @@ describe("network-bans remove integration", () => {
         projectRef: Option.none(),
         dbUnbanIp: [],
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.message).toBe("Successfully removed network bans.");
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
+        message: "Successfully removed network bans.",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -294,8 +310,9 @@ describe("network-bans remove integration", () => {
         projectRef: Option.none(),
         dbUnbanIp: [],
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.message).toBe("Successfully removed network bans.");
+      expect(out.events.filter((event) => event.type === "result")).toMatchObject([
+        { data: { message: "Successfully removed network bans." } },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -463,15 +480,16 @@ describe("network-bans remove integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a fail event when withJsonErrorHandling wraps a JSON-mode error", () => {
+  it.effect("emits exactly one JSON failure for HTTP 503", () => {
     const { layer, out } = setup({ format: "json", status: 503 });
     return Effect.gen(function* () {
-      yield* networkBansRemove({
+      const exit = yield* networkBansRemove({
         remote: Option.none(),
         projectRef: Option.none(),
         dbUnbanIp: [],
-      }).pipe(withJsonErrorHandling);
-      expect(out.messages.some((m) => m.type === "fail")).toBe(true);
+      }).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(out.failures).toMatchObject([{ code: "NetworkBansRemoveUnexpectedStatusError" }]);
     }).pipe(Effect.provide(layer));
   });
 

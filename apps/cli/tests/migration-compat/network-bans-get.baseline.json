@@ -1,0 +1,210 @@
+{
+  "revision": "8daf7975c1f28ab6cc78f8198a49bade50599415",
+  "argv": ["network-bans", "get"],
+  "cases": {
+    "json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"banned_ipv4_addresses\":[\"192.0.2.1\"],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkBansGetUnexpectedStatusError\",\"message\":\"unexpected list bans status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkBansGetUnexpectedStatusError\",\"message\":\"unexpected list bans status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/bad-format-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidValue\",\"message\":\"Invalid value for flag --output: \\\"bad\\\". Expected: \\\"env\\\" | \\\"pretty\\\" | \\\"json\\\" | \\\"toml\\\" | \\\"yaml\\\" | \\\"table\\\" | \\\"csv\\\"\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "[\n  \"192.0.2.1\"\n]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nDB banned IPs:\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/raw-json": {
+      "exitCode": 0,
+      "stdout": "[\n  \"192.0.2.1\"\n]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nDB banned IPs:\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "banned_ips = [\"192.0.2.1\"]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nDB banned IPs:\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "- 192.0.2.1\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nDB banned IPs:\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/raw-env": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkBansEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nDB banned IPs:\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"banned_ipv4_addresses\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/env-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkBansGetUnexpectedStatusError\",\"message\":\"unexpected list bans status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"banned_ipv4_addresses\":[\"192.0.2.1\"],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-16T21:26:16.872Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"NetworkBansGetUnexpectedStatusError\",\"message\":\"unexpected list bans status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-16T21:26:17.021Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NetworkBansGetUnexpectedStatusError\",\"message\":\"unexpected list bans status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-16T21:26:17.169Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-16T21:26:17.286Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/bad-format-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidValue\",\"message\":\"Invalid value for flag --output: \\\"bad\\\". Expected: \\\"env\\\" | \\\"pretty\\\" | \\\"json\\\" | \\\"toml\\\" | \\\"yaml\\\" | \\\"table\\\" | \\\"csv\\\"\"},\"timestamp\":\"2026-12-16T21:26:17.406Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "[\n  \"192.0.2.1\"\n]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nDB banned IPs:\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "[\n  \"192.0.2.1\"\n]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nDB banned IPs:\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "banned_ips = [\"192.0.2.1\"]\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nDB banned IPs:\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "- 192.0.2.1\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nDB banned IPs:\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/raw-env": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NetworkBansEnvNotSupportedError\",\"message\":\"--output env flag is not supported\"},\"timestamp\":\"2026-12-16T21:26:18.032Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nDB banned IPs:\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/empty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"banned_ipv4_addresses\":[],\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-16T21:26:18.140Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/env-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NetworkBansGetUnexpectedStatusError\",\"message\":\"unexpected list bans status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-16T21:26:18.258Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-bans/retrieve",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}
