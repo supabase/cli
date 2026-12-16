@@ -378,6 +378,58 @@ describe("stdinLayer over fd 0", () => {
   );
 
   it.live(
+    "outlives a read still in flight after the consumer stopped (node)",
+    () =>
+      Effect.gen(function* () {
+        // Node keeps reading ahead after the consumer took its first chunk; on the non-blocking fd
+        // that read fails EAGAIN, often after the stream's listeners were removed.
+        const node = Bun.which("node", { PATH: withoutBunNodeShim(process.env["PATH"] ?? "") });
+        const perl = Bun.which("perl");
+        if (!node || !perl) {
+          return yield* Effect.die(new Error("node and perl executables not found"));
+        }
+        const here = (file: string) =>
+          JSON.stringify(fileURLToPath(new URL(file, import.meta.url)));
+        const script = `import { Effect, Layer, Stream } from "effect";
+         import { Stdin } from ${here("./stdin.service.ts")};
+         import { stdinLayer } from ${here("./stdin.layer.ts")};
+         import { ttyLayer } from ${here("./tty.layer.ts")};
+         const program = Effect.gen(function* () {
+           const stdin = yield* Stdin;
+           yield* stdin.pipedBytesStream.pipe(Stream.take(1), Stream.runDrain);
+           yield* Effect.sleep("1 second");
+           console.log("done");
+         });
+         Effect.runPromise(program.pipe(Effect.provide(stdinLayer.pipe(Layer.provide(ttyLayer))))).then(
+           () => process.exit(0),
+         );`;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const output = yield* spawner.string(
+          ChildProcess.make(
+            "sh",
+            [
+              "-c",
+              // The producer holds the pipe open until the reader is done, so no EOF ends the read early.
+              `d=$(mktemp -d)
+              "$0" -e '$|=1; print "x" x 100; select(undef, undef, undef, 0.05) until -e $ARGV[0]' "$d/done" |
+                { "$0" -e 'use Fcntl; fcntl(STDIN, F_SETFL, O_NONBLOCK) or die; exec @ARGV' "$@"; echo "exit $?"; : > "$d/done"; }
+              rm -r "$d"`,
+              perl,
+              node,
+              "--input-type=module",
+              "-e",
+              script,
+            ],
+            { cwd: import.meta.dirname, stderr: "pipe" },
+          ),
+          { includeStderr: true },
+        );
+        expect(output.trim().split("\n").slice(-2)).toStrictEqual(["done", "exit 0"]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  );
+
+  it.live(
     "answers prompts from a flooded pipe and leaves the rest for a child inheriting fd 0",
     () =>
       Effect.gen(function* () {

@@ -6,16 +6,32 @@ import { ProcessControl, type CliProcessSignal } from "./process-control.service
 const defaultSignals: ReadonlyArray<CliProcessSignal> = ["SIGINT", "SIGTERM"];
 
 // `process.exit` drops output still queued for a pipe whose reader is behind. A zero-length write
-// calls back once everything queued before it is written, or fails once the reader has gone.
+// calls back once everything queued before it is written, or fails once the reader has gone. A
+// signal gives up on a reader that never drains, since the held signals no longer end the process.
 const flushed = (stream: NodeJS.WriteStream) =>
   stream.writableLength === 0 || stream.destroyed
     ? Effect.void
     : Effect.callback<void>((resume) => {
         const done = () => resume(Effect.void);
         stream.once("error", done);
+        for (const signal of defaultSignals) process.once(signal, done);
         stream.write("", done);
-        return Effect.sync(() => stream.off("error", done));
+        return Effect.sync(() => {
+          stream.off("error", done);
+          for (const signal of defaultSignals) process.off(signal, done);
+        });
       });
+
+/**
+ * Under Node, a write that meets a closed pipe can report EPIPE on the stream after the write
+ * returned, when nothing listens, and an unheard stream error kills the process. With these
+ * listeners, a closed stdout fails the next write (`StdoutClosedError`), and a closed stderr only
+ * drops diagnostics, including raw writes (`--debug`, warnings) that bypass the output layer.
+ */
+export const keepClosedPipesNonFatal = () => {
+  process.stdout.on("error", () => {});
+  process.stderr.on("error", () => {});
+};
 
 /**
  * processControlLayer - Node process lifecycle wiring.

@@ -3,6 +3,7 @@ import { NodeServices } from "@effect/platform-node";
 import { Effect, Exit, Layer, Record as Rec, Stdio } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { runCli } from "../shared/cli/run.ts";
+import { keepClosedPipesNonFatal } from "../shared/runtime/process-control.layer.ts";
 import { upgradeNoticeHook } from "../command-internal/upgrade-notice.ts";
 import { analyticsLayerFor } from "../telemetry/analytics.layer.ts";
 import { defaultCompleteDeps, tryComplete } from "./complete.ts";
@@ -18,10 +19,7 @@ import {
 import { cliConfigProviderLayer } from "../shared/config/cli-config-provider.layer.ts";
 import { cliEntrypointForFeatures, rootCommandForFeatures } from "./root.ts";
 
-// Raw diagnostic writes (`--debug`, warnings) bypass the output layer, and under Node a write to a
-// closed stderr emits EPIPE on the stream, which kills the process when nothing listens. A closed
-// stderr only drops diagnostics, as the output layer already does for its own writes.
-process.stderr.on("error", () => {});
+keepClosedPipesNonFatal();
 
 const args = await Effect.runPromise(
   Effect.gen(function* () {
