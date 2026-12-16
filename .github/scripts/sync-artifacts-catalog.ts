@@ -889,9 +889,10 @@ export function planSlimUpdates(
     if (match === null) continue; // not this service, or a legacy tag with no `-rN`: ignored.
     const upstream = match[1] as string;
     const revision = Number(match[2]);
-    // Upstream PostgREST only releases even majors; odd majors are Supabase fork builds that
-    // linked projects run, never the bundled default.
-    if (service === "postgrest" && Number(upstream.replace(/^[vV]/, "").split(".")[0]) % 2 === 1) {
+    // Upstream PostgREST releases only even majors since 14; odd ones from 14 up are Supabase fork
+    // builds that linked projects run, never the bundled default.
+    const major = Number(upstream.replace(/^[vV]/, "").split(".")[0]);
+    if (service === "postgrest" && major >= 14 && major % 2 === 1) {
       continue;
     }
     let line: string;

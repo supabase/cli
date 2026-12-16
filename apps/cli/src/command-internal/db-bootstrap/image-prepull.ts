@@ -16,6 +16,7 @@ import {
 } from "../../shared/telemetry/error-actionability.ts";
 import { CONTAINER_CLI_CONCURRENCY } from "../container-cli.ts";
 import { makeDockerImageResolver } from "../docker-image-resolve.ts";
+import { DockerRunError } from "../docker-run.errors.ts";
 import { SUGGEST_DOCKER_INSTALL, isDockerDaemonUnreachable } from "../docker-suggest.ts";
 import type { PinnedImageFallback } from "./pinned-image.ts";
 
@@ -123,6 +124,14 @@ function prepullImages(
             () =>
               resolveImage(fallback.bundled).pipe(
                 Effect.map((url): ResolvedImage => ({ url, fellBack: fallback })),
+                Effect.mapError(
+                  (error) =>
+                    new DockerRunError({
+                      message: `${fallback.service}: linked ${fallback.pin} has no published image, and the bundled ${fallback.bundled} failed too: ${error.message}`,
+                      reason: error.reason,
+                      daemonDown: error.daemonDown,
+                    }),
+                ),
               ),
           ),
         );

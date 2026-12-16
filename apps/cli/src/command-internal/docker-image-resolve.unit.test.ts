@@ -175,7 +175,13 @@ describe("makeDockerImageResolver", () => {
           exitCode: 1,
           stderr: "Error response from daemon: manifest unknown: Requested image not found",
         };
-        const allMissing = mockSpawner([missing, missing, missing]);
+        // The containerd image store's wording for the same answer.
+        const unresolved = {
+          exitCode: 1,
+          stderr:
+            'Error response from daemon: failed to resolve reference "ghcr.io/supabase/postgrest:v17.2-middleware": ghcr.io/supabase/postgrest:v17.2-middleware: not found',
+        };
+        const allMissing = mockSpawner([missing, unresolved, missing]);
         const error = yield* makeDockerImageResolver(allMissing.spawner)(
           "supabase/postgrest:v17.2-middleware",
         ).pipe(Effect.flip);
@@ -187,8 +193,12 @@ describe("makeDockerImageResolver", () => {
           "supabase/postgrest:v17.2-middleware",
         ]);
 
-        // The last registry is rate limited, which says nothing about whether the tag exists.
-        const rateLimited = { exitCode: 1, stderr: "toomanyrequests: rate limit exceeded" };
+        // The last registry denies access, which says nothing about whether the tag exists.
+        const rateLimited = {
+          exitCode: 1,
+          stderr:
+            'Error response from daemon: failed to resolve reference "docker.io/supabase/postgrest:v17.2-middleware": pull access denied, repository does not exist or may require authorization',
+        };
         const oneRateLimited = mockSpawner([
           missing,
           missing,

@@ -3076,6 +3076,40 @@ content_path = "./supabase/templates/custom_notice.html"
         }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
 
+    it.effect("names the linked pin when the bundled image it falls back to also fails", () =>
+      Effect.gen(function* () {
+        const bundledTag = dockerfileServiceImageRaw("gotrue").split(":")[1] ?? "";
+        const missing = (image: string | undefined) =>
+          image?.includes(`gotrue:${unpublishedAuthPin}`) === true ||
+          image?.includes(`gotrue:${bundledTag}`) === true;
+        const base = defaultRoute();
+        const route = (args: ReadonlyArray<string>): RouteResult => {
+          if (args[0] === "image" && args[1] === "inspect" && missing(args[2])) {
+            return {
+              exitCode: 1,
+              stderr: [`Error response from daemon: No such image: ${args[2]}`],
+            };
+          }
+          if (args[0] === "pull" && missing(args[1])) {
+            return { exitCode: 1, stderr: ["Error response from daemon: manifest unknown"] };
+          }
+          return base(args);
+        };
+        const { layer, child } = yield* setup({ route });
+        yield* writePin("gotrue-version", unpublishedAuthPin);
+
+        const error = yield* start(flags({ exclude: ["edge-runtime"] })).pipe(
+          Effect.provide(layer),
+          Effect.flip,
+        );
+
+        expect(error.message).toContain(
+          `auth: linked ${unpublishedAuthPin} has no published image, and the bundled supabase/gotrue:${bundledTag} failed too`,
+        );
+        expect(createdContainerNames(child.spawned)).toEqual([]);
+      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
     it.effect(
       "still fails when the registries fail for a reason other than a missing tag",
       () =>

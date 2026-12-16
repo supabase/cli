@@ -44,11 +44,14 @@ const isImageNotFoundMessage = (message: string): boolean =>
 
 /**
  * Detects a registry's confirmed "no such tag" pull answer: `manifest unknown` (ECR, GHCR, Docker
- * Hub, Podman) or Docker's `manifest for <image> not found`. Network, auth, rate-limit, and
- * daemon failures use other wording, so they never match.
+ * Hub, Podman), Docker's `manifest for <image> not found`, or the containerd image store's
+ * `failed to resolve reference "<ref>": <ref>: not found`. Network, auth, rate-limit, and daemon
+ * failures use other wording, so they never match.
  */
 const isPullNotFoundMessage = (message: string): boolean =>
-  /manifest unknown/iu.test(message) || /manifest for \S+ not found/iu.test(message);
+  /manifest unknown/iu.test(message) ||
+  /manifest for \S+ not found/iu.test(message) ||
+  /failed to resolve reference "([^"]+)": \1: not found/iu.test(message);
 
 const concat = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
   const total = chunks.reduce((size, chunk) => size + chunk.length, 0);
