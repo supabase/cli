@@ -994,7 +994,7 @@ const PROMPTING: ReadonlyArray<CommandFlow> = [
     "POST",
     `${P}/database/backups/restore-pitr`,
     "Point-in-time recovery is not enabled for this project.",
-    { note: "names the restore point first: a restore cannot be undone" },
+    { note: "names the restore point in the question itself" },
   ),
   consent(
     ["branches", "create", "my-branch"],
@@ -1003,7 +1003,7 @@ const PROMPTING: ReadonlyArray<CommandFlow> = [
     "A branch named my-branch already exists.",
     {
       name: "branches create",
-      note: "says what a new branch costs before asking",
+      note: "shows the branch and its parent project before asking",
     },
   ),
   consent(
@@ -1029,7 +1029,7 @@ const PROMPTING: ReadonlyArray<CommandFlow> = [
     "DELETE",
     `${P}/branches`,
     "Preview branching is already disabled for this project.",
-    { note: "turning branching off deletes every branch: said before asking" },
+    { note: "names the project whose branching is turned off" },
   ),
   consent(
     ["branches", "pause", "my-branch"],
@@ -1118,7 +1118,7 @@ const PROMPTING: ReadonlyArray<CommandFlow> = [
     "PUT",
     `${P}/config/database/postgres`,
     "max_connections must be at most 120 on this compute size.",
-    { status: 400, note: "the database restarts: said before asking" },
+    { status: 400, note: "reflects each setting back before asking" },
   ),
   consent(
     ["postgres-config", "delete", "--experimental", "--config", "max_connections"],
@@ -1146,7 +1146,7 @@ const PROMPTING: ReadonlyArray<CommandFlow> = [
       remote: false,
       status: 400,
       routes: { "GET /v1/organizations": ORGS },
-      note: "says the project's monthly cost before asking",
+      note: "names the project and organisation before asking",
       extra: [
         {
           label: "Answers every question",
@@ -1161,7 +1161,7 @@ const PROMPTING: ReadonlyArray<CommandFlow> = [
     name: "projects delete",
     remote: false,
     routes: { "GET /v1/projects": PROJECTS },
-    note: "names the project being deleted: there is no undo",
+    note: "says it is irreversible before asking",
     extra: [
       {
         label: "Picks from a list",
