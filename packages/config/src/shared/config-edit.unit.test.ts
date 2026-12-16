@@ -1416,4 +1416,17 @@ port = 1
 
     expect(text).not.toContain("port");
   })
+
+  test.each(["toml", "json"] as const)("refuses an empty removal path (%s)", (format) => {
+    const source =
+      format === "json"
+        ? '{ "functions": { "hello": {} } }\n'
+        : "[functions.hello]\nverify_jwt = true\n";
+    const outcome = applyConfigEdits(source, format, [
+      { path: [], remove: true },
+      { path: ["functions", "hello"], remove: true },
+    ]);
+
+    expect(outcome.kind).toBe("refused");
+  });
 });
