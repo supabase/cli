@@ -883,7 +883,7 @@ const nh=n.offsetHeight,nw=n.offsetWidth;const mid=mr.top+mr.height/2;
 let best=null;for(let k=-6;k<=4;k++){const top=mid-nh/2+k*lh;
 const r0=Math.max(0,Math.floor((top-top0)/lh)),r1=Math.floor((top+nh-1-top0)/lh);
 let widest=widths[row]??0;for(let r=r0;r<=r1;r++)widest=Math.max(widest,widths[r]??0);
-const x=left0+widest*cw+56;const outside=top<top0||top+nh>pr.bottom-4||x+nw>pr.right;const cost=(x-lineEnd)+Math.abs(k)*lh*1.5+(outside?5000:0);
+const x=left0+widest*cw+56;const outside=top<top0||top+nh>pr.bottom-4||x+nw>pr.right;const startRow=Math.floor((top+16-top0)/lh);let crosses=false;for(let r=Math.min(startRow,row)+1;r<Math.max(startRow,row);r++){if((widths[r]??0)>(widths[row]??0))crosses=true;}const cost=(x-lineEnd)+Math.abs(k)*lh*1.5+(outside||crosses?5000:0);
 if(!best||cost<best.cost)best={top,x,cost};}
 if(best.cost>=5000&&!pre.dataset.grown){pre.dataset.grown='1';pre.style.paddingBottom=(nh+lh)+'px';return placeNotes();}
 const top=best.top,x=best.x;n.style.left=(x-box.left)+'px';n.style.top=(top-box.top)+'px';n.style.visibility='visible';
@@ -896,7 +896,10 @@ svg.innerHTML='<path d="'+d+'" fill="none" stroke="currentColor" stroke-width="2
 ex.appendChild(svg);});
 document.querySelectorAll('.bar button[data-f]').forEach(b=>b.addEventListener('click',()=>requestAnimationFrame(placeNotes)));
 document.querySelectorAll('.ex pre').forEach(p=>p.addEventListener('scroll',placeNotes,{passive:true}));
-addEventListener('resize',placeNotes);placeNotes();
+addEventListener('resize',placeNotes);
+// Terminal style, theme and late fonts change line metrics, so place the notes again after each.
+['termstyle','theme','sets'].forEach(id=>document.getElementById(id)?.addEventListener('click',()=>{document.querySelectorAll('.ex pre[data-grown]').forEach(p=>{delete p.dataset.grown;p.style.paddingBottom='';});requestAnimationFrame(placeNotes);}));
+document.fonts?.ready.then(placeNotes);placeNotes();
 </script>
 </body></html>`;
 
