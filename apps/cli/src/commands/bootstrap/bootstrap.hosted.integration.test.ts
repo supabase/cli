@@ -934,9 +934,11 @@ describe("hosted bootstrap", () => {
         Effect.flip,
       );
       expect(error).toBeInstanceOf(expected);
-      expect(error.suggestion).toContain(
-        "SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status web",
-      );
+      expect(error).toMatchObject({
+        suggestion: expect.stringContaining(
+          "SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=true supabase compute status web",
+        ),
+      });
       expect(test.http.routeKeys).toContain(`POST ${computeRoute("/web/deploy")}`);
       expect(test.http.routeKeys).not.toContain("GET /compute/v1/web/health");
       expect(test.opened).toEqual([]);
