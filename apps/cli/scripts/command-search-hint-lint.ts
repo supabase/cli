@@ -174,96 +174,81 @@ const COLLISION_ALLOWLIST: Record<string, string> = {
   "unlink|stop": "stop tracking a linked project",
   "vanity-subdomains check-availability|test": "tests availability",
 };
-const GENERIC_ALLOWLIST: Record<string, string> = {
-  database: "product nouns that name the thing every command in the set operates on",
-  hosted: "product nouns that name the thing every command in the set operates on",
-  local: "product nouns that name the thing every command in the set operates on",
-  supabase: "product nouns that name the thing every command in the set operates on",
-  remote: "product nouns that name the thing every command in the set operates on",
-  backend: "product nouns that name the thing every command in the set operates on",
-  cli: "product nouns that name the thing every command in the set operates on",
-  sql: "product nouns that name the thing every command in the set operates on",
-  settings: "product nouns that name the thing every command in the set operates on",
-  edge: "product nouns that name the thing every command in the set operates on",
-  url: "product nouns that name the thing every command in the set operates on",
-  custom: "product nouns that name the thing every command in the set operates on",
-  dashboard: "product nouns that name the thing every command in the set operates on",
-  data: "product nouns that name the thing every command in the set operates on",
-  code: "product nouns that name the thing every command in the set operates on",
-  environment: "product nouns that name the thing every command in the set operates on",
-  auth: "product nouns that name the thing every command in the set operates on",
-  schema: "product nouns that name the thing every command in the set operates on",
-  tables: "product nouns that name the thing every command in the set operates on",
-  relations: "product nouns that name the thing every command in the set operates on",
-  stack: "product nouns that name the thing every command in the set operates on",
-  runtime: "product nouns that name the thing every command in the set operates on",
-  access: "product nouns that name the thing every command in the set operates on",
-  analytics: "product nouns that name the thing every command in the set operates on",
-  identity: "product nouns that name the thing every command in the set operates on",
-  hostname: "product nouns that name the thing every command in the set operates on",
-  token: "product nouns that name the thing every command in the set operates on",
-  credentials: "product nouns that name the thing every command in the set operates on",
-  toml: "product nouns that name the thing every command in the set operates on",
-  terminal: "product nouns that name the thing every command in the set operates on",
-  folder: "product nouns that name the thing every command in the set operates on",
-  file: "product nouns that name the thing every command in the set operates on",
-  files: "product nouns that name the thing every command in the set operates on",
-  changes:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  change:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  copy: "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  drop: "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  erase:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  keep: "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  put: "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  write:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  apply:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  publish:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  retrieve:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  produce:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  scaffold:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  install:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  export:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  begin:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  bring:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  reach:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  setup:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  missing:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  saved:
-    "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  full: "verbs that describe the same action across sibling commands, kept for natural-language phrasing",
-  preview: "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  id: "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  disk: "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  structure: "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  version: "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  development:
-    "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  entries: "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  name: "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  rows: "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  state: "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  ip: "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  history: "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  am: "qualifiers shared by closely related commands (branches, domains, history, versions)",
-  statements:
-    "qualifiers shared by closely related commands (branches, domains, history, versions)",
-};
+// Words that may repeat across many commands' hints without being flagged as generic.
+const GENERIC_ALLOWLIST = new Set([
+  // Product nouns that name the thing most commands operate on.
+  "database",
+  "hosted",
+  "local",
+  "supabase",
+  "remote",
+  "backend",
+  "cli",
+  "sql",
+  "settings",
+  "edge",
+  "url",
+  "custom",
+  "dashboard",
+  "data",
+  "code",
+  "environment",
+  "auth",
+  "schema",
+  "tables",
+  "relations",
+  "stack",
+  "runtime",
+  "access",
+  "analytics",
+  "identity",
+  "hostname",
+  "token",
+  "credentials",
+  "toml",
+  "terminal",
+  "folder",
+  "file",
+  "files",
+  // Verbs that describe the same action across sibling commands, kept for natural-language phrasing.
+  "changes",
+  "change",
+  "copy",
+  "drop",
+  "erase",
+  "keep",
+  "put",
+  "write",
+  "apply",
+  "publish",
+  "retrieve",
+  "produce",
+  "scaffold",
+  "install",
+  "export",
+  "begin",
+  "bring",
+  "reach",
+  "setup",
+  "missing",
+  "saved",
+  "full",
+  // Qualifiers shared by closely related commands (branches, domains, history, versions).
+  "preview",
+  "id",
+  "disk",
+  "structure",
+  "version",
+  "development",
+  "entries",
+  "name",
+  "rows",
+  "state",
+  "ip",
+  "history",
+  "am",
+  "statements",
+]);
 
 type Node = { path: string[]; words: Set<string> };
 const tokenize = (s: string) =>
@@ -335,7 +320,7 @@ let generic = 0;
 for (const [w, cmds] of [...byWord].sort(
   (a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]),
 )) {
-  if (cmds.length < GENERIC_MIN_COMMANDS || w in GENERIC_ALLOWLIST) continue;
+  if (cmds.length < GENERIC_MIN_COMMANDS || GENERIC_ALLOWLIST.has(w)) continue;
   if (new Set(cmds.map((c) => c.split(" ")[0])).size < 2) continue; // vocabulary of a single command family
   generic++;
   console.log(`  "${w}" x${cmds.length}: ${cmds.join(", ")}`);
