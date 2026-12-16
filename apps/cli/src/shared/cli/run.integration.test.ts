@@ -233,6 +233,32 @@ describe("withoutParseErrorHelpDump (CLI-1901)", () => {
   );
 
   it.effect(
+    "an invalid leaf flag value wins over an invalid global flag value: the help dump goes to stderr and the leaf error is reported",
+    () =>
+      Effect.gen(function* () {
+        const command = requiredFlagCommand.pipe(
+          Command.withGlobalFlags([OutputFormatFlag, ...GLOBAL_FLAGS]),
+        );
+        const args = ["--output-format", "xml", "--type", "bogus"];
+        const { console, calls } = fakeConsole();
+        const exit = yield* withoutParseErrorHelpDump(
+          Command.runWith(command, { version: "0.0.0-test" })(args),
+          { rootCommand: command, args },
+        ).pipe(Effect.provide(layerFor(args, console)), Effect.exit);
+
+        expect(calls.length).toBeGreaterThan(0);
+        expect(calls.every((call) => call.startsWith("error:"))).toBe(true);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (!Exit.isFailure(exit)) return;
+        expect(exitCodeForFailure(exit.cause)).toBe(1);
+        expect(Cause.squash(exit.cause)).toMatchObject({
+          _tag: "ShowHelp",
+          errors: [{ _tag: "InvalidValue", option: "type", value: "bogus" }],
+        });
+      }),
+  );
+
+  it.effect(
     "`--help` on a command with a required flag still prints the full help doc to stdout and exits 0 (untouched)",
     () =>
       Effect.gen(function* () {
