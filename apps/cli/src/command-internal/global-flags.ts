@@ -1,6 +1,6 @@
 import { FlagDocumentation } from "./flag-documentation.ts";
-import { Effect, Option } from "effect";
-import { Flag, GlobalFlag } from "effect/cli";
+import { Console, Effect, Option } from "effect";
+import { Completions, Flag, GlobalFlag } from "effect/cli";
 
 import { CliArgs } from "../shared/cli/cli-args.service.ts";
 import {
@@ -120,6 +120,29 @@ export const AgentFlag = GlobalFlag.Setting("agent")({
     Flag.withDefault("auto" as const),
   ),
 });
+
+/**
+ * `--completions`, limited to the shells the CLI ships scripts for (`sh` prints the bash script);
+ * the upstream built-in also accepts `powershell` and `pwsh`.
+ */
+export const CompletionsFlag = GlobalFlag.Action({
+  flag: Flag.Literals("completions", ["bash", "zsh", "fish", "sh"] as const).pipe(
+    Flag.optional,
+    Flag.map(Option.map((shell): Completions.Shell => (shell === "sh" ? "bash" : shell))),
+    Flag.withMetavar("<bash|zsh|fish|sh>"),
+    Flag.withDescription("Print shell completion script"),
+  ),
+  run: Effect.fnUntraced(function* (shell, { builtIns, command }) {
+    if (Option.isNone(shell)) return;
+    const descriptor = Completions.fromCommand(command, { builtIns });
+    yield* Console.log(Completions.generate(command.name, shell.value, descriptor));
+  }),
+});
+
+/** The parser's built-in global flags: upstream's, in its order, with `--completions` swapped for ours. */
+export const CLI_BUILT_INS: ReadonlyArray<GlobalFlag.BuiltIn> = GlobalFlag.BuiltIns.map((flag) =>
+  flag === GlobalFlag.Completions ? CompletionsFlag : flag,
+);
 
 /**
  * Every global flag declared above. A value-taking one must also join `PERSISTENT_VALUE_FLAG_NAMES`

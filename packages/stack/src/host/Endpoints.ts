@@ -185,7 +185,9 @@ export const sharedRoutes = (
 
 /**
  * Shared-listener routes a dedicated HTTP endpoint also serves while its service runs, like
- * legacy Kong's: Studio's MCP server, postgres-meta, Logflare and Supavisor's API.
+ * legacy Kong's: Studio's MCP server, postgres-meta, Logflare and Supavisor's API. The last three
+ * reach internal services (pg-meta runs SQL as `supabase_admin`) and answer loopback peers only,
+ * so a wide listen address never exposes them.
  */
 export const joinRoutes = (
   creation: Pick<ServiceCreation, "service">,
@@ -196,11 +198,11 @@ export const joinRoutes = (
     case "studio":
       return [{ prefix: "/mcp", upstreamPrefix: "/api/mcp", forwardedPrefix: "/mcp" }];
     case "pgmeta":
-      return [{ prefix: "/pg", upstreamPrefix: "/" }];
+      return [{ prefix: "/pg", upstreamPrefix: "/", localOnly: true }];
     case "analytics":
-      return [{ prefix: "/analytics/v1", upstreamPrefix: "/" }];
+      return [{ prefix: "/analytics/v1", upstreamPrefix: "/", localOnly: true }];
     case "pooler":
-      return [{ prefix: "/pooler/v2", upstreamPrefix: "/v2" }];
+      return [{ prefix: "/pooler/v2", upstreamPrefix: "/v2", localOnly: true }];
     default:
       return undefined;
   }
@@ -213,11 +215,23 @@ export const joinRoutes = (
 export const freshWrites = (creation: EndpointIntents, name: string): boolean =>
   creation.service === "studio" && name === "http";
 
+/**
+ * Whether an endpoint is one a user reaches directly: the database and pooler SQL endpoints and
+ * Studio's HTTP endpoint. On a native stack only these (and the shared API listener) follow the
+ * listen address; every other endpoint is reached through the API listener or by other services
+ * of the stack (image transformation, pg-meta, analytics, the pooler's HTTP API, mail, the
+ * functions inspector, Realtime's RPC) and stays on loopback.
+ */
+export const publicEndpoint = (creation: EndpointIntents, name: string): boolean =>
+  (creation.service === "database" && name === "sql") ||
+  (creation.service === "pooler" && name === "sql") ||
+  (creation.service === "studio" && name === "http");
+
 /** Translates a launched runtime's endpoint into the proxy's backend address. */
-export const backendAddress = (endpoint: ServiceEndpoint): BackendAddress =>
-  endpoint.kind === "unix"
-    ? { path: endpoint.path }
-    : { host: endpoint.host ?? "127.0.0.1", port: endpoint.port };
+export const backendAddress = (endpoint: ServiceEndpoint): BackendAddress => ({
+  host: endpoint.host ?? "127.0.0.1",
+  port: endpoint.port,
+});
 
 export const publicUrl = (host: string, port: number, scheme: "http" | "https" = "http") =>
   `${scheme}://${host}:${port}`;
@@ -230,6 +244,15 @@ const postgresUrl = (
   database: string,
 ) =>
   `postgresql://${encodeURIComponent(role)}:${encodeURIComponent(password)}@${host}:${port}/${database}`;
+
+const databaseUrlOutputs = [
+  ["databaseUrl", "supabase_admin", "postgres"],
+  ["functionsDatabaseUrl", "postgres", "postgres"],
+  ["authenticatorUrl", "authenticator", "postgres"],
+  ["authDatabaseUrl", "supabase_auth_admin", "postgres"],
+  ["storageDatabaseUrl", "supabase_storage_admin", "postgres"],
+  ["internalDatabaseUrl", "supabase_admin", "_supabase"],
+] as const;
 
 interface EndpointAddress {
   readonly host: string;
@@ -270,14 +293,7 @@ export const outputsFor = <E>(
       Effect.map(({ host, port }) => `smtp://${host}:${port}`),
     );
   if (creation.service === "database" && endpointNames(creation).includes("sql")) {
-    for (const [name, role, database] of [
-      ["databaseUrl", "supabase_admin", "postgres"],
-      ["functionsDatabaseUrl", "postgres", "postgres"],
-      ["authenticatorUrl", "authenticator", "postgres"],
-      ["authDatabaseUrl", "supabase_auth_admin", "postgres"],
-      ["storageDatabaseUrl", "supabase_storage_admin", "postgres"],
-      ["internalDatabaseUrl", "supabase_admin", "_supabase"],
-    ] as const)
+    for (const [name, role, database] of databaseUrlOutputs)
       outputs[name] = address("sql", "runtime").pipe(
         Effect.zipWith(current.pipe(Effect.flatMap(databasePassword)), ({ host, port }, value) =>
           postgresUrl(host, port, role, value, database),
@@ -316,14 +332,7 @@ export const credentialsFor = Effect.fn("Endpoints.credentialsFor")(function* <E
   if (creation.service === "database" && endpointNames(creation).includes("sql")) {
     const { host, port } = yield* address("sql", from);
     const value = yield* databasePassword(creation);
-    for (const [name, role, database] of [
-      ["databaseUrl", "supabase_admin", "postgres"],
-      ["functionsDatabaseUrl", "postgres", "postgres"],
-      ["authenticatorUrl", "authenticator", "postgres"],
-      ["authDatabaseUrl", "supabase_auth_admin", "postgres"],
-      ["storageDatabaseUrl", "supabase_storage_admin", "postgres"],
-      ["internalDatabaseUrl", "supabase_admin", "_supabase"],
-    ] as const)
+    for (const [name, role, database] of databaseUrlOutputs)
       credentials[name] = postgresUrl(host, port, role, value, database);
   }
   return credentials;

@@ -67,6 +67,16 @@ is not a compatibility contract, so two failure paths differ on purpose:
 
 Every other case in both scenarios compares against its capture without adjustment.
 
+## Approved project API key failure differences (CLI-3403)
+
+For `projects-api-keys`, the `json/denied` and `stream-json/denied` cases use `-o yaml`.
+Their 403 errors gain only the leading `target` field. The verifier checks that addition
+against the original captures. The `json/denied-plain` and `stream-json/denied-plain` captures
+omit `-o yaml` and already include `target`, so they need no adjustment.
+
+For `json/unlinked` and `stream-json/unlinked`, the verifier expects the `suggestion` field
+added to `ProjectRefNotLinkedError` in #8116. All other fields match the original captures.
+
 ## Approved `migration new` difference (CLI-3118)
 
 The historical `migration new` capture stays unchanged. For `json/invalid-name` and

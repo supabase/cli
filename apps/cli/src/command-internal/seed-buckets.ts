@@ -116,6 +116,19 @@ function emptySummary(): SeedSummary {
   };
 }
 
+/** Names present only in the configured or existing bucket lists, without duplicates. */
+const bucketChanges = (
+  configuredNames: ReadonlyArray<string>,
+  existingNames: ReadonlyArray<string>,
+) => {
+  const configured = new Set(configuredNames);
+  const existing = new Set(existingNames);
+  return {
+    toCreate: new Set(configuredNames.filter((name) => !existing.has(name))),
+    toDelete: [...existing].filter((name) => !configured.has(name)),
+  };
+};
+
 // Embedded-default config, decoded from an empty object — the same decoding the loader
 // uses internally. A missing `config.toml` behaves like this default rather than aborting.
 const decodeDefaultCliConfig = Schema.decodeUnknownSync(CliConfigSchema);
@@ -480,12 +493,10 @@ const upsertVectorBuckets = Effect.fnUntraced(function* (
   configPath: string,
 ) {
   const existing = yield* gateway.listVectorBuckets;
-  const existingSet = new Set(existing);
-  const configuredSet = new Set(configuredNames);
-  const toDelete = existing.filter((name) => !configuredSet.has(name));
+  const { toCreate, toDelete } = bucketChanges(configuredNames, existing);
 
   for (const name of configuredNames) {
-    if (existingSet.has(name)) {
+    if (!toCreate.has(name)) {
       yield* output.raw(`Bucket already exists: ${name}\n`, "stderr");
       continue;
     }
@@ -530,12 +541,10 @@ const upsertAnalyticsBuckets = Effect.fnUntraced(function* (
   configPath: string,
 ) {
   const existing = yield* gateway.listAnalyticsBuckets;
-  const existingSet = new Set(existing);
-  const configuredSet = new Set(configuredNames);
-  const toDelete = existing.filter((name) => !configuredSet.has(name));
+  const { toCreate, toDelete } = bucketChanges(configuredNames, existing);
 
   for (const name of configuredNames) {
-    if (existingSet.has(name)) {
+    if (!toCreate.has(name)) {
       yield* output.raw(`Bucket already exists: ${name}\n`, "stderr");
       continue;
     }
@@ -602,10 +611,9 @@ const planHostedWrites = Effect.fnUntraced(function* (
 
   if (config.storage.analytics.enabled) {
     const declared = Object.keys(config.storage.analytics.buckets);
-    const present = new Set(yield* gateway.listAnalyticsBuckets);
-    const created = declared.filter((name) => !present.has(name));
-    const pruned = [...present].filter((name) => !declared.includes(name));
-    if (created.length > 0) details.push(`Create analytics buckets: ${joinNames(created)}`);
+    const present = yield* gateway.listAnalyticsBuckets;
+    const { toCreate: created, toDelete: pruned } = bucketChanges(declared, present);
+    if (created.size > 0) details.push(`Create analytics buckets: ${joinNames([...created])}`);
     if (pruned.length > 0) {
       details.push(`Delete analytics buckets not declared in ${configPath}: ${joinNames(pruned)}`);
     }
@@ -623,10 +631,8 @@ const planHostedWrites = Effect.fnUntraced(function* (
       ),
     );
     if (Option.isSome(listed)) {
-      const present = new Set(listed.value);
-      const created = declaredVector.filter((name) => !present.has(name));
-      const pruned = listed.value.filter((name) => !declaredVector.includes(name));
-      if (created.length > 0) details.push(`Create vector buckets: ${joinNames(created)}`);
+      const { toCreate: created, toDelete: pruned } = bucketChanges(declaredVector, listed.value);
+      if (created.size > 0) details.push(`Create vector buckets: ${joinNames([...created])}`);
       if (pruned.length > 0) {
         details.push(`Delete vector buckets not declared in ${configPath}: ${joinNames(pruned)}`);
       }

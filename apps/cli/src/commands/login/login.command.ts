@@ -73,7 +73,8 @@ export const loginExecution = {
       Effect.gen(function* () {
         if ("login_url" in output) {
           yield* ux.writeStdoutLine(
-            "Give your human this link. It works for logging in and for creating an account:\n" +
+            () =>
+              "Give your human this link. It works for logging in and for creating an account:\n" +
               `  ${output.login_url}\n` +
               "They'll get an 8-character code that expires a few minutes after it's shown. " +
               "Then run:\n" +
@@ -81,8 +82,9 @@ export const loginExecution = {
           );
           return;
         }
-        if (output.token_name !== undefined) {
-          yield* ux.writeStdoutLine(`${tokenCreatedMessage(output.token_name)}\n`);
+        const { token_name: tokenName } = output;
+        if (tokenName !== undefined) {
+          yield* ux.writeStdoutLine(() => `${tokenCreatedMessage(tokenName)}\n`);
         }
         yield* ux.writeStdoutLine(LOGGED_IN_MSG);
         if (hookData.claudeHint.length > 0) {

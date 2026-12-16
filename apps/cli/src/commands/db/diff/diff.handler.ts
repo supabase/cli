@@ -14,6 +14,7 @@ import { RuntimeInfo } from "../../../shared/runtime/runtime-info.service.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { CliConfigKeys } from "../../../config/cli-config-keys.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
+import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts";
 import { aqua, yellow } from "../../../command-internal/colors.ts";
 import {
   readDbConfig,
@@ -99,6 +100,7 @@ import {
   explicitDeprecationMessages,
   explicitIpv6Error,
   explicitSelectorError,
+  unlinkedRemoteSuggestion,
   unresolvedBranchSuggestion,
 } from "./diff.explicit.ts";
 import {
@@ -361,7 +363,20 @@ export const dbDiff = Effect.fn("db.diff")(function* (flags: DbDiffFlags) {
                   `${flag} linked is deprecated and will be removed in v4. Use ${flag}=remote instead`,
                 );
               }
-              return yield* hostedEndpoint(projectRefTarget ?? { _tag: "Linked" });
+              return yield* hostedEndpoint(projectRefTarget ?? { _tag: "Linked" }).pipe(
+                // Swap the resolver's `--remote=<ref>` hint, which explicit mode rejects. An error
+                // without a hint (an auth or API failure) is left as it is.
+                Effect.catchTag("ProjectRefNotLinkedError", (error) =>
+                  Effect.fail(
+                    error.suggestion === undefined
+                      ? error
+                      : new ProjectRefNotLinkedError({
+                          message: error.message,
+                          suggestion: unlinkedRemoteSuggestion(flag),
+                        }),
+                  ),
+                ),
+              );
             case "Ref":
               return yield* hostedEndpoint(explicit);
             case "Branch":

@@ -18,11 +18,14 @@ import {
   Ref,
   Schema,
   Scope,
+  Sink,
   Stream,
 } from "effect";
 import { HttpClient } from "effect/http";
+import { ChildProcessSpawner } from "effect/process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http"; // oxlint-disable-line effecttsgo/node-builtin-import -- raw release fixture server.
+import { createServer as createTcpServer } from "node:net"; // oxlint-disable-line effecttsgo/node-builtin-import -- a foreign process taking the reserved port.
 import { SLIM_NATIVE_SUPABASE_S3_MIRROR } from "../Artifacts.ts";
 import { DEFAULT_POSTGRES_ROOT_KEY } from "../Defaults.ts";
 import { failureKind } from "../FailureKind.ts";
@@ -49,21 +52,20 @@ const artifactCacheRoot = testArtifactCacheRoot;
 
 const query = <Row extends object = object>(
   endpoint: BackendEndpoint,
-  password: Redacted.Redacted<string>,
+  password: Redacted.Redacted<string> | undefined,
   statement: string,
   database = "postgres",
   username = "supabase_admin",
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const host = endpoint.kind === "unix" ? endpoint.path : endpoint.host;
       const services = yield* Layer.build(
         PgClient.layer({
-          host,
+          host: endpoint.host,
           port: endpoint.port,
           database,
           username,
-          password,
+          ...(password === undefined ? {} : { password }),
         }),
       );
       return yield* Context.get(services, PgClient.PgClient).unsafe<Row>(statement);
@@ -88,6 +90,7 @@ describe("database component", { timeout: 180_000 }, () => {
                 ? yield* makeDockerDatabaseRoot("stack-default-key-", "default-key-test")
                 : yield* fs.makeTempDirectoryScoped({ prefix: "stack-default-key-" });
             const recipe = yield* makeDatabase({
+              claimNativePort: () => Effect.succeed(true),
               stackId: "default-key-test",
               instanceId: "database",
               root,
@@ -152,6 +155,7 @@ describe("database component", { timeout: 180_000 }, () => {
             ).toEqual([{ decrypted_secret: "preserved-value" }]);
             if (target.runtime === "native") {
               const second = yield* makeDatabase({
+                claimNativePort: () => Effect.succeed(true),
                 stackId: "default-key-test",
                 instanceId: "database-second",
                 root,
@@ -191,6 +195,7 @@ describe("database component", { timeout: 180_000 }, () => {
         const path = yield* Path.Path;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-line-" });
         const recipe = yield* makeDatabase({
+          claimNativePort: () => Effect.succeed(true),
           stackId: "database-line-test",
           instanceId: "database",
           root,
@@ -254,6 +259,7 @@ describe("database component", { timeout: 180_000 }, () => {
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-reset-" });
       const recipe = yield* makeDatabase({
+        claimNativePort: () => Effect.succeed(true),
         stackId: "database-reset-test",
         instanceId: "database",
         root,
@@ -307,6 +313,7 @@ describe("database component", { timeout: 180_000 }, () => {
         const path = yield* Path.Path;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-resume-" });
         const recipe = yield* makeDatabase({
+          claimNativePort: () => Effect.succeed(true),
           stackId: "database-resume-test",
           instanceId: "database",
           root,
@@ -441,6 +448,7 @@ describe("database component", { timeout: 180_000 }, () => {
 
           const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-revision-" });
           const recipe = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
             stackId: "database-revision-test",
             instanceId: "database",
             root,
@@ -496,67 +504,170 @@ describe("database component", { timeout: 180_000 }, () => {
     { timeout: 300_000 },
   );
 
-  it.live("requires passwords from non-superusers on the native socket", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-hba-" });
-        const database = yield* makeDatabase({
-          stackId: "stack-integration",
-          instanceId: "hba",
-          root,
-          cacheRoot: artifactCacheRoot,
-          runtime: "native",
-        });
-        const service = yield* makeStandaloneService(database.definition, {
-          id: "database:hba",
-          config,
-        });
-        yield* service.start;
-        yield* service.ready;
-        const endpoint = yield* database.endpoint;
-        expect(
+  it.live(
+    "starts on another loopback port when a foreign process takes the reserved one first",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-port-" });
+          const foreign = createTcpServer();
+          yield* Effect.addFinalizer(() => Effect.sync(() => foreign.close()));
+          const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const claimed: Array<number> = [];
+          // The launch payload reaches the launcher after the reservation's placeholder released
+          // the port and before PostgreSQL binds it, so binding there is the race a foreign
+          // process on the machine could win, without any timing.
+          const spawner = ChildProcessSpawner.make((command) =>
+            delegate.spawn(command).pipe(
+              Effect.map((handle) => ({
+                ...handle,
+                getInputFd: (fd: number) => {
+                  const sink = handle.getInputFd(fd);
+                  if (fd !== 4) return sink;
+                  return Sink.mapInputEffect(sink, (bytes) =>
+                    Effect.gen(function* () {
+                      const payload = yield* Schema.decodeEffect(
+                        Schema.fromJsonString(
+                          Schema.Struct({ args: Schema.optionalKey(Schema.Array(Schema.String)) }),
+                        ),
+                      )(new TextDecoder().decode(bytes)).pipe(Effect.orDie);
+                      const args = payload.args ?? [];
+                      const portFlag = args.indexOf("-p");
+                      if (
+                        foreign.listening ||
+                        // The configuration probe (`-C`) runs before the port is released.
+                        args.includes("-C") ||
+                        portFlag < 0
+                      )
+                        return bytes;
+                      const port = Number(args[portFlag + 1]);
+                      yield* Effect.callback<void>((resume) => {
+                        foreign.once("error", (cause) => resume(Effect.die(cause)));
+                        foreign.listen(port, "127.0.0.1", () => resume(Effect.void));
+                      });
+                      return bytes;
+                    }),
+                  );
+                },
+              })),
+            ),
+          );
+          const database = yield* makeDatabase({
+            claimNativePort: (_key, port) =>
+              Effect.sync(() => {
+                claimed.push(port);
+                return true;
+              }),
+            stackId: "stack-integration",
+            instanceId: "port",
+            root,
+            cacheRoot: artifactCacheRoot,
+            runtime: "native",
+          }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+          const service = yield* makeStandaloneService(database.definition, {
+            id: "database:port",
+            config,
+          });
+          yield* service.start;
+          yield* service.ready;
+          const endpoint = yield* database.endpoint;
+          expect(foreign.listening).toBe(true);
+          expect(endpoint.port).not.toBe(claimed[0]);
+          expect(yield* query(endpoint, config.databasePassword, "SELECT 1 AS ok")).toEqual([
+            { ok: 1 },
+          ]);
+          yield* service.destroy;
+        }),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+        ),
+      ),
+  );
+
+  it.live(
+    "requires a password from every role, supabase_admin included, on the native SQL endpoint",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-hba-" });
+          const database = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
+            stackId: "stack-integration",
+            instanceId: "hba",
+            root,
+            cacheRoot: artifactCacheRoot,
+            runtime: "native",
+          });
+          const service = yield* makeStandaloneService(database.definition, {
+            id: "database:hba",
+            config,
+          });
+          yield* service.start;
+          yield* service.ready;
+          const endpoint = yield* database.endpoint;
+          // The socket trusts supabase_admin for health; the endpoint behind the SQL relay does not.
+          expect(yield* query(endpoint, config.databasePassword, "SELECT 1 AS ok")).toEqual([
+            { ok: 1 },
+          ]);
+          expect(
+            yield* query(endpoint, Redacted.make("wrong-password"), "SELECT 1").pipe(
+              Effect.exit,
+              Effect.map(Exit.isFailure),
+            ),
+          ).toBe(true);
+          expect(
+            yield* query(
+              endpoint,
+              config.databasePassword,
+              "SELECT rolsuper FROM pg_roles WHERE rolname = 'postgres'",
+            ),
+          ).toEqual([{ rolsuper: false }]);
+          const rejected = yield* query(
+            endpoint,
+            Redacted.make("wrong-password"),
+            "SELECT 1",
+            "postgres",
+            "postgres",
+          ).pipe(Effect.flip);
+          expect(Predicate.isTagged(rejected.reason, "AuthenticationError")).toBe(true);
+          yield* query(endpoint, config.databasePassword, "CREATE EXTENSION dblink");
           yield* query(
             endpoint,
             config.databasePassword,
-            "SELECT rolsuper FROM pg_roles WHERE rolname = 'postgres'",
-          ),
-        ).toEqual([{ rolsuper: false }]);
-        const rejected = yield* query(
-          endpoint,
-          Redacted.make("wrong-password"),
-          "SELECT 1",
-          "postgres",
-          "postgres",
-        ).pipe(Effect.flip);
-        expect(Predicate.isTagged(rejected.reason, "AuthenticationError")).toBe(true);
-        yield* query(endpoint, config.databasePassword, "CREATE EXTENSION dblink");
-        yield* query(
-          endpoint,
-          config.databasePassword,
-          "CREATE ROLE dblink_probe LOGIN PASSWORD 'probe-password'",
-        );
-        const connected = yield* query(
-          endpoint,
-          config.databasePassword,
-          "SELECT dblink_connect(format('host=%s port=%s dbname=postgres user=dblink_probe password=probe-password', current_setting('unix_socket_directories'), current_setting('port'))) AS status",
-          "postgres",
-          "postgres",
-        );
-        expect(connected).toEqual([{ status: "OK" }]);
-        const rotated = Redacted.make("rotated-password");
-        yield* service.restart({ ...config, databasePassword: rotated });
-        yield* service.ready;
-        expect(
-          yield* query(yield* database.endpoint, rotated, "SELECT 1 AS ok", "postgres", "postgres"),
-        ).toEqual([{ ok: 1 }]);
-        yield* service.destroy;
-      }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+            "CREATE ROLE dblink_probe LOGIN PASSWORD 'probe-password'",
+          );
+          const connected = yield* query(
+            endpoint,
+            config.databasePassword,
+            "SELECT dblink_connect(format('host=%s port=%s dbname=postgres user=dblink_probe password=probe-password', current_setting('unix_socket_directories'), current_setting('port'))) AS status",
+            "postgres",
+            "postgres",
+          );
+          expect(connected).toEqual([{ status: "OK" }]);
+          const rotated = Redacted.make("rotated-password");
+          yield* service.restart({ ...config, databasePassword: rotated });
+          yield* service.ready;
+          const rotatedEndpoint = yield* database.endpoint;
+          expect(
+            yield* query(rotatedEndpoint, rotated, "SELECT 1 AS ok", "postgres", "postgres"),
+          ).toEqual([{ ok: 1 }]);
+          expect(yield* query(rotatedEndpoint, rotated, "SELECT 1 AS ok")).toEqual([{ ok: 1 }]);
+          expect(
+            yield* query(rotatedEndpoint, config.databasePassword, "SELECT 1").pipe(
+              Effect.exit,
+              Effect.map(Exit.isFailure),
+            ),
+          ).toBe(true);
+          yield* service.destroy;
+        }),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeHttpClient.layerNodeHttp),
+        ),
       ),
-    ),
   );
 
   it.live("native PostgreSQL verifies outbound HTTPS against the configured CA bundle", () =>
@@ -589,6 +700,7 @@ describe("database component", { timeout: 180_000 }, () => {
         yield* fs.copyFile(path.join(certs, "trusted.crt"), bundle);
         yield* fs.chmod(bundle, 0o644);
         const database = yield* makeDatabase({
+          claimNativePort: () => Effect.succeed(true),
           stackId: "stack-database-tls",
           instanceId: "tls",
           root,
@@ -663,6 +775,7 @@ describe("database component", { timeout: 180_000 }, () => {
           const path = yield* Path.Path;
           const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-trust-env-" });
           const database = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
             stackId: "stack-database-trust-env",
             instanceId: "trust-env",
             root,
@@ -723,6 +836,7 @@ describe("database component", { timeout: 180_000 }, () => {
           const fs = yield* FileSystem.FileSystem;
           const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-cron-" });
           const database = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
             stackId: "stack-integration",
             instanceId: "cron",
             root,
@@ -760,7 +874,7 @@ describe("database component", { timeout: 180_000 }, () => {
           const sql = Context.get(
             yield* Layer.build(
               PgClient.layer({
-                host: endpoint.kind === "unix" ? endpoint.path : endpoint.host,
+                host: endpoint.host,
                 port: endpoint.port,
                 database: "postgres",
                 username: "supabase_admin",
@@ -834,6 +948,7 @@ describe("database component", { timeout: 180_000 }, () => {
           root,
           cacheRoot: artifactCacheRoot,
           runtime: "native",
+          claimNativePort: () => Effect.succeed(true),
         });
         const excluding = {
           ...config,
@@ -918,6 +1033,7 @@ describe("database component", { timeout: 180_000 }, () => {
           root,
           cacheRoot: artifactCacheRoot,
           runtime: "native",
+          claimNativePort: () => Effect.succeed(true),
         });
         const service = yield* makeStandaloneService(database.definition, {
           id: "database:plpgsql-check",
@@ -978,6 +1094,7 @@ describe("database component", { timeout: 180_000 }, () => {
         const fs = yield* FileSystem.FileSystem;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-probe-" });
         const database = yield* makeDatabase({
+          claimNativePort: () => Effect.succeed(true),
           stackId: "stack-integration",
           instanceId: "probe",
           root,
@@ -1016,6 +1133,7 @@ describe("database component", { timeout: 180_000 }, () => {
           yield* fs.makeDirectory(socketDirectory, { recursive: true, mode: 0o700 });
           yield* fs.writeFileString(`${socketDirectory}/stale.marker`, "left by a killed owner\n");
           const database = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
             stackId: "stack-integration",
             instanceId: "leftover",
             root,
@@ -1031,8 +1149,8 @@ describe("database component", { timeout: 180_000 }, () => {
           yield* service.ready;
 
           const endpoint = yield* database.endpoint;
-          expect(endpoint).toMatchObject({ kind: "unix", path: socketDirectory });
           expect(yield* fs.exists(`${socketDirectory}/stale.marker`)).toBe(false);
+          expect(yield* fs.exists(`${socketDirectory}/.s.PGSQL.${endpoint.port}`)).toBe(true);
           expect(yield* query(endpoint, config.databasePassword, "SELECT 1 AS ok")).toEqual([
             { ok: 1 },
           ]);
@@ -1057,6 +1175,7 @@ describe("database component", { timeout: 180_000 }, () => {
           const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-database-" });
           const cacheRoot = artifactCacheRoot;
           const first = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
             stackId: "stack-integration",
             instanceId: "first",
             root,
@@ -1089,7 +1208,6 @@ describe("database component", { timeout: 180_000 }, () => {
           yield* service.start;
           yield* service.ready;
           let firstEndpoint = yield* first.endpoint;
-          expect(firstEndpoint.kind).toBe("unix");
           yield* query(
             firstEndpoint,
             config.databasePassword,
@@ -1145,6 +1263,7 @@ describe("database component", { timeout: 180_000 }, () => {
           );
 
           const reopened = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
             stackId: "stack-integration",
             instanceId: "first",
             root,
@@ -1158,7 +1277,6 @@ describe("database component", { timeout: 180_000 }, () => {
           yield* reopenedService.start;
           yield* reopenedService.ready;
           const reopenedEndpoint = yield* reopened.endpoint;
-          expect(reopenedEndpoint.kind).toBe("unix");
           expect(yield* query(reopenedEndpoint, config.databasePassword, derivation)).toEqual(
             firstKey,
           );
@@ -1171,6 +1289,7 @@ describe("database component", { timeout: 180_000 }, () => {
 
           const secondRoot = path.join(root, "second-root");
           const second = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
             stackId: "stack-integration",
             instanceId: "second",
             root: secondRoot,
@@ -1184,7 +1303,6 @@ describe("database component", { timeout: 180_000 }, () => {
           yield* secondService.start;
           yield* secondService.ready;
           const secondEndpoint = yield* second.endpoint;
-          expect(secondEndpoint.kind).toBe("unix");
           yield* query(
             secondEndpoint,
             config.databasePassword,
@@ -1193,13 +1311,7 @@ describe("database component", { timeout: 180_000 }, () => {
           expect(yield* query(secondEndpoint, config.databasePassword, derivation)).toEqual(
             firstKey,
           );
-          if (
-            firstEndpoint.kind === "unix" &&
-            reopenedEndpoint.kind === "unix" &&
-            secondEndpoint.kind === "unix"
-          ) {
-            expect(secondEndpoint.path).not.toBe(reopenedEndpoint.path);
-          }
+          expect(secondEndpoint.port).not.toBe(reopenedEndpoint.port);
           yield* query(
             secondEndpoint,
             config.databasePassword,
@@ -1232,6 +1344,7 @@ describe("database component", { timeout: 180_000 }, () => {
           );
           const cacheRoot = artifactCacheRoot;
           const database = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
             stackId: "stack-integration-container",
             instanceId: "database",
             root,
@@ -1246,7 +1359,6 @@ describe("database component", { timeout: 180_000 }, () => {
           yield* service.start;
           yield* service.ready;
           const endpoint = yield* database.endpoint;
-          expect(endpoint.kind).toBe("tcp");
           yield* query(
             endpoint,
             databaseConfig.databasePassword,
@@ -1288,6 +1400,7 @@ describe("database component", { timeout: 180_000 }, () => {
           expect((yield* service.get).lifecycle).toBe("running");
           yield* service.stop;
           const reopened = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
             stackId: "stack-integration-container",
             instanceId: "database",
             root,
@@ -1330,6 +1443,7 @@ describe("database component", { timeout: 180_000 }, () => {
           const stackId = "stack-compose-group";
           const root = yield* makeDockerDatabaseRoot("stack-database-group-", stackId);
           const database = yield* makeDatabase({
+            claimNativePort: () => Effect.succeed(true),
             stackId,
             instanceId: "database",
             project: "my.app",
@@ -1380,6 +1494,7 @@ describe("database component", { timeout: 180_000 }, () => {
         const stackId = "stack-fast-shutdown";
         const root = yield* makeDockerDatabaseRoot("stack-database-shutdown-", stackId);
         const database = yield* makeDatabase({
+          claimNativePort: () => Effect.succeed(true),
           stackId,
           instanceId: "database",
           root,
@@ -1394,7 +1509,6 @@ describe("database component", { timeout: 180_000 }, () => {
         yield* service.start;
         yield* service.ready;
         const endpoint = yield* database.endpoint;
-        if (endpoint.kind !== "tcp") return yield* Effect.die("Expected a TCP endpoint");
         const listed = yield* runEngine([
           ...engineTarget.argv,
           "ps",

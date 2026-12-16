@@ -44,8 +44,8 @@ it.effect("probes PostgREST readiness on its admin server port", () =>
       config: { databaseUrl: "postgresql://localhost/postgres", jwtSecret: "active-hmac-secret" },
     });
     const endpoints: ReadonlyMap<string, ServiceEndpoint> = new Map([
-      ["http", { kind: "tcp" as const, host: "127.0.0.1", port: 54321 }],
-      ["admin", { kind: "tcp" as const, host: "127.0.0.1", port: 54322 }],
+      ["http", { host: "127.0.0.1", port: 54321 }],
+      ["admin", { host: "127.0.0.1", port: 54322 }],
     ]);
     const env = yield* spec.env(creation, endpoints, false);
 
