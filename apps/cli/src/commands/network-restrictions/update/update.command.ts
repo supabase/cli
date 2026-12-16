@@ -35,7 +35,7 @@ const config = {
   ...projectTargetFlags(),
   dbAllowCidr: networkRestrictionsUpdateDbAllowCidrFlag,
   bypassCidrChecks: Flag.Boolean("bypass-cidr-checks").pipe(
-    withFlagSearchHints({ intents: ["skip validation of IP ranges"], keywords: [] }),
+    withFlagSearchHints({ intents: ["allow private IP ranges in the allow list"], keywords: [] }),
     Flag.withDescription("Bypass some of the CIDR validation checks."),
     Flag.withDefault(false),
   ),

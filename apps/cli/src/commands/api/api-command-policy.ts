@@ -91,7 +91,7 @@ export const commandPolicies = {
     searchHints: {
       intents: [
         "start syncing another table to the warehouse",
-        "include a whole schema in the warehouse",
+        "add the eligible tables currently in a schema to the warehouse",
         "add a table I forgot to replicate",
       ],
       keywords: ["include", "new table", "initial copy"],

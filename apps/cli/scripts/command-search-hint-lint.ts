@@ -1,9 +1,11 @@
 import { Option } from "effect";
 import { allFeaturesRoot, hintedCommands } from "../src/command-search/surface/hint-tree.ts";
+import type { SearchHints } from "../src/command-internal/search-hints.ts";
 
 /**
  * Review aid for search hints, not a gate: it lists hint words that match another command's
- * name, and generic words used across many commands. Read the output when editing hints.
+ * name, and generic words used across many commands, for command and flag hints alike. Read the
+ * output when editing hints.
  * Usage: pnpm --filter supabase search:hints:lint
  */
 const STOPWORDS = new Set([
@@ -102,7 +104,6 @@ const STOPWORDS = new Set([
   "also",
   "but",
   "if",
-  "so",
   "we",
   "our",
   "you",
@@ -119,7 +120,9 @@ const STOPWORDS = new Set([
 const GENERIC_MIN_COMMANDS = 5;
 const PREFIX_MIN = 4;
 
-// "<command>|<word>" -> justification. A trailing "*" on the command matches every command with that prefix.
+// "<command>|<word>" or "<command>|<word>|<colliding command>" -> justification. A trailing "*" on a
+// command matches every command with that prefix. With a third part, only collisions with matching
+// commands are allowed; without one, every collision on that word is.
 const COLLISION_ALLOWLIST: Record<string, string> = {
   "db reset|migrations": "db reset replays every migration",
   "db push|migrations": "db push applies local migrations",
@@ -140,7 +143,8 @@ const COLLISION_ALLOWLIST: Record<string, string> = {
   "seed buckets|storage": "seed buckets seeds storage buckets",
   "storage*|bucket": "storage objects live in buckets",
   "storage*|buckets": "storage objects live in buckets",
-  "inspect*|*": "inspect db reports share table, index, role and size vocabulary by design",
+  "inspect*|*|inspect*":
+    "inspect db reports share table, index, role and size vocabulary by design",
   "branches create|feature": "branches are per feature",
   "orgs create|new": "creating a new organization",
   "domains|api": "custom domain for the API",
@@ -165,8 +169,6 @@ const COLLISION_ALLOWLIST: Record<string, string> = {
   "projects api-keys|secret": "secret api key",
   "projects api-keys|service": "service_role key",
   "secrets*|functions": "secrets are consumed by edge functions",
-  "secrets set|api": "secret values are often third-party api credentials",
-  "secrets set|key": "secret values are often keys",
   "pull|functions": "pull fetches remote functions",
   "pull|schema": "pull fetches the remote schema",
   "status|connection": "status prints connection strings",
@@ -250,21 +252,46 @@ const GENERIC_ALLOWLIST = new Set([
   "statements",
 ]);
 
-type Node = { path: string[]; words: Set<string> };
+// A command, or one flag of a command. `path` is the owning command's path.
+type Node = {
+  path: string[];
+  label: string;
+  ownNames: string[];
+  isFlag: boolean;
+  words: Set<string>;
+};
 const tokenize = (s: string) =>
   s
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length > 0 && !STOPWORDS.has(w));
 
-// The stack backend only adds commands, and its aliases share the legacy hints, so one tree covers both.
-const nodes: Node[] = hintedCommands(allFeaturesRoot("stack")).map(({ path, hints }) => {
-  const words = new Set<string>();
+// The stack backend swaps in its own start, status and stop, so scan both trees and merge by path.
+const byLabel = new Map<string, Node>();
+const addNode = (path: string[], flag: string | undefined, hints: Option.Option<SearchHints>) => {
+  const label = flag === undefined ? path.join(" ") : `${path.join(" ")} --${flag}`;
+  const node = byLabel.get(label) ?? {
+    path,
+    label,
+    ownNames: flag === undefined ? path : [...path, flag],
+    isFlag: flag !== undefined,
+    words: new Set<string>(),
+  };
   if (Option.isSome(hints))
     for (const t of [...hints.value.intents, ...hints.value.keywords])
-      for (const w of tokenize(t)) words.add(w);
-  return { path: path.split(" "), words };
-});
+      for (const w of tokenize(t)) node.words.add(w);
+  byLabel.set(label, node);
+};
+for (const backend of ["legacy", "stack"] as const) {
+  for (const { path, hints, flags } of hintedCommands(allFeaturesRoot(backend))) {
+    const segments = path.split(" ");
+    addNode(segments, undefined, hints);
+    for (const flag of flags)
+      if (Option.isSome(flag.hints)) addNode(segments, flag.name, flag.hints);
+  }
+}
+const nodes = [...byLabel.values()];
+const commandNodes = nodes.filter((n) => !n.isFlag);
 
 const related = (a: string[], b: string[]) => {
   const [s, l] = a.length <= b.length ? [a, b] : [b, a];
@@ -278,51 +305,57 @@ const matches = (word: string, seg: string) => {
     return min >= PREFIX_MIN && (f.startsWith(word) || word.startsWith(f));
   });
 };
+const globMatches = (pattern: string, value: string) =>
+  pattern.endsWith("*") ? value.startsWith(pattern.slice(0, -1)) : pattern === value;
 
 let collisions = 0;
 let allowed = 0;
 const used = new Set<string>();
 console.log("## Hint words colliding with another command's path segment");
 for (const n of nodes) {
-  const name = n.path.join(" ");
+  const owner = n.path.join(" ");
   for (const w of [...n.words].sort()) {
-    const hits = nodes.filter(
+    const hits = commandNodes.filter(
       (d) => !related(n.path, d.path) && matches(w, d.path[d.path.length - 1]!),
     );
-    if (hits.length === 0) continue;
-    const key = Object.keys(COLLISION_ALLOWLIST).find((k) => {
-      const [c, kw] = k.split("|") as [string, string];
-      const cmdOk = c.endsWith("*") ? name.startsWith(c.slice(0, -1)) : c === name;
-      return cmdOk && (kw === "*" || kw === w);
-    });
-    if (key !== undefined) {
-      allowed++;
+    const open = hits.filter((d) => {
+      const key = Object.keys(COLLISION_ALLOWLIST).find((k) => {
+        const [c, kw, to] = k.split("|") as [string, string, string | undefined];
+        return (
+          globMatches(c, owner) &&
+          (kw === "*" || kw === w) &&
+          (to === undefined || globMatches(to, d.label))
+        );
+      });
+      if (key === undefined) return true;
       used.add(key);
-      continue;
-    }
+      return false;
+    });
+    allowed += hits.length - open.length > 0 && open.length === 0 ? 1 : 0;
+    if (open.length === 0) continue;
     collisions++;
-    console.log(`  ${name}: "${w}" -> ${hits.map((d) => d.path.join(" ")).join(", ")}`);
+    console.log(`  ${n.label}: "${w}" -> ${open.map((d) => d.label).join(", ")}`);
   }
 }
 console.log(`collisions: ${collisions} (allowlisted: ${allowed})`);
 for (const k of Object.keys(COLLISION_ALLOWLIST))
   if (!used.has(k)) console.log(`  unused allowlist entry: ${k}`);
 
-console.log(`\n## Generic words in hints of ${GENERIC_MIN_COMMANDS}+ commands`);
+console.log(`\n## Generic words in hints of ${GENERIC_MIN_COMMANDS}+ commands or flags`);
 const byWord = new Map<string, string[]>();
 for (const n of nodes) {
   for (const w of n.words) {
-    if (n.path.some((seg) => matches(w, seg))) continue; // a command's own name words are not generic
-    byWord.set(w, [...(byWord.get(w) ?? []), n.path.join(" ")]);
+    if (n.ownNames.some((seg) => matches(w, seg))) continue; // a command's own name words are not generic
+    byWord.set(w, [...(byWord.get(w) ?? []), n.label]);
   }
 }
 let generic = 0;
-for (const [w, cmds] of [...byWord].sort(
+for (const [w, labels] of [...byWord].sort(
   (a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]),
 )) {
-  if (cmds.length < GENERIC_MIN_COMMANDS || GENERIC_ALLOWLIST.has(w)) continue;
-  if (new Set(cmds.map((c) => c.split(" ")[0])).size < 2) continue; // vocabulary of a single command family
+  if (labels.length < GENERIC_MIN_COMMANDS || GENERIC_ALLOWLIST.has(w)) continue;
+  if (new Set(labels.map((c) => c.split(" ")[0])).size < 2) continue; // vocabulary of a single command family
   generic++;
-  console.log(`  "${w}" x${cmds.length}: ${cmds.join(", ")}`);
+  console.log(`  "${w}" x${labels.length}: ${labels.join(", ")}`);
 }
 console.log(`generic words: ${generic}`);

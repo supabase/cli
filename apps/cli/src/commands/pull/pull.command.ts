@@ -74,7 +74,6 @@ export const pullHandler = (flags: PullFlags) =>
 export const pullCommand = Command.make("pull", config).pipe(
   withSearchHints({
     intents: [
-      "sync everything from the hosted project to my checkout",
       "download remote config, schema and functions in one step",
       "refresh my local project from production",
     ],

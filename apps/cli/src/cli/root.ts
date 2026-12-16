@@ -56,7 +56,7 @@ import { ssoCommand } from "../commands/sso/sso.command.ts";
 import { startCommand, startSearchHints } from "../commands/start/start.command.ts";
 import { statusCommand, statusSearchHints } from "../commands/status/status.command.ts";
 import { stackModeStatusCommand } from "../commands/experimental/stack/status/stack-mode-status.command.ts";
-import { stopCommand, stopSearchHints } from "../commands/stop/stop.command.ts";
+import { stopCommand } from "../commands/stop/stop.command.ts";
 import { withSearchHints } from "../command-internal/search-hints.ts";
 import { storageCommand } from "../commands/storage/storage.command.ts";
 import { testCommand } from "../commands/test/test.command.ts";
@@ -108,7 +108,6 @@ export const stackStartAliasCommand = stackStartCommand.pipe(
 );
 const stackStatusAliasCommand = stackModeStatusCommand.pipe(withSearchHints(statusSearchHints));
 export const stackStopAliasCommand = stackStopCommand.pipe(
-  withSearchHints(stopSearchHints),
   Command.provide(commandRuntimeLayer(["stop"])),
   Command.provide(stackRuntimeLayer),
   Command.withShortDescription("Stop the local Supabase stack"),
