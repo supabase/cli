@@ -76,6 +76,7 @@ the stack. Runtime-only observations and active owner state are kept in memory. 
 under the stack's `data/<instance-id>/` directories, while downloaded native artifacts are shared
 under `artifacts/`. Storage objects live in the stack's `uploads/` directory, which `stack destroy` removes, and scratch output of
 database and Functions commands (pgdelta debug bundles, Functions bundling) lives in `tmp/`.
+Saving a pgdelta debug bundle removes debug bundles older than seven days.
 Stack mode reads and writes nothing under `supabase/.temp`.
 
 There is no project-local `stacks/<name>` directory or second state format.

@@ -1,5 +1,6 @@
-import { DateTime, Effect, type FileSystem, type Path, Schema } from "effect";
+import { Clock, DateTime, Effect, type FileSystem, Option, type Path, Schema } from "effect";
 
+import { usesStackState } from "../../../command-internal/stack-backend.ts";
 import type {
   PgDeltaNextDiagnostic,
   PgDeltaNextOperation,
@@ -16,6 +17,54 @@ export interface PgDeltaNextDebugArtifacts {
 export function pgDeltaNextTempPath(path: Path.Path, pgdeltaDir: string): string {
   return path.join(pgdeltaDir, "v2");
 }
+
+const DEBUG_BUNDLE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const PROJECT_HASH = /^[0-9a-f]{16}$/u;
+
+/* Stack scratch is CLI-owned with one dir per project hash, so removed worktrees are swept too. */
+export const pruneDebugBundles = Effect.fn("PgDeltaNextArtifacts.prune")(function* (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  pgdeltaDir: string,
+) {
+  /* Legacy scratch sits inside the checkout, where a committed symlink can redirect the delete. */
+  if (!(yield* usesStackState)) return;
+  const cutoff = (yield* Clock.currentTimeMillis) - DEBUG_BUNDLE_MAX_AGE_MS;
+  const list = (dir: string) =>
+    fs.readDirectory(dir).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  const shared = path.dirname(pgdeltaDir);
+  const home = path.dirname(path.dirname(shared));
+  /* Expects <SUPABASE_HOME>/tmp/pgdelta/<hash>; skips other layouts and symlink-redirected roots. */
+  if (shared !== path.join(home, "tmp", "pgdelta")) return;
+  const realHome = yield* fs.realPath(home).pipe(Effect.option);
+  if (Option.isNone(realHome)) return;
+  const projects = (yield* list(shared))
+    .filter((name) => PROJECT_HASH.test(name))
+    .map((hash) => path.join(shared, hash));
+  for (const project of projects) {
+    for (const root of [
+      path.join(project, "debug"),
+      path.join(pgDeltaNextTempPath(path, project), "debug"),
+    ]) {
+      const realRoot = yield* fs.realPath(root).pipe(Effect.option);
+      if (!Option.contains(realRoot, path.join(realHome.value, path.relative(home, root)))) {
+        continue;
+      }
+      for (const name of yield* list(root)) {
+        const bundle = path.join(root, name);
+        yield* fs.stat(bundle).pipe(
+          Effect.flatMap((info) =>
+            info.type === "Directory" &&
+            Option.exists(info.mtime, (mtime) => mtime.getTime() < cutoff)
+              ? fs.remove(bundle, { recursive: true })
+              : Effect.void,
+          ),
+          Effect.ignore,
+        );
+      }
+    }
+  }
+});
 
 const PrettyJsonString = Schema.fromJsonString(Schema.Unknown, { space: 2 });
 
@@ -74,5 +123,6 @@ export const savePgDeltaNextDebugArtifacts = Effect.fn("PgDeltaNextArtifacts.sav
   };
   const serializedMetadata = yield* Schema.encodeEffect(PrettyJsonString)(metadata);
   yield* fs.writeFileString(path.join(debugDir, "metadata.json"), `${serializedMetadata}\n`);
+  yield* pruneDebugBundles(fs, path, pgdeltaDir);
   return debugDir;
 });

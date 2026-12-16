@@ -2,6 +2,7 @@ import { DateTime, Effect, type FileSystem, type Path } from "effect";
 
 import { bold, yellow } from "../../../command-internal/colors.ts";
 import { listLocalMigrations } from "../../../command-internal/migration-list.ts";
+import { pruneDebugBundles } from "./pgdelta-next-artifacts.ts";
 
 /**
  * Diagnostic artifacts collected when a declarative pg-delta operation fails
@@ -83,6 +84,7 @@ export const saveDebugBundle = Effect.fn("DebugBundle.save")(function* (
       yield* copyBestEffort(fs, path.join(migrationsDir, name), path.join(migrationsOut, name));
     }
   }
+  yield* pruneDebugBundles(fs, path, tempDir);
   return debugDir;
 });
 
