@@ -111,6 +111,14 @@ owner are unreachable. Plain `status` JSON `env` comes from saved bindings and c
 stopped or sleeping members, while `--env` requires a reachable owner and a running primary
 database.
 
+`stack status` JSON (and plain `status` in stack mode) returns `listen_address`, the address the
+running stack started with from `[local] listen_address` or `SUPABASE_LOCAL_LISTEN_ADDRESS`:
+`127.0.0.1` or `0.0.0.0` (always for Docker and Podman), or `null` when `owner` is `unavailable` or
+the address cannot be read. Like `owner`, it is read once, so a stack that stops while status runs
+can report its runtime default. A native stack at `0.0.0.0` listens on every interface for the
+API, Studio, database and pooler SQL ports only, and text output warns about it. Endpoint URLs
+stay on `127.0.0.1`.
+
 Starting a stopped stack whose project config moved an endpoint to a different port, or to and from
 automatic, applies that change instead of failing: text output prints one line per changed endpoint,
 for example `api: 54321 → 26199`, and JSON/stream-json output add an `endpoint_changes` array (each
