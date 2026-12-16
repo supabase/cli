@@ -185,7 +185,7 @@ interface SetupOpts {
   // unreachable) or `"pull"` (registry failure).
   readonly pgadminDockerFail?: "spawn" | "pull";
   // Makes the pre-flight `isLocalDbRunning` probe report "container not found",
-  // surfacing as "supabase start is not running.".
+  // surfacing as "The local stack is not running.".
   readonly dbNotRunning?: boolean;
   // Makes the same probe fail with a daemon-unreachable stderr instead (mutually
   // exclusive with `dbNotRunning`).
@@ -3606,13 +3606,16 @@ describe("db diff", () => {
     });
 
     it.effect(
-      "fails with 'supabase start is not running.' before ever creating a shadow, but after the target resolve",
+      "fails with a not-running error before ever creating a shadow, but after the target resolve",
       () => {
         const s = setup(tmp.current, { dbNotRunning: true });
         return Effect.gen(function* () {
           const error = yield* dbDiff(flags({ usePgAdmin: Option.some(true) })).pipe(Effect.flip);
           expect(error).toMatchObject({ _tag: "DbDiffDbNotRunningError" });
-          expect(stripAnsi(error.message)).toBe("supabase start is not running.");
+          expect(error).toMatchObject({
+            message: "The local stack is not running.",
+            suggestion: `Run \`supabase start\` in ${tmp.current}.`,
+          });
           expect(s.shadowSpawned.filter((c) => c.args[0] === "create")).toEqual([]);
           expect(s.differCalls).toEqual([]);
           expect(s.resolverCalls.length).toBeGreaterThan(0);

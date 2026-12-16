@@ -31,6 +31,7 @@ import {
 } from "../../shared/telemetry/error-actionability.ts";
 import { aqua, yellow } from "../colors.ts";
 import { isContainerNotFoundMessage } from "../container-cli.ts";
+import { startLocalStackSuggestion } from "../connect-errors.ts";
 import { CommandSettings } from "../../config/command-settings.service.ts";
 import { checkDbConfig, loadProjectEnvValues, readDbConfig } from "../db-config.read.ts";
 import { serviceContainerName } from "../docker-ids.ts";
@@ -69,6 +70,7 @@ import { failedOutcomesDetail, selectedStackFlags } from "../stack-target.ts";
 /** The local database container is not running. */
 class ResetLocalDbNotRunningError extends Data.TaggedError("ResetLocalDbNotRunningError")<{
   readonly message: string;
+  readonly suggestion?: string;
 }> {
   get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
     return actionability.startStack;
@@ -96,10 +98,8 @@ export interface ResetLocalDatabaseInput {
 
 const PLAIN_FULL_RESET: ResetLocalDatabaseInput = { version: "" };
 
-const notRunning = () =>
-  new ResetLocalDbNotRunningError({
-    message: `${aqua("supabase start")} is not running.`,
-  });
+const notRunning = (workdir: string, message = "The local stack is not running.") =>
+  new ResetLocalDbNotRunningError({ message, suggestion: startLocalStackSuggestion(workdir) });
 
 const resetFailed = (message: string, cause?: unknown) =>
   new ResetLocalDbFailedError({ message, ...(cause === undefined ? {} : { cause }) });
@@ -134,8 +134,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
 
   if (backend.kind === "stack") {
     const opened = yield* stackOpenReadyProject;
-    if (Option.isNone(opened))
-      return yield* new ResetLocalDbNotRunningError({ message: "The local stack is not running." });
+    if (Option.isNone(opened)) return yield* notRunning(workdir);
     const catalog = yield* Effect.serviceOption(StackCatalogSetup);
     if (Option.isNone(catalog)) return yield* resetFailed("stack catalog setup is unavailable");
     const config = yield* loadStackConfig(workdir, { selection: readSelectionOrBundled }).pipe(
@@ -246,7 +245,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
         !(cause instanceof StackBootstrapError)
           ? resetFailed(cause.message)
           : cause.reason === "unavailable"
-            ? new ResetLocalDbNotRunningError({ message: cause.message })
+            ? notRunning(workdir, cause.message)
             : cause.reason === "connect"
               ? resetFailed(`failed to connect after reset: ${cause.message}`)
               : resetFailed(cause.message),
@@ -340,7 +339,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
   // Error if the local db container is down.
   const dbState = yield* localDbState(spawner, fs, path, workdir);
   if (!dbState.exists) {
-    return yield* notRunning();
+    return yield* notRunning(workdir);
   }
   // "Resetting local database…" then recreate + migrate + seed.
   yield* output.raw(`Resetting local database${toLogMessage(input.version)}\n`, "stderr");
