@@ -110,6 +110,18 @@ describe("renderGlamourTable on a terminal in the next look", () => {
     );
   });
 
+  it("keeps one long-labelled record as label/value rows when its table is wider than the terminal", () => {
+    const out = renderGlamourTable(
+      ["REGION", "WALG", "EARLIEST TIMESTAMP"],
+      [["East US", "true", "0"]],
+      { ...terminal, columns: 30 },
+    );
+
+    expect(stripVTControlCharacters(out)).toBe(
+      "  Region              East US\n  WALG                Yes\n  Earliest Timestamp  0\n",
+    );
+  });
+
   it("keeps the layout without colour", () => {
     vi.stubEnv("NO_COLOR", "1");
 

@@ -97,9 +97,14 @@ export function renderGlamourTable(
   }
   const labels = headers.map(terminalHeader);
   const kinds = headers.map(columnKind);
-  // One record reads better as a detail view than as a one-row table, while its labels fit the
-  // label column; a longer label would push its values out of line with the rows around it.
-  if (rows.length === 1 && headers.length >= 3 && labels.every(fitsLabelColumn)) {
+  // One record reads better as a detail view than as a one-row table. A label too long for the
+  // label column would push its values out of line with the rows around it, so such a record
+  // stays a table when the table fits the terminal.
+  if (
+    rows.length === 1 &&
+    headers.length >= 3 &&
+    (labels.every(fitsLabelColumn) || !fitsTerminal(labels, kinds, rows[0] ?? [], stream))
+  ) {
     const row = rows[0] ?? [];
     return `${detailRows(
       labels.map(
@@ -110,6 +115,28 @@ export function renderGlamourTable(
   }
   return renderTerminalTable(labels, kinds, rows, stream);
 }
+
+/** Whether a one-row table fits the terminal without shortening any cell. */
+const fitsTerminal = (
+  labels: ReadonlyArray<string>,
+  kinds: ReadonlyArray<ColumnKind>,
+  row: ReadonlyArray<Text>,
+  stream: TableStream,
+): boolean => {
+  const widths = labels.map((label, index) => {
+    const cell = row[index] ?? "";
+    const shown =
+      typeof cell === "string"
+        ? relabel(stripVTControlCharacters(cell), kinds[index], label)
+        : cell;
+    return Math.max(label.length, plainOf(shown).length || 1);
+  });
+  const width =
+    TERMINAL_INDENT.length +
+    widths.reduce((sum, value) => sum + value, 0) +
+    TERMINAL_COLUMN_GAP.length * (widths.length - 1);
+  return width <= (stream.columns ?? 100);
+};
 
 /** A column's kind: declared, or inferred for Status and timestamp columns. */
 const columnKind = (header: TableHeader): ColumnKind => {
