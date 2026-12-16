@@ -84,6 +84,10 @@
               {
                 "name": "Bun",
                 "message": "Runtime code uses Node APIs so it runs on Node and Bun; Bun APIs are allowed only in tests and build scripts."
+              },
+              {
+                "name": "require",
+                "message": "Runtime code is ES modules, and Node defines no `require` there; use `import`."
               }
             ]
           }

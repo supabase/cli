@@ -93,6 +93,15 @@ const renderStacks = Effect.fnUntraced(function* (
   return `{\n${runtimes.join("\n")}\n}`;
 });
 
+/** One string literal per line, so edits to separate source lines merge without conflict. */
+const renderLines = Effect.fnUntraced(function* (content: string) {
+  const lines: Array<string> = [];
+  for (const line of content.split("\n")) {
+    lines.push(`  ${yield* encodeStringLiteral(line)},`);
+  }
+  return `[\n${lines.join("\n")}\n].join("\\n")`;
+});
+
 /** Reads every markdown topic under `dir` into a `{ slug: body }` object literal. */
 const renderTopicBodies = Effect.fnUntraced(function* (dir: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -146,7 +155,7 @@ export const renderEmbeddedModules = Effect.fn("EmbeddedContent.render")(functio
       source:
         header("src/shared/services/Dockerfile") +
         "/** The service images Dockerfile manifest. */\n" +
-        `export const serviceImagesDockerfile = ${yield* encodeStringLiteral(yield* read("src/shared/services/Dockerfile"))};\n`,
+        `export const serviceImagesDockerfile = ${yield* renderLines(yield* read("src/shared/services/Dockerfile"))};\n`,
     },
     {
       path: "src/commands/skill/content/topic-bodies.generated.ts",

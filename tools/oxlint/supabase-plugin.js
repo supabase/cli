@@ -68,10 +68,18 @@ const staticSpecifier = (source) =>
     ? quasiText(source.quasis[0])
     : source?.value;
 
+// `import.meta` properties Node provides; Bun adds others, such as `require`, `dir` and `path`.
+const NODE_IMPORT_META = new Set(["url", "resolve", "dirname", "filename", "main"]);
+
+const isImportMeta = (node) =>
+  node.type === "MetaProperty" && node.meta.name === "import" && node.property.name === "meta";
+
 const noBunImport = {
   meta: {
     type: "problem",
-    docs: { description: "Disallow importing Bun modules in runtime source." },
+    docs: {
+      description: "Disallow Bun modules and Bun-only `import.meta` properties in runtime source.",
+    },
   },
   create(context) {
     const check = (node) => {
@@ -84,6 +92,12 @@ const noBunImport = {
       ExportNamedDeclaration: check,
       ExportAllDeclaration: check,
       ImportExpression: check,
+      MemberExpression(node) {
+        const name = node.computed ? node.property.value : node.property.name;
+        if (isImportMeta(node.object) && !NODE_IMPORT_META.has(name)) {
+          context.report({ node, message: BUN_IMPORT_MESSAGE });
+        }
+      },
     };
   },
 };
