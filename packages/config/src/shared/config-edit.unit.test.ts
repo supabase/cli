@@ -1356,7 +1356,7 @@ port = 1
   });
 
   test("removes the only property of a one-line object that has a trailing comma", () => {
-    const source = `{ functions": { "hello-world": { "enabled": true }, } }\n`;
+    const source = `{ "functions": { "hello-world": { "enabled": true }, } }\n`;
     const { text } = applied(
       applyConfigEdits(source, "json", [{ path: ["functions", "hello-world"], remove: true }]),
     );
