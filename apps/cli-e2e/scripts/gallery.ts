@@ -550,6 +550,15 @@ const renderNav = (node: NavNode, depth: number): string =>
     )
     .join("\n");
 const nav = renderNav(navRoot, 0);
+const featureNav = () => {
+  if (!changesFile) return "";
+  const links = (kind: string) =>
+    changesFile.patterns
+      .filter((p) => p.kind === kind)
+      .map((p) => `<a href="#p-${p.id}" data-pattern="p-${p.id}">${esc(p.name)}</a>`)
+      .join("");
+  return `<div class="label">Standards</div>${links("standard")}<div class="label">Gaps still to close</div>${links("gap")}<a href="#by-command" data-pattern="by-command">By command</a>`;
+};
 
 /* ---------- what the next look changes ---------- */
 
@@ -698,11 +707,11 @@ ${commandList(used.map(({ command, d }) => link(command, d.gained.includes(p.id)
       return `<div class="by-command"><a href="#${sectionId(c)}" data-to-interactive>${esc(c)}</a><div class="chips">${d.patterns.map((id: string) => chip(id, d.gained.includes(id))).join("")}</div>${notes.length ? `<ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`;
     })
     .join("\n");
-  return `<section id="s-changes" class="changes-summary"><h2>What the next look changes</h2>
+  return `<section id="s-changes" class="changes-summary"><h2>New features</h2>
 <p class="intro">${standards.length} new standards and ${gaps.length} known gaps, found by comparing the current and next looks card by card. <b>new</b> marks commands where the current look did not do this at all.</p>
 <h3 class="group">Standards</h3>${standards.map(block).join("\n")}
 <h3 class="group">Gaps still to close</h3>${gaps.map(block).join("\n")}
-<h3 class="group">By command</h3>${byCommand}</section>`;
+<h3 class="group" id="by-command">By command</h3>${byCommand}</section>`;
 }
 
 const sections = [...groups]
@@ -737,6 +746,15 @@ nav a{display:flex;justify-content:space-between;gap:8px;padding:3px 8px;border-
 nav a:hover,nav a.here{color:var(--text);background:var(--panel)}
 nav a span{color:var(--faint)}
 nav a[hidden],nav .branch[hidden]{display:none}
+.nav-main{display:grid;gap:2px;margin:0 0 16px;padding-bottom:12px;border-bottom:1px solid var(--rule)}
+.nav-main button{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border:0;border-radius:6px;background:none;color:var(--muted);font:500 14px/20px var(--font-sans);text-align:left;cursor:pointer}
+.nav-main button span{font:12px var(--font-mono);color:var(--faint)}
+.nav-main button:hover,.nav-main button.on{color:var(--text);background:var(--panel)}
+body[data-filter=changes] .nav-outputs,body:not([data-filter=changes]) .nav-features{display:none}
+.nav-features .label{margin-top:12px;font:500 11px/16px var(--font-mono);text-transform:uppercase;letter-spacing:.05em}
+.nav-features a{font-family:var(--font-sans);font-size:13px}
+body[data-filter=changes] .bar button[data-f],body[data-filter=changes] .bar .count{display:none}
+body[data-filter=changes] .bar::before{content:"";flex:1}
 nav a.off{pointer-events:none}
 nav .branch>a,nav .branch>.label{color:var(--text)}
 nav .label{padding:3px 8px;color:var(--faint)}
@@ -789,7 +807,7 @@ pre.raw{background:var(--term-bg);border-radius:6px;padding:10px 12px;max-height
 .chip{font-size:12px;padding:2px 8px;border-radius:10px;background:var(--kind-bg);color:var(--kind);text-decoration:none;white-space:nowrap}
 .chip.gap{background:var(--warn-bg);color:var(--warn)}
 .chip b,.cmds b{font-size:10px;font-weight:700;margin-left:5px;padding:0 4px;border-radius:4px;background:var(--ok-bg);color:var(--ok);text-transform:uppercase}
-.changes-summary h3.group{margin:40px 0 4px;font-size:16px;line-height:24px}
+.changes-summary h3.group{scroll-margin-top:56px;margin:40px 0 4px;font-size:16px;line-height:24px}
 .changes-summary .intro{color:var(--muted)}
 .pattern{padding:18px 0;border-top:1px solid var(--rule);scroll-margin-top:56px}
 .pattern h3{margin:0 0 4px;font-size:14px;line-height:20px}.pattern h3 span{font:400 12px var(--font-sans);color:var(--faint);font-size:12px;margin-left:8px}
@@ -824,8 +842,9 @@ ${["interactive", "json", "help"].map((k) => `body[data-filter=${k}] .card:not([
 .cmds-more{margin-top:10px}.cmds-more summary{color:var(--muted);font-size:12px}.cmds-more summary a{color:var(--muted)}
 .dur{float:right;margin-left:24px;font-weight:400;color:var(--faint)}
 </style></head><body data-filter="interactive">
-<nav><input id="find" placeholder="Filter commands" autocomplete="off">
-${nav}</nav>
+<nav><div class="nav-main"><button data-main="outputs" class="on">Outputs <span>${records.length}</span></button>${changesFile ? `<button data-main="features">New features <span>${changesFile.patterns.filter((p) => p.kind === "standard").length}</span></button>` : ""}</div>
+<div class="nav-outputs"><input id="find" placeholder="Filter commands" autocomplete="off">
+${nav}</div><div class="nav-features">${featureNav()}</div></nav>
 <main>
 <h1>Supabase CLI output gallery</h1>
 <div class="bar">
@@ -833,7 +852,6 @@ ${nav}</nav>
 <button data-f="json">JSON (${jsonCount})</button>
 <button data-f="help">--help (${count("help")})</button>
 <button data-f="all">All (${records.length})</button>
-${changesFile ? `<button data-f="changes">What changed (${changesFile.patterns.filter((p) => p.kind === "standard").length})</button>` : ""}
 <span class="count">${GALLERY_COLUMNS}-column terminal, current and next looks</span>
 <button id="sets" title="Switch the next look's glyphs, colours, spinner and picker">Style: ours</button>
 <button id="termstyle" title="Switch terminal style">Warp / Terminal</button>
@@ -853,15 +871,17 @@ const root=document.documentElement;
 root.dataset.theme=localStorage.getItem('gallery-theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
 
 document.getElementById('theme').onclick=()=>{root.dataset.theme=root.dataset.theme==='light'?'dark':'light';localStorage.setItem('gallery-theme',root.dataset.theme);};
-const syncNav=()=>{const q=document.getElementById('find').value.toLowerCase();document.querySelectorAll('nav a').forEach(a=>{const sec=document.getElementById(a.dataset.section);const shown=getComputedStyle(sec).display!=='none';a.hidden=!shown||!a.dataset.path.toLowerCase().includes(q);});document.querySelectorAll('nav a.off').forEach(a=>a.classList.remove('off'));
+const syncNav=()=>{const q=document.getElementById('find').value.toLowerCase();document.querySelectorAll('.nav-outputs a').forEach(a=>{const sec=document.getElementById(a.dataset.section);const shown=getComputedStyle(sec).display!=='none';a.hidden=!shown||!a.dataset.path.toLowerCase().includes(q);});document.querySelectorAll('nav a.off').forEach(a=>a.classList.remove('off'));
 [...document.querySelectorAll('nav .branch')].reverse().forEach(d=>{const head=d.firstElementChild;const rest=[...d.children].slice(1).some(c=>c.matches('a:not([hidden])')||c.querySelector?.('a:not([hidden])'));
 if(head.tagName==='A'&&head.hidden&&rest){head.hidden=false;head.classList.add('off');}
 d.hidden=!rest&&(head.tagName!=='A'||head.hidden);});};
 document.getElementById('find').oninput=syncNav;
 // Scroll spy: the current section is the last visible one whose top has passed the sticky bar.
-const links=new Map([...document.querySelectorAll('nav a')].map(a=>[a.dataset.section,a]));
+const links=new Map([...document.querySelectorAll('.nav-outputs a')].map(a=>[a.dataset.section,a]));
 let current=null,queued=false;
+const featureLinks=[...document.querySelectorAll('.nav-features a')];
 const spy=()=>{queued=false;const line=document.querySelector('.bar').getBoundingClientRect().bottom+8;let here=null;
+if(document.body.dataset.filter==='changes'){let at=featureLinks[0];for(const a of featureLinks){const t=document.getElementById(a.dataset.pattern);if(t&&t.getBoundingClientRect().top<=line)at=a;}featureLinks.forEach(a=>a.classList.toggle('here',a===at));return;}
 for(const sec of document.querySelectorAll('main section')){if(sec.offsetParent===null)continue;if(sec.getBoundingClientRect().top<=line)here=sec;else break;}
 const shown=[...document.querySelectorAll('main section')].filter(sec=>sec.offsetParent!==null);
 if(innerHeight+scrollY>=document.documentElement.scrollHeight-2)here=shown.at(-1)??here;
@@ -872,12 +892,15 @@ links.get(current)?.scrollIntoView({block:'nearest'});
 if(location.hash!=='#'+current)history.replaceState(null,'','#'+current);};
 addEventListener('scroll',()=>{if(!queued){queued=true;requestAnimationFrame(spy);}},{passive:true});
 addEventListener('resize',spy);
-const setFilter=(f)=>{document.body.dataset.filter=f;document.querySelectorAll('.bar button[data-f]').forEach(x=>x.classList.toggle('on',x.dataset.f===f));syncNav();current=null;spy();};
-document.querySelectorAll('.bar button[data-f]').forEach(b=>b.onclick=()=>{setFilter(b.dataset.f);if(b.dataset.f==='changes')scrollTo(0,0);});
+let lastOutputs='interactive';
+const setFilter=(f)=>{if(f!=='changes')lastOutputs=f;document.body.dataset.filter=f;document.querySelectorAll('.bar button[data-f]').forEach(x=>x.classList.toggle('on',x.dataset.f===f));document.querySelectorAll('.nav-main button').forEach(x=>x.classList.toggle('on',(x.dataset.main==='features')===(f==='changes')));syncNav();current=null;spy();};
+document.querySelectorAll('.nav-main button').forEach(b=>b.onclick=()=>{setFilter(b.dataset.main==='features'?'changes':lastOutputs);scrollTo(0,0);});
+document.querySelectorAll('.bar button[data-f]').forEach(b=>b.onclick=()=>setFilter(b.dataset.f));
 // Chips open the pattern in the summary; summary links open the command's cards.
 const jump=(f,e,a)=>{e.preventDefault();if(document.body.dataset.filter!==f&&!(f==='interactive'&&document.body.dataset.filter==='all'))setFilter(f);document.getElementById(a.getAttribute('href').slice(1))?.scrollIntoView();};
 document.querySelectorAll('a[data-to-changes]').forEach(a=>a.onclick=(e)=>jump('changes',e,a));
 document.querySelectorAll('a[data-to-interactive]').forEach(a=>a.onclick=(e)=>jump('interactive',e,a));
+if(/^#(p-|by-command|s-changes)/.test(location.hash)){setFilter('changes');document.getElementById(location.hash.slice(1))?.scrollIntoView();}
 syncNav();spy();
 // Line each note up with the first changed line of its example.
 // Put each note level with the text that changed, then draw its arrow to that text.
@@ -910,7 +933,7 @@ const d='M'+x1+' '+y1+' C'+c1x+' '+c1y+', '+c2x+' '+c2y+', '+x2+' '+y2;
 const a=Math.atan2(y2-c2y,x2-c2x);const h=(dx)=>(x2-11*Math.cos(a+dx))+' '+(y2-11*Math.sin(a+dx));
 svg.innerHTML='<path d="'+d+'" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M'+h(0.55)+' L'+x2+' '+y2+' L'+h(-0.55)+'" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
 ex.appendChild(svg);});
-document.querySelectorAll('.bar button[data-f]').forEach(b=>b.addEventListener('click',()=>requestAnimationFrame(placeNotes)));
+document.querySelectorAll('.bar button[data-f],.nav-main button,a[data-to-changes]').forEach(b=>b.addEventListener('click',()=>requestAnimationFrame(placeNotes)));
 document.querySelectorAll('.ex pre').forEach(p=>p.addEventListener('scroll',placeNotes,{passive:true}));
 addEventListener('resize',placeNotes);
 // Terminal style, theme and late fonts change line metrics, so place the notes again after each.
