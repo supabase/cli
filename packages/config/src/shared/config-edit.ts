@@ -51,6 +51,7 @@ export type ConfigEditRefusalReason =
   | "array_of_tables_on_path"
   | "inline_table_on_path"
   | "env_reference_target"
+  | "empty_removal_path"
   | "verification_mismatch"
   | "parse_error";
 
@@ -1259,6 +1260,10 @@ export function applyConfigEdits(
 ): ConfigEditOutcome {
   const sets = edits.filter((edit): edit is ConfigEdit => !isRemoval(edit));
   const removals = edits.filter(isRemoval).map((edit) => edit.path);
+  if (removals.some((path) => path.length === 0)) {
+    return refused("empty_removal_path", [], "a removal needs a non-empty path");
+  }
+
   const applySets = (text: string) =>
     format === "json" ? applyJsonEdits(text, sets) : applyTomlEdits(text, sets);
   if (removals.length === 0) {

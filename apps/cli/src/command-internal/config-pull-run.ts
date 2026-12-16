@@ -193,6 +193,8 @@ function configPullRefusalPhrase(reason: ConfigEditRefusalReason): string {
       return "an inline table on this path";
     case "env_reference_target":
       return "an existing env() reference at this path";
+    case "empty_removal_path":
+      return "a removal with an empty path";
     case "verification_mismatch":
       return "a verification mismatch after editing";
     case "parse_error":
@@ -217,6 +219,7 @@ function configPullRefusalRemediation(reason: ConfigEditRefusalReason): string {
       return "config pull does not support writing through an array of tables ([[...]]); restructure it by hand, then rerun.";
     case "env_reference_target":
       return "Replace the env(...) reference with a literal value, then rerun.";
+    case "empty_removal_path":
     case "verification_mismatch":
     case "parse_error":
       return "This is a CLI bug; nothing was written. Please report it.";
@@ -481,10 +484,10 @@ const validateConfigPullPlan = Effect.fnUntraced(function* (input: {
     const mergedDecoded =
       destination.kind === "remote"
         ? yield* decodeConfigPullValidation(document, {
-            path: input.configPath,
-            format: input.format,
-            remoteName: destination.label,
-          })
+          path: input.configPath,
+          format: input.format,
+          remoteName: destination.label,
+        })
         : undefined;
 
     if (
@@ -985,10 +988,10 @@ function destinationPayload(destination: ConfigPullDestination): Record<string, 
   return destination.kind === "root"
     ? { scope: "base", created: false }
     : {
-        scope: `remotes.${destination.label}`,
-        label: destination.label,
-        created: destination.created,
-      };
+      scope: `remotes.${destination.label}`,
+      label: destination.label,
+      created: destination.created,
+    };
 }
 
 /**
@@ -1047,11 +1050,11 @@ export function configPullPayload(
       ...(warning.missingFields === undefined
         ? {}
         : {
-            missing_fields: warning.missingFields.map((field) => ({
-              path: field.path,
-              ...(field.envVariable === undefined ? {} : { env_variable: field.envVariable }),
-            })),
-          }),
+          missing_fields: warning.missingFields.map((field) => ({
+            path: field.path,
+            ...(field.envVariable === undefined ? {} : { env_variable: field.envVariable }),
+          })),
+        }),
     })),
     masked: changeSet.masked,
     unmanaged: changeSet.unmanaged,
