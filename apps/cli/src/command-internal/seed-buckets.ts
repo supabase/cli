@@ -116,7 +116,7 @@ function emptySummary(): SeedSummary {
   };
 }
 
-/** Names present only in the configured or existing bucket lists. */
+/** Names present only in the configured or existing bucket lists, without duplicates. */
 const bucketChanges = (
   configuredNames: ReadonlyArray<string>,
   existingNames: ReadonlyArray<string>,
@@ -125,7 +125,7 @@ const bucketChanges = (
   const existing = new Set(existingNames);
   return {
     toCreate: new Set(configuredNames.filter((name) => !existing.has(name))),
-    toDelete: existingNames.filter((name) => !configured.has(name)),
+    toDelete: [...existing].filter((name) => !configured.has(name)),
   };
 };
 
@@ -615,9 +615,7 @@ const planHostedWrites = Effect.fnUntraced(function* (
     const { toCreate: created, toDelete: pruned } = bucketChanges(declared, present);
     if (created.size > 0) details.push(`Create analytics buckets: ${joinNames([...created])}`);
     if (pruned.length > 0) {
-      details.push(
-        `Delete analytics buckets not declared in ${configPath}: ${joinNames([...new Set(pruned)])}`,
-      );
+      details.push(`Delete analytics buckets not declared in ${configPath}: ${joinNames(pruned)}`);
     }
   }
 
