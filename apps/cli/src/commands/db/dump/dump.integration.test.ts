@@ -27,6 +27,7 @@ vi.mock("node:net", (importOriginal) =>
 
 const reachableDirectHost = withReachableDirectHost(fixtureNet);
 
+import { stripAnsi } from "../../../../tests/helpers/ansi.ts";
 import { describeDbTargetSelection } from "../../../../tests/helpers/db-target-selection.ts";
 import { branchListApi } from "../../../../tests/helpers/remote-selection.ts";
 import { mockOutput, mockTty, processEnvLayer } from "../../../../tests/helpers/mocks.ts";
@@ -95,6 +96,12 @@ import { dbDump } from "./dump.handler.ts";
 import { stackBackendLayer } from "../../../command-internal/stack-backend.ts";
 import { StackApi } from "../../../command-internal/stack-api.ts";
 import { selection } from "../../../../tests/helpers/pins.ts";
+
+/** The `Dumped <kind> to <path>.` success lines on stderr, without styling. */
+const dumpedLines = (stderr: string): ReadonlyArray<string> =>
+  stripAnsi(stderr)
+    .split("\n")
+    .filter((line) => line.startsWith("Dumped "));
 
 const LOCAL_CONN: PgConnInput = {
   host: "127.0.0.1",
@@ -718,15 +725,14 @@ describe("db dump integration", () => {
       yield* dbDump(
         flags({ dryRun: true, dataOnly: Option.some(true), file: Option.some(dataFile) }),
       );
-      expect(out.stderrText).toContain("Dumped data to");
-      expect(out.stderrText).not.toContain("Dumped schema to");
-      expect(out.stderrText).toContain(dataFile);
       const rolesFile = path.join(tmp.current, "roles.sql");
       yield* dbDump(
         flags({ dryRun: true, roleOnly: Option.some(true), file: Option.some(rolesFile) }),
       );
-      expect(out.stderrText).toContain("Dumped roles to");
-      expect(out.stderrText).toContain(rolesFile);
+      expect(dumpedLines(out.stderrText)).toEqual([
+        `Dumped data to ${dataFile}.`,
+        `Dumped roles to ${rolesFile}.`,
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -816,11 +822,12 @@ describe("db dump integration", () => {
       const path = yield* Path.Path;
       const dataFile = path.join(tmp.current, "data-out.sql");
       yield* dbDump(flags({ dataOnly: Option.some(true), file: Option.some(dataFile) }));
-      expect(out.stderrText).toContain("Dumped data to");
-      expect(out.stderrText).not.toContain("Dumped schema to");
       const rolesFile = path.join(tmp.current, "roles-out.sql");
       yield* dbDump(flags({ roleOnly: Option.some(true), file: Option.some(rolesFile) }));
-      expect(out.stderrText).toContain("Dumped roles to");
+      expect(dumpedLines(out.stderrText)).toEqual([
+        `Dumped data to ${dataFile}.`,
+        `Dumped roles to ${rolesFile}.`,
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
