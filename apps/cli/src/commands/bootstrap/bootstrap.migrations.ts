@@ -96,11 +96,13 @@ export const applyHostedMigrations = Effect.fn("bootstrap.hosted.applyMigrations
     for (const migration of migrations) {
       const previous = historyByVersion.get(migration.version);
       const operations: Array<DbBatchStatement> = [
+        { sql: "RESET ALL" },
         { sql: "BEGIN" },
         { sql: "SET LOCAL lock_timeout = '4s'" },
         {
           sql: "LOCK TABLE supabase_migrations.schema_migrations IN SHARE ROW EXCLUSIVE MODE",
         },
+        { sql: "SET LOCAL lock_timeout = DEFAULT" },
         {
           sql: `SELECT 1 / CASE WHEN
             (SELECT to_jsonb(history) FROM (
@@ -132,11 +134,13 @@ export const applyHostedMigrations = Effect.fn("bootstrap.hosted.applyMigrations
         .execBatch(operations)
         .pipe(
           Effect.mapError((error) =>
-            invalid(
-              error._tag === "DbExecError" && error.statementIndex === 3 && error.code === "22012"
-                ? "Migration history changed during hosted bootstrap. Retry to reconcile the current history."
-                : error.message,
-            ),
+            error._tag === "DbConnectError"
+              ? error
+              : invalid(
+                  error.statementIndex === 5 && error.code === "22012"
+                    ? "Migration history changed during hosted bootstrap. Retry to reconcile the current history."
+                    : `Hosted migration ${path.basename(migration.file)} failed: ${error.message}`,
+                ),
           ),
         );
     }
