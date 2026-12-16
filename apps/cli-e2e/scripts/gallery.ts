@@ -263,8 +263,9 @@ class Terminal {
     return out.join("\n");
   }
 
-  toHtml(): string {
-    const out = this.lines.map((l) => {
+  /** Renders the screen as HTML; `mark` wraps one stretch of cells on one line in a `.mark` span. */
+  toHtml(mark?: { line: number; start: number; end: number }): string {
+    const out = this.lines.map((l, row) => {
       let html = "";
       let cur = "";
       let buf = "";
@@ -272,15 +273,21 @@ class Terminal {
         if (buf) html += cur ? `<span style="${cur}">${esc(buf)}</span>` : esc(buf);
         buf = "";
       };
-      for (const cell of l) {
+      l.forEach((cell, col) => {
+        if (mark && row === mark.line && (col === mark.start || col === mark.end)) {
+          flush();
+          html += col === mark.start ? '<span class="mark">' : "</span>";
+        }
         const css = styleCss(cell.style);
         if (css !== cur) {
           flush();
           cur = css;
         }
         buf += cell.style.hidden ? " " : cell.ch;
-      }
+      });
       flush();
+      if (mark && row === mark.line && mark.end >= l.length && mark.start < l.length)
+        html += "</span>";
       return html;
     });
     while (out.length > 0 && out[out.length - 1]!.trim() === "") out.pop();
@@ -591,34 +598,17 @@ function changesBox(command: string): string {
   return `<div class="changes"><div class="changes-label">What changed in the next look</div><div class="chips">${chips}</div>${list}</div>`;
 }
 
-/** Renders a capture with lines matching `focus` bright, two faded lines around them and the rest folded. */
-function renderFocused(raw: string, focus: RegExp): string {
+/** Renders a capture with the first line matching `focus` wrapped in a `.mark` span. */
+function renderMarked(raw: string, focus: RegExp): string {
   const t = new Terminal(GALLERY_COLUMNS, 50);
   t.write(raw);
-  const html = t.toHtml().split("\n");
   const text = t.toText().split("\n");
-  const keep = html.map((_, i) => focus.test(text[i] ?? ""));
-  const near = (i: number) => keep.slice(Math.max(0, i - 2), i + 3).some(Boolean);
-  const out: string[] = [];
-  let folded = 0;
-  const fold = () => {
-    if (folded > 0)
-      out.push(`<span class="fold">  ⋯ ${folded} more line${folded === 1 ? "" : "s"}</span>`);
-    folded = 0;
-  };
-  let anchored = false;
-  html.forEach((line, i) => {
-    if (keep[i]) {
-      fold();
-      out.push(anchored ? line : `<span class="anchor"></span>${line}`);
-      anchored = true;
-    } else if (near(i)) {
-      fold();
-      out.push(`<span class="fade">${line}</span>`);
-    } else folded += 1;
-  });
-  fold();
-  return out.join("\n");
+  const line = text.findIndex((l) => focus.test(l));
+  const match = line === -1 ? null : text[line]!.match(focus);
+  if (!match || match.index === undefined) return t.toHtml();
+  const lineText = text[line]!;
+  const start = lineText.length - lineText.trimStart().length;
+  return t.toHtml({ line, start, end: lineText.trimEnd().length });
 }
 
 /** The first capture of a command using the pattern where both looks show it. */
@@ -647,7 +637,7 @@ function focusedTerminal(rec: GalleryRecord, run: RunResult, label: string, focu
   const took = seconds(run).trim();
   const dur = took ? `<span class="dur">${took.slice(1, -1)}</span>` : "";
   return `<div class="look"><div class="look-label">${label}</div><div class="term"><div class="chrome"><i></i><i></i><i></i><span>my-app — zsh</span></div>
-    <div class="ctx">~/my-app git:(main)</div><div class="cmd warp">${esc(cmd)}${dur}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}${dur}</div><pre>${renderFocused(run.stdout, new RegExp(focus))}</pre></div></div>`;
+    <div class="ctx">~/my-app git:(main)</div><div class="cmd warp">${esc(cmd)}${dur}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}${dur}</div><pre>${renderMarked(run.stdout, new RegExp(focus))}</pre></div></div>`;
 }
 
 function changesSummary(): string {
@@ -668,9 +658,7 @@ function changesSummary(): string {
       rec && p.focus
         ? focusedTerminal(rec, rec.ttyNext!, "", p.focus.next)
         : `<pre class="raw">${esc(p.after)}</pre>`;
-    const note = p.note
-      ? `<div class="note ex-note">${NOTE_ARROW}<span>${esc(p.note)}</span></div>`
-      : "";
+    const note = p.note ? `<div class="note ex-note"><span>${esc(p.note)}</span></div>` : "";
     return `<div class="ex"><div class="ex-pane">${pane}</div>${note}</div>`;
   };
   const block = (p: (typeof changesFile.patterns)[number]) => {
@@ -806,15 +794,17 @@ ${["interactive", "json", "help"].map((k) => `body[data-filter=${k}] .card:not([
 .note{display:flex;align-items:flex-start;gap:6px;margin:0 0 8px 28px;color:var(--note);font:22px/1.1 "Bradley Hand","Segoe Print","Comic Sans MS",cursive}
 .note-arrow{width:44px;height:30px;flex:none;transform:translateY(6px)}
 :root{--note:#3b82f6}:root[data-theme=light]{--note:#1d4ed8}
-.fade{opacity:.4;filter:grayscale(1)}
-.fade [style*="opacity"]{opacity:1!important}
-.ex{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start;margin:8px 0}
+.ex{position:relative;display:flex;gap:96px;align-items:flex-start;margin:8px 0}
+.ex-pane{flex:none;max-width:calc(100% - 380px)}
+.ex-pane .term{width:max-content;max-width:100%}
+.ex-pane pre{max-height:none}
 .ex .look-label:empty{display:none}
-.ex-note{margin:0;transform:translateY(var(--note-y,0px))}
-.ex-note .note-arrow{transform:translateY(6px) scaleX(1)}
+.ex-note{margin:0;max-width:280px;font-size:28px;line-height:1.25;transform:translateY(var(--note-y,0px))}
+.mark{}
+.ex-arrow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;color:var(--note)}
+
 .cmds-more{margin-top:10px}.cmds-more summary{color:var(--muted);font-size:12px}.cmds-more summary a{color:var(--muted)}
-.fold{color:var(--faint);font-style:italic}
-.dur{float:right;font-weight:400;color:var(--faint)}
+.dur{float:right;margin-left:24px;font-weight:400;color:var(--faint)}
 </style></head><body data-filter="interactive">
 <nav><input id="find" placeholder="Filter commands" autocomplete="off">
 ${nav}</nav>
@@ -872,8 +862,21 @@ document.querySelectorAll('a[data-to-changes]').forEach(a=>a.onclick=(e)=>jump('
 document.querySelectorAll('a[data-to-interactive]').forEach(a=>a.onclick=(e)=>jump('interactive',e,a));
 syncNav();spy();
 // Line each note up with the first changed line of its example.
-const placeNotes=()=>document.querySelectorAll('.ex').forEach(ex=>{const a=ex.querySelector('.anchor');const n=ex.querySelector('.ex-note');if(!a||!n||ex.offsetParent===null)return;n.style.setProperty('--note-y',Math.max(0,a.getBoundingClientRect().top-ex.getBoundingClientRect().top-18)+'px');});
+// Put each note level with the text that changed, then draw its arrow to that text.
+const placeNotes=()=>document.querySelectorAll('.ex').forEach(ex=>{ex.querySelector('svg.ex-arrow')?.remove();
+const m=ex.querySelector('.mark');const n=ex.querySelector('.ex-note');if(!m||!n||ex.offsetParent===null)return;
+const box=ex.getBoundingClientRect();const pane=ex.querySelector('.term').getBoundingClientRect();const mr=m.getBoundingClientRect();
+const x2=Math.min(mr.right+12,pane.right+12)-box.left,y2=mr.top+mr.height/2-box.top;
+n.style.setProperty('--note-y',Math.max(0,y2-58)+'px');
+const t=n.getBoundingClientRect();const x1=t.left-box.left-10,y1=t.top-box.top+20;
+const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','ex-arrow');
+const c1x=x1-30,c1y=y1+34,c2x=x2+50,c2y=y2;
+const d='M'+x1+' '+y1+' C'+c1x+' '+c1y+', '+c2x+' '+c2y+', '+x2+' '+y2;
+const a=Math.atan2(y2-c2y,x2-c2x);const h=(dx)=>(x2-12*Math.cos(a+dx))+' '+(y2-12*Math.sin(a+dx));
+svg.innerHTML='<path d="'+d+'" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M'+h(0.55)+' L'+x2+' '+y2+' L'+h(-0.55)+'" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
+ex.appendChild(svg);});
 document.querySelectorAll('.bar button[data-f]').forEach(b=>b.addEventListener('click',()=>requestAnimationFrame(placeNotes)));
+document.querySelectorAll('.ex pre').forEach(p=>p.addEventListener('scroll',placeNotes,{passive:true}));
 addEventListener('resize',placeNotes);placeNotes();
 </script>
 </body></html>`;
