@@ -307,6 +307,8 @@ function route(method: string, path: string): [number, unknown] {
       ],
     ];
   }
+  // The next look reads the branches to label an unverified target Production or Preview.
+  if (method === "GET" && path === `/v1/projects/${REF}/branches`) return [...BRANCHES];
   const tableId = path.match(new RegExp(`^${BASE}/tables/(\\d+)(/layout)?$`));
   const id = tableId?.[1] ?? "";
   switch (`${method} ${tableId ? `${BASE}/tables/:id${tableId[2] ?? ""}` : path}`) {
@@ -1034,7 +1036,6 @@ const PROMPTING: ReadonlyArray<CommandFlow> = [
     "Branch my-branch cannot be deleted while it is being created.",
     {
       name: "branches delete",
-      routes: { [`GET ${P}/branches`]: BRANCHES },
       extra: [
         {
           label: "Picks from a list",
