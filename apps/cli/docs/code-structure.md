@@ -19,6 +19,8 @@ src/
 - `commands/` is the user-facing entry point. Each command owns its own parsing, handler, and tests.
 - `auth/`, `config/`, `output/`, `runtime/`, and `telemetry/` are reusable concern slices shared by multiple commands or flags.
 - `docs/` owns shared command documentation content and renderers used by both the runtime CLI and the docs generation script.
+- `command-internal/` holds what commands attach to themselves or share with each other, such as the annotations `withDeprecated`, `withTargetPolicy`, `withSidebar`, and `withSearchHints`. Commands depend on it, and readers such as `docs/` and `command-search/` import from it.
+- `command-search/` reads the finished command tree for `supabase help search`. Its reader, `hint-tree.ts`, walks the tree the way `docs/` does.
 - Shared concern slices still split contracts from implementations:
   - `*.service.ts` defines Effect services and public interfaces
   - `*.layer.ts` defines live implementations and wiring
@@ -88,6 +90,7 @@ This does not change stderr. Legacy handlers own their writes and do not use thi
 - `commands/` may import from concern slices.
 - `auth/`, `config/`, `output/`, `runtime/`, and `telemetry/` must not import from `commands/` or `cli/`.
 - `docs/` must not import from `cli/` or `commands/`.
+- `command-search/` may import from `cli/`, `commands/`, `docs/`, and `command-internal/`. Nothing under `commands/` or `command-internal/` imports from `command-search/`: a command attaches its search hints through `command-internal/search-hints.ts`.
 - Commands must not import another command's internals.
 
 Use direct file imports. Do not add barrel `index.ts` files.
