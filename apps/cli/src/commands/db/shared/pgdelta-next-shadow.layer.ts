@@ -278,7 +278,8 @@ export const pgDeltaNextShadowLayer = Layer.effect(
         const seamHandle: ShadowAcquiredHandle = seamWillRun
           ? {
               ...handle,
-              snapshotBaseline: handle.snapshotBaseline.pipe(Effect.ensuring(onBaselineSeam)),
+              snapshotBaseline: (setup) =>
+                handle.snapshotBaseline(setup).pipe(Effect.ensuring(onBaselineSeam)),
             }
           : handle;
         if (!seamWillRun) yield* onBaselineSeam;

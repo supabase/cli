@@ -480,9 +480,20 @@ describe("planSlimUpdates", () => {
     ]);
   });
 
+  test("postgrest: an odd-major (Supabase fork) release plans no update, an even major still upgrades", () => {
+    const fork = planSlimUpdates(plannerFixture, "postgrest", ["postgrest-v17.1-r0"]);
+    expect(fork).toEqual({ updates: [], warnings: [] });
+
+    const { updates } = planSlimUpdates(plannerFixture, "postgrest", [
+      "postgrest-v17.1-r0",
+      "postgrest-v16.9-r0",
+    ]);
+    expect(updates).toMatchObject([{ kind: "upgrade", toRelease: "v16.9-r0" }]);
+  });
+
   test("postgrest: a major-version bump upgrades even though releaseLine differs (single-pin services accept any upstream)", () => {
     const { updates, warnings } = planSlimUpdates(plannerFixture, "postgrest", [
-      "postgrest-v17.0-r0",
+      "postgrest-v18.0-r0",
     ]);
 
     expect(warnings).toEqual([]);
@@ -491,10 +502,10 @@ describe("planSlimUpdates", () => {
         kind: "upgrade",
         line: undefined,
         branch: "slim-bump/postgrest",
-        title: "chore(stack): bump postgrest to v17.0-r0",
+        title: "chore(stack): bump postgrest to v18.0-r0",
         fromRelease: "v16.2-r0",
-        toUpstream: "v17.0",
-        toRelease: "v17.0-r0",
+        toUpstream: "v18.0",
+        toRelease: "v18.0-r0",
       },
     ]);
   });
@@ -814,7 +825,7 @@ describe("runPlanUpdates (the actual plan-updates CLI mode, not just the pure pl
     const pinnedUpstream = pinMatch[1] as string;
     const pinnedRevision = Number(pinMatch[2]);
     // Higher than any real pinned postgrest version, so it always plans as an upgrade.
-    const dispatchedRelease = "v999.0-r0";
+    const dispatchedRelease = "v1000.0-r0";
 
     const server = Bun.serve({
       port: 0,
@@ -884,7 +895,7 @@ describe("runPlanUpdates (the actual plan-updates CLI mode, not just the pure pl
           "--format",
           "lines",
           "--expect-release",
-          "v999.0-r0",
+          "v1000.0-r0",
           "--output",
           outputPath,
         ],
@@ -902,7 +913,7 @@ describe("runPlanUpdates (the actual plan-updates CLI mode, not just the pure pl
 
       expect(exitCode).toBe(1);
       expect(stdout).toContain("::error ::");
-      expect(stdout).toContain("postgrest-v999.0-r0 is not visible yet");
+      expect(stdout).toContain("postgrest-v1000.0-r0 is not visible yet");
       await expect(readFile(outputPath, "utf8")).rejects.toThrow();
     } finally {
       await server.stop(true);
@@ -991,7 +1002,7 @@ describe("runPlanUpdates (the actual plan-updates CLI mode, not just the pure pl
           "--service",
           "postgrest",
           "--expect-release",
-          "v999.0-r0",
+          "v1000.0-r0",
           "--output",
           join(await mkdtemp(join(tmpdir(), "plan-updates-bad-wait-")), "slim-updates.tsv"),
         ],
