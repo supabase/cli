@@ -14,7 +14,7 @@ function bansScenario(leaf: "get" | "remove"): Scenario {
         name: string,
         args: string[],
         exitCode: number,
-        request: "none" | "ok" | "empty" | "denied",
+        request: "none" | "ok" | "empty" | "denied" | "ips",
         stdout: ScenarioCase["format"] = format,
         experimental = true,
       ): ScenarioCase => ({
@@ -36,6 +36,13 @@ function bansScenario(leaf: "get" | "remove"): Scenario {
                 [key]: {
                   required: true,
                   status: request === "denied" ? 403 : get ? 201 : 200,
+                  expectedRequestBody:
+                    request === "ips"
+                      ? {
+                          ipv4_addresses: ["192.0.2.1", "192.0.2.2", "192.0.2.3"],
+                          requester_ip: false,
+                        }
+                      : undefined,
                   body:
                     request === "denied"
                       ? { message: "Forbidden" }
@@ -68,7 +75,7 @@ function bansScenario(leaf: "get" | "remove"): Scenario {
                 "ips",
                 ["--db-unban-ip", "192.0.2.1,192.0.2.2", "--db-unban-ip", "192.0.2.3"],
                 0,
-                "ok",
+                "ips",
               ),
               run("invalid-ip", ["--db-unban-ip", "invalid"], 1, "none"),
             ]),

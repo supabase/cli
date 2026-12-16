@@ -24,6 +24,7 @@ export const networkBansRemove = Effect.fn("network-bans.remove")(function* (
   flags: NetworkBansRemoveFlags,
 ) {
   const api = yield* CommandPlatformApi;
+  // A target resolution error takes precedence over an invalid IP address.
   const ref = yield* resolveProjectTarget(flags);
   yield* CommandProject.use((project) => project.register(ref));
   const ux = yield* CommandUX;

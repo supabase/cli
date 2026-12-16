@@ -23,8 +23,11 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { networkBansRemoveDbUnbanIpFlag } from "./remove.command.ts";
-import { networkBansRemoveDelivery, type NetworkBansRemoveFlags } from "./remove.command.ts";
+import {
+  networkBansRemoveDbUnbanIpFlag,
+  networkBansRemoveDelivery,
+  type NetworkBansRemoveFlags,
+} from "./remove.command.ts";
 import {
   CommandExecutor,
   commandExecutorLayer,
@@ -296,7 +299,7 @@ describe("network-bans remove integration", () => {
         projectRef: Option.none(),
         dbUnbanIp: [],
       });
-      expect(JSON.parse(out.stdoutText)).toMatchObject({
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
         message: "Successfully removed network bans.",
       });
     }).pipe(Effect.provide(layer));
