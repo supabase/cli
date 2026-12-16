@@ -18,6 +18,7 @@ import {
   resolveDebugWithProjectEnv,
   resolveYesSource,
   resolveYesWithProjectEnv,
+  UiFlag,
 } from "./global-flags.ts";
 
 describe("globalFlagValues", () => {
@@ -35,6 +36,7 @@ describe("globalFlagValues", () => {
         Layer.succeed(ProfileFlag, "custom-profile"),
         Layer.succeed(WorkdirFlag, Option.some("/tmp/project")),
         Layer.succeed(YesFlag, true),
+        Layer.succeed(UiFlag, Option.some("next" as const)),
       );
 
       return globalFlagValues.pipe(
@@ -53,6 +55,7 @@ describe("globalFlagValues", () => {
               profile: "custom-profile",
               workdir: Option.some("/tmp/project"),
               yes: true,
+              ui: Option.some("next"),
             });
           }),
         ),

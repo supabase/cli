@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Argument, Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -15,6 +15,7 @@ import { withTargetPolicy } from "../../../command-internal/target/target-policy
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { branchesParentTarget } from "../branches.target.ts";
+import { CommandTarget } from "../../../shared/output/command-target.service.ts";
 
 const config = {
   name: Argument.String("name").pipe(
@@ -25,8 +26,11 @@ const config = {
 } as const;
 export type BranchesDeleteFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+// `branches` is parent-scoped: the project shows on its own row under the branch it targets.
 const resolveBranchesDeleteProject = (flags: BranchesDeleteFlags) =>
-  resolveProjectTarget(flags, { parent: true });
+  CommandTarget.use((target) => target.holdAsParent).pipe(
+    Effect.andThen(resolveProjectTarget(flags, { parent: true })),
+  );
 
 const BranchesDeleteResult = Schema.Struct({
   project_ref: Schema.String,

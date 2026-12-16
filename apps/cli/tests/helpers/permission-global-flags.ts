@@ -16,4 +16,5 @@ export const GLOBAL_NO_API_EFFECT_FLAGS: ReadonlyArray<string> = [
   "dns-resolver",
   "create-ticket",
   "agent",
+  "ui",
 ];

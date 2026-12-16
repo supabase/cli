@@ -19,7 +19,7 @@ import {
   ProjectsListNetworkError,
   ProjectsListUnexpectedStatusError,
 } from "../projects.errors.ts";
-import { type LinkedProject, readProjectField } from "../projects.format.ts";
+import { type LinkedProject, notLinkedNotice, readProjectField } from "../projects.format.ts";
 import type { ProjectsListFlags } from "./list.command.ts";
 
 /**
@@ -106,9 +106,7 @@ export const projectsList = Effect.fn("projects.list")(function* (
   yield* fetching?.clear ?? Effect.void;
 
   // Prints the not-linked message to stderr but still renders the table below.
-  if (Option.isNone(linkedRef)) {
-    yield* output.raw("Cannot find project ref. Have you run supabase link?\n", "stderr");
-  }
+  if (Option.isNone(linkedRef)) yield* output.raw(notLinkedNotice(), "stderr");
 
   // `markerRef` decides which row shows as linked, since a linked branch's own ref never
   // matches a project row here. An exact match on `linkedRef` wins outright; only when it

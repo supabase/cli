@@ -91,6 +91,7 @@ import {
   isValueTakingFlagTokenFor,
   resolvedCommandPathForArgv,
 } from "./subcommand-flag-suggestions.ts";
+import { applyLook, resolveLookFromArgs } from "../../command-internal/look-setting.ts";
 
 /**
  * Services available before evaluating the root command. Keep this list explicit: preserving the
@@ -898,7 +899,13 @@ export const runCli = Effect.fnUntraced(function* <
     ).pipe(Effect.provide(signalAwareLayer));
 
   const handledRuntimeLayer = Layer.mergeAll(processControlLayer, runtimeInfoLayer, ttyLayer);
-  const runToExitCodeLayer = outputLayerFor(outputFormat).pipe(
+  // The outer layer renders the final error, so the look is set before it is built.
+  const runToExitCodeLayer = Layer.unwrap(
+    resolveLookFromArgs(args).pipe(
+      Effect.flatMap(applyLook),
+      Effect.as(outputLayerFor(outputFormat)),
+    ),
+  ).pipe(
     Layer.provideMerge(telemetryRuntimeLayer),
     Layer.provideMerge(cliProjectHomeLayerFor(handledRuntimeLayer)),
     Layer.provideMerge(cliSettingsLayerFor(handledRuntimeLayer)),

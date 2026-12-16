@@ -19,6 +19,7 @@ import {
   PostgresConfigGetUnexpectedStatusError,
   PostgresConfigGetUnmarshalError,
 } from "./postgres-config.errors.ts";
+import { byLook } from "../../shared/output/look.ts";
 
 export type PostgresConfigMap = Record<string, unknown>;
 
@@ -40,6 +41,8 @@ function renderPostgresConfigTable(config: PostgresConfigMap): string {
   return renderGlamourTable(
     ["Parameter", "Value"],
     sortConfigEntries(config).map(([key, value]) => [key, formatPrettyValue(value)]),
+    process.stdout,
+    "No custom Postgres config overrides",
   );
 }
 
@@ -320,7 +323,7 @@ export const writePostgresConfigOutput = Effect.fn("postgres-config.write-output
     return;
   }
 
-  yield* output.raw("- Custom Postgres Config -\n", "stderr");
+  yield* output.raw(byLook({ current: "- Custom Postgres Config -\n", next: "" }), "stderr");
   yield* output.raw(renderPostgresConfigTable(config));
-  yield* output.raw("- End of Custom Postgres Config -\n", "stderr");
+  yield* output.raw(byLook({ current: "- End of Custom Postgres Config -\n", next: "" }), "stderr");
 });

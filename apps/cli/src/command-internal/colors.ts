@@ -98,3 +98,6 @@ export function dim(text: string, stream: ColorStream = process.stderr): string 
 export function inverse(text: string, stream: ColorStream = process.stderr): string {
   return supportsColor(stream) ? styleText("inverse", text, { validateStream: false }) : text;
 }
+
+/** Renders frame lines and optional metadata. */
+export const muted = gray;

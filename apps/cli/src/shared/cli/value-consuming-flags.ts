@@ -26,6 +26,7 @@ export const VALUE_CONSUMING_LONG_FLAGS = new Set([
   "network-id",
   "dns-resolver",
   "agent",
+  "ui",
   // `--log-level` and `--completions` are unlisted: the real parse or an early exit precedes
   // every scan here.
   "add-domains",

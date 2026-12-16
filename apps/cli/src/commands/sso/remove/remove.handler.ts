@@ -21,9 +21,10 @@ import {
   SsoRemoveUnexpectedStatusError,
   SsoTomlEncodeError,
 } from "../sso.errors.ts";
-import { quoteSsoString, renderSingleProvider, validateUuid } from "../sso.format.ts";
+import { quoteSsoString, removedProviderView, validateUuid } from "../sso.format.ts";
 import { warnIfProjectUnhealthy } from "../sso.request-policy.ts";
 import type { SsoRemoveFlags } from "./remove.command.ts";
+import { CommandTarget } from "../../../shared/output/command-target.service.ts";
 
 const mapStatusOrNetwork = mapHttpError({
   networkError: SsoRemoveNetworkError,
@@ -56,9 +57,13 @@ export const ssoRemove = Effect.fn("sso.remove")(function* (flags: SsoRemoveFlag
   yield* Effect.gen(function* () {
     const providerId = yield* Effect.fromResult(validateUuid(flags.providerId));
 
+    yield* CommandTarget.use((target) => target.holdAsParent);
     const ref = yield* resolveProjectTarget(flags);
 
     yield* Effect.gen(function* () {
+      yield* CommandTarget.use((target) =>
+        target.announceSubject({ name: "SSO provider", id: providerId }),
+      );
       yield* requireHostedMutationConsent({ action: `Remove SSO provider ${providerId}` });
 
       const removing =
@@ -101,7 +106,7 @@ export const ssoRemove = Effect.fn("sso.remove")(function* (flags: SsoRemoveFlag
         return;
       }
 
-      yield* output.raw(renderSingleProvider(response, ref));
+      yield* output.raw(removedProviderView(response, providerId, ref));
     }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
   }).pipe(Effect.ensuring(telemetryState.flush));
 });

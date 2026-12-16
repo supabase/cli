@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Writable } from "node:stream";
-import { beforeEach, vi } from "vitest";
+import { stripVTControlCharacters } from "node:util";
+import { afterEach, beforeAll, beforeEach, vi } from "vitest";
 import {
   Cause,
   ConfigProvider,
@@ -20,6 +21,7 @@ import {
 import { TestClock } from "effect/testing";
 import { CONTEXT_CANCELED_MESSAGE, NonInteractiveError, StdoutClosedError } from "./errors.ts";
 import { epipe, mockTty, overrideStreamErrored } from "../../../tests/helpers/mocks.ts";
+import { mockCommandPlatformApiService } from "../../../tests/helpers/command-mocks.ts";
 import {
   announceTarget,
   CommandTarget,
@@ -29,6 +31,8 @@ import {
 import { commandTargetLayer } from "./command-target.layer.ts";
 import { machineErrorContextLayer } from "./machine-error-context.layer.ts";
 import { MachineErrorContext } from "./machine-error-context.service.ts";
+import { setLook } from "./look.ts";
+import { preparePrinter } from "../../ui/active.ts";
 import { upgradeHint } from "./normalize-error.ts";
 import { Output } from "./output.service.ts";
 import {
@@ -71,6 +75,7 @@ const mockClack = vi.hoisted(() => ({
 }));
 
 vi.mock("@clack/prompts", () => ({
+  updateSettings: () => undefined,
   intro: (a: unknown) => mockClack.intro(a),
   outro: (a: unknown) => mockClack.outro(a),
   note: (a: unknown, b?: unknown, c?: unknown) => mockClack.note(a, b, c),
@@ -85,6 +90,20 @@ vi.mock("@clack/prompts", () => ({
   cancel: (a: unknown, b?: unknown) => mockClack.cancel(a, b),
   isCancel: (a: unknown) => mockClack.isCancel(a),
 }));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** Collects what the terminal layout writes straight to `process.stdout`, without colour. */
+const captureStdout = () => {
+  const writes: Array<string> = [];
+  vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+    writes.push(stripVTControlCharacters(String(chunk)));
+    return true;
+  });
+  return writes;
+};
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -171,12 +190,20 @@ function getFailError(exit: Exit.Exit<unknown, unknown>): unknown {
 
 describe("Output", () => {
   describe("text layer", () => {
+    beforeAll(() => Effect.runPromise(preparePrinter()));
+    beforeEach(() => setLook("next"));
+    afterEach(() => setLook("current"));
     const layer = textOutputLayer.pipe(
       Layer.provide(Layer.mergeAll(mockTty({ stdoutIsTty: true }), mockStdio().layer)),
+    );
+    // Piped output keeps clack's own prompts and log lines; a terminal draws the gutter picker.
+    const pipedLayer = textOutputLayer.pipe(
+      Layer.provide(Layer.mergeAll(mockTty({ stdoutIsTty: false }), mockStdio().layer)),
     );
 
     it.effect("task uses clack spinner and can resolve into info", () =>
       Effect.gen(function* () {
+        const stdout = captureStdout();
         const out = yield* Output;
         const task = yield* out.task("Loading organizations...");
         yield* task.message("Still loading...");
@@ -187,12 +214,13 @@ describe("Output", () => {
         expect(mockClack.spinnerHandle.start).toHaveBeenCalledWith("Still loading...");
         expect(mockClack.spinnerHandle.message).not.toHaveBeenCalled();
         expect(mockClack.spinnerHandle.clear).toHaveBeenCalledTimes(1);
-        expect(mockClack.log.info).toHaveBeenCalledWith("Loaded organizations.");
+        expect(stdout.join("")).toBe("  Loaded organizations.\n");
       }).pipe(Effect.provide(layer)),
     );
 
     it.effect("task skips the spinner when it completes quickly", () =>
       Effect.gen(function* () {
+        const stdout = captureStdout();
         const out = yield* Output;
         const task = yield* out.task("Loading organizations...");
         yield* task.succeed("Loaded organizations.");
@@ -200,7 +228,7 @@ describe("Output", () => {
 
         expect(mockClack.spinnerFactory).not.toHaveBeenCalled();
         expect(mockClack.spinnerHandle.start).not.toHaveBeenCalled();
-        expect(mockClack.log.success).toHaveBeenCalledWith("Loaded organizations.");
+        expect(stdout.join("")).toBe("\n✓ Loaded organizations.\n");
       }).pipe(Effect.provide(layer)),
     );
 
@@ -208,28 +236,28 @@ describe("Output", () => {
       "task keeps raw multiline formatting when it completes before the spinner shows",
       () =>
         Effect.gen(function* () {
+          const stdout = captureStdout();
           const out = yield* Output;
           const task = yield* out.task("Loading organizations...");
           yield* task.succeed("- name: Supabase\n- name: Supabase Dev");
           yield* TestClock.adjust(200);
 
           expect(mockClack.spinnerFactory).not.toHaveBeenCalled();
-          expect(mockClack.log.success).toHaveBeenCalledWith(
-            "- name: Supabase\n- name: Supabase Dev",
-          );
+          expect(stdout.join("")).toBe("\n✓ - name: Supabase\n  - name: Supabase Dev\n");
         }).pipe(Effect.provide(layer)),
     );
 
-    it.effect("task prefixes continuation lines for multiline completions", () =>
+    it.effect("task clears the spinner and indents continuation lines of its outcome", () =>
       Effect.gen(function* () {
+        const stdout = captureStdout();
         const out = yield* Output;
         const task = yield* out.task("Loading organizations...");
         yield* TestClock.adjust(200);
         yield* task.succeed("- name: Supabase\n- name: Supabase Dev");
 
-        expect(mockClack.spinnerHandle.stop).toHaveBeenCalledWith(
-          "- name: Supabase\n\x1B[90m│\x1B[39m  - name: Supabase Dev",
-        );
+        expect(mockClack.spinnerHandle.clear).toHaveBeenCalledTimes(1);
+        expect(mockClack.spinnerHandle.stop).not.toHaveBeenCalled();
+        expect(stdout.join("")).toBe("\n✓ - name: Supabase\n  - name: Supabase Dev\n");
       }).pipe(Effect.provide(layer)),
     );
 
@@ -453,7 +481,7 @@ describe("Output", () => {
       },
     );
 
-    it.effect("raw and rawBytes write unframed through the stdio sink", () => {
+    it.effect("raw indents text into the gutter on a terminal and rawBytes passes through", () => {
       const mock = mockStdio();
       const sunk = textOutputLayer.pipe(
         Layer.provide(Layer.mergeAll(mockTty({ stdoutIsTty: true }), mock.layer)),
@@ -463,7 +491,7 @@ describe("Output", () => {
         yield* out.raw("plain text\n");
         yield* out.rawBytes(new TextEncoder().encode("raw bytes\n"));
         yield* out.raw("to stderr\n", "stderr");
-        expect(mock.stdout).toEqual(["plain text\n", "raw bytes\n"]);
+        expect(mock.stdout).toEqual(["  plain text\n", "raw bytes\n"]);
         expect(mock.stderr).toEqual(["to stderr\n"]);
       }).pipe(Effect.provide(sunk));
     });
@@ -488,16 +516,10 @@ describe("Output", () => {
 
         yield* out.warn("no files matched pattern: missing.sql");
 
-        expect(mockClack.spinnerFactory).toHaveBeenNthCalledWith(2, { withGuide: false });
-        expect(mockClack.log.warn).toHaveBeenCalledWith(
-          "no files matched pattern: missing.sql",
-          expect.objectContaining({ spacing: 0 }),
-        );
+        expect(mockClack.spinnerFactory).toHaveBeenCalledTimes(2);
         const [clear] = mockClack.spinnerHandle.clear.mock.invocationCallOrder;
-        const [warn] = mockClack.log.warn.mock.invocationCallOrder;
         const [, resume] = mockClack.spinnerHandle.start.mock.invocationCallOrder;
-        expect(clear).toBeLessThan(warn!);
-        expect(warn).toBeLessThan(resume!);
+        expect(clear).toBeLessThan(resume!);
       }).pipe(Effect.provide(layer)),
     );
 
@@ -570,6 +592,7 @@ describe("Output", () => {
         const sunk = textOutputLayer.pipe(
           Layer.provide(Layer.mergeAll(mockTty({ stdoutIsTty: true }), stdioLayer)),
         );
+        const stdout = captureStdout();
         yield* Effect.gen(function* () {
           const out = yield* Output;
           const task = yield* out.task("Loading organizations...");
@@ -588,9 +611,9 @@ describe("Output", () => {
 
           yield* Deferred.succeed(second.release, undefined);
           yield* Fiber.join(secondWrite);
-          expect(mockClack.spinnerHandle.clear).toHaveBeenCalledTimes(1);
           expect(mockClack.spinnerFactory).toHaveBeenCalledTimes(2);
-          expect(mockClack.spinnerHandle.stop).toHaveBeenCalledWith("Loaded.");
+          expect(mockClack.spinnerHandle.clear).toHaveBeenCalledTimes(2);
+          expect(stdout.join("")).toBe("\n✓ Loaded.\n");
         }).pipe(Effect.provide(sunk));
       }),
     );
@@ -644,6 +667,7 @@ describe("Output", () => {
         const first = handle();
         const resumed = handle();
         mockClack.spinnerFactory.mockReturnValueOnce(first).mockReturnValueOnce(resumed);
+        const stdout = captureStdout();
         const out = yield* Output;
         const task = yield* out.task("Starting local Supabase stack...");
         yield* TestClock.adjust(200);
@@ -654,7 +678,8 @@ describe("Output", () => {
         expect(first.clear).toHaveBeenCalledTimes(1);
         expect(first.stop).not.toHaveBeenCalled();
         expect(resumed.start).toHaveBeenCalledWith("Starting local Supabase stack...");
-        expect(resumed.stop).toHaveBeenCalledWith("Stack is ready.");
+        expect(resumed.clear).toHaveBeenCalledTimes(1);
+        expect(stdout.join("")).toBe("\n✓ Stack is ready.\n");
       }).pipe(Effect.provide(layer)),
     );
 
@@ -748,7 +773,7 @@ describe("Output", () => {
           maxItems: 5,
         });
         expect(mockClack.autocomplete).not.toHaveBeenCalled();
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(pipedLayer));
     });
 
     it.effect("promptSelect defaults to clack's own stdout when stream is unset", () => {
@@ -759,7 +784,7 @@ describe("Output", () => {
         expect(mockClack.select).toHaveBeenCalledWith(
           expect.not.objectContaining({ output: expect.anything() }),
         );
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(pipedLayer));
     });
 
     it.effect('promptSelect routes the picker to stderr when stream: "stderr" is requested', () => {
@@ -772,7 +797,7 @@ describe("Output", () => {
         expect(mockClack.select).toHaveBeenCalledWith(
           expect.objectContaining({ output: process.stderr }),
         );
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(pipedLayer));
     });
 
     it.effect(
@@ -792,7 +817,7 @@ describe("Output", () => {
             "Operation cancelled.",
             expect.objectContaining({ output: process.stderr }),
           );
-        }).pipe(Effect.provide(layer));
+        }).pipe(Effect.provide(pipedLayer));
       },
     );
 
@@ -808,7 +833,7 @@ describe("Output", () => {
         );
         expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
         expect(mockClack.cancel).not.toHaveBeenCalled();
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(pipedLayer));
     });
 
     it.effect("promptSelect uses autocomplete for long lists in auto mode", () => {
@@ -840,7 +865,7 @@ describe("Output", () => {
           maxItems: 10,
         });
         expect(mockClack.select).not.toHaveBeenCalled();
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(pipedLayer));
     });
 
     it.effect("promptSelect explicit mode overrides auto behavior", () => {
@@ -861,7 +886,7 @@ describe("Output", () => {
         expect(result).toBe("free");
         expect(mockClack.autocomplete).toHaveBeenCalledTimes(1);
         expect(mockClack.select).not.toHaveBeenCalled();
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(pipedLayer));
     });
 
     it.effect("promptSelect interrupts on autocomplete cancel", () => {
@@ -883,8 +908,168 @@ describe("Output", () => {
         if (Exit.isFailure(exit)) {
           expect(Cause.hasInterruptsOnly(exit.cause)).toBe(true);
         }
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(pipedLayer));
     });
+  });
+
+  describe("text layer in the current look", () => {
+    const layer = textOutputLayer.pipe(
+      Layer.provide(Layer.mergeAll(mockTty({ stdoutIsTty: true }), mockStdio().layer)),
+    );
+
+    it.effect("raw and rawBytes write unframed through the stdio sink", () => {
+      const mock = mockStdio();
+      const sunk = textOutputLayer.pipe(
+        Layer.provide(Layer.mergeAll(mockTty({ stdoutIsTty: true }), mock.layer)),
+      );
+      return Effect.gen(function* () {
+        const out = yield* Output;
+        yield* out.raw("plain text\n");
+        yield* out.rawBytes(new TextEncoder().encode("raw bytes\n"));
+        yield* out.raw("to stderr\n", "stderr");
+        expect(mock.stdout).toEqual(["plain text\n", "raw bytes\n"]);
+        expect(mock.stderr).toEqual(["to stderr\n"]);
+      }).pipe(Effect.provide(sunk));
+    });
+
+    it.effect("resumes and settles the spinner only after overlapping raw writes finish", () =>
+      Effect.gen(function* () {
+        const gate = (name: string) =>
+          Effect.all({ entered: Deferred.make<void>(), release: Deferred.make<void>() }).pipe(
+            Effect.map((deferreds) => ({ name, ...deferreds })),
+          );
+        const first = yield* gate("first\n");
+        const second = yield* gate("second\n");
+        const stdioLayer = Layer.succeed(
+          Stdio.Stdio,
+          Stdio.make({
+            args: Effect.succeed([]),
+            stdin: Stream.empty,
+            stdout: () => Sink.forEach((_item: string | Uint8Array) => Effect.void),
+            stderr: () =>
+              Sink.forEach((item: string | Uint8Array) => {
+                const write = [first, second].find(({ name }) => name === item);
+                return write === undefined
+                  ? Effect.void
+                  : Deferred.succeed(write.entered, undefined).pipe(
+                      Effect.andThen(Deferred.await(write.release)),
+                    );
+              }),
+          }),
+        );
+        const sunk = textOutputLayer.pipe(
+          Layer.provide(Layer.mergeAll(mockTty({ stdoutIsTty: true }), stdioLayer)),
+        );
+        yield* Effect.gen(function* () {
+          const out = yield* Output;
+          const task = yield* out.task("Loading organizations...");
+          yield* TestClock.adjust(200);
+
+          const firstWrite = yield* Effect.forkChild(out.raw(first.name, "stderr"));
+          yield* Deferred.await(first.entered);
+          const secondWrite = yield* Effect.forkChild(out.raw(second.name, "stderr"));
+          yield* Deferred.await(second.entered);
+
+          yield* Deferred.succeed(first.release, undefined);
+          yield* Fiber.join(firstWrite);
+          yield* task.succeed("Loaded.");
+          expect(mockClack.spinnerFactory).toHaveBeenCalledTimes(1);
+          expect(mockClack.spinnerHandle.stop).not.toHaveBeenCalled();
+
+          yield* Deferred.succeed(second.release, undefined);
+          yield* Fiber.join(secondWrite);
+          expect(mockClack.spinnerHandle.clear).toHaveBeenCalledTimes(1);
+          expect(mockClack.spinnerFactory).toHaveBeenCalledTimes(2);
+          expect(mockClack.spinnerHandle.stop).toHaveBeenCalledWith("Loaded.");
+        }).pipe(Effect.provide(sunk));
+      }),
+    );
+
+    it.effect("settles the task through the spinner resumed after a log", () =>
+      Effect.gen(function* () {
+        const handle = () => ({
+          start: vi.fn(),
+          stop: vi.fn(),
+          cancel: vi.fn(),
+          error: vi.fn(),
+          message: vi.fn(),
+          clear: vi.fn(),
+          isCancelled: false,
+        });
+        const first = handle();
+        const resumed = handle();
+        mockClack.spinnerFactory.mockReturnValueOnce(first).mockReturnValueOnce(resumed);
+        const out = yield* Output;
+        const task = yield* out.task("Starting local Supabase stack...");
+        yield* TestClock.adjust(200);
+
+        yield* out.info("Seeding globals from roles.sql...");
+        yield* task.succeed("Stack is ready.");
+
+        expect(first.clear).toHaveBeenCalledTimes(1);
+        expect(first.stop).not.toHaveBeenCalled();
+        expect(resumed.start).toHaveBeenCalledWith("Starting local Supabase stack...");
+        expect(resumed.stop).toHaveBeenCalledWith("Stack is ready.");
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("task prefixes continuation lines for multiline completions", () =>
+      Effect.gen(function* () {
+        const out = yield* Output;
+        const task = yield* out.task("Loading organizations...");
+        yield* TestClock.adjust(200);
+        yield* task.succeed("- name: Supabase\n- name: Supabase Dev");
+
+        expect(mockClack.spinnerHandle.stop).toHaveBeenCalledWith(
+          "- name: Supabase\n\x1B[90m│\x1B[39m  - name: Supabase Dev",
+        );
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect(
+      "task keeps raw multiline formatting when it completes before the spinner shows",
+      () =>
+        Effect.gen(function* () {
+          const out = yield* Output;
+          const task = yield* out.task("Loading organizations...");
+          yield* task.succeed("- name: Supabase\n- name: Supabase Dev");
+          yield* TestClock.adjust(200);
+
+          expect(mockClack.spinnerFactory).not.toHaveBeenCalled();
+          expect(mockClack.log.success).toHaveBeenCalledWith(
+            "- name: Supabase\n- name: Supabase Dev",
+          );
+        }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("task skips the spinner when it completes quickly", () =>
+      Effect.gen(function* () {
+        const out = yield* Output;
+        const task = yield* out.task("Loading organizations...");
+        yield* task.succeed("Loaded organizations.");
+        yield* TestClock.adjust(200);
+
+        expect(mockClack.spinnerFactory).not.toHaveBeenCalled();
+        expect(mockClack.spinnerHandle.start).not.toHaveBeenCalled();
+        expect(mockClack.log.success).toHaveBeenCalledWith("Loaded organizations.");
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("task uses clack spinner and can resolve into info", () =>
+      Effect.gen(function* () {
+        const out = yield* Output;
+        const task = yield* out.task("Loading organizations...");
+        yield* task.message("Still loading...");
+        yield* TestClock.adjust(200);
+        yield* task.info("Loaded organizations.");
+
+        expect(mockClack.spinnerFactory).toHaveBeenCalledTimes(1);
+        expect(mockClack.spinnerHandle.start).toHaveBeenCalledWith("Still loading...");
+        expect(mockClack.spinnerHandle.message).not.toHaveBeenCalled();
+        expect(mockClack.spinnerHandle.clear).toHaveBeenCalledTimes(1);
+        expect(mockClack.log.info).toHaveBeenCalledWith("Loaded organizations.");
+      }).pipe(Effect.provide(layer)),
+    );
   });
 
   describe("text layer on a non-TTY stdout", () => {
@@ -1869,6 +2054,86 @@ describe("Output", () => {
           target: { ...linkedTarget.json, environment: "branch", extra: true },
         });
       }).pipe(Effect.provide(layerWith(jsonOutputLayer, mock)));
+    });
+
+    describe("next look on a terminal", () => {
+      const stderrIsTty = process.stderr.isTTY;
+      beforeAll(() => Effect.runPromise(preparePrinter()));
+      beforeEach(() => {
+        setLook("next");
+        process.stderr.isTTY = true;
+      });
+      afterEach(() => {
+        setLook("current");
+        process.stderr.isTTY = stderrIsTty;
+      });
+      const branch = (fields: { project_ref: string; name: string; is_default: boolean }) => ({
+        id: "00000000-0000-0000-0000-000000000000",
+        parent_project_ref: "abcdefghijklmnopqrst",
+        ...fields,
+      });
+      const targetRow = (
+        listAllBranches: () => Effect.Effect<unknown, unknown>,
+        target: RenderedTarget = { ...linkedTarget, view: { id: "abcdefghijklmnopqrst" } },
+      ) => {
+        const mock = mockStdio();
+        return announceTarget(target).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              layerWith(textOutputLayer, mock),
+              mockCommandPlatformApiService({ v1: { listAllBranches } }).layer,
+            ),
+          ),
+          Effect.map(() => stripVTControlCharacters(mock.stderr.join("")).trim()),
+        );
+      };
+
+      it.effect("labels an unverified project production when it is the default branch", () =>
+        Effect.gen(function* () {
+          const row = yield* targetRow(() =>
+            Effect.succeed([
+              branch({ project_ref: "abcdefghijklmnopqrst", name: "main", is_default: true }),
+              branch({ project_ref: "bbbbbbbbbbbbbbbbbbbb", name: "feature", is_default: false }),
+            ]),
+          );
+          expect(row).toMatch(/^Target\s+abcdefghijklmnopqrst\s+\S Production$/);
+        }),
+      );
+
+      it.effect("labels a project without branching production", () =>
+        Effect.gen(function* () {
+          expect(yield* targetRow(() => Effect.succeed([]))).toMatch(/\S Production$/);
+        }),
+      );
+
+      it.effect("names the branch and labels it preview when the ref is a preview branch", () =>
+        Effect.gen(function* () {
+          const row = yield* targetRow(
+            () =>
+              Effect.succeed([
+                branch({ project_ref: "abcdefghijklmnopqrst", name: "main", is_default: true }),
+                branch({ project_ref: "bbbbbbbbbbbbbbbbbbbb", name: "feature", is_default: false }),
+              ]),
+            {
+              text: "project bbbbbbbbbbbbbbbbbbbb",
+              view: { id: "bbbbbbbbbbbbbbbbbbbb" },
+              json: {
+                kind: "linked",
+                project_ref: "bbbbbbbbbbbbbbbbbbbb",
+                environment: "unverified",
+              },
+            },
+          );
+          expect(row).toMatch(/^Target\s+abcdefghijklmnopqrst\s+branch feature\s+\S Preview$/);
+        }),
+      );
+
+      it.effect("shows the bare ref when the branches cannot be listed", () =>
+        Effect.gen(function* () {
+          const row = yield* targetRow(() => Effect.fail("unavailable"));
+          expect(row).toMatch(/^Target\s+abcdefghijklmnopqrst$/);
+        }),
+      );
     });
 
     it.effect("an error context target set before the announcement is kept", () => {

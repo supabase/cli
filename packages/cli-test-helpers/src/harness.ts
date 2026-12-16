@@ -195,9 +195,11 @@ const execEffect = Effect.fnUntraced(function* (
   /* Builds the whole invocation before the first asynchronous step, in call order, so the caller
      can mutate its inputs once exec returns. */
   const start = performance.now();
-  const tsCliShim = path.join(WORKSPACE_ROOT, "apps/cli/dist/supabase.js");
-  const tsCliBinary = path.join(WORKSPACE_ROOT, `apps/cli/dist/supabase${BINARY_EXT}`);
   const baseEnv = createSubprocessBaseEnv();
+  /* CLI_E2E_DIST_DIR runs another build, such as a release the output parity check compares to. */
+  const distDir = baseEnv["CLI_E2E_DIST_DIR"] || path.join(WORKSPACE_ROOT, "apps/cli/dist");
+  const tsCliShim = path.join(distDir, "supabase.js");
+  const tsCliBinary = path.join(distDir, `supabase${BINARY_EXT}`);
   /* CLI_E2E_FROM_SOURCE=1 runs the CLI entry point with Bun, so a change needs no rebuild. */
   const fromSource = baseEnv["CLI_E2E_FROM_SOURCE"] === "1";
   const built: BuiltCommand = fromSource

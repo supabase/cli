@@ -9,11 +9,18 @@ import {
   configRenderChangeLines,
   configRenderPath,
   configRenderValue,
+  configScopeLine,
   type ConfigApiScope,
   type ConfigEnvOrigin,
   type ConfigEnvOriginLookup,
 } from "../config.format.ts";
+import { drawBlocks } from "../../../ui/active.ts";
+import * as Tone from "../../../ui/text.ts";
+import type { Rich } from "../../../ui/text.ts";
+import { detailRows, nextStep, outcomeLine, statusLine } from "../../../shared/output/gutter.ts";
+import { byLook } from "../../../shared/output/look.ts";
 import type { ConfigPushTarget } from "./push.branch-target.ts";
+import type { ConfigPushServiceResult } from "./push.types.ts";
 import { comparePaths, pathIn } from "./push.paths.ts";
 import { PUSH_RESOURCES, pushResponseBlock, type PushResource } from "./push.plan.ts";
 import type { PushSecretReport } from "./push.secrets.ts";
@@ -495,4 +502,128 @@ export function configPushPayloadFields(target: ConfigPushTarget): {
       ? { parent_project_ref: target.parentRef }
       : {}),
   };
+}
+
+/** A resource title in bold, then its change lines under it and their values under the setting. */
+const diffSection = (
+  title: string,
+  rows: ReadonlyArray<{ readonly change: Rich; readonly value?: Rich }>,
+): string =>
+  drawBlocks([
+    {
+      _tag: "Lines",
+      lines: [
+        { indent: 0, text: [Tone.strong(title)] },
+        ...rows.flatMap(({ change, value }) => [
+          { indent: 4, text: change },
+          ...(value === undefined ? [] : [{ indent: 8, text: value }]),
+        ]),
+      ],
+    },
+  ]);
+
+/** One resource's changes for a terminal: `~` changed, `+` added, `-` removed, new value first. */
+export function pushTerminalSection(title: string, changes: ReadonlyArray<ConfigChange>): string {
+  return diffSection(
+    title,
+    changes.map((change) => {
+      const name = Tone.highlight(
+        configRenderPath(change.path.slice(1)) || configRenderPath(change.path),
+      );
+      const local = configRenderValue(change.local, "(unset)");
+      const remote = configRenderValue(change.remote, "(unset)");
+      switch (change.class) {
+        case "local_only":
+          return { change: Tone.rich(Tone.success("+"), " ", name), value: Tone.rich(local) };
+        case "remote_only":
+          return { change: Tone.rich(Tone.danger("-"), " ", name), value: [Tone.muted(remote)] };
+        default:
+          return {
+            change: Tone.rich(Tone.warning("~"), " ", name),
+            value: Tone.rich(local, "  ", Tone.muted(`← ${remote}`)),
+          };
+      }
+    }),
+  );
+}
+
+/** The terminal title of a resource, e.g. "Auth" or "Network restrictions". */
+export function pushResourceTitle(resource: PushResource): string {
+  return RESOURCE_DISPLAY_NAME[resource].replace(/^DB (?=\w)/, "").replace(/^DB$/, "Database");
+}
+
+/** The scope line `config push` writes before its plan; the next look leaves it out. */
+export const pushScopeLine = (scope: ConfigApiScope): string =>
+  byLook({ current: configScopeLine(scope), next: "" });
+
+/** The next look's section for enabling database webhooks. */
+export const pushWebhooksSection = (): string =>
+  diffSection("Database webhooks", [
+    { change: Tone.rich(Tone.success("+"), " ", Tone.highlight("enable webhooks")) },
+  ]);
+
+/**
+ * The push plan on stderr: the established per-resource lines, or in the next look a count, one
+ * diff section per resource with changes, and the resources already up to date.
+ */
+export function pushPlanText(plan: {
+  readonly lines: ReadonlyArray<string>;
+  readonly sections: ReadonlyArray<string>;
+  readonly upToDate: ReadonlyArray<string>;
+  readonly changeCount: number;
+}): string {
+  const upToDateRow =
+    plan.upToDate.length === 0
+      ? ""
+      : detailRows([["Up to date", [Tone.muted(plan.upToDate.join(", "))]]], process.stderr);
+  return byLook({
+    current: plan.lines.join(""),
+    next:
+      plan.changeCount === 0
+        ? upToDateRow
+        : `\n${configPlural(plan.changeCount, "change", "changes")} to push\n\n${plan.sections.join("\n")}\n${upToDateRow}\n`,
+  });
+}
+
+/** The outcome of the push on stdout; the established output has none. */
+export function pushResultText(result: {
+  readonly ref: string;
+  readonly services: ReadonlyArray<ConfigPushServiceResult>;
+  readonly changeCount: number;
+}): string {
+  const updated = result.services.filter((service) => service.status === "updated");
+  const outcome =
+    updated.length === 0
+      ? outcomeLine("Config is already up to date")
+      : outcomeLine(
+          `Pushed ${configPlural(result.changeCount, "change", "changes")} to ${sanitizeInlineName(result.ref)}`,
+        ) +
+        detailRows(
+          updated.map((service) =>
+            service.service === "experimental.webhooks"
+              ? (["Webhooks", "enabled"] as const)
+              : ([pushResourceTitle(service.service), "updated"] as const),
+          ),
+        );
+  return byLook({ current: "", next: outcome }, process.stdout);
+}
+
+/** The push notes on stderr: established `Note:` lines, or warning lines in the next look. */
+export function pushNotesText(notes: string, remoteOnly: number): string {
+  if (notes === "") return "";
+  const warnings = notes
+    .trimEnd()
+    .split("\n")
+    .map((note) =>
+      statusLine(
+        "warning",
+        note.replace(/^Note: /, "").replace(/ \(config push no longer[^)]*\)/, ""),
+        process.stderr,
+      ),
+    )
+    .join("");
+  return byLook({
+    current: notes,
+    next: `\n${warnings}${remoteOnly > 0 ? nextStep("See them", "supabase config diff", process.stderr) : ""}`,
+  });
 }

@@ -37,9 +37,15 @@ const concurrency = Number(process.env["GALLERY_CONCURRENCY"]) || cpus().length;
 
 const capture = async (path: string[]): Promise<ReadonlyArray<ReadonlyArray<string>>> => {
   const args = [...path, "--help"];
-  const [piped, tty] = await Promise.all([
+  const ttyIn = (look: "current" | "next") =>
+    exec(harness, args, {
+      env: { SUPABASE_UI: look },
+      tty: { columns: GALLERY_COLUMNS, rows: 50 },
+    });
+  const [piped, tty, ttyNext] = await Promise.all([
     exec(harness, args),
-    exec(harness, args, { tty: { columns: GALLERY_COLUMNS, rows: 50 } }),
+    ttyIn("current"),
+    ttyIn("next"),
   ]);
   const slug = ["help", ...path].join("-") || "help-root";
   writeFileSync(
@@ -52,6 +58,7 @@ const capture = async (path: string[]): Promise<ReadonlyArray<ReadonlyArray<stri
       args,
       piped,
       tty,
+      ttyNext,
     }),
   );
   return subcommands(piped.stdout).map((name) => [...path, name]);

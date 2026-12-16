@@ -64,3 +64,12 @@ millisecond-scale work a named span: `Effect.fn("Area.operation")`, or
 such as counts, cache hits, attempts, and exit codes. Use `Effect.fnUntraced` for pure helpers and
 per-item loop bodies. [ADR 0027](../../../docs/adr/0027-cli-tracing-conventions.md) and
 [`tracing-monitoring.md`](tracing-monitoring.md) cover naming and what never to record.
+
+## Terminal look
+
+Text output on a terminal has two looks until v4: `current`, the default, and `next`, chosen with
+`--ui`, `SUPABASE_UI` or `supabase ui next` (see `src/shared/output/look.ts`). Piped and machine
+output are the same in both. Handlers never branch on the look: wording that differs lives in the
+command's `.format.ts` as `byLook({ current, next })`, and shared output code decides the rest.
+The current look must match the release byte for byte; check it with
+`pnpm --filter @supabase/cli-e2e output:parity <release tag>` after a CLI build.

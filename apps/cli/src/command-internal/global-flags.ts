@@ -14,6 +14,7 @@ import {
   supabaseEnvBoolWithProjectFallback,
 } from "./supabase-env.ts";
 import { OFF_WORDS } from "./target/remote-vocabulary.ts";
+import { LOOKS } from "../shared/output/look.ts";
 
 // `-o/--output` is tree-wide and can't vary per command, so it takes the union of every command's
 // values and each handler honors its subset.
@@ -121,6 +122,15 @@ export const AgentFlag = GlobalFlag.Setting("agent")({
   ),
 });
 
+// Hidden until v4 so `--help` stays as it is today; `supabase ui` documents it.
+export const UiFlag = GlobalFlag.Setting("ui")({
+  flag: Flag.Literals("ui", LOOKS).pipe(
+    Flag.withDescription("terminal look for this run: current, or next for the v4 layout"),
+    Flag.optional,
+    Flag.withHidden,
+  ),
+});
+
 /**
  * `--completions`, limited to the shells the CLI ships scripts for (`sh` prints the bash script);
  * the upstream built-in also accepts `powershell` and `pwsh`.
@@ -159,6 +169,7 @@ export const GLOBAL_FLAGS = [
   DnsResolverFlag,
   CreateTicketFlag,
   AgentFlag,
+  UiFlag,
 ] as const;
 
 /** The flags the root command registers: every global flag plus `--output-format`. */
@@ -183,6 +194,7 @@ export const globalFlagValues = Effect.gen(function* () {
   setIfPresent(ProfileFlag.id, yield* Effect.serviceOption(ProfileFlag));
   setIfPresent(WorkdirFlag.id, yield* Effect.serviceOption(WorkdirFlag));
   setIfPresent(YesFlag.id, yield* Effect.serviceOption(YesFlag));
+  setIfPresent(UiFlag.id, yield* Effect.serviceOption(UiFlag));
   return values;
 });
 

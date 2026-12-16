@@ -1,5 +1,6 @@
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Effect, Layer, Option, Schema } from "effect";
+import { finishedLine } from "./link.format.ts";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -77,8 +78,10 @@ export const linkExecution = {
     message: Schema.String,
   }),
   hooks: {
-    onResultReady: (_: unknown, { ux }: ResultReadyContext) =>
-      ux.writeStdoutLine("Finished supabase link."),
+    onResultReady: (_: unknown, { ux }: ResultReadyContext) => {
+      const line = finishedLine();
+      return line === undefined ? Effect.void : ux.writeStdoutLine(line);
+    },
   },
 };
 

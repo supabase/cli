@@ -42,6 +42,7 @@ const mockClack = vi.hoisted(() => ({
 }));
 
 vi.mock("@clack/prompts", () => ({
+  updateSettings: () => undefined,
   intro: (a: unknown) => mockClack.intro(a),
   outro: (a: unknown) => mockClack.outro(a),
   log: mockClack.log,
@@ -108,6 +109,12 @@ describe("quietProgressTextOutputLayer", () => {
       const out = yield* Output;
       yield* out.info("hello");
       expect(mockClack.log.info).toHaveBeenCalledWith("hello", expect.anything());
-    }).pipe(Effect.provide(layer)),
+    }).pipe(
+      Effect.provide(
+        quietProgressTextOutputLayer.pipe(
+          Layer.provide(Layer.mergeAll(mockTty({ stdoutIsTty: false }), Stdio.layerTest({}))),
+        ),
+      ),
+    ),
   );
 });

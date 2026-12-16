@@ -13,6 +13,8 @@ import {
   resolveStorageTarget,
 } from "../storage.frame.ts";
 import type { StorageLsFlags } from "./ls.command.ts";
+import { emptyNote } from "../../../shared/output/gutter.ts";
+import { byLook } from "../../../shared/output/look.ts";
 
 /**
  * `supabase storage ls [path]` — list objects by path prefix.
@@ -68,6 +70,11 @@ export const storageLs = Effect.fn("storage.ls")(function* (flags: StorageLsFlag
     );
 
     yield* Effect.annotateCurrentSpan({ "file.count": count });
+    if (count === 0 && output.format === "text") {
+      yield* output.raw(
+        byLook({ current: "", next: emptyNote("No objects found") }, process.stdout),
+      );
+    }
 
     if (output.format !== "text") {
       yield* output.success("", { paths });

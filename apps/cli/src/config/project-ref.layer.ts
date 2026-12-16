@@ -29,6 +29,7 @@ import {
   describeLinkedTarget,
   renderBranchTarget,
 } from "../command-internal/target/target-identity.ts";
+import { byLook } from "../shared/output/look.ts";
 
 /** `ProjectRefResolver`'s interactive picker, reached only when no ref comes from a flag, env or the linked workdir. */
 export const projectRefPicker = block("project-ref", [
@@ -85,11 +86,23 @@ export const projectRefLayer = Layer.effect(
         ),
       );
       const names = new Map(projects.map((project) => [project.id, project.name] as const));
-      const options = projects.map((project) => ({
-        value: project.id,
-        label: project.id,
-        hint: `name: ${project.name}, org: ${project.organization_slug}, region: ${project.region}`,
-      }));
+      const options = projects.map((project) =>
+        byLook(
+          {
+            current: {
+              value: project.id,
+              label: project.id,
+              hint: `name: ${project.name}, org: ${project.organization_slug}, region: ${project.region}`,
+            },
+            next: {
+              value: project.id,
+              label: `${project.name} (${project.organization_slug})`,
+              detail: `id:${project.id}, ${project.region}`,
+            },
+          },
+          process.stdout,
+        ),
+      );
       const chosen = yield* output.promptSelect(title, options).pipe(
         Effect.mapError(
           (cause) =>
@@ -200,7 +213,12 @@ export const projectRefLayer = Layer.effect(
             resolved = { ref: yield* assertValid(cliSettings.projectId.value) };
           } else if (tty.stdinIsTty && output.interactive) {
             // `resolveForLink` skips the ref-file fallback that `resolveRef` uses.
-            const picked = yield* pickProject("Select a project:");
+            const picked = yield* pickProject(
+              byLook(
+                { current: "Select a project:", next: "Choose remote project" },
+                process.stdout,
+              ),
+            );
             resolved = {
               ref: yield* assertValid(picked.ref),
               ...(picked.name === undefined ? {} : { name: picked.name }),

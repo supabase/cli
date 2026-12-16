@@ -10,7 +10,7 @@ import {
   encodeStructYaml,
   encodeStructToml,
 } from "../../../command-internal/struct-output.encoders.ts";
-import { renderProjectsListTable, type LinkedProject } from "../projects.format.ts";
+import { renderProjectsList, type LinkedProject } from "../projects.format.ts";
 import {
   withManagedHandler,
   type V3ResultEncodeContext,
@@ -53,7 +53,13 @@ export const projectsListDelivery = {
           { projects: projects.length ? projects : undefined },
           PROJECTS_TOML_WRAPPER_SHAPE,
         );
-      return format === "text" ? renderProjectsListTable(projects) : undefined;
+      return format === "text"
+        ? renderProjectsList(projects, {
+            // oxlint-disable-next-line effecttsgo/global-date -- a pure encoder; ages are display-only
+            nowMs: Date.now(),
+            linked: projects.some((project) => project.linked),
+          })
+        : undefined;
     },
   },
 };

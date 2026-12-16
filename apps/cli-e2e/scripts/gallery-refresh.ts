@@ -33,6 +33,9 @@ await Promise.all([
     CLI_GALLERY_DIR: records,
     CLI_E2E_FROM_SOURCE: "1",
   }),
+  ...(words[0] === "warehouse"
+    ? [step("flows", ["bun", "scripts/gallery-flows.ts", records])]
+    : []),
 ]);
 await step("page", ["bun", "scripts/gallery.ts", records, join(galleryDir, "index.html")]);
 console.log(

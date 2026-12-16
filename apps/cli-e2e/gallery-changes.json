@@ -1,0 +1,1320 @@
+{
+  "about": "What the next terminal look changes compared with the current look, for the output gallery. Patterns are the new standards; each command lists the patterns its gallery cards show (found by scripts/gallery-changes.ts from the captures), the ones that are new for it (gained), and hand-written notes on changes specific to that command. Notes were written from the captures of 2026-12-16.",
+  "patterns": [
+    {
+      "id": "opening-line",
+      "kind": "standard",
+      "name": "Opening line and step header",
+      "description": "Every run opens with the CLI version, then a ➜ line that says what the command does and how long it took. The rest of the output is indented beneath it.",
+      "before": "Target: project my-app (abcdefghijklmnopqrst) · production\n…",
+      "after": "Supabase CLI 2.70.0\n\n➜ List all preview branches [20ms]\n  Target          my-app  abcdefghijklmnopqrst  ▲ Production\n  …",
+      "focus": {
+        "current": "^Target:",
+        "next": "^(Supabase CLI|➜ )"
+      },
+      "note": "every run starts the same way: what it's doing, and how long it took"
+    },
+    {
+      "id": "gutter",
+      "kind": "standard",
+      "name": "Icons in the left column, everything else indented",
+      "description": "Status icons sit alone in the first column: ➜ a step, ✓ done, ✗ failed, ! a warning, ? a question. Everything else is indented two spaces, so text lines up after the icons and the column of icons can be scanned on its own.",
+      "before": "Target: project my-app (abcdefghijklmnopqrst) · production\nCreated preview branch:",
+      "after": "➜ Create a preview branch [30ms]\n  Target          my-branch  ▲ Preview\n✓ Created preview branch my-branch",
+      "focus": {
+        "current": "^\\S",
+        "next": "^[➜✓✗!?] "
+      },
+      "point": "icon",
+      "note": "icons get the far-left column; everything else lines up two spaces in"
+    },
+    {
+      "id": "step-timing",
+      "kind": "standard",
+      "name": "How long each step took",
+      "description": "Every ➜ step line ends with how long it took, dimmed, such as [125ms]. The current look never says how long anything took.",
+      "before": "Target: project my-app (abcdefghijklmnopqrst) · production",
+      "after": "➜ List all preview branches [20ms]",
+      "focus": {
+        "current": "^\\S",
+        "next": "^➜ .*\\[\\d+(\\.\\d+)?m?s\\]"
+      },
+      "note": "how long the step took, without having to ask"
+    },
+    {
+      "id": "target-row",
+      "kind": "standard",
+      "name": "Target as a details row",
+      "description": "The project or database the command acts on is a Target row: name, ref and a ▲ marker for production, or Local stack / Custom Postgres with the address.",
+      "before": "Target: project my-app (abcdefghijklmnopqrst) · production\nTarget: local stack (127.0.0.1:54322) · default; pass --remote for …",
+      "after": "  Target          my-app  abcdefghijklmnopqrst  ▲ Production\n  Target          Local stack  127.0.0.1:54322  default; pass --remote for …",
+      "trackGained": true,
+      "focus": {
+        "current": "^Target:",
+        "next": "^\\s+Target\\s"
+      },
+      "note": "clear at a glance if you're working on production or a preview"
+    },
+    {
+      "id": "branch-target",
+      "kind": "standard",
+      "name": "Branch commands target the branch",
+      "description": "For preview branch commands the Target row names the branch with a ▲ Preview marker, and the parent project moves to its own Project row.",
+      "before": "Target: project my-app (abcdefghijklmnopqrst) · production",
+      "after": "  Target          my-branch  bbbbbbbbbbbbbbbbbbbb  ▲ Preview\n  Project         my-app  abcdefghijklmnopqrst",
+      "focus": {
+        "current": "^Target:",
+        "next": "^\\s+(Target|Project)\\s"
+      },
+      "note": "the branch you're changing, and the project it belongs to"
+    },
+    {
+      "id": "yes-confirmation",
+      "kind": "standard",
+      "name": "Short --yes confirmation",
+      "description": "When --yes answers the confirmation, one short line says so. The current look repeats the whole action and target in a sentence.",
+      "before": "Confirmed by --yes: Delete preview branch my-branch on project my-app (abcdefghijklmnopqrst) · production",
+      "after": "✓ Confirmed with --yes",
+      "focus": {
+        "current": "^Confirmed by --yes",
+        "next": "Confirmed with --yes"
+      },
+      "note": "--yes acknowledged in one short line"
+    },
+    {
+      "id": "outcome-confirmation",
+      "kind": "standard",
+      "name": "✓ Outcome line",
+      "description": "A command that changes something ends with a ✓ line saying what it did, followed by the key details of the result.",
+      "before": "Created preview branch:\n\n   ID                   | NAME      | DEFAULT | GIT BRANCH | …",
+      "after": "✓ Created preview branch my-branch\n  ID              bbbbbbbbbbbbbbbbbbbb\n  Git Branch      main\n  Status          ● Ready",
+      "trackGained": true,
+      "focus": {
+        "current": "^(Created|Updated|Deleted|Restored|Disabled|Finished|Paused)\\b",
+        "next": "^✓ "
+      },
+      "note": "says what changed, then the details"
+    },
+    {
+      "id": "error-block",
+      "kind": "standard",
+      "name": "Errors: ✗ headline, detail, way forward",
+      "description": "Errors start with a ✗ headline. The raw detail sits dimmed below it, then either the command's own advice or a ready-to-run --debug command. The generic \"Try rerunning the command with --debug\" sentence is gone.",
+      "before": "unexpected list backup status 401: {\"message\":\"Invalid token\"}\nTry rerunning the command with --debug to troubleshoot the error.",
+      "after": "✗ Couldn't list backup. The API returned 401 Unauthorized.\n  {\"message\":\"Invalid token\"}\n\n  See what went wrong:\n    supabase backups list --remote=abcdefghijklmnopqrst --debug",
+      "focus": {
+        "current": "(unexpected|status \\d{3}|Try rerunning)",
+        "next": "^(✗ |\\s+\\{|\\s+See what went wrong|\\s+supabase .*--debug)"
+      },
+      "note": "what failed, the raw detail dimmed, and the command to dig in"
+    },
+    {
+      "id": "api-error-wording",
+      "kind": "standard",
+      "name": "API errors in plain words",
+      "description": "When the API rejects a request, the headline says what failed and names the HTTP status in words (401 Unauthorized, 404 Not Found) instead of \"unexpected … status 401\".",
+      "before": "unexpected create branch status 409: {\"message\":\"Branch name already in use\"}",
+      "after": "✗ Couldn't create branch. The API returned 409 Conflict.\n  {\"message\":\"Branch name already in use\"}",
+      "focus": {
+        "current": "status \\d{3}",
+        "next": "^✗ Couldn't|^\\s+\\{\"message\""
+      },
+      "note": "the HTTP status in words, not a code dump"
+    },
+    {
+      "id": "plain-tables",
+      "kind": "standard",
+      "name": "Plain tables in Title Case",
+      "description": "Tables have Title Case headings and columns separated by spaces: no pipes, dashed rules or box borders.",
+      "before": "   ID                   | NAME\n  ----------------------|-------------\n   abcdefghijklmnopqrst | My Org",
+      "after": "  ID                     Name\n  abcdefghijklmnopqrst   My Org",
+      "focus": {
+        "current": "\\|",
+        "next": "^\\s{2}\\S.*\\S\\s{3,}\\S"
+      },
+      "note": "no pipes or rules, just aligned columns"
+    },
+    {
+      "id": "single-row-details",
+      "kind": "standard",
+      "name": "Single records as details",
+      "description": "A table with one row, or a PROPERTY | VALUE table, is shown as label/value rows instead.",
+      "before": "   REGION                   | WALG | PITR  | …\n  --------------------------|------|-------|…\n   East US (North Virginia) | true | false | …",
+      "after": "  Region              East US (North Virginia)\n  WALG                Yes\n  PITR                No",
+      "focus": {
+        "current": "\\|",
+        "next": "^\\s{2}[A-Z][\\w ()/.-]*\\s{2,}\\S"
+      },
+      "note": "one record reads as label and value"
+    },
+    {
+      "id": "empty-state",
+      "kind": "standard",
+      "name": "Empty lists say so",
+      "description": "When there is nothing to list, one sentence says so instead of an empty table or [].",
+      "before": "   ID | NAME | SLUG | STATUS | VERSION | UPDATED_AT (UTC)\n  ----|------|------|--------|---------|------------------",
+      "after": "  No Edge Functions deployed",
+      "trackGained": true,
+      "focus": {
+        "current": "\\|",
+        "next": "^\\s*No "
+      },
+      "note": "an empty list says so"
+    },
+    {
+      "id": "status-dot",
+      "kind": "standard",
+      "name": "Statuses as ● words",
+      "description": "API status codes are shown as a coloured ● and a plain word.",
+      "before": "ACTIVE_HEALTHY\nMIGRATIONS_PASSED",
+      "after": "● Healthy\n● Ready",
+      "trackGained": true,
+      "focus": {
+        "current": "\\b[A-Z]+_[A-Z_]+\\b",
+        "next": "●"
+      },
+      "note": "status as a coloured dot and a word"
+    },
+    {
+      "id": "yes-no",
+      "kind": "standard",
+      "name": "Yes / No instead of true / false",
+      "description": "Boolean settings read Yes or No (or Enabled) in details rows.",
+      "before": "WALG | true\nRestrictions applied successfully: false",
+      "after": "WALG                Yes\nApplied         No",
+      "focus": {
+        "current": "\\b(true|false)\\b",
+        "next": "\\b(Yes|No)\\b"
+      },
+      "note": "Yes / No, not true / false"
+    },
+    {
+      "id": "relative-time",
+      "kind": "standard",
+      "name": "Times as ages",
+      "description": "Timestamps are shown as how long ago they happened.",
+      "before": "CREATED AT (UTC) | 2000-01-01 00:00:00\nLast Vacuum      | 2026-04-24 00:00",
+      "after": "Created               26y ago\nLast Vacuum          7mo ago",
+      "focus": {
+        "current": "\\d{4}-\\d{2}-\\d{2}",
+        "next": "\\b\\d+(s|m|h|d|mo|y) ago\\b"
+      },
+      "note": "how long ago, not a timestamp to decode"
+    },
+    {
+      "id": "next-step-hint",
+      "kind": "standard",
+      "name": "Next-step hints",
+      "description": "After a result, a short label and a ready-to-run command suggest what to do next.",
+      "before": "Finished supabase link.",
+      "after": "✓ Linked to my-app\n  …\n\n  Pull the remote schema into this folder:\n    supabase db pull",
+      "trackGained": true,
+      "focus": {
+        "current": "^Finished",
+        "next": "^(✓ |\\s{4}supabase |\\s{2}[A-Z].*:$)"
+      },
+      "note": "what to run next, ready to copy"
+    },
+    {
+      "id": "config-diff",
+      "kind": "standard",
+      "name": "Config push diff",
+      "description": "config push shows one diff grouped by service, with a count of changes and a single Up to date row, before it pushes.",
+      "before": "Remote API config is up to date.\nRemote DB config is up to date.\nWould update Auth service with:\nauth.site_url [update]\n  local:  \"https://example.com\"\n  remote: \"http://localhost:3000\"",
+      "after": "  3 changes to push\n\n  Auth\n    ~ site_url\n        \"https://example.com\"  ← \"http://localhost:3000\"\n\n  Up to date      API, Database, Network restrictions, Storage",
+      "focus": {
+        "current": "(\\[update\\]|local:|remote:|Would update|up to date)",
+        "next": "(changes? to push|^\\s+[~+-] |←|Up to date|^\\s{2}[A-Z][a-z]+$)"
+      },
+      "note": "only what will change, as a diff"
+    },
+    {
+      "id": "warning-mark",
+      "kind": "standard",
+      "name": "! warnings",
+      "description": "Warnings start with ! and are followed by the command that helps.",
+      "before": "Note: 5 remote properties are not declared in supabase/config.toml and were left unchanged (…; run `supabase config diff` to inspect).",
+      "after": "! 5 remote properties are not declared in supabase/config.toml and were left unchanged.\n\n  See them:\n    supabase config diff",
+      "focus": {
+        "current": "^Note:",
+        "next": "^! |^\\s+See them|^\\s+supabase config diff"
+      },
+      "note": "warnings get a ! and a way to look closer"
+    },
+    {
+      "id": "update-notice",
+      "kind": "standard",
+      "name": "Shorter update notice",
+      "description": "The new-version notice is reworded, indented, and puts the link on its own line.",
+      "before": "A new version of Supabase CLI is available: v3.6.0 (currently installed v2.70.0)\nWe recommend updating regularly for new features and bug fixes: https://supabase.com/docs/…",
+      "after": "  Supabase CLI v3.6.0 is available. You have v2.70.0.\n  Update to get new features and fixes:\n    https://supabase.com/docs/…",
+      "focus": {
+        "current": "(new version|recommend updating)",
+        "next": "(is available|Update to get|supabase\\.com/docs)"
+      },
+      "note": "shorter, with the link on its own line"
+    },
+    {
+      "id": "debug-under-step",
+      "kind": "standard",
+      "name": "--debug output inside the step",
+      "description": "With --debug, the HTTP trace is indented inside the step, between the Target row and the result. Start-up lines (profile, token) print dimmed above the opening line.",
+      "before": "Target: project my-app (…) · production\n2026/12/16 12:40:33 HTTP GET: http://…/v1/projects/…/database/backups\n   REGION | …",
+      "after": "➜ Lists available physical backups [85ms]\n  Target          my-app  …  ▲ Production\n\n  2026/12/16 12:40:36 HTTP GET: http://…/v1/projects/…/database/backups\n\n  Region              East US (North Virginia)",
+      "focus": {
+        "current": "HTTP (GET|POST)",
+        "next": "HTTP (GET|POST)|^➜ "
+      },
+      "note": "debug output stays inside the step it belongs to"
+    },
+    {
+      "id": "prompt-style",
+      "kind": "standard",
+      "name": "Plain ? prompts",
+      "description": "Questions start with ? and drop the boxed ◆ │ └ frame.",
+      "before": "│\n◆  Enter your project name:\n│  _\n└",
+      "after": "? Enter your project name:\n  _",
+      "focus": {
+        "current": "[◆◇]",
+        "next": "^\\? "
+      },
+      "note": "a plain ? prompt, no box drawing"
+    },
+    {
+      "id": "gap-no-outcome",
+      "kind": "gap",
+      "name": "Changes something but no ✓ outcome yet",
+      "description": "The command ran a change (confirmed with --yes) and succeeded, but the next look still ends without a ✓ line saying what happened.",
+      "before": "Confirmed by --yes: Pause preview branch my-branch on project …",
+      "after": "✓ Confirmed with --yes\n(nothing after this)",
+      "focus": {
+        "current": "Confirmed by --yes",
+        "next": "Confirmed with --yes"
+      },
+      "note": "still to fix: it changes something, but nothing says it worked"
+    },
+    {
+      "id": "gap-raw-api-error",
+      "kind": "gap",
+      "name": "API error not yet in plain words",
+      "description": "An API error that still uses the old wording (\"unexpected status 401\", \"Error status 400\") or its own sentence, without the status in words.",
+      "before": "unexpected status 401: {\"message\":\"Invalid token\"}",
+      "after": "✗ unexpected status 401.\n  {\"message\":\"Invalid token\"}",
+      "focus": {
+        "current": "status \\d{3}",
+        "next": "^✗ unexpected|\\{\"message\""
+      },
+      "note": "still to fix: the API error isn't in plain words yet"
+    },
+    {
+      "id": "gap-no-opening",
+      "kind": "gap",
+      "name": "Output without the opening line",
+      "description": "Some cards in the next look have no ➜ step header: errors raised while reading flags, and gen types without --debug.",
+      "before": "Error: required flag(s) \"status\" not set",
+      "after": "\n✗ Error: required flag(s) \"status\" not set",
+      "focus": {
+        "current": "Error:",
+        "next": "✗ Error:"
+      },
+      "note": "still to fix: no opening line before the error"
+    }
+  ],
+  "commands": {
+    "backups list": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "single-row-details",
+        "yes-no",
+        "debug-under-step"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "backups restore": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "branches create": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "branch-target",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording",
+        "single-row-details",
+        "status-dot",
+        "update-notice",
+        "gap-no-opening"
+      ],
+      "gained": [],
+      "notes": [
+        "The created branch shows only ID, Git Branch and Status; Name, Default, With Data and the created and updated times are no longer printed."
+      ]
+    },
+    "branches delete": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "branch-target",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "branches disable": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "branches get": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "branch-target",
+        "error-block",
+        "api-error-wording",
+        "single-row-details",
+        "status-dot",
+        "update-notice"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "branches list": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "empty-state",
+        "update-notice",
+        "debug-under-step"
+      ],
+      "gained": ["empty-state"],
+      "notes": []
+    },
+    "branches pause": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "branch-target",
+        "yes-confirmation",
+        "error-block",
+        "api-error-wording",
+        "update-notice",
+        "gap-no-outcome"
+      ],
+      "gained": [],
+      "notes": [
+        "Neither look says the branch was paused: the output ends after the --yes confirmation."
+      ]
+    },
+    "branches unpause": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "branch-target",
+        "yes-confirmation",
+        "error-block",
+        "api-error-wording",
+        "update-notice",
+        "gap-no-outcome"
+      ],
+      "gained": [],
+      "notes": [
+        "Neither look says the branch was resumed: the output ends after the --yes confirmation."
+      ]
+    },
+    "branches update": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "branch-target",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording",
+        "single-row-details",
+        "status-dot",
+        "update-notice"
+      ],
+      "gained": [],
+      "notes": ["The updated branch shows only ID, Git Branch and Status."]
+    },
+    "config push": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording",
+        "next-step-hint",
+        "config-diff",
+        "warning-mark",
+        "update-notice",
+        "debug-under-step"
+      ],
+      "gained": ["outcome-confirmation", "next-step-hint"],
+      "notes": [
+        "The per-section \"Remote … config is up to date\" lines and the local/remote pairs become one diff grouped by service.",
+        "After pushing, \"✓ Pushed 3 changes to <ref>\" lists what happened per service (Auth updated, Webhooks enabled). The current look printed no outcome.",
+        "The note about undeclared remote properties becomes a ! warning, with supabase config diff as the command to inspect them.",
+        "With --debug, the HTTP lines for the push sit between the confirmation and the outcome."
+      ]
+    },
+    "db advisors all": {
+      "patterns": ["opening-line", "target-row", "update-notice"],
+      "gained": [],
+      "notes": ["The deprecation notice now prints inside the step, above the Target row."]
+    },
+    "db advisors performance": {
+      "patterns": ["opening-line", "target-row", "update-notice"],
+      "gained": [],
+      "notes": ["The deprecation notice now prints inside the step, above the Target row."]
+    },
+    "db advisors security": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "update-notice"
+      ],
+      "gained": [],
+      "notes": [
+        "The deprecation notice now prints inside the step, above the Target row.",
+        "The API error headline reads \"Couldn't security advisors\" and needs a verb."
+      ]
+    },
+    "db dump": {
+      "patterns": ["opening-line", "target-row", "error-block", "update-notice"],
+      "gained": [],
+      "notes": [
+        "The dumped SQL still starts at column 0, while the progress line above it is indented."
+      ]
+    },
+    "db lint": {
+      "patterns": ["opening-line", "target-row", "update-notice"],
+      "gained": [],
+      "notes": []
+    },
+    "db pull": {
+      "patterns": ["opening-line", "target-row", "error-block"],
+      "gained": [],
+      "notes": []
+    },
+    "db push dry-run": {
+      "patterns": ["opening-line", "target-row", "error-block"],
+      "gained": [],
+      "notes": ["The DRY RUN notice keeps its wording and is indented under the step."]
+    },
+    "db push local": {
+      "patterns": ["opening-line", "target-row", "error-block"],
+      "gained": [],
+      "notes": [
+        "The blank line between the two recovery steps is gone, so \"And update local migrations…\" runs straight on from the repair command."
+      ]
+    },
+    "db push remote": {
+      "patterns": ["opening-line", "target-row", "error-block"],
+      "gained": [],
+      "notes": []
+    },
+    "db query remote": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "error-block",
+        "plain-tables",
+        "single-row-details",
+        "update-notice",
+        "gap-no-outcome",
+        "gap-raw-api-error"
+      ],
+      "gained": [],
+      "notes": [
+        "Box-drawn result tables become plain columns. Column names keep the casing from the query (id, created_at) instead of Title Case.",
+        "Values with line breaks print on one line with ↵ marks. Long text wraps inside its column.",
+        "A one-row result, including INSERT … RETURNING, prints as label/value rows.",
+        "API errors still read \"unexpected status 401.\" without the status in words."
+      ]
+    },
+    "db reset": {
+      "patterns": ["opening-line", "target-row", "error-block"],
+      "gained": [],
+      "notes": []
+    },
+    "domains activate": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "error-block",
+        "api-error-wording",
+        "update-notice",
+        "debug-under-step",
+        "gap-no-outcome"
+      ],
+      "gained": [],
+      "notes": ["The success sentence is unchanged and has no ✓, unlike domains delete."]
+    },
+    "domains delete": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording",
+        "update-notice"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "domains get": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "update-notice"
+      ],
+      "gained": [],
+      "notes": ["The DNS instructions keep their wording and are only indented."]
+    },
+    "domains reverify": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "update-notice"
+      ],
+      "gained": [],
+      "notes": ["The DNS instructions keep their wording and are only indented."]
+    },
+    "encryption get-root-key": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "debug-under-step"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "encryption update-root-key": {
+      "patterns": ["opening-line", "target-row", "prompt-style"],
+      "gained": [],
+      "notes": ["The capture stops at the root key prompt in both looks."]
+    },
+    "env-in-config-toml": {
+      "patterns": ["opening-line", "target-row", "error-block", "api-error-wording"],
+      "gained": [],
+      "notes": ["This suite runs supabase secrets list; the output matches that command."]
+    },
+    "functions delete": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording",
+        "update-notice"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "functions deploy": {
+      "patterns": ["opening-line", "error-block"],
+      "gained": [],
+      "notes": [
+        "The captured run is supabase functions new hitting an existing file, so this section shows only the error style."
+      ]
+    },
+    "functions download": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "outcome-confirmation",
+        "error-block",
+        "gap-raw-api-error"
+      ],
+      "gained": [],
+      "notes": [
+        "Download and extract progress lines are indented under the step.",
+        "API errors still read \"Error status 401.\" without the status in words."
+      ]
+    },
+    "functions list": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "empty-state",
+        "update-notice",
+        "debug-under-step"
+      ],
+      "gained": ["empty-state"],
+      "notes": []
+    },
+    "functions new": {
+      "patterns": ["opening-line", "error-block"],
+      "gained": [],
+      "notes": []
+    },
+    "gen bearer-jwt": {
+      "patterns": ["opening-line", "error-block"],
+      "gained": [],
+      "notes": ["The signing key question prints as a plain indented line, not a ? prompt."]
+    },
+    "gen signing-key": {
+      "patterns": ["opening-line", "update-notice"],
+      "gained": [],
+      "notes": [
+        "The generated key prints at column 0, while the setup steps after it are indented."
+      ]
+    },
+    "gen types": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "update-notice",
+        "debug-under-step",
+        "gap-no-opening"
+      ],
+      "gained": [],
+      "notes": [
+        "Without --debug the next look prints exactly what the current look prints, including the old \"Target: project …\" line and no opening line.",
+        "With --debug the generated TypeScript is indented under the step, so the code shifts by two spaces."
+      ]
+    },
+    "init": {
+      "patterns": ["opening-line", "outcome-confirmation", "error-block"],
+      "gained": [],
+      "notes": []
+    },
+    "inspect db bloat": {
+      "patterns": ["opening-line", "target-row", "error-block", "single-row-details"],
+      "gained": [],
+      "notes": []
+    },
+    "inspect db blocking": {
+      "patterns": ["opening-line", "target-row", "error-block", "single-row-details"],
+      "gained": [],
+      "notes": ["Labels keep the lower-case query column names (blocked pid, blocking statement)."]
+    },
+    "inspect db calls": {
+      "patterns": ["opening-line", "target-row", "error-block", "single-row-details"],
+      "gained": [],
+      "notes": ["Title Case turns \"Sync IO time\" into \"Sync Io time\"."]
+    },
+    "inspect db db-stats": {
+      "patterns": ["opening-line", "target-row", "error-block", "single-row-details"],
+      "gained": [],
+      "notes": ["Title Case turns \"WAL Size\" into \"Wal Size\"."]
+    },
+    "inspect db index-stats": {
+      "patterns": ["opening-line", "target-row", "error-block", "single-row-details", "yes-no"],
+      "gained": [],
+      "notes": []
+    },
+    "inspect db locks": {
+      "patterns": ["opening-line", "target-row", "error-block", "single-row-details", "yes-no"],
+      "gained": [],
+      "notes": [
+        "Labels keep the lower-case query column names (pid, relname, stmt).",
+        "granted reads Yes, but transaction id still prints null."
+      ]
+    },
+    "inspect db long-running-queries": {
+      "patterns": ["opening-line", "target-row", "error-block", "single-row-details"],
+      "gained": [],
+      "notes": ["The pid label stays lower case next to Title Case labels."]
+    },
+    "inspect db outliers": {
+      "patterns": ["opening-line", "target-row", "error-block", "single-row-details"],
+      "gained": [],
+      "notes": ["Title Case turns \"Sync IO time\" into \"Sync Io time\"."]
+    },
+    "inspect db replication-slots": {
+      "patterns": ["opening-line", "target-row", "error-block", "single-row-details", "yes-no"],
+      "gained": [],
+      "notes": [
+        "Active true reads Enabled rather than Yes.",
+        "Title Case turns \"Replication Lag GB\" into \"Replication Lag Gb\"."
+      ]
+    },
+    "inspect db role-stats": {
+      "patterns": ["opening-line", "target-row", "error-block", "single-row-details"],
+      "gained": [],
+      "notes": []
+    },
+    "inspect db table-stats": {
+      "patterns": ["opening-line", "target-row", "error-block", "single-row-details"],
+      "gained": [],
+      "notes": []
+    },
+    "inspect db toast-sizes": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "single-row-details",
+        "relative-time"
+      ],
+      "gained": [],
+      "notes": ["Title Case turns TOAST into Toast in labels.", "An empty Last Vacuum shows –."]
+    },
+    "inspect db traffic-profile": {
+      "patterns": ["opening-line", "target-row", "error-block", "single-row-details"],
+      "gained": [],
+      "notes": []
+    },
+    "inspect db vacuum-stats": {
+      "patterns": ["opening-line", "target-row", "error-block", "relative-time"],
+      "gained": [],
+      "notes": ["Row counts stay right-aligned, so they sit out of line with the other values."]
+    },
+    "inspect flags": {
+      "patterns": ["opening-line", "error-block"],
+      "gained": [],
+      "notes": []
+    },
+    "inspect report": {
+      "patterns": ["opening-line", "target-row", "error-block", "plain-tables", "status-dot"],
+      "gained": ["status-dot"],
+      "notes": [
+        "Every rule status gets a ● dot, including the ✔ of a passing rule.",
+        "Status text is capitalised and loses underscores (\"Unknown column: slot name\")."
+      ]
+    },
+    "link": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "outcome-confirmation",
+        "error-block",
+        "next-step-hint"
+      ],
+      "gained": ["next-step-hint"],
+      "notes": [
+        "A Directory row shows the folder being linked, shortened in the middle.",
+        "\"Finished supabase link.\" becomes \"✓ Linked to <name>\" with Project and Organization rows, then a hint to run supabase db pull."
+      ]
+    },
+    "migration down": {
+      "patterns": ["opening-line", "target-row", "error-block"],
+      "gained": [],
+      "notes": []
+    },
+    "migration fetch": {
+      "patterns": ["opening-line", "target-row", "prompt-style"],
+      "gained": [],
+      "notes": [
+        "The overwrite question uses the ? prompt but still embeds the old one-line target text."
+      ]
+    },
+    "migration list": {
+      "patterns": ["opening-line", "target-row", "single-row-details"],
+      "gained": [],
+      "notes": [
+        "The single migration row prints as details. Values keep their backticks, and Time (UTC) becomes Time."
+      ]
+    },
+    "migration new": {
+      "patterns": ["opening-line", "outcome-confirmation", "error-block", "gap-no-opening"],
+      "gained": [],
+      "notes": []
+    },
+    "migration repair": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "outcome-confirmation",
+        "error-block",
+        "gap-no-opening"
+      ],
+      "gained": [],
+      "notes": [
+        "Prints two ✓ lines: \"Repaired migration history…\" and \"Finished supabase migration repair.\"",
+        "A missing --status flag fails before the step starts, so that error has no opening line."
+      ]
+    },
+    "migration squash": {
+      "patterns": ["opening-line", "target-row", "error-block"],
+      "gained": [],
+      "notes": []
+    },
+    "migration up": {
+      "patterns": ["opening-line", "target-row", "error-block"],
+      "gained": [],
+      "notes": [
+        "The blank line between the two recovery steps is gone, so \"And update local migrations…\" runs straight on from the repair command."
+      ]
+    },
+    "network-bans get": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "empty-state",
+        "debug-under-step"
+      ],
+      "gained": ["empty-state"],
+      "notes": ["\"DB banned IPs: []\" becomes \"No banned IPs\"."]
+    },
+    "network-bans remove": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "network-restrictions get": {
+      "patterns": ["opening-line", "target-row", "error-block", "yes-no"],
+      "gained": [],
+      "notes": [
+        "The three \"DB Allowed …: &[…]\" lines become IPv4 allowed, IPv6 allowed and Applied rows, without the &[…] list syntax."
+      ]
+    },
+    "network-restrictions update": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "error-block",
+        "yes-no",
+        "gap-no-outcome"
+      ],
+      "gained": [],
+      "notes": [
+        "Shows the same IPv4 allowed, IPv6 allowed and Applied rows as network-restrictions get.",
+        "An empty IPv6 list (&[]) now reads \"All addresses\"."
+      ]
+    },
+    "orgs create": {
+      "patterns": [
+        "opening-line",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording",
+        "plain-tables",
+        "gap-no-opening"
+      ],
+      "gained": [],
+      "notes": ["The created organization is still printed as a one-row table, not as details."]
+    },
+    "orgs list": {
+      "patterns": [
+        "opening-line",
+        "error-block",
+        "api-error-wording",
+        "plain-tables",
+        "debug-under-step"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "postgres-config delete": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "error-block",
+        "api-error-wording",
+        "empty-state",
+        "update-notice",
+        "gap-no-outcome"
+      ],
+      "gained": ["empty-state"],
+      "notes": [
+        "The \"- Custom Postgres Config -\" banners and empty table become \"No custom Postgres config overrides\".",
+        "The API error headline reads \"Couldn't config overrides\" and needs a verb."
+      ]
+    },
+    "postgres-config get": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "empty-state",
+        "update-notice",
+        "debug-under-step"
+      ],
+      "gained": ["empty-state"],
+      "notes": [
+        "The \"- Custom Postgres Config -\" banners and empty table become \"No custom Postgres config overrides\".",
+        "The API error headline reads \"Couldn't config overrides\" and needs a verb."
+      ]
+    },
+    "postgres-config update": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "error-block",
+        "api-error-wording",
+        "plain-tables",
+        "update-notice",
+        "gap-no-outcome"
+      ],
+      "gained": [],
+      "notes": [
+        "The banners around the overrides table are gone; the table itself stays.",
+        "The API error headline reads \"Couldn't config overrides\" and needs a verb."
+      ]
+    },
+    "projects api-keys": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "plain-tables"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "projects create": {
+      "patterns": [
+        "opening-line",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "prompt-style"
+      ],
+      "gained": [],
+      "notes": [
+        "The \"Creating project: <name>\" line becomes a Project row.",
+        "The result is \"✓ Created project <name>\" with ID, Organization, Region and Dashboard rows; the dashboard link moves from a sentence to a row.",
+        "The database password is hidden (…) in the suggested --debug command."
+      ]
+    },
+    "projects delete": {
+      "patterns": ["opening-line", "yes-confirmation", "outcome-confirmation", "error-block"],
+      "gained": [],
+      "notes": []
+    },
+    "projects list": {
+      "patterns": [
+        "opening-line",
+        "error-block",
+        "plain-tables",
+        "status-dot",
+        "relative-time",
+        "debug-under-step"
+      ],
+      "gained": ["status-dot"],
+      "notes": [
+        "The LINKED column becomes a ● linked marker after the name; long names are cut with ….",
+        "Adds a Status column (● Healthy).",
+        "ORG ID and REFERENCE ID become Organization and ID; Created shows an age (26y)."
+      ]
+    },
+    "remote target selection": {
+      "patterns": ["opening-line", "target-row", "error-block", "gap-no-opening"],
+      "gained": [],
+      "notes": ["The --remote=<url> error fails before the step starts, so it has no opening line."]
+    },
+    "secrets list": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "empty-state",
+        "debug-under-step"
+      ],
+      "gained": ["empty-state"],
+      "notes": []
+    },
+    "secrets set": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "secrets unset": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "seed buckets": {
+      "patterns": ["opening-line", "target-row"],
+      "gained": [],
+      "notes": []
+    },
+    "services": {
+      "patterns": ["opening-line", "plain-tables"],
+      "gained": [],
+      "notes": ["The version mismatch WARNING keeps its old wording and is only indented."]
+    },
+    "snippets download": {
+      "patterns": ["opening-line", "target-row", "error-block", "api-error-wording"],
+      "gained": [],
+      "notes": ["The SQL prints indented under the step."]
+    },
+    "snippets list": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "empty-state",
+        "debug-under-step"
+      ],
+      "gained": ["empty-state"],
+      "notes": []
+    },
+    "ssl-enforcement get": {
+      "patterns": ["opening-line", "target-row", "error-block", "api-error-wording"],
+      "gained": [],
+      "notes": [
+        "\"SSL is *NOT* being enforced.\" keeps the literal asterisks.",
+        "The API error headline reads \"Couldn't SSL enforcement\" and needs a verb."
+      ]
+    },
+    "ssl-enforcement update": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "error-block",
+        "api-error-wording",
+        "gap-no-outcome"
+      ],
+      "gained": [],
+      "notes": ["The result is the same sentence as ssl-enforcement get, with no ✓."]
+    },
+    "sso add": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "error-block",
+        "single-row-details",
+        "relative-time",
+        "gap-no-outcome",
+        "gap-no-opening"
+      ],
+      "gained": [],
+      "notes": [
+        "The new provider prints as label/value rows, with ages for Created and Updated, and no ✓ line.",
+        "The metadata XML is still wrapped in Markdown (## heading and ``` fences).",
+        "Title Case turns \"NAMEID FORMAT\" into \"Nameid Format\"."
+      ]
+    },
+    "sso info": {
+      "patterns": ["opening-line", "target-row", "single-row-details"],
+      "gained": [],
+      "notes": [
+        "Title Case mangles acronyms: \"ACS URL\" becomes \"Acs URL\", \"URI (SP Entity ID)\" becomes \"Uri (Sp Entity ID)\"."
+      ]
+    },
+    "sso list": {
+      "patterns": ["opening-line", "target-row", "error-block", "empty-state", "debug-under-step"],
+      "gained": ["empty-state"],
+      "notes": []
+    },
+    "sso remove": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block"
+      ],
+      "gained": ["outcome-confirmation"],
+      "notes": [
+        "Says \"✓ Removed SSO provider example.com\" with its Domains, instead of printing the whole provider table.",
+        "The Target row names the SSO provider, with the project on its own row."
+      ]
+    },
+    "sso show": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "single-row-details",
+        "relative-time"
+      ],
+      "gained": [],
+      "notes": [
+        "With --metadata, the XML's indentation changes: some nested lines lose a level.",
+        "Title Case turns \"NAMEID FORMAT\" into \"Nameid Format\"."
+      ]
+    },
+    "sso update": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "error-block",
+        "single-row-details",
+        "relative-time",
+        "gap-no-outcome"
+      ],
+      "gained": [],
+      "notes": [
+        "The updated provider prints as label/value rows with no ✓ line.",
+        "The metadata XML is still wrapped in Markdown (## heading and ``` fences).",
+        "Title Case turns \"NAMEID FORMAT\" into \"Nameid Format\"."
+      ]
+    },
+    "storage cp": {
+      "patterns": ["opening-line", "target-row", "error-block"],
+      "gained": [],
+      "notes": ["A successful upload prints nothing after the Target row in either look."]
+    },
+    "storage ls": {
+      "patterns": ["opening-line", "target-row"],
+      "gained": [],
+      "notes": []
+    },
+    "storage mv": {
+      "patterns": ["opening-line", "target-row", "error-block", "gap-raw-api-error"],
+      "gained": [],
+      "notes": ["API errors still read \"Error status 400.\" without the status in words."]
+    },
+    "storage rm": {
+      "patterns": ["opening-line", "target-row", "error-block", "gap-raw-api-error"],
+      "gained": [],
+      "notes": [
+        "The [y/N] question and \"Deleting objects\" progress are kept, indented.",
+        "API errors still read \"Error status 400.\" without the status in words."
+      ]
+    },
+    "telemetry disable": {
+      "patterns": ["opening-line"],
+      "gained": [],
+      "notes": ["The sentence is unchanged apart from indentation; there is no ✓ line."]
+    },
+    "telemetry enable": {
+      "patterns": ["opening-line"],
+      "gained": [],
+      "notes": ["The sentence is unchanged apart from indentation; there is no ✓ line."]
+    },
+    "telemetry status": {
+      "patterns": ["opening-line"],
+      "gained": [],
+      "notes": []
+    },
+    "test db": {
+      "patterns": ["opening-line", "target-row", "error-block"],
+      "gained": [],
+      "notes": [
+        "Docker's own error output prints at column 0, between the step and the ✗ headline."
+      ]
+    },
+    "test new": {
+      "patterns": ["opening-line", "error-block", "gap-no-opening"],
+      "gained": [],
+      "notes": []
+    },
+    "unlink": {
+      "patterns": ["opening-line", "error-block"],
+      "gained": [],
+      "notes": []
+    },
+    "vanity-subdomains activate": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "vanity-subdomains check-availability": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording"
+      ],
+      "gained": ["outcome-confirmation"],
+      "notes": ["\"Subdomain myapp available: true\" becomes \"✓ myapp is available\"."]
+    },
+    "vanity-subdomains delete": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "yes-confirmation",
+        "outcome-confirmation",
+        "error-block",
+        "api-error-wording"
+      ],
+      "gained": [],
+      "notes": []
+    },
+    "vanity-subdomains get": {
+      "patterns": [
+        "opening-line",
+        "target-row",
+        "error-block",
+        "api-error-wording",
+        "update-notice",
+        "debug-under-step"
+      ],
+      "gained": [],
+      "notes": [
+        "\"Status: not-used\" keeps its wording and is only indented.",
+        "The API error headline reads \"Couldn't vanity subdomain\" and needs a verb."
+      ]
+    }
+  }
+}
