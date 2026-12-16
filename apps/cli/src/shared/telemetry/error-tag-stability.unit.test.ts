@@ -24,10 +24,10 @@ const externalConfigSrcDir = fileURLToPath(
 );
 const fixturePath = fileURLToPath(new URL("./__fixtures__/error-tags.txt", import.meta.url));
 
-// Matches `Data.TaggedError("…")` and `Schema.TaggedError<Self>()("…", …)`, inline or
+// Matches `Data.TaggedError("…")` and `Schema.TaggedError<Self, Brand?>()("…", …)`, inline or
 // formatter-wrapped with the string literal on its own line.
 const TAGGED_ERROR_PATTERN =
-  /class\s+(\w+)\s+extends\s+(?:Data\.TaggedError|Schema\.TaggedError<\w+>\(\))\(\s*["']([^"']+)["']/g;
+  /class\s+(\w+)\s+extends\s+(?:Data\.TaggedError|Schema\.TaggedError<\s*\w+(?:,[^>]*)?>\(\))\(\s*["']([^"']+)["']/g;
 
 // Matches a plain `Error` subclass whose first member is `readonly _tag = "…"` (optionally `as const`).
 const PLAIN_TAGGED_ERROR_PATTERN =

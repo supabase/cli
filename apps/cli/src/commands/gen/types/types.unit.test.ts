@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Exit } from "effect";
+import { Effect } from "effect";
+import { InvalidGenTypesDurationError } from "./types.errors.ts";
 import { parseSchemaFlags } from "../../../command-internal/schema-flags.ts";
 import {
   defaultSchemas,
@@ -25,38 +26,11 @@ describe("parseQueryTimeoutMillis", () => {
     }),
   );
 
-  it.effect("rejects an empty duration", () =>
+  it.effect.each(["  ", "x15s", "15s30", "abc", "-5s"])("rejects invalid duration %s", (duration) =>
     Effect.gen(function* () {
-      const exit = yield* parseQueryTimeoutMillis("  ").pipe(Effect.exit);
-      expect(Exit.isFailure(exit)).toBe(true);
-    }),
-  );
-
-  it.effect("rejects a duration with a leading non-duration prefix", () =>
-    Effect.gen(function* () {
-      const exit = yield* parseQueryTimeoutMillis("x15s").pipe(Effect.exit);
-      expect(Exit.isFailure(exit)).toBe(true);
-    }),
-  );
-
-  it.effect("rejects a duration with trailing junk", () =>
-    Effect.gen(function* () {
-      const exit = yield* parseQueryTimeoutMillis("15s30").pipe(Effect.exit);
-      expect(Exit.isFailure(exit)).toBe(true);
-    }),
-  );
-
-  it.effect("rejects a string with no recognizable units", () =>
-    Effect.gen(function* () {
-      const exit = yield* parseQueryTimeoutMillis("abc").pipe(Effect.exit);
-      expect(Exit.isFailure(exit)).toBe(true);
-    }),
-  );
-
-  it.effect("rejects a negative duration", () =>
-    Effect.gen(function* () {
-      const exit = yield* parseQueryTimeoutMillis("-5s").pipe(Effect.exit);
-      expect(Exit.isFailure(exit)).toBe(true);
+      const error = yield* parseQueryTimeoutMillis(duration).pipe(Effect.flip);
+      expect(error).toBeInstanceOf(InvalidGenTypesDurationError);
+      expect(error.message).toContain("invalid duration");
     }),
   );
 });

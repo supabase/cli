@@ -114,6 +114,7 @@ export function feedbackClientLayer(options: FeedbackClientOptions): Layer.Layer
             reason: "transport",
           }),
       }).pipe(
+        // oxlint-disable-next-line effecttsgo/flat-map-conditional-to-filter-or-fail -- the failure branch needs error narrowed to non-null
         Effect.flatMap((response) =>
           response.error === null
             ? Effect.succeed(response)

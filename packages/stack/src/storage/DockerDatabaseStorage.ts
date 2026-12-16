@@ -68,14 +68,14 @@ interface ResolvedDaemon extends DaemonIdentity {
   readonly volumeConfirmed: boolean;
 }
 
-export class DockerDatabaseStorageError extends Schema.TaggedError<DockerDatabaseStorageError>()(
-  "DockerDatabaseStorageError",
-  {
-    operation: Schema.String,
-    message: Schema.String,
-    cause: Schema.optionalKey(Schema.Defect()),
-  },
-) {}
+export class DockerDatabaseStorageError extends Schema.TaggedError<
+  DockerDatabaseStorageError,
+  { readonly brand: unique symbol }
+>()("DockerDatabaseStorageError", {
+  operation: Schema.String,
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {}
 
 export interface DatabaseStorageMount {
   readonly source: string;
@@ -117,6 +117,16 @@ const errorFor = (operation: string, cause: unknown) =>
           cause,
         })
       : new DockerDatabaseStorageError({ operation, message: failureMessage(cause), cause });
+
+/** Reads Docker's RFC 3339 or Podman's Go-default creation time as whole Unix seconds. */
+const createdEpochSeconds = (created: string): Option.Option<string> => {
+  const iso = created
+    .trim()
+    .replace(/\.\d+/u, "")
+    .replace(/^(\S+) (\S+) ([+-]\d{2})(\d{2})\b.*$/u, "$1T$2$3:$4");
+  const millis = Date.parse(iso);
+  return Number.isNaN(millis) ? Option.none() : Option.some(String(Math.floor(millis / 1000)));
+};
 
 const parseMajor = (version: string): number | undefined => {
   const major = Number(version.trim().split(".")[0]);
@@ -696,10 +706,59 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
             return `helper state: ${state}\nhelper logs: ${logs.output || "(empty)"}`;
           },
         );
-        return yield* child.stdout.pipe(
-          Stream.decodeText,
-          Stream.splitLines,
-          Stream.runHead,
+        const firstLine = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+          stream.pipe(Stream.decodeText, Stream.splitLines, Stream.runHead);
+        const attachedLine = firstLine(child.stdout).pipe(
+          Effect.tap((line) =>
+            Option.contains(line, "supabase-helper-ready")
+              ? Effect.annotateCurrentSpan("helper.ready_source", "attach")
+              : Effect.void,
+          ),
+        );
+        /* The attach stream can drop the ready line, so the helper log is a second readiness
+           source. `logs --follow` only follows a running container, so it first waits for the
+           start event, which `events --since` replays even after the start. */
+        const loggedReady = Effect.scoped(
+          Effect.gen(function* () {
+            const created = createdEpochSeconds(
+              yield* engineCommand(["inspect", "--format", "{{.Created}}", name]),
+            );
+            if (Option.isNone(created)) return Option.none<string>();
+            const startEvents = yield* options.spawner.spawn(
+              ChildProcess.make(
+                options.target.engine,
+                [
+                  ...options.target.argv,
+                  "events",
+                  "--since",
+                  created.value,
+                  "--filter",
+                  `container=${name}`,
+                  "--filter",
+                  "event=start",
+                ],
+                { stdin: "ignore", stdout: "pipe", stderr: "ignore", forceKillAfter: "5 seconds" },
+              ),
+            );
+            if (Option.isNone(yield* firstLine(startEvents.stdout))) return Option.none<string>();
+            const follower = yield* options.spawner.spawn(
+              ChildProcess.make(
+                options.target.engine,
+                [...options.target.argv, "logs", "--follow", name],
+                { stdin: "ignore", stdout: "pipe", stderr: "ignore", forceKillAfter: "5 seconds" },
+              ),
+            );
+            return yield* firstLine(follower.stdout);
+          }),
+        ).pipe(
+          Effect.flatMap((line) =>
+            Option.contains(line, "supabase-helper-ready")
+              ? Effect.annotateCurrentSpan("helper.ready_source", "logs").pipe(Effect.as(line))
+              : Effect.never,
+          ),
+          Effect.catch(() => Effect.never),
+        );
+        return yield* Effect.raceFirst(attachedLine, loggedReady).pipe(
           Effect.timeout("30 seconds"),
           Effect.exit,
           Effect.flatMap((exit) =>
@@ -741,12 +800,8 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                   );
                 }),
           ),
-          Effect.onExit((exit) =>
-            Exit.isFailure(exit)
-              ? child
-                  .kill({ killSignal: "SIGTERM", forceKillAfter: "5 seconds" })
-                  .pipe(Effect.ignore)
-              : Effect.void,
+          Effect.onError(() =>
+            child.kill({ killSignal: "SIGTERM", forceKillAfter: "5 seconds" }).pipe(Effect.ignore),
           ),
         );
       });
@@ -914,13 +969,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
           .pipe(Effect.mapError((cause) => errorFor("helper", cause)));
         return yield* Effect.uninterruptible(
           startAttachedHelper(name, mounts, preparedImage, ["com.supabase.stack-helper=volume"]),
-        ).pipe(
-          Effect.onExit((exit) =>
-            Exit.isFailure(exit)
-              ? closeSharedHelper(name).pipe(Effect.catch(Effect.logError))
-              : Effect.void,
-          ),
-        );
+        ).pipe(Effect.onError(() => closeSharedHelper(name).pipe(Effect.catch(Effect.logError))));
       });
       /** Runs one helper script; `replayLostExec` is only safe for scripts that can run twice. */
       const runHelper = Effect.fn("DockerDatabaseStorage.helper")((
@@ -965,6 +1014,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                 const id = yield* restore(acquireHelper(mounts, image));
                 return yield* restore(execInHelper(id, command));
               }).pipe(
+                // oxlint-disable-next-line effecttsgo/on-exit-failure-to-on-error -- cleanupAfterFailure can fail and that failure must surface; onError cleanup cannot fail
                 Effect.onExit((exit) =>
                   Exit.isFailure(exit) ? Effect.uninterruptible(cleanupAfterFailure) : Effect.void,
                 ),
@@ -1127,7 +1177,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
 
       const mount = (_pin: ArtifactPin) =>
         selected.pipe(
-          Effect.flatMap(() => getMarker),
+          Effect.andThen(getMarker),
           Effect.map((marker) =>
             marker.backend === "docker"
               ? {

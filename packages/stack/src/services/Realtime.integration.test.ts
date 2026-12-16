@@ -1,8 +1,10 @@
 import { NodeCrypto, NodeHttpClient, NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
-import { Data, Effect, Layer, Redacted, Ref, Stream } from "effect";
+import { Clock, Data, Effect, Layer, Redacted, Ref, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { makeStandaloneService } from "../../tests/standalone-service.ts";
+import { slimImageMirrors } from "../Artifacts.ts";
+import { makeContainerRuntime } from "../runtime/Container.ts";
 import { makeServiceRecipe } from "./Catalog.ts";
 import type { CatalogLogs } from "./Recipe.ts";
 import { makeDockerHttpRelay, makeDockerTcpRelay } from "../../tests/docker-relay.ts";
@@ -31,9 +33,21 @@ class CatalogStallError extends Data.TaggedError("CatalogStallError")<{
   readonly message: string;
 }> {}
 
-/** Tracks the current launch phase and each service's output so a stall names both. */
+interface LaunchPhase {
+  readonly service: string;
+  readonly step: string;
+  readonly at: number;
+}
+
+/**
+ * Tracks each launch phase with its start time, and each service's output, so a stall names the
+ * stalled phase, how long every earlier phase took, and what the services printed.
+ */
 const makeLaunchTrace = Effect.gen(function* () {
-  const phase = yield* Ref.make({ service: "database", step: "setup" });
+  const startedAt = yield* Clock.currentTimeMillis;
+  const phases = yield* Ref.make<ReadonlyArray<LaunchPhase>>([
+    { service: "database", step: "setup", at: startedAt },
+  ]);
   const outputs = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
   const capture = Effect.fnUntraced(function* (service: string, logs: CatalogLogs) {
     const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
@@ -51,26 +65,47 @@ const makeLaunchTrace = Effect.gen(function* () {
       Effect.forkScoped({ startImmediately: true }),
     );
   });
-  const enter = (service: string, step: string) => Ref.set(phase, { service, step });
+  const enter = (service: string, step: string) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((at) => Ref.update(phases, (current) => [...current, { service, step, at }])),
+    );
+  /** Appends an outcome to the current phase's label. */
+  const note = (outcome: string) =>
+    Ref.update(phases, (current) =>
+      current.map((entry, index) =>
+        index === current.length - 1 ? { ...entry, step: `${entry.step} (${outcome})` } : entry,
+      ),
+    );
+  /** Renders every phase's duration; the last one is still running when the guard fires. */
+  const timings = (entries: ReadonlyArray<LaunchPhase>, now: number) =>
+    entries
+      .map(({ service, step, at }, index) => {
+        const end = entries[index + 1]?.at ?? now;
+        const running = index === entries.length - 1 ? " (still running)" : "";
+        return `  +${((at - startedAt) / 1_000).toFixed(1)}s ${service} ${step}: ${((end - at) / 1_000).toFixed(1)}s${running}`;
+      })
+      .join("\n");
   const guard = (duration: `${number} seconds`) =>
     failOnStall(
       duration,
-      Effect.all([Ref.get(phase), Ref.get(outputs)]).pipe(
-        Effect.flatMap(([{ service, step }, output]) =>
-          Effect.fail(
+      Effect.all([Ref.get(phases), Ref.get(outputs), Clock.currentTimeMillis]).pipe(
+        Effect.flatMap(([entries, output, now]) => {
+          const { service, step } = entries[entries.length - 1] ?? { service: "?", step: "?" };
+          return Effect.fail(
             new CatalogStallError({
               message: [
                 `${service} ${step} did not finish within ${duration}`,
+                `phase timings:\n${timings(entries, now)}`,
                 ...(service === "database" ? [service] : [service, "database"]).map(
                   (name) => `${name} output:\n${output.get(name) || "(none)"}`,
                 ),
               ].join("\n"),
             }),
-          ),
-        ),
+          );
+        }),
       ),
     );
-  return { capture, enter, guard };
+  return { capture, enter, note, guard };
 });
 
 describe("service catalog", () => {
@@ -83,6 +118,17 @@ describe("service catalog", () => {
           Effect.gen(function* () {
             const client = yield* HttpClient.HttpClient;
             const root = yield* makeDockerDatabaseRoot("catalog-optional-api-");
+            // Pulls each image as its own phase, so a stall separates the registry from the engine.
+            const images = yield* makeContainerRuntime({
+              target: engineTarget,
+              root,
+              imageMirrors: slimImageMirrors,
+            });
+            const pull = (service: string, image: string) =>
+              trace.enter(service, "image pull").pipe(
+                Effect.andThen(images.ensureImage(image)),
+                Effect.tap(({ pulled }) => trace.note(pulled ? "pulled" : "cached")),
+              );
             const secret = "catalog-optional-api-secret-with-at-least-32-chars";
             const databaseRecipe = yield* makeServiceRecipe(
               {
@@ -123,6 +169,7 @@ describe("service catalog", () => {
               id: "realtime",
               config: realtimeRecipe.creation,
             });
+            yield* pull("realtime", selection.realtime.image);
             yield* trace.enter("realtime", "start");
             yield* realtime.start;
             yield* trace.enter("realtime", "readiness");
@@ -146,6 +193,7 @@ describe("service catalog", () => {
               id: "pgmeta",
               config: pgmetaRecipe.creation,
             });
+            yield* pull("pgmeta", selection.pgmeta.image);
             yield* trace.enter("pgmeta", "start");
             yield* pgmeta.start;
             yield* trace.enter("pgmeta", "readiness");
@@ -183,6 +231,7 @@ describe("service catalog", () => {
               id: "studio",
               config: studioRecipe.creation,
             });
+            yield* pull("studio", selection.studio.image);
             yield* trace.enter("studio", "start");
             yield* studio.start;
             yield* trace.enter("studio", "readiness");

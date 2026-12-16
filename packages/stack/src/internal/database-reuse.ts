@@ -40,14 +40,14 @@ const describeIdentity = (identity: DatabaseIdentity): string =>
   `${identity.line === "orioledb" ? "OrioleDB" : "stock PostgreSQL"} build ${identity.build}`;
 
 /** Existing database data was created by a different build, line or major than the one requested. */
-export class DatabaseIdentityMismatch extends Schema.TaggedError<DatabaseIdentityMismatch>()(
-  "DatabaseIdentityMismatch",
-  {
-    message: Schema.String,
-    recorded: Schema.optionalKey(DatabaseIdentity),
-    requested: DatabaseIdentity,
-  },
-) {}
+export class DatabaseIdentityMismatch extends Schema.TaggedError<
+  DatabaseIdentityMismatch,
+  { readonly brand: unique symbol }
+>()("DatabaseIdentityMismatch", {
+  message: Schema.String,
+  recorded: Schema.optionalKey(DatabaseIdentity),
+  requested: DatabaseIdentity,
+}) {}
 
 /**
  * How to keep data `recorded` created: pin its build, which selects its line, plus the `db` edits

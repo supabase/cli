@@ -1,4 +1,4 @@
-import type { MovedJsoncComment } from "@supabase/config/internal";
+import type { MovedJsoncComment } from "@supabase/config/effect/convert";
 
 import { shellQuoteArgument, type ShellPlatform } from "../../../command-internal/shell-quote.ts";
 import { escapeControlCharacters } from "../../../shared/output/escape-control-characters.ts";

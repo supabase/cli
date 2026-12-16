@@ -6,6 +6,7 @@
  * byte-for-byte. The only `omitempty` field is `metadata`.
  */
 
+import { Schema } from "effect";
 import { encodeHtmlSafeJsonIndented } from "../html-safe-json.ts";
 import { makeLevelEnum } from "../fail-on.ts";
 
@@ -15,26 +16,21 @@ const ADVISORS_ALLOWED_LEVELS = ["info", "warn", "error"] as const;
 /** Exact, case-insensitive level switch. */
 export const ADVISORS_LEVEL_ENUM = makeLevelEnum(ADVISORS_ALLOWED_LEVELS, "exact-ci");
 
-/** A single advisor lint — fields in the established output-contract order. */
-export interface AdvisorLint {
-  readonly name: string;
-  readonly title: string;
-  readonly level: string;
-  readonly facing: string;
-  /**
-   * `null` on the API path when there are zero categories: an empty or absent
-   * `categories` array collapses to `null` rather than `[]`, matching the
-   * established output contract. The local path (`rows.Scan`) always
-   * populates the slice, so it is never null there.
-   */
-  readonly categories: ReadonlyArray<string> | null;
-  readonly description: string;
-  readonly detail: string;
-  readonly remediation: string;
-  /** `omitempty`: present only when the source had metadata. */
-  readonly metadata?: unknown;
-  readonly cacheKey: string;
-}
+/** A single advisor lint, with fields in the established output-contract order. */
+export const AdvisorLintSchema = Schema.Struct({
+  name: Schema.String,
+  title: Schema.String,
+  level: Schema.String,
+  facing: Schema.String,
+  // The API path collapses empty or absent categories to null; local rows use an array.
+  categories: Schema.NullOr(Schema.Array(Schema.String)),
+  description: Schema.String,
+  detail: Schema.String,
+  remediation: Schema.String,
+  metadata: Schema.optionalKey(Schema.Unknown),
+  cacheKey: Schema.String,
+});
+export type AdvisorLint = typeof AdvisorLintSchema.Type;
 
 const asString = (value: unknown): string =>
   value === null || value === undefined ? "" : String(value);

@@ -51,15 +51,7 @@ export const issuesCommand = Command.make("issues", config).pipe(
   Command.withShortDescription("Checks security, performance, and health issues"),
   Command.withHandler((flags) =>
     issues(flags).pipe(
-      withCommandTelemetry({
-        outputFormats: GLOBAL_OUTPUT_FORMATS,
-        flags: {
-          type: flags.type,
-          severity: flags.severity,
-          "fail-on": flags.failOn,
-        },
-        config,
-      }),
+      withCommandTelemetry({ flags, config, outputFormats: GLOBAL_OUTPUT_FORMATS }),
       withJsonErrorHandling,
     ),
   ),

@@ -49,6 +49,14 @@ updates:
       npm-major:
         patterns:
           - "*"
+    ignore:
+      # The root `prepare` script (`effect-tsgo patch --oxlint --tsrs`) only
+      # accepts the exact oxlint and tsrs versions its @effect/tsgo release
+      # lists, so bumping any one of them alone breaks every install. Bump them
+      # together by hand.
+      - dependency-name: "oxlint"
+      - dependency-name: "tsrs"
+      - dependency-name: "@effect/tsgo"
     cooldown:
       default-days: 7
   - package-ecosystem: "docker"
@@ -65,8 +73,8 @@ updates:
           - patch
     # These lines are generated from packages/stack/src/Artifacts.ts (the single version table
     # for slim-capable services); updates to them arrive through slim-release-published.yml, not
-    # Dependabot. Kong and pg14 (supabase/postgres) have no slim build either, but are bumped by
-    # hand, not by Dependabot. Dependabot still watches migra, pg_prove, and pgadmin-schema-diff,
+    # Dependabot. Kong has no slim build either, but is bumped by hand, not by
+    # Dependabot. Dependabot still watches migra, pg_prove, and pgadmin-schema-diff,
     # but nothing publishes new migra or pg_prove tags, so those two stay at their current pins.
     ignore:
       - dependency-name: "library/kong"

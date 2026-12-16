@@ -369,9 +369,7 @@ export function verifyHybridJWT(
     });
   }).pipe(
     Effect.catchTag("BootstrapOperationError", () =>
-      Effect.succeed(
-        Option.some({ code: RequestErrors.InvalidTokenFormat, message: "Invalid JWT format" }),
-      ),
+      Effect.succeedSome({ code: RequestErrors.InvalidTokenFormat, message: "Invalid JWT format" }),
     ),
   );
 }

@@ -50,6 +50,7 @@ import {
 import { renderStatusPretty } from "../../command-internal/status-pretty.ts";
 import {
   STATUS_FIELDS,
+  configEnabledServiceIds,
   gateStatusState,
   resolveStatusLocalState,
   statusContainerIds,
@@ -215,7 +216,7 @@ export const status = Effect.fn("status")(function* (flags: StatusFlags) {
       }
     }
 
-    // 6. List running containers, diff against the 13 expected service ids,
+    // 6. List running containers, diff against the service ids config enables,
     // and report any that are stopped.
     const filterValue = cliProjectFilterValue(projectId);
     const runningNames = yield* listContainersByLabel(spawner, {
@@ -227,10 +228,11 @@ export const status = Effect.fn("status")(function* (flags: StatusFlags) {
       Effect.withSpan("status.listContainers"),
     );
     const runningSet = new Set(runningNames);
-    const serviceIds = serviceContainerIds(projectId);
+    const serviceIds = configEnabledServiceIds(context.config, projectId);
     const stopped = serviceIds.filter((id) => !runningSet.has(id));
     yield* Effect.annotateCurrentSpan({
-      "service.running_count": serviceIds.length - stopped.length,
+      "service.running_count": serviceContainerIds(projectId).filter((id) => runningSet.has(id))
+        .length,
       "service.stopped_count": stopped.length,
       "status.ignore_health_check": flags.ignoreHealthCheck,
     });

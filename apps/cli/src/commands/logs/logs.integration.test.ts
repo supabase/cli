@@ -1,11 +1,13 @@
 import { LogsClipboard } from "./logs.clipboard.ts";
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
   ConfigProvider,
+  Deferred,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Option,
   Queue,
@@ -13,6 +15,10 @@ import {
   Stream,
   Terminal,
 } from "effect";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
+import { mockTelemetryStateTracked } from "../../../tests/helpers/command-mocks.ts";
+import { logsSourcesDelivery, type LogsSourcesFlags } from "./logs.sources.ts";
 import { DebugFlag, ProfileFlag, WorkdirFlag } from "../../command-internal/global-flags.ts";
 import { mockContextualAnalytics, mockTelemetryRuntime } from "../../../tests/helpers/mocks.ts";
 import { TestClock } from "effect/testing";
@@ -71,10 +77,10 @@ const stdin = (text?: string) =>
   Layer.succeed(Stdin, {
     isTTY: text === undefined,
     readPipedText: Effect.succeed(Option.fromUndefinedOr(text)),
-    readPipedBytes: Effect.succeed(Option.none()),
+    readPipedBytes: Effect.succeedNone,
     pipedBytesStream:
       text === undefined ? Stream.empty : Stream.make(new TextEncoder().encode(text)),
-    readLine: () => Effect.succeed(Option.none()),
+    readLine: () => Effect.succeedNone,
   });
 const row = (id: string, ts = now - 1000) => ({
   id,
@@ -113,6 +119,14 @@ const prepare = Effect.fnUntraced(function* (
   );
   return { ...setup, layer };
 });
+
+const runSources = (flags: Omit<LogsSourcesFlags, "stackId">) =>
+  CommandExecutor.use((executor) =>
+    executor.run(logsSourcesDelivery, { ...flags, stackId: Option.none() }, Layer.empty),
+  ).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["logs", "sources"])]),
+    Effect.provide(BunCrypto.layer),
+  );
 
 describe("unified logs", () => {
   it.effect.each([
@@ -498,6 +512,42 @@ describe("unified logs", () => {
       }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
+  it.effect("flushes once without writing rows when local discovery is interrupted", () =>
+    Effect.gen(function* () {
+      const repo = yield* makeComputeProject();
+      const setup = yield* prepare({ workdir: repo.dir, format: "json", routes: {} });
+      const started = yield* Deferred.make<void>();
+      const telemetry = mockTelemetryStateTracked();
+      const stub = Layer.succeed(StackTargetResolver, {
+        resolve: () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+      });
+      const flags: LogsSourcesFlags = {
+        ...tailFlags(),
+        remote: Option.none(),
+        service: Option.none(),
+        stackId: Option.none(),
+      };
+      const fiber = yield* CommandExecutor.use((executor) =>
+        executor.run(logsSourcesDelivery, flags, stub),
+      ).pipe(
+        Effect.provide([
+          setup.layer,
+          commandExecutorLayer,
+          commandRuntimeLayer(["logs", "sources"]),
+          telemetry.layer,
+          projectStateModeLayer(Exit.succeed("stack")),
+        ]),
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(started);
+      yield* Fiber.interrupt(fiber);
+      const exit = yield* Fiber.await(fiber);
+      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+      expect(setup.out.stdoutText).toBe("");
+      expect(telemetry.flushCount).toBe(1);
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
   it.effect("keeps the hidden --stack-id as a deprecated alias of --stack", () =>
     Effect.gen(function* () {
       const repo = yield* makeComputeProject();
@@ -543,11 +593,32 @@ describe("unified logs", () => {
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
+  it.effect("names the project's config file when local logs need the stack backend", () =>
+    Effect.gen(function* () {
+      const repo = yield* makeComputeProject({ "supabase/config.toml": "" });
+      const setup = yield* prepare({ workdir: repo.dir, format: "json", routes: {} });
+      const local = baseFlags({ remote: Option.none() });
+      const enable =
+        "Set [experimental.stack] enabled = true in supabase/config.toml, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1.";
+      const tail = yield* logs(local).pipe(Effect.provide(setup.layer), Effect.flip);
+      const sources = yield* logsSources({ ...local, service: Option.none() }).pipe(
+        Effect.provide(setup.layer),
+        Effect.flip,
+      );
+      expect(tail.message).toBe(
+        `Local logs require the experimental stack backend. ${enable} Or use --remote for hosted logs.`,
+      );
+      expect(sources.message).toBe(
+        `Local log discovery requires the experimental stack backend. ${enable} Or use --remote for hosted sources.`,
+      );
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
   it.effect("discovers truthful hosted capabilities without querying logs", () =>
     Effect.gen(function* () {
       const repo = yield* makeComputeProject();
       const setup = yield* prepare({ workdir: repo.dir, format: "json", routes: {} });
-      yield* logsSources({ ...tailFlags(), service: Option.some("storage") }).pipe(
+      yield* runSources({ ...tailFlags(), service: Option.some("storage") }).pipe(
         Effect.provide(setup.layer),
       );
       const sources = decodeRows(setup.out.stdoutText);
@@ -560,22 +631,43 @@ describe("unified logs", () => {
   it.effect("renders source summaries and full selected-service details in text", () =>
     Effect.gen(function* () {
       const repo = yield* makeComputeProject({
-        "supabase/config.toml": "[experimental]\ncompute = true\n",
+        "supabase/config.toml": "[experimental.compute]\nenabled = true\n",
       });
       const overview = yield* prepare({ workdir: repo.dir, format: "text", routes: {} });
-      yield* logsSources({ ...tailFlags(), service: Option.none() }).pipe(
+      yield* runSources({ ...tailFlags(), service: Option.none() }).pipe(
         Effect.provide(overview.layer),
       );
       expect(overview.out.stdoutText).toContain("Use --service <service>");
       expect(overview.out.stdoutText).not.toContain("log_attributes");
       const detail = yield* prepare({ workdir: repo.dir, format: "text", routes: {} });
-      yield* logsSources({ ...tailFlags(), service: Option.some("compute") }).pipe(
+      yield* runSources({ ...tailFlags(), service: Option.some("compute") }).pipe(
         Effect.provide(detail.layer),
       );
       expect(detail.out.stdoutText).toContain("Service:\n  compute");
       expect(detail.out.stdoutText).toContain("Kinds:\n  app, requests, builds");
       expect(detail.out.stdoutText).toContain("worker_api_logs");
       expect(detail.out.stdoutText.split("\n").every((line) => line.length <= 80)).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("wraps text source details to the terminal width", () =>
+    Effect.gen(function* () {
+      const repo = yield* makeComputeProject({
+        "supabase/config.toml": "[experimental.compute]\nenabled = true\n",
+      });
+      const setup = yield* prepare({ workdir: repo.dir, format: "text", routes: {} });
+      yield* runSources({ ...tailFlags(), service: Option.some("compute") }).pipe(
+        Effect.provideService(Tty, {
+          stdinIsTty: false,
+          stdoutIsTty: true,
+          stdoutIsPipe: false,
+          stdoutColumns: 40,
+        }),
+        Effect.provide(setup.layer),
+      );
+      const lines = setup.out.stdoutText.split("\n");
+      expect(setup.out.stdoutText).toContain("Service:\n  compute");
+      expect(lines.every((line) => line.length <= 40)).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
@@ -600,9 +692,9 @@ describe("unified logs", () => {
       const failOnRead = Layer.succeed(Stdin, {
         isTTY: false,
         readPipedText: Effect.die("explicit SQL must not consume stdin"),
-        readPipedBytes: Effect.succeed(Option.none()),
+        readPipedBytes: Effect.succeedNone,
         pipedBytesStream: Stream.empty,
-        readLine: () => Effect.succeed(Option.none()),
+        readLine: () => Effect.succeedNone,
       });
       yield* runQuery(queryFlags()).pipe(Effect.provide(Layer.merge(setup.layer, failOnRead)));
       expect(setup.http.requests[1]?.urlParams.sql).toContain("select event_message");

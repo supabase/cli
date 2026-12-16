@@ -48,7 +48,8 @@ const render = (update: LockUpdate) => {
     const arrow = from === undefined ? "" : `${from} → `;
     return `  ${service.padEnd(9)} ${arrow}${to}  (${reason})`;
   });
-  return `${["Updated service versions:", ...lines, `Updated ${LOCK_FILE} (${update.changes.length} changed, ${update.unchanged.length} unchanged).`, ...skipped].join("\n")}\n`;
+  const heading = lines.length === 0 ? [] : ["Updated service versions:"];
+  return `${[...heading, ...lines, `Updated ${LOCK_FILE} (${update.changes.length} changed, ${update.unchanged.length} unchanged).`, ...skipped].join("\n")}\n`;
 };
 
 const lockReport = (update: LockUpdate) => ({

@@ -90,6 +90,7 @@ import { ProjectRefNotLinkedError } from "../../../config/project-ref.errors.ts"
 import {
   ProjectRefResolver,
   PROJECT_NOT_LINKED_MESSAGE,
+  PROJECT_NOT_LINKED_SUGGESTION,
 } from "../../../config/project-ref.service.ts";
 import {
   DbConfigIpv6Error,
@@ -152,7 +153,7 @@ interface SetupOpts {
   readonly oom?: boolean; // edge-runtime OOMs; the bash fallback returns `diffSql`
   // Message for a failing PGDELTA_DEBUG shadow-catalog export.
   readonly diffFailWith?: string;
-  // Makes the shadow's PG15+ baseline job(s) exit non-zero; the shadow should
+  // Makes the shadow's baseline job(s) exit non-zero; the shadow should
   // still be removed.
   readonly failShadowSetupJob?: boolean;
   readonly networkId?: string; // --network-id value forwarded to docker runs
@@ -169,8 +170,9 @@ interface SetupOpts {
   // `Option.none()` to exercise the config.toml/workdir-basename fallback.
   readonly projectId?: Option.Option<string>;
   // Simulates an unlinked workdir: the project-ref resolver fails with
-  // `ProjectRefNotLinkedError` absent an explicit `--remote=<ref>`.
-  readonly linkedFails?: boolean;
+  // `ProjectRefNotLinkedError` absent an explicit `--remote=<ref>`. "no-suggestion" mimics an
+  // auth or API failure, which the resolver raises without a hint.
+  readonly linkedFails?: "with-suggestion" | "no-suggestion";
   readonly resolveFailsWith?: DbConfigIpv6Error;
   // Per-differ-run `--json-diff` stdout, indexed by run order; falls back to `""`
   // once exhausted, so a single-run test only needs one element.
@@ -293,6 +295,7 @@ const runningStackApi = (projectRoot: string, shadowStartFailure?: string) => {
   const stack: Stack = {
     id: "b".repeat(64),
     services: { create: () => unused, get: () => Effect.succeed(database), list: unused },
+    listenAddress: { get: Effect.succeed("127.0.0.1" as const) },
     apiTls: { get: Effect.undefined },
     credentials: { get: unused },
     composition: {
@@ -339,19 +342,17 @@ const runningStackApi = (projectRoot: string, shadowStartFailure?: string) => {
     open: () => Effect.succeed(stack),
     discover: () => unused,
     find: () =>
-      Effect.succeed(
-        Option.some({
-          definition: {
-            id: stack.id,
-            identity: { projectRoot, branchContext: "main", stackName: "default" },
-            runtime: "native" as const,
-            instances: [],
-            lifetime: "detached" as const,
-            composition: { members: [], dependencies: [] },
-          },
-          host: undefined,
-        }),
-      ),
+      Effect.succeedSome({
+        definition: {
+          id: stack.id,
+          identity: { projectRoot, branchContext: "main", stackName: "default" },
+          runtime: "native" as const,
+          instances: [],
+          lifetime: "detached" as const,
+          composition: { members: [], dependencies: [] },
+        },
+        host: undefined,
+      }),
     findDeleted: () => unused,
   });
 };
@@ -462,7 +463,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
   });
 
   // Tracks the migra OOM bash fallback's own `runCapture` calls; the native shadow's
-  // PG15+ one-shot setup jobs go through `runStream` instead and are tracked
+  // one-shot setup jobs go through `runStream` instead and are tracked
   // separately in `shadowSetupJobCalls`.
   const dockerCalls: Array<DockerRunOpts> = [];
   // The pgAdmin differ's own `runCapture` calls, distinguished from `dockerCalls`
@@ -507,7 +508,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
         stderr: "",
       });
     },
-    // The shadow's own PG15+ one-shot platform-baseline job(s).
+    // The shadow's own one-shot platform-baseline job(s).
     runStream: (dockerOpts) => {
       shadowSetupJobCalls.push(dockerOpts);
       return Effect.succeed({
@@ -535,7 +536,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
         target: input.target,
       } satisfies ResolvedDbConnection);
     },
-    resolvePoolerFallback: () => Effect.succeed(Option.none()),
+    resolvePoolerFallback: () => Effect.succeedNone,
   });
 
   const commandTarget = commandTargetLayer.pipe(Layer.provide(out.layer));
@@ -551,8 +552,13 @@ function setup(workdir: string, opts: SetupOpts = {}) {
             const resolved =
               Option.isSome(flagValue) && flagValue.value.length > 0
                 ? { ref: flagValue.value, source: "flag" as const, matchesLinkedRef: false }
-                : opts.linkedFails === true
-                  ? yield* new ProjectRefNotLinkedError({ message: PROJECT_NOT_LINKED_MESSAGE })
+                : opts.linkedFails !== undefined
+                  ? yield* new ProjectRefNotLinkedError({
+                      message: PROJECT_NOT_LINKED_MESSAGE,
+                      ...(opts.linkedFails === "with-suggestion"
+                        ? { suggestion: PROJECT_NOT_LINKED_SUGGESTION }
+                        : {}),
+                    })
                   : {
                       ref: opts.linkedRef ?? VALID_REF,
                       source: "file" as const,
@@ -563,7 +569,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
             );
             return resolved;
           }),
-        resolveOptional: () => Effect.succeed(Option.some(opts.linkedRef ?? VALID_REF)),
+        resolveOptional: () => Effect.succeedSome(opts.linkedRef ?? VALID_REF),
         promptProjectRef: () => Effect.succeed(opts.linkedRef ?? VALID_REF),
       });
     }),
@@ -848,7 +854,7 @@ describe("db diff", () => {
         "--label",
         "com.supabase.cli.project=test",
         "--label",
-        "com.docker.compose.project=test",
+        "com.docker.compose.project=supabase_test",
         "supabase_edge_runtime_test",
       ]);
     }).pipe(Effect.provide(s.layer));
@@ -1257,23 +1263,6 @@ describe("db diff", () => {
     },
   );
 
-  it.effect("PG14: provisions a shadow via the SQL-exec init path (no PG15+ one-shot jobs)", () => {
-    const s = setup(tmp.current, {
-      files: {
-        "supabase/config.toml": "[db]\nmajor_version = 14\n",
-      },
-      diffSql: "create table pg14 ();\n",
-    });
-    return Effect.gen(function* () {
-      yield* dbDiff(flags());
-      expect(stdout(s.out)).toBe("create table pg14 ();\n\n");
-      expect(s.shadowSpawned.filter((c) => c.args[0] === "create")).toHaveLength(1);
-      expect(s.shadowSpawned.filter((c) => c.args[0] === "rm")).toHaveLength(1);
-      expect(s.dockerCalls).toEqual([]);
-      expect(s.shadowExecCalls.length).toBeGreaterThan(0);
-    }).pipe(Effect.provide(s.layer));
-  });
-
   it.effect(
     "removes the shadow even when its own platform-baseline setup fails midway (ok-sentinel cleanup)",
     () => {
@@ -1317,8 +1306,7 @@ describe("db diff", () => {
     "a linked [remotes.<ref>] db.major_version override reaches the shadow's OWN container spec, not just cfg",
     () => {
       // The remote's own container spec must reflect the `[remotes.<ref>]` override too, not
-      // just the config read for pg-delta/schema_paths; `major_version` is used as a probe
-      // since PG <= 14 is the only branch that emits `--tmpfs` on `docker create`.
+      // just the config read for pg-delta/schema_paths; the image tag's major is the probe.
       const s = setup(tmp.current, {
         files: {
           "supabase/config.toml": [
@@ -1329,7 +1317,7 @@ describe("db diff", () => {
             'project_id = "abcdefghijklmnopqrst"',
             "",
             "[remotes.staging.db]",
-            "major_version = 14",
+            "major_version = 15",
             "",
           ].join("\n"),
         },
@@ -1340,8 +1328,7 @@ describe("db diff", () => {
       return Effect.gen(function* () {
         yield* dbDiff(flags({ remote: REMOTE_LINKED }));
         const createArgs = s.shadowSpawned.find((c) => c.args[0] === "create")?.args ?? [];
-        expect(createArgs).toContain("--tmpfs");
-        expect(s.dockerCalls).toEqual([]);
+        expect(createArgs.some((arg) => /postgres:15\./.test(arg))).toBe(true);
       }).pipe(Effect.provide(s.layer));
     },
   );
@@ -1916,7 +1903,7 @@ describe("db diff", () => {
             `project_id = "flagflagflagflagflag"`,
             "",
             "[remotes.staging.db]",
-            "major_version = 14",
+            "major_version = 15",
             "",
           ].join("\n"),
         },
@@ -1927,7 +1914,7 @@ describe("db diff", () => {
         yield* dbDiff(
           flags({ from: Option.some("flagflagflagflagflag"), to: Option.some("migrations") }),
         );
-        expect(s.explicitDiffCalls[0]?.toml?.majorVersion).toBe(14);
+        expect(s.explicitDiffCalls[0]?.toml?.majorVersion).toBe(15);
         expect(s.explicitDiffCalls[0]?.desired).toEqual({
           kind: "migrations",
           projectRef: "flagflagflagflagflag",
@@ -2531,7 +2518,7 @@ describe("db diff", () => {
           'project_id = "abcdefghijklmnopqrst"',
           "",
           "[remotes.staging.db]",
-          "major_version = 14",
+          "major_version = 15",
           "",
         ].join("\n"),
       },
@@ -2547,7 +2534,7 @@ describe("db diff", () => {
       });
       // Linked resolves first here (opposite of the sibling test below), so the
       // remote-merged config reaches the catalog.
-      expect(s.explicitDiffCalls[0]?.toml?.majorVersion).toBe(14);
+      expect(s.explicitDiffCalls[0]?.toml?.majorVersion).toBe(15);
     }).pipe(Effect.provide(s.layer));
   });
 
@@ -2564,7 +2551,7 @@ describe("db diff", () => {
           'project_id = "abcdefghijklmnopqrst"',
           "",
           "[remotes.staging.db]",
-          "major_version = 14",
+          "major_version = 15",
           "",
           // Set only under the remote block, so it would flip to true if the
           // linked-merged config leaked in.
@@ -2613,6 +2600,41 @@ describe("db diff", () => {
         projectRef: "abcdefghijklmnopqrst",
       });
       expect(s.explicitDiffCalls[0]?.toml?.majorVersion).toBe(15);
+    }).pipe(Effect.provide(s.layer));
+  });
+
+  it.effect.each([
+    { from: "remote", to: "migrations", flag: "--from" },
+    { from: "migrations", to: "remote", flag: "--to" },
+  ] as const)(
+    "explicit $flag=remote with no linked project suggests $flag=<ref>, not --remote",
+    ({ from, to, flag }) => {
+      const s = setup(tmp.current, { isLocal: false, linkedFails: "with-suggestion" });
+      return Effect.gen(function* () {
+        const error = yield* dbDiff(flags({ from: Option.some(from), to: Option.some(to) })).pipe(
+          Effect.flip,
+        );
+        expect(error).toMatchObject({
+          _tag: "ProjectRefNotLinkedError",
+          message: PROJECT_NOT_LINKED_MESSAGE,
+          suggestion: `Pass ${flag}=<ref>, or run supabase link <ref>.`,
+        });
+        expect(s.explicitDiffCalls).toEqual([]);
+      }).pipe(Effect.provide(s.layer));
+    },
+  );
+
+  it.effect("explicit --from=remote leaves a resolver error without a hint unchanged", () => {
+    const s = setup(tmp.current, { isLocal: false, linkedFails: "no-suggestion" });
+    return Effect.gen(function* () {
+      const error = yield* dbDiff(
+        flags({ from: Option.some("remote"), to: Option.some("migrations") }),
+      ).pipe(Effect.flip);
+      expect(error).toMatchObject({
+        _tag: "ProjectRefNotLinkedError",
+        message: PROJECT_NOT_LINKED_MESSAGE,
+      });
+      expect(error).not.toHaveProperty("suggestion");
     }).pipe(Effect.provide(s.layer));
   });
 
@@ -3286,7 +3308,7 @@ describe("db diff", () => {
           expect(call?.network).toEqual({ _tag: "named", name: `supabase_network_${projectId}` });
           expect(call?.labels).toEqual({
             "com.supabase.cli.project": projectId,
-            "com.docker.compose.project": projectId,
+            "com.docker.compose.project": `supabase_${projectId.toLowerCase()}`,
           });
           expect(call?.extraHosts).toEqual(["host.docker.internal:host-gateway"]);
           // The differ's stderr is never teed to the parent terminal.
@@ -3740,6 +3762,7 @@ describe("db diff permissions through the real resolver and cache", () => {
     requests.map(({ method, path }) => `${method} ${path}`);
   const poolerRequest = `GET /v1/projects/${VALID_REF}/config/database/pooler`;
   const loginRoleRequest = `POST /v1/projects/${VALID_REF}/cli/login-role`;
+  const banListRequest = `POST /v1/projects/${VALID_REF}/network-bans/retrieve`;
   const cacheRequest = `GET https://api.supabase.com/v1/projects/${VALID_REF}`;
   const cacheCalls = (calls: ReadonlyArray<{ readonly method: string; readonly url: string }>) =>
     calls.map(({ method, url }) => `${method} ${url}`);
@@ -3753,7 +3776,7 @@ describe("db diff permissions through the real resolver and cache", () => {
       yield* dbDiff(flags({ remote: Option.some({ _tag: "Ref", ref: VALID_REF } as const) })).pipe(
         Effect.provide(s.layer),
       );
-      expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
       expect(cacheCalls(s.projectHttp.calls)).toEqual([cacheRequest]);
       expect(yield* fs.exists(`${tmp.current}/supabase/.temp/linked-project.json`)).toBe(true);
       assertPermissionDrift({
@@ -3805,7 +3828,7 @@ describe("db diff permissions through the real resolver and cache", () => {
         yield* dbDiff(flags({ from: Option.some(refs.from), to: Option.some(refs.to) })).pipe(
           Effect.provide(s.layer),
         );
-        expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+        expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
         expect(cacheCalls(s.projectHttp.calls)).toEqual([cacheRequest]);
         expect(yield* fs.exists(`${tmp.current}/supabase/.temp/linked-project.json`)).toBe(true);
         assertPermissionDrift({
@@ -3834,7 +3857,7 @@ describe("db diff permissions through the real resolver and cache", () => {
           projectRef: Option.some(VALID_REF),
         }),
       ).pipe(Effect.provide(s.layer));
-      expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+      expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
       expect(cacheCalls(s.projectHttp.calls)).toEqual([cacheRequest]);
       assertPermissionDrift({
         command: "db diff",
@@ -3882,7 +3905,7 @@ describe("db diff permissions through the real resolver and cache", () => {
         yield* dbDiff(flags({ from: Option.some(VALID_REF), to: Option.some(VALID_REF) })).pipe(
           Effect.provide(s.layer),
         );
-        expect(asLines(requests)).toEqual([poolerRequest, loginRoleRequest]);
+        expect(asLines(requests)).toEqual([poolerRequest, banListRequest, loginRoleRequest]);
         assertPermissionDrift({
           command: "db diff",
           activeFlags: { from: VALID_REF, to: VALID_REF },

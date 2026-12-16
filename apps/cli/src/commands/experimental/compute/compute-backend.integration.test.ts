@@ -1,18 +1,22 @@
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Path } from "effect";
+import { Effect, FileSystem, Layer, Path } from "effect";
 import { respondToComplete } from "../../../cli/complete.ts";
 import { rootCommandForFeatures } from "../../../cli/root.ts";
 import { resolveComputeEnabled } from "./compute-backend.ts";
 import { withConfigEnv } from "../../../../tests/helpers/command-mocks.ts";
-import { ExperimentalFeatureFlagError } from "../../../shared/config/experimental-feature.ts";
+import {
+  ExperimentalFeatureFlagError,
+  WarnedExperimentalDeprecations,
+} from "../../../shared/config/experimental-feature.ts";
+import { capturedStderr } from "../../../../tests/helpers/mocks.ts";
 
-const resolve = ({
-  env,
-  ...input
-}: Parameters<typeof resolveComputeEnabled>[0] & {
+type ResolveInput = Parameters<typeof resolveComputeEnabled>[0] & {
   readonly env: Readonly<Record<string, string>>;
-}) => withConfigEnv(env, resolveComputeEnabled(input)).pipe(Effect.provide(BunServices.layer));
+};
+
+const resolve = ({ env, ...input }: ResolveInput) =>
+  withConfigEnv(env, resolveComputeEnabled(input)).pipe(Effect.provide(BunServices.layer));
 
 const project = Effect.fnUntraced(function* (files: Record<string, string>) {
   const fs = yield* FileSystem.FileSystem;
@@ -26,6 +30,60 @@ const project = Effect.fnUntraced(function* (files: Record<string, string>) {
   return root;
 });
 
+const resolveWithWarnings = ({ env, ...input }: ResolveInput) => {
+  const stderr = capturedStderr();
+  return withConfigEnv(env, resolveComputeEnabled(input)).pipe(
+    Effect.provide(Layer.merge(BunServices.layer, stderr.layer)),
+    Effect.provideService(WarnedExperimentalDeprecations, new Set()),
+    Effect.map((enabled) => ({ enabled, warnings: stderr.writes })),
+  );
+};
+
+describe("deprecated compute switches", () => {
+  it.effect("enables compute from the old env name and warns on stderr", () =>
+    Effect.gen(function* () {
+      const { enabled, warnings } = yield* resolveWithWarnings({
+        args: ["compute"],
+        cwd: "/missing",
+        env: { SUPABASE_EXPERIMENTAL_COMPUTE: "1" },
+      });
+      expect(enabled).toBe(true);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(
+        /`SUPABASE_EXPERIMENTAL_COMPUTE` is deprecated; use `SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED`/,
+      );
+    }),
+  );
+
+  it.effect("enables compute from the old config form and warns on stderr", () =>
+    Effect.gen(function* () {
+      const root = yield* project({ "supabase/config.toml": "[experimental]\ncompute = true\n" });
+      const { enabled, warnings } = yield* resolveWithWarnings({
+        args: ["compute"],
+        cwd: root,
+        env: {},
+      });
+      expect(enabled).toBe(true);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(
+        /`experimental\.compute` to a boolean is deprecated; set \[experimental\.compute\] enabled = true/,
+      );
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect("prefers the new env name over the old one without warning", () =>
+    Effect.gen(function* () {
+      const { enabled, warnings } = yield* resolveWithWarnings({
+        args: ["compute"],
+        cwd: "/missing",
+        env: { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "0", SUPABASE_EXPERIMENTAL_COMPUTE: "1" },
+      });
+      expect(enabled).toBe(false);
+      expect(warnings).toEqual([]);
+    }),
+  );
+});
+
 describe("resolveComputeEnabled", () => {
   it.effect("uses environment overrides without reading configuration", () =>
     Effect.gen(function* () {
@@ -33,14 +91,14 @@ describe("resolveComputeEnabled", () => {
         yield* resolve({
           args: ["compute"],
           cwd: "/missing",
-          env: { SUPABASE_EXPERIMENTAL_COMPUTE: "1" },
+          env: { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "1" },
         }),
       ).toBe(true);
       expect(
         yield* resolve({
           args: ["compute"],
           cwd: "/missing",
-          env: { SUPABASE_EXPERIMENTAL_COMPUTE: "0" },
+          env: { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "0" },
         }),
       ).toBe(false);
     }),
@@ -49,8 +107,8 @@ describe("resolveComputeEnabled", () => {
   it.effect("reads JSON and prefers it over TOML", () => {
     return Effect.gen(function* () {
       const root = yield* project({
-        "supabase/config.toml": "[experimental]\ncompute = false\n",
-        "supabase/config.json": '{"experimental":{"compute":true}}',
+        "supabase/config.toml": "[experimental.compute]\nenabled = false\n",
+        "supabase/config.json": '{"experimental":{"compute":{"enabled":true}}}',
       });
       expect(yield* resolve({ args: ["compute"], cwd: root, env: {} })).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
@@ -58,31 +116,33 @@ describe("resolveComputeEnabled", () => {
 
   it.effect("reads a true TOML setting and lets explicit env values override it", () =>
     Effect.gen(function* () {
-      const root = yield* project({ "supabase/config.toml": "[experimental]\ncompute = true\n" });
+      const root = yield* project({
+        "supabase/config.toml": "[experimental.compute]\nenabled = true\n",
+      });
       expect(yield* resolve({ args: ["compute"], cwd: root, env: {} })).toBe(true);
       expect(
         yield* resolve({
           args: ["compute"],
           cwd: root,
-          env: { SUPABASE_EXPERIMENTAL_COMPUTE: "0" },
+          env: { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "0" },
         }),
       ).toBe(false);
       expect(
         yield* resolve({
           args: ["compute"],
           cwd: root,
-          env: { SUPABASE_EXPERIMENTAL_COMPUTE: "1" },
+          env: { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "1" },
         }),
       ).toBe(true);
       const disabledConfig = yield* project({
-        "supabase/config.toml": "[experimental]\ncompute = false\n",
+        "supabase/config.toml": "[experimental.compute]\nenabled = false\n",
       });
       expect(yield* resolve({ args: ["compute"], cwd: disabledConfig, env: {} })).toBe(false);
       expect(
         yield* resolve({
           args: ["compute"],
           cwd: disabledConfig,
-          env: { SUPABASE_EXPERIMENTAL_COMPUTE: "1" },
+          env: { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "1" },
         }),
       ).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
@@ -91,7 +151,8 @@ describe("resolveComputeEnabled", () => {
   it.effect("ignores an invalid stack setting when reading compute", () =>
     Effect.gen(function* () {
       const root = yield* project({
-        "supabase/config.toml": '[experimental]\ncompute = true\nstack = "yes"\n',
+        "supabase/config.toml":
+          '[experimental]\nstack = "yes"\n\n[experimental.compute]\nenabled = true\n',
       });
       expect(yield* resolve({ args: ["compute"], cwd: root, env: {} })).toBe(true);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
@@ -101,11 +162,13 @@ describe("resolveComputeEnabled", () => {
     return Effect.gen(function* () {
       const path = yield* Path.Path;
       const fs = yield* FileSystem.FileSystem;
-      const root = yield* project({ "supabase/config.json": '{"experimental":{"compute":true}}' });
+      const root = yield* project({
+        "supabase/config.json": '{"experimental":{"compute":{"enabled":true}}}',
+      });
       const child = path.join(root, "nested");
       yield* fs.makeDirectory(child);
       const explicit = yield* project({
-        "supabase/config.toml": "[experimental]\ncompute = false\n",
+        "supabase/config.toml": "[experimental.compute]\nenabled = false\n",
       });
       expect(yield* resolve({ args: ["compute"], cwd: child, env: {} })).toBe(true);
       expect(
@@ -118,12 +181,14 @@ describe("resolveComputeEnabled", () => {
     return Effect.gen(function* () {
       const path = yield* Path.Path;
       const fs = yield* FileSystem.FileSystem;
-      const root = yield* project({ "supabase/config.toml": "[experimental]\ncompute = false\n" });
+      const root = yield* project({
+        "supabase/config.toml": "[experimental.compute]\nenabled = false\n",
+      });
       const child = path.join(root, "nested");
       yield* fs.makeDirectory(path.join(child, "supabase"), { recursive: true });
       yield* fs.writeFileString(
         path.join(child, "supabase/config.json"),
-        '{"experimental":{"compute":true}}',
+        '{"experimental":{"compute":{"enabled":true}}}',
       );
       expect(yield* resolve({ args: ["compute"], cwd: child, env: {} })).toBe(true);
       expect(yield* resolve({ args: ["compute", "--workdir", child], cwd: root, env: {} })).toBe(
@@ -141,7 +206,7 @@ describe("resolveComputeEnabled", () => {
       const error = yield* resolve({
         args: ["compute"],
         cwd: "/missing",
-        env: { SUPABASE_EXPERIMENTAL_COMPUTE: "invalid" },
+        env: { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "invalid" },
       }).pipe(Effect.flip);
       expect(error).toBeInstanceOf(ExperimentalFeatureFlagError);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
@@ -156,7 +221,7 @@ describe("resolveComputeEnabled", () => {
         yield* resolve({
           args,
           cwd: "/missing",
-          env: { SUPABASE_EXPERIMENTAL_COMPUTE: "invalid" },
+          env: { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "invalid" },
         }),
       ).toBe(false);
     }),
@@ -182,7 +247,9 @@ describe("resolveComputeEnabled", () => {
     ["__completeNoDesc", "co"],
   ])("exposes compute for root/help/completion args %j", (args) =>
     Effect.gen(function* () {
-      const root = yield* project({ "supabase/config.toml": "[experimental]\ncompute = true\n" });
+      const root = yield* project({
+        "supabase/config.toml": "[experimental.compute]\nenabled = true\n",
+      });
       const enabled = yield* resolve({ args, cwd: root, env: {} });
       const completion = respondToComplete(rootCommandForFeatures({ computeEnabled: enabled }), [
         "__complete",

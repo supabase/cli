@@ -10,9 +10,13 @@ import { withCliConfigFlags } from "../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { Schema } from "effect";
+import {
+  type ResultReadyContext,
+  withManagedHandler,
+} from "../../../command-internal/command-executor.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { secretsSet } from "./set.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 
@@ -29,6 +33,21 @@ const config = {
 } as const;
 
 export type SecretsSetFlags = CliCommand.Command.Config.Infer<typeof config>;
+
+export const secretsSetDeclaration = {
+  config,
+  output: Schema.Struct({
+    project_ref: Schema.String,
+    count: Schema.Finite,
+    message: Schema.String,
+  }),
+  handler: secretsSet,
+  resolveProject: (flags: SecretsSetFlags) => resolveProjectTarget(flags),
+  hooks: {
+    onResultReady: ({ output }: { output: { message: string } }, { ux }: ResultReadyContext) =>
+      ux.writeStdoutLine(output.message),
+  },
+};
 
 export const secretsSetCommand = Command.make("set", config).pipe(
   withSidebar({ title: "Set a secret" }),
@@ -55,10 +74,10 @@ export const secretsSetCommand = Command.make("set", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    secretsSet(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["secrets", "set"])),
+  withManagedHandler({
+    ...secretsSetDeclaration,
+    runtime: managementApiRuntime(["secrets", "set"]),
+  }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "no" }),

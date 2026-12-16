@@ -42,7 +42,11 @@ import { ProjectRefResolver } from "../../../../config/project-ref.service.ts";
 import { Stdin } from "../../../../shared/runtime/stdin.service.ts";
 import { ProcessControl } from "../../../../shared/runtime/process-control.service.ts";
 import { Tty } from "../../../../shared/runtime/tty.service.ts";
-import { mockOutput } from "../../../../../tests/helpers/mocks.ts";
+import {
+  mockAnalytics,
+  mockOutput,
+  mockProcessControl,
+} from "../../../../../tests/helpers/mocks.ts";
 import {
   mockCommandSettings,
   mockTelemetryStateTracked,
@@ -54,7 +58,12 @@ import {
 } from "../../../../command-internal/stack-target.ts";
 import type { StackLogsFlags } from "./logs.handler.ts";
 import { stackLogs } from "./logs.handler.ts";
-import { logs, logsSources } from "../../../logs/logs.handler.ts";
+import { logs } from "../../../logs/logs.handler.ts";
+import { logsSourcesDelivery } from "../../../logs/logs.sources.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../../command-internal/command-executor.ts";
 import { CommandPlatformApiFactory } from "../../../../auth/command-platform-api-factory.service.ts";
 import { TargetPolicy } from "../../../../command-internal/target/target-policy.ts";
 import { OutputFlag, OutputFormatFlag } from "../../../../command-internal/global-flags.ts";
@@ -163,21 +172,19 @@ const fixture = Effect.fn("StackLogsTest.fixture")(function* (options: {
     StackApi.of({
       ...api,
       find: () =>
-        Effect.succeed(
-          Option.some({
-            definition,
-            host:
-              options.running === true
-                ? {
-                    stackId: stack.id,
-                    identity: definition.identity,
-                    pid: 1,
-                    port: 1,
-                    release: "test",
-                  }
-                : undefined,
-          }),
-        ),
+        Effect.succeedSome({
+          definition,
+          host:
+            options.running === true
+              ? {
+                  stackId: stack.id,
+                  identity: definition.identity,
+                  pid: 1,
+                  port: 1,
+                  release: "test",
+                }
+              : undefined,
+        }),
       open: () =>
         Ref.update(opened, (count) => count + 1).pipe(
           Effect.as({
@@ -294,10 +301,10 @@ const fixture = Effect.fn("StackLogsTest.fixture")(function* (options: {
                 Layer.succeed(OutputFlag, Option.none()),
                 Layer.succeed(Stdin, {
                   isTTY: mode === "browser",
-                  readPipedText: Effect.succeed(Option.none()),
-                  readPipedBytes: Effect.succeed(Option.none()),
+                  readPipedText: Effect.succeedNone,
+                  readPipedBytes: Effect.succeedNone,
                   pipedBytesStream: Stream.empty,
-                  readLine: () => Effect.succeed(Option.none()),
+                  readLine: () => Effect.succeedNone,
                 }),
                 Layer.succeed(Tty, {
                   stdinIsTty: mode === "browser",
@@ -332,6 +339,8 @@ const fixture = Effect.fn("StackLogsTest.fixture")(function* (options: {
         commandRuntimeLayer(["logs", "sources"]),
         output.layer,
         telemetry.layer,
+        mockAnalytics().layer,
+        mockProcessControl().layer,
         projectStateModeLayer("stack"),
         Layer.succeed(OutputFlag, Option.none()),
         Layer.mock(ProjectRefResolver, {}),
@@ -342,14 +351,21 @@ const fixture = Effect.fn("StackLogsTest.fixture")(function* (options: {
         }),
         Layer.provideMerge(stackTargetResolverLayer, Layer.merge(settings, fakeApi)),
       );
-      yield* logsSources({
-        remote: Option.none(),
-        projectRef: Option.none(),
-        local: false,
-        linked: false,
-        stack: Option.some(stack.id),
-        service: Option.none(),
-      }).pipe(Effect.provide(layer));
+      yield* CommandExecutor.use((executor) =>
+        executor.run(
+          logsSourcesDelivery,
+          {
+            remote: Option.none(),
+            projectRef: Option.none(),
+            local: false,
+            linked: false,
+            stack: Option.some(stack.id),
+            stackId: Option.none(),
+            service: Option.none(),
+          },
+          Layer.empty,
+        ),
+      ).pipe(Effect.provide(Layer.provideMerge(commandExecutorLayer, layer)));
       return output.stdoutText;
     });
   return { stackId: stack.id, stateRoot, opened, writeSegment, run, sources };
