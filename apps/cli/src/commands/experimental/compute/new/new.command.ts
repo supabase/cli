@@ -19,10 +19,7 @@ import { telemetryStateLayer } from "../../../../telemetry/telemetry-state.layer
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { computeNew } from "./new.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
-import {
-  withFlagSearchHints,
-  withSearchHints,
-} from "../../../../command-search/surface/search-hints.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
   name: Argument.String("name").pipe(

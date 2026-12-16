@@ -25,10 +25,7 @@ import { START_EXCLUDABLE_KEYS } from "./start.exclude.ts";
 import { start } from "./start.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { noStackSelectorFlags } from "../../command-internal/stack-target.ts";
-import {
-  type SearchHintsInput,
-  withSearchHints,
-} from "../../command-search/surface/search-hints.ts";
+import { type SearchHintsInput, withSearchHints } from "../../command-internal/search-hints.ts";
 
 /**
  * A string-slice flag: CSV-splits each occurrence (`--exclude gotrue,realtime` -> two

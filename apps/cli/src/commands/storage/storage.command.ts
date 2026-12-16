@@ -5,7 +5,7 @@ import { storageCpCommand } from "./cp/cp.command.ts";
 import { storageMvCommand } from "./mv/mv.command.ts";
 import { storageRmCommand } from "./rm/rm.command.ts";
 import { STACK_SELECTOR_FLAGS } from "../../command-internal/stack-target.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const storageCommand = Command.make("storage").pipe(
   withSearchHints({

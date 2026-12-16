@@ -2,7 +2,7 @@ import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Command } from "effect/cli";
 import { orgsCreateCommand } from "./create/create.command.ts";
 import { orgsListCommand } from "./list/list.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 // There is no Long description, so the Short string is reused for both the subcommand
 // summary and the `supabase orgs --help` long description. No trailing

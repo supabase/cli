@@ -9,10 +9,7 @@ import {
   type OperationEntry,
   withCondition,
 } from "../../command-internal/command-permissions/model.ts";
-import {
-  type SearchHintsInput,
-  withSearchHints,
-} from "../../command-search/surface/search-hints.ts";
+import { type SearchHintsInput, withSearchHints } from "../../command-internal/search-hints.ts";
 import { parseDuration } from "../../command-internal/duration.ts";
 import { GLOBAL_OUTPUT_FORMATS, OutputFlag } from "../../command-internal/global-flags.ts";
 import { requireHostedMutationConsent } from "../../command-internal/hosted-consent/hosted-consent.ts";

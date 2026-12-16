@@ -2,7 +2,7 @@ import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { Command } from "effect/cli";
 import { networkRestrictionsGetCommand } from "./get/get.command.ts";
 import { networkRestrictionsUpdateCommand } from "./update/update.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const networkRestrictionsCommand = Command.make("network-restrictions").pipe(
   withSearchHints({

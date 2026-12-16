@@ -14,7 +14,7 @@ import { computeDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../../command-internal/target/target-flags.ts";
-import { withSearchHints } from "../../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 // No local `--yes`: it is a root persistent flag every other confirming command
 // reads through `resolveYes`, so redeclaring it here would shadow the

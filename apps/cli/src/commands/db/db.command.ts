@@ -13,7 +13,7 @@ import { dbTestCommand } from "./test/test.command.ts";
 import { dbBranchCommand } from "./branch/branch.command.ts";
 import { dbRemoteCommand } from "./remote/remote.command.ts";
 import { dbSchemaCommand } from "./schema/schema.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const dbCommand = Command.make("db").pipe(
   withSearchHints({

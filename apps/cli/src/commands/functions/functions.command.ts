@@ -6,7 +6,7 @@ import { functionsDownloadCommand } from "./download/download.command.ts";
 import { functionsDeployCommand } from "./deploy/deploy.command.ts";
 import { functionsNewCommand } from "./new/new.command.ts";
 import { functionsServeCommand } from "./serve/serve.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const functionsCommand = Command.make("functions").pipe(
   withSearchHints({

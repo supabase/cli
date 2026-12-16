@@ -18,7 +18,7 @@ import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { bootstrapRuntimeLayer } from "./bootstrap.layers.ts";
 import { bootstrap } from "./bootstrap.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   template: Argument.String("template").pipe(

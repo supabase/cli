@@ -24,7 +24,7 @@ import { logsTerminalLayer } from "./logs.browser.ts";
 import { logsClipboardLayer } from "./logs.clipboard.ts";
 import { logs } from "./logs.handler.ts";
 import { logsSourcesDelivery, sourcesConfig, stackFlags } from "./logs.sources.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "log source", dbUrl: false }),

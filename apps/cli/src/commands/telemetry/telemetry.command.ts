@@ -3,7 +3,7 @@ import { Command } from "effect/cli";
 import { telemetryDisableCommand } from "./disable/disable.command.ts";
 import { telemetryEnableCommand } from "./enable/enable.command.ts";
 import { telemetryStatusCommand } from "./status/status.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const telemetryCommand = Command.make("telemetry").pipe(
   withSearchHints({

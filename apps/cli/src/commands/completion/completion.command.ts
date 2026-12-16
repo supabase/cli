@@ -4,7 +4,7 @@ import { completionBashCommand } from "./bash/bash.command.ts";
 import { completionFishCommand } from "./fish/fish.command.ts";
 import { completionPowershellCommand } from "./powershell/powershell.command.ts";
 import { completionZshCommand } from "./zsh/zsh.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const completionCommand = Command.make("completion").pipe(
   withSearchHints({

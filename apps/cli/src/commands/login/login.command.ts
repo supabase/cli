@@ -20,7 +20,7 @@ import { withTargetPolicy } from "../../command-internal/target/target-policy.ts
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose } from "../../command-internal/command-permissions/model.ts";
 import { loginProfile } from "../../command-internal/login-api.layer.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   token: Flag.String("token").pipe(

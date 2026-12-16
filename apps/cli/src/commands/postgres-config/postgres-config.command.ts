@@ -3,7 +3,7 @@ import { Command } from "effect/cli";
 import { postgresConfigDeleteCommand } from "./delete/delete.command.ts";
 import { postgresConfigGetCommand } from "./get/get.command.ts";
 import { postgresConfigUpdateCommand } from "./update/update.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const postgresConfigCommand = Command.make("postgres-config").pipe(
   withSearchHints({

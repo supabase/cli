@@ -15,7 +15,7 @@ import { renderWhoamiTable } from "./whoami.format.ts";
 import { whoami } from "./whoami.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {};
 export type WhoamiFlags = CliCommand.Command.Config.Infer<typeof config>;

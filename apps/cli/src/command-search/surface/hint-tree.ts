@@ -5,7 +5,7 @@ import { rootCommandForFeatures } from "../../cli/root.ts";
 import { nouns } from "../../commands/api/api-command-policy.ts";
 import { commandInternals } from "../../docs/docs-introspection.ts";
 import { docsSummary, walkDocsCommands } from "../../docs/docs-spec.ts";
-import { readSearchHints, type SearchHints } from "./search-hints.ts";
+import { readSearchHints, type SearchHints } from "../../command-internal/search-hints.ts";
 
 export type StackBackend = "legacy" | "stack";
 

@@ -19,7 +19,7 @@ import { cliConfigValuesLayer } from "../../../../../config/cli-config-values.la
 import { pgDeltaAccess } from "../declarative.gate.ts";
 import { withTargetPolicy } from "../../../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAG_NAMES } from "../../../../../command-internal/stack-target.ts";
-import { withSearchHints } from "../../../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../../../command-internal/search-hints.ts";
 
 const config = {
   schema: Flag.String("schema").pipe(

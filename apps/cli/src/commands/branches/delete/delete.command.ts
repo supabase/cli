@@ -15,7 +15,7 @@ import { withTargetPolicy } from "../../../command-internal/target/target-policy
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { branchesParentTarget } from "../branches.target.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   name: Argument.String("name").pipe(

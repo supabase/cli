@@ -1,5 +1,5 @@
 import type { OperationId } from "@supabase/api/effect";
-import type { SearchHintsInput } from "../../command-search/surface/search-hints.ts";
+import type { SearchHintsInput } from "../../command-internal/search-hints.ts";
 
 /** Where a generated command's input lands in the API request. */
 export type ApiCommandBinding =

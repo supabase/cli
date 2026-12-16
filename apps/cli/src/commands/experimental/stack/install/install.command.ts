@@ -8,7 +8,7 @@ import { stackInstall } from "./install.handler.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
   runtime: Flag.Literals("runtime", ["auto", "docker", "podman", "native"] as const).pipe(

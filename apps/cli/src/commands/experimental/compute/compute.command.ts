@@ -5,7 +5,7 @@ import { computeLogsCommand } from "./logs/logs.command.ts";
 import { computeNewCommand } from "./new/new.command.ts";
 import { computePushCommand } from "./push/push.command.ts";
 import { computeStatusCommand } from "./status/status.command.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 export const computeCommand = Command.make("compute").pipe(
   withSearchHints({

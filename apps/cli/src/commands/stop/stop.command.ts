@@ -14,10 +14,7 @@ import { stop } from "./stop.handler.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
-import {
-  type SearchHintsInput,
-  withSearchHints,
-} from "../../command-search/surface/search-hints.ts";
+import { type SearchHintsInput, withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   projectId: Flag.String("project-id").pipe(

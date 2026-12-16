@@ -15,7 +15,7 @@ import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts
 import { genBearerJwt } from "./bearer-jwt.handler.ts";
 import { parseBearerJwtExp, parseBearerJwtValidFor } from "./bearer-jwt.flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   // `--role` stays optional at parse time so a missing value is enforced in

@@ -18,7 +18,7 @@ import { ORGANIZATION_RESPONSE_SHAPE } from "../orgs.response-shape.ts";
 import { renderOrgsListTable } from "../orgs.format.ts";
 import { orgsCreate } from "./create.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   name: Argument.String("name").pipe(

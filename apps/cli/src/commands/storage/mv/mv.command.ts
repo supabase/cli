@@ -12,7 +12,7 @@ import { storageGatewayRuntime } from "../../../command-internal/storage-runtime
 import { STORAGE_PERMISSIONS, storageTargetFlags } from "../storage.flags.ts";
 import { storageMv } from "./mv.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   src: Argument.String("src").pipe(Argument.withDescription("Source path to move from.")),

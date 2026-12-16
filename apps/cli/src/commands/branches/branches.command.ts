@@ -8,7 +8,7 @@ import { branchesPauseCommand } from "./pause/pause.command.ts";
 import { branchesUnpauseCommand } from "./unpause/unpause.command.ts";
 import { branchesDeleteCommand } from "./delete/delete.command.ts";
 import { branchesDisableCommand } from "./disable/disable.command.ts";
-import { withSearchHints } from "../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const branchesCommand = Command.make("branches").pipe(
   withSearchHints({

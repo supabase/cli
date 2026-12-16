@@ -14,7 +14,7 @@ import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
 import { functionsNew } from "./new.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../command-search/surface/search-hints.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const AUTH_MODE_VALUES = ["none", "apikey", "user"] as const;
 
