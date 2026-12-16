@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Option, Path, Stream } from "effect";
+import { Effect, FileSystem, Path, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { withoutBunNodeShim } from "../../../tests/helpers/node-path.ts";
@@ -30,18 +30,32 @@ const program = Effect.gen(function* () {
 });
 Effect.runPromise(program.pipe(Effect.provide([processControlLayer, NodeServices.layer])));`;
 
+// Writes until a chunk is still queued for the stalled reader, whatever the pipe's capacity.
+const fill = `const fill = (stdio, stream) =>
+  Effect.gen(function* () {
+    while (process[stream].writableLength === 0) yield* writeStdio(stdio, stream, "x".repeat(4096));
+  });`;
+
 // Like `runCli`, the writer holds SIGINT and SIGTERM until it exits, so only the flush can give up.
+// MODE "before" takes the signal before exiting, as `runCli` does when it interrupts a command;
+// "both" leaves stderr queued too.
 const stalledWriter = `import { NodeServices } from "@effect/platform-node";
-import { Effect, Stdio, Stream } from "effect";
+import { writeSync } from "node:fs";
+import { Effect, Stdio } from "effect";
+import { writeStdio } from ${outputLayerPath};
 import { ProcessControl } from ${servicePath};
 import { processControlLayer } from ${layerPath};
+${fill}
+const mode = process.env.MODE;
 const program = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio;
   const control = yield* ProcessControl;
   yield* control.holdSignals(["SIGINT", "SIGTERM"]);
-  yield* Stream.make("a".repeat(40000), "b".repeat(40000)).pipe(Stream.run(stdio.stdout()));
-  process.stderr.write("flushing " + process.pid + "\\n");
-  yield* control.exit(0);
+  yield* fill(stdio, "stdout");
+  if (mode === "both") yield* fill(stdio, "stderr");
+  writeSync(3, "ready " + process.pid + "\\n");
+  if (mode === "before") yield* control.awaitSignal();
+  yield* control.exit(mode === "before" ? 130 : 0);
 }).pipe(Effect.scoped);
 Effect.runPromise(program.pipe(Effect.provide([processControlLayer, NodeServices.layer])));`;
 
@@ -54,18 +68,18 @@ const nodeExecutable = Effect.sync(() =>
   ),
 );
 
-// The reader closes once both writes returned, with bytes still queued, so EPIPE arrives after the
-// sink stopped listening; the next write must see it rather than the process dying on it.
+// The reader closes while a returned write is still queued, so EPIPE arrives after the sink stopped
+// listening; the next write must see it rather than the process dying on it.
 const lateClosedWriter = `import { NodeServices } from "@effect/platform-node";
 import { writeFileSync } from "node:fs";
 import { Effect, Stdio } from "effect";
 import { writeStdio } from ${outputLayerPath};
 import { keepClosedPipesNonFatal } from ${layerPath};
+${fill}
 keepClosedPipesNonFatal();
 const program = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio;
-  yield* writeStdio(stdio, "stdout", "a".repeat(40000));
-  yield* writeStdio(stdio, "stdout", "b".repeat(40000));
+  yield* fill(stdio, "stdout");
   writeFileSync(process.env.MARKER, "");
   yield* Effect.sleep("500 millis");
   const failure = yield* writeStdio(stdio, "stdout", "c").pipe(Effect.flip);
@@ -86,7 +100,8 @@ describe("processControlLayer exit", () => {
           return yield* Effect.die(new Error(`${runtime} executable not found`));
         }
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-        const runtimeArgs = runtime === "node" ? ["--input-type=module"] : [];
+        const runtimeArgs =
+          runtime === "node" ? ["--conditions=@supabase/source", "--input-type=module"] : [];
         // The reader sleeps before draining, so the writer's second chunk is still queued.
         const count = yield* spawner.string(
           ChildProcess.make(
@@ -115,8 +130,9 @@ describe("processControlLayer exit", () => {
               "sh",
               [
                 "-c",
-                'exec 3>&1; { "$0" "$@" 2>&3; echo "exit $?" >&3; } | { while [ ! -e "$MARKER" ]; do sleep 0.05; done; }',
+                'exec 3>&1; { "$0" "$@" 2>&3; echo "exit $?" >&3; : > "$MARKER"; } | { while [ ! -e "$MARKER" ]; do sleep 0.05; done; }',
                 yield* nodeExecutable,
+                "--conditions=@supabase/source",
                 "--input-type=module",
                 "-e",
                 lateClosedWriter,
@@ -131,21 +147,27 @@ describe("processControlLayer exit", () => {
   );
 
   // Bun's sink already waits for `drain` inside the command, where a signal interrupts it.
-  it.live(
-    "gives up on a reader that never drains once a signal arrives (node)",
-    () =>
+  it.live.each([
+    { mode: "after", when: "during the exit flush", code: 0 },
+    { mode: "before", when: "before exit", code: 130 },
+    { mode: "both", when: "while stdout and stderr both wait", code: 0 },
+  ])(
+    "exits on one signal $when, past a reader that never drains (node)",
+    ({ mode, code }) =>
       Effect.scoped(
         Effect.gen(function* () {
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-          // `sleep` holds the pipe open without reading it, so the flush cannot finish on its own.
-          // `detached` puts `sleep` in the child's group, which closing the scope kills.
+          // `sleep` holds the pipe open without reading it, so the flush cannot finish on its own;
+          // fd 3 carries the writer's pid and exit status past it. `detached` puts `sleep` in the
+          // child's group, which closing the scope kills.
           const child = yield* spawner.spawn(
             ChildProcess.make(
               "sh",
               [
                 "-c",
-                '{ "$0" "$@"; echo "exit $?" >&2; } | sleep 60',
+                'exec 3>&1; { if [ "$MODE" = both ]; then "$0" "$@" 2>&1; else "$0" "$@" 2>&3; fi; echo "exit $?" >&3; } | sleep 60 >/dev/null',
                 yield* nodeExecutable,
+                "--conditions=@supabase/source",
                 "--input-type=module",
                 "-e",
                 stalledWriter,
@@ -153,31 +175,33 @@ describe("processControlLayer exit", () => {
               {
                 cwd: import.meta.dirname,
                 detached: true,
+                env: { MODE: mode },
+                extendEnv: true,
                 stdin: "ignore",
-                stdout: "ignore",
-                stderr: "pipe",
+                stdout: "pipe",
+                stderr: "ignore",
               },
             ),
           );
-          const last = yield* child.stderr.pipe(
+          const lines = yield* child.stdout.pipe(
             Stream.decodeText(),
             Stream.splitLines,
             Stream.tap((line) =>
-              line.startsWith("flushing ")
+              line.startsWith("ready ")
                 ? Effect.sleep("200 millis").pipe(
                     Effect.andThen(
                       Effect.sync(() =>
-                        process.kill(Number(line.slice("flushing ".length)), "SIGTERM"),
+                        process.kill(Number(line.slice("ready ".length)), "SIGTERM"),
                       ),
                     ),
                   )
                 : Effect.void,
             ),
             Stream.takeUntil((line) => line.startsWith("exit ")),
-            Stream.runLast,
+            Stream.runCollect,
             Effect.timeout("20 seconds"),
           );
-          expect(last).toStrictEqual(Option.some("exit 0"));
+          expect(Array.from(lines).at(-1), Array.from(lines).join("\n")).toBe(`exit ${code}`);
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     30_000,

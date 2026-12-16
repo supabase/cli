@@ -5,22 +5,58 @@ import { ProcessControl, type CliProcessSignal } from "./process-control.service
 
 const defaultSignals: ReadonlyArray<CliProcessSignal> = ["SIGINT", "SIGTERM"];
 
+// Signals reach every listener in the process, so one seen by `awaitSignal` marks the whole run as
+// terminating, whichever `ProcessControl` instance saw it.
+let terminating = false;
+
+const awaitSignal = (signals: ReadonlyArray<CliProcessSignal> = defaultSignals) =>
+  Effect.callback<CliProcessSignal>((resume) => {
+    const cleanup = () => {
+      for (const { signal, listener } of listeners) {
+        process.off(signal, listener);
+      }
+    };
+
+    const listeners = signals.map((signal) => ({
+      signal,
+      listener: () => {
+        cleanup();
+        terminating = true;
+        resume(Effect.succeed(signal));
+      },
+    }));
+
+    for (const { signal, listener } of listeners) {
+      process.once(signal, listener);
+    }
+
+    return Effect.sync(cleanup);
+  });
+
 // `process.exit` drops output still queued for a pipe whose reader is behind. A zero-length write
-// calls back once everything queued before it is written, or fails once the reader has gone. A
-// signal gives up on a reader that never drains, since the held signals no longer end the process.
+// calls back once everything queued before it is written, or fails once the reader has gone.
 const flushed = (stream: NodeJS.WriteStream) =>
   stream.writableLength === 0 || stream.destroyed
     ? Effect.void
     : Effect.callback<void>((resume) => {
         const done = () => resume(Effect.void);
         stream.once("error", done);
-        for (const signal of defaultSignals) process.once(signal, done);
         stream.write("", done);
-        return Effect.sync(() => {
-          stream.off("error", done);
-          for (const signal of defaultSignals) process.off(signal, done);
-        });
+        return Effect.sync(() => stream.off("error", done));
       });
+
+// A terminating run skips the flush, and a signal gives up on it: the held signals no longer end
+// the process, so a reader that never drains would otherwise keep it alive.
+const flushStdio = Effect.suspend(() =>
+  terminating
+    ? Effect.void
+    : Effect.raceFirst(
+        Effect.all([flushed(process.stdout), flushed(process.stderr)], {
+          concurrency: "unbounded",
+        }),
+        awaitSignal(),
+      ),
+);
 
 /**
  * Under Node, a write that meets a closed pipe can report EPIPE on the stream after the write
@@ -42,28 +78,7 @@ export const keepClosedPipesNonFatal = () => {
  */
 export const processControlLayer = Layer.sync(ProcessControl, () =>
   ProcessControl.of({
-    awaitSignal: (signals = defaultSignals) =>
-      Effect.callback<CliProcessSignal>((resume) => {
-        const cleanup = () => {
-          for (const { signal, listener } of listeners) {
-            process.off(signal, listener);
-          }
-        };
-
-        const listeners = signals.map((signal) => ({
-          signal,
-          listener: () => {
-            cleanup();
-            resume(Effect.succeed(signal));
-          },
-        }));
-
-        for (const { signal, listener } of listeners) {
-          process.once(signal, listener);
-        }
-
-        return Effect.sync(cleanup);
-      }),
+    awaitSignal,
     // `awaitShutdown` also listens for stdin closure so piped invocations can terminate cleanly.
     awaitShutdown: Effect.callback<void>((resume) => {
       const onShutdown = () => {
@@ -106,10 +121,7 @@ export const processControlLayer = Layer.sync(ProcessControl, () =>
             }
           }),
       ).pipe(Effect.asVoid),
-    exit: (code: number) =>
-      Effect.all([flushed(process.stdout), flushed(process.stderr)]).pipe(
-        Effect.andThen(Effect.sync(() => process.exit(code))),
-      ),
+    exit: (code: number) => flushStdio.pipe(Effect.andThen(Effect.sync(() => process.exit(code)))),
     setExitCode: (code: number) =>
       Effect.sync(() => {
         process.exitCode = code;

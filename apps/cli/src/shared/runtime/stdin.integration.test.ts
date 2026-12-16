@@ -322,7 +322,9 @@ describe("stdinLayer over fd 0", () => {
          print STDERR ((fcntl(STDIN, F_GETFL, 0) & O_NONBLOCK) ? "nonblock\\n" : "block\\n");
          exec @ARGV or die "exec: $!";`,
               executable,
-              ...(runtime === "node" ? ["--input-type=module"] : []),
+              ...(runtime === "node"
+                ? ["--conditions=@supabase/source", "--input-type=module"]
+                : []),
               "-e",
               `import { Effect, Layer, Option } from "effect";
          import { Stdin } from ${here("./stdin.service.ts")};
@@ -416,6 +418,7 @@ describe("stdinLayer over fd 0", () => {
               rm -r "$d"`,
               perl,
               node,
+              "--conditions=@supabase/source",
               "--input-type=module",
               "-e",
               script,
