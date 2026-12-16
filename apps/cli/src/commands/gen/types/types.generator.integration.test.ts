@@ -116,18 +116,17 @@ printf 'supabase-typegen args: %s\\n' "$*"
 cat
 `;
 
-const SWIFT_VERSION = "3.0.0-alpha.1";
 /** The pinned commit; the driver caches the binary it builds under this SHA. */
 const SWIFT_REVISION = "0123456789abcdef0123456789abcdef01234567";
 
-/** Pins supabase-swift the way a SwiftPM `Package.resolved` does. */
+/** Pins supabase-swift to a commit without a version, so no prebuilt release is downloaded. */
 const PACKAGE_RESOLVED = JSON.stringify({
   pins: [
     {
       identity: "supabase-swift",
       kind: "remoteSourceControl",
       location: "https://github.com/supabase/supabase-swift",
-      state: { revision: SWIFT_REVISION, version: SWIFT_VERSION },
+      state: { revision: SWIFT_REVISION },
     },
   ],
   version: 3,
