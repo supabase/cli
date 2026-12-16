@@ -1148,6 +1148,7 @@ describe("applyConfigEdits: removal", () => {
     const source = `# top
 project_id = "demo"
 
+# Remove me
 [functions.hello]
 verify_jwt = true
 
@@ -1268,6 +1269,7 @@ verify_jwt = true
   // hand-written
   "project_id": "demo",
   "functions": {
+    // remove me
     "hello": { "verify_jwt": true },
     // keep me
     "other": { "verify_jwt": false }
@@ -1282,11 +1284,21 @@ verify_jwt = true
     );
     expect(outcome.text).toContain("// hand-written");
     expect(outcome.text).toContain("// keep me");
-    expect(JSON.parse(outcome.text.replace(/\/\/.*$/gmu, ""))).toEqual({
-      project_id: "demo",
-      functions: { other: { verify_jwt: false } },
-      compute: { hello: { runtime: "functions" } },
-    });
+    expect(outcome.text).not.toContain("// remove me");
+    expect(outcome.text).toEqual(`{
+  // hand-written
+  "project_id": "demo",
+  "functions": {
+    // keep me
+    "other": { "verify_jwt": false }
+  },
+  "compute": {
+    "hello": {
+      "runtime": "functions"
+    }
+  }
+}
+`);
   });
 
   test("removes a table's heading and trailing comments, as functions new writes them", () => {
