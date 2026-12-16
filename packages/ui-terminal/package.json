@@ -13,7 +13,7 @@
     "test:unit:run": "vitest run --project unit --coverage.reportsDirectory=coverage/unit",
     "test:integration": "pnpm exec turbo run @supabase/ui-terminal#test:integration:run --",
     "test:integration:run": "vitest run --project integration && bun --bun vitest run --project integration",
-    "types:check": "tsc --noEmit"
+    "types:check": "tsrs --noEmit"
   },
   "dependencies": {
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@7bff56b",
@@ -27,7 +27,7 @@
     "@vitest/coverage-v8": "catalog:",
     "@xterm/addon-unicode-graphemes": "0.4.0",
     "@xterm/headless": "6.0.0",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   }
 }

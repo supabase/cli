@@ -6,7 +6,12 @@ import { CliError, CliOutput, Command } from "effect/cli";
 import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.ts";
 import { mockOutput, mockTelemetryRuntime, mockTty } from "../../../../tests/helpers/mocks.ts";
 import { ExperimentalRequiredError } from "../../../command-internal/experimental-gate.ts";
-import { GLOBAL_FLAGS, ExperimentalFlag, YesFlag } from "../../../command-internal/global-flags.ts";
+import {
+  AgentFlag,
+  GLOBAL_FLAGS,
+  ExperimentalFlag,
+  YesFlag,
+} from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { textCliOutputFormatter } from "../../../shared/output/text-formatter.ts";
@@ -159,6 +164,63 @@ describe("projects create integration", () => {
         exact: true,
       });
     }).pipe(Effect.provide(layer));
+  });
+
+  const CREATE_FLAGS: ProjectsCreateFlags = {
+    ...BASE_FLAGS,
+    name: Option.some("alpha"),
+    orgId: Option.some("acme"),
+    dbPassword: Option.some("s3cret-pass"),
+    region: Option.some("us-east-1"),
+  };
+
+  const agentMode = (mode: "yes" | "no") => Layer.succeed(AgentFlag, mode);
+
+  it.effect("prints next steps on stderr in agent mode", () => {
+    const { layer, out } = setup();
+    return Effect.gen(function* () {
+      yield* projectsCreate(CREATE_FLAGS);
+      expect(out.stderrText).toContain("Next steps:");
+      expect(out.stderrText).toContain("https://abcdefghijklmnopqrst.supabase.co");
+      expect(out.stderrText).toContain("supabase projects api-keys --remote=abcdefghijklmnopqrst");
+      expect(out.stderrText).toContain(
+        "supabase functions deploy <function-name> --remote=abcdefghijklmnopqrst",
+      );
+      expect(out.stdoutText).not.toContain("Next steps:");
+    }).pipe(Effect.provide(Layer.merge(layer, agentMode("yes"))));
+  });
+
+  it.effect("keeps -o json stdout free of next steps in agent mode", () => {
+    const { layer, out } = setup({ outputFlag: "json" });
+    return Effect.gen(function* () {
+      yield* projectsCreate(CREATE_FLAGS);
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({ id: "abcdefghijklmnopqrst" });
+      expect(out.stderrText).toContain("Next steps:");
+    }).pipe(Effect.provide(Layer.merge(layer, agentMode("yes"))));
+  });
+
+  it.effect("keeps the result as the last stream-json event in agent mode", () => {
+    const { layer, out } = setup({ format: "stream-json" });
+    return Effect.gen(function* () {
+      yield* projectsCreate(CREATE_FLAGS);
+      const types = out.messages.map((message) => message.type);
+      const nextSteps = out.messages.findIndex((message) =>
+        message.message.includes("Next steps:"),
+      );
+      expect(nextSteps).toBeGreaterThanOrEqual(0);
+      expect(types.lastIndexOf("success")).toBe(types.length - 1);
+      expect(nextSteps).toBeLessThan(types.length - 1);
+    }).pipe(Effect.provide(Layer.merge(layer, agentMode("yes"))));
+  });
+
+  it.effect("prints no next steps outside agent mode", () => {
+    const { layer, out } = setup();
+    return Effect.gen(function* () {
+      yield* projectsCreate(CREATE_FLAGS);
+      expect(out.stdoutText).toContain("abcdefghijklmnopqrst");
+      expect(out.stderrText).not.toContain("Next steps:");
+      expect(out.stdoutText).not.toContain("Next steps:");
+    }).pipe(Effect.provide(Layer.merge(layer, agentMode("no"))));
   });
 
   it.effect("includes desired_instance_size only when --size is set", () => {
@@ -605,13 +667,18 @@ describe("projects create integration", () => {
   };
   const entitlement = {
     feature: "instances.compute_update_available_sizes",
-    upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+    upgrade_url:
+      "https://supabase.com/dashboard/org/acme/billing?panel=subscriptionPlan&source=cli",
   };
   const planGateDenial = {
     status: 402,
     body: {
       message: "This instance size requires a paid plan",
-      error: { code: "entitlement_required", ...entitlement },
+      error: {
+        code: "entitlement_required",
+        ...entitlement,
+        upgrade_url: "https://supabase.com/dashboard/org/acme/billing",
+      },
     },
   };
 
@@ -623,6 +690,7 @@ describe("projects create integration", () => {
         _tag: "ProjectsCreateUnexpectedStatusError",
         status: 402,
         entitlement,
+        message: expect.stringContaining(entitlement.upgrade_url),
       });
       expect(classifyCliCauseActionability(Cause.fail(error)).error_category).toBe("plan_limit");
     }).pipe(Effect.provide(layer));

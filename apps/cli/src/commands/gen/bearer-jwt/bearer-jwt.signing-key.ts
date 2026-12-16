@@ -240,8 +240,13 @@ export const resolveBearerJwtSigningKey = Effect.fnUntraced(function* (workdir: 
   if (paths.authEnabled) {
     const storedKeys = yield* readSigningKeysFile(
       paths.signingKeysPath.value.actualPath,
-      (message) => new GenBearerJwtReadError({ message }),
       (message) => new GenBearerJwtDecodeError({ message }),
+    ).pipe(
+      Effect.catchTag("PlatformError", (cause) =>
+        Effect.fail(
+          new GenBearerJwtReadError({ message: `failed to read signing keys: ${String(cause)}` }),
+        ),
+      ),
     );
     // A malformed field throws via `normalizeStoredJwk` (see its own doc
     // comment), wrapped with the same message `readSigningKeysFile`'s

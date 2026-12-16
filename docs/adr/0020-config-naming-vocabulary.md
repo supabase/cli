@@ -143,3 +143,11 @@ claimed the local-checkout side for a type that `ProjectConfig` values must also
 general rule: a symbol that genuinely spans both families takes a family-neutral name rather than
 a misleading prefix. Ruled on CLI-2230 (2026-08-26); ADR 0018 carries a sibling addendum from
 that work.
+
+## Addendum (2026-12-03): root `AGENTS.md` no longer carries the vocabulary
+
+The root `AGENTS.md` was cut down to what checks cannot catch, and its "Config Naming Vocabulary"
+section was removed: an ablation run on config tasks showed no change in outcomes without it. The
+convention now lives in two places: `packages/config/README.md` ("Naming") and
+`packages/config/docs/cli-config-loading.md` ("Vocabulary"). The rationale above about loading the
+convention at session start no longer applies to the root file.

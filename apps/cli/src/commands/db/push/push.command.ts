@@ -65,21 +65,7 @@ export const dbPushCommand = Command.make("push", config).pipe(
     },
   ]),
   Command.withHandler((flags) =>
-    dbPush(flags).pipe(
-      withCommandTelemetry({
-        flags: {
-          "include-all": flags.includeAll,
-          "include-roles": flags.includeRoles,
-          "include-seed": flags.includeSeed,
-          "skip-vault": flags.skipVault,
-          "dry-run": flags.dryRun,
-          // `password` is a credential — always reaches telemetry as `<redacted>`.
-          password: flags.password,
-        },
-        aliases: { p: "password" },
-      }),
-      withJsonErrorHandling,
-    ),
+    dbPush(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
   ),
   Command.provide(dbPushRuntimeLayer),
   Command.provide(cliConfigValuesLayer),

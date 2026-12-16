@@ -202,7 +202,9 @@ anything else is hosted.
   fails with `LinkedDbNetworkBannedError`. Its suggestion is to re-run with `--yes` or to run
   `supabase network-bans remove --remote=<ref>` with the ref of the project that failed, which need
   not be the linked one. Under `--yes`, a failed ban removal fails the command with that error
-  instead, and a failed listing leaves the connection error. This applies to reads too.
+  instead, and a failed listing leaves the connection error. Only bans that appeared after the
+  connection listed the project's bans are removed; earlier ones fail with the same error. This
+  applies to reads too.
 - **Reads never prompt.** `db query --read-only` is a read: it sends `read_only: true` to the
   Management API for a linked target, and runs the statement in a read-only transaction for a local
   or database URL target. It skips consent.
@@ -296,4 +298,3 @@ to No makes the Enter key safe.
 ## See Also
 
 - [CLI config loading](../../packages/config/docs/cli-config-loading.md)
-- [`apps/cli` agent rules](../../apps/cli/AGENTS.md)

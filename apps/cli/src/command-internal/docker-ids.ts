@@ -16,6 +16,12 @@ export function localDbContainerId(projectId: string) {
   return serviceContainerName("db", projectId);
 }
 
+/* The db container's own network alias: Edge Runtime's `node:dns` rejects `_`, and `.` splits labels.
+ * Mapping both to `-` can give two databases the same DNS name on a shared `--network-id`. */
+export function localDbNetworkAlias(projectId: string): string {
+  return `db-${sanitizeProjectId(projectId).replaceAll(/[_.]/g, "-")}`;
+}
+
 /** The default generated Docker network name. */
 export function localNetworkId(projectId: string) {
   return serviceContainerName("network", projectId);
@@ -33,8 +39,7 @@ export const CLI_PROJECT_LABEL = "com.supabase.cli.project";
 export const CLI_WORKDIR_LABEL = "com.supabase.cli.workdir";
 
 /**
- * The 13 service container ids checked as "running", excluding `db`, `network`, and the
- * `differ` shadow container.
+ * All 13 service container ids, excluding `db`, `network`, and the `differ` shadow container.
  */
 export function serviceContainerIds(projectId: string): ReadonlyArray<string> {
   return [

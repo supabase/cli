@@ -1,5 +1,6 @@
 import * as Arr from "effect/Array";
 import * as JsonSchema from "effect/JsonSchema";
+import * as Codegen from "effect/Codegen";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
 import { describe, expect, test } from "vitest";
 
@@ -81,9 +82,15 @@ function renderOpenApiSchema(schema: Parameters<typeof JsonSchema.fromSchemaOpen
     definitions: {},
     schemas: [normalized],
   });
-  return SchemaRepresentation.toCodeDocument(
-    SchemaRepresentation.toRepresentations(Arr.map(importedSchemas, (schema) => schema.ast)),
-  ).codes[0]!.runtime;
+  const { representations, references } = SchemaRepresentation.toRepresentations(
+    Arr.map(importedSchemas, (schema) => schema.ast),
+  );
+  const module = new Codegen.Module();
+  module.addSchemas({ Root: representations[0] }, { references });
+  const runtime = module
+    .finalize()
+    .declarations[0]!.fragments.find((fragment) => fragment.startsWith("export const "))!;
+  return runtime.replace(/^export const \w+ = /u, "");
 }
 
 describe("generate", () => {

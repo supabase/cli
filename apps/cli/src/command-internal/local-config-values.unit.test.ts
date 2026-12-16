@@ -581,11 +581,44 @@ describe("resolveLocalConfigValues", () => {
     it.live("throws an error when the signing keys file does not exist", () =>
       Effect.gen(function* () {
         const config = baseConfig({ auth: { signing_keys_path: "missing.json" } });
-        expect(
-          (yield* Effect.flip(resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current)))
-            .message,
-        ).toContain("failed to read signing keys: ");
+        const { message } = yield* Effect.flip(
+          resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        );
+        expect(message).toContain("failed to read signing keys: ");
+        expect(message).toContain("Run `supabase gen signing-key --append` to create it.");
       }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live("does not suggest generating a key for an unresolved env() keys path", () =>
+      Effect.gen(function* () {
+        const config = baseConfig({ auth: { signing_keys_path: "env(CLI_3471_UNSET_KEYS_PATH)" } });
+        const { message } = yield* Effect.flip(
+          resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+        );
+        expect(message).toContain("failed to read signing keys: ");
+        expect(message).not.toContain("gen signing-key");
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live.skipIf(process.platform === "win32")(
+      "does not suggest generating a key for a dangling keys path link",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const supabaseDir = path.join(tempRoot.current, "supabase");
+          yield* fs.makeDirectory(supabaseDir, { recursive: true });
+          yield* fs.symlink(
+            path.join(supabaseDir, "nowhere.json"),
+            path.join(supabaseDir, "keys.json"),
+          );
+          const config = baseConfig({ auth: { signing_keys_path: "keys.json" } });
+          const { message } = yield* Effect.flip(
+            resolveLocalConfigValues(config, "127.0.0.1", tempRoot.current),
+          );
+          expect(message).toContain("failed to read signing keys: ");
+          expect(message).not.toContain("gen signing-key");
+        }).pipe(Effect.provide(BunServices.layer)),
     );
 
     it.live("throws an error when the signing keys file is malformed JSON", () =>
@@ -1290,6 +1323,75 @@ describe("resolveLocalJwks", () => {
           expect.arrayContaining([expect.objectContaining({ kid: "remote-key" })]),
         );
         expect(fetchMock).toHaveBeenCalledTimes(2);
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live("publishes every custom issuer's keys after the named provider's", () =>
+      Effect.gen(function* () {
+        const keysByIssuer: Record<string, ReadonlyArray<Record<string, unknown>>> = {
+          "https://issuer.example": [{ kty: "RSA", kid: "workos-key", n: "abc", e: "AQAB" }],
+          "http://localhost:8080/realms/demo": [{ kty: "RSA", kid: "keycloak-key" }],
+          "https://zitadel.example": [{ kty: "RSA", kid: "zitadel-key" }],
+        };
+        vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+          const url =
+            typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          const discovery = url.endsWith("/.well-known/openid-configuration");
+          const issuer = discovery
+            ? url.slice(0, -"/.well-known/openid-configuration".length)
+            : url.slice(0, -"/jwks.json".length);
+          const body = discovery
+            ? { jwks_uri: `${issuer}/jwks.json` }
+            : { keys: keysByIssuer[issuer] };
+          return Promise.resolve(
+            new Response(JSON.stringify(body), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        });
+
+        const config = baseConfig({
+          auth: {
+            third_party: {
+              workos: { enabled: true, issuer_url: "https://issuer.example" },
+              custom: {
+                zitadel: { enabled: true, issuer_url: "https://zitadel.example" },
+                keycloak: { enabled: true, issuer_url: "http://localhost:8080/realms/demo" },
+              },
+            },
+          },
+        });
+        const jwks = (yield* decodeJson(yield* runLocalJwks(config, WORKDIR, "a".repeat(32)))) as {
+          keys: ReadonlyArray<{ kid?: string }>;
+        };
+
+        expect(jwks.keys.slice(0, 3).map((key) => key.kid)).toEqual([
+          "workos-key",
+          "keycloak-key",
+          "zitadel-key",
+        ]);
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    it.live("names the custom issuer whose JWKS fetch fails", () =>
+      Effect.gen(function* () {
+        vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+          Promise.reject(new Error("oidc discovery failed")),
+        );
+
+        const config = baseConfig({
+          auth: {
+            third_party: {
+              custom: {
+                keycloak: { enabled: true, issuer_url: "http://localhost:8080/realms/demo" },
+              },
+            },
+          },
+        });
+        expect((yield* Effect.flip(runLocalJwks(config, WORKDIR, "a".repeat(32)))).message).toBe(
+          "auth.third_party.custom.keycloak: Failed to fetch http://localhost:8080/realms/demo/.well-known/openid-configuration",
+        );
       }).pipe(Effect.provide(BunServices.layer)),
     );
 

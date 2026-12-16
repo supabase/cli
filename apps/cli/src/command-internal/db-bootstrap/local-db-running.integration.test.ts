@@ -140,7 +140,11 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
             Effect.succeed(
               engineJson(
                 200,
-                JSON.stringify({ Id: "abc123", State: { Running: true, Status: "running" } }),
+                JSON.stringify({
+                  Id: "abc123",
+                  State: { Running: true, Status: "running" },
+                  NetworkSettings: { Networks: { "local-net": {} } },
+                }),
               ),
             ),
           );
@@ -148,7 +152,9 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
             `unix://${engine.socketPath}`,
             engineInspectContainer("supabase_db_engine-probe"),
           );
-          expect(answer).toEqual(Option.some({ exists: true, running: true, status: "running" }));
+          expect(answer).toEqual(
+            Option.some({ exists: true, running: true, status: "running", network: "local-net" }),
+          );
           expect(engine.requestedUrls).toEqual(["/containers/supabase_db_engine-probe/json"]);
         }),
       ).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
@@ -520,7 +526,7 @@ describe("isLocalDbRunning", () => {
     return probe(mock.layer).pipe(
       Effect.provideService(LocalDockerEngine, {
         inspectContainer: () =>
-          Effect.succeed(Option.some({ exists: true, running: false, status: "exited" })),
+          Effect.succeedSome({ exists: true, running: false, status: "exited" }),
       }),
       Effect.map((exists) => {
         expect(exists).toBe(true);
@@ -535,7 +541,7 @@ describe("isLocalDbRunning", () => {
     }));
     return probe(mock.layer).pipe(
       Effect.provideService(LocalDockerEngine, {
-        inspectContainer: () => Effect.succeed(Option.none()),
+        inspectContainer: () => Effect.succeedNone,
       }),
       Effect.map((exists) => {
         expect(exists).toBe(true);
@@ -547,7 +553,7 @@ describe("isLocalDbRunning", () => {
     const mock = mockContainerCliSpawner(() => ({ exitCode: 0 }));
     return probe(mock.layer).pipe(
       Effect.provideService(LocalDockerEngine, {
-        inspectContainer: () => Effect.succeed(Option.some({ exists: false })),
+        inspectContainer: () => Effect.succeedSome({ exists: false }),
       }),
       Effect.map((running) => {
         expect(running).toBe(false);
@@ -563,7 +569,7 @@ describe("isLocalDbRunning", () => {
     }));
     return probe(mock.layer).pipe(
       Effect.provideService(LocalDockerEngine, {
-        inspectContainer: () => Effect.succeed(Option.none()),
+        inspectContainer: () => Effect.succeedNone,
       }),
       Effect.map((running) => {
         expect(running).toBe(false);
@@ -614,7 +620,7 @@ describe("localDbState", () => {
         ),
       ),
       Effect.provideService(LocalDockerEngine, {
-        inspectContainer: () => Effect.succeed(Option.none()),
+        inspectContainer: () => Effect.succeedNone,
       }),
     );
 
@@ -652,6 +658,40 @@ describe("localDbState", () => {
       return stateOf(mock.layer).pipe(
         Effect.map((answer) => {
           expect(answer).toEqual({ exists: true, running: true, status: "" });
+        }),
+      );
+    },
+  );
+
+  const withId = { NetworkID: "0f3a" };
+  it.live.each([
+    ["the network it was created on among several", "net-a", { "net-a": {}, "net-b": {} }, "net-a"],
+    ["the network id it was created with", "0f3a", { "net-a": withId, "net-b": {} }, "0f3a"],
+    ["the id of the `=` name it was created on", "a=b", { "a=b": withId, "net-b": {} }, "0f3a"],
+    ["the id of its one network named with `=`", "bridge", { "a=b": withId }, "0f3a"],
+    ["no network when one named with `=` has no id", "a=b", { "a=b": {} }, undefined],
+    ["its one network when the created-on one is not attached", "bridge", { "net-a": {} }, "net-a"],
+    ["no network among several others", "bridge", { "net-a": {}, "net-b": {} }, undefined],
+    ["no network when it is on a built-in one", "bridge", { bridge: {} }, undefined],
+    ["no network for a built-in one's id", "0f3a", { bridge: withId }, undefined],
+    ["no network when it is on none", "net-a", {}, undefined],
+  ] as const)(
+    "reads %s from the container CLI inspect stdout",
+    ([, created, networks, network]) => {
+      const mock = mockContainerCliSpawner(() => ({
+        stdout: [
+          JSON.stringify([
+            {
+              Id: "abc123",
+              HostConfig: { NetworkMode: created },
+              NetworkSettings: { Networks: networks },
+            },
+          ]),
+        ],
+      }));
+      return stateOf(mock.layer).pipe(
+        Effect.map((answer) => {
+          expect(answer).toEqual({ exists: true, running: true, status: "", network });
         }),
       );
     },

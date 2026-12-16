@@ -5,7 +5,14 @@ import {
   DEFAULT_LOCAL_S3_SECRET_ACCESS_KEY,
 } from "../Defaults.ts";
 import { EndpointIntent, serviceCreation } from "./Recipe.ts";
-import { databaseConnection, requiredInput, localJwtSecret, serviceJwt } from "./ServiceConfig.ts";
+import {
+  databaseConnection,
+  HeapMb,
+  localJwtSecret,
+  nodeHeapEnv,
+  requiredInput,
+  serviceJwt,
+} from "./ServiceConfig.ts";
 import { type ProcessRecipeSpec, type StartupCommand } from "./ProcessRecipe.ts";
 
 export const Config = Schema.Struct({
@@ -25,6 +32,7 @@ export const Config = Schema.Struct({
   vectorDatabaseUrl: Schema.optionalKey(Schema.String),
   vectorMaxBuckets: Schema.optionalKey(Schema.Finite),
   vectorMaxIndexes: Schema.optionalKey(Schema.Finite),
+  heapMb: Schema.optionalKey(HeapMb),
 });
 
 export interface Config extends Schema.Schema.Type<typeof Config> {}
@@ -64,25 +72,23 @@ export const makeSpec = (): ProcessRecipeSpec<Creation> => ({
       return {
         DATABASE_URL: databaseUrl,
         SERVER_HOST: container ? "0.0.0.0" : "127.0.0.1",
-        ...(http === undefined ? {} : { STORAGE_PORT: String(http.port), PORT: String(http.port) }),
+        ...(http === undefined ? {} : { SERVER_PORT: String(http.port) }),
         ANON_KEY: creation.config.anonKey ?? anon,
         SERVICE_KEY: creation.config.serviceRoleKey ?? service,
         AUTH_JWT_SECRET: jwt,
-        PGRST_JWT_SECRET: jwt,
         ...(creation.config.jwks === undefined ? {} : { JWT_JWKS: creation.config.jwks }),
         // The Storage image sets NODE_ENV=production, which forces https into TUS upload URLs.
         NODE_ENV: "development",
         TENANT_ID: "stub",
-        REGION: "local",
+        SERVER_REGION: "local",
         STORAGE_S3_REGION: creation.config.s3Region ?? DEFAULT_LOCAL_S3_REGION,
-        GLOBAL_S3_BUCKET: "stub",
+        STORAGE_S3_BUCKET: "stub",
         STORAGE_BACKEND: "file",
         DB_HOST: db.host,
         DB_PORT: db.port,
         DB_USER: db.username ?? "supabase_admin",
         DB_PASSWORD: db.password ?? "postgres",
         DB_NAME: db.database,
-        FILE_STORAGE_BACKEND_PATH: filePath,
         STORAGE_FILE_BACKEND_PATH: filePath,
         TUS_URL_PATH: `${apiPath}/upload/resumable`,
         S3_PROTOCOL_PREFIX: apiPath,
@@ -90,7 +96,7 @@ export const makeSpec = (): ProcessRecipeSpec<Creation> => ({
         S3_PROTOCOL_ACCESS_KEY_SECRET:
           creation.config.s3SecretAccessKey ?? DEFAULT_LOCAL_S3_SECRET_ACCESS_KEY,
         UPLOAD_FILE_SIZE_LIMIT_STANDARD: "5242880000",
-        SIGNED_UPLOAD_URL_EXPIRATION_TIME: "7200",
+        UPLOAD_SIGNED_URL_EXPIRATION_TIME: "7200",
         ...(creation.config.s3ProtocolEnabled === undefined
           ? {}
           : { S3_PROTOCOL_ENABLED: String(creation.config.s3ProtocolEnabled) }),
@@ -112,13 +118,14 @@ export const makeSpec = (): ProcessRecipeSpec<Creation> => ({
           : { VECTOR_MAX_INDEXES: String(creation.config.vectorMaxIndexes) }),
         ...(creation.config.fileSizeLimit === undefined
           ? {}
-          : { FILE_SIZE_LIMIT: creation.config.fileSizeLimit }),
+          : { UPLOAD_FILE_SIZE_LIMIT: creation.config.fileSizeLimit }),
         ...(creation.config.imgproxyUrl === undefined
           ? {}
           : {
               IMGPROXY_URL: creation.config.imgproxyUrl,
               IMAGE_TRANSFORMATION_ENABLED: "true",
             }),
+        ...nodeHeapEnv(creation.config.heapMb),
       };
     }),
   args: () => Effect.succeed([]),

@@ -2,15 +2,13 @@ import { Effect, Option } from "effect";
 
 import { DnsResolverFlag } from "../../../command-internal/global-flags.ts";
 import { hostedMutationPreapproval } from "../../../command-internal/hosted-consent/hosted-consent.ts";
-import { resolveTarget } from "../../../command-internal/target/resolve-target.ts";
-import { Output } from "../../../shared/output/output.service.ts";
-import { ProcessControl } from "../../../shared/runtime/process-control.service.ts";
+import { resolveTargetAndRegisterLinkedProject } from "../../../command-internal/target/resolve-target.ts";
+import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { failsOn } from "../../../command-internal/fail-on.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
 import type { DbSession } from "../../../command-internal/db-connection.service.ts";
-import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
+import { USER_SCHEMA_EXCLUDED_PATTERNS } from "../../../command-internal/supabase-managed.ts";
 import type { DbLintFlags } from "./lint.command.ts";
 import {
   DbLintBeginTxError,
@@ -21,7 +19,6 @@ import {
   DbLintQueryError,
 } from "./lint.errors.ts";
 import {
-  encodeLintResults,
   filterLintResult,
   LINT_ALLOWED_LEVELS,
   LINT_LEVEL_ENUM,
@@ -29,10 +26,10 @@ import {
   parseLintResult,
 } from "./lint.format.ts";
 import {
+  CHECK_SCHEMA_ALL_ERRORS_SCRIPT,
   CHECK_SCHEMA_SCRIPT,
   ENABLE_PGSQL_CHECK,
   LIST_SCHEMAS_SQL,
-  MANAGED_SCHEMAS,
 } from "./lint.lint-sql.ts";
 
 const asString = (value: unknown): string =>
@@ -41,7 +38,7 @@ const asString = (value: unknown): string =>
 /** Lists the user schemas — used when `--schema` is omitted. */
 const listUserSchemas = Effect.fn("DbLint.listUserSchemas")(function* (session: DbSession) {
   const rows = yield* session
-    .query(LIST_SCHEMAS_SQL, [MANAGED_SCHEMAS])
+    .query(LIST_SCHEMAS_SQL, [USER_SCHEMA_EXCLUDED_PATTERNS])
     .pipe(
       Effect.mapError(
         (cause) =>
@@ -55,8 +52,9 @@ const listUserSchemas = Effect.fn("DbLint.listUserSchemas")(function* (session: 
 const lintDatabase = Effect.fn("DbLint.lintDatabase")(function* (
   session: DbSession,
   schemaFlags: ReadonlyArray<string>,
+  checkScript: string,
 ) {
-  const output = yield* Output;
+  const ux = yield* CommandUX;
   const schemas = schemaFlags.length > 0 ? schemaFlags : yield* listUserSchemas(session);
   yield* Effect.annotateCurrentSpan({ "schema.count": schemas.length });
 
@@ -71,9 +69,9 @@ const lintDatabase = Effect.fn("DbLint.lintDatabase")(function* (
 
   const results: Array<LintResult> = [];
   for (const schema of schemas) {
-    yield* output.raw(`Linting schema: ${schema}\n`, "stderr");
+    yield* ux.writeStderrLine(`Linting schema: ${schema}`);
     const rows = yield* session
-      .query(CHECK_SCHEMA_SCRIPT, [schema])
+      .query(checkScript, [schema])
       .pipe(
         Effect.mapError(
           (cause) => new DbLintQueryError({ message: `failed to query rows: ${cause.message}` }),
@@ -95,13 +93,12 @@ const lintDatabase = Effect.fn("DbLint.lintDatabase")(function* (
   return results;
 });
 
-const runLint = Effect.fnUntraced(function* (flags: DbLintFlags, dnsResolver: "native" | "https") {
-  const output = yield* Output;
+export const dbLint = Effect.fn("db.lint")(function* (flags: DbLintFlags) {
+  const ux = yield* CommandUX;
+  const dnsResolver = yield* DnsResolverFlag;
   const resolver = yield* DbConfigResolver;
   const dbConn = yield* DbConnection;
-  const processControl = yield* ProcessControl;
-
-  const target = yield* resolveTarget(flags);
+  const target = yield* resolveTargetAndRegisterLinkedProject(flags);
 
   const level = Option.getOrElse(flags.level, () => "warning");
   const failOn = Option.getOrElse(flags.failOn, () => "none");
@@ -109,94 +106,61 @@ const runLint = Effect.fnUntraced(function* (flags: DbLintFlags, dnsResolver: "n
   // `flags.schema` is already CSV-parsed and validated by
   // `Flag.mapTryCatch(parseSchemaFlags)` at the command definition.
   const schemaFlags = flags.schema;
+  const checkScript =
+    flags.ignore.length > 0 ? CHECK_SCHEMA_ALL_ERRORS_SCRIPT : CHECK_SCHEMA_SCRIPT;
 
-  const lintBody = Effect.gen(function* () {
-    const cfg = yield* resolver.resolveConnection({
-      target,
-      dnsResolver,
-      password: Option.none(),
-      networkBanRemoval: yield* hostedMutationPreapproval,
-    });
-
-    yield* Effect.annotateCurrentSpan({
-      "db.is_local": cfg.isLocal,
-      "db.lint.level": level,
-      "db.lint.fail_on": failOn,
-    });
-
-    const results = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const session = yield* dbConn.connect(cfg.conn, { isLocal: cfg.isLocal, dnsResolver });
-        yield* session.exec("begin").pipe(
-          Effect.mapError(
-            (cause) =>
-              new DbLintBeginTxError({
-                message: `failed to begin transaction: ${cause.message}`,
-              }),
-          ),
-        );
-        // Lint never commits — always roll back. A rollback failure is
-        // printed to stderr, not fatal.
-        return yield* lintDatabase(session, schemaFlags).pipe(
-          Effect.ensuring(
-            session
-              .exec("rollback")
-              .pipe(Effect.catch((cause) => output.raw(`${cause.message}\n`, "stderr"))),
-          ),
-        );
-      }),
-    );
-
-    // Printed when the raw result (before level filtering) is empty; stdout stays
-    // payload-only, so machine modes additionally emit the empty result envelope.
-    if (results.length === 0) {
-      yield* output.raw("\nNo schema errors found\n", "stderr");
-      if (output.format !== "text") {
-        yield* output.success("db lint", { results: [] });
-      }
-      return;
-    }
-
-    const filtered = filterLintResult(results, LINT_LEVEL_ENUM.toEnum(level));
-    yield* Effect.annotateCurrentSpan({ "db.lint.issue_count": filtered.length });
-
-    if (output.format === "text") {
-      // Encoding no-ops on an empty slice.
-      if (filtered.length > 0) yield* output.raw(encodeLintResults(filtered));
-    } else {
-      yield* output.success("db lint", { results: filtered });
-    }
-
-    const failOnLevel = LINT_LEVEL_ENUM.toEnum(failOn);
-    const failed = failsOn(
-      filtered.flatMap((result) => result.issues),
-      (issue) => issue.level,
-      failOnLevel,
-      LINT_LEVEL_ENUM,
-    );
-    if (failed) {
-      const message = `fail-on is set to ${LINT_ALLOWED_LEVELS[failOnLevel]}, non-zero exit`;
-      if (output.format === "text") {
-        return yield* new DbLintFailOnError({ message });
-      }
-      // json / stream-json already emitted the result payload above; signal the
-      // non-zero exit without a second stdout write that would corrupt it.
-      yield* processControl.setExitCode(1);
-    }
+  const cfg = yield* resolver.resolveConnection({
+    target,
+    dnsResolver,
+    password: Option.none(),
+    networkBanRemoval: yield* hostedMutationPreapproval,
   });
 
-  // The linked-project cache is refreshed on success and failure; local and `--db-url` targets
-  // never write it.
-  if (target.kind === "linked") {
-    const linkedProjectCache = yield* LinkedProjectCache;
-    return yield* lintBody.pipe(Effect.ensuring(linkedProjectCache.cache(target.ref)));
-  }
-  return yield* lintBody;
-});
+  yield* Effect.annotateCurrentSpan({
+    "db.is_local": cfg.isLocal,
+    "db.lint.level": level,
+    "db.lint.fail_on": failOn,
+  });
 
-export const dbLint = Effect.fn("db.lint")(function* (flags: DbLintFlags) {
-  const dnsResolver = yield* DnsResolverFlag;
-  const telemetryState = yield* TelemetryState;
-  // Command-level instrumentation/JSON error handling are applied by `lint.command.ts`.
-  yield* runLint(flags, dnsResolver).pipe(Effect.ensuring(telemetryState.flush));
+  const results = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const session = yield* dbConn.connect(cfg.conn, { isLocal: cfg.isLocal, dnsResolver });
+      yield* session.exec("begin").pipe(
+        Effect.mapError(
+          (cause) =>
+            new DbLintBeginTxError({
+              message: `failed to begin transaction: ${cause.message}`,
+            }),
+        ),
+      );
+      // Lint never commits. Report rollback failure on stderr without failing the command.
+      return yield* lintDatabase(session, schemaFlags, checkScript).pipe(
+        Effect.ensuring(
+          session.exec("rollback").pipe(Effect.catch((cause) => ux.writeStderrLine(cause.message))),
+        ),
+      );
+    }),
+  );
+
+  const filtered = filterLintResult(results, LINT_LEVEL_ENUM.toEnum(level), flags.ignore);
+  if (results.length > 0) {
+    yield* Effect.annotateCurrentSpan({ "db.lint.issue_count": filtered.length });
+  }
+
+  const failOnLevel = LINT_LEVEL_ENUM.toEnum(failOn);
+  const failed = failsOn(
+    filtered.flatMap((result) => result.issues),
+    (issue) => issue.level,
+    failOnLevel,
+    LINT_LEVEL_ENUM,
+  );
+  return {
+    output: { results: filtered, message: "db lint" as const },
+    exitReason: failed
+      ? new DbLintFailOnError({
+          message: `fail-on is set to ${LINT_ALLOWED_LEVELS[failOnLevel]}, non-zero exit`,
+        })
+      : undefined,
+    hookData: { rawEmpty: results.length === 0 },
+  };
 });

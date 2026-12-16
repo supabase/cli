@@ -57,13 +57,13 @@ export function ensureImagesCached(
   const resolveImage = makeDockerImageResolver(spawner, projectEnvValues);
 
   return Effect.gen(function* () {
-    const results = yield* Effect.all(
-      uniqueImages.map((image) =>
+    const results = yield* Effect.forEach(
+      uniqueImages,
+      (image) =>
         resolveImage(image).pipe(
           Effect.result,
           Effect.withSpan("ImagePrepull.resolveImage", { attributes: { "image.name": image } }),
         ),
-      ),
       { concurrency: CONTAINER_CLI_CONCURRENCY },
     );
 

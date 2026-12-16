@@ -2,11 +2,9 @@ import { Effect, Option } from "effect";
 
 import { DnsResolverFlag, OutputFlag } from "../../../command-internal/global-flags.ts";
 import { unsupportedOutputFlagMessage } from "../../../command-internal/output-formats.ts";
-import { Output } from "../../../shared/output/output.service.ts";
 import { renderReportText } from "../../../output/report-render-text.ts";
 import type { Report } from "../../../output/report.types.ts";
 import { DbConnection } from "../../../command-internal/db-connection.service.ts";
-import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
 import { InspectReportOutputFlagUnsupportedError } from "./inspect-report.errors.ts";
 import { resolveInspectConnection, type InspectConnectionFlags } from "./inspect-query.ts";
 
@@ -30,7 +28,6 @@ const runInspectReport = Effect.fn("Inspect.runReport")(function* (
       message: unsupportedOutputFlagMessage(`inspect db ${spec.name}`),
     });
   }
-  const output = yield* Output;
   const dbConn = yield* DbConnection;
   const cfg = yield* resolveInspectConnection(flags, dnsResolver);
 
@@ -49,23 +46,18 @@ const runInspectReport = Effect.fn("Inspect.runReport")(function* (
 
   const report = spec.report(rows, serverVersionNum);
 
-  if (output.format === "text") {
-    yield* output.raw(renderReportText(report));
-    return;
-  }
-
-  // `rows` keeps the payload shape of the table-based inspect commands.
-  yield* output.success(`inspect db ${spec.name}`, { rows, report });
+  return {
+    output: { rows, report, message: `inspect db ${spec.name}` },
+    hookData: { render: () => renderReportText(report) },
+  };
 });
 
 /**
- * Builds an `inspect db <name>` handler from a report spec. It flushes
- * telemetry itself, like `makeInspectDbHandler`.
+ * Builds a handler that returns the report to the executor for delivery.
  */
 export function makeInspectDbReportHandler(spec: InspectReportSpec, traceName: string) {
   return Effect.fn(traceName)(function* (flags: InspectConnectionFlags) {
     const dnsResolver = yield* DnsResolverFlag;
-    const telemetryState = yield* TelemetryState;
-    yield* runInspectReport(spec, flags, dnsResolver).pipe(Effect.ensuring(telemetryState.flush));
+    return yield* runInspectReport(spec, flags, dnsResolver);
   });
 }

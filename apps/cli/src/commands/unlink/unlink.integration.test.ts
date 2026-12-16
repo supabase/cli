@@ -38,7 +38,14 @@ import {
 } from "../../../tests/helpers/command-mocks.ts";
 import { writeProjectLink } from "../../shared/config/project-link.ts";
 import { projectStateMode, projectStateModeLayer } from "../../shared/config/project-state-mode.ts";
-import { unlink } from "./unlink.handler.ts";
+import { unlinkExecution } from "./unlink.command.ts";
+import { CommandExecutor, commandExecutorLayer } from "../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.ts";
+
+const unlink = () =>
+  CommandExecutor.use((executor) => executor.run(unlinkExecution, {}, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["unlink"])]),
+  );
 
 const tempRoot = useTempWorkdir("supabase-unlink-int-");
 
@@ -225,8 +232,7 @@ describe("unlink integration", () => {
     return Effect.gen(function* () {
       yield* seedProjectRef(workdir, VALID_REF);
       yield* unlink();
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ project_ref: VALID_REF });
+      expect(JSON.parse(out.stdoutText)).toMatchObject({ project_ref: VALID_REF, message: "" });
       expect(out.stdoutText).not.toContain("Finished supabase unlink.");
     }).pipe(Effect.provide(layer));
   });
@@ -236,38 +242,45 @@ describe("unlink integration", () => {
     return Effect.gen(function* () {
       yield* seedProjectRef(workdir, VALID_REF);
       yield* unlink();
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toMatchObject({ project_ref: VALID_REF });
+      expect(out.events).toMatchObject([
+        { type: "result", data: { project_ref: VALID_REF, message: "" } },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("fails when SUPABASE_EXPERIMENTAL_STACK is not 0 or 1, removing nothing", () => {
-    const { layer, credentials, workdir } = setup();
-    return Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const mode = yield* withConfigEnv(
-        { SUPABASE_EXPERIMENTAL_STACK: "maybe" },
-        projectStateMode({ cwd: workdir }),
-      ).pipe(Effect.exit);
-      yield* seedProjectRef(workdir, VALID_REF);
-      yield* writeProjectLink(workdir, {
-        project: { ref: VALID_REF },
-        active_branch: { ref: VALID_REF },
-        fetchedAt: "2026-01-01T00:00:00.000Z",
-      });
+  it.effect(
+    "fails when SUPABASE_EXPERIMENTAL_STACK_ENABLED is not 0 or 1, removing nothing",
+    () => {
+      const { layer, credentials, workdir } = setup();
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const mode = yield* withConfigEnv(
+          { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "maybe" },
+          projectStateMode({ cwd: workdir }),
+        ).pipe(Effect.exit);
+        yield* seedProjectRef(workdir, VALID_REF);
+        yield* writeProjectLink(workdir, {
+          project: { ref: VALID_REF },
+          active_branch: { ref: VALID_REF },
+          fetchedAt: "2026-01-01T00:00:00.000Z",
+        });
 
-      const error = yield* unlink().pipe(Effect.provide(projectStateModeLayer(mode)), Effect.flip);
+        const error = yield* unlink().pipe(
+          Effect.provide(projectStateModeLayer(mode)),
+          Effect.flip,
+        );
 
-      expect(error).toMatchObject({
-        _tag: "ExperimentalFeatureFlagError",
-        message: expect.stringContaining(`Invalid SUPABASE_EXPERIMENTAL_STACK="maybe"`),
-      });
-      expect(yield* tempDirExists(workdir)).toBe(true);
-      expect(yield* fs.exists(path.join(workdir, "supabase", ".link.json"))).toBe(true);
-      expect(credentials.deletedRefs).toEqual([]);
-    }).pipe(Effect.provide(layer));
-  });
+        expect(error).toMatchObject({
+          _tag: "ExperimentalFeatureFlagError",
+          message: expect.stringContaining(`Invalid SUPABASE_EXPERIMENTAL_STACK_ENABLED="maybe"`),
+        });
+        expect(yield* tempDirExists(workdir)).toBe(true);
+        expect(yield* fs.exists(path.join(workdir, "supabase", ".link.json"))).toBe(true);
+        expect(credentials.deletedRefs).toEqual([]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
 
   describe("in stack mode", () => {
     const seedLinkDocument = (workdir: string, ref: string) =>

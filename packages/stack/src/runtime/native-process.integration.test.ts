@@ -68,6 +68,7 @@ const makeSpawner = (options: FakeProcessOptions) => {
         const handle = ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(87_036),
           exitCode: Effect.never,
+          exitStatus: Effect.never,
           isRunning: Effect.succeed(true),
           kill: () => Effect.void,
           stdin: Sink.drain,
@@ -99,6 +100,10 @@ const makeSpawner = (options: FakeProcessOptions) => {
         ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(87_036),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(options.groupExitCode ?? 0)),
+          exitStatus: Effect.succeed({
+            _tag: "Exited" as const,
+            code: ChildProcessSpawner.ExitCode(options.groupExitCode ?? 0),
+          }),
           isRunning: Effect.succeed(false),
           kill: () => Effect.void,
           stdin: Sink.drain,
@@ -114,19 +119,20 @@ const makeSpawner = (options: FakeProcessOptions) => {
         }),
       );
     }
+    const exit = options.exitCode;
+    const exitCode =
+      exit === undefined
+        ? Effect.succeed(ChildProcessSpawner.ExitCode(0))
+        : Effect.gen(function* () {
+            if (options.exitStarted !== undefined)
+              yield* Deferred.succeed(options.exitStarted, undefined);
+            return yield* Deferred.await(exit);
+          });
     return Effect.succeed(
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(options.targetPid ?? targetPid),
-        exitCode: (() => {
-          const exit = options.exitCode;
-          return exit === undefined
-            ? Effect.succeed(ChildProcessSpawner.ExitCode(0))
-            : Effect.gen(function* () {
-                if (options.exitStarted !== undefined)
-                  yield* Deferred.succeed(options.exitStarted, undefined);
-                return yield* Deferred.await(exit);
-              });
-        })(),
+        exitCode,
+        exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited" as const, code })),
         isRunning: Effect.succeed(options.isRunning ?? false),
         kill: (killOptions) => Effect.sync(() => options.onForcedKill?.(killOptions?.killSignal)),
         stdin: Sink.drain,
@@ -968,6 +974,7 @@ describe("native process group cleanup", () => {
               return ChildProcessSpawner.makeHandle({
                 pid: child.pid,
                 exitCode: child.exitCode,
+                exitStatus: child.exitStatus,
                 isRunning: child.isRunning,
                 kill: child.kill,
                 stdin: child.stdin,
@@ -1191,4 +1198,88 @@ describe("native process group cleanup", () => {
       "ESRCH",
     ),
   );
+});
+
+describe("native launcher payload", () => {
+  // oxlint-disable effecttsgo/new-promise,effecttsgo/async-function,effecttsgo/prefer-schema-over-json -- The launcher protocol is raw JSON over fd4, observed through real subprocess events.
+  const runLauncher = (payload: string, environment: NodeJS.ProcessEnv = process.env) =>
+    new Promise<{ readonly code: number | null; readonly stdout: string }>((resolve, reject) => {
+      const launcher = defaultNativeProcessLauncher();
+      const child = spawnProcess(launcher.command, launcher.args, {
+        env: environment,
+        stdio: ["ignore", "pipe", "ignore", "pipe", "pipe", "pipe"],
+      });
+      let stdout = "";
+      child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+        stdout += chunk;
+      });
+      const report = child.stdio.slice(5)[0];
+      if (report != null && "resume" in report) report.resume();
+      child.once("error", reject);
+      child.once("close", (code) => {
+        child.stdio[3]?.destroy();
+        resolve({ code, stdout });
+      });
+      const sink = child.stdio[4];
+      if (sink === null || sink === undefined || !("end" in sink)) {
+        child.kill("SIGKILL");
+        reject(new Error("Launcher payload pipe was not created"));
+        return;
+      }
+      sink.end(payload);
+    });
+
+  const executable = process.execPath;
+  const rejected: ReadonlyArray<readonly [string, string]> = [
+    ["malformed JSON", "{"],
+    ["a non-object root", JSON.stringify([executable])],
+    ["a missing executable", JSON.stringify({ args: [] })],
+    ["a non-string argument", JSON.stringify({ executable, args: [1] })],
+    ["a non-string environment value", JSON.stringify({ executable, env: { A: 1 } })],
+    ["a negative uid", JSON.stringify({ executable, uid: -1 })],
+    ["a fractional gid", JSON.stringify({ executable, gid: 1.5 })],
+    [
+      "an unknown stop signal",
+      JSON.stringify({ executable, gracefulStopSignal: "SIGKILL", gracefulStopTimeoutMs: 10 }),
+    ],
+    [
+      "a negative stop timeout",
+      JSON.stringify({ executable, gracefulStopSignal: "SIGTERM", gracefulStopTimeoutMs: -1 }),
+    ],
+    [
+      "a stop signal without a timeout",
+      JSON.stringify({ executable, gracefulStopSignal: "SIGTERM" }),
+    ],
+    ["a stop timeout without a signal", JSON.stringify({ executable, gracefulStopTimeoutMs: 10 })],
+  ];
+
+  for (const [name, payload] of rejected) {
+    it.live.skipIf(process.platform === "win32")(`rejects ${name}`, () =>
+      Effect.promise(async () => {
+        const result = await runLauncher(payload);
+        expect(result.code).toBe(127);
+      }),
+    );
+  }
+
+  it.live.skipIf(process.platform === "win32")(
+    "keeps a constructor environment key and drops an empty inherited PATH",
+    () =>
+      Effect.promise(async () => {
+        const result = await runLauncher(
+          JSON.stringify({
+            executable,
+            args: [
+              "-e",
+              "process.stdout.write(JSON.stringify({ path: process.env.PATH ?? null, key: Object.hasOwn(process.env, 'constructor') ? process.env.constructor : null }))",
+            ],
+            env: { constructor: "kept" },
+          }),
+          { ...process.env, PATH: "" },
+        );
+        expect(result.code).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({ path: null, key: "kept" });
+      }),
+  );
+  // oxlint-enable effecttsgo/new-promise,effecttsgo/async-function,effecttsgo/prefer-schema-over-json
 });

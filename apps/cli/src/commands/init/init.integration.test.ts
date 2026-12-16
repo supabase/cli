@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
+import { CliOutput, Command } from "effect/cli";
 import { parseJsonc } from "@supabase/config/internal";
 import { orioledbVersions } from "@supabase/stack/internal/artifacts";
 import {
@@ -19,15 +20,26 @@ import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import {
   AgentFlag,
   ExperimentalFlag,
+  GLOBAL_FLAGS,
   WorkdirFlag,
   YesFlag,
 } from "../../command-internal/global-flags.ts";
 import { normalizeCause } from "../../shared/output/normalize-error.ts";
 import { textOutputLayer } from "../../shared/output/output.layer.ts";
 import { Output } from "../../shared/output/output.service.ts";
+import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
+import { EventCommandExecuted } from "../../shared/telemetry/event-catalog.ts";
 import { stripAnsi } from "../../../tests/helpers/ansi.ts";
-import { mockOutput, mockRuntimeInfo, mockStdin, mockTty } from "../../../tests/helpers/mocks.ts";
+import {
+  mockContextualAnalytics,
+  mockOutput,
+  mockProcessControl,
+  mockRuntimeInfo,
+  mockStdin,
+  mockTty,
+} from "../../../tests/helpers/mocks.ts";
 import { useTempWorkdir } from "../../../tests/helpers/command-mocks.ts";
+import { initCommand } from "./init.command.ts";
 import { init } from "./init.handler.ts";
 
 const tempRoot = useTempWorkdir("supabase-init-");
@@ -82,6 +94,31 @@ function setup(
     ),
   };
 }
+
+it.effect("records an explicit -i=false without recording init's unset defaults", () => {
+  const args = ["-i=false"];
+  const { layer, out } = setup(tempRoot.current);
+  const analytics = mockContextualAnalytics();
+  const command = initCommand.pipe(Command.withGlobalFlags(GLOBAL_FLAGS));
+  return Effect.gen(function* () {
+    yield* Command.runWith(command, { version: "test" })(args);
+    expect(out.stdoutText).toBe("Finished supabase init.\n");
+    const events = analytics.captured.filter(({ event }) => event === EventCommandExecuted);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.properties.flags).toEqual({ interactive: false });
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        layer,
+        BunCrypto.layer,
+        analytics.layer,
+        mockProcessControl().layer,
+        CliOutput.layer(textCliOutputFormatter()),
+        Stdio.layerTest({ args: Effect.succeed(args) }),
+      ),
+    ),
+  );
+});
 
 function findFailure(exit: Exit.Exit<unknown, unknown>): unknown {
   expect(Exit.isFailure(exit)).toBe(true);
@@ -152,7 +189,7 @@ describe("init", () => {
         db: { major_version: 17 },
         api: { port: 54321 },
       });
-      expect(content).not.toContain('"stack": true');
+      expect(parseJsonc(content)).not.toHaveProperty("experimental.stack");
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       expect(yield* fs.exists(path.join(tempDir, "supabase", "config.toml"))).toBe(false);
@@ -321,6 +358,8 @@ describe("init", () => {
       yield* fs.makeDirectory(supabaseDir, { recursive: true });
       yield* fs.writeFileString(path.join(supabaseDir, "config.json"), "{}\n");
       yield* fs.writeFileString(path.join(supabaseDir, "config.jsonc"), "");
+      // An existing README keeps init from failing on the README write before it reaches the config.
+      yield* fs.writeFileString(path.join(supabaseDir, "README.md"), "");
       yield* fs.chmod(supabaseDir, 0o555);
       const { layer } = setup(tempDir);
 
@@ -650,16 +689,16 @@ describe("init", () => {
     });
   });
 
-  it.effect("writes the stack-opt-in template when SUPABASE_EXPERIMENTAL_STACK=1", () => {
+  it.effect("writes the stack-opt-in template when SUPABASE_EXPERIMENTAL_STACK_ENABLED=1", () => {
     const tempDir = tempRoot.current;
 
     return Effect.gen(function* () {
-      const { layer, out } = setup(tempDir, { env: { SUPABASE_EXPERIMENTAL_STACK: "1" } });
+      const { layer, out } = setup(tempDir, { env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" } });
 
       yield* init({ ...BASE_INIT_FLAGS, interactive: false }).pipe(Effect.provide(layer));
 
       const content = yield* readTextFile(tempDir, "supabase", "config.jsonc");
-      expect(content).toContain('"stack": true');
+      expect(content).toMatch(/"stack": \{[^}]*"enabled": true/);
       expect(content).not.toMatch(/^\s*"shadow_port": 54320,?$/m);
       expect(content).not.toMatch(/^\s*"port": 54321,?$/m);
       expect(content).not.toMatch(/^\s*"inspector_port": 8083,?$/m);
@@ -672,15 +711,15 @@ describe("init", () => {
       env: {},
       interactive: true,
       expected:
-        "run `SUPABASE_EXPERIMENTAL_STACK=1 supabase init --force`.\nThat replaces supabase/config.jsonc, so only run it before you edit the file.",
+        "run `SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 supabase init --force`.\nThat replaces supabase/config.jsonc, so only run it before you edit the file.",
     },
     {
-      env: { SUPABASE_EXPERIMENTAL_STACK: "1" },
+      env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "1" },
       interactive: true,
       expected: "Experimental local stack enabled in supabase/config.jsonc",
     },
     { env: {}, interactive: false, expected: undefined },
-    { env: { SUPABASE_EXPERIMENTAL_STACK: "0" }, interactive: true, expected: undefined },
+    { env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "0" }, interactive: true, expected: undefined },
     {
       env: {},
       interactive: false,
@@ -725,13 +764,13 @@ describe("init", () => {
       name: "keeps --use-orioledb",
       flags: { useOrioledb: true },
       platform: undefined,
-      expected: "`SUPABASE_EXPERIMENTAL_STACK=1 supabase init --force --use-orioledb`",
+      expected: "`SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 supabase init --force --use-orioledb`",
     },
     {
       name: "uses PowerShell syntax on Windows",
       flags: {},
       platform: "win32" as const,
-      expected: "`$env:SUPABASE_EXPERIMENTAL_STACK=1; supabase init --force`",
+      expected: "`$env:SUPABASE_EXPERIMENTAL_STACK_ENABLED=1; supabase init --force`",
     },
   ])("stack note rerun command $name", ({ flags, platform, expected }) => {
     const tempDir = tempRoot.current;
@@ -758,30 +797,30 @@ describe("init", () => {
       yield* init({ ...BASE_INIT_FLAGS, interactive: false }).pipe(Effect.provide(layer));
 
       expect(out.stderrText).toContain(
-        `\`SUPABASE_EXPERIMENTAL_STACK=1 supabase init --force --workdir '${path.join(tempDir, "my project")}'\``,
+        `\`SUPABASE_EXPERIMENTAL_STACK_ENABLED=1 supabase init --force --workdir '${path.join(tempDir, "my project")}'\``,
       );
     }).pipe(Effect.provide(BunServices.layer));
   });
 
-  it.effect("keeps the established template when SUPABASE_EXPERIMENTAL_STACK=0", () => {
+  it.effect("keeps the established template when SUPABASE_EXPERIMENTAL_STACK_ENABLED=0", () => {
     const tempDir = tempRoot.current;
 
     return Effect.gen(function* () {
-      const { layer } = setup(tempDir, { env: { SUPABASE_EXPERIMENTAL_STACK: "0" } });
+      const { layer } = setup(tempDir, { env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "0" } });
 
       yield* init({ ...BASE_INIT_FLAGS, interactive: false }).pipe(Effect.provide(layer));
 
       const content = yield* readTextFile(tempDir, "supabase", "config.jsonc");
-      expect(content).not.toContain('"stack": true');
+      expect(parseJsonc(content)).not.toHaveProperty("experimental.stack");
       expect(content).toContain('"port": 54321');
     });
   });
 
-  it.effect("fails closed when SUPABASE_EXPERIMENTAL_STACK is not a boolean", () => {
+  it.effect("fails closed when SUPABASE_EXPERIMENTAL_STACK_ENABLED is not a boolean", () => {
     const tempDir = tempRoot.current;
 
     return Effect.gen(function* () {
-      const { layer } = setup(tempDir, { env: { SUPABASE_EXPERIMENTAL_STACK: "yes" } });
+      const { layer } = setup(tempDir, { env: { SUPABASE_EXPERIMENTAL_STACK_ENABLED: "yes" } });
 
       const exit = yield* init({ ...BASE_INIT_FLAGS, interactive: false }).pipe(
         Effect.provide(layer),
@@ -792,11 +831,11 @@ describe("init", () => {
       expect(Predicate.isTagged(error, "ExperimentalFeatureFlagError")).toBe(true);
       expect(error).toMatchObject({
         message:
-          'Invalid SUPABASE_EXPERIMENTAL_STACK="yes" (sets experimental.stack): expected true or false.',
+          'Invalid SUPABASE_EXPERIMENTAL_STACK_ENABLED="yes" (sets experimental.stack.enabled): expected true or false.',
       });
 
       expect(yield* renderFailureToStderr(exit)).toEqual([
-        'Invalid SUPABASE_EXPERIMENTAL_STACK="yes" (sets experimental.stack): expected true or false.\n',
+        'Invalid SUPABASE_EXPERIMENTAL_STACK_ENABLED="yes" (sets experimental.stack.enabled): expected true or false.\n',
         "Try rerunning the command with --debug to troubleshoot the error.\n",
       ]);
     });

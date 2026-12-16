@@ -8,12 +8,13 @@ import {
 } from "@supabase/stack/defaults";
 import {
   apiTlsContext,
+  type ListenAddress,
   type ServiceCreationInput as ServiceCreationType,
 } from "@supabase/stack/effect";
 import { type ArtifactSelection } from "@supabase/stack/internal/artifacts";
 import { Effect, Data, FileSystem, Option, Path, Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 
 import { CliConfigKeys, type AnyCliConfigKey } from "../config/cli-config-keys.ts";
 import { resolveConfigSubtree } from "../config/cli-config-subtree.ts";
@@ -62,10 +63,13 @@ import {
   KONG_LOCAL_TLS_KEY,
 } from "../commands/start/templates/kong-local-tls.ts";
 import { recordOrioleDbTelemetry } from "./db-image.ts";
+import { containerLoopbackRejection } from "./stack-listen-address.ts";
+import type { StackRuntime } from "./stack-runtime.ts";
 import {
-  resolveRemoteJwks,
-  resolveThirdPartyIssuerUrl,
-  thirdPartyIssuerUrlUnchecked,
+  resolveRemoteJwksSources,
+  resolveThirdPartyIssuers,
+  skippedRemoteJwksWarning,
+  thirdPartyIssuersUnchecked,
   toPublicJwk,
 } from "../shared/auth/jwks.ts";
 import {
@@ -95,14 +99,21 @@ interface StackStartConfig {
     stackId: string,
   ) => Effect.Effect<ReadonlyArray<ServiceCreationType>, StackConfigError>;
   readonly source: CliConfig;
+  /** The raw (post-`env()`) config document, for keys the decoded config cannot show as set. */
+  readonly document: Record<string, unknown> | undefined;
   /** Reads the PEM pair the API listener serves HTTPS with, when `[api.tls]` is enabled. */
   readonly apiTls: Effect.Effect<
     { readonly cert: string; readonly key: string } | undefined,
     StackConfigError
   >;
+  /** `[local] listen_address` (or its env override); `undefined` when neither sets it. */
+  readonly listenAddress: ListenAddress | undefined;
   readonly projectEnvValues: Readonly<Record<string, string>>;
   readonly originAt: CliConfigMaterialized["originAt"];
-  readonly remoteJwks: Effect.Effect<string | undefined, StackConfigError>;
+  /** Re-fetches remote JWKS for `functions serve`, warning about and skipping each issuer that fails. */
+  readonly remoteJwks: (
+    warn: (line: string) => Effect.Effect<void>,
+  ) => Effect.Effect<string | undefined, StackConfigError>;
   readonly keys: Effect.Effect<
     {
       readonly publishableKey?: string;
@@ -153,6 +164,8 @@ interface StackConfigOptions<E, R> {
   readonly frozen?: boolean;
   /** Marks `selection` as publishing the lock, so the local auth keys must validate before it runs. */
   readonly publishesLock?: boolean;
+  /** The runtime the command starts a stack on; Docker and Podman reject `listen_address = "127.0.0.1"` before `selection` runs. */
+  readonly runtime?: StackRuntime;
 }
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -191,6 +204,34 @@ const endpointKeysByServiceEndpoint: Readonly<Record<string, StackEndpointKey>> 
 /** The config key that sets a service endpoint's port, when the CLI exposes one. */
 export const stackEndpointKey = (service: string, endpoint: string): StackEndpointKey | undefined =>
   endpointKeysByServiceEndpoint[`${service}.${endpoint}`];
+
+/**
+ * The non-default `[local.services.database]` preload options for the database creation and the
+ * shadow cache key. Defaults are omitted so existing stacks keep their saved creation and cache key.
+ * The exclusions are deduplicated and sorted so a reordered list does not restart the database.
+ */
+export const stackPreloadOptions = (
+  config: Pick<CliConfig, "local"> | undefined,
+): {
+  readonly excludedPreloadLibraries?: ReadonlyArray<string>;
+  readonly plpgsqlCheckPreload?: "session";
+} => {
+  const database = config?.local?.services?.database;
+  const excluded = [...new Set(database?.exclude_preload_libraries)].sort();
+  return {
+    ...(excluded.length === 0 ? {} : { excludedPreloadLibraries: excluded }),
+    ...(database?.plpgsql_check_preload === "session" ? { plpgsqlCheckPreload: "session" } : {}),
+  };
+};
+
+/** Shared by the local database and every shadow, whose webhook setting can also come from flags. */
+export const stackPreloadConflict = (
+  excluded: ReadonlyArray<string> | undefined,
+  webhooksEnabled: boolean,
+): string | undefined =>
+  webhooksEnabled && excluded?.includes("pg_net") === true
+    ? "Database webhooks need pg_net; remove pg_net from local.services.database.exclude_preload_libraries or disable experimental.webhooks"
+    : undefined;
 
 export const stackMajorVersionKey: StackEndpointKey = CliConfigKeys.db.majorVersion;
 
@@ -269,6 +310,11 @@ const configValidationError = (config: CliConfig): string | undefined => {
     return "analytics.backend must be postgres for the experimental stack";
   if (config.db.major_version !== 15 && config.db.major_version !== 17)
     return "db.major_version must be 15 or 17 for the experimental stack";
+  const preloadConflict = stackPreloadConflict(
+    stackPreloadOptions(config).excludedPreloadLibraries,
+    config.experimental.webhooks?.enabled === true,
+  );
+  if (preloadConflict !== undefined) return preloadConflict;
 
   return undefined;
 };
@@ -312,6 +358,11 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
       const validationError = configValidationError(validatedConfig);
       if (validationError !== undefined)
         return yield* new StackConfigError({ message: validationError });
+      const loopback =
+        opts?.runtime === undefined || opts.runtime === "native"
+          ? undefined
+          : containerLoopbackRejection(validatedConfig.local?.listen_address);
+      if (loopback !== undefined) return yield* new StackConfigError(loopback);
       if (!resolvedConfig.hasConfigFile)
         yield* rejectFrozenWithoutConfig(projectRoot, opts?.frozen === true);
       const externalProviders = yield* Effect.try({
@@ -392,13 +443,11 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
         return pair;
       });
       const auth = validatedConfig.auth;
-      const issuer = yield* Effect.try({
-        try: () => {
-          const resolved = auth.enabled
-            ? resolveThirdPartyIssuerUrl(auth.third_party)
-            : thirdPartyIssuerUrlUnchecked(auth.third_party);
-          return resolved === undefined || resolved.length === 0 ? undefined : resolved;
-        },
+      const issuers = yield* Effect.try({
+        try: () =>
+          auth.enabled
+            ? resolveThirdPartyIssuers(auth.third_party)
+            : thirdPartyIssuersUnchecked(auth.third_party),
         catch: (cause) =>
           new StackConfigError({
             message: cause instanceof Error ? cause.message : String(cause),
@@ -459,20 +508,29 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
           Effect.provideService(Path.Path, path),
         ),
       );
-      const remoteJwks = Effect.gen(function* () {
-        return issuer === undefined
-          ? undefined
-          : encodeJwkArray(
-              yield* resolveRemoteJwks(issuer).pipe(
-                Effect.provide(FetchHttpClient.layer),
-                Effect.mapError((cause) => new StackConfigError({ message: cause.message })),
-                Effect.withSpan("StackConfig.fetchRemoteJwks"),
-              ),
-            );
-      });
+      const fetchRemoteJwks = <E extends { readonly message: string }>(
+        fetched: Effect.Effect<ReadonlyArray<unknown>, E, HttpClient.HttpClient>,
+      ) =>
+        Effect.gen(function* () {
+          return issuers.length === 0
+            ? undefined
+            : encodeJwkArray(
+                yield* fetched.pipe(
+                  Effect.provide(FetchHttpClient.layer),
+                  Effect.mapError((cause) => new StackConfigError({ message: cause.message })),
+                  Effect.withSpan("StackConfig.fetchRemoteJwks"),
+                ),
+              );
+        });
+      const remoteJwks = (warn: (line: string) => Effect.Effect<void>) =>
+        fetchRemoteJwks(
+          resolveRemoteJwksSources(issuers, (error, source) =>
+            warn(skippedRemoteJwksWarning(error, source)),
+          ),
+        );
       const keys = Effect.gen(function* () {
         const configuredKeys = yield* localKeys;
-        const refreshedRemoteJwks = yield* remoteJwks;
+        const refreshedRemoteJwks = yield* fetchRemoteJwks(resolveRemoteJwksSources(issuers));
         return {
           ...configuredKeys,
           ...(refreshedRemoteJwks === undefined ? {} : { remoteJwks: refreshedRemoteJwks }),
@@ -604,10 +662,12 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
         : stackArtifactSelection(validatedConfig.db).pipe(
             Effect.mapError((error) => new StackConfigError({ message: error.message })),
           );
+      const stackOptions = validatedConfig.experimental.stack;
+      const heapConfig = (heapMb: number | undefined) => (heapMb === undefined ? {} : { heapMb });
       const pgmetaCreation: ServiceCreationType = {
         service: "pgmeta",
         pin: selection.pgmeta,
-        config: {},
+        config: heapConfig(stackOptions?.pgmeta?.heap_mb),
         endpoints: { http: endpoint(undefined) },
       };
       const { template, notification } = validatedConfig.auth.email;
@@ -675,6 +735,7 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                 ...(jwtSecret === undefined ? {} : { jwtSecret }),
                 jwtExpiry: validatedConfig.auth.jwt_expiry,
                 settings: validatedConfig.db.settings,
+                ...stackPreloadOptions(validatedConfig),
                 healthTimeoutMs,
                 ...(rootKey === undefined ? {} : { rootKey: Redacted.make(rootKey) }),
               },
@@ -781,6 +842,7 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                       vectorEnabled: validatedConfig.storage.vector.enabled,
                       vectorMaxBuckets: validatedConfig.storage.vector.max_buckets,
                       vectorMaxIndexes: validatedConfig.storage.vector.max_indexes,
+                      ...heapConfig(stackOptions?.storage?.heap_mb),
                     },
                     endpoints: { http: endpoint(apiPort) },
                   } satisfies ServiceCreationType,
@@ -833,6 +895,7 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
                       apiExtraSearchPath: validatedConfig.api.extra_search_path.join(","),
                       apiMaxRows: validatedConfig.api.max_rows,
                       cliVersion: CLI_VERSION,
+                      ...heapConfig(stackOptions?.studio?.heap_mb),
                       ...(jwtSecret === undefined ? {} : { jwtSecret: Redacted.value(jwtSecret) }),
                       ...(validatedConfig.studio.openai_api_key === undefined
                         ? {}
@@ -866,7 +929,9 @@ export const loadStackConfig = Effect.fn("StackConfig.load")(
         selection,
         creations: createCreations,
         source: validatedConfig,
+        document,
         apiTls,
+        listenAddress: validatedConfig.local?.listen_address,
         projectEnvValues,
         originAt,
         remoteJwks,

@@ -50,7 +50,7 @@ export const feedbackDeleteCommand = Command.make("delete", config).pipe(
   Command.provide(commandRuntimeLayer(["feedback", "delete"])),
   Command.provide(telemetryStateLayer),
   // `Layer.provide` does not share to siblings: the handler and the feedback
-  // client each get their own cli-config provision (CLI Agent Guide invariant 5).
+  // client each get their own cli-config provision.
   Command.provide(commandFeedbackClientLayer),
   Command.provide(feedbackCliConfigLayer),
   withTargetPolicy({ group: "account", consent: "no" }),
