@@ -153,6 +153,7 @@ export function detailRows(
   return drawBlocks([
     {
       _tag: "Details",
+      indent: GUTTER.length,
       labelWidth,
       rows: rows.map(([label, value, truncate]) => ({
         label,

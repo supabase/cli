@@ -30,6 +30,9 @@ import { readPointer } from "./api-command-pointer.ts";
 import { definitionOf, type ApiRequestPreview } from "./api-command-request.ts";
 import { escapeControlCharacters } from "../../shared/output/escape-control-characters.ts";
 import { renderDryRunText, renderResponseText } from "./api-command.format.ts";
+import { responseBlocks } from "./api-command.view.ts";
+import { nextLookOn } from "../../shared/output/look.ts";
+import { drawBlocks } from "../../ui/active.ts";
 import {
   ApiCommandNetworkError,
   ApiCommandOperationFailedError,
@@ -388,7 +391,9 @@ export const writeApiResponse = Effect.fnUntraced(function* (
       const lines = text.endsWith("\n") ? text.slice(0, -1) : text;
       return yield* output.raw(`${lines.split("\n").map(escapeControlCharacters).join("\n")}\n`);
     }
-    return yield* output.raw(renderResponseText(parsed.value));
+    if (!nextLookOn(process.stdout)) return yield* output.raw(renderResponseText(parsed.value));
+    const now = yield* Clock.currentTimeMillis;
+    return yield* output.raw(drawBlocks(responseBlocks(parsed.value, now)));
   }
   if (Option.isNone(parsed)) return yield* invalidJsonResponse(accepted);
   return format === "json"

@@ -15,6 +15,7 @@ export const Block = Schema.Union([
   Schema.TaggedStruct("Status", { glyph: GlyphCell, lines: Schema.Array(Rich) }),
   Schema.TaggedStruct("Lines", { lines: Schema.Array(Indented) }),
   Schema.TaggedStruct("Details", {
+    indent: Schema.Finite,
     labelWidth: Schema.Finite,
     rows: Schema.Array(Schema.Struct({ label: Schema.String, value: Rich })),
   }),
@@ -26,6 +27,7 @@ export const Block = Schema.Union([
     guidance: Schema.Array(Indented),
   }),
   Schema.TaggedStruct("Table", {
+    indent: Schema.Finite,
     headers: Schema.Array(Schema.String),
     widths: Schema.Array(Schema.Finite),
     rows: Schema.Array(Schema.Array(Rich)),
@@ -68,8 +70,9 @@ const Columns = <Msg>(
   h: Terminal.H<Msg>,
   cells: ReadonlyArray<Rich>,
   widths: ReadonlyArray<number>,
+  indent: number,
 ) =>
-  h.box.style({ flexDirection: "row", paddingLeft: GUTTER }).children(
+  h.box.style({ flexDirection: "row", paddingLeft: indent }).children(
     cells.map((cell, index) => {
       const width = widths[index];
       return h.box
@@ -94,7 +97,7 @@ const view = <Msg>(h: Terminal.H<Msg>, block: Block) => {
       return block.lines.map((line) => Row(h, line));
     case "Details":
       return block.rows.map(({ label, value }) =>
-        Columns(h, [[{ text: label }], value], [block.labelWidth]),
+        Columns(h, [[{ text: label }], value], [block.labelWidth], block.indent),
       );
     case "NextStep":
       return [
@@ -118,8 +121,9 @@ const view = <Msg>(h: Terminal.H<Msg>, block: Block) => {
           h,
           block.headers.map((header) => [{ text: header, tone: "info", bold: true }]),
           widths,
+          block.indent,
         ),
-        ...block.rows.map((row) => Columns(h, row, widths)),
+        ...block.rows.map((row) => Columns(h, row, widths, block.indent)),
       ];
     }
   }

@@ -16,6 +16,8 @@ import type { HostedMutationConsent } from "./hosted-consent.token.ts";
 import { ignoredYesFiles, resolveHostedYes } from "./hosted-consent.yes.ts";
 import { statusLine } from "../../shared/output/gutter.ts";
 import { nextLookOn } from "../../shared/output/look.ts";
+import { GUTTER } from "../../shared/output/gutter.ts";
+import { drawBlocks } from "../../ui/active.ts";
 
 export interface HostedMutationRequest {
   /** An imperative, sentence-case phrase with no trailing period, such as "Apply 3 migrations". */
@@ -73,7 +75,20 @@ const ask = Effect.fnUntraced(function* (
 ) {
   const output = yield* Output;
   if (request.details !== undefined && request.details.length > 0) {
-    yield* output.raw(`${request.details.join("\n")}\n`, "stderr");
+    yield* output.raw(
+      output.format === "text" && nextLookOn(process.stderr)
+        ? drawBlocks([
+            {
+              _tag: "Lines",
+              lines: [...request.details, ""].map((detail) => ({
+                indent: GUTTER.length,
+                text: detail === "" ? [] : [{ text: detail }],
+              })),
+            },
+          ])
+        : `${request.details.join("\n")}\n`,
+      "stderr",
+    );
   }
   if (request.confirm === undefined) {
     return yield* output.promptConfirm(`${request.action}${onTarget}?`, { defaultValue });

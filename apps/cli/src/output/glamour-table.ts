@@ -249,7 +249,7 @@ function renderTerminalTable(
       return styleCell(fitted, kinds[index]);
     }),
   );
-  return `\n${drawBlocks([{ _tag: "Table", headers, widths, rows }])}`;
+  return `\n${drawBlocks([{ _tag: "Table", indent: TERMINAL_INDENT.length, headers, widths, rows }])}`;
 }
 
 /**
