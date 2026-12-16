@@ -21,7 +21,7 @@ import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
 import type { BranchesUpdateFlags } from "./update.command.ts";
-import { branchesUpdate } from "./update.handler.ts";
+import { runBranchesUpdate } from "./update.test-helper.ts";
 import { YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { classifyCliCauseActionability } from "../../../shared/telemetry/error-actionability.ts";
@@ -165,7 +165,7 @@ describe("branches update integration", () => {
   it.effect("updates a branch with --name and emits 'Updated preview branch:' to stderr", () => {
     const { layer, out, api } = setup();
     return Effect.gen(function* () {
-      yield* branchesUpdate({
+      yield* runBranchesUpdate({
         ...baseFlags,
         branchId: Option.some(BRANCH_UUID),
         name: Option.some("renamed"),
@@ -188,7 +188,7 @@ describe("branches update integration", () => {
   it.effect("includes optional flags in body only when set", () => {
     const { layer, api } = setup();
     return Effect.gen(function* () {
-      yield* branchesUpdate({
+      yield* runBranchesUpdate({
         ...baseFlags,
         branchId: Option.some(BRANCH_UUID),
         name: Option.some("rename-x"),
@@ -214,7 +214,7 @@ describe("branches update integration", () => {
   it.effect("sends `persistent: false` when --persistent is explicitly false (demote)", () => {
     const { layer, api } = setup();
     return Effect.gen(function* () {
-      yield* branchesUpdate({
+      yield* runBranchesUpdate({
         ...baseFlags,
         branchId: Option.some(BRANCH_UUID),
         persistent: Option.some(false),
@@ -227,7 +227,7 @@ describe("branches update integration", () => {
   it.effect("omits `persistent` from body when the flag is absent (default)", () => {
     const { layer, api } = setup();
     return Effect.gen(function* () {
-      yield* branchesUpdate({
+      yield* runBranchesUpdate({
         ...baseFlags,
         branchId: Option.some(BRANCH_UUID),
       });
@@ -240,14 +240,15 @@ describe("branches update integration", () => {
   it.effect("emits success event for --output-format=json", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
-      yield* branchesUpdate({
+      yield* runBranchesUpdate({
         ...baseFlags,
         branchId: Option.some(BRANCH_UUID),
         name: Option.some("renamed"),
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ name: "renamed" });
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
+        name: "renamed",
+        message: "Updated preview branch",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -255,7 +256,7 @@ describe("branches update integration", () => {
     const { layer } = setup({ patchStatus: 500 });
     return Effect.gen(function* () {
       const exit = yield* Effect.exit(
-        branchesUpdate({ ...baseFlags, branchId: Option.some(BRANCH_UUID) }),
+        runBranchesUpdate({ ...baseFlags, branchId: Option.some(BRANCH_UUID) }),
       );
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit)) {
@@ -269,7 +270,7 @@ describe("branches update integration", () => {
   it.effect("writes linked-project cache + telemetry state on success", () => {
     const { layer, telemetry, cache } = setupTracked();
     return Effect.gen(function* () {
-      yield* branchesUpdate({
+      yield* runBranchesUpdate({
         ...baseFlags,
         branchId: Option.some(BRANCH_UUID),
         name: Option.some("renamed"),
@@ -282,7 +283,7 @@ describe("branches update integration", () => {
   it.effect("writes linked-project cache + telemetry state on failure", () => {
     const { layer, telemetry, cache } = setupTracked({ patchStatus: 500 });
     return Effect.gen(function* () {
-      yield* Effect.exit(branchesUpdate({ ...baseFlags, branchId: Option.some(BRANCH_UUID) }));
+      yield* Effect.exit(runBranchesUpdate({ ...baseFlags, branchId: Option.some(BRANCH_UUID) }));
       expect(telemetry.flushed).toBe(true);
       expect(cache.cached).toBe(true);
     }).pipe(Effect.provide(layer));
@@ -316,7 +317,7 @@ describe("branches update integration", () => {
 
       return Effect.gen(function* () {
         const error = yield* Effect.flip(
-          branchesUpdate({
+          runBranchesUpdate({
             ...baseFlags,
             branchId: Option.some(BRANCH_REF),
             persistent: Option.some(true),
@@ -336,7 +337,10 @@ describe("branches update integration", () => {
           exact: true,
         });
         expect(out.stderrText).not.toContain("Plans and add-ons:");
-        expect(analytics.captured).toHaveLength(0);
+        expect(analytics.captured.map(({ event }) => event)).toEqual([
+          "cli_upgrade_suggested",
+          "cli_command_executed",
+        ]);
       }).pipe(Effect.provide(layer));
     },
   );
@@ -357,7 +361,7 @@ describe("branches update integration", () => {
 
     return Effect.gen(function* () {
       const exit = yield* Effect.exit(
-        branchesUpdate({
+        runBranchesUpdate({
           ...baseFlags,
           branchId: Option.some(BRANCH_REF),
           persistent: Option.some(true),
@@ -369,7 +373,7 @@ describe("branches update integration", () => {
       }
       expect(sequence(api.requests)).toEqual([`PATCH ${API}/v1/branches/${BRANCH_REF}`]);
       expect(out.stderrText).not.toContain("Plans and add-ons:");
-      expect(analytics.captured).toHaveLength(0);
+      expect(analytics.captured.map(({ event }) => event)).toEqual(["cli_command_executed"]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -420,7 +424,7 @@ describe("branches update integration", () => {
         const cachePath = `${tempRoot.current}/supabase/.temp/linked-project.json`;
         expect(yield* fs.exists(cachePath)).toBe(false);
 
-        yield* branchesUpdate({ ...baseFlags, name: Option.some("renamed") });
+        yield* runBranchesUpdate({ ...baseFlags, name: Option.some("renamed") });
 
         expect(sequence(api.requests)).toEqual([
           `GET ${API}/v1/projects`,
@@ -447,7 +451,7 @@ describe("branches update integration", () => {
 describeHostedConsent("branches update", {
   api: apiOptions({}),
   invoke: () => ({
-    run: branchesUpdate({
+    run: runBranchesUpdate({
       ...baseFlags,
       branchId: Option.some(BRANCH_UUID),
       name: Option.some("renamed"),

@@ -77,6 +77,15 @@ omit `-o yaml` and already include `target`, so they need no adjustment.
 For `json/unlinked` and `stream-json/unlinked`, the verifier expects the `suggestion` field
 added to `ProjectRefNotLinkedError` in #8116. All other fields match the original captures.
 
+## Approved Branch Selector Failure Difference (CLI-3409)
+
+For `branches update`, `pause`, and `unpause`, a 403 with `--output-format json` or
+`stream-json` and `-o json|yaml|toml|env` gains only a leading `target` field, as approved
+[in the parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-72abec34).
+Without `-o`, or with `-o pretty`, the historical error already includes `target`.
+Both scenarios compare the remaining error bytes, stderr, exit status, and request order
+against captures from the pre-migration revision.
+
 ## Approved `migration new` difference (CLI-3118)
 
 The historical `migration new` capture stays unchanged. For `json/invalid-name` and

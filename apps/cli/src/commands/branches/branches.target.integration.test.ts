@@ -10,9 +10,9 @@ import { runBranchesDelete } from "./delete/delete.test-helper.ts";
 import { branchesDisable } from "./disable/disable.handler.ts";
 import { branchesGet } from "./get/get.handler.ts";
 import { branchesListDelivery } from "./list/list.command.ts";
-import { branchesPause } from "./pause/pause.handler.ts";
-import { branchesUnpause } from "./unpause/unpause.handler.ts";
-import { branchesUpdate } from "./update/update.handler.ts";
+import { runBranchesPause } from "./pause/pause.test-helper.ts";
+import { runBranchesUnpause } from "./unpause/unpause.test-helper.ts";
+import { runBranchesUpdate } from "./update/update.test-helper.ts";
 
 const BRANCH_UUID = "11111111-1111-4111-8111-111111111111";
 const BRANCH_PROJECT_REF = "cccccccccccccccccccc";
@@ -98,7 +98,7 @@ describeHostedTargetSelection("branches update", {
   operands: ["feat-x", "--persistent"],
   respond: respondWithBranch(BRANCH_UUID),
   run: (flags) =>
-    branchesUpdate({
+    runBranchesUpdate({
       ...flags,
       branchId: Option.some("feat-x"),
       name: Option.none(),
@@ -120,14 +120,14 @@ describeHostedTargetSelection("branches pause", {
   mode: "parent",
   operands: ["feat-x"],
   respond: respondWithBranch(BRANCH_PROJECT_REF),
-  run: (flags) => branchesPause({ ...flags, name: Option.some("feat-x") }),
+  run: (flags) => runBranchesPause({ ...flags, name: Option.some("feat-x") }),
 });
 
 describeHostedTargetSelection("branches unpause", {
   mode: "parent",
   operands: ["feat-x"],
   respond: respondWithBranch(BRANCH_PROJECT_REF),
-  run: (flags) => branchesUnpause({ ...flags, name: Option.some("feat-x") }),
+  run: (flags) => runBranchesUnpause({ ...flags, name: Option.some("feat-x") }),
 });
 
 describeHostedTargetSelection("branches disable", {

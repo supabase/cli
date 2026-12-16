@@ -1,4 +1,5 @@
 import { dbAdvisors, dbLint } from "./db-diagnostics.scenario.ts";
+import { branchesSelector, branchesSelectorFailures } from "./branches-selector.scenario.ts";
 import { branchesDelete } from "./branches-delete.scenario.ts";
 import {
   functionsDeploy,
@@ -34,6 +35,8 @@ import { whoami } from "./whoami.scenario.ts";
 
 export const scenarios: readonly Scenario[] = [
   branchesDelete,
+  branchesSelector,
+  branchesSelectorFailures,
   dbAdvisors,
   dbLint,
   functionsDelete,

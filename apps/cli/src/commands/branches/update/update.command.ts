@@ -1,3 +1,4 @@
+import { Effect, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -7,9 +8,22 @@ import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { branchPrompt } from "../branches.prompt.ts";
 import { branchRef } from "../../../command-internal/branch-ref.resolver.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import {
+  withManagedHandler,
+  type V3ResultEncodeContext,
+  type ResultReadyContext,
+} from "../../../command-internal/command-executor.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
+import { encodeEnv, encodeSortedJson } from "../../../command-internal/output.encoders.ts";
+import {
+  encodeStructToml,
+  encodeStructYaml,
+} from "../../../command-internal/struct-output.encoders.ts";
+import { BRANCH_RESPONSE_SHAPE } from "../branches.response-shape.ts";
+import { renderBranchesListTable } from "../branches.format.ts";
+import { OutputFlag } from "../../../command-internal/global-flags.ts";
+import { Option } from "effect";
 import { branchesUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
@@ -52,6 +66,45 @@ const config = {
 
 export type BranchesUpdateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+type BranchResult = Effect.Success<ReturnType<typeof branchesUpdate>>;
+export const branchesUpdateDeclaration = {
+  config,
+  output: Schema.Record(Schema.String, Schema.Unknown),
+  handler: branchesUpdate,
+  resolveProject: (flags: BranchesUpdateFlags) => resolveProjectTarget(flags, { parent: true }),
+  hooks: {
+    onResultReady: (_: BranchResult, { ux }: ResultReadyContext) =>
+      Effect.gen(function* () {
+        const flag = Option.getOrUndefined(Option.flatten(yield* Effect.serviceOption(OutputFlag)));
+        yield* ux.writeStderrLine("Updated preview branch:", {
+          suppressInMachineMode: !(
+            flag === "json" ||
+            flag === "yaml" ||
+            flag === "toml" ||
+            flag === "env"
+          ),
+        });
+      }),
+    onV3ResultEncode: (
+      { hookData }: BranchResult,
+      { format, outputFlag }: V3ResultEncodeContext,
+    ) => {
+      switch (outputFlag) {
+        case "json":
+          return encodeSortedJson(hookData);
+        case "yaml":
+          return encodeStructYaml(hookData, BRANCH_RESPONSE_SHAPE);
+        case "toml":
+          return encodeStructToml(hookData, BRANCH_RESPONSE_SHAPE);
+        case "env":
+          return encodeEnv(hookData) + "\n";
+        default:
+          return format === "text" ? renderBranchesListTable([hookData]) : undefined;
+      }
+    },
+  },
+};
+
 export const branchesUpdateCommand = Command.make("update", config).pipe(
   Command.withDescription("Update a preview branch by its name or ID."),
   Command.withShortDescription("Update a preview branch"),
@@ -68,9 +121,9 @@ export const branchesUpdateCommand = Command.make("update", config).pipe(
       linkedProjectCache,
     ),
   ),
-  Command.withHandler((flags) =>
-    branchesUpdate(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["branches", "update"])),
+  withManagedHandler({
+    ...branchesUpdateDeclaration,
+    runtime: managementApiRuntime(["branches", "update"]),
+  }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
 );
