@@ -1,8 +1,11 @@
 /* oxlint-disable effecttsgo/global-console, effecttsgo/async-function, effecttsgo/node-builtin-import, effecttsgo/process-env, effecttsgo/new-promise -- standalone Bun dev script for the output gallery, not CLI runtime code */
 /* Builds a single HTML page from the records written by an e2e run with CLI_GALLERY_DIR set.
-   Usage: bun scripts/gallery.ts <records-dir> <out.html> */
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+   Usage: bun scripts/gallery.ts <records-dir> <out.html> [--write-changes]
+   Reads gallery-changes.json (or GALLERY_CHANGES) to show what the next look changes;
+   --write-changes saves the patterns detected in these records back into that file. */
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { type ChangesFile, type TextRecord, detectChanges } from "./gallery-changes.ts";
 
 /** Width of the pseudo-terminal the gallery captures in; override with GALLERY_COLUMNS. */
 const GALLERY_COLUMNS = Number(process.env["GALLERY_COLUMNS"]) || 160;
@@ -246,6 +249,18 @@ class Terminal {
     }
   }
 
+  /** The screen as plain text, for comparing the two looks. */
+  toText(): string {
+    const out = this.lines.map((l) =>
+      l
+        .map((cell) => (cell.style.hidden ? " " : cell.ch))
+        .join("")
+        .trimEnd(),
+    );
+    while (out.length > 0 && out[out.length - 1] === "") out.pop();
+    return out.join("\n");
+  }
+
   toHtml(): string {
     const out = this.lines.map((l) => {
       let html = "";
@@ -294,6 +309,12 @@ function renderTty(raw: string): string {
   const t = new Terminal(GALLERY_COLUMNS, 50);
   t.write(raw);
   return t.toHtml();
+}
+
+function ttyText(raw: string): string {
+  const t = new Terminal(GALLERY_COLUMNS, 50);
+  t.write(raw);
+  return t.toText();
 }
 
 /* ---------- page ---------- */
@@ -394,7 +415,9 @@ function commandOf(rec: GalleryRecord): string {
   return (rec.suite || rec.file).replace(/:/g, " ");
 }
 
-const [recordsDir, outFile] = process.argv.slice(2);
+const cliArgs = process.argv.slice(2);
+const writeChanges = cliArgs.includes("--write-changes");
+const [recordsDir, outFile] = cliArgs.filter((a) => !a.startsWith("--"));
 if (!recordsDir || !outFile) {
   console.error("usage: bun scripts/gallery.ts <records-dir> <out.html>");
   process.exit(1);
@@ -451,10 +474,92 @@ const renderNav = (node: NavNode, depth: number): string =>
     )
     .join("\n");
 const nav = renderNav(navRoot, 0);
+
+/* ---------- what the next look changes ---------- */
+
+const changesPath =
+  process.env["GALLERY_CHANGES"] ?? join(import.meta.dir, "..", "gallery-changes.json");
+const changesFile: ChangesFile | null = existsSync(changesPath)
+  ? (JSON.parse(readFileSync(changesPath, "utf8")) as ChangesFile)
+  : null;
+const textRecords: TextRecord[] = records
+  .filter((r) => kindOf(r.args) === "interactive" && r.ttyNext !== undefined && !r.tty.error)
+  .map((r) => ({
+    command: commandOf(r),
+    args: r.args,
+    current: ttyText(r.tty.stdout),
+    next: ttyText(r.ttyNext!.stdout),
+    currentExit: r.tty.exitCode,
+    nextExit: r.ttyNext!.exitCode,
+  }));
+const detected = changesFile ? detectChanges(changesFile, textRecords) : new Map();
+const patternById = new Map((changesFile?.patterns ?? []).map((p) => [p.id, p]));
+const notesOf = (command: string) => changesFile?.commands[command]?.notes ?? [];
+
+if (changesFile && writeChanges) {
+  const commands: ChangesFile["commands"] = {};
+  for (const command of [...detected.keys()].sort((a, b) => a.localeCompare(b))) {
+    const d = detected.get(command)!;
+    commands[command] = { patterns: d.patterns, gained: d.gained, notes: notesOf(command) };
+  }
+  writeFileSync(changesPath, `${JSON.stringify({ ...changesFile, commands }, null, 2)}\n`);
+  console.log(`wrote ${changesPath}: ${Object.keys(commands).length} commands`);
+}
+
+const chip = (id: string, isNew: boolean) => {
+  const p = patternById.get(id);
+  if (!p) return "";
+  return `<a class="chip ${p.kind}" href="#p-${id}" data-to-changes title="${esc(p.description)}">${esc(p.name)}${isNew ? "<b>new</b>" : ""}</a>`;
+};
+
+function changesBox(command: string): string {
+  const d = detected.get(command);
+  const notes = notesOf(command);
+  if (!d && notes.length === 0) return "";
+  const ids: string[] = d?.patterns ?? [];
+  const chips = ids.map((id) => chip(id, d!.gained.includes(id))).join("");
+  const list = notes.length ? `<ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : "";
+  return `<div class="changes"><div class="changes-label">What changed in the next look</div><div class="chips">${chips}</div>${list}</div>`;
+}
+
+function changesSummary(): string {
+  if (!changesFile) return "";
+  const usage = (id: string) =>
+    [...detected]
+      .filter(([, d]) => d.patterns.includes(id))
+      .map(([command, d]) => ({ command, d }));
+  const link = (command: string, isNew: boolean, cards: number) =>
+    `<a href="#${sectionId(command)}" data-to-interactive class="${isNew ? "new" : ""}" title="${cards} card${cards === 1 ? "" : "s"}">${esc(command)}${isNew ? "<b>new</b>" : ""}</a>`;
+  const block = (p: (typeof changesFile.patterns)[number]) => {
+    const used = usage(p.id);
+    const gained = used.filter(({ d }) => d.gained.includes(p.id)).length;
+    const cards = used.reduce((n, { d }) => n + (d.counts[p.id] ?? 0), 0);
+    const counts = `${used.length} command${used.length === 1 ? "" : "s"} · ${cards} card${cards === 1 ? "" : "s"}${p.trackGained ? ` · new for ${gained}` : ""}`;
+    return `<div class="pattern ${p.kind}" id="p-${p.id}"><h3>${esc(p.name)} <span>${counts}</span></h3><p>${esc(p.description)}</p>
+<div class="ba"><div><div class="look-label">Current</div><pre class="raw">${esc(p.before)}</pre></div><div><div class="look-label">Next</div><pre class="raw">${esc(p.after)}</pre></div></div>
+<div class="cmds">${used.map(({ command, d }) => link(command, d.gained.includes(p.id), d.counts[p.id] ?? 0)).join("")}</div></div>`;
+  };
+  const standards = changesFile.patterns.filter((p) => p.kind === "standard");
+  const gaps = changesFile.patterns.filter((p) => p.kind === "gap");
+  const byCommand = [...groups.keys()]
+    .filter((c) => detected.has(c))
+    .map((c) => {
+      const d = detected.get(c)!;
+      const notes = notesOf(c);
+      return `<div class="by-command"><a href="#${sectionId(c)}" data-to-interactive>${esc(c)}</a><div class="chips">${d.patterns.map((id: string) => chip(id, d.gained.includes(id))).join("")}</div>${notes.length ? `<ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`;
+    })
+    .join("\n");
+  return `<section id="s-changes" class="changes-summary"><h2>What the next look changes</h2>
+<p class="intro">${standards.length} new standards and ${gaps.length} known gaps, found by comparing the current and next looks card by card. <b>new</b> marks commands where the current look did not do this at all.</p>
+<h3 class="group">Standards</h3>${standards.map(block).join("\n")}
+<h3 class="group">Gaps still to close</h3>${gaps.map(block).join("\n")}
+<h3 class="group">By command</h3>${byCommand}</section>`;
+}
+
 const sections = [...groups]
   .map(
     ([suite, recs]) =>
-      `<section id="${sectionId(suite)}"><h2>${esc(suite)}</h2><div class="grid">${recs.map(card).join("\n")}</div></section>`,
+      `<section id="${sectionId(suite)}"><h2>${esc(suite)}</h2>${changesBox(suite)}<div class="grid">${recs.map(card).join("\n")}</div></section>`,
   )
   .join("\n");
 
@@ -524,6 +629,27 @@ body[data-term=macos] pre{padding:0 10px 6px}
 details{margin-top:8px}summary{cursor:pointer;color:var(--faint);font-size:11px}
 .label{color:var(--faint);font-size:11px;margin:6px 0 2px}
 pre.raw{background:var(--term-bg);border-radius:6px;padding:10px 12px;max-height:300px}
+.changes{margin:0 0 8px;padding:12px 14px;border:1px solid var(--rule);border-radius:8px;background:var(--panel)}
+.changes-label{font-size:11px;color:var(--faint);margin-bottom:6px}
+.changes ul,.by-command ul{margin:8px 0 0;padding-left:18px;color:var(--text)}.changes li,.by-command li{margin:2px 0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12px;padding:2px 8px;border-radius:10px;background:var(--kind-bg);color:var(--kind);text-decoration:none;white-space:nowrap}
+.chip.gap{background:var(--warn-bg);color:var(--warn)}
+.chip b,.cmds b{font-size:10px;font-weight:700;margin-left:5px;padding:0 4px;border-radius:4px;background:var(--ok-bg);color:var(--ok);text-transform:uppercase}
+.changes-summary h3.group{margin:40px 0 4px;font-size:15px}
+.changes-summary .intro{color:var(--muted)}
+.pattern{padding:18px 0;border-top:1px solid var(--rule);scroll-margin-top:56px}
+.pattern h3{margin:0 0 4px;font-size:14px}.pattern h3 span{font-weight:400;color:var(--faint);font-size:12px;margin-left:8px}
+.pattern p{margin:0 0 8px;color:var(--muted);max-width:80ch}
+.pattern .ba{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.pattern .ba pre{max-height:none}
+.cmds{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:10px;font:12px ui-monospace,Menlo,monospace}
+.cmds a{color:var(--muted);text-decoration:none}.cmds a:hover{color:var(--text)}
+.by-command{padding:10px 0;border-top:1px solid var(--rule)}
+.by-command>a{display:inline-block;margin-bottom:6px;color:var(--accent);font:600 13px ui-monospace,Menlo,monospace;text-decoration:none}
+body:not([data-filter=changes]) .changes-summary{display:none}
+body[data-filter=changes] main section:not(.changes-summary){display:none}
+body[data-filter=json] .changes,body[data-filter=help] .changes{display:none}
 ${["interactive", "json", "help"].map((k) => `body[data-filter=${k}] .card:not([data-kind=${k}]),body[data-filter=${k}] section:not(:has(.card[data-kind=${k}])){display:none}`).join("\n")}
 </style></head><body data-filter="interactive">
 <nav><input id="find" placeholder="Filter commands" autocomplete="off">
@@ -535,11 +661,13 @@ ${nav}</nav>
 <button data-f="json">JSON (${jsonCount})</button>
 <button data-f="help">--help (${count("help")})</button>
 <button data-f="all">All (${records.length})</button>
+${changesFile ? `<button data-f="changes">What changed (${changesFile.patterns.filter((p) => p.kind === "standard").length})</button>` : ""}
 <span class="count">${GALLERY_COLUMNS}-column terminal, current and next looks</span>
 <button id="sets" title="Switch the next look's glyphs, colours, spinner and picker">Style: ours</button>
 <button id="termstyle" title="Switch terminal style">Warp / Terminal</button>
 <button id="theme" title="Switch light or dark">Light / dark</button>
 </div>
+${changesSummary()}
 ${sections}
 </main>
 <script>
@@ -572,7 +700,12 @@ links.get(current)?.scrollIntoView({block:'nearest'});
 if(location.hash!=='#'+current)history.replaceState(null,'','#'+current);};
 addEventListener('scroll',()=>{if(!queued){queued=true;requestAnimationFrame(spy);}},{passive:true});
 addEventListener('resize',spy);
-document.querySelectorAll('.bar button[data-f]').forEach(b=>b.onclick=()=>{document.body.dataset.filter=b.dataset.f;document.querySelectorAll('.bar button[data-f]').forEach(x=>x.classList.toggle('on',x===b));syncNav();current=null;spy();});
+const setFilter=(f)=>{document.body.dataset.filter=f;document.querySelectorAll('.bar button[data-f]').forEach(x=>x.classList.toggle('on',x.dataset.f===f));syncNav();current=null;spy();};
+document.querySelectorAll('.bar button[data-f]').forEach(b=>b.onclick=()=>{setFilter(b.dataset.f);if(b.dataset.f==='changes')scrollTo(0,0);});
+// Chips open the pattern in the summary; summary links open the command's cards.
+const jump=(f,e,a)=>{e.preventDefault();if(document.body.dataset.filter!==f&&!(f==='interactive'&&document.body.dataset.filter==='all'))setFilter(f);document.getElementById(a.getAttribute('href').slice(1))?.scrollIntoView();};
+document.querySelectorAll('a[data-to-changes]').forEach(a=>a.onclick=(e)=>jump('changes',e,a));
+document.querySelectorAll('a[data-to-interactive]').forEach(a=>a.onclick=(e)=>jump('interactive',e,a));
 syncNav();spy();
 </script>
 </body></html>`;
