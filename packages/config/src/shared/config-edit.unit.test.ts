@@ -1153,7 +1153,7 @@ verify_jwt = true
 
 [functions.hello.static]
 files = ["a"]
-
+# A comment that should be keep
 [functions.other]
 verify_jwt = false
 
@@ -1167,6 +1167,7 @@ port = 54322
     expect(text).toBe(`# top
 project_id = "demo"
 
+# A comment that should be keep
 [functions.other]
 verify_jwt = false
 
