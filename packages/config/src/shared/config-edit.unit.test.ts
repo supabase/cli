@@ -1347,6 +1347,22 @@ port = 1
 `);
   });
 
+  test("keeps a comment between properties when removing a property that shares its line", () => {
+    const source = `{ "functions": { "a": { "enabled": true }, /* b is the billing fn */ "b": { "enabled": true } } }\n`;
+    const { text } = applied(
+      applyConfigEdits(source, "json", [{ path: ["functions", "a"], remove: true }]),
+    );
+    expect(text).toBe(`{ "functions": { /* b is the billing fn */ "b": { "enabled": true } } }\n`)
+  });
+
+  test("removes the only property of a one-line object that has a trailing comma", () => {
+    const source = `{ functions": { "hello-world": { "enabled": true }, } }\n`;
+    const { text } = applied(
+      applyConfigEdits(source, "json", [{ path: ["functions", "hello-world"], remove: true }]),
+    );
+    expect(text).toBe(`{ "functions": {} }\n`)
+  });
+
   test("removes the only dotted key under an explicit table, by its table or by the key", () => {
     for (const path of [
       ["functions", "hello"],
