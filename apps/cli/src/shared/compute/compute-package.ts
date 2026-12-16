@@ -39,7 +39,7 @@ interface PackagedCompute {
    */
   readonly excludedCount: number;
   /**
-   * Whether `relativePath`, spelled exactly as given, reaches a regular file inside the archive,
+   * Whether `relativePath`, spelled as given, reaches a regular file inside the archive,
    * following any symlinks the archive stores, in the path or at its end.
    */
   readonly containsFile: (relativePath: string) => boolean;
