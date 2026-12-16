@@ -1,5 +1,5 @@
 import { CliOutput } from "effect/cli";
-import { withDeprecatedDescriptions } from "./subcommand-help.ts";
+import { normalizeHelpDoc, withDeprecatedDescriptions } from "./subcommand-help.ts";
 import { supportsColor, type ColorStream } from "../../command-internal/colors.ts";
 import { withHelpMarkdown } from "./help-markdown.ts";
 import { withFlagDefaults } from "./flag-defaults-help.ts";
@@ -42,7 +42,8 @@ export function textCliOutputFormatter(
 
   return {
     ...base,
-    formatHelpDoc: (doc) => {
+    formatHelpDoc: (rawDoc) => {
+      const doc = normalizeHelpDoc(rawDoc);
       const labeled = withDeprecatedDescriptions(doc, context?.rootCommand);
       const colors = supportsColor(stream, !agentMode);
       const help = CliOutput.defaultFormatter({ colors });

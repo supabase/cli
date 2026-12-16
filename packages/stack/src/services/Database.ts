@@ -813,7 +813,9 @@ export const makeDatabase = (
                 Effect.gen(function* () {
                   const [, stdout, stderr, code] = yield* Effect.all(
                     [
-                      Stream.empty.pipe(Stream.run(child.stdin)),
+                      // Ending stdin only sends EOF. The engine may already have closed its end
+                      // (Podman does), so a failed close changes nothing: the exit code decides.
+                      Stream.empty.pipe(Stream.run(child.stdin), Effect.ignore),
                       child.stdout.pipe(
                         Stream.decodeText,
                         Stream.runFold(

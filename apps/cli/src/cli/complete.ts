@@ -7,7 +7,7 @@ import type { Command, Param, Primitive } from "effect/cli";
 import type { PlatformError } from "effect/PlatformError";
 import process from "node:process";
 import { deprecatedShortDescription } from "../command-internal/command-access-policy.ts";
-import { OutputFlag } from "../command-internal/global-flags.ts";
+import { CompletionsFlag, OutputFlag } from "../command-internal/global-flags.ts";
 import { outputFlagValues } from "../command-internal/output-flag-policy.ts";
 import { outputFormatsForCommand } from "../command-internal/output-formats.ts";
 import { unwrapParam } from "../command-internal/param-introspection.ts";
@@ -197,7 +197,7 @@ export function collectInScopeFlags(
     // `--log-level error` poisons the rest of the completion line.
     GlobalFlag.LogLevel.flag,
     GlobalFlag.Wizard.flag,
-    GlobalFlag.Completions.flag,
+    CompletionsFlag.flag,
     // `--version` only applies to the root command; it isn't inherited by subcommands.
     ...(commandChain.length === 1 ? [GlobalFlag.Version.flag] : []),
     ...internalCommand(finalCommand).config.flags,

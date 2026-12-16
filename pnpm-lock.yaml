@@ -250,10 +250,10 @@ overrides:
 packageExtensionsChecksum: sha256-84QZQ1IS2Qywxqg6+M6lyNeTlrbVFfG7p1kxIncHLAA=
 
 patchedDependencies:
-  '@effect/platform-node-shared@4.2.1': 1da374044d679eabe3467fa2a63bc4d51526497e1892e2baaa8ca3b8c384827d
+  '@effect/platform-node-shared@4.2.1': 7a866af03bd52dc8096cb3f785bd04f183c7a2aefc4a6d1943cfdd9a42a300cc
   '@effect/vitest@4.2.1': 18783aa645d5c757271cfb84e41f8078f4f3abf7dbfa8228600e00b6d8751ac7
   '@libpg-query/parser@17.8.0': a0b90745b4ac8ecd015f1f5b422e66b2c943da4aff6743687e9a52190dc453bb
-  effect@4.2.1: 7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e
+  effect@4.2.1: a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e
 
 importers:
 
@@ -267,7 +267,7 @@ importers:
         version: 21.3.0
       '@effect/platform-bun':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
       '@effect/tsgo':
         specifier: 'catalog:'
         version: 0.73.7
@@ -279,7 +279,7 @@ importers:
         version: 1.4.5
       effect:
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e)
+        version: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
       husky:
         specifier: ^9.1.7
         version: 9.1.7
@@ -324,13 +324,13 @@ importers:
         version: 1.9.0
       '@effect/platform-bun':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=18783aa645d5c757271cfb84e41f8078f4f3abf7dbfa8228600e00b6d8751ac7)(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)
+        version: 4.2.1(patch_hash=18783aa645d5c757271cfb84e41f8078f4f3abf7dbfa8228600e00b6d8751ac7)(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(supports-color@7.2.0)(zod@4.6.7)
@@ -384,7 +384,7 @@ importers:
         version: 0.5.1
       effect:
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e)
+        version: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -457,16 +457,16 @@ importers:
     dependencies:
       '@effect/platform-bun':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))(redis@6.4.0(@opentelemetry/api@1.10.0))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@supabase/cli-test-helpers':
         specifier: workspace:*
         version: link:../../packages/cli-test-helpers
       effect:
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e)
+        version: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
     devDependencies:
       '@tsconfig/bun':
         specifier: 'catalog:'
@@ -485,13 +485,13 @@ importers:
     dependencies:
       '@effect/platform-bun':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))(redis@6.4.0(@opentelemetry/api@1.10.0))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))(redis@6.4.0(@opentelemetry/api@1.10.0))
       effect:
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e)
+        version: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
     devDependencies:
       '@tsconfig/bun':
         specifier: 'catalog:'
@@ -525,10 +525,10 @@ importers:
     dependencies:
       '@effect/platform-bun':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
       effect:
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e)
+        version: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
     devDependencies:
       '@tsconfig/bun':
         specifier: 'catalog:'
@@ -567,10 +567,10 @@ importers:
     devDependencies:
       '@effect/platform-bun':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))(redis@6.4.0(@opentelemetry/api@1.10.0))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@semantic-release/commit-analyzer':
         specifier: ^13.0.1
         version: 13.0.1(semantic-release@26.0.1(supports-color@7.2.0))(supports-color@7.2.0)
@@ -591,7 +591,7 @@ importers:
         version: 8.20.0
       effect:
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e)
+        version: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
       semantic-release:
         specifier: 'catalog:'
         version: 26.0.1(supports-color@7.2.0)
@@ -609,20 +609,20 @@ importers:
     dependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))(redis@6.4.0(@opentelemetry/api@1.10.0))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/sql-pg':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))
+        version: 4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
       effect:
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e)
+        version: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
       jose:
         specifier: ^6.3.0
         version: 6.3.0
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.1(patch_hash=18783aa645d5c757271cfb84e41f8078f4f3abf7dbfa8228600e00b6d8751ac7)(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)
+        version: 4.2.1(patch_hash=18783aa645d5c757271cfb84e41f8078f4f3abf7dbfa8228600e00b6d8751ac7)(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)
       '@tsconfig/bun':
         specifier: 'catalog:'
         version: 1.0.12
@@ -5095,36 +5095,36 @@ snapshots:
     dependencies:
       '@noble/ciphers': 1.3.0
 
-  '@effect/platform-bun@4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))':
+  '@effect/platform-bun@4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))':
     dependencies:
-      '@effect/platform-node-shared': 4.2.1(patch_hash=1da374044d679eabe3467fa2a63bc4d51526497e1892e2baaa8ca3b8c384827d)(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))
-      effect: 4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e)
+      '@effect/platform-node-shared': 4.2.1(patch_hash=7a866af03bd52dc8096cb3f785bd04f183c7a2aefc4a6d1943cfdd9a42a300cc)(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
+      effect: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node-shared@4.2.1(patch_hash=1da374044d679eabe3467fa2a63bc4d51526497e1892e2baaa8ca3b8c384827d)(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))':
+  '@effect/platform-node-shared@4.2.1(patch_hash=7a866af03bd52dc8096cb3f785bd04f183c7a2aefc4a6d1943cfdd9a42a300cc)(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))':
     dependencies:
       '@types/ws': 8.18.2
-      effect: 4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e)
+      effect: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
       ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node@4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))(redis@6.4.0(@opentelemetry/api@1.10.0))':
+  '@effect/platform-node@4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))(redis@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
-      '@effect/platform-node-shared': 4.2.1(patch_hash=1da374044d679eabe3467fa2a63bc4d51526497e1892e2baaa8ca3b8c384827d)(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))
-      effect: 4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e)
+      '@effect/platform-node-shared': 4.2.1(patch_hash=7a866af03bd52dc8096cb3f785bd04f183c7a2aefc4a6d1943cfdd9a42a300cc)(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))
+      effect: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
       redis: 6.4.0(@opentelemetry/api@1.10.0)
       undici: 8.14.0
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-pg@4.2.1(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))':
+  '@effect/sql-pg@4.2.1(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))':
     dependencies:
-      effect: 4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e)
+      effect: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
 
   '@effect/tsgo-darwin-arm64@0.73.7':
     optional: true
@@ -5157,9 +5157,9 @@ snapshots:
       '@effect/tsgo-win32-arm64': 0.73.7
       '@effect/tsgo-win32-x64': 0.73.7
 
-  '@effect/vitest@4.2.1(patch_hash=18783aa645d5c757271cfb84e41f8078f4f3abf7dbfa8228600e00b6d8751ac7)(effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)':
+  '@effect/vitest@4.2.1(patch_hash=18783aa645d5c757271cfb84e41f8078f4f3abf7dbfa8228600e00b6d8751ac7)(effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e))(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(vitest@5.1.2)':
     dependencies:
-      effect: 4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e)
+      effect: 4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e)
       vite: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
@@ -6914,7 +6914,7 @@ snapshots:
 
   ee-first@1.1.1: {}
 
-  effect@4.2.1(patch_hash=7982e43142c64f66543c7a7eed3f046ac45c61db13a1587a19f1c921b63c522e): {}
+  effect@4.2.1(patch_hash=a302b0158afc97ddcc25be23cb2f6dbc8c6dc680b0eda9d74d56bd9d62dfb71e): {}
 
   emoji-regex@10.6.0: {}
 
