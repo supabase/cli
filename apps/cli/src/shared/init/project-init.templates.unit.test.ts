@@ -28,8 +28,9 @@ function normalizeNewlines(text: string): string {
 }
 
 const renderTomlTemplate = (projectId: string, useOrioledb: boolean, experimentalStack = false) =>
-  convertCliConfigJsoncToToml(renderCliConfigTemplate(projectId, useOrioledb, experimentalStack))
-    .text;
+  convertCliConfigJsoncToToml(
+    renderCliConfigTemplate(projectId, useOrioledb, { experimentalStack }),
+  ).text;
 
 // Vendored copies of the init-template scaffold files. Dotted file
 // names are de-dotted so git/tooling don't interpret the fixtures themselves.
@@ -205,7 +206,7 @@ describe("project init templates", () => {
   it("pins init's OrioleDB version to the newest OrioleDB 17 build the catalog publishes", () => {
     const pinned = orioledbVersions().filter((version) => postgresMajor(version) === "17");
     for (const experimentalStack of [false, true]) {
-      const rendered = renderCliConfigTemplate("demo-project", true, experimentalStack);
+      const rendered = renderCliConfigTemplate("demo-project", true, { experimentalStack });
       const version = /^\s*"orioledb_version": "(.+)",$/m.exec(rendered)?.[1] ?? "";
       expect(pinned).toContain(version);
       for (const other of pinned)
@@ -236,8 +237,13 @@ describe("project init templates", () => {
   it("renders a config with no keys the schema does not recognize", () => {
     for (const experimentalStack of [false, true]) {
       for (const useOrioledb of [false, true]) {
-        const rendered = renderCliConfigTemplate("demo-project", useOrioledb, experimentalStack);
-        expect(findUnknownCliConfigKeys(parseJsonc(rendered))).toEqual([]);
+        for (const migrationChecks of [false, true]) {
+          const rendered = renderCliConfigTemplate("demo-project", useOrioledb, {
+            experimentalStack,
+            migrationChecks,
+          });
+          expect(findUnknownCliConfigKeys(parseJsonc(rendered))).toEqual([]);
+        }
       }
     }
   });
@@ -278,7 +284,7 @@ describe("project init templates", () => {
   });
 
   it("opts the experimental stack template into stack enabled without default listener ports", () => {
-    const rendered = renderCliConfigTemplate("demo-project", false, true);
+    const rendered = renderCliConfigTemplate("demo-project", false, { experimentalStack: true });
     const parsed = parseJsonc(rendered) as {
       api: Record<string, unknown>;
       db: Record<string, unknown> & { pooler: Record<string, unknown> };
@@ -303,7 +309,7 @@ describe("project init templates", () => {
   });
 
   it("comments out the secrets and S3 settings in the experimental stack template", () => {
-    const rendered = renderCliConfigTemplate("demo-project", false, true);
+    const rendered = renderCliConfigTemplate("demo-project", false, { experimentalStack: true });
     const parsed = parseJsonc(rendered) as {
       studio: Record<string, unknown>;
       experimental: Record<string, unknown>;
