@@ -13,6 +13,8 @@ const GALLERY_COLUMNS = Number(process.env["GALLERY_COLUMNS"]) || 160;
 interface RunResult {
   /** Journey captures only: the screen as it stood when each prompt was answered. */
   prompts?: string[];
+  /** Outcome captures only: each question (when its key was sent) and wait, by output length. */
+  steps?: Array<{ kind: "question" | "wait"; at: number; key?: string }>;
   stdout: string;
   stderr: string;
   exitCode: number;
@@ -369,6 +371,84 @@ function seconds(r: RunResult | null): string {
   return ms === undefined ? "" : ` (${(ms / 1000).toFixed(3)}s)`;
 }
 
+/** How a key press reads: arrows and Enter as glyphs, typed text as itself. */
+function keyCaps(key: string): string {
+  const parts: string[] = [];
+  let text = "";
+  const flush = () => {
+    if (text) parts.push(`<span class="typed">${esc(text)}</span>`);
+    text = "";
+  };
+  const names: Record<string, string> = {
+    "\x1b[A": "↑",
+    "\x1b[B": "↓",
+    "\r": "⏎",
+    "\x03": "Ctrl-C",
+    "\x1b": "Esc",
+  };
+  for (let i = 0; i < key.length;) {
+    const special = Object.keys(names).find((n) => key.startsWith(n, i));
+    if (special) {
+      flush();
+      parts.push(`<span class="key">${names[special]}</span>`);
+      i += special.length;
+    } else {
+      text += key[i];
+      i += 1;
+    }
+  }
+  flush();
+  return parts.join("");
+}
+
+/** The last lines of the screen as it stood after `raw`: enough to show the question or spinner. */
+function screenTail(raw: string, lines = 12): string {
+  const rows = renderTty(raw).split("\n");
+  while (
+    rows.length > 0 &&
+    rows
+      .at(-1)!
+      .replace(/<[^>]+>/g, "")
+      .trim() === ""
+  )
+    rows.pop();
+  return rows.slice(-lines).join("\n");
+}
+
+/** Where the redraw that `at` falls in finishes: a wait is captured between output chunks, often
+    just after a spinner clears its line, so read on to the next cursor move once text is drawn. */
+function frameEnd(raw: string, at: number): number {
+  const move = new RegExp(`^(\r|${String.fromCharCode(27)}\\[[0-9;?]*[ABCDGHJK])`);
+  let drawn = false;
+  for (let i = at; i < raw.length && i < at + 2000; i++) {
+    const rest = raw.slice(i, i + 16);
+    const m = move.exec(rest);
+    if (m) {
+      if (drawn) return i;
+      i += m[0].length - 1;
+    } else if (raw[i] !== String.fromCharCode(27) && raw[i]! >= " ") {
+      drawn = true;
+    }
+  }
+  return at;
+}
+
+/** Each question and wait before the end, as a labelled slice of the screen at that moment. */
+function stepsHtml(run: RunResult): string {
+  const steps = run.steps ?? [];
+  if (steps.length === 0) return "";
+  return steps
+    .map((step, i) => {
+      const label =
+        step.kind === "question"
+          ? `<b>${i + 1}</b> asks <span class="then">→ presses ${keyCaps(step.key ?? "")}</span>`
+          : `<b>${i + 1}</b> waits`;
+      const at = step.kind === "wait" ? frameEnd(run.stdout, step.at) : step.at;
+      return `<div class="step ${step.kind}"><div class="step-label">${label}</div><pre>${screenTail(run.stdout.slice(0, at))}</pre></div>`;
+    })
+    .join("");
+}
+
 /** One terminal pane showing `run`, or piped JSON for a `--output json` card. */
 function terminal(rec: GalleryRecord, run: RunResult, label: string, set = ""): string {
   const json = isJson(rec.args);
@@ -377,13 +457,14 @@ function terminal(rec: GalleryRecord, run: RunResult, label: string, set = ""): 
     : run.error
       ? esc(run.error)
       : renderTty(run.stdout);
+  const steps = json || run.error ? "" : stepsHtml(run);
   const cmd = ["supabase", ...rec.args].map(shellQuote).join(" ");
   const took = seconds(json ? rec.piped : run).trim();
   const dur = took
     ? `<span class="dur" title="How long the command took">${took.slice(1, -1)}</span>`
     : "";
   return `<div class="look${set === "" ? "" : ` set-${set}`}"><div class="look-label">${label}</div><div class="term"><div class="chrome"><i></i><i></i><i></i><span>my-app — zsh — 100×40</span></div>
-    <div class="ctx">~/my-app git:(main)</div><div class="cmd warp">${esc(cmd)}${dur}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}${dur}</div><pre>${pane}</pre></div></div>`;
+    <div class="ctx">~/my-app git:(main)</div><div class="cmd warp">${esc(cmd)}${dur}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}${dur}</div>${steps ? `<div class="steps">${steps}</div><div class="step-label end-label"><b>${(run.steps?.length ?? 0) + 1}</b> ends</div>` : ""}<pre>${pane}</pre></div></div>`;
 }
 
 function card(rec: GalleryRecord): string {
@@ -465,6 +546,8 @@ interface NavNode {
 
 interface FlowVariant {
   label: string;
+  /** Set when this outcome ran with its own arguments, such as one left out to be asked. */
+  args?: string[];
   note: string | null;
   keys: string[];
   ending: "done" | "cancelled" | "failed" | "blocked";
@@ -499,25 +582,29 @@ const ENDINGS = {
 
 const NOTE_ARROW = `<svg class="note-arrow" viewBox="0 0 60 40" aria-hidden="true"><path d="M58 4 C 40 6, 30 20, 8 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16 22 L 7 31 L 19 34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
-function flowPanel(flow: FlowRecord, v: FlowVariant): string {
+function flowPanel(flow: FlowRecord, v: FlowVariant, open: boolean): string {
   const title = [...flow.command.split(" "), v.label].map(esc).join(" · ");
   const end = ENDINGS[v.ending];
-  const rec = { args: flow.args.slice(1), piped: v.agent ?? null } as GalleryRecord;
+  const args = v.args ?? flow.args;
+  const rec = { args: args.slice(1), piped: v.agent ?? null } as GalleryRecord;
   const body = v.agent
-    ? `<div class="look"><div class="look-label">Agent (stdout)</div><div class="term"><div class="chrome"><i></i><i></i><i></i><span>agent</span></div><div class="cmd warp">${esc(flow.args.join(" "))}</div><div class="cmd mac">$ ${esc(flow.args.join(" "))}</div><pre>${esc(prettyJson(v.agent.stdout))}</pre></div></div>`
+    ? `<div class="looks"><div class="look"><div class="look-label">Agent (stdout)</div><div class="term"><div class="chrome"><i></i><i></i><i></i><span>agent</span></div><div class="cmd warp">${esc(args.join(" "))}</div><div class="cmd mac">$ ${esc(args.join(" "))}</div><pre>${esc(prettyJson(v.agent.stdout))}</pre></div></div></div>`
     : `<div class="looks">${terminal(rec, v.tty!, "Current")}${terminal(rec, v.ttyNext!, "Next", "ours")}${v.ttyNextAlt ? terminal(rec, v.ttyNextAlt, "Next", "alt") : ""}</div>`;
   const keys = v.keys.length
-    ? `<span class="tl-keys">presses ${v.keys.map((k) => `<span class="key">${esc(k)}</span>`).join("")}</span>`
+    ? `<span class="tl-keys">presses ${v.keys.map((k) => `<span class="press">${keyCaps(k)}</span>`).join("")}</span>`
     : "";
+  const waits = (v.ttyNext?.steps ?? []).filter((s) => s.kind === "wait").length;
+  const waitChip = waits ? `<span class="tl-keys">· waits</span>` : "";
   const note = v.note ? `<div class="note">${NOTE_ARROW}<span>${esc(v.note)}</span></div>` : "";
-  return `<div class="outcome"><div class="outcome-head"><span class="end ${end.tone}">${end.glyph}</span><span class="outcome-title">${title}</span>${keys}</div>${note}${body}</div>`;
+  return `<details class="outcome"${open ? " open" : ""}><summary class="outcome-head"><span class="end ${end.tone}">${end.glyph}</span><span class="outcome-title">${title}</span>${keys}${waitChip}</summary>${note}${body}</details>`;
 }
 
 function flowBox(command: string): string {
   const flow = flows.get(command);
   if (!flow) return "";
-  return `<div class="card flowcard" data-kind="interactive"><div class="head"><div class="title">Every outcome</div><div class="meta"><span class="file">${flow.variants.length} runs against a fake API · ${esc(flow.args.join(" "))}</span></div></div>
-<div class="outcomes">${flow.variants.map((v) => flowPanel(flow, v)).join("")}</div></div>`;
+  const asks = flow.variants.some((v) => v.keys.length > 0);
+  return `<div class="card flowcard" data-kind="interactive"><div class="head"><div class="title">Every outcome</div><div class="meta"><span class="file">${flow.variants.length} runs against a fake API${asks ? " · each question and wait is shown as a step" : ""} · ${esc(flow.args.join(" "))}</span><button class="openall" type="button">Open all</button></div></div>
+<div class="outcomes">${flow.variants.map((v, i) => flowPanel(flow, v, i === 0)).join("")}</div></div>`;
 }
 
 const sortedGroups = [...groups].sort(([a], [b]) => a.localeCompare(b));
@@ -823,7 +910,23 @@ body[data-filter=changes] main section:not(.changes-summary){display:none}
 body[data-filter=json] .changes,body[data-filter=help] .changes{display:none}
 ${["interactive", "json", "help"].map((k) => `body[data-filter=${k}] .card:not([data-kind=${k}]),body[data-filter=${k}] section:not(:has(.card[data-kind=${k}])){display:none}`).join("\n")}
 .ok{color:var(--ok)}.err{color:var(--err)}.muted{color:var(--muted)}.warn{color:var(--warn)}
-.flowcard .outcomes{display:grid;gap:40px;margin-top:12px}
+.flowcard .outcomes{display:grid;gap:14px;margin-top:12px}
+.outcome{border-top:1px solid var(--rule);padding-top:10px}
+.outcome[open]{padding-bottom:18px}
+summary.outcome-head{cursor:pointer;list-style:none}
+summary.outcome-head::-webkit-details-marker{display:none}
+summary.outcome-head::before{content:"▸";color:var(--faint);width:10px;font-size:11px}
+.outcome[open]>summary.outcome-head::before{content:"▾"}
+.openall{margin-left:10px;font-size:11px}
+.press{display:inline-flex;gap:3px;align-items:center;margin-right:6px}
+.typed{font:500 11px var(--font-mono);color:var(--text);padding:1px 5px;border-radius:4px;background:var(--kind-bg)}
+.steps{margin:0 0 4px;padding:0 0 6px;border-bottom:1px dashed var(--term-border)}
+.step pre{opacity:.85;max-height:none;padding-bottom:4px}
+.step-label{padding:6px 16px 2px;font:500 10.5px var(--font-sans);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);display:flex;align-items:center;gap:6px}
+.step-label b{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--kind-bg);color:var(--kind);font-size:10px}
+.step-label .then{letter-spacing:0;text-transform:none;font-weight:400;display:inline-flex;gap:4px;align-items:center}
+.step.wait .step-label b{background:var(--warn-bg);color:var(--warn)}
+.end-label{padding-top:8px}
 .outcome-head{display:flex;align-items:center;gap:10px;margin-bottom:6px;font:500 12px/16px var(--font-mono);letter-spacing:.05em;text-transform:uppercase}
 .outcome-head .end{width:18px;text-align:center}
 .tl-keys{color:var(--faint);font:400 12px var(--font-sans);letter-spacing:0;text-transform:none;display:inline-flex;gap:4px;align-items:center}
@@ -899,6 +1002,7 @@ document.querySelectorAll('.bar button[data-f]').forEach(b=>b.onclick=()=>setFil
 // Chips open the pattern in the summary; summary links open the command's cards.
 const jump=(f,e,a)=>{e.preventDefault();if(document.body.dataset.filter!==f&&!(f==='interactive'&&document.body.dataset.filter==='all'))setFilter(f);document.getElementById(a.getAttribute('href').slice(1))?.scrollIntoView();};
 document.querySelectorAll('a[data-to-changes]').forEach(a=>a.onclick=(e)=>jump('changes',e,a));
+document.querySelectorAll('.openall').forEach(b=>b.onclick=()=>{const all=[...b.closest('.flowcard').querySelectorAll('details.outcome')];const open=!all.every(d=>d.open);all.forEach(d=>d.open=open);b.textContent=open?'Close all':'Open all';});
 document.querySelectorAll('a[data-to-interactive]').forEach(a=>a.onclick=(e)=>jump('interactive',e,a));
 if(/^#(p-|by-command|s-changes)/.test(location.hash)){setFilter('changes');document.getElementById(location.hash.slice(1))?.scrollIntoView();}
 syncNav();spy();
