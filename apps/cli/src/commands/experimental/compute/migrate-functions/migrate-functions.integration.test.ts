@@ -506,4 +506,46 @@ entrypoint = "./functions/_lib/api.ts"
       expect(yield* fs.readDirectory(elsewhere)).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
+
+  it.effect("refuses a shared copy under a supabase/compute symlink out of the project", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repo = yield* makeComputeProject(FILES);
+      const elsewhere = yield* fs.makeTempDirectoryScoped();
+      yield* fs.makeDirectory(path.join(repo.dir, "supabase", "compute"));
+      yield* fs.symlink(elsewhere, path.join(repo.dir, "supabase", "compute", "_shared"));
+      const { layer } = setupCompute({ workdir: repo.dir });
+
+      const error = yield* failure(run(["hello"]).pipe(Effect.provide(layer)));
+
+      expect(error.detail).toBe("supabase/compute/_shared/cors.ts resolves outside the project.");
+      expect(yield* fs.readDirectory(elsewhere)).toEqual([]);
+      expect(yield* fs.exists(path.join(repo.dir, "supabase", "functions", "hello"))).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
+  it.effect.skipIf(process.platform === "win32")(
+    "keeps a backslash in a leftover file name as part of the name",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { "supabase/functions/old/index.ts": _old, ...files } = FILES;
+        const repo = yield* makeComputeProject({
+          ...files,
+          "supabase/config.toml": CONFIG.replace("\n[functions.old]\nenabled = false\n", ""),
+          "supabase/functions/..\\..\\victim.ts": "export {};\n",
+          "victim.ts": "export {};\n",
+        });
+        const { layer } = setupCompute({ workdir: repo.dir });
+
+        yield* run([]).pipe(Effect.provide(layer));
+
+        expect(yield* fs.readFileString(path.join(repo.dir, "victim.ts"))).toBe("export {};\n");
+        expect(
+          yield* fs.exists(path.join(repo.dir, "supabase", "compute", "..\\..\\victim.ts")),
+        ).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
 });

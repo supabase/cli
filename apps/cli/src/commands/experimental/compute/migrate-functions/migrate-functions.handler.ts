@@ -428,8 +428,21 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
       });
     }
 
-    const sameAsInCompute = Effect.fnUntraced(function* (relative: string, contents: Uint8Array) {
+    // A file written under supabase/compute must land inside the project, even when a directory
+    // such as supabase/compute/_shared is a symlink.
+    const computeTarget = Effect.fnUntraced(function* (relative: string) {
       const target = path.join(computeDir, ...relative.split("/"));
+      if (!(yield* resolvesInsideProject(projectRoot, target))) {
+        return yield* refuse(
+          `${show(target)} resolves outside the project.`,
+          `Replace the symlink at ${show(target)}, or above it, with a real directory, then retry.`,
+        );
+      }
+      return target;
+    });
+
+    const sameAsInCompute = Effect.fnUntraced(function* (relative: string, contents: Uint8Array) {
+      const target = yield* computeTarget(relative);
       if (!(yield* fs.exists(target))) {
         return false;
       }
@@ -475,7 +488,15 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
     } else {
       const listed = yield* fs.readDirectory(functionsDir, { recursive: true });
       const links: Array<string> = [];
-      for (const entry of listed.map(toSlash).sort()) {
+      // A backslash is an ordinary filename character on POSIX, so only Windows paths convert.
+      const entries = listed.map((name) => (path.sep === "\\" ? toSlash(name) : name)).sort();
+      for (const entry of entries) {
+        if (entry.split("/").includes("..")) {
+          return yield* refuse(
+            `supabase/functions/${entry} leads outside supabase/functions.`,
+            "Rename or remove it, then retry.",
+          );
+        }
         if (slugs.includes(entry.split("/")[0] ?? "")) {
           continue;
         }
@@ -486,7 +507,7 @@ export const computeMigrateFunctions = Effect.fn("compute.migrateFunctions")(fun
         // A symlink moves as itself, whatever it points at, so it is never followed.
         if (Option.isSome(yield* fs.readLink(absolute).pipe(Effect.option))) {
           links.push(entry);
-          const target = path.join(computeDir, ...entry.split("/"));
+          const target = yield* computeTarget(entry);
           if (yield* fs.exists(target)) {
             return yield* refuse(
               `${show(target)} already exists, and supabase/functions/${entry} is a symlink.`,
