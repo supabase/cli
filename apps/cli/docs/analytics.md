@@ -157,7 +157,8 @@ growing with the topic registry), never the raw input.
 Native CLI events record only explicitly supplied flags, not defaults. A flag's long spelling and
 parser-declared short aliases share one canonical key, even if more than one spelling is supplied
 in the same invocation. Value disclosure is unchanged: free-form inputs stay redacted, and
-booleans, telemetry-approved choices, flags annotated with `RecordTelemetryValue`, and target metadata follow their existing rules.
+booleans, telemetry-approved choices, flags annotated with `RecordTelemetryValue`, and target
+metadata follow their existing rules.
 
 This is a measurement break for flag-usage series: older native events excluded some short
 spellings, so counts for those flags can rise even if usage has not changed. Segment comparisons

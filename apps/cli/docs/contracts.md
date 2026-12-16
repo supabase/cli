@@ -32,9 +32,9 @@ tests and docs that the change affects.
   events.
 - Keep error tags stable: a tag is the error's identity in analytics.
   `src/shared/telemetry/error-tag-stability.unit.test.ts` checks them against a snapshot.
-- Use `Flag.annotate(RecordTelemetryValue, true)` on a flag only when its value can never carry user data. Keep free-form user
-  input redacted. The target flags (`--linked`, `--project-ref`, `--db-url` and the like) are
-  handled by `withCommandTelemetry` and need no annotation.
+- Use `Flag.annotate(RecordTelemetryValue, true)` on a flag only when its value can never carry
+  user data. Keep free-form user input redacted. The target flags (`--linked`, `--project-ref`,
+  `--db-url` and the like) are handled by `withCommandTelemetry` and need no annotation.
 
 ## Reference overlays
 

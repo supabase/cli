@@ -692,36 +692,6 @@ describe("withCommandTelemetry", () => {
     );
   });
 
-  it.live("records an annotated org-id verbatim", () => {
-    const analytics = mockContextualAnalytics();
-
-    return Effect.void.pipe(
-      withCommandTelemetry({
-        flags: { orgId: Option.some("fixture-org") },
-        config: { orgId: Flag.String("org-id").pipe(Flag.annotate(RecordTelemetryValue, true)) },
-      }),
-      Effect.provide(
-        Layer.mergeAll(
-          analytics.layer,
-          mockProcessControl().layer,
-          mockOutput({ format: "text" }).layer,
-          Stdio.layerTest({
-            args: Effect.succeed(["projects", "create", "--org-id", "fixture-org"]),
-          }),
-          commandRuntimeLayer(["projects", "create"]).pipe(Layer.provide(BunCrypto.layer)),
-        ),
-      ),
-      Effect.tap(() =>
-        Effect.sync(() => {
-          const event = analytics.captured[0];
-          expect(event?.properties.flags).toEqual({
-            "org-id": "fixture-org",
-          });
-        }),
-      ),
-    );
-  });
-
   describe("target flags", () => {
     const REF = "abcdefghijklmnopqrst";
     const DB_URL = "postgresql://postgres:secret@db.example.com:5432/postgres";

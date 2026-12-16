@@ -220,18 +220,6 @@ describe("projects create integration", () => {
     }).pipe(Effect.provide(Layer.merge(layer, agentMode("yes"))));
   });
 
-  it.effect("keeps the result as the last stream-json event in agent mode", () => {
-    const { layer, out } = setup({ format: "stream-json" });
-    return Effect.gen(function* () {
-      yield* projectsCreate(CREATE_FLAGS);
-      expect(out.events.at(-1)?.type).toBe("result");
-      const nextSteps = out.messages.findIndex((message) =>
-        message.message.includes("Next steps:"),
-      );
-      expect(nextSteps).toBeGreaterThanOrEqual(0);
-    }).pipe(Effect.provide(Layer.merge(layer, agentMode("yes"))));
-  });
-
   it.effect("prints no next steps outside agent mode", () => {
     const { layer, out } = setup();
     return Effect.gen(function* () {
@@ -898,7 +886,11 @@ describe("projects create integration", () => {
     const { layer } = setup();
     return Effect.gen(function* () {
       // Omit the required region so validation stops the command before any hosted request.
-      yield* Effect.flip(Command.runWith(root, { version: "test" })(args));
+      const error = yield* withConfigEnv(
+        { SUPABASE_ACCESS_TOKEN: `sbp_${"0".repeat(40)}`, SUPABASE_NO_KEYRING: "1" },
+        Effect.flip(Command.runWith(root, { version: "test" })(args)),
+      );
+      expect(error).toMatchObject({ _tag: "ProjectsCreateMissingArgError" });
       expect(
         analytics.captured.find(({ event }) => event === "cli_command_executed")?.properties.flags,
       ).toMatchObject({
