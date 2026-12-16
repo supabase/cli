@@ -35,6 +35,8 @@ export interface MakeHostOptions {
   readonly yoga: Yoga;
   readonly terminal: TransportInterface;
   readonly theme: TerminalTheme.ThemeSpec;
+  /** False keeps commits off the terminal, for a tree that is only read back with `paint`. */
+  readonly draw?: boolean | undefined;
 }
 
 /** The host, the node to mount into, and the two ends of its life. */
@@ -45,9 +47,11 @@ export interface MadeHost {
   readonly finish: () => void;
   /** Stops listening for resizes and frees the layout nodes. */
   readonly dispose: () => void;
+  /** Lays the tree out at `columns` and returns every row it shows, static content first. */
+  readonly paint: (columns: number) => ReadonlyArray<string>;
 }
 
-export const makeHost = ({ yoga, terminal, theme }: MakeHostOptions): MadeHost => {
+export const makeHost = ({ yoga, terminal, theme, draw = true }: MakeHostOptions): MadeHost => {
   const { capabilities } = terminal;
   const context: PaintContext = {
     unicode: capabilities.unicode,
@@ -121,7 +125,7 @@ export const makeHost = ({ yoga, terminal, theme }: MakeHostOptions): MadeHost =
   };
 
   const render = (final: boolean): void => {
-    if (closed) return;
+    if (closed || !draw) return;
     const size = terminal.size();
     // The last column belongs to the cursor, so nothing wraps at the terminal edge.
     const columns = Math.max(1, size.columns - 1);
@@ -209,6 +213,11 @@ export const makeHost = ({ yoga, terminal, theme }: MakeHostOptions): MadeHost =
   return {
     host,
     root,
+    paint: (columns) => {
+      layOut(columns);
+      const committed = flushStatic(columns);
+      return [...committed, ...paintTree(root, context)];
+    },
     finish: () => render(true),
     dispose: () => {
       closed = true;
@@ -418,3 +427,66 @@ export const run = <Name extends string, Props, Model, Msg, Events, R, RF = neve
   Effect.scoped(
     Effect.flatMap(mountSession(component, props, options), ({ finished }) => finished),
   ).pipe(Effect.withSpan("Terminal.run"));
+
+let yogaLoading: Promise<Yoga> | undefined;
+let yogaReady: Yoga | undefined;
+// Once loaded, Yoga is reused without waiting, so `print` runs synchronously after the first call.
+const sharedYoga = Effect.suspend(() =>
+  yogaReady !== undefined
+    ? Effect.succeed(yogaReady)
+    : Effect.promise(() => (yogaLoading ??= loadYoga())).pipe(
+        Effect.tap((yoga) => Effect.sync(() => (yogaReady = yoga))),
+      ),
+);
+
+/** Options for `printer`: the width to lay out at, and the theme. */
+export interface PrinterOptions {
+  /** Defaults to the terminal's width less the cursor column, read at each print. */
+  readonly columns?: number | undefined;
+  readonly theme?: TerminalTheme.ThemeSpec | undefined;
+}
+
+/** Draws components once into text, synchronously; see `printer`. */
+export interface Printer {
+  /**
+   * Draws `component` once and returns the rows it shows, joined with newlines and styled for the
+   * terminal's capabilities. Subscriptions never fire and `TerminalCommand.finish` does nothing.
+   */
+  readonly print: <Name extends string, Props, Model, Msg, Events>(
+    component: Component.Members<Name, Props, Model, Msg, Events, never, Terminal.Elements>,
+    props: Props,
+  ) => string;
+}
+
+/**
+ * Prepares to draw components once into text, for output that never changes. Unlike `run` it does
+ * not claim the terminal: no raw mode, no cursor control and no TTY needed on stdin, so the caller
+ * writes the text wherever output goes. Loads Yoga on first use; every `print` after is synchronous.
+ */
+export const printer = Effect.fn("Terminal.printer")(function* (options?: PrinterOptions) {
+  const terminal = yield* Transport;
+  const theme = options?.theme ?? (yield* TerminalTheme.Current);
+  const yoga = yield* sharedYoga;
+  const quiet: TransportInterface = { ...terminal, write: () => {}, onResize: () => () => {} };
+  const columnsNow = () => options?.columns ?? Math.max(1, terminal.size().columns - 1);
+  const print: Printer["print"] = (component, props) => {
+    const columns = columnsNow();
+    const tui = makeHost({ yoga, terminal: quiet, theme, draw: false });
+    try {
+      const services = Layer.mergeAll(
+        Renderer.layer(tui.host),
+        Layer.succeed(Terminal.Host, {
+          size: () => ({ columns, rows: terminal.size().rows }),
+          finish: () => {},
+        }),
+      );
+      Effect.runSync(
+        Effect.scoped(Renderer.mount(component, props, tui.root).pipe(Effect.provide(services))),
+      );
+      return tui.paint(columns).join("\n");
+    } finally {
+      tui.dispose();
+    }
+  };
+  return { print } satisfies Printer;
+});
