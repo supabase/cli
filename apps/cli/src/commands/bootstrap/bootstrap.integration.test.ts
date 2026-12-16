@@ -2,6 +2,7 @@ import { legacyProjectStateLayer } from "../../shared/config/legacy-project-stat
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { holdLock } from "@supabase/stack/effect";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
   Cause,
@@ -56,7 +57,9 @@ import {
   softProjectStateMode,
 } from "../../shared/config/project-state-mode.ts";
 import { LinkedProjectCache } from "../../telemetry/linked-project-cache.service.ts";
-import { DbConnectError } from "../../command-internal/db-connection.errors.ts";
+import { DbConnectError, DbExecError } from "../../command-internal/db-connection.errors.ts";
+import { resolveHostsOverHttps } from "../../command-internal/db-dns.ts";
+import { toConnectError } from "../../command-internal/db-connection.sql-pg.layer.ts";
 import { DbConnection, type PgConnInput } from "../../command-internal/db-connection.service.ts";
 import { rootCaBundle } from "../../command-internal/supabase-tls.ts";
 import { debugLoggerLayer } from "../../command-internal/debug-logger.layer.ts";
@@ -106,6 +109,9 @@ interface SetupOpts {
   readonly samples?: ReadonlyArray<StarterTemplate>;
   readonly apiKeysFailTimes?: number;
   readonly pushConnectFailTimes?: number;
+  readonly pushConnectFailure?: unknown;
+  readonly pushConnectNonRetryable?: boolean;
+  readonly failMigrationExec?: boolean;
   /**
    * When `false`, the pooler-config route reports no PRIMARY pooler, so `linkServicesCore` never
    * writes `<workdir>/supabase/.temp/pooler-url` and `resolveLinkedConn` has no pooler URL to
@@ -184,9 +190,10 @@ function bootstrapApiHandler(opts: SetupOpts) {
 
 function fakeDbConnection(opts: SetupOpts) {
   // The scratch/downloaded-template fixtures never scaffold migrations/seed.sql/roles.sql, so
-  // `dbPushCore` always reaches the "up to date" short-circuit right after connecting — no query
-  // results or edge-runtime invocation are needed.
+  // `dbPushCore` reaches the "up to date" short-circuit right after connecting.
   const pushConnectCalls: Array<PgConnInput> = [];
+  let rolesExecCount = 0;
+  let migrationExecCount = 0;
   const dbConnectionLayer = Layer.succeed(DbConnection, {
     connect: (conn: PgConnInput) =>
       Effect.suspend(() => {
@@ -194,19 +201,49 @@ function fakeDbConnection(opts: SetupOpts) {
         // Fails the first N connect attempts (retry coverage for the push step's own retry
         // wrap), succeeding after, mirroring `apiKeysFailTimes` above.
         if (pushConnectCalls.length <= (opts.pushConnectFailTimes ?? 0)) {
-          return Effect.fail(new DbConnectError({ message: "connection refused" }));
+          return Effect.fail(
+            opts.pushConnectFailure === undefined
+              ? new DbConnectError({
+                  message: "connection refused",
+                  retryable: opts.pushConnectNonRetryable !== true,
+                })
+              : opts.pushConnectFailure instanceof DbConnectError
+                ? opts.pushConnectFailure
+                : toConnectError(conn, false, opts.pushConnectFailure),
+          );
         }
         return Effect.succeed({
           extensionExists: () => Effect.succeed(false),
           copyToCsv: () => Effect.succeed(new Uint8Array()),
           queryRaw: () => Effect.succeed({ fields: [], rows: [], commandTag: "" }),
           exec: () => Effect.void,
-          execBatch: () => Effect.void,
+          execBatch: (statements) => {
+            if (statements.some(({ sql }) => sql.includes("create role app"))) {
+              rolesExecCount += 1;
+            }
+            if (statements.some(({ sql }) => sql.includes("create table t"))) {
+              migrationExecCount += 1;
+              if (opts.failMigrationExec) {
+                return Effect.fail(
+                  new DbExecError({
+                    message: "migration failed",
+                    statementIndex: 0,
+                  }),
+                );
+              }
+            }
+            return Effect.void;
+          },
           query: () => Effect.succeed([]),
         });
       }),
   });
-  return { dbConnectionLayer, pushConnectCalls };
+  return {
+    dbConnectionLayer,
+    pushConnectCalls,
+    rolesExecCount: () => rolesExecCount,
+    migrationExecCount: () => migrationExecCount,
+  };
 }
 
 function setup(path: Path.Path, opts: SetupOpts = {}) {
@@ -260,7 +297,8 @@ function setup(path: Path.Path, opts: SetupOpts = {}) {
       }),
   });
 
-  const { dbConnectionLayer, pushConnectCalls } = fakeDbConnection(opts);
+  const { dbConnectionLayer, pushConnectCalls, rolesExecCount, migrationExecCount } =
+    fakeDbConnection(opts);
   const loginApi = mockLoginApi({ gotrueId: "gotrue-user" });
   const loginCrypto = mockLoginCrypto();
 
@@ -310,6 +348,8 @@ function setup(path: Path.Path, opts: SetupOpts = {}) {
     downloads,
     createBodies,
     pushConnectCalls,
+    rolesExecCount,
+    migrationExecCount,
     loginApi,
     get apiKeysCalls() {
       return apiKeyCalls();
@@ -705,6 +745,100 @@ describe("bootstrap integration", () => {
       // (`debug: true` above) catches both attempts with only 2 failures here.
       const retryLines = s.out.stderrText.match(/connection refused\nRetry \(\d\/8\): /g) ?? [];
       expect(retryLines.length).toBe(2);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.each([
+    { name: "DNS lookup failure", cause: { code: "ENOTFOUND" } },
+    { name: "connection reset during the handshake", cause: { code: "ECONNRESET" } },
+    {
+      name: "database still starting up",
+      cause: { message: "the database system is starting up", code: "57P03", severity: "FATAL" },
+    },
+    { name: "temporary DNS failure", cause: { code: "EAI_AGAIN" } },
+    {
+      name: "missing tenant or user",
+      cause: { message: "Tenant or user not found", code: "XX000", severity: "FATAL" },
+    },
+  ])("retries a transient push connection failure: $name", ({ cause }) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const s = setup(path, {
+        pushConnectFailTimes: 1,
+        pushConnectFailure: cause,
+        debug: true,
+      });
+      yield* bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
+        Effect.provide(s.layer),
+      );
+      expect(s.pushConnectCalls).toHaveLength(2);
+      expect(s.out.stderrText).toContain("Retry (1/8):");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("retries a DNS-over-HTTPS transport failure", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const failingFetch = Object.assign(() => Promise.reject(new TypeError("network down")), {
+        preconnect: () => Promise.resolve(),
+      });
+      const dohError = yield* resolveHostsOverHttps("db.example.com").pipe(
+        Effect.provideService(FetchHttpClient.Fetch, failingFetch),
+        Effect.flip,
+      );
+      const s = setup(path, {
+        pushConnectFailTimes: 1,
+        pushConnectFailure: dohError,
+        debug: true,
+      });
+      yield* bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
+        Effect.provide(s.layer),
+      );
+      expect(s.pushConnectCalls).toHaveLength(2);
+      expect(s.out.stderrText).toContain("Retry (1/8):");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("does not retry a non-retryable push connection failure", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const s = setup(path, {
+        pushConnectFailTimes: 1,
+        pushConnectNonRetryable: true,
+        debug: true,
+      });
+      const error = yield* bootstrap(
+        flags({ template: Option.some("scratch") }),
+        FAST_BACKOFF,
+      ).pipe(Effect.provide(s.layer), Effect.flip);
+      expect(error).toBeInstanceOf(DbConnectError);
+      expect(s.pushConnectCalls).toHaveLength(1);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("does not replay successful custom roles after a migration fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const s = setup(path, { failMigrationExec: true });
+      const migrationsDir = path.join(s.workdir, "supabase", "migrations");
+      yield* fs.makeDirectory(migrationsDir, { recursive: true });
+      yield* fs.writeFileString(path.join(s.workdir, "supabase", "roles.sql"), "create role app;");
+      yield* fs.writeFileString(
+        path.join(migrationsDir, "20240101000000_test.sql"),
+        "create table t ();",
+      );
+      const exit = yield* Effect.exit(
+        bootstrap(flags({ template: Option.some("scratch") }), FAST_BACKOFF).pipe(
+          Effect.provide(s.layer),
+        ),
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain("migration failed");
+      }
+      expect(s.rolesExecCount()).toBe(1);
+      expect(s.migrationExecCount()).toBe(1);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

@@ -59,7 +59,6 @@ export const bootstrapCommand = Command.make("bootstrap", config).pipe(
     ),
   ),
   Command.withHandler((flags) =>
-    // No bootstrap flag is telemetry-safe, so no `safeFlags`.
     bootstrap(flags).pipe(
       withCommandTelemetry({ flags, aliasConfig: config }),
       withJsonErrorHandling,

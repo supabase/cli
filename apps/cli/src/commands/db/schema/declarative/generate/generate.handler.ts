@@ -115,6 +115,7 @@ export const dbSchemaDeclarativeGenerate = Effect.fn("db.schema.declarative.gene
       noCache: flags.noCache,
       debug: yield* isPgDeltaDebugEnabled,
       strictCoverage: flags.strictCoverage,
+      strictFunctionBodies: false,
       dnsResolver,
       ...(target.kind === "linked" ? { linkedProjectRef: target.ref } : {}),
     };

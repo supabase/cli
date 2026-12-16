@@ -53,6 +53,7 @@ import {
   type StartSetupLocalDatabaseError,
   resolveDbSetupPrelude,
   setupDatabase,
+  type SetupDatabaseResult,
 } from "./db-setup.ts";
 import {
   buildShadowPostgresContainerSpec,
@@ -572,11 +573,11 @@ export const setupShadowDatabase = <E>(
     Effect.gen(function* () {
       if (baseline.baselinePresent) return;
       if (baseline.snapshotRequired) {
-        yield* Effect.scoped(
+        const setupResult = yield* Effect.scoped(
           Effect.gen(function* () {
             const setupSession = yield* connectShadowDatabase(input.connConfig);
             const resolved = yield* resolveDbSetupPrelude(input.setup);
-            yield* setupDatabase(
+            return yield* setupDatabase(
               spawner,
               buildShadowSetupDatabaseInput(input, setupSession, resolved),
               options,
@@ -589,7 +590,7 @@ export const setupShadowDatabase = <E>(
             );
           }),
         );
-        yield* baseline.snapshotBaseline;
+        yield* baseline.snapshotBaseline(setupResult);
         return;
       }
       const session = yield* connectShadowDatabase(input.connConfig);
@@ -634,19 +635,23 @@ export interface ShadowBaselineState {
   readonly snapshotRequired: boolean;
   /**
    * Runs after a freshly provisioned baseline and before the template / user
-   * migrations. Takes no session; a real snapshot stops the container.
+   * migrations. Takes no session; a real snapshot stops the container. `setup` is what
+   * provisioning reported: a baseline built from a bundled fallback image is not published
+   * under its pin's key.
    *
    * A failed snapshot degrades silently except when the shadow does not come
    * back — that is a {@link ShadowDbError}.
    */
-  readonly snapshotBaseline: Effect.Effect<void, ShadowDbError, Output | DbConnection>;
+  readonly snapshotBaseline: (
+    setup: SetupDatabaseResult,
+  ) => Effect.Effect<void, ShadowDbError, Output | DbConnection>;
 }
 
 /** The baseline state every uncached caller passes: provision it, snapshot nothing. */
 const SHADOW_BASELINE_COLD: ShadowBaselineState = {
   baselinePresent: false,
   snapshotRequired: false,
-  snapshotBaseline: Effect.void,
+  snapshotBaseline: () => Effect.void,
 };
 
 const shadowBaselineStateName = (baseline: ShadowBaselineState): string =>
@@ -686,11 +691,11 @@ const migrateShadowDatabaseWith = <E>(
       if (!baseline.baselinePresent && baseline.snapshotRequired) {
         // Own scope: the baseline session must be closed before `snapshotBaseline` — see this
         // function's own doc comment.
-        yield* Effect.scoped(
+        const setupResult = yield* Effect.scoped(
           Effect.gen(function* () {
             const setupSession = yield* connectShadowDatabase(input.connConfig);
             const resolved = yield* resolveDbSetupPrelude(input.setup);
-            yield* setupDatabase(
+            return yield* setupDatabase(
               spawner,
               buildShadowSetupDatabaseInput(input, setupSession, resolved),
               setupOptions,
@@ -703,7 +708,7 @@ const migrateShadowDatabaseWith = <E>(
             );
           }),
         );
-        yield* baseline.snapshotBaseline;
+        yield* baseline.snapshotBaseline(setupResult);
       }
       const session = yield* connectShadowDatabase(input.connConfig);
       if (!baseline.baselinePresent && !baseline.snapshotRequired) {

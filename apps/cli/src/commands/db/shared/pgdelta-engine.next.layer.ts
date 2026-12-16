@@ -375,6 +375,7 @@ export const pgDeltaNextEngineLayer = Layer.effect(
             files: filesForDeclarativeShadowLoad(input.files, prep.restorePgjwt),
             allowDrops: true,
             ...(shadow.allowSameDatabaseIdentity ? { allowSameDatabaseIdentity: true } : {}),
+            ...(input.strictFunctionBodies ? { strictFunctionBodies: true } : {}),
             debug: input.debug,
             schema: input.schema,
             formatOptions: input.formatOptions,

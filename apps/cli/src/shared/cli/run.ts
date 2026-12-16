@@ -19,9 +19,10 @@ import {
   Stdio,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
-import { CliError, CliOutput, Command } from "effect/cli";
+import { CliConfig, CliError, CliOutput, Command } from "effect/cli";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
+import { CLI_BUILT_INS } from "../../command-internal/global-flags.ts";
 import { REMOTE_FLAG_NAME } from "../../command-internal/target/remote-vocabulary.ts";
 import { CLI_VERSION } from "./version.ts";
 import type { CliProjectHome } from "../config/cli-project-home.service.ts";
@@ -628,10 +629,28 @@ export function classifyParseErrorConsoleOutput(
 }
 
 /**
+ * The inner error when `cause` is `ShowHelp` carrying only invalid values of global flags. The
+ * library wraps those in `ShowHelp`, but the CLI reports them as the plain `InvalidValue`.
+ */
+function globalFlagValueError(cause: Cause.Cause<unknown>): CliError.InvalidValue | undefined {
+  const error = Cause.squash(cause);
+  if (!CliError.isCliError(error) || !Predicate.isTagged(error, "ShowHelp")) return undefined;
+  const isGlobalFlagValueError = (
+    inner: (typeof error.errors)[number],
+  ): inner is CliError.InvalidValue =>
+    Predicate.isTagged(inner, "InvalidValue") &&
+    inner.kind === "flag" &&
+    globalFlagsWithValues.has(`--${inner.option}`);
+  const globalFlagErrors = error.errors.filter(isGlobalFlagValueError);
+  return globalFlagErrors.length === error.errors.length ? globalFlagErrors[0] : undefined;
+}
+
+/**
  * Wraps `Command.runWith(rootCommand, ...)(args)` so the vendored CLI library's own
  * `Console.log`/`Console.error` writes are captured instead of reaching the real console, then
  * disposed of per `classifyParseErrorConsoleOutput`: dropped for a missing-required-flag failure,
- * replayed to stderr for other parse/validation failures, and replayed unchanged otherwise. Safe
+ * replayed to stderr for other parse/validation failures, and replayed unchanged otherwise. An
+ * invalid global-flag value drops it all and fails with the bare `InvalidValue`. Safe
  * to wrap the whole call since no handler here writes through `Console` directly.
  *
  * TODO: remove once https://github.com/Effect-TS/effect/issues/6313 is fixed upstream.
@@ -639,13 +658,17 @@ export function classifyParseErrorConsoleOutput(
 export function withoutParseErrorHelpDump<A, E, R>(
   effect: Effect.Effect<A, E, R>,
   context: CliErrorSuggestionContext,
-): Effect.Effect<A, E, R> {
+): Effect.Effect<A, E | CliError.InvalidValue, R> {
   return Effect.gen(function* () {
     const sink: Array<BufferedConsoleWrite> = [];
     const exit = yield* effect.pipe(
       Effect.provideService(Console.Console, bufferingConsole(sink)),
       Effect.exit,
     );
+    const globalFlagError = Exit.isFailure(exit) ? globalFlagValueError(exit.cause) : undefined;
+    if (globalFlagError !== undefined) {
+      return yield* globalFlagError;
+    }
     const disposition = Exit.isFailure(exit)
       ? classifyParseErrorConsoleOutput(exit.cause, context)
       : "flush-unchanged";
@@ -777,6 +800,8 @@ export function cliProgramFor<
       Effect.andThen(
         Command.runWith(rootCommand, { version: CLI_VERSION })(
           argsWithoutHelpForUnknownSubcommand(rootCommand, args),
+        ).pipe(
+          Effect.provideService(CliConfig.CliConfig, CliConfig.make({ builtIns: CLI_BUILT_INS })),
         ),
       ),
     ),

@@ -704,7 +704,7 @@ describe("setupShadowDatabase / migrateShadowDatabase", () => {
         {
           baselinePresent: true,
           snapshotRequired: false,
-          snapshotBaseline: Effect.void,
+          snapshotBaseline: () => Effect.void,
         },
       );
       expect(jwksEvaluated).toBe(false);

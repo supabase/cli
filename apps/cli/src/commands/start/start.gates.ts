@@ -5,7 +5,11 @@ import type {
   LocalServiceVersionName,
   LocalServiceVersionOverrides,
 } from "../../shared/services/services.shared.ts";
-import { resolvePinnedImage } from "../../command-internal/db-bootstrap/pinned-image.ts";
+import {
+  type PinnedImageFallback,
+  pinnedImageFallback,
+  resolvePinnedImage,
+} from "../../command-internal/db-bootstrap/pinned-image.ts";
 import { START_SERVICES } from "./start.services.ts";
 
 /**
@@ -121,6 +125,8 @@ export interface StartImagePlanEntry {
   readonly service: string;
   /** The default (unregistry-resolved) image reference for this service. */
   readonly image: string;
+  /** The bundled image that replaces `image` when its `.temp` pin is unpublished. */
+  readonly fallback?: PinnedImageFallback;
 }
 
 /**
@@ -148,7 +154,15 @@ export function resolveStartImagePlan(
       localServiceName === undefined
         ? dockerfileServiceImage(alias, slim)
         : resolvePinnedImage(alias, localServiceName, serviceVersions, slim);
-    plan.push({ service: entry.service, image });
+    const fallback =
+      localServiceName === undefined
+        ? undefined
+        : pinnedImageFallback(alias, localServiceName, serviceVersions, slim);
+    plan.push(
+      fallback === undefined
+        ? { service: entry.service, image }
+        : { service: entry.service, image, fallback },
+    );
   }
   return plan;
 }

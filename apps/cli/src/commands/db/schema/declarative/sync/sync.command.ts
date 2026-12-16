@@ -60,6 +60,12 @@ const config = {
     ),
     Flag.withDefault(false),
   ),
+  strictFunctionBodies: Flag.Boolean("strict-function-bodies").pipe(
+    Flag.withDescription(
+      "Fail when a function or procedure body in the declarative schema is invalid or cannot be validated, instead of warning.",
+    ),
+    Flag.withDefault(false),
+  ),
   exitCode: Flag.Boolean("exit-code").pipe(
     Flag.withDescription(
       "Exit with status 2 when schema changes are found, without prompting, writing or applying a migration (errors keep exiting 1).",
@@ -100,6 +106,7 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
         "exit-code",
         "no-cache",
         "strict-coverage",
+        "strict-function-bodies",
         ...STACK_SELECTOR_FLAG_NAMES,
       ],
     }),

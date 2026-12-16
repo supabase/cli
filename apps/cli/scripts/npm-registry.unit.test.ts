@@ -199,6 +199,15 @@ describe("classifyPublishFailure", () => {
       "Failed token exchange request with body message: Service Unavailable (status code 503)",
       "transient",
     ],
+    // Captured from release run 49379061287.
+    [
+      "GET https://run-actions-1-azure-eastus.actions.githubusercontent.com/0//idtoken/7868fa39/f5474954?api-version=2.0&audience=sigstore 503 10055ms\nError: ERR_PNPM_ID_TOKEN_GITHUB_INVALID_RESPONSE\n\n  × Failed to fetch sigstore idToken from GitHub: received an invalid response",
+      "transient",
+    ],
+    [
+      "GET https://run-actions-1-azure-eastus.actions.githubusercontent.com/0//idtoken/7868fa39/f5474954?api-version=2.0&audience=sigstore 403 120ms\nError: ERR_PNPM_ID_TOKEN_GITHUB_INVALID_RESPONSE",
+      "other",
+    ],
     ["npm error code E404\nnpm error 404 Not Found - PUT https://registry.npmjs.org/x", "other"],
     ["npm error code E422\nnpm error 422 Unprocessable Entity - provenance", "other"],
   ] as const)("classifies %j as %s", (output, kind) => {

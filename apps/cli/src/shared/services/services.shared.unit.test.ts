@@ -278,7 +278,6 @@ describe("services shared", () => {
         postgres: "supabase/postgres:15.8.1.085",
         "edge-runtime": "supabase/edge-runtime:v1.68.4",
       },
-      normalizeVersionTags: false,
       serviceVersions: { postgres: "15.8.1.090" },
     });
 
@@ -300,7 +299,6 @@ describe("services shared", () => {
         postgres:
           "ghcr.io/supabase/cli/postgres:17.6.1.173-r0@sha256:24e96b8d5daf90f67a62b5593d3008446744007e0a57e302d269c02a4e459e8f",
       },
-      normalizeVersionTags: false,
       serviceVersions: { postgres: "17.6.1.200" },
     });
 
@@ -309,23 +307,6 @@ describe("services shared", () => {
       local: "17.6.1.200",
       remote: "",
     });
-  });
-
-  test("can preserve raw local service version overrides", () => {
-    expect(
-      listLocalServiceVersions({
-        slim: false,
-        normalizeVersionTags: false,
-        serviceVersions: {
-          auth: "2.151.0",
-        },
-      }),
-    ).toContainEqual(
-      expect.objectContaining({
-        name: "supabase/gotrue",
-        local: "2.151.0",
-      }),
-    );
   });
 
   it.live("returns postgres only when no service-role key is available", () =>

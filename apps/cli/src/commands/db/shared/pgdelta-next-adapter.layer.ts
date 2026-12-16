@@ -496,6 +496,7 @@ function pgDeltaNextPlanOptions(input: PgDeltaNextDeclarativePlanInput) {
     ...(manifest !== undefined ? { manifest } : {}),
     isolatedShadow: true,
     ...(input.allowSameDatabaseIdentity === true ? { allowSameDatabaseIdentity: true } : {}),
+    ...(input.strictFunctionBodies === true ? { strictFunctionBodies: true } : {}),
     seedAssumedSchemas: false,
     strictDataStatements: true,
     reorder: true,

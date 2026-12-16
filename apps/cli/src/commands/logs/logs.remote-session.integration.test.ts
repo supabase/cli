@@ -383,6 +383,24 @@ it.effect("retries only the throttled page after its retry-after delay", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("does not announce a retry for a non-throttling failure", () =>
+  Effect.gen(function* () {
+    const repo = yield* makeComputeProject();
+    const setup = yield* prepare({ workdir: repo.dir, routes: { [route]: { status: 403 } } });
+    const updates: string[] = [];
+    const error = yield* setup.session
+      .load(
+        now,
+        () => Effect.void,
+        (update) => Effect.sync(() => updates.push(update.message)),
+      )
+      .pipe(Effect.flip);
+    expect(error).toMatchObject({ _tag: "LogsApiError", status: 403 });
+    expect(setup.http.requests).toHaveLength(1);
+    expect(updates.some((message) => message.startsWith("Rate limited."))).toBe(false);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("selects only severity-supported sources when level is the only filter", () =>
   Effect.gen(function* () {
     const repo = yield* makeComputeProject();

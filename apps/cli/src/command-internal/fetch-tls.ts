@@ -5,9 +5,8 @@ import { Agent, type Dispatcher } from "undici";
 
 import type { DbConnectError } from "./db-connection.errors.ts";
 
-/** `RequestInit` plus the connection options each runtime reads: Bun `tls`, Node `dispatcher`. */
-export interface TlsFetchRequestInit extends RequestInit {
-  tls?: { ca?: string; serverName?: string };
+/** Fetch options plus the connection options each runtime reads: Bun `tls`, Node `dispatcher`. */
+export interface TlsFetchRequestInit extends BunFetchRequestInit {
   dispatcher?: Dispatcher;
 }
 

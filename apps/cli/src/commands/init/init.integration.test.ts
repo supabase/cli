@@ -3,6 +3,7 @@ import { NodeCrypto, NodeServices } from "@effect/platform-node";
 import { CliOutput, Command } from "effect/cli";
 import { parseJsonc } from "@supabase/config/internal";
 import { orioledbVersions } from "@supabase/stack/internal/artifacts";
+import { loadCliConfig, MIGRATION_CHECK_RULES } from "@supabase/config/internal";
 import {
   Cause,
   ConfigProvider,
@@ -17,6 +18,7 @@ import {
   Stdio,
 } from "effect";
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
+import { resolveMigrationChecksPolicy } from "../../command-internal/migration-checks-policy.ts";
 import {
   AgentFlag,
   ExperimentalFlag,
@@ -190,12 +192,44 @@ describe("init", () => {
         api: { port: 54321 },
       });
       expect(parseJsonc(content)).not.toHaveProperty("experimental.stack");
+      expect(parseJsonc(content)).not.toHaveProperty("db.migrations.checks");
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       expect(yield* fs.exists(path.join(tempDir, "supabase", "config.toml"))).toBe(false);
       expect(out.stdoutText).toBe("Finished supabase init.\n");
     }).pipe(Effect.provide(NodeServices.layer));
   });
+
+  it.effect(
+    "writes every migration check at warn when SUPABASE_EXPERIMENTAL_MIGRATION_CHECKS is set",
+    () => {
+      const tempDir = tempRoot.current;
+
+      return Effect.gen(function* () {
+        const { layer } = setup(tempDir, { env: { SUPABASE_EXPERIMENTAL_MIGRATION_CHECKS: "1" } });
+
+        yield* init({
+          interactive: false,
+          useOrioledb: false,
+          force: false,
+          withVscodeWorkspace: false,
+          withVscodeSettings: false,
+          withIntellijSettings: false,
+        }).pipe(Effect.provide(layer));
+
+        const loaded = yield* loadCliConfig(tempDir, { cliCompat: true }).pipe(
+          Effect.provide(NodeServices.layer),
+        );
+        const checks = loaded?.config.db.migrations.checks;
+
+        expect(Object.keys(checks ?? {}).toSorted()).toEqual(MIGRATION_CHECK_RULES.toSorted());
+        expect(resolveMigrationChecksPolicy(checks)).toEqual({
+          severities: Object.fromEntries(MIGRATION_CHECK_RULES.map((rule) => [rule, "warn"])),
+          exclude: [],
+        });
+      });
+    },
+  );
 
   it.effect.each([
     { experimental: false, label: "without --experimental" },

@@ -26,7 +26,7 @@ FROM supabase/studio:2026.12.14-sha-342e6e2 AS studio
 
 FROM darthsim/imgproxy:v4.0.26 AS imgproxy
 
-FROM supabase/edge-runtime:v1.81.0 AS edgeruntime
+FROM supabase/edge-runtime:v1.82.0 AS edgeruntime
 
 FROM timberio/vector:0.58.0-alpine AS vector
 
@@ -36,7 +36,7 @@ FROM supabase/gotrue:v2.199.0 AS gotrue
 
 FROM supabase/realtime:v2.190.20 AS realtime
 
-FROM supabase/storage-api:v1.110.3 AS storage
+FROM supabase/storage-api:v1.112.0 AS storage
 
 FROM supabase/logflare:1.50.15 AS logflare
 # One-shot job images (not started as long-running containers); differ's alias

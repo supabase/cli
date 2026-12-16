@@ -52,10 +52,14 @@ import {
   peekShadowBaseline,
   type ShadowCacheOpts,
 } from "./shadow-cache.ts";
+import type { SetupDatabaseResult } from "./db-setup.ts";
 import { removeShadowDatabase } from "./shadow-database.ts";
 import type { ShadowDbSetupInput, ShadowSetupInput } from "./shadow-database.ts";
 
 const nodePath = Effect.runSync(Effect.provide(Path.Path, NodePath.layer));
+
+/** What `setupDatabase` reports when every one-shot job ran its pinned image. */
+const NO_FALLBACK: SetupDatabaseResult = { fellBack: [] };
 
 const decodeConfig = Schema.decodeUnknownSync(CliConfigSchema);
 const defaultConfig: CliConfig = decodeConfig({});
@@ -177,7 +181,7 @@ const coldRun = (
 ) =>
   Effect.gen(function* () {
     const handle = yield* acquireShadowDatabase(docker.spawner, input, opts);
-    yield* handle.snapshotBaseline;
+    yield* handle.snapshotBaseline(NO_FALLBACK);
     yield* removeShadowDatabase(docker.spawner, handle.containerId);
     return handle;
   });
@@ -217,7 +221,7 @@ describe("acquireShadowDatabase", () => {
 
         // `--rm` intact, no PGDATA copies; `cp-secret` is the pgsodium root key every shadow gets.
         expect(docker.calls("create")[0] ?? []).toContain("--rm");
-        yield* handle.snapshotBaseline;
+        yield* handle.snapshotBaseline(NO_FALLBACK);
         expect(docker.steps()).toEqual(["create", "cp-secret", "start"]);
         expect(yield* soleTarName(fs, path)).toEqual([]);
 
@@ -248,7 +252,7 @@ describe("acquireShadowDatabase", () => {
         const bypassSteps = docker.steps().slice(docker.steps().lastIndexOf("create"));
         expect(bypassSteps).toEqual(["create", "cp-secret", "start"]);
         expect(docker.calls("create").at(-1) ?? []).toContain("--rm");
-        yield* handle.snapshotBaseline;
+        yield* handle.snapshotBaseline(NO_FALLBACK);
         expect(docker.stepCalls("cp-out")).toHaveLength(1); // the initial cold run's only
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, out.layer, cluster.layer)));
@@ -301,7 +305,7 @@ describe("acquireShadowDatabase", () => {
         const handle = yield* acquireShadowDatabase(docker.spawner, input);
         expect(handle.baselinePresent).toBe(false);
         expect(docker.calls("create")[0] ?? []).toContain("--rm");
-        yield* handle.snapshotBaseline;
+        yield* handle.snapshotBaseline(NO_FALLBACK);
         expect(docker.calls("stop")).toEqual([]);
         expect(yield* soleTarName(fs, path)).toEqual([]);
       }),
@@ -356,7 +360,7 @@ describe("acquireShadowDatabase", () => {
           expect(handle.baselinePresent).toBe(false);
           expect(handle.snapshotRequired).toBe(false);
           expect(docker.calls("create")[0] ?? []).toContain("--rm");
-          yield* handle.snapshotBaseline;
+          yield* handle.snapshotBaseline(NO_FALLBACK);
           expect(docker.calls("stop")).toEqual([]);
           expect(out.stderrText).toContain("shadow baseline cache unavailable");
         }),
@@ -418,7 +422,7 @@ describe("acquireShadowDatabase", () => {
         const handle = yield* acquireShadowDatabase(docker.spawner, input);
         expect(handle.baselinePresent).toBe(false);
         expect(docker.calls("create")[0] ?? []).toContain("--rm");
-        yield* handle.snapshotBaseline;
+        yield* handle.snapshotBaseline(NO_FALLBACK);
         expect(yield* soleTarName(fs, path)).toEqual([]);
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, out.layer, cluster.layer)));
@@ -439,7 +443,7 @@ describe("acquireShadowDatabase", () => {
         // The cold container must survive its own `docker stop`, so it carries no `--rm`.
         expect(docker.calls("create")[0] ?? []).not.toContain("--rm");
 
-        yield* handle.snapshotBaseline;
+        yield* handle.snapshotBaseline(NO_FALLBACK);
 
         // Ordering is the contract here: stop before the copy (a live PGDATA is not coherent to
         // copy), the baseline marker stamped in between (it must be the last thing written to
@@ -526,7 +530,7 @@ describe("acquireShadowDatabase", () => {
         );
 
         // Nothing more is exported: the baseline is already on disk.
-        yield* warm.snapshotBaseline;
+        yield* warm.snapshotBaseline(NO_FALLBACK);
         expect(docker.calls("stop")).toHaveLength(1);
         expect(yield* soleTarName(fs, path)).toHaveLength(1);
       }),
@@ -788,7 +792,7 @@ describe("acquireShadowDatabase", () => {
           // Reporting success here would send the caller's next connect to a dead container's
           // port — possibly answered by a different Postgres by then — so this must be a hard
           // failure, not a "not cached" warning.
-          const exit = yield* handle.snapshotBaseline.pipe(Effect.exit);
+          const exit = yield* handle.snapshotBaseline(NO_FALLBACK).pipe(Effect.exit);
           expect(Exit.isFailure(exit)).toBe(true);
           expect(out.stderrText).not.toContain("Warning: shadow baseline not cached");
         }),
@@ -807,7 +811,7 @@ describe("acquireShadowDatabase", () => {
         const path = yield* Path.Path;
         const handle = yield* acquireShadowDatabase(docker.spawner, shadowInput(fs, path));
         // The run itself must never fail for a cache problem.
-        yield* handle.snapshotBaseline;
+        yield* handle.snapshotBaseline(NO_FALLBACK);
 
         expect(out.stderrText).toContain("Warning: shadow baseline not cached");
         // The caller is about to reconnect, so the container is running again regardless.
@@ -818,6 +822,31 @@ describe("acquireShadowDatabase", () => {
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, out.layer, cluster.layer)));
   });
+
+  it.live(
+    "a baseline provisioned from a bundled fallback image is not published under the pin's key",
+    () => {
+      const docker = mockDockerDaemonCliSpawner();
+      const cluster = fakeCluster();
+      const out = mockOutput();
+      return withShadowCacheHome(
+        "1",
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handle = yield* acquireShadowDatabase(docker.spawner, shadowInput(fs, path));
+          yield* handle.snapshotBaseline({ fellBack: ["auth"] });
+
+          expect(out.stderrText).toContain(
+            "Warning: shadow baseline not cached: linked auth pin has no published image",
+          );
+          expect(yield* soleTarName(fs, path)).toEqual([]);
+          // The run continues on the same shadow: it is back up for the caller's reconnect.
+          expect(docker.containers.get(handle.containerId)?.running).toBe(true);
+        }),
+      ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, out.layer, cluster.layer)));
+    },
+  );
 
   it.live(
     "a failed warm restore falls back cold, keeping the tar until its export replaces it",
@@ -853,7 +882,7 @@ describe("acquireShadowDatabase", () => {
           const [tarName = ""] = yield* soleTarName(fs, path);
           const tarPath = path.join(yield* shadowCacheDir(path), tarName);
           yield* fs.writeFileString(tarPath, "not-a-real-snapshot");
-          yield* fallback.snapshotBaseline;
+          yield* fallback.snapshotBaseline(NO_FALLBACK);
           expect(yield* soleTarName(fs, path)).toHaveLength(1);
           expect(yield* fs.readFileString(tarPath)).toBe(expectedTarFor(tarName));
         }),
@@ -892,7 +921,7 @@ describe("acquireShadowDatabase", () => {
         // The contents are the problem, so the tar goes — and the cold fallback republishes a
         // good one within the same run, which is what keeps this fail-open.
         expect(yield* soleTarName(fs, path)).toEqual([]);
-        yield* fallback.snapshotBaseline;
+        yield* fallback.snapshotBaseline(NO_FALLBACK);
         expect(yield* soleTarName(fs, path)).toHaveLength(1);
         expect(yield* fs.readFileString(tarPath)).toBe(expectedTarFor(tarName));
         yield* removeShadowDatabase(docker.spawner, fallback.containerId);
@@ -932,7 +961,7 @@ describe("acquireShadowDatabase", () => {
         // The contents are the problem, so the tar goes — and the cold fallback republishes a
         // marked one within the same run.
         expect(yield* soleTarName(fs, path)).toEqual([]);
-        yield* fallback.snapshotBaseline;
+        yield* fallback.snapshotBaseline(NO_FALLBACK);
         expect(yield* fs.readFileString(tarPath)).toBe(expectedTarFor(tarName));
         yield* removeShadowDatabase(docker.spawner, fallback.containerId);
       }),
@@ -983,7 +1012,7 @@ describe("acquireShadowDatabase", () => {
             expectedTarFor(`shadow-baseline-${keyA}.tar`),
           );
           // ...and the cold fallback republishes B's real baseline within the same run.
-          yield* fallback.snapshotBaseline;
+          yield* fallback.snapshotBaseline(NO_FALLBACK);
           expect(yield* fs.readFileString(tarPathB)).toBe(
             expectedTarFor(`shadow-baseline-${keyB}.tar`),
           );
@@ -1004,7 +1033,7 @@ describe("acquireShadowDatabase", () => {
         const path = yield* Path.Path;
         const handle = yield* acquireShadowDatabase(docker.spawner, shadowInput(fs, path));
         // Same fail-open contract as every other export failure: the run itself never fails...
-        yield* handle.snapshotBaseline;
+        yield* handle.snapshotBaseline(NO_FALLBACK);
 
         expect(out.stderrText).toContain("Warning: shadow baseline not cached");
         expect(out.stderrText).toContain(PGDATA_BASELINE_MARKER_ENTRY);
@@ -1073,7 +1102,10 @@ describe("acquireShadowDatabase", () => {
         expect(first.baselinePresent).toBe(false);
         expect(second.baselinePresent).toBe(false);
 
-        yield* Effect.all([first.snapshotBaseline, second.snapshotBaseline], { concurrency: 2 });
+        yield* Effect.all(
+          [first.snapshotBaseline(NO_FALLBACK), second.snapshotBaseline(NO_FALLBACK)],
+          { concurrency: 2 },
+        );
 
         expect(docker.stepCalls("cp-out")).toHaveLength(1);
         const tars = yield* soleTarName(fs, path);

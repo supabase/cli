@@ -734,7 +734,8 @@ major_version = 15
       expect(rows).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ name: "supabase/postgres", local: "15.1.0.117" }),
-          expect.objectContaining({ name: "supabase/gotrue", local: "2.74.2" }),
+          // A bare pin shows the v-prefixed tag start runs.
+          expect.objectContaining({ name: "supabase/gotrue", local: "v2.74.2" }),
           expect.objectContaining({ name: "supabase/storage-api", local: "v1.28.0" }),
         ]),
       );
