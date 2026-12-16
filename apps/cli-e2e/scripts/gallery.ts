@@ -433,38 +433,72 @@ function frameEnd(raw: string, at: number): number {
   return at;
 }
 
-/** Each question and wait before the end, as a labelled slice of the screen at that moment. */
-function stepsHtml(run: RunResult): string {
-  const steps = run.steps ?? [];
-  if (steps.length === 0) return "";
-  return steps
-    .map((step, i) => {
-      const label =
-        step.kind === "question"
-          ? `<b>${i + 1}</b> asks <span class="then">→ presses ${keyCaps(step.key ?? "")}</span>`
-          : `<b>${i + 1}</b> waits`;
-      const at = step.kind === "wait" ? frameEnd(run.stdout, step.at) : step.at;
-      return `<div class="step ${step.kind}"><div class="step-label">${label}</div><pre>${screenTail(run.stdout.slice(0, at))}</pre></div>`;
-    })
-    .join("");
+/** The screen as it stood at one step: whole for the first, its last lines after that. */
+function stepScreen(run: RunResult, i: number): string {
+  const step = run.steps?.[i];
+  if (!step) return "";
+  const at = step.kind === "wait" ? frameEnd(run.stdout, step.at) : step.at;
+  return i === 0 ? renderTty(run.stdout.slice(0, at)) : screenTail(run.stdout.slice(0, at));
+}
+
+/** What happens between two screens: the key pressed at a question, or the wait. */
+function stepDivider(step: { kind: "question" | "wait"; key?: string }, i: number): string {
+  const label =
+    step.kind === "question"
+      ? `<b>${i + 1}</b> asks <span class="then">→ presses ${keyCaps(step.key ?? "")}</span>`
+      : `<b>${i + 1}</b> waits`;
+  return `<div class="step-row ${step.kind}"><span class="step-label">${label}</span></div>`;
+}
+
+/** A terminal slice under the first one: same box, no window chrome or command line. */
+function terminalSlice(html: string, set: string): string {
+  return `<div class="look${set === "" ? "" : ` set-${set}`}"><div class="term cont"><pre>${html}</pre></div></div>`;
+}
+
+/** One outcome in each look, as rows: each step's screen, then what happened, down to the end. */
+function flowRows(
+  rec: GalleryRecord,
+  looks: ReadonlyArray<readonly [RunResult, string, string]>,
+): string {
+  const lead = (looks.find(([, , set]) => set === "ours") ?? looks[0]!)[0];
+  const steps = lead.steps ?? [];
+  if (steps.length === 0)
+    return `<div class="looks">${looks.map(([run, label, set]) => terminal(rec, run, label, set)).join("")}</div>`;
+  const rows = steps.map(
+    (step, i) =>
+      `<div class="looks">${looks
+        .map(([run, label, set]) =>
+          i === 0
+            ? terminal(rec, run, label, set, stepScreen(run, 0))
+            : terminalSlice(stepScreen(run, i), set),
+        )
+        .join("")}</div>${stepDivider(step, i)}`,
+  );
+  const end = `<div class="looks">${looks.map(([run, , set]) => terminalSlice(renderTty(run.stdout), set)).join("")}</div>`;
+  return `<div class="flow-steps">${rows.join("")}${end}</div>`;
 }
 
 /** One terminal pane showing `run`, or piped JSON for a `--output json` card. */
-function terminal(rec: GalleryRecord, run: RunResult, label: string, set = ""): string {
+function terminal(
+  rec: GalleryRecord,
+  run: RunResult,
+  label: string,
+  set = "",
+  screen?: string,
+): string {
   const json = isJson(rec.args);
   const pane = json
     ? esc(prettyJson(rec.piped?.stdout ?? ""))
     : run.error
       ? esc(run.error)
-      : renderTty(run.stdout);
-  const steps = json || run.error ? "" : stepsHtml(run);
+      : (screen ?? renderTty(run.stdout));
   const cmd = ["supabase", ...rec.args].map(shellQuote).join(" ");
   const took = seconds(json ? rec.piped : run).trim();
   const dur = took
     ? `<span class="dur" title="How long the command took">${took.slice(1, -1)}</span>`
     : "";
   return `<div class="look${set === "" ? "" : ` set-${set}`}"><div class="look-label">${label}</div><div class="term"><div class="chrome"><i></i><i></i><i></i><span>my-app — zsh — 100×40</span></div>
-    <div class="ctx">~/my-app git:(main)</div><div class="cmd warp">${esc(cmd)}${dur}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}${dur}</div>${steps ? `<div class="steps">${steps}</div><div class="step-label end-label"><b>${(run.steps?.length ?? 0) + 1}</b> ends</div>` : ""}<pre>${pane}</pre></div></div>`;
+    <div class="ctx">~/my-app git:(main)</div><div class="cmd warp">${esc(cmd)}${dur}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}${dur}</div><pre>${pane}</pre></div></div>`;
 }
 
 function card(rec: GalleryRecord): string {
@@ -589,7 +623,11 @@ function flowPanel(flow: FlowRecord, v: FlowVariant, open: boolean): string {
   const rec = { args: args.slice(1), piped: v.agent ?? null } as GalleryRecord;
   const body = v.agent
     ? `<div class="looks"><div class="look"><div class="look-label">Agent (stdout)</div><div class="term"><div class="chrome"><i></i><i></i><i></i><span>agent</span></div><div class="cmd warp">${esc(args.join(" "))}</div><div class="cmd mac">$ ${esc(args.join(" "))}</div><pre>${esc(prettyJson(v.agent.stdout))}</pre></div></div></div>`
-    : `<div class="looks">${terminal(rec, v.tty!, "Current")}${terminal(rec, v.ttyNext!, "Next", "ours")}${v.ttyNextAlt ? terminal(rec, v.ttyNextAlt, "Next", "alt") : ""}</div>`;
+    : flowRows(rec, [
+        [v.tty!, "Current", ""],
+        [v.ttyNext!, "Next", "ours"],
+        ...(v.ttyNextAlt ? [[v.ttyNextAlt, "Next", "alt"] as const] : []),
+      ]);
   const keys = v.keys.length
     ? `<span class="tl-keys">presses ${v.keys.map((k) => `<span class="press">${keyCaps(k)}</span>`).join("")}</span>`
     : "";
@@ -920,13 +958,14 @@ summary.outcome-head::before{content:"▸";color:var(--faint);width:10px;font-si
 .openall{margin-left:10px;font-size:11px}
 .press{display:inline-flex;gap:3px;align-items:center;margin-right:6px}
 .typed{font:500 11px var(--font-mono);color:var(--text);padding:1px 5px;border-radius:4px;background:var(--kind-bg)}
-.steps{margin:0 0 4px;padding:0 0 6px;border-bottom:1px dashed var(--term-border)}
-.step pre{opacity:.85;max-height:none;padding-bottom:4px}
-.step-label{padding:6px 16px 2px;font:500 10.5px var(--font-sans);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);display:flex;align-items:center;gap:6px}
+.step-row{display:flex;align-items:center;gap:10px;margin:10px 0}
+.step-row::before,.step-row::after{content:"";flex:1;border-top:1px dashed var(--rule)}
+.step-row::before{flex:0 0 24px}
+.step-label{font:500 10.5px var(--font-sans);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);display:inline-flex;align-items:center;gap:6px}
 .step-label b{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--kind-bg);color:var(--kind);font-size:10px}
 .step-label .then{letter-spacing:0;text-transform:none;font-weight:400;display:inline-flex;gap:4px;align-items:center}
-.step.wait .step-label b{background:var(--warn-bg);color:var(--warn)}
-.end-label{padding-top:8px}
+.step-row.wait .step-label b{background:var(--warn-bg);color:var(--warn)}
+.term.cont{padding-top:10px}
 .outcome-head{display:flex;align-items:center;gap:10px;margin-bottom:6px;font:500 12px/16px var(--font-mono);letter-spacing:.05em;text-transform:uppercase}
 .outcome-head .end{width:18px;text-align:center}
 .tl-keys{color:var(--faint);font:400 12px var(--font-sans);letter-spacing:0;text-transform:none;display:inline-flex;gap:4px;align-items:center}
