@@ -16,7 +16,16 @@ import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.
 import { describeHostedTargetSelection } from "../../../../tests/helpers/hosted-target-selection.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
-import { backupsRestore } from "./restore.handler.ts";
+import { backupsRestoreDelivery, type BackupsRestoreFlags } from "./restore.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const backupsRestore = (flags: BackupsRestoreFlags) =>
+  CommandExecutor.use((executor) => executor.run(backupsRestoreDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["backups", "restore"])]),
+  );
 import { YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 
@@ -130,9 +139,10 @@ describe("backups restore integration", () => {
         projectRef: Option.none(),
         timestamp: Option.none(),
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.message).toBe("Started PITR restore");
-      expect(success?.data).toEqual({ project_ref: VALID_REF });
+      expect(JSON.parse(out.stdoutText)).toEqual({
+        project_ref: VALID_REF,
+        message: "Started PITR restore",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -144,8 +154,12 @@ describe("backups restore integration", () => {
         projectRef: Option.none(),
         timestamp: Option.none(),
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.data).toEqual({ project_ref: VALID_REF });
+      expect(out.events).toContainEqual(
+        expect.objectContaining({
+          type: "result",
+          data: { project_ref: VALID_REF, message: "Started PITR restore" },
+        }),
+      );
     }).pipe(Effect.provide(layer));
   });
 
