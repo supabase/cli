@@ -53,7 +53,7 @@
         "current": "^Target:",
         "next": "^\\s+Target\\s"
       },
-      "note": "what you're acting on, before anything happens"
+      "note": "clear at a glance if you're working on production or a preview"
     },
     {
       "id": "branch-target",
