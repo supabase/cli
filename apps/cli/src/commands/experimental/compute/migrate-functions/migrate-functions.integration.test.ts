@@ -492,6 +492,26 @@ entrypoint = "./functions/_lib/api.ts"
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
+  it.effect("never writes the staged config through a symlink already at its path", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repo = yield* makeComputeProject(FILES);
+      const elsewhere = yield* fs.makeTempDirectoryScoped();
+      const victim = path.join(elsewhere, "victim.txt");
+      yield* fs.writeFileString(victim, "untouched\n");
+      yield* fs.symlink(victim, path.join(repo.dir, "supabase", "config.toml.migrate-functions"));
+      const { layer } = setupCompute({ workdir: repo.dir });
+
+      const error = yield* failure(run(["hello"]).pipe(Effect.provide(layer)));
+
+      expect(error.detail).toContain("while writing supabase/config.toml");
+      expect(yield* fs.readFileString(victim)).toBe("untouched\n");
+      expect(yield* fs.exists(path.join(repo.dir, "supabase", "functions", "hello"))).toBe(true);
+      expect(yield* fs.readFileString(path.join(repo.dir, "supabase", "config.toml"))).toBe(CONFIG);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
+
   it.effect("refuses a supabase/compute that is a symlink out of the project", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

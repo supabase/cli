@@ -740,7 +740,9 @@ const applyMigration = Effect.fnUntraced(function* (plan: {
     }
     step = `writing ${show(configPath)}`;
     const staged = `${configPath}.migrate-functions`;
-    yield* fs.writeFileString(staged, plan.after);
+    // Exclusive create: anything already at the staged path, such as a symlink a checkout put
+    // there, makes the write fail instead of being written through.
+    yield* fs.writeFileString(staged, plan.after, { flag: "wx" });
     yield* plan
       .writeThrough(fs.rename(staged, configPath))
       .pipe(Effect.tapError(() => quietly(fs.remove(staged))));
