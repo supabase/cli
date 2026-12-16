@@ -412,19 +412,19 @@ const health = Effect.fn("Database.health")(function* (
     readonly preloadGuardPassed: Ref.Ref<boolean>;
   },
 ) {
+  const connect = (database: string) =>
+    PgClient.layer({
+      host: endpoint.host,
+      port: endpoint.port,
+      database,
+      username: "supabase_admin",
+      password: config.databasePassword,
+      connectTimeout: "2 seconds",
+      idleTimeout: "10 seconds",
+    });
   const probe = Effect.scoped(
     Effect.gen(function* () {
-      const layer = yield* Layer.build(
-        PgClient.layer({
-          host: endpoint.host,
-          port: endpoint.port,
-          database: "postgres",
-          username: "supabase_admin",
-          password: config.databasePassword,
-          connectTimeout: "2 seconds",
-          idleTimeout: "10 seconds",
-        }),
-      );
+      const layer = yield* Layer.build(connect("postgres"));
       const client = Context.get(layer, PgClient.PgClient);
       yield* client.unsafe("SELECT 1");
     }),
@@ -437,48 +437,18 @@ const health = Effect.fn("Database.health")(function* (
     Effect.andThen(
       Effect.scoped(
         Effect.gen(function* () {
-          const layer = yield* Layer.build(
-            PgClient.layer({
-              host: endpoint.host,
-              port: endpoint.port,
-              database: "postgres",
-              username: "supabase_admin",
-              password: config.databasePassword,
-              connectTimeout: "2 seconds",
-              idleTimeout: "10 seconds",
-            }),
-          );
+          const layer = yield* Layer.build(connect("postgres"));
           const client = Context.get(layer, PgClient.PgClient);
           const guarded = context.removedPreload.flatMap(
             (library) => PRELOAD_LIBRARY_EXTENSIONS[library] ?? [library],
           );
           if (guarded.length > 0 && !(yield* Ref.get(context.preloadGuardPassed))) {
-            yield* preloadGuard(client, guarded, (database) =>
-              PgClient.layer({
-                host: endpoint.host,
-                port: endpoint.port,
-                database,
-                username: "supabase_admin",
-                password: config.databasePassword,
-                connectTimeout: "2 seconds",
-                idleTimeout: "10 seconds",
-              }),
-            );
+            yield* preloadGuard(client, guarded, connect);
             yield* Ref.set(context.preloadGuardPassed, true);
           }
           const session = makeDatabaseSessionFromSqlClient(client);
           const openInternal = Effect.gen(function* () {
-            const internalLayer = yield* Layer.build(
-              PgClient.layer({
-                host: endpoint.host,
-                port: endpoint.port,
-                database: "_supabase",
-                username: "supabase_admin",
-                password: config.databasePassword,
-                connectTimeout: "2 seconds",
-                idleTimeout: "10 seconds",
-              }),
-            );
+            const internalLayer = yield* Layer.build(connect("_supabase"));
             return makeDatabaseSessionFromSqlClient(Context.get(internalLayer, PgClient.PgClient));
           }).pipe(
             Effect.mapError(
