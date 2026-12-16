@@ -611,6 +611,15 @@ function renderMarked(raw: string, focus: RegExp): string {
   return t.toHtml({ line, start, end: lineText.trimEnd().length });
 }
 
+/** The text length of each screen line, so a note can sit in the blank space beside them. */
+function lineWidths(raw: string): string {
+  return JSON.stringify(
+    ttyText(raw)
+      .split("\n")
+      .map((line) => line.trimEnd().length),
+  );
+}
+
 /** The first capture of a command using the pattern where both looks show it. */
 function exampleFor(
   focus: { current: string; next: string },
@@ -637,7 +646,7 @@ function focusedTerminal(rec: GalleryRecord, run: RunResult, label: string, focu
   const took = seconds(run).trim();
   const dur = took ? `<span class="dur">${took.slice(1, -1)}</span>` : "";
   return `<div class="look"><div class="look-label">${label}</div><div class="term"><div class="chrome"><i></i><i></i><i></i><span>my-app — zsh</span></div>
-    <div class="ctx">~/my-app git:(main)</div><div class="cmd warp">${esc(cmd)}${dur}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}${dur}</div><pre>${renderMarked(run.stdout, new RegExp(focus))}</pre></div></div>`;
+    <div class="ctx">~/my-app git:(main)</div><div class="cmd warp">${esc(cmd)}${dur}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}${dur}</div><pre data-widths="${lineWidths(run.stdout)}">\n${renderMarked(run.stdout, new RegExp(focus))}</pre></div></div>`;
 }
 
 function changesSummary(): string {
@@ -794,12 +803,10 @@ ${["interactive", "json", "help"].map((k) => `body[data-filter=${k}] .card:not([
 .note{display:flex;align-items:flex-start;gap:6px;margin:0 0 8px 28px;color:var(--note);font:22px/1.1 "Bradley Hand","Segoe Print","Comic Sans MS",cursive}
 .note-arrow{width:44px;height:30px;flex:none;transform:translateY(6px)}
 :root{--note:#3b82f6}:root[data-theme=light]{--note:#1d4ed8}
-.ex{position:relative;display:flex;gap:96px;align-items:flex-start;margin:8px 0}
-.ex-pane{flex:none;max-width:calc(100% - 380px)}
-.ex-pane .term{width:max-content;max-width:100%}
+.ex{position:relative;margin:8px 0}
 .ex-pane pre{max-height:none}
 .ex .look-label:empty{display:none}
-.ex-note{margin:0;max-width:280px;font-size:28px;line-height:1.25;transform:translateY(var(--note-y,0px))}
+.ex-note{position:absolute;left:0;top:0;margin:0;width:max-content;max-width:240px;font-size:24px;line-height:1.2;visibility:hidden;pointer-events:none}
 .mark{}
 .ex-arrow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;color:var(--note)}
 
@@ -863,16 +870,27 @@ document.querySelectorAll('a[data-to-interactive]').forEach(a=>a.onclick=(e)=>ju
 syncNav();spy();
 // Line each note up with the first changed line of its example.
 // Put each note level with the text that changed, then draw its arrow to that text.
+// Each note sits in the blank space right of the changed line, clear of every line beside it, with a short arrow to it.
 const placeNotes=()=>document.querySelectorAll('.ex').forEach(ex=>{ex.querySelector('svg.ex-arrow')?.remove();
-const m=ex.querySelector('.mark');const n=ex.querySelector('.ex-note');if(!m||!n||ex.offsetParent===null)return;
-const box=ex.getBoundingClientRect();const pane=ex.querySelector('.term').getBoundingClientRect();const mr=m.getBoundingClientRect();
-const x2=Math.min(mr.right+12,pane.right+12)-box.left,y2=mr.top+mr.height/2-box.top;
-n.style.setProperty('--note-y',Math.max(0,y2-58)+'px');
-const t=n.getBoundingClientRect();const x1=t.left-box.left-10,y1=t.top-box.top+20;
+const m=ex.querySelector('.mark');const n=ex.querySelector('.ex-note');const pre=ex.querySelector('pre');if(!m||!n||!pre||ex.offsetParent===null)return;
+const widths=JSON.parse(pre.dataset.widths||'[]');const cs=getComputedStyle(pre);const lh=parseFloat(cs.lineHeight);
+const probe=document.createElement('span');probe.textContent='M'.repeat(20);pre.appendChild(probe);const cw=probe.getBoundingClientRect().width/20;probe.remove();
+const box=ex.getBoundingClientRect();const pr=pre.getBoundingClientRect();
+const left0=pr.left+parseFloat(cs.paddingLeft)-pre.scrollLeft,top0=pr.top+parseFloat(cs.paddingTop)-pre.scrollTop;
+const mr=m.getBoundingClientRect();const row=Math.round((mr.top-top0)/lh);const lineEnd=left0+(widths[row]??0)*cw;
+const nh=n.offsetHeight,nw=n.offsetWidth;const mid=mr.top+mr.height/2;
+let best=null;for(let k=-6;k<=4;k++){const top=mid-nh/2+k*lh;
+const r0=Math.max(0,Math.floor((top-top0)/lh)),r1=Math.floor((top+nh-1-top0)/lh);
+let widest=widths[row]??0;for(let r=r0;r<=r1;r++)widest=Math.max(widest,widths[r]??0);
+const x=left0+widest*cw+56;const outside=top<top0||top+nh>pr.bottom-4||x+nw>pr.right;const cost=(x-lineEnd)+Math.abs(k)*lh*1.5+(outside?5000:0);
+if(!best||cost<best.cost)best={top,x,cost};}
+if(best.cost>=5000&&!pre.dataset.grown){pre.dataset.grown='1';pre.style.paddingBottom=(nh+lh)+'px';return placeNotes();}
+const top=best.top,x=best.x;n.style.left=(x-box.left)+'px';n.style.top=(top-box.top)+'px';n.style.visibility='visible';
+const x1=x-box.left-8,y1=top-box.top+16,x2=lineEnd-box.left+10,y2=mr.top+mr.height/2-box.top;
+const c1x=x1-24,c1y=y1+18,c2x=x2+30,c2y=y2;
 const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','ex-arrow');
-const c1x=x1-30,c1y=y1+34,c2x=x2+50,c2y=y2;
 const d='M'+x1+' '+y1+' C'+c1x+' '+c1y+', '+c2x+' '+c2y+', '+x2+' '+y2;
-const a=Math.atan2(y2-c2y,x2-c2x);const h=(dx)=>(x2-12*Math.cos(a+dx))+' '+(y2-12*Math.sin(a+dx));
+const a=Math.atan2(y2-c2y,x2-c2x);const h=(dx)=>(x2-11*Math.cos(a+dx))+' '+(y2-11*Math.sin(a+dx));
 svg.innerHTML='<path d="'+d+'" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M'+h(0.55)+' L'+x2+' '+y2+' L'+h(-0.55)+'" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>';
 ex.appendChild(svg);});
 document.querySelectorAll('.bar button[data-f]').forEach(b=>b.addEventListener('click',()=>requestAnimationFrame(placeNotes)));
