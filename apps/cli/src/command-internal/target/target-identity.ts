@@ -126,6 +126,7 @@ export const renderBranchTarget = (input: {
       name: safeName(input.parentName),
       id: parentRef ?? input.ref,
       branch: Option.getOrElse(branch, () => input.ref),
+      preview: true,
     },
     json: {
       kind: "linked",

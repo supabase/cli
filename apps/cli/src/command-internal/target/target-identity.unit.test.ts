@@ -159,7 +159,7 @@ describe("renderBranchTarget", () => {
     });
     expect(target).toEqual({
       text: `project ${REF} · branch feature-x (${OTHER_REF})`,
-      view: { id: REF, branch: "feature-x" },
+      view: { id: REF, branch: "feature-x", preview: true },
       json: {
         kind: "linked",
         project_ref: OTHER_REF,
@@ -177,7 +177,7 @@ describe("renderBranchTarget", () => {
     });
     expect(target).toEqual({
       text: `branch ${OTHER_REF}`,
-      view: { id: OTHER_REF, branch: OTHER_REF },
+      view: { id: OTHER_REF, branch: OTHER_REF, preview: true },
       json: { kind: "linked", project_ref: OTHER_REF, environment: "branch" },
     });
   });
