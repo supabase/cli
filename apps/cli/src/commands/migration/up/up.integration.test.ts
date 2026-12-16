@@ -283,6 +283,20 @@ describe("migration up", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect.skipIf(process.platform === "win32")(
+    "handles backslashes in POSIX migration filenames",
+    () => {
+      const { layer, queries } = setup(tmp.current, { remote: ["20240102000000"] });
+      return Effect.gen(function* () {
+        yield* seed(tmp.current, "20240101000000_a.sql");
+        yield* seed(tmp.current, "20240102000000_b.sql");
+        yield* seed(tmp.current, "20240103000000_folder\\name.sql");
+        yield* migrationUp(flags({ includeAll: true }));
+        expect(insertedVersions(queries)).toEqual(["20240101000000", "20240103000000"]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   it.effect("applies out-of-order migrations with --include-all in the right order", () => {
     const { layer, queries } = setup(tmp.current, { remote: ["20240102000000"] });
     return Effect.gen(function* () {
