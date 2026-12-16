@@ -15,6 +15,33 @@
       "note": "every run starts the same way: what it's doing, and how long it took"
     },
     {
+      "id": "gutter",
+      "kind": "standard",
+      "name": "Icons in the left column, everything else indented",
+      "description": "Status icons sit alone in the first column: ➜ a step, ✓ done, ✗ failed, ! a warning, ? a question. Everything else is indented two spaces, so text lines up after the icons and the column of icons can be scanned on its own.",
+      "before": "Target: project my-app (abcdefghijklmnopqrst) · production\nCreated preview branch:",
+      "after": "➜ Create a preview branch [30ms]\n  Target          my-branch  ▲ Preview\n✓ Created preview branch my-branch",
+      "focus": {
+        "current": "^\\S",
+        "next": "^[➜✓✗!?] "
+      },
+      "point": "icon",
+      "note": "icons get the far-left column; everything else lines up two spaces in"
+    },
+    {
+      "id": "step-timing",
+      "kind": "standard",
+      "name": "How long each step took",
+      "description": "Every ➜ step line ends with how long it took, dimmed, such as [125ms]. The current look never says how long anything took.",
+      "before": "Target: project my-app (abcdefghijklmnopqrst) · production",
+      "after": "➜ List all preview branches [20ms]",
+      "focus": {
+        "current": "^\\S",
+        "next": "^➜ .*\\[\\d+(\\.\\d+)?m?s\\]"
+      },
+      "note": "how long the step took, without having to ask"
+    },
+    {
       "id": "target-row",
       "kind": "standard",
       "name": "Target as a details row",

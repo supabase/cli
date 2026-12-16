@@ -15,6 +15,8 @@ interface ChangePattern {
   readonly note?: string;
   /** Line patterns that pick a real example and keep its relevant lines bright; the rest fade. */
   readonly focus?: { readonly current: string; readonly next: string };
+  /** What the note's arrow points at: the end of the changed line (default) or its left-column icon. */
+  readonly point?: "line" | "icon";
   /** Mark commands whose current look did not do this at all, so the change is new for them. */
   readonly trackGained?: boolean;
 }
@@ -122,6 +124,8 @@ type Detector = (r: TextRecord) => { readonly next: boolean; readonly current?: 
    pattern in this record; `current` says the current look already did the same job its own way. */
 const detectors: Record<string, Detector> = {
   "opening-line": (r) => ({ next: /^➜ /m.test(r.next) }),
+  gutter: (r) => ({ next: /^[➜✓✗!?] /m.test(r.next) && /^ {2}\S/m.test(r.next) }),
+  "step-timing": (r) => ({ next: /^➜ .*\[\d+(\.\d+)?m?s\]/m.test(r.next) }),
   "target-row": (r) => ({
     next: /^ {2}Target {2,}/m.test(r.next),
     current: /^Target: /m.test(r.current),

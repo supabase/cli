@@ -599,7 +599,7 @@ function changesBox(command: string): string {
 }
 
 /** Renders a capture with the first line matching `focus` wrapped in a `.mark` span. */
-function renderMarked(raw: string, focus: RegExp): string {
+function renderMarked(raw: string, focus: RegExp, point: "line" | "icon" = "line"): string {
   const t = new Terminal(GALLERY_COLUMNS, 50);
   t.write(raw);
   const text = t.toText().split("\n");
@@ -608,7 +608,7 @@ function renderMarked(raw: string, focus: RegExp): string {
   if (!match || match.index === undefined) return t.toHtml();
   const lineText = text[line]!;
   const start = lineText.length - lineText.trimStart().length;
-  return t.toHtml({ line, start, end: lineText.trimEnd().length });
+  return t.toHtml({ line, start, end: point === "icon" ? start + 1 : lineText.trimEnd().length });
 }
 
 /** The text length of each screen line, so a note can sit in the blank space beside them. */
@@ -641,12 +641,18 @@ function exampleFor(
 }
 
 /** A focused pane: the real capture, with the run's command line and time. */
-function focusedTerminal(rec: GalleryRecord, run: RunResult, label: string, focus: string): string {
+function focusedTerminal(
+  rec: GalleryRecord,
+  run: RunResult,
+  label: string,
+  focus: string,
+  point: "line" | "icon" = "line",
+): string {
   const cmd = ["supabase", ...rec.args].map(shellQuote).join(" ");
   const took = seconds(run).trim();
   const dur = took ? `<span class="dur">${took.slice(1, -1)}</span>` : "";
   return `<div class="look"><div class="look-label">${label}</div><div class="term"><div class="chrome"><i></i><i></i><i></i><span>my-app — zsh</span></div>
-    <div class="ctx">~/my-app git:(main)</div><div class="cmd warp">${esc(cmd)}${dur}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}${dur}</div><pre data-widths="${lineWidths(run.stdout)}">\n${renderMarked(run.stdout, new RegExp(focus))}</pre></div></div>`;
+    <div class="ctx">~/my-app git:(main)</div><div class="cmd warp">${esc(cmd)}${dur}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}${dur}</div><pre data-widths="${lineWidths(run.stdout)}">\n${renderMarked(run.stdout, new RegExp(focus, "m"), point)}</pre></div></div>`;
 }
 
 function changesSummary(): string {
@@ -665,10 +671,10 @@ function changesSummary(): string {
     const rec = p.focus ? exampleFor(p.focus, commands) : undefined;
     const pane =
       rec && p.focus
-        ? focusedTerminal(rec, rec.ttyNext!, "", p.focus.next)
+        ? focusedTerminal(rec, rec.ttyNext!, "", p.focus.next, p.point)
         : `<pre class="raw">${esc(p.after)}</pre>`;
     const note = p.note ? `<div class="note ex-note"><span>${esc(p.note)}</span></div>` : "";
-    return `<div class="ex"><div class="ex-pane">${pane}</div>${note}</div>`;
+    return `<div class="ex" data-point="${p.point ?? "line"}"><div class="ex-pane">${pane}</div>${note}</div>`;
   };
   const block = (p: (typeof changesFile.patterns)[number]) => {
     const used = usage(p.id);
@@ -878,17 +884,17 @@ const widths=JSON.parse(pre.dataset.widths||'[]');const cs=getComputedStyle(pre)
 const probe=document.createElement('span');probe.textContent='M'.repeat(20);pre.appendChild(probe);const cw=probe.getBoundingClientRect().width/20;probe.remove();
 const box=ex.getBoundingClientRect();const pr=pre.getBoundingClientRect();
 const left0=pr.left+parseFloat(cs.paddingLeft)-pre.scrollLeft,top0=pr.top+parseFloat(cs.paddingTop)-pre.scrollTop;
-const mr=m.getBoundingClientRect();const row=Math.round((mr.top-top0)/lh);const lineEnd=left0+(widths[row]??0)*cw;
+const mr=m.getBoundingClientRect();const row=Math.round((mr.top-top0)/lh);const icon=ex.dataset.point==='icon';const lineEnd=icon?left0:left0+(widths[row]??0)*cw;
 const nh=n.offsetHeight,nw=n.offsetWidth;const mid=mr.top+mr.height/2;
 let best=null;for(let k=-6;k<=4;k++){const top=mid-nh/2+k*lh;
 const r0=Math.max(0,Math.floor((top-top0)/lh)),r1=Math.floor((top+nh-1-top0)/lh);
 let widest=widths[row]??0;for(let r=r0;r<=r1;r++)widest=Math.max(widest,widths[r]??0);
-const x=left0+widest*cw+56;const outside=top<top0||top+nh>pr.bottom-4||x+nw>pr.right;const startRow=Math.floor((top+16-top0)/lh);let crosses=false;for(let r=Math.min(startRow,row)+1;r<Math.max(startRow,row);r++){if((widths[r]??0)>(widths[row]??0))crosses=true;}const cost=(x-lineEnd)+Math.abs(k)*lh*1.5+(outside||crosses?5000:0);
+const x=left0+widest*cw+56;const outside=top<top0||top+nh>pr.bottom-4||x+nw>pr.right;const startRow=Math.floor((top+16-top0)/lh);let crosses=false;if(icon){crosses=(widths[row-1]??1)>0||startRow>row-1;}else{for(let r=Math.min(startRow,row)+1;r<Math.max(startRow,row);r++){if((widths[r]??0)>(widths[row]??0))crosses=true;}}const cost=(x-lineEnd)+Math.abs(k)*lh*1.5+(outside||crosses?5000:0);
 if(!best||cost<best.cost)best={top,x,cost};}
 if(best.cost>=5000&&!pre.dataset.grown){pre.dataset.grown='1';pre.style.paddingBottom=(nh+lh)+'px';return placeNotes();}
 const top=best.top,x=best.x;n.style.left=(x-box.left)+'px';n.style.top=(top-box.top)+'px';n.style.visibility='visible';
-const x1=x-box.left-8,y1=top-box.top+16,x2=lineEnd-box.left+10,y2=mr.top+mr.height/2-box.top;
-const c1x=x1-24,c1y=y1+18,c2x=x2+30,c2y=y2;
+const x1=x-box.left-8,y1=top-box.top+16;const x2=icon?mr.left+mr.width/2-box.left:lineEnd-box.left+10,y2=icon?mr.top-2-box.top:mr.top+mr.height/2-box.top;
+const rowAbove=mr.top-lh*0.55-box.top;const c1x=icon?x1-40:x1-24,c1y=icon?rowAbove:y1+18,c2x=icon?x2+24:x2+30,c2y=icon?rowAbove:y2;
 const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','ex-arrow');
 const d='M'+x1+' '+y1+' C'+c1x+' '+c1y+', '+c2x+' '+c2y+', '+x2+' '+y2;
 const a=Math.atan2(y2-c2y,x2-c2x);const h=(dx)=>(x2-11*Math.cos(a+dx))+' '+(y2-11*Math.sin(a+dx));
