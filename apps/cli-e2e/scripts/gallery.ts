@@ -559,7 +559,8 @@ function terminal(
     <div class="ctx">~/my-app git:(main)</div><div class="cmd warp">${esc(cmd)}${dur}</div><div class="cmd mac">you@Mac my-app % ${esc(cmd)}${dur}</div><pre>${pane}</pre></div></div>`;
 }
 
-function card(rec: GalleryRecord): string {
+/** One recorded e2e run, as the same collapsible section as an outcome: header, terminals, piped output. */
+function card(rec: GalleryRecord, open = false): string {
   const json = isJson(rec.args);
   const piped = rec.piped;
   // JSON output is the same in both looks, so it gets one pane.
@@ -572,15 +573,18 @@ function card(rec: GalleryRecord): string {
           : terminal(rec, rec.ttyNext, "Next", "ours") +
             terminal(rec, rec.ttyNextAlt, "Next", "alt"));
   const nextBadge = rec.ttyNext === undefined || json ? "" : ` ${exitBadge(rec.ttyNext, "next")}`;
-  return `<div class="card" data-kind="${kindOf(rec.args)}">
-  <div class="head"><div class="title">${esc(rec.test)}</div>
-  <div class="meta">${exitBadge(rec.tty, "tty")}${nextBadge} ${exitBadge(piped, "piped")} <span class="file">${esc(rec.file)}</span></div></div>
+  const end = ENDINGS[cardOrder(rec) === 4 ? "failed" : "done"];
+  const title = [...commandOf(rec).split(" "), rec.test].map(esc).join(" · ");
+  const raw = (label: string, text: string) =>
+    text.trim() ? `<div class="label">${label}</div><pre class="raw">${esc(text)}</pre>` : "";
+  const pipedBody =
+    raw("stdout", piped?.stdout ?? "") + raw("stderr", piped?.stderr ?? "") ||
+    `<div class="label">no output</div>`;
+  return `<details class="outcome card" data-kind="${kindOf(rec.args)}"${open ? " open" : ""}><summary class="outcome-head"><span class="end ${end.tone}">${end.glyph}</span><span class="outcome-title">${title}</span><span class="head-meta">${exitBadge(rec.tty, "tty")}${nextBadge} ${exitBadge(piped, "piped")} <span class="file">${esc(rec.file)}</span></span></summary>
   <div class="looks">${terms}</div>
-  <details><summary>Piped stdout / stderr</summary>
-    <div class="label">stdout</div><pre class="raw">${esc(piped?.stdout ?? "")}</pre>
-    <div class="label">stderr</div><pre class="raw">${esc(piped?.stderr ?? "")}</pre>
-  </details>
-</div>`;
+  <div class="step-row"><span class="step-label">Piped, as a script or agent sees it</span></div>
+  <div class="piped">${pipedBody}</div>
+</details>`;
 }
 
 /* Within a command: --help, then successful runs, JSON, --debug, and failures last. */
@@ -698,8 +702,9 @@ function flowPanel(flow: FlowRecord, v: FlowVariant, open: boolean): string {
 function flowBox(command: string): string {
   const flow = flows.get(command);
   if (!flow) return "";
+  // The first outcome of the command opens; every other section starts closed.
   const asks = flow.variants.some((v) => v.keys.length > 0);
-  return `<div class="card flowcard" data-kind="interactive"><div class="head"><div class="title">Every outcome</div><div class="meta"><span class="file">${flow.variants.length} runs against a fake API${asks ? " · each question and wait is shown as a step" : ""} · ${esc(flow.args.join(" "))}</span><button class="openall" type="button">Open all</button></div></div>
+  return `<div class="card flowcard" data-kind="interactive"><div class="head"><div class="title">Every outcome</div><div class="meta"><span class="file">${flow.variants.length} runs against a fake API${asks ? " · each question and wait is shown as a step" : ""} · ${esc(flow.args.join(" "))}</span></div></div>
 <div class="outcomes">${flow.variants.map((v, i) => flowPanel(flow, v, i === 0)).join("")}</div></div>`;
 }
 
@@ -900,7 +905,7 @@ ${commandList(used.map(({ command, d }) => link(command, d.gained.includes(p.id)
 const sections = [...groups]
   .map(
     ([suite, recs]) =>
-      `<section id="${sectionId(suite)}"><h2>${esc(suite)}</h2>${changesBox(suite)}<div class="grid">${flowBox(suite)}${recs.map(card).join("\n")}</div></section>`,
+      `<section id="${sectionId(suite)}"><h2>${esc(suite)}<button class="openall" type="button">Open all</button></h2>${changesBox(suite)}<div class="grid">${flowBox(suite)}${recs.length ? `<div class="group runs"><div class="head"><div class="title">Recorded runs</div><div class="meta"><span class="file">${recs.length} e2e test${recs.length === 1 ? "" : "s"} against replayed API responses</span></div></div><div class="outcomes">${recs.map((r, i) => card(r, !flows.has(suite) && i === 0)).join("\n")}</div></div>` : ""}</div></section>`,
   )
   .join("\n");
 
@@ -1013,7 +1018,14 @@ summary.outcome-head{cursor:pointer;list-style:none}
 summary.outcome-head::-webkit-details-marker{display:none}
 summary.outcome-head::before{content:"▸";color:var(--faint);width:10px;font-size:11px}
 .outcome[open]>summary.outcome-head::before{content:"▾"}
-.openall{margin-left:10px;font-size:11px}
+.openall{margin-left:12px;font-size:11px;vertical-align:middle}
+.outcome.card{padding:10px 0 0}
+.outcome.card[open]{padding-bottom:18px}
+.head-meta{margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;text-transform:none;letter-spacing:0}
+.head-meta .badge{font-size:10px;padding:1px 5px}
+.piped .label{margin-top:2px}
+.group.runs{padding:24px 0;border-top:1px solid var(--rule)}
+.group .outcomes{display:grid;gap:14px;margin-top:12px}
 .press{display:inline-flex;gap:3px;align-items:center;margin-right:6px}
 .typed{font:500 11px var(--font-mono);color:var(--text);padding:1px 5px;border-radius:4px;background:var(--kind-bg)}
 .step-row{display:flex;align-items:center;gap:10px;margin:10px 0}
@@ -1097,7 +1109,7 @@ document.querySelectorAll('.bar button[data-f]').forEach(b=>b.onclick=()=>setFil
 // Chips open the pattern in the summary; summary links open the command's cards.
 const jump=(f,e,a)=>{e.preventDefault();if(document.body.dataset.filter!==f&&!(f==='interactive'&&document.body.dataset.filter==='all'))setFilter(f);document.getElementById(a.getAttribute('href').slice(1))?.scrollIntoView();};
 document.querySelectorAll('a[data-to-changes]').forEach(a=>a.onclick=(e)=>jump('changes',e,a));
-document.querySelectorAll('.openall').forEach(b=>b.onclick=()=>{const all=[...b.closest('.flowcard').querySelectorAll('details.outcome')];const open=!all.every(d=>d.open);all.forEach(d=>d.open=open);b.textContent=open?'Close all':'Open all';});
+document.querySelectorAll('.openall').forEach(b=>b.onclick=()=>{const all=[...b.closest('section').querySelectorAll('details.outcome')];const open=!all.every(d=>d.open);all.forEach(d=>d.open=open);b.textContent=open?'Close all':'Open all';});
 document.querySelectorAll('a[data-to-interactive]').forEach(a=>a.onclick=(e)=>jump('interactive',e,a));
 if(/^#(p-|by-command|s-changes)/.test(location.hash)){setFilter('changes');document.getElementById(location.hash.slice(1))?.scrollIntoView();}
 syncNav();spy();
