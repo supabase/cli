@@ -7,8 +7,8 @@ import { isMachineResourceFormat } from "../../shared/output/resource-format.ts"
 
 export function branchProvisioningRuntime(command: "create" | "disable") {
   const runtime = managementApiRuntime(["branches", command]);
-  // Legacy -o uses text output for the operation. Its outer machine error did not
-  // include the target announced inside the operation. Keep that context local.
+  // -o json, yaml, toml and env run the operation in text mode. Keep its target
+  // local so the outer machine error omits it. -o pretty preserves an explicit --output-format.
   const errorContext = Layer.unwrap(
     Effect.map(OutputFlag, (flag) =>
       isMachineResourceFormat(flag) ? Layer.fresh(machineErrorContextLayer) : Layer.empty,

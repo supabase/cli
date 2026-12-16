@@ -22,6 +22,8 @@ export const branchesDisable = Effect.fn("branches.disable")(function* (
 ) {
   const ux = yield* CommandUX;
   const api = yield* CommandPlatformApi;
+  // A checkout linked to a preview branch stores the branch ref. The API returns
+  // 403 for that ref because disabling branching requires the parent project ref.
   const ref = yield* resolveProjectTarget(flags, { parent: true });
   yield* (yield* CommandProject).register(ref);
   yield* Effect.annotateCurrentSpan("project.ref", ref);
