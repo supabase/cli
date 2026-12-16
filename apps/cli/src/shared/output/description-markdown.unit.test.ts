@@ -57,6 +57,12 @@ describe("description authoring contract", () => {
     },
   );
 
+  it("leaves numeric references with too many digits as written", () => {
+    expect(renderDescriptionMarkdown("&#12345678; &#x1234567;", false)).toBe(
+      "&#12345678; &#x1234567;",
+    );
+  });
+
   it("decodes numeric references and replaces invalid code points with U+FFFD", () => {
     expect(
       renderDescriptionMarkdown("&#65;&#x42; &#0; &#xD800; &#1114112; &#x110000;", false),

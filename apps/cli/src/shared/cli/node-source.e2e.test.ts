@@ -2,6 +2,7 @@
 // erasable TypeScript. The shipped binary never executes on Node, so this covers startup, the
 // stack owner process re-spawned through the source entrypoint, and the libpg-query wasm parser.
 import { NodeServices } from "@effect/platform-node";
+import { tmpdir } from "node:os";
 import { Config, Effect, FileSystem, Path, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { describe, expect, test } from "vitest";
@@ -89,7 +90,7 @@ describe("node source (e2e)", () => {
             const path = yield* Path.Path;
             const home = yield* makeTempHome;
             const projectDir = yield* fs.makeTempDirectoryScoped({
-              directory: "/tmp",
+              directory: process.platform === "win32" ? tmpdir() : "/tmp",
               prefix: "supabase-node-source-",
             });
             yield* fs.makeDirectory(path.join(projectDir, "supabase", "schemas"), {

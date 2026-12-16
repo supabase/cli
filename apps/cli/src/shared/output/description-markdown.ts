@@ -20,11 +20,12 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
 
 const decodeEntities = (text: string) =>
   text.replace(
-    /&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|(amp|lt|gt|quot|apos));/g,
+    /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|(amp|lt|gt|quot|apos));/g,
     (_entity, dec, hex, name) => {
       if (name !== undefined) return NAMED_ENTITIES[name]!;
       const codePoint = Number.parseInt(dec ?? hex, dec === undefined ? 16 : 10);
-      // CommonMark: NUL, surrogates, and code points past U+10FFFF become U+FFFD.
+      // CommonMark: at most 7 decimal or 6 hex digits; NUL, surrogates, and code points past
+      // U+10FFFF become U+FFFD.
       return codePoint === 0 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)
         ? "\uFFFD"
         : String.fromCodePoint(codePoint);

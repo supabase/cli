@@ -735,9 +735,10 @@ describe("package.json exports map", () => {
     ]);
   });
 
-  // `.`/`./effect`/`./internal` lead with `bun`: `tsc` under this repo's `customConditions:
-  // ["bun"]` must resolve straight to `src/*.ts` instead of `dist/*.d.ts`, which requires `bun`
-  // to win the exports-map lookup ahead of `types`. `types` only needs to precede `default`, not
+  // `.`/`./effect`/`./internal` lead with `@supabase/source` then `bun`: `tsc` under the CLI's
+  // `customConditions: ["@supabase/source"]` must resolve straight to `src/*.ts` instead of
+  // `dist/*.d.ts`, which requires the source conditions to win the exports-map lookup ahead of
+  // `types`. `types` only needs to precede `default`, not
   // be first outright, so a plain `nodenext` consumer still resolves `types` -> `dist/*.d.ts`.
   test("'types' precedes 'default' in every conditional export object (CLI-2234)", () => {
     const conditionObjects = [

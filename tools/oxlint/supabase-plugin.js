@@ -62,6 +62,12 @@ const isBunModule = (source) =>
   typeof source === "string" &&
   (source === "bun" || source.startsWith("bun:") || source.startsWith("@effect/platform-bun"));
 
+// A string literal or a template literal without substitutions.
+const staticSpecifier = (source) =>
+  source?.type === "TemplateLiteral" && source.expressions.length === 0
+    ? quasiText(source.quasis[0])
+    : source?.value;
+
 const noBunImport = {
   meta: {
     type: "problem",
@@ -69,7 +75,7 @@ const noBunImport = {
   },
   create(context) {
     const check = (node) => {
-      if (isBunModule(node.source?.value)) {
+      if (isBunModule(staticSpecifier(node.source))) {
         context.report({ node, message: BUN_IMPORT_MESSAGE });
       }
     };
@@ -104,7 +110,9 @@ const dynamicImportAttributes = (node) => {
   );
   if (withProperty === undefined) return [];
   return withProperty.value?.type === "ObjectExpression" &&
-    withProperty.value.properties.every((property) => property.type === "Property")
+    withProperty.value.properties.every(
+      (property) => property.type === "Property" && !property.computed,
+    )
     ? withProperty.value.properties
     : UNVERIFIABLE;
 };
