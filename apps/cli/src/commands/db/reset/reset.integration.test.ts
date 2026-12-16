@@ -1583,9 +1583,12 @@ describe("db reset", () => {
           routeOpts: { running: false },
         });
         return Effect.gen(function* () {
-          const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) expect(Cause.pretty(exit.cause)).toContain("is not running.");
+          const error = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.flip);
+          expect(error).toMatchObject({
+            _tag: "ResetLocalDbNotRunningError",
+            message: "The local stack is not running.",
+            suggestion: `Run \`supabase start\` in ${tmp.current}.`,
+          });
           expect(child.spawned.some((s) => s.args[0] === "container" && s.args[1] === "rm")).toBe(
             false,
           );
@@ -2020,9 +2023,12 @@ describe("db reset", () => {
         stackDatabaseReady: false,
       });
       return Effect.gen(function* () {
-        const exit = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.exit);
-        expect(Exit.isFailure(exit)).toBe(true);
-        if (Exit.isFailure(exit)) expect(Cause.pretty(exit.cause)).toContain("is not running.");
+        const error = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "ResetLocalDbNotRunningError",
+          message: "The local stack is not running.",
+          suggestion: `Run \`supabase start\` in ${tmp.current}.`,
+        });
         expect(stackApi.resetCalls).toBe(0);
       });
     });
@@ -2044,6 +2050,7 @@ describe("db reset", () => {
         expect(error).toMatchObject({
           _tag: "ResetLocalDbNotRunningError",
           message: "The local stack is not running.",
+          suggestion: `Run \`supabase start\` in ${tmp.current}.`,
         });
         expect(stackApi.resetCalls).toBe(0);
       });

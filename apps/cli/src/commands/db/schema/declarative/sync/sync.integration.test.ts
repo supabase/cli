@@ -1752,11 +1752,12 @@ describe("db schema declarative sync integration", () => {
         dbSchemaDeclarativeSync(flags({ apply: Option.some(true) })),
       );
       expect(error).toMatchObject({
-        message: "supabase start is not running.",
+        message: "The local stack is not running.",
+        suggestion: `Run \`supabase start\` in ${tmp.current}.`,
       });
       expect(
         s.out.rawChunks.some((c) =>
-          c.text.includes("Database reset also failed: supabase start is not running."),
+          c.text.includes("Database reset also failed: The local stack is not running."),
         ),
       ).toBe(true);
       expect(localResetRemovedContainers(s.child.spawned)).toEqual([]);
