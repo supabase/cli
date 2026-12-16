@@ -8,9 +8,8 @@ function destructiveScenario(restore: boolean): Scenario {
   const command = restore ? ["backups", "restore"] : ["projects", "delete"];
   const target = restore ? `--remote=${ref}` : ref;
   const route = restore ? `POST ${project}/database/backups/restore-pitr` : `DELETE ${project}`;
-  const routes = {
-    [route]: { required: true, status: restore ? 201 : 200, body: restore ? null : deleted },
-  };
+  const success = { required: true, status: restore ? 201 : 200, body: restore ? null : deleted };
+  const routes = { [route]: success };
   const cases: ScenarioCase[] = [];
   const denied = { [route]: { required: true, status: 403, body: { message: "denied" } } };
   for (const legacy of restore ? [undefined, "json", "yaml"] : [undefined, "yaml"]) {
@@ -25,7 +24,14 @@ function destructiveScenario(restore: boolean): Scenario {
           ...(timed ? ["-t", "1707407047"] : []),
         ],
         exitCode: 0,
-        routes,
+        routes: restore
+          ? {
+              [route]: {
+                ...success,
+                expectedRequestJson: { recovery_time_target_unix: timed ? 1_707_407_047 : 0 },
+              },
+            }
+          : routes,
       });
     }
   }
