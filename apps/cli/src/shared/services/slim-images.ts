@@ -138,7 +138,7 @@ function replaceImageTag(image: string, tag: string): string {
 }
 
 /** Upstream PostgREST releases only even majors since 14; odd ones are Supabase's fork. */
-function isPostgrestForkPin(pin: string): boolean {
+export function isPostgrestForkPin(pin: string): boolean {
   const major = Number(/^v?(\d+)\./iu.exec(pin.trim())?.[1]);
   return major >= 14 && major % 2 === 1;
 }

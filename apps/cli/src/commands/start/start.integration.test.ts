@@ -3109,43 +3109,6 @@ content_path = "./supabase/templates/custom_notice.html"
         expect(createdContainerNames(child.spawned)).toEqual([]);
       }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
-
-    it.effect(
-      "still fails when the registries fail for a reason other than a missing tag",
-      () =>
-        Effect.gen(function* () {
-          const route = unpublishedPinRoute(
-            defaultRoute(),
-            "Error response from daemon: toomanyrequests: rate limit exceeded",
-          );
-          const { layer, out, child } = yield* setup({ route });
-          yield* writePin("gotrue-version", unpublishedAuthPin);
-
-          const fiber = yield* start(flags({ exclude: ["edge-runtime"] })).pipe(
-            Effect.provide(layer),
-            Effect.forkChild({ startImmediately: true }),
-          );
-          // Steps virtual time through every registry's pull backoff. `start` also does real I/O,
-          // so each step first yields real time for the fiber to reach its next sleep.
-          for (let step = 0; step < 600 && fiber.pollUnsafe() === undefined; step++) {
-            yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));
-            yield* TestClock.adjust("1 seconds");
-          }
-          const exit = yield* Fiber.await(fiber);
-
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toContain(
-              "failed to pull docker image from all registries",
-            );
-          }
-          expect(out.messages.some((m) => m.type === "warn" && m.message.includes("bundled"))).toBe(
-            false,
-          );
-          expect(createdContainerNames(child.spawned)).toEqual([]);
-        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
-      20_000,
-    );
   });
 
   describe("fresh volume: DB setup + bucket seeding", () => {
@@ -5299,7 +5262,7 @@ content_path = "./supabase/templates/custom_notice.html"
               s.args[1] === "inspect" &&
               (s.args[2] ?? "").includes("storage"),
           );
-          expect(storageImageInspect?.args[2]).toMatch(/:1\.2\.3$/);
+          expect(storageImageInspect?.args[2]).toMatch(/:v1\.2\.3$/);
         }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
     );
   });

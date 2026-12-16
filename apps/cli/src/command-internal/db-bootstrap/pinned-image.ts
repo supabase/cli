@@ -3,9 +3,10 @@ import {
   dockerfileServiceImageRaw,
 } from "../../shared/services/dockerfile-images.ts";
 import { slimImageForCurrentPin } from "../../shared/services/slim-images.ts";
-import type {
-  LocalServiceVersionName,
-  LocalServiceVersionOverrides,
+import {
+  tagForServiceVersion,
+  type LocalServiceVersionName,
+  type LocalServiceVersionOverrides,
 } from "../../shared/services/services.shared.ts";
 
 /**
@@ -21,10 +22,11 @@ export function resolvePinnedImage(
   serviceVersions: LocalServiceVersionOverrides,
   slim: boolean,
 ): string {
+  const raw = serviceVersions[localServiceName]?.trim() ?? "";
   return slimImageForCurrentPin(
     alias,
     dockerfileServiceImageRaw(alias),
-    serviceVersions[localServiceName],
+    raw.length === 0 ? undefined : tagForServiceVersion(localServiceName, raw),
     slim,
   );
 }
@@ -44,10 +46,11 @@ export function pinnedImageFallback(
   serviceVersions: LocalServiceVersionOverrides,
   slim: boolean,
 ): PinnedImageFallback | undefined {
-  const pin = serviceVersions[localServiceName]?.trim() ?? "";
-  if (pin.length === 0) {
+  const raw = serviceVersions[localServiceName]?.trim() ?? "";
+  if (raw.length === 0) {
     return undefined;
   }
+  const pin = tagForServiceVersion(localServiceName, raw);
   const image = resolvePinnedImage(alias, localServiceName, serviceVersions, slim);
   const bundled = dockerfileServiceImage(alias, slim);
   return image === bundled ? undefined : { service: localServiceName, pin, image, bundled };

@@ -83,6 +83,12 @@ describe("resolvePinnedImage for PostgREST", () => {
     },
   );
 
+  it("adds the v prefix to a bare fork pin before building the image", () => {
+    expect(resolvePinnedImage("postgrest", "postgrest", { postgrest: "17.1" }, false)).toBe(
+      "supabase/postgrest:v17.1-middleware",
+    );
+  });
+
   it("keeps even majors, and odd majors from before upstream's even-only policy, on upstream", () => {
     expect(resolvePinnedImage("postgrest", "postgrest", { postgrest: "v14.2" }, false)).toBe(
       "postgrest/postgrest:v14.2",
