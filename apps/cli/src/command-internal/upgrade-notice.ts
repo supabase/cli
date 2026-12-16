@@ -134,7 +134,7 @@ export function formatUpgradeNotice(latestTag: string, currentVersion: string): 
 }
 
 /** The upgrade notice for a person at a terminal, laid out on the status gutter. */
-export function formatTerminalUpgradeNotice(latestTag: string, currentVersion: string): string {
+function formatTerminalUpgradeNotice(latestTag: string, currentVersion: string): string {
   return `\n${block(
     `Supabase CLI ${latestTag} is available. You have v${currentVersion}.\n` +
       `Update to get new features and fixes:\n${GUTTER}${CLI_UPGRADE_GUIDE_URL}`,

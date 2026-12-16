@@ -1,5 +1,6 @@
-import { type ColorStream, error, muted, success, warning } from "../command-internal/colors.ts";
 import { uiGlyph } from "../ui/active.ts";
+import { danger, muted, rich, success, warning } from "../ui/text.ts";
+import type { Rich } from "../ui/text.ts";
 
 type Tone = "good" | "busy" | "bad" | "off";
 
@@ -46,19 +47,20 @@ const sentenceCase = (code: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** Renders an API status as `● Label` with the dot in its tone's colour; quiet states are dim. */
-export function formatStatus(raw: string, stream: ColorStream = process.stdout): string {
+/** An API status as `● Label` with the dot in its tone's colour; quiet states are dim. */
+export function formatStatus(raw: string): Rich {
   const code = raw.trim().toUpperCase();
-  if (code === "") return "";
+  if (code === "") return [];
   const [label, tone] = KNOWN[code] ?? [sentenceCase(code), guessTone(code)];
+  const dot = uiGlyph("status");
   switch (tone) {
     case "good":
-      return `${success(uiGlyph("status"), stream)} ${label}`;
+      return rich(success(dot), ` ${label}`);
     case "busy":
-      return `${warning(uiGlyph("status"), stream)} ${label}`;
+      return rich(warning(dot), ` ${label}`);
     case "bad":
-      return `${error(uiGlyph("status"), stream)} ${label}`;
+      return rich(danger(dot), ` ${label}`);
     case "off":
-      return muted(`${uiGlyph("status")} ${label}`, stream);
+      return [muted(`${dot} ${label}`)];
   }
 }

@@ -32,7 +32,6 @@ import {
 } from "effect";
 
 import { envValue } from "../config/env-option.ts";
-import { muted } from "../../command-internal/colors.ts";
 import { formatDuration } from "../../command-internal/duration.ts";
 import { CLI_VERSION } from "../cli/version.ts";
 import {
@@ -43,7 +42,6 @@ import {
   indentLines,
   statusLine,
 } from "./gutter.ts";
-import { pickOne, pickWithSearch } from "./picker.ts";
 import { leaveDebugRun } from "./debug-run.ts";
 import { Tty } from "../runtime/tty.service.ts";
 import { CommandTarget } from "./command-target.service.ts";
@@ -54,7 +52,9 @@ import { Output } from "./output.service.ts";
 import type { OutputFormat, StreamEvent } from "./types.ts";
 import { nextLookOn } from "./look.ts";
 import { TerminalHost, TerminalTheme } from "@supabase/ui-terminal";
-import { uiSets, uiSpinnerFrames, uiTheme } from "../../ui/active.ts";
+import { uiGlyph, uiSets, uiSpinnerFrames, uiTheme } from "../../ui/active.ts";
+import { pick } from "../../ui/picker.ts";
+import * as Tone from "../../ui/text.ts";
 import { select as radioSelect } from "../../ui/prompt.ts";
 import { currentTextOutputLayer } from "./output-current.layer.ts";
 
@@ -320,10 +320,10 @@ const makeTextOutput = (header: CommandHeader | undefined) =>
       opened = true;
       const took = (yield* Clock.currentTimeMillis) - startedAt;
       const timing = timed
-        ? ` ${muted(`[${formatDuration(Math.round(took) * 1_000_000)}]`, process.stderr)}`
-        : "";
+        ? [" ", Tone.muted(`[${formatDuration(Math.round(took) * 1_000_000)}]`)]
+        : [];
       yield* write(
-        `${drawText(muted(`Supabase CLI ${CLI_VERSION}`, process.stderr))}\n${statusLine("context", `${header.description}${timing}`, process.stderr)}`,
+        `${drawText([Tone.muted(`Supabase CLI ${CLI_VERSION}`)])}\n${statusLine("context", Tone.rich(header.description, ...timing), process.stderr)}`,
         "stderr",
       );
     });
@@ -423,34 +423,41 @@ const makeTextOutput = (header: CommandHeader | undefined) =>
         // caller explicitly asks for stderr.
         const clackOutput = behavior.stream === "stderr" ? process.stderr : undefined;
         const prompted = promptOutput(clackOutput);
-        const [firstOption, ...otherOptions] = options;
-        const toRadio = (option: (typeof options)[number]) => ({
-          value: option.value,
-          label: option.label,
-          ...(option.hint === undefined ? {} : { hint: option.hint }),
-        });
-        if (gutter && uiSets().picker === "radio" && firstOption !== undefined) {
-          return yield* radioSelect({
-            message,
-            options: [toRadio(firstOption), ...otherOptions.map(toRadio)],
-          }).pipe(
-            Effect.provide(Layer.merge(TerminalHost.layerProcess, TerminalTheme.layer(uiTheme()))),
-            Effect.catchTag("NonInteractive", () => Effect.interrupt),
-          );
-        }
         if (gutter) {
-          const picked = yield* (effectiveMode === "autocomplete" ? pickWithSearch : pickOne)(
-            message,
-            options,
-            {
-              maxItems: behavior.maxItems ?? DEFAULT_MAX_ITEMS,
-              stream: clackOutput ?? process.stdout,
-            },
+          const [firstOption, ...otherOptions] = options;
+          const toRadio = (option: (typeof options)[number]) => ({
+            value: option.value,
+            label: option.label,
+            ...(option.hint === undefined ? {} : { hint: option.hint }),
+          });
+          const shown =
+            uiSets().picker === "radio" && firstOption !== undefined
+              ? radioSelect({
+                  message,
+                  options: [toRadio(firstOption), ...otherOptions.map(toRadio)],
+                })
+              : pick({
+                  message,
+                  options: options.map(toRadio),
+                  searchable: effectiveMode === "autocomplete",
+                  maxItems: behavior.maxItems ?? DEFAULT_MAX_ITEMS,
+                  glyphs: { prompt: uiGlyph("prompt"), pointer: uiGlyph("pointer") },
+                });
+          const picked = yield* shown.pipe(
+            Effect.map(Option.some),
+            Effect.provide(
+              Layer.merge(
+                TerminalHost.layerProcessOn(behavior.stream ?? "stdout"),
+                TerminalTheme.layer(uiTheme()),
+              ),
+            ),
+            // Without a terminal on both ends, the plain prompt below asks instead.
+            Effect.catchTag("NonInteractive", () => Effect.succeedNone),
           );
-          if (picked === undefined) {
-            return yield* Effect.interrupt;
+          if (Option.isSome(picked)) {
+            if (picked.value === undefined) return yield* Effect.interrupt;
+            return picked.value;
           }
-          return picked;
         }
         const value = yield* Effect.promise(() =>
           effectiveMode === "autocomplete"

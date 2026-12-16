@@ -16,7 +16,7 @@ export const PICKER_SETS = ["search", "radio"] as const;
 export type GlyphSetName = (typeof GLYPH_SETS)[number];
 export type ColorSetName = (typeof COLOR_SETS)[number];
 export type SpinnerSetName = (typeof SPINNER_SETS)[number];
-export type PickerSetName = (typeof PICKER_SETS)[number];
+type PickerSetName = (typeof PICKER_SETS)[number];
 
 /** The symbols every block draws, by role. */
 export interface GlyphSet {

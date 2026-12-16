@@ -1,13 +1,13 @@
 import type { ApiKeyResponse_Output } from "@supabase/api/effect";
 
 import { renderGlamourTable } from "../../output/glamour-table.ts";
+import * as Tone from "../../ui/text.ts";
 import { apiKeyValue } from "../../command-internal/api-keys.format.ts";
 import { formatRegion } from "../../command-internal/region.format.ts";
 import { formatTimestamp } from "../../command-internal/timestamp.format.ts";
 import { formatAge } from "../../command-internal/age.format.ts";
 import { detailRows, nextStep, outcomeLine, truncateEnd } from "../../shared/output/gutter.ts";
 import { byLook } from "../../shared/output/look.ts";
-import { success } from "../../command-internal/colors.ts";
 
 type ApiKey = typeof ApiKeyResponse_Output.Type;
 
@@ -101,7 +101,7 @@ function renderProjectsTerminalTable(
     .map((project) => {
       const name = truncateEnd(readProjectField(project, "name"), NAME_WIDTH);
       return [
-        project.linked ? `${name} ${success("● linked", process.stdout)}` : name,
+        project.linked ? Tone.rich(`${name} `, Tone.success("● linked")) : name,
         readProjectField(project, "id"),
         readProjectField(project, "status"),
         readProjectField(project, "organization_slug"),

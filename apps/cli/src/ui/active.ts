@@ -4,8 +4,8 @@ import { TerminalHost } from "@supabase/ui-terminal";
 import type { TerminalTheme } from "@supabase/ui-terminal";
 
 import { pick } from "./glyphs.ts";
-import { Lines } from "./layout.ts";
-import type { Line } from "./layout.ts";
+import { Output } from "./output.ts";
+import type { Block, GlyphCell } from "./output.ts";
 import { colorSets, defaultSets, glyphSets, spinnerSets } from "./sets.ts";
 import type { GlyphSet, UiSets } from "./sets.ts";
 
@@ -49,8 +49,13 @@ export const preparePrinter = Effect.fn("Ui.preparePrinter")(function* () {
   printer = yield* TerminalHost.printer({ theme: uiTheme() });
 }, Effect.provide(TerminalHost.layerProcess));
 
-/** Draws gutter-layout lines once with the printer and returns them with a trailing newline. */
-export function drawLines(lines: ReadonlyArray<Line>): string {
-  if (printer === undefined || lines.length === 0) return "";
-  return `${printer.print(Lines, { lines })}\n`;
+/** Draws output blocks once with the printer and returns them with a trailing newline. */
+export function drawBlocks(blocks: ReadonlyArray<Block>): string {
+  if (printer === undefined || blocks.length === 0) return "";
+  return `${printer.print(Output, { blocks })}\n`;
+}
+
+/** The chosen glyph for `role` in column 0, with its tone. */
+export function glyphCell(role: keyof GlyphSet, tone: TerminalTheme.Tone): GlyphCell {
+  return { text: uiGlyph(role), tone };
 }

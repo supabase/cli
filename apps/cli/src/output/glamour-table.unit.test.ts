@@ -86,6 +86,30 @@ describe("renderGlamourTable on a terminal in the next look", () => {
     );
   });
 
+  it("shows one record as label/value rows when its labels fit the label column", () => {
+    const out = renderGlamourTable(
+      ["ID", "NAME", "REGION"],
+      [["abc", "Dev", "eu-west-1"]],
+      terminal,
+    );
+
+    expect(stripVTControlCharacters(out)).toBe(
+      "  ID              abc\n  Name            Dev\n  Region          eu-west-1\n",
+    );
+  });
+
+  it("keeps one record as a table when a label is too long for the label column", () => {
+    const out = renderGlamourTable(
+      ["REGION", "WALG", "EARLIEST TIMESTAMP"],
+      [["East US", "true", "0"]],
+      terminal,
+    );
+
+    expect(stripVTControlCharacters(out)).toBe(
+      "\n  Region    WALG   Earliest Timestamp\n  East US   Yes    0\n",
+    );
+  });
+
   it("keeps the layout without colour", () => {
     vi.stubEnv("NO_COLOR", "1");
 

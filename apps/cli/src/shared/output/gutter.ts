@@ -3,9 +3,9 @@ import { stripVTControlCharacters } from "node:util";
 import type { TerminalTheme } from "@supabase/ui-terminal";
 
 import type { ColorStream } from "../../command-internal/colors.ts";
-import { drawLines, uiGlyph } from "../../ui/active.ts";
-import type { Line } from "../../ui/layout.ts";
-import { segmentsOf } from "../../ui/rich.ts";
+import { drawBlocks, glyphCell, uiGlyph } from "../../ui/active.ts";
+import { accent, linesOf, muted, rich } from "../../ui/text.ts";
+import type { Rich, Text } from "../../ui/text.ts";
 import { glyphSets, spinnerSets } from "../../ui/sets.ts";
 
 /**
@@ -16,6 +16,9 @@ import { glyphSets, spinnerSets } from "../../ui/sets.ts";
 export const GUTTER = "  ";
 
 const LABEL_WIDTH = 16;
+
+/** Whether `label` fits the standard label column, so its value lines up with every other row. */
+export const fitsLabelColumn = (label: string): boolean => label.length + 2 <= LABEL_WIDTH;
 // A shortened value stays readable at a glance even on a wide terminal.
 const TRUNCATED_VALUE_MAX = 48;
 
@@ -30,73 +33,78 @@ const GLYPH_TONE: Readonly<Record<Exclude<Glyph, "none">, TerminalTheme.Tone>> =
   context: "success",
 };
 
-const glyphCell = (glyph: Glyph): Line["glyph"] =>
-  glyph === "none"
-    ? { text: " ", tone: "default" }
-    : { text: uiGlyph(glyph), tone: GLYPH_TONE[glyph] };
-
-const textLine = (text: string, indent: number): Line =>
-  text === "" ? { indent: 0, cells: [] } : { indent, cells: [{ segments: segmentsOf(text) }] };
+const glyphOf = (glyph: Glyph) =>
+  glyph === "none" ? { text: " ", tone: "default" as const } : glyphCell(glyph, GLYPH_TONE[glyph]);
 
 /** The glyph a status line of `glyph` shows, as plain text, for stream transforms. */
-const renderGlyph = (glyph: Glyph, _stream: ColorStream): string =>
-  glyph === "none" ? " " : uiGlyph(glyph);
+const renderGlyph = (glyph: Glyph): string => (glyph === "none" ? " " : uiGlyph(glyph));
+
+/** The lines of `text`, without the empty one a trailing newline leaves. */
+const lineList = (text: Text): ReadonlyArray<Rich> => {
+  const lines = linesOf(text);
+  return lines.length > 1 && lines.at(-1)?.length === 0 ? lines.slice(0, -1) : lines;
+};
 
 /** Renders a status line: the glyph in column 0, the text and its continuation lines from column 2. */
 export function statusLine(
   glyph: Glyph,
-  text: string,
+  text: Text,
   _stream: ColorStream = process.stdout,
 ): string {
-  const [first = "", ...rest] = text.replace(/\n$/, "").split("\n");
-  return drawLines([
-    { glyph: glyphCell(glyph), indent: 0, cells: [{ segments: segmentsOf(first) }] },
-    ...rest.map((line) => textLine(line, GUTTER.length)),
-  ]);
+  return drawBlocks([{ _tag: "Status", glyph: glyphOf(glyph), lines: lineList(text) }]);
 }
 
 /** A muted note on its own line, for an empty result such as "No banned IPs". */
 export function emptyNote(text: string, _stream: ColorStream = process.stdout): string {
-  return `\n${drawLines([{ indent: GUTTER.length, cells: [{ segments: [{ text, tone: "muted" }] }] }])}`;
+  return `\n${drawBlocks([{ _tag: "Lines", lines: [{ indent: GUTTER.length, text: [muted(text)] }] }])}`;
 }
 
 /** A `✓` outcome line with a blank line above it, as a terminal shows a command's result. */
-export function outcomeLine(text: string, stream: ColorStream = process.stdout): string {
+export function outcomeLine(text: Text, stream: ColorStream = process.stdout): string {
   return `\n${statusLine("success", text, stream)}`;
 }
 
-/** Draws `text` line by line as it is laid out, keeping its own indentation and colours. */
-export function drawText(text: string): string {
-  if (text === "") return "";
-  const lines = text.replace(/\n$/, "").split("\n");
-  return drawLines(
-    lines.map((line) => {
-      const indent = line.length - line.trimStart().length;
-      return textLine(line.trimStart(), indent);
-    }),
-  );
+/** Draws lines of text, each at its own indentation. */
+export function drawText(text: Text): string {
+  const lines = lineList(text);
+  if (lines.length === 1 && lines[0]?.length === 0) return "";
+  return drawBlocks([
+    {
+      _tag: "Lines",
+      lines: lines.map((line) => {
+        const [first, ...rest] = line;
+        if (first === undefined) return { indent: 0, text: [] };
+        const trimmed = first.text.trimStart();
+        return {
+          indent: first.text.length - trimmed.length,
+          text: trimmed === "" ? rest : [{ ...first, text: trimmed }, ...rest],
+        };
+      }),
+    },
+  ]);
 }
 
 /** Indents every non-empty line of `text` to column 2. */
-export function block(text: string): string {
-  if (text === "") return "";
-  return drawLines(
-    text
-      .replace(/\n$/, "")
-      .split("\n")
-      .map((line) => textLine(line, GUTTER.length)),
-  );
+export function block(text: Text): string {
+  const lines = lineList(text);
+  if (lines.length === 1 && lines[0]?.length === 0) return "";
+  return drawBlocks([
+    {
+      _tag: "Lines",
+      lines: lines.map((line) => ({ indent: line.length === 0 ? 0 : GUTTER.length, text: line })),
+    },
+  ]);
 }
 
 /** A label/value row; `middle` shortens a long value with ` … ` in the middle. */
 export type DetailRow =
-  | readonly [label: string, value: string]
+  | readonly [label: string, value: Text]
   | readonly [label: string, value: string, truncate: "middle"];
 
 const MIDDLE_ELLIPSIS = " … ";
 
 /** Shortens `text` to `width` columns by replacing its middle with ` … `. */
-export function truncateMiddle(text: string, width: number): string {
+function truncateMiddle(text: string, width: number): string {
   if (text.length <= width) return text;
   const keep = width - MIDDLE_ELLIPSIS.length;
   if (keep < 2) return MIDDLE_ELLIPSIS.trim();
@@ -142,15 +150,20 @@ export function detailRows(
     TRUNCATED_VALUE_MAX,
     Math.max(20, (stream.columns ?? 80) - GUTTER.length - LABEL_WIDTH),
   );
-  return drawLines(
-    rows.map(([label, value, truncate]) => ({
-      indent: GUTTER.length,
-      cells: [
-        { segments: segmentsOf(label), width: labelWidth },
-        { segments: segmentsOf(truncate === "middle" ? truncateMiddle(value, valueWidth) : value) },
-      ],
-    })),
-  );
+  return drawBlocks([
+    {
+      _tag: "Details",
+      labelWidth,
+      rows: rows.map(([label, value, truncate]) => ({
+        label,
+        value: rich(
+          truncate === "middle" && typeof value === "string"
+            ? truncateMiddle(value, valueWidth)
+            : value,
+        ),
+      })),
+    },
+  ]);
 }
 
 /**
@@ -162,10 +175,7 @@ export function nextStep(
   next: string,
   _stream: ColorStream = process.stdout,
 ): string {
-  return `\n${drawLines([
-    textLine(`${benefit}:`, GUTTER.length),
-    { indent: GUTTER.length * 2, cells: [{ segments: [{ text: next, tone: "accent" }] }] },
-  ])}`;
+  return `\n${drawBlocks([{ _tag: "NextStep", benefit: rich(benefit), command: next }])}`;
 }
 
 /** A failure as people read it: a headline, optional detail, and an optional way to recover. */
@@ -186,29 +196,26 @@ export function errorBlock(view: ErrorView, _stream: ColorStream = process.stder
   const detail = [...more, ...(view.detail === undefined ? [] : view.detail.split("\n"))]
     .map((line) => line.trim())
     .filter((line) => line !== "");
-  const guidance: ReadonlyArray<Line> =
+  const guidance =
     view.suggestion !== undefined
       ? view.suggestion
           .replace(/^\s+/gm, "")
           .replace(/\n$/, "")
           .split("\n")
-          .map((line) => textLine(line, GUTTER.length))
+          .map(stripVTControlCharacters)
+          .map((line) => ({
+            indent: line === "" ? 0 : GUTTER.length,
+            // A command in the guidance reads like a next step's command.
+            text: line.startsWith("supabase ") ? [accent(line)] : rich(line),
+          }))
       : view.recovery !== undefined
         ? [
-            textLine(`${view.recovery.instruction}:`, GUTTER.length),
-            {
-              indent: GUTTER.length * 2,
-              cells: [{ segments: [{ text: view.recovery.command, tone: "accent" }] }],
-            },
+            { indent: GUTTER.length, text: rich(`${view.recovery.instruction}:`) },
+            { indent: GUTTER.length * 2, text: [accent(view.recovery.command)] },
           ]
         : [];
-  return drawLines([
-    { glyph: glyphCell("error"), indent: 0, cells: [{ segments: segmentsOf(headline) }] },
-    ...detail.map((line): Line => ({
-      indent: GUTTER.length,
-      cells: [{ segments: [{ text: line, tone: "muted" }] }],
-    })),
-    ...(guidance.length === 0 ? [] : [{ indent: 0, cells: [] }, ...guidance]),
+  return drawBlocks([
+    { _tag: "Failure", glyph: glyphOf("error"), headline: rich(headline), detail, guidance },
   ]);
 }
 
@@ -272,7 +279,7 @@ export function gutterStream(stream: NodeJS.WriteStream): NodeJS.WriteStream {
       if (glyph === undefined) {
         out += `${GUTTER}${char}`;
       } else {
-        out += glyph === "keep" ? char : stripVTControlCharacters(renderGlyph(glyph, stream));
+        out += glyph === "keep" ? char : renderGlyph(glyph);
         dropSpace = true;
       }
     }

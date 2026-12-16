@@ -1,12 +1,3 @@
-import {
-  type ColorStream,
-  emphasis,
-  error,
-  muted,
-  property,
-  success,
-  warning,
-} from "../../../command-internal/colors.ts";
 import type { ConfigChange } from "@supabase/config";
 
 import { configFileName, DEFAULT_CONFIG_FILE } from "../../../command-internal/config-advice.ts";
@@ -23,13 +14,10 @@ import {
   type ConfigEnvOrigin,
   type ConfigEnvOriginLookup,
 } from "../config.format.ts";
-import {
-  detailRows,
-  drawText,
-  nextStep,
-  outcomeLine,
-  statusLine,
-} from "../../../shared/output/gutter.ts";
+import { drawBlocks } from "../../../ui/active.ts";
+import * as Tone from "../../../ui/text.ts";
+import type { Rich } from "../../../ui/text.ts";
+import { detailRows, nextStep, outcomeLine, statusLine } from "../../../shared/output/gutter.ts";
 import { byLook } from "../../../shared/output/look.ts";
 import type { ConfigPushTarget } from "./push.branch-target.ts";
 import type { ConfigPushServiceResult } from "./push.types.ts";
@@ -516,33 +504,46 @@ export function configPushPayloadFields(target: ConfigPushTarget): {
   };
 }
 
-/** One resource's changes for a terminal: `~` changed, `+` added, `-` removed, new value first. */
-export function pushTerminalSection(
+/** A resource title in bold, then its change lines under it and their values under the setting. */
+const diffSection = (
   title: string,
-  changes: ReadonlyArray<ConfigChange>,
-  stream: ColorStream = process.stderr,
-): string {
-  const rows = changes.flatMap((change) => {
-    const name = property(
-      configRenderPath(change.path.slice(1)) || configRenderPath(change.path),
-      stream,
-    );
-    const local = configRenderValue(change.local, "(unset)");
-    const remote = configRenderValue(change.remote, "(unset)");
-    if (change.class === "local_only") {
-      return [`${success("+", stream)} ${name}`, `    ${local}`];
-    }
-    if (change.class === "remote_only") {
-      return [`${error("-", stream)} ${name}`, `    ${muted(remote, stream)}`];
-    }
-    return [`${warning("~", stream)} ${name}`, `    ${local}  ${muted(`← ${remote}`, stream)}`];
-  });
-  // Change lines sit under the section name; their values sit under the setting name.
-  return drawText(
-    `${emphasis(title, stream)}\n${rows.map((row) => `  ${row}`).join("\n")}\n`
-      .split("\n")
-      .map((line, index) => (index === 0 || line === "" ? line : `  ${line}`))
-      .join("\n"),
+  rows: ReadonlyArray<{ readonly change: Rich; readonly value?: Rich }>,
+): string =>
+  drawBlocks([
+    {
+      _tag: "Lines",
+      lines: [
+        { indent: 0, text: [Tone.strong(title)] },
+        ...rows.flatMap(({ change, value }) => [
+          { indent: 4, text: change },
+          ...(value === undefined ? [] : [{ indent: 8, text: value }]),
+        ]),
+      ],
+    },
+  ]);
+
+/** One resource's changes for a terminal: `~` changed, `+` added, `-` removed, new value first. */
+export function pushTerminalSection(title: string, changes: ReadonlyArray<ConfigChange>): string {
+  return diffSection(
+    title,
+    changes.map((change) => {
+      const name = Tone.highlight(
+        configRenderPath(change.path.slice(1)) || configRenderPath(change.path),
+      );
+      const local = configRenderValue(change.local, "(unset)");
+      const remote = configRenderValue(change.remote, "(unset)");
+      switch (change.class) {
+        case "local_only":
+          return { change: Tone.rich(Tone.success("+"), " ", name), value: Tone.rich(local) };
+        case "remote_only":
+          return { change: Tone.rich(Tone.danger("-"), " ", name), value: [Tone.muted(remote)] };
+        default:
+          return {
+            change: Tone.rich(Tone.warning("~"), " ", name),
+            value: Tone.rich(local, "  ", Tone.muted(`← ${remote}`)),
+          };
+      }
+    }),
   );
 }
 
@@ -556,8 +557,10 @@ export const pushScopeLine = (scope: ConfigApiScope): string =>
   byLook({ current: configScopeLine(scope), next: "" });
 
 /** The next look's section for enabling database webhooks. */
-export const pushWebhooksSection = (stream: ColorStream = process.stderr): string =>
-  `${emphasis("Database webhooks", stream)}\n    ${success("+", stream)} ${property("enable webhooks", stream)}\n`;
+export const pushWebhooksSection = (): string =>
+  diffSection("Database webhooks", [
+    { change: Tone.rich(Tone.success("+"), " ", Tone.highlight("enable webhooks")) },
+  ]);
 
 /**
  * The push plan on stderr: the established per-resource lines, or in the next look a count, one
@@ -572,10 +575,7 @@ export function pushPlanText(plan: {
   const upToDateRow =
     plan.upToDate.length === 0
       ? ""
-      : detailRows(
-          [["Up to date", muted(plan.upToDate.join(", "), process.stderr)]],
-          process.stderr,
-        );
+      : detailRows([["Up to date", [Tone.muted(plan.upToDate.join(", "))]]], process.stderr);
   return byLook({
     current: plan.lines.join(""),
     next:

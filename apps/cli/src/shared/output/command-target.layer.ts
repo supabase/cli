@@ -9,9 +9,10 @@ import {
 import { MachineErrorContext } from "./machine-error-context.service.ts";
 import { Output } from "./output.service.ts";
 import { detailRows } from "./gutter.ts";
-import { muted, warning } from "../../command-internal/colors.ts";
 import { nextLookOn } from "./look.ts";
 import { uiGlyph } from "../../ui/active.ts";
+import * as Tone from "../../ui/text.ts";
+import type { Rich, Text } from "../../ui/text.ts";
 
 interface AnnouncedTargets {
   readonly texts: ReadonlyArray<string>;
@@ -24,29 +25,24 @@ const encodeTargetJson = Schema.encodeEffect(CommandTargetJson);
  * A target for people: the name, then the ID dim, then the branch, with production marked in
  * amber. Falls back to the announced text for targets without a view.
  */
-const targetRow = (rendered: RenderedTarget, localHint: string | undefined): string => {
+const targetRow = (rendered: RenderedTarget, localHint: string | undefined): Text => {
   const view = rendered.view;
   if (view === undefined) return rendered.text;
   const hint = rendered.json.kind === "local" ? localHint : undefined;
   return viewRow(view, hint);
 };
 
-const viewRow = (view: TargetView, hint?: string): string => {
-  return [
+const viewRow = (view: TargetView, hint?: string): Rich => {
+  const parts = [
     view.name ?? view.id,
-    view.name === undefined || view.id === undefined ? undefined : muted(view.id, process.stderr),
+    view.name === undefined || view.id === undefined ? undefined : Tone.muted(view.id),
     view.branch === undefined ? undefined : `branch ${view.branch}`,
-    view.production === true
-      ? warning(`${uiGlyph("environment")} Production`, process.stderr)
-      : undefined,
-    view.preview === true
-      ? warning(`${uiGlyph("environment")} Preview`, process.stderr)
-      : undefined,
-    view.note === undefined ? undefined : muted(view.note, process.stderr),
-    hint === undefined ? undefined : muted(hint, process.stderr),
-  ]
-    .filter((part) => part !== undefined)
-    .join("  ");
+    view.production === true ? Tone.warning(`${uiGlyph("environment")} Production`) : undefined,
+    view.preview === true ? Tone.warning(`${uiGlyph("environment")} Preview`) : undefined,
+    view.note === undefined ? undefined : Tone.muted(view.note),
+    hint === undefined ? undefined : Tone.muted(hint),
+  ].filter((part) => part !== undefined);
+  return Tone.rich(...parts.flatMap((part, index) => (index === 0 ? [part] : ["  ", part])));
 };
 
 export const commandTargetLayer = Layer.effect(
