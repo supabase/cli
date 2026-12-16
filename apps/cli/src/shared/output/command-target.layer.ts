@@ -6,6 +6,8 @@ import {
   type RenderedTarget,
   type TargetView,
 } from "./command-target.service.ts";
+import { CommandPlatformApi } from "../../auth/command-platform-api.service.ts";
+import { CommandPlatformApiFactory } from "../../auth/command-platform-api-factory.service.ts";
 import { MachineErrorContext } from "./machine-error-context.service.ts";
 import { Output } from "./output.service.ts";
 import { detailRows } from "./gutter.ts";
@@ -44,6 +46,52 @@ const viewRow = (view: TargetView, hint?: string): Rich => {
   ].filter((part) => part !== undefined);
   return Tone.rich(...parts.flatMap((part, index) => (index === 0 ? [part] : ["  ", part])));
 };
+
+/** The command's Management API client, built through the lazy factory when it is not provided. */
+const platformApi = Effect.gen(function* () {
+  const api = yield* Effect.serviceOption(CommandPlatformApi);
+  if (Option.isSome(api)) return api;
+  const factory = yield* Effect.serviceOption(CommandPlatformApiFactory);
+  if (Option.isNone(factory)) return Option.none();
+  return yield* factory.value.make.pipe(Effect.option);
+});
+
+/**
+ * Fills in where an unverified hosted target points, from its project's branches: the default
+ * branch or a project without branching is production, any other branch is a preview. Leaves the
+ * view as it is when the API is unavailable or the answer does not name the ref.
+ */
+const withEnvironment = Effect.fn("CommandTarget.lookupEnvironment")(function* (
+  rendered: RenderedTarget,
+) {
+  const view = rendered.view;
+  if (view === undefined || rendered.json.kind !== "linked") return view;
+  if (rendered.json.environment !== "unverified") return view;
+  const api = yield* platformApi;
+  if (Option.isNone(api)) return view;
+  const ref = rendered.json.project_ref;
+  const branches = yield* api.value.v1
+    .listAllBranches({ ref })
+    .pipe(Effect.timeout("2 seconds"), Effect.option);
+  if (Option.isNone(branches)) {
+    yield* Effect.annotateCurrentSpan("target.environment", "unknown");
+    return view;
+  }
+  const own = branches.value.find((branch) => branch.project_ref === ref);
+  const production = branches.value.length === 0 || own?.is_default === true;
+  yield* Effect.annotateCurrentSpan(
+    "target.environment",
+    production ? "production" : own === undefined ? "unknown" : "preview",
+  );
+  if (production) return { ...view, production: true };
+  if (own === undefined) return view;
+  return {
+    ...view,
+    id: own.parent_project_ref,
+    branch: own.name,
+    preview: true,
+  };
+});
 
 export const commandTargetLayer = Layer.effect(
   CommandTarget,
@@ -121,13 +169,24 @@ export const commandTargetLayer = Layer.effect(
             return;
           }
           // A person at a terminal reads it as a context row; everyone else gets the established line.
+          if (!terminal()) {
+            yield* output.raw(`Target: ${text}\n`, "stderr");
+            return;
+          }
+          const view = yield* withEnvironment(rendered);
           yield* output.raw(
-            output.format === "text" && nextLookOn(process.stderr)
-              ? detailRows(
-                  [["Target", targetRow(rendered, Option.getOrUndefined(hint))]],
-                  process.stderr,
-                )
-              : `Target: ${text}\n`,
+            detailRows(
+              [
+                [
+                  "Target",
+                  targetRow(
+                    view === undefined ? rendered : { ...rendered, view },
+                    Option.getOrUndefined(hint),
+                  ),
+                ],
+              ],
+              process.stderr,
+            ),
             "stderr",
           );
         }),

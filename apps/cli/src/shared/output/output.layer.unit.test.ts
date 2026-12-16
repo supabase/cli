@@ -21,6 +21,7 @@ import {
 import { TestClock } from "effect/testing";
 import { CONTEXT_CANCELED_MESSAGE, NonInteractiveError, StdoutClosedError } from "./errors.ts";
 import { epipe, mockTty, overrideStreamErrored } from "../../../tests/helpers/mocks.ts";
+import { mockCommandPlatformApiService } from "../../../tests/helpers/command-mocks.ts";
 import {
   announceTarget,
   CommandTarget,
@@ -2053,6 +2054,86 @@ describe("Output", () => {
           target: { ...linkedTarget.json, environment: "branch", extra: true },
         });
       }).pipe(Effect.provide(layerWith(jsonOutputLayer, mock)));
+    });
+
+    describe("next look on a terminal", () => {
+      const stderrIsTty = process.stderr.isTTY;
+      beforeAll(() => Effect.runPromise(preparePrinter()));
+      beforeEach(() => {
+        setLook("next");
+        process.stderr.isTTY = true;
+      });
+      afterEach(() => {
+        setLook("current");
+        process.stderr.isTTY = stderrIsTty;
+      });
+      const branch = (fields: { project_ref: string; name: string; is_default: boolean }) => ({
+        id: "00000000-0000-0000-0000-000000000000",
+        parent_project_ref: "abcdefghijklmnopqrst",
+        ...fields,
+      });
+      const targetRow = (
+        listAllBranches: () => Effect.Effect<unknown, unknown>,
+        target: RenderedTarget = { ...linkedTarget, view: { id: "abcdefghijklmnopqrst" } },
+      ) => {
+        const mock = mockStdio();
+        return announceTarget(target).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              layerWith(textOutputLayer, mock),
+              mockCommandPlatformApiService({ v1: { listAllBranches } }).layer,
+            ),
+          ),
+          Effect.map(() => stripVTControlCharacters(mock.stderr.join("")).trim()),
+        );
+      };
+
+      it.effect("labels an unverified project production when it is the default branch", () =>
+        Effect.gen(function* () {
+          const row = yield* targetRow(() =>
+            Effect.succeed([
+              branch({ project_ref: "abcdefghijklmnopqrst", name: "main", is_default: true }),
+              branch({ project_ref: "bbbbbbbbbbbbbbbbbbbb", name: "feature", is_default: false }),
+            ]),
+          );
+          expect(row).toMatch(/^Target\s+abcdefghijklmnopqrst\s+\S Production$/);
+        }),
+      );
+
+      it.effect("labels a project without branching production", () =>
+        Effect.gen(function* () {
+          expect(yield* targetRow(() => Effect.succeed([]))).toMatch(/\S Production$/);
+        }),
+      );
+
+      it.effect("names the branch and labels it preview when the ref is a preview branch", () =>
+        Effect.gen(function* () {
+          const row = yield* targetRow(
+            () =>
+              Effect.succeed([
+                branch({ project_ref: "abcdefghijklmnopqrst", name: "main", is_default: true }),
+                branch({ project_ref: "bbbbbbbbbbbbbbbbbbbb", name: "feature", is_default: false }),
+              ]),
+            {
+              text: "project bbbbbbbbbbbbbbbbbbbb",
+              view: { id: "bbbbbbbbbbbbbbbbbbbb" },
+              json: {
+                kind: "linked",
+                project_ref: "bbbbbbbbbbbbbbbbbbbb",
+                environment: "unverified",
+              },
+            },
+          );
+          expect(row).toMatch(/^Target\s+abcdefghijklmnopqrst\s+branch feature\s+\S Preview$/);
+        }),
+      );
+
+      it.effect("shows the bare ref when the branches cannot be listed", () =>
+        Effect.gen(function* () {
+          const row = yield* targetRow(() => Effect.fail("unavailable"));
+          expect(row).toMatch(/^Target\s+abcdefghijklmnopqrst$/);
+        }),
+      );
     });
 
     it.effect("an error context target set before the announcement is kept", () => {

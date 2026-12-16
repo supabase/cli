@@ -238,6 +238,27 @@ function route(method: string, path: string): [number, unknown] {
       },
     ];
   }
+  if (method === "GET" && path === `/v1/projects/${REF}/branches`) {
+    const branch = (id: string, name: string, ref: string, isDefault: boolean) => ({
+      id,
+      name,
+      project_ref: ref,
+      parent_project_ref: REF,
+      is_default: isDefault,
+      persistent: isDefault,
+      status: "FUNCTIONS_DEPLOYED",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      with_data: false,
+    });
+    return [
+      200,
+      [
+        branch("11111111-1111-4111-8111-111111111111", "main", REF, true),
+        branch("22222222-2222-4222-8222-222222222222", "feature", "bbbbbbbbbbbbbbbbbbbb", false),
+      ],
+    ];
+  }
   const tableId = path.match(new RegExp(`^${BASE}/tables/(\\d+)(/layout)?$`));
   const id = tableId?.[1] ?? "";
   switch (`${method} ${tableId ? `${BASE}/tables/:id${tableId[2] ?? ""}` : path}`) {
