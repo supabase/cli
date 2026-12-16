@@ -769,6 +769,7 @@ body[data-term=macos] .ctx,body[data-term=macos] .cmd.warp{display:none}
 body[data-term=macos] .cmd.mac{display:block;font-weight:400;padding:0 10px 2px}
 body[data-term=macos] .cmd,body[data-term=macos] pre{font-family:"SF Mono",Menlo,monospace;font-size:12px}
 body[data-term=macos] pre{padding:0 10px 6px}
+.term pre,body[data-term=macos] .term pre{padding-bottom:2.4em}
 details{margin-top:8px}summary{cursor:pointer;color:var(--faint);font-size:11px}
 .label{color:var(--faint);font-size:11px;margin:6px 0 2px}
 pre.raw{background:var(--term-bg);border-radius:6px;padding:10px 12px;max-height:300px}
