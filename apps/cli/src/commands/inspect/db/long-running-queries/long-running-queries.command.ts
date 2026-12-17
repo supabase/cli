@@ -12,11 +12,20 @@ import {
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const inspectDbLongRunningQueriesCommand = Command.make(
   "long-running-queries",
   INSPECT_DB_FLAGS,
 ).pipe(
+  withSearchHints({
+    intents: [
+      "find queries that have been running for a long time",
+      "find stuck or hanging queries",
+      "see queries running longer than 5 minutes right now",
+    ],
+    keywords: ["hanging", "active queries"],
+  }),
   withSidebar({ title: "Show long running queries" }),
   Command.withDescription("Show currently running queries running for longer than 5 minutes."),
   Command.withShortDescription("Show long-running queries"),

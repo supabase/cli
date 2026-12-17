@@ -15,6 +15,7 @@ import { branchesPause } from "./pause.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { branchesParentTarget } from "../branches.target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   name: Argument.String("name").pipe(
@@ -35,6 +36,14 @@ export const branchesPauseDeclaration = {
 };
 
 export const branchesPauseCommand = Command.make("pause", config).pipe(
+  withSearchHints({
+    intents: [
+      "pause a preview branch I am not using",
+      "suspend a preview environment",
+      "put a branch to sleep",
+    ],
+    keywords: ["suspend", "hibernate"],
+  }),
   Command.withDescription("Pause a preview branch."),
   Command.withShortDescription("Pause a preview branch"),
   withPermissions(

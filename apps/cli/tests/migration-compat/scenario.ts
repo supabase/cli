@@ -1,5 +1,6 @@
 import { Data, Effect, FileSystem, Path, Stream } from "effect";
 import { Buffer } from "node:buffer";
+import { isDeepStrictEqual } from "node:util";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { historyDatabase } from "./history-database.ts";
 import { startPgMock, type PgMockHandle } from "../../../cli-e2e/src/server/pg-mock.ts";
@@ -17,6 +18,7 @@ class ScenarioError extends Data.TaggedError("ScenarioError")<{
 
 interface Route {
   readonly body: unknown;
+  readonly expectedRequestBody?: unknown;
   readonly raw?: boolean;
   readonly contentType?: string;
   readonly nextResponse?: { readonly body: unknown; readonly status: number };
@@ -67,7 +69,7 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
         Bun.serve({
           hostname: "127.0.0.1",
           port: 0,
-          fetch(request, server) {
+          async fetch(request, server) {
             const url = new URL(request.url);
             const key = `${request.method} ${url.pathname}${url.search}`;
             const route = url.origin === server.url.origin ? testCase.routes[key] : undefined;
@@ -77,6 +79,13 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
             }
             const next = requests.includes(key) ? route.nextResponse : undefined;
             requests.push(key);
+            if (route.expectedRequestBody !== undefined) {
+              const body = await request.json().catch(() => undefined);
+              if (!isDeepStrictEqual(body, route.expectedRequestBody)) {
+                unexpected.add(`${key}: unexpected JSON request body`);
+                return new Response(null, { status: 400 });
+              }
+            }
             if (next) return Response.json(next.body, { status: next.status });
             if (route.multipart) return new Response(route.multipart(), { status: route.status });
             if (route.raw && typeof route.body === "string") {

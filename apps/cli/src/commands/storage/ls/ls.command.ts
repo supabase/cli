@@ -11,6 +11,7 @@ import { storageGatewayRuntimeLayer } from "../../../command-internal/storage-ru
 import { STORAGE_PERMISSIONS, storageTargetFlags } from "../storage.flags.ts";
 import { storageLs } from "./ls.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   path: Argument.String("path").pipe(
@@ -28,6 +29,14 @@ const config = {
 export type StorageLsFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const storageLsCommand = Command.make("ls", config).pipe(
+  withSearchHints({
+    intents: [
+      "list files in a storage bucket",
+      "browse buckets and folders",
+      "see what is stored in a bucket",
+    ],
+    keywords: ["list files", "dir", "bucket"],
+  }),
   Command.withDescription("List objects by path prefix."),
   Command.withShortDescription("List objects by path prefix"),
   Command.withExamples([

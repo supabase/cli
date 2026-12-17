@@ -1,0 +1,105 @@
+{
+  "formatVersion": 1,
+  "noun": "status",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "status"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show status of local Supabase containers",
+      "description": "Show status of local Supabase containers.",
+      "examples": [
+        {
+          "command": "supabase status",
+          "description": "Show local Supabase status"
+        },
+        {
+          "command": "supabase status --output-format json",
+          "description": "Output status as JSON"
+        },
+        {
+          "command": "supabase status -o env --override-name api.url=NEXT_PUBLIC_SUPABASE_URL",
+          "description": "Output env vars with custom variable names"
+        }
+      ],
+      "flags": [
+        {
+          "name": "override-name",
+          "description": "Override specific variable names in machine-readable output, for example api.url=NEXT_PUBLIC_SUPABASE_URL. [api.url,api.rest_url,api.graphql_url,api.storage_s3_url,api.mcp_url,api.functions_url,db.url,studio.url,mailpit.url,auth.publishable_key,auth.secret_key,auth.jwt_secret,auth.anon_key,auth.service_role_key,storage.s3_access_key_id,storage.s3_secret_access_key,storage.s3_region]"
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "legacy",
+      "hints": {
+        "intents": [
+          "get local api url, anon key and database url",
+          "check whether the local stack is running",
+          "print local connection details and keys"
+        ],
+        "keywords": [
+          "urls",
+          "keys",
+          "running",
+          "anon key"
+        ]
+      }
+    },
+    {
+      "path": [
+        "status"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show the local Supabase stack status",
+      "description": "Show the linked project and the state of the managed local Supabase stack.",
+      "examples": [
+        {
+          "command": "supabase status",
+          "description": "Show the current project stack"
+        },
+        {
+          "command": "supabase status --stack feature-a",
+          "description": "Show a named stack"
+        },
+        {
+          "command": "supabase status --env --output-format text > .env.local",
+          "description": "Export connection variables as dotenv"
+        }
+      ],
+      "flags": [
+        {
+          "name": "env",
+          "description": "Export connection URLs and credentials as environment variables."
+        },
+        {
+          "name": "override-name",
+          "description": "Rename an exported variable: API_URL=NEXT_PUBLIC_SUPABASE_URL (requires --env)."
+        },
+        {
+          "name": "stack",
+          "description": "Inspect a stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "selection": "stack",
+      "hints": {
+        "intents": [
+          "get local api url, anon key and database url",
+          "check whether the local stack is running",
+          "print local connection details and keys"
+        ],
+        "keywords": [
+          "urls",
+          "keys",
+          "running",
+          "anon key"
+        ]
+      }
+    }
+  ]
+}

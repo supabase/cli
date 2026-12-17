@@ -12,6 +12,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { notebookCreate, notebookRead, notebooksList } from "../notebooks.shared.ts";
 import { notebooksPush } from "./push.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   notebookName: Argument.String("Notebook name").pipe(
@@ -29,6 +30,14 @@ export const notebooksPushHandler = (flags: NotebooksPushFlags) =>
   notebooksPush(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling);
 
 export const notebooksPushCommand = Command.make("push", config).pipe(
+  withSearchHints({
+    intents: [
+      "upload local notebooks to the project",
+      "publish my edited notebook files to the dashboard",
+      "sync notebooks from disk to hosted project",
+    ],
+    keywords: ["upload notebook"],
+  }),
   Command.withDescription(
     "Write supabase/notebooks into the linked Supabase project. If no notebook name is provided, pushes all of them and asks what to do about project notebooks the directory does not have.",
   ),

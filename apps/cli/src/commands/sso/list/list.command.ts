@@ -13,6 +13,7 @@ import { managementApiRuntimeLayer } from "../../../command-internal/management-
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { ssoList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -20,6 +21,13 @@ const config = {
 export type SsoListFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const ssoListCommand = Command.make("list", config).pipe(
+  withSearchHints({
+    intents: [
+      "see all configured SAML identity providers",
+      "which SSO connections does my project have",
+    ],
+    keywords: ["idp"],
+  }),
   withSidebar({ title: "List all identity providers" }),
   Command.withDescription("List all SSO identity providers for a project."),
   Command.withShortDescription("List all SSO identity providers"),

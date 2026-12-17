@@ -86,6 +86,13 @@ Without `-o`, or with `-o pretty`, the historical error already includes `target
 Both scenarios compare the remaining error bytes, stderr, exit status, and request order
 against captures from the pre-migration revision.
 
+## Approved backup restore failure difference (CLI-3407)
+
+For `backups-restore`, a resolved target appears in machine errors even when a legacy `-o` flag
+selects text rendering locally. For `{json,stream-json}/denied/{json,yaml}`, the verifier expects
+only the leading `target` field to be added to the historical error. Plain-text errors and errors
+before target resolution remain unchanged.
+
 ## Approved `migration new` difference (CLI-3118)
 
 The historical `migration new` capture stays unchanged. For `json/invalid-name` and

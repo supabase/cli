@@ -24,6 +24,7 @@ import { branchesList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { branchesParentTarget } from "../branches.target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags({ parent: true }),
@@ -61,6 +62,14 @@ export const branchesListDelivery = {
 };
 
 export const branchesListCommand = Command.make("list", config).pipe(
+  withSearchHints({
+    intents: [
+      "see all my preview branches",
+      "show which branches exist and their status",
+      "find a branch id or name",
+    ],
+    keywords: ["show branches"],
+  }),
   Command.withDescription("List all preview branches of the linked project."),
   Command.withShortDescription("List all preview branches"),
   withPermissions(

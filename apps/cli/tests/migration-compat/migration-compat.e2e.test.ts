@@ -14,6 +14,7 @@ import { migrationNew } from "./migration-new.scenario.ts";
 import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
 import { branchesSelector, branchesSelectorFailures } from "./branches-selector.scenario.ts";
+import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
 import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
 import { inventoryVariants } from "./inventory-variants.scenario.ts";
@@ -192,6 +193,8 @@ for (const scenario of scenarios) {
               normalized(expected.stdout).replace(/^\{/, `{"target":${target},`),
             );
           } else if (
+            (scenario === backupsRestore &&
+              /^(json|stream-json)\/denied\/(json|yaml)$/.test(testCase.name)) ||
             (scenario === hostedInventory &&
               (testCase.name === "branches/denied/yaml-stream-json" ||
                 /^(branches|functions|secrets)\/env\/(json|stream-json)$/.test(testCase.name))) ||

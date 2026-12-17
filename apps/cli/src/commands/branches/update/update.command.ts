@@ -28,6 +28,7 @@ import { branchesUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { branchesParentTarget } from "../branches.target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const BRANCH_STATUSES = [
   "RUNNING_MIGRATIONS",
@@ -112,6 +113,14 @@ export const branchesUpdateDeclaration = {
 };
 
 export const branchesUpdateCommand = Command.make("update", config).pipe(
+  withSearchHints({
+    intents: [
+      "rename a preview branch or change its settings",
+      "change the git branch linked to a preview branch",
+      "make a branch persistent",
+    ],
+    keywords: ["rename", "persistent", "edit branch"],
+  }),
   Command.withDescription("Update a preview branch by its name or ID."),
   Command.withShortDescription("Update a preview branch"),
   withPermissions(

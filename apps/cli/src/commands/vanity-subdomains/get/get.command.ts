@@ -19,6 +19,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { vanitySubdomainsGet } from "./get.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -27,6 +28,12 @@ const config = {
 export type VanitySubdomainsGetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const vanitySubdomainsGetCommand = Command.make("get", config).pipe(
+  withSearchHints({
+    intents: [
+      "see which vanity subdomain my project uses",
+      "check if a friendly project URL is set",
+    ],
+  }),
   withSidebar({ title: "Retrieve vanity subdomain" }),
   Command.withDescription("Get the current vanity subdomain."),
   Command.withShortDescription("Get the current vanity subdomain"),

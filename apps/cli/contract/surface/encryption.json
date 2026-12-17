@@ -1,0 +1,75 @@
+{
+  "formatVersion": 1,
+  "noun": "encryption",
+  "category": "Encryption",
+  "entries": [
+    {
+      "path": [
+        "encryption"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage encryption keys",
+      "description": "Manage encryption keys of Supabase projects",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "view or change the project's root encryption key",
+          "pgsodium root key management",
+          "rotate or back up the project's root encryption key"
+        ],
+        "keywords": [
+          "pgsodium"
+        ]
+      }
+    },
+    {
+      "path": [
+        "encryption",
+        "get-root-key"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Get root encryption key",
+      "description": "Get the root encryption key of a Supabase project",
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "show the root key used for encrypted data",
+          "export the pgsodium key to back it up",
+          "look up the project's root encryption key"
+        ],
+        "keywords": [
+          "pgsodium"
+        ]
+      }
+    },
+    {
+      "path": [
+        "encryption",
+        "update-root-key"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Update the root encryption key",
+      "description": "Update root encryption key of a Supabase project",
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "rotate the root encryption key",
+          "set a new pgsodium root key",
+          "replace the project's root encryption key"
+        ],
+        "keywords": [
+          "rotate key",
+          "pgsodium"
+        ]
+      }
+    }
+  ]
+}
