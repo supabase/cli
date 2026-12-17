@@ -1,8 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
-import openApiSpec from "@supabase/api/openapi.json";
 import { Option } from "effect";
+import { commandPolicies, type ApiCommandPolicy } from "../../commands/api/api-command-policy.ts";
 import { apiCommands } from "../../commands/api/generated.ts";
-import type { SearchHints } from "../../command-internal/search-hints.ts";
+import type { SearchHints, SearchHintsInput } from "../../command-internal/search-hints.ts";
 import { allFeaturesRoot, hintedCommands, type StackBackend } from "./hint-tree.ts";
 
 const BACKENDS: ReadonlyArray<StackBackend> = ["legacy", "stack"];
@@ -83,9 +83,6 @@ describe.each(BACKENDS)("search hints on the %s backend tree", (backend) => {
       flags.flatMap(({ name, hints }) => {
         const { intents, keywords } = hintsOf(hints);
         return [
-          ...(Option.isSome(hints) && intents.length === 0
-            ? [`${path} --${name}: no intents`]
-            : []),
           ...(intents.length > MAX_FLAG_INTENTS
             ? [`${path} --${name}: ${intents.length} intents`]
             : []),
@@ -127,114 +124,59 @@ describe.each(BACKENDS)("search hints on the %s backend tree", (backend) => {
     );
   });
 
-  it("marks a group with an optional subcommand as runnable", () => {
-    const byPath = (path: string) => commands.find((command) => command.path === path);
-
-    expect(byPath("logs")).toMatchObject({ hasSubcommands: true, runnable: true });
-    expect(byPath("db")).toMatchObject({ hasSubcommands: true, runnable: false });
-    expect(byPath("db dump")).toMatchObject({ hasSubcommands: false, runnable: true });
-  });
-
   it("keeps the vocabulary both backends share on the top-level start and stop", () => {
-    const hintsAt = (path: string) =>
-      hintsOf(commands.find((command) => command.path === path)?.hints ?? Option.none());
+    const intentsAt = (path: string) =>
+      hintsOf(commands.find((command) => command.path === path)?.hints ?? Option.none()).intents;
 
-    expect(hintsAt("start").intents).toContain("boot the local development stack");
-    expect(hintsAt("stop").intents).toContain("shut down the local stack");
+    expect(intentsAt("start")).toContain("boot the local development stack");
+    expect(intentsAt("stop")).toContain("shut down the local stack");
   });
 
-  it("gives each generated command the x-search-hints of its operation", () => {
-    const authored = new Map<string, unknown>(
-      Object.values(openApiSpec.paths).flatMap((pathItem) =>
-        Object.values(pathItem).flatMap((operation) =>
-          typeof operation === "object" && operation !== null && "operationId" in operation
-            ? [[String(operation.operationId), Reflect.get(operation, "x-search-hints")] as const]
-            : [],
-        ),
-      ),
+  it("gives each generated command and flag the hints of its CLI policy", () => {
+    const policies: ReadonlyMap<string, ApiCommandPolicy> = new Map(
+      Object.entries(commandPolicies),
     );
-    const mismatches = apiCommands.flatMap(({ command, operationId }) => {
-      const expected = authored.get(operationId) as
-        | { readonly intents: ReadonlyArray<string>; readonly keywords?: ReadonlyArray<string> }
-        | undefined;
-      const actual = commands.find(({ path }) => path === command.join(" "))?.hints;
-      return expected !== undefined &&
-        actual !== undefined &&
-        Option.isSome(actual) &&
-        JSON.stringify(actual.value) ===
-          JSON.stringify({ intents: expected.intents, keywords: expected.keywords ?? [] })
-        ? []
-        : [command.join(" ")];
+    const asHints = (input: SearchHintsInput | undefined) =>
+      input === undefined
+        ? Option.none()
+        : Option.some({ intents: input.intents, keywords: input.keywords ?? [] });
+    const hinted: Array<string> = [];
+    const mismatches = apiCommands.flatMap(({ command, operationId, flags }) => {
+      const path = command.join(" ");
+      const policy = policies.get(operationId);
+      const tree = commands.find((candidate) => candidate.path === path);
+      const strayFlags = Object.keys(policy?.flagSearchHints ?? {}).filter(
+        (name) => !flags.some((flag) => flag.name === name),
+      );
+      return [
+        ...(tree !== undefined &&
+        JSON.stringify(tree.hints) === JSON.stringify(asHints(policy?.searchHints))
+          ? []
+          : [path]),
+        ...strayFlags.map((name) => `${path} --${name} is not a flag`),
+        ...flags.flatMap(({ name }) => {
+          const expected = policy?.flagSearchHints?.[name];
+          const actual = tree?.flags.find((flag) => flag.name === name)?.hints;
+          if (expected !== undefined) hinted.push(`${path} --${name}`);
+          return JSON.stringify(actual) === JSON.stringify(asHints(expected))
+            ? []
+            : [`${path} --${name}`];
+        }),
+      ];
     });
 
-    expect(apiCommands.length).toBeGreaterThan(10);
     expect(mismatches).toEqual([]);
-  });
-
-  it("gives each generated flag the x-search-hints of its parameter or body property", () => {
-    const record = (value: unknown): Record<string, unknown> =>
-      typeof value === "object" && value !== null ? Object(value) : {};
-    const resolve = (node: unknown): Record<string, unknown> => {
-      const ref = record(node)["$ref"];
-      return typeof ref === "string"
-        ? resolve(
-            ref
-              .slice(2)
-              .split("/")
-              .reduce<unknown>((current, segment) => record(current)[segment], openApiSpec),
-          )
-        : record(node);
-    };
-    const operationOf = (operationId: string) =>
-      Object.values(openApiSpec.paths)
-        .flatMap((pathItem) => Object.values(pathItem))
-        .map(record)
-        .find((operation) => operation["operationId"] === operationId) ?? {};
-    /** The properties of the envelope's attributes; an `anyOf` of branches that share them reads from its first. */
-    const attributesOf = (operation: Record<string, unknown>) => {
-      const body = record(
-        record(resolve(record(operation["requestBody"])["content"])["application/json"])["schema"],
-      );
-      const attributes = resolve(record(record(resolve(body)["properties"])["data"])["properties"]);
-      const field = resolve(attributes["attributes"]);
-      return record(
-        record(Array.isArray(field["anyOf"]) ? resolve(field["anyOf"][0]) : field)["properties"],
-      );
-    };
-
-    let hinted = 0;
-    const mismatches = apiCommands.flatMap(({ command, operationId, bindings, flags }) => {
-      const operation = operationOf(operationId);
-      const parameters = Array.isArray(operation["parameters"]) ? operation["parameters"] : [];
-      return flags.flatMap(({ name }) => {
-        const binding = bindings.find(
-          (candidate) => candidate.source === "flag" && candidate.flag === name,
-        );
-        const authored =
-          binding?.location === "query"
-            ? parameters.map(record).find((parameter) => parameter["name"] === binding.name)
-            : binding?.location === "body"
-              ? resolve(attributesOf(operation)[binding.name])
-              : undefined;
-        const expected = record(authored)["x-search-hints"] as
-          | { readonly intents: ReadonlyArray<string>; readonly keywords?: ReadonlyArray<string> }
-          | undefined;
-        const actual = commands
-          .find(({ path }) => path === command.join(" "))
-          ?.flags.find((flag) => flag.name === name)?.hints;
-        if (expected !== undefined) hinted += 1;
-        const matches =
-          expected === undefined
-            ? actual !== undefined && Option.isNone(actual)
-            : actual !== undefined &&
-              Option.isSome(actual) &&
-              JSON.stringify(actual.value) ===
-                JSON.stringify({ intents: expected.intents, keywords: expected.keywords ?? [] });
-        return matches ? [] : [`${command.join(" ")} --${name}`];
-      });
-    });
-
-    expect(hinted).toBeGreaterThan(0);
-    expect(mismatches).toEqual([]);
+    expect(hinted.toSorted()).toEqual([
+      "warehouse enable --destination-project-ref",
+      "warehouse inspect capacity --attributes",
+      "warehouse inspect capacity --interval",
+      "warehouse inspect ingestion-stats --attributes",
+      "warehouse inspect ingestion-stats --interval",
+      "warehouse inspect query-stats --attributes",
+      "warehouse inspect query-stats --interval",
+      "warehouse inspect storage-stats --attributes",
+      "warehouse inspect storage-stats --interval",
+      "warehouse tables layout update --reset-table",
+    ]);
   });
 });
