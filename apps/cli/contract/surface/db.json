@@ -424,7 +424,15 @@
       "flags": [
         {
           "name": "dry-run",
-          "description": "Print the migrations that would be applied, but don't actually apply them."
+          "description": "Print the migrations that would be applied, but don't actually apply them.",
+          "hints": {
+            "intents": [
+              "preview which migrations would be applied"
+            ],
+            "keywords": [
+              "dry run"
+            ]
+          }
         },
         {
           "name": "include-all",
@@ -467,13 +475,11 @@
       "hints": {
         "intents": [
           "apply my local migrations to the hosted project",
-          "preview which migrations would be applied",
           "send migrations, roles and seed data to the remote database"
         ],
         "keywords": [
           "migrate",
           "apply",
-          "dry run",
           "vault secrets",
           "roles.sql"
         ]
@@ -556,7 +562,13 @@
         },
         {
           "name": "version",
-          "description": "Reset up to the specified version."
+          "description": "Reset up to the specified version.",
+          "hints": {
+            "intents": [
+              "reset the database to a specific migration version"
+            ],
+            "keywords": []
+          }
         }
       ],
       "target": "selectable",
