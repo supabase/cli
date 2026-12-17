@@ -552,6 +552,15 @@
         "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
         "GET /v1/projects/abcdefghijklmnopqrst"
       ]
+    },
+    "append/text/empty-timestamp-yaml": {
+      "exitCode": 0,
+      "stdout": "entitlement: allowed\nconfig:\n  dbAllowedCidrs: []\nupdated_at: 2026-01-01T00:00:00Z\nstatus: applied\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
     }
   }
 }

@@ -30,7 +30,7 @@ export const networkRestrictions: Scenario = {
             }));
       const variants =
         format === "text"
-          ? ["ok"]
+          ? ["ok", ...(append ? ["empty-timestamp-yaml"] : [])]
           : [
               "ok",
               "denied",
@@ -46,8 +46,10 @@ export const networkRestrictions: Scenario = {
         ...validation,
         ...variants.map((variant): ScenarioCase => {
           const denied = variant.endsWith("denied");
+          const emptyTimestamp =
+            variant === "empty-timestamp" || variant === "empty-timestamp-yaml";
           const legacy =
-            variant === "mixed-denied"
+            variant === "mixed-denied" || variant === "empty-timestamp-yaml"
               ? "yaml"
               : variant === "ok" || variant === "empty-timestamp" || denied
                 ? undefined
@@ -74,20 +76,17 @@ export const networkRestrictions: Scenario = {
                 body: denied
                   ? { message: "Forbidden" }
                   : {
-                      ...(variant === "empty-timestamp"
-                        ? { updated_at: "2026-01-01T00:00:00Z" }
-                        : {}),
-                      config:
-                        variant === "empty-timestamp"
-                          ? { dbAllowedCidrs: [] }
-                          : append
-                            ? {
-                                dbAllowedCidrs: [
-                                  { type: "v4", address: "1.2.3.0/24" },
-                                  { type: "v6", address: "2001:db8::/64" },
-                                ],
-                              }
-                            : ranges,
+                      ...(emptyTimestamp ? { updated_at: "2026-01-01T00:00:00Z" } : {}),
+                      config: emptyTimestamp
+                        ? { dbAllowedCidrs: [] }
+                        : append
+                          ? {
+                              dbAllowedCidrs: [
+                                { type: "v4", address: "1.2.3.0/24" },
+                                { type: "v6", address: "2001:db8::/64" },
+                              ],
+                            }
+                          : ranges,
                       entitlement: "allowed",
                       status: "applied",
                     },

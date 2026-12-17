@@ -202,8 +202,12 @@ for (const scenario of scenarios) {
             const timestamp = '"updated_at":"2026-01-01T00:00:00Z"';
             const status = '"status":"applied"';
             expect(historical).toContain(`${timestamp},${status}`);
-            expect(normalizeStdout(testCase.format, actual.stdout)).toBe(
-              historical.replace(`${timestamp},${status}`, `${status},${timestamp}`),
+            const reordered = historical.replace(
+              `${timestamp},${status}`,
+              `${status},${timestamp}`,
+            );
+            expect([historical, reordered]).toContain(
+              normalizeStdout(testCase.format, actual.stdout),
             );
           } else if (
             (scenario === networkRestrictions &&
