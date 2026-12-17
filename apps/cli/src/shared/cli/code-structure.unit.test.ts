@@ -354,7 +354,7 @@ layer(BunServices.layer)("code structure", (it) => {
       for (const dir of [commandsDir, path.join(srcDir, "command-internal")]) {
         for (const filePath of (yield* walk(dir)).filter(isSourceFile)) {
           for (const specifier of yield* extractRelativeImports(filePath)) {
-            if (resolveImport(path, filePath, specifier).startsWith(commandSearchDir)) {
+            if (resolveImport(path, filePath, specifier).startsWith(commandSearchDir + path.sep)) {
               violations.push(`${path.relative(srcDir, filePath)} -> ${specifier}`);
             }
           }

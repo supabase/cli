@@ -42,8 +42,9 @@ const flagsOf = (
   const seen = new Set<string>();
   return [...commandInternals(command).config.flags, ...inherited].flatMap((param) => {
     const single = unwrapParam(param)?.single;
-    if (single === undefined || single.hidden || seen.has(single.name)) return [];
+    if (single === undefined || seen.has(single.name)) return [];
     seen.add(single.name);
+    if (single.hidden) return [];
     return [{ name: single.name, hints: readSearchHints(single.annotations) }];
   });
 };
