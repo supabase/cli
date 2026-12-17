@@ -2,6 +2,7 @@ import type { OperationId } from "@supabase/api/effect";
 import { isDeepStrictEqual } from "node:util";
 import { Cause, Exit, Predicate, Schema } from "effect";
 import { ROOT_GLOBAL_FLAGS } from "../src/command-internal/global-flags.ts";
+import type { SearchHintsInput } from "../src/command-internal/search-hints.ts";
 import type { ApiNoun, ApiCommandPolicy } from "../src/commands/api/api-command-policy.ts";
 import type {
   ApiCommandBinding,
@@ -82,6 +83,33 @@ type ParsedXOperation =
       readonly inspect?: string;
     }
   | { readonly kind: "invalid"; readonly reason: string };
+
+/**
+ * An `x-search-hints` block: phrases that help `supabase help search` find the command, in the
+ * shape of the hand-written `withSearchHints` annotation.
+ */
+const XSearchHintsSchema = Schema.Struct({
+  intents: Schema.NonEmptyArray(Schema.NonEmptyString),
+  keywords: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+});
+
+const decodeXSearchHints = Schema.decodeUnknownExit(XSearchHintsSchema, {
+  onExcessProperty: "error",
+});
+
+type ParsedXSearchHints =
+  | { readonly kind: "valid"; readonly hints: SearchHintsInput }
+  | { readonly kind: "invalid"; readonly reason: string };
+
+const parseXSearchHints = (block: unknown): ParsedXSearchHints => {
+  const decoded = decodeXSearchHints(block);
+  if (Exit.isFailure(decoded)) return { kind: "invalid", reason: Cause.pretty(decoded.cause) };
+  const { intents, keywords } = decoded.value;
+  return {
+    kind: "valid",
+    hints: { intents, ...(keywords === undefined ? {} : { keywords }) },
+  };
+};
 
 const statusMapping = (poll: ApiCommandPoll): ApiCommandPoll => ({
   status: poll.status,
@@ -973,6 +1001,12 @@ export function deriveApiCommands(input: DeriveInput): DeriveResult {
       fail("confirmation details require a mutation with an API description");
       continue;
     }
+    const hintsBlock = operation.node["x-search-hints"];
+    const hints = hintsBlock === undefined ? undefined : parseXSearchHints(hintsBlock);
+    if (hints?.kind === "invalid") {
+      fail(`invalid x-search-hints: ${hints.reason}`);
+      continue;
+    }
     successStatuses.set(operationId, status);
     entries.push({
       command,
@@ -982,6 +1016,7 @@ export function deriveApiCommands(input: DeriveInput): DeriveResult {
       ...(description === undefined ? {} : { description }),
       readOnly: operation.method === "GET",
       ...policy,
+      ...(hints === undefined ? {} : { searchHints: hints.hints }),
       ...(body === undefined ? {} : { body }),
       ...(positional === undefined
         ? {}
