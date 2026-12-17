@@ -98,8 +98,15 @@ export interface ResetLocalDatabaseInput {
 
 const PLAIN_FULL_RESET: ResetLocalDatabaseInput = { version: "" };
 
-const notRunning = (workdir: string, message = "The local stack is not running.") =>
-  new ResetLocalDbNotRunningError({ message, suggestion: startLocalStackSuggestion(workdir) });
+const notRunning = (
+  workdir: string,
+  stackFlags = "",
+  message = "The local stack is not running.",
+) =>
+  new ResetLocalDbNotRunningError({
+    message,
+    suggestion: startLocalStackSuggestion(workdir, stackFlags),
+  });
 
 const resetFailed = (message: string, cause?: unknown) =>
   new ResetLocalDbFailedError({ message, ...(cause === undefined ? {} : { cause }) });
@@ -245,7 +252,7 @@ export const resetLocalDatabase = Effect.fn("DbBootstrap.resetLocalDatabase")(fu
         !(cause instanceof StackBootstrapError)
           ? resetFailed(cause.message)
           : cause.reason === "unavailable"
-            ? notRunning(workdir, cause.message)
+            ? notRunning(workdir, stackFlags, cause.message)
             : cause.reason === "connect"
               ? resetFailed(`failed to connect after reset: ${cause.message}`)
               : resetFailed(cause.message),

@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, FileSystem, Schema } from "effect";
 import { describe, expect } from "vitest";
 import { isRecording, PROJECT_REF } from "./env.ts";
 import { decodeJsonOutput, postControl, runE2e, testBehaviour } from "./test-context.ts";
@@ -90,13 +90,16 @@ describe("gen", () => {
 
     testBehaviour(
       "exits non-zero when the local stack is not running",
-      ({ runNoProjectId, signal }) =>
+      ({ runNoProjectId, workspace, signal }) =>
         runE2e(
           Effect.gen(function* () {
             const result = yield* runNoProjectId(["gen", "types"]);
             expect(result.exitCode).not.toBe(0);
             expect(result.stderr).toContain("Target: local stack");
             expect(result.stderr).toContain("The local stack is not running");
+            // The CLI names the resolved root (macOS temp dirs sit behind a /var -> /private/var link).
+            const root = yield* (yield* FileSystem.FileSystem).realPath(workspace.path);
+            expect(result.stderr).toContain(`Run \`supabase start\` in ${root}.`);
           }),
           signal,
         ),

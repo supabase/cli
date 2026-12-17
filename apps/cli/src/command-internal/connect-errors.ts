@@ -86,10 +86,11 @@ export function localStackSuggestion(linkedCheckout: boolean | undefined): strin
 
 /**
  * Names the project root the command resolved, so a caller that ran from elsewhere (a subfolder,
- * another worktree) knows which project's stack to start.
+ * another worktree) knows which project's stack to start. `stackFlags` is `selectedStackFlags`
+ * (empty, or a leading-space selector) and keeps the command on a stack `--stack` selected.
  */
-export const startLocalStackSuggestion = (projectRoot: string): string =>
-  `Run \`supabase start\` in ${projectRoot}.`;
+export const startLocalStackSuggestion = (projectRoot: string, stackFlags = ""): string =>
+  `Run \`supabase start${stackFlags}\` in ${projectRoot}.`;
 
 /**
  * For a project stack that is only partly up (its database down while another service runs or is

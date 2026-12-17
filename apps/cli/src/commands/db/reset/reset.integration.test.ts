@@ -2095,6 +2095,29 @@ describe("db reset", () => {
       });
     });
 
+    it.effect(
+      "keeps the selected stack in the start advice when its database becomes unavailable after the reset",
+      () => {
+        const { layer, stackApi } = setup(tmp.current, {
+          toml: 'project_id = "test"\n',
+          args: ["db", "reset", "--stack", "feature"],
+          isLocal: true,
+          stackBackend: true,
+          stack: "feature",
+          stackUnavailableAfterReset: true,
+        });
+        return Effect.gen(function* () {
+          const error = yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer), Effect.flip);
+          expect(error).toMatchObject({
+            _tag: "ResetLocalDbNotRunningError",
+            message: "owner unavailable",
+            suggestion: `Run \`supabase start --stack feature\` in ${tmp.current}.`,
+          });
+          expect(stackApi.resetCalls).toBe(1);
+        });
+      },
+    );
+
     const BUCKET_TOML = ['project_id = "test"', "[storage.buckets.dogfood]", "public = true"].join(
       "\n",
     );
