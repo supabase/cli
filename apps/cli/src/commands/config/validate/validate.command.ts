@@ -13,6 +13,7 @@ import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.lay
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
 import { configValidate } from "./validate.handler.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   resolveEnv: Flag.Boolean("resolve-env").pipe(
@@ -39,6 +40,14 @@ const configValidateHandler = (flags: ConfigValidateFlags) =>
   );
 
 export const configValidateCommand = Command.make("validate", config).pipe(
+  withSearchHints({
+    intents: [
+      "check config file for mistakes",
+      "check config.toml for unknown or invalid keys",
+      "verify config syntax",
+    ],
+    keywords: ["syntax", "typo"],
+  }),
   Command.withDescription(
     "Checks the project config file for syntax errors, unknown and removed keys, invalid values and failed validations, and reports every problem with its line. Reads the shell and .env files only with --resolve-env. Never modifies files or contacts the Supabase API. Exits 1 when any error is found.",
   ),

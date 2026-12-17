@@ -21,6 +21,7 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { RecordTelemetryValue } from "../../../telemetry/command-telemetry.ts";
 import { projectsCreate } from "./create.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const AWS_REGIONS = [
   "ap-east-1",
@@ -145,6 +146,14 @@ export const projectsCreateDelivery = {
 };
 
 export const projectsCreateCommand = Command.make("create", config).pipe(
+  withSearchHints({
+    intents: [
+      "spin up a new hosted project",
+      "create a new database project in a region",
+      "provision a project from the terminal",
+    ],
+    keywords: ["new project", "provision", "region"],
+  }),
   Command.withDescription("Create a project on Supabase."),
   Command.withShortDescription("Create a project"),
   Command.withExamples([

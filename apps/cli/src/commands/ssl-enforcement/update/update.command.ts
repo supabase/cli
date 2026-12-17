@@ -19,6 +19,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { sslEnforcementUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -39,6 +40,14 @@ const config = {
 export type SslEnforcementUpdateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const sslEnforcementUpdateCommand = Command.make("update", config).pipe(
+  withSearchHints({
+    intents: [
+      "turn SSL required on or off for database connections",
+      "force clients to use TLS",
+      "allow unencrypted database connections",
+    ],
+    keywords: ["tls"],
+  }),
   withSidebar({ title: "Update SSL enforcement configurations" }),
   Command.withDescription("Update SSL enforcement configuration."),
   Command.withShortDescription("Update SSL enforcement configuration"),

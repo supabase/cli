@@ -19,6 +19,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { sslEnforcementGet } from "./get.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -27,6 +28,13 @@ const config = {
 export type SslEnforcementGetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const sslEnforcementGetCommand = Command.make("get", config).pipe(
+  withSearchHints({
+    intents: [
+      "check whether SSL is required for database connections",
+      "is TLS enforced on my database",
+    ],
+    keywords: ["tls"],
+  }),
   withSidebar({ title: "Retrieve the current SSL enforcement configuration" }),
   Command.withDescription("Get the current SSL enforcement configuration."),
   Command.withShortDescription("Get SSL enforcement configuration"),

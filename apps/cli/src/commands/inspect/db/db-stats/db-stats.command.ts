@@ -12,8 +12,17 @@ import {
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const inspectDbDbStatsCommand = Command.make("db-stats", INSPECT_DB_FLAGS).pipe(
+  withSearchHints({
+    intents: [
+      "see overall database size and cache hit rate",
+      "how big is my database and its WAL",
+      "one-page summary of database usage",
+    ],
+    keywords: ["wal", "overview"],
+  }),
   withSidebar({ title: "Show statistics related to database usage" }),
   Command.withDescription("Show stats such as cache hit rates, total sizes, and WAL size."),
   Command.withShortDescription("Show database stats"),

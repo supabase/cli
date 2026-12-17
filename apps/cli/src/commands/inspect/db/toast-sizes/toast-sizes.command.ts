@@ -11,8 +11,17 @@ import {
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const inspectDbToastSizesCommand = Command.make("toast-sizes", INSPECT_DB_FLAGS).pipe(
+  withSearchHints({
+    intents: [
+      "find tables with large TOAST storage",
+      "see how much space big text, json or bytea columns use",
+      "check dead chunks in toast tables",
+    ],
+    keywords: ["toast", "jsonb", "large columns"],
+  }),
   Command.withDescription("Show TOAST table sizes and dead chunk counts for user tables."),
   Command.withShortDescription("Show TOAST table sizes and dead chunk counts"),
   withPermissions(INSPECT_DB_PERMISSIONS),

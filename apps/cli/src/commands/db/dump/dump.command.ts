@@ -21,6 +21,7 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
  * `db dump` has no `--output-format` machine envelope; it streams pg_dump SQL to
@@ -45,6 +46,9 @@ const config = {
   // Mutually-exclusive-group flags (data-only/role-only/keep-comments) are modelled as
   // `Option` so presence, not value, drives validation — `--data-only=false` still counts as set.
   dataOnly: Flag.Boolean("data-only").pipe(
+    withFlagSearchHints({
+      intents: ["export rows without the table definitions", "back up just the records"],
+    }),
     Flag.withDescription("Dumps only data records."),
     Flag.optional,
   ),
@@ -63,6 +67,7 @@ const config = {
     ),
   ),
   roleOnly: Flag.Boolean("role-only").pipe(
+    withFlagSearchHints({ intents: ["export cluster roles only"] }),
     Flag.withDescription("Dumps only cluster roles."),
     Flag.optional,
   ),
@@ -97,6 +102,14 @@ const config = {
 export type DbDumpFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const dbDumpCommand = Command.make("dump", config).pipe(
+  withSearchHints({
+    intents: [
+      "export the database to a sql file",
+      "back up my data or schema with pg_dump",
+      "save roles or table rows to a file",
+    ],
+    keywords: ["pg_dump", "export"],
+  }),
   Command.withDescription("Dumps data or schemas from a database."),
   Command.withShortDescription("Dumps data or schemas from a database"),
   Command.withExamples([

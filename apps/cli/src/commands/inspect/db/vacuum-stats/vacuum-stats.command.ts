@@ -12,8 +12,17 @@ import {
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const inspectDbVacuumStatsCommand = Command.make("vacuum-stats", INSPECT_DB_FLAGS).pipe(
+  withSearchHints({
+    intents: [
+      "check when tables were last vacuumed or analyzed",
+      "see if autovacuum is keeping up",
+      "find tables with many dead rows needing vacuum",
+    ],
+    keywords: ["autovacuum", "analyze", "dead rows"],
+  }),
   withSidebar({ title: "Show statistics related to vacuum operations" }),
   Command.withDescription("Show statistics related to vacuum operations per table."),
   Command.withShortDescription("Show vacuum stats"),

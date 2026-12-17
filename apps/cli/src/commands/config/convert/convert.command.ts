@@ -14,6 +14,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { CONVERT_REASONS } from "../../../telemetry/command-telemetry-attributes.ts";
 import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts";
 import { configConvert } from "./convert.handler.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const CONVERT_TARGETS = ["json", "toml"] as const;
 
@@ -52,6 +53,14 @@ const configConvertHandler = (flags: ConfigConvertFlags) =>
   );
 
 export const configConvertCommand = Command.make("convert", config).pipe(
+  withSearchHints({
+    intents: [
+      "switch config from toml to jsonc",
+      "migrate config.toml to the json config format",
+      "convert config file format",
+    ],
+    keywords: ["toml", "jsonc"],
+  }),
   Command.withDescription(
     "Converts supabase/config.toml to supabase/config.jsonc, carrying comments over, and moves the TOML file to supabase/config.toml.bak. Everyone on the project needs Supabase CLI 3.1.0 or later. With `--to toml`, converts supabase/config.jsonc (or config.json) back to supabase/config.toml and moves the JSON file to a `.bak` backup.",
   ),
