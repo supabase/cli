@@ -94,6 +94,14 @@ export const apiCommands = [
       ],
       keywords: ["turn on", "region", "schema"],
     },
+    flagSearchHints: {
+      "destination-project-ref": {
+        intents: [
+          "keep warehouse data in a different project than the source",
+          "store the warehouse catalog and files in another project",
+        ],
+      },
+    },
     body: {
       contentType: "application/json",
       type: "warehouse_setup",
@@ -114,12 +122,6 @@ export const apiCommands = [
         required: false,
         description:
           "Supabase project to use for both the DuckLake PostgreSQL catalog and Supabase Storage. Defaults to this project on first setup and to the configured destination on later requests. The destination must be active and healthy, and another project requires SQL and Storage admin write permissions. An existing destination cannot be changed through setup. Ignored when targets is empty.",
-        searchHints: {
-          intents: [
-            "keep warehouse data in a different project than the source",
-            "store the warehouse catalog and files in another project",
-          ],
-        },
       },
       {
         name: "schema",
@@ -200,6 +202,18 @@ export const apiCommands = [
       ],
       keywords: ["admission", "assignment wait", "activation", "in flight"],
     },
+    flagSearchHints: {
+      attributes: {
+        intents: [
+          "pick which metrics to return",
+          "show only worker admission and assignment waits",
+        ],
+      },
+      interval: {
+        intents: ["change the resolution of the returned data points"],
+        keywords: ["resolution", "granularity", "bucket size"],
+      },
+    },
     flags: [
       {
         name: "since",
@@ -232,12 +246,6 @@ export const apiCommands = [
         required: false,
         description:
           "Up to eight distinct measurements. Defaults to `query_in_flight`, `worker_admission_limit`, `worker_admission_active`, `worker_admission_pending`, `worker_admission_occupied`, `admission_rejection_rate`, `assignment_wait_p95`, `activation_duration_p95`. Supply a comma-separated list. Allowed measurements: `query_in_flight`, `worker_admission_limit`, `worker_admission_active`, `worker_admission_pending`, `worker_admission_occupied`, `admission_rejection_rate`, `assignment_wait_mean`, `assignment_wait_p95`, `activation_rate`, `activation_duration_mean`, `activation_duration_p95`.",
-        searchHints: {
-          intents: [
-            "pick which metrics to return",
-            "show only worker admission and assignment waits",
-          ],
-        },
       },
       {
         name: "interval",
@@ -247,10 +255,6 @@ export const apiCommands = [
         required: false,
         description:
           "Defaults to 1m. The effective step increases to stay within 1,441 points per series. Rate and latency windows are at least 5m.",
-        searchHints: {
-          intents: ["change the resolution of the returned data points"],
-          keywords: ["resolution", "granularity", "bucket size"],
-        },
       },
     ],
     bindings: [
@@ -307,6 +311,15 @@ export const apiCommands = [
       ],
       keywords: ["wal lag", "throughput", "ducklake", "lag", "bytes"],
     },
+    flagSearchHints: {
+      attributes: {
+        intents: ["pick which metrics to return", "show only replication lag"],
+      },
+      interval: {
+        intents: ["change the resolution of the returned data points"],
+        keywords: ["resolution", "granularity", "bucket size"],
+      },
+    },
     flags: [
       {
         name: "since",
@@ -339,9 +352,6 @@ export const apiCommands = [
         required: false,
         description:
           "Up to eight distinct measurements. Defaults to `ingestion_events_received_rate`, `ingestion_events_processed_rate`, `ingestion_bytes_received_rate`, `ingestion_bytes_processed_rate`, `replication_wal_lag_bytes`, `replication_receive_wal_lag_bytes`. Supply a comma-separated list. Allowed measurements: `ingestion_events_received_rate`, `ingestion_events_processed_rate`, `ingestion_bytes_received_rate`, `ingestion_bytes_processed_rate`, `replication_wal_lag_bytes`, `replication_receive_wal_lag_bytes`.",
-        searchHints: {
-          intents: ["pick which metrics to return", "show only replication lag"],
-        },
       },
       {
         name: "interval",
@@ -351,10 +361,6 @@ export const apiCommands = [
         required: false,
         description:
           "Defaults to 1m. The effective step increases to stay within 1,441 points per series. Rate windows are at least 5m.",
-        searchHints: {
-          intents: ["change the resolution of the returned data points"],
-          keywords: ["resolution", "granularity", "bucket size"],
-        },
       },
     ],
     bindings: [
@@ -411,6 +417,15 @@ export const apiCommands = [
       ],
       keywords: ["latency", "percentiles", "timeouts", "executor"],
     },
+    flagSearchHints: {
+      attributes: {
+        intents: ["pick which metrics to return", "show only query latency percentiles"],
+      },
+      interval: {
+        intents: ["change the resolution of the returned data points"],
+        keywords: ["resolution", "granularity", "bucket size"],
+      },
+    },
     flags: [
       {
         name: "since",
@@ -443,9 +458,6 @@ export const apiCommands = [
         required: false,
         description:
           "Up to eight distinct measurements. Defaults to `query_rate`, `query_duration_p50`, `query_duration_p95`, `query_duration_p99`, `query_error_rate`, `query_timeout_rate`. Supply a comma-separated list. Allowed measurements: `query_rate`, `query_error_rate`, `query_timeout_rate`, `query_canceled_rate`, `query_duration_mean`, `query_duration_p50`, `query_duration_p95`, `query_duration_p99`, `duckdb_duration_mean`, `rpc_rate`, `rpc_duration_mean`, `rpc_duration_p95`.",
-        searchHints: {
-          intents: ["pick which metrics to return", "show only query latency percentiles"],
-        },
       },
       {
         name: "interval",
@@ -455,10 +467,6 @@ export const apiCommands = [
         required: false,
         description:
           "Defaults to 1m. The effective step increases to stay within 1,441 points per series. Rate and latency windows are at least 5m.",
-        searchHints: {
-          intents: ["change the resolution of the returned data points"],
-          keywords: ["resolution", "granularity", "bucket size"],
-        },
       },
     ],
     bindings: [
@@ -515,6 +523,18 @@ export const apiCommands = [
       ],
       keywords: ["maintenance", "inline flush", "ducklake", "storage health"],
     },
+    flagSearchHints: {
+      attributes: {
+        intents: [
+          "pick which metrics to return",
+          "show only file maintenance and small-file measurements",
+        ],
+      },
+      interval: {
+        intents: ["change the resolution of the returned data points"],
+        keywords: ["resolution", "granularity", "bucket size"],
+      },
+    },
     flags: [
       {
         name: "since",
@@ -547,12 +567,6 @@ export const apiCommands = [
         required: false,
         description:
           "Up to eight distinct measurements. Defaults to `maintenance_pause_active`, `maintenance_run_rate`, `inline_flush_rows_rate`, `table_active_data_file_avg_size_bytes_mean`, `table_small_file_ratio_mean`, `table_deleted_row_ratio_mean`, `catalog_deletion_backlog_bytes`, `catalog_oldest_deletion_age`. Supply a comma-separated list. Allowed measurements: `maintenance_request_rate`, `maintenance_pause_active`, `maintenance_pause_duration_mean`, `maintenance_run_rate`, `maintenance_results_available`, `maintenance_merge_adjacent_files_created_rate`, `maintenance_rewrite_data_files_created_rate`, `maintenance_expired_snapshots_rate`, `maintenance_cleaned_up_files_rate`, `inline_flush_rows_rate`, `inline_flush_rows_mean`, `inline_flush_duration_mean`, `table_active_data_files_mean`, `table_active_data_bytes_mean`, `table_active_data_file_avg_size_bytes_mean`, `table_small_file_ratio_mean`, `table_active_delete_files_mean`, `table_active_delete_bytes_mean`, `table_deleted_row_ratio_mean`, `table_inlined_data_bytes`, `catalog_active_data_files`, `catalog_snapshots`, `catalog_oldest_snapshot_age`, `catalog_deletion_backlog_files`, `catalog_deletion_backlog_bytes`, `catalog_oldest_deletion_age`.",
-        searchHints: {
-          intents: [
-            "pick which metrics to return",
-            "show only file maintenance and small-file measurements",
-          ],
-        },
       },
       {
         name: "interval",
@@ -562,10 +576,6 @@ export const apiCommands = [
         required: false,
         description:
           "Defaults to 1m. The effective step increases to stay within 1,441 points per series. Rate and latency windows are at least 5m.",
-        searchHints: {
-          intents: ["change the resolution of the returned data points"],
-          keywords: ["resolution", "granularity", "bucket size"],
-        },
       },
     ],
     bindings: [
@@ -913,6 +923,20 @@ export const apiCommands = [
       "Updates saved sorting and partitioning rules for one source table object identifier (OID). Provide sort_by or partition_by; empty and reset-only patches are rejected. Omitted settings are preserved. Null makes a setting unmanaged. An empty partition list clears partitioning, and the none sort selector clears sorting. The backend validates the source schema and preserves other tables. When the layout changes, an active pipeline is restarted. A stopped pipeline stays stopped. reset_table defaults to false, preserving historical files and replication progress. When the layout changes, --reset-table resets the table and copies it again. This requires initial sync to be enabled. Reads are disrupted during the copy. An unchanged layout never restarts the pipeline or resets the table. Acceptance and application_status report orchestration. Run warehouse tables layout get to compare the desired and observed rules. Run warehouse tables get to check table replication status. These reads do not establish completion of this specific update. There is no revision, idempotency, resolved preview, or durable operation contract. A failed update can leave partial effects, including a completed reset. Inspect the saved layout, pipeline, and table state before retrying.",
     readOnly: false,
     confirmDescription: true,
+    searchHints: {
+      intents: [
+        "partition a warehouse table by day",
+        "change how a warehouse table is sorted",
+        "clear a table's partitioning or sorting",
+      ],
+      keywords: ["partition by", "sort by", "bucket"],
+    },
+    flagSearchHints: {
+      "reset-table": {
+        intents: ["rebuild the warehouse table with the new layout"],
+        keywords: ["rewrite existing data"],
+      },
+    },
     examples: [
       {
         command:
@@ -936,14 +960,6 @@ export const apiCommands = [
         description: "Stop managing both settings; omitted flags preserve their saved values.",
       },
     ],
-    searchHints: {
-      intents: [
-        "partition a warehouse table by day",
-        "change how a warehouse table is sorted",
-        "clear a table's partitioning or sorting",
-      ],
-      keywords: ["partition by", "sort by", "bucket", "reset table"],
-    },
     body: {
       contentType: "application/json",
       type: "warehouse_table_layout",
@@ -960,10 +976,6 @@ export const apiCommands = [
         required: false,
         description:
           "Defaults to false, preserving historical files and replication progress. When the layout changes, true resets the table and copies it again. This requires initial sync to be enabled. Reads are disrupted during the copy. An unchanged layout never resets the table.",
-        searchHints: {
-          intents: ["rebuild the warehouse table with the new layout"],
-          keywords: ["rewrite existing data"],
-        },
       },
       {
         name: "sort-by",

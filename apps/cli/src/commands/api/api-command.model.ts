@@ -48,8 +48,6 @@ export interface ApiCommandFlag {
   /** A body field reviewed as a secret; its value is never echoed or recorded. */
   readonly sensitive?: true;
   readonly description?: string;
-  /** Search hints from the parameter's or body property's `x-search-hints`; they change no help. */
-  readonly searchHints?: SearchHintsInput;
 }
 
 /** What `--wait` polls after a change and when it is done. */
@@ -92,8 +90,10 @@ export interface ApiCommandEntry {
   };
   /** Concrete invocation examples maintained by the CLI command policy. */
   readonly examples?: readonly { readonly command: string; readonly description: string }[];
-  /** Search hints from the operation's `x-search-hints`; they annotate the command and change no help. */
+  /** Search hints maintained by the CLI command policy; they annotate the command and change no help. */
   readonly searchHints?: SearchHintsInput;
+  /** Search hints for single flags, by flag name, maintained by the CLI command policy. */
+  readonly flagSearchHints?: Readonly<Record<string, SearchHintsInput>>;
   readonly flags: readonly ApiCommandFlag[];
   readonly bindings: readonly ApiCommandBinding[];
   readonly wait?: ApiCommandWait;
