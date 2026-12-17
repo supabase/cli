@@ -1,6 +1,7 @@
 import { Option } from "effect";
 import { Flag } from "effect/cli";
 
+import { withFlagSearchHints } from "../../command-internal/search-hints.ts";
 import type { ApiCommandFlag } from "./api-command.model.ts";
 
 /** The value a generated flag parses to; `None` records that the flag was absent. */
@@ -45,5 +46,8 @@ export const apiFlag = (
   const shaped: Flag.Flag<ApiFlagValue> = flag.repeatable
     ? Flag.map(Flag.atLeast(described, 1), (values): ApiFlagValue => values)
     : Flag.map(described, (value): ApiFlagValue => value);
-  return Flag.optional(shaped);
+  const optional = Flag.optional(shaped);
+  return flag.searchHints === undefined
+    ? optional
+    : optional.pipe(withFlagSearchHints(flag.searchHints));
 };

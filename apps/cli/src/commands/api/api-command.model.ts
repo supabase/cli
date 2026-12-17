@@ -48,6 +48,8 @@ export interface ApiCommandFlag {
   /** A body field reviewed as a secret; its value is never echoed or recorded. */
   readonly sensitive?: true;
   readonly description?: string;
+  /** Search hints from the parameter's or body property's `x-search-hints`; they change no help. */
+  readonly searchHints?: SearchHintsInput;
 }
 
 /** What `--wait` polls after a change and when it is done. */
