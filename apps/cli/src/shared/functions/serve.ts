@@ -12,12 +12,8 @@ import {
   defaultSecretKey,
   edgeRuntimeNofileUlimit,
 } from "../stack-constants.ts";
-import {
-  createHmac,
-  createPrivateKey,
-  sign as signJwtBytes,
-  type JsonWebKeyInput,
-} from "node:crypto";
+import { createHmac, type JsonWebKeyInput } from "node:crypto";
+import { signJwtWithJwk, type Jwk } from "../../command-internal/local-jwt.ts";
 import { styleText } from "node:util";
 import {
   Clock,
@@ -339,7 +335,7 @@ type SigningKeyJwk = JsonWebKeyInput["key"] & {
   readonly crv?: string;
   readonly x?: string;
   readonly y?: string;
-  readonly alg?: "ES256" | "RS256";
+  readonly alg?: string;
   readonly key_ops?: ReadonlyArray<string>;
 };
 
@@ -494,7 +490,7 @@ function encodeBase64Url(input: string) {
   return Buffer.from(input).toString("base64url");
 }
 
-function toJsonWebKey(signingKey: SigningKeyJwk): JsonWebKeyInput["key"] {
+function toJsonWebKey(signingKey: SigningKeyJwk): Jwk {
   return {
     ...signingKey,
     ...(signingKey.key_ops === undefined ? {} : { key_ops: [...signingKey.key_ops] }),
@@ -514,33 +510,10 @@ function generateSymmetricJwt(secret: string, role: string) {
 }
 
 function generateAsymmetricJwt(signingKey: SigningKeyJwk, role: string, now: number) {
-  const algorithm = signingKey.alg;
-  if (algorithm !== "ES256" && algorithm !== "RS256") {
-    throw new Error(`unsupported algorithm: ${String(algorithm)}`);
-  }
-
-  const header = {
-    alg: algorithm,
-    typ: "JWT",
-    ...(signingKey.kid === undefined ? {} : { kid: signingKey.kid }),
-  };
-  const payload = {
-    iss: "supabase-demo",
-    role,
-    exp: Math.floor(now / 1000) + 60 * 60 * 24 * 365 * 10,
-  };
-  const encodedHeader = encodeBase64Url(JSON.stringify(header));
-  const encodedPayload = encodeBase64Url(JSON.stringify(payload));
-  const data = `${encodedHeader}.${encodedPayload}`;
-  const key = createPrivateKey({
-    key: toJsonWebKey(signingKey),
-    format: "jwk",
-  });
-  const signature = signJwtBytes("sha256", Buffer.from(data), {
-    key,
-    ...(algorithm === "ES256" ? { dsaEncoding: "ieee-p1363" as const } : {}),
-  }).toString("base64url");
-  return `${data}.${signature}`;
+  return signJwtWithJwk(
+    toJsonWebKey(signingKey),
+    jwtPayload(role, Math.floor(now / 1000) + 60 * 60 * 24 * 365 * 10),
+  );
 }
 
 function parseSigningKeys(content: string): ReadonlyArray<SigningKeyJwk> {

@@ -326,6 +326,8 @@ const jwks = Effect.runSync(
   }),
 );
 const selectedJwks = Option.getOrElse(jwks, () => jose.createRemoteJWKSet(JWKS_ENDPOINT));
+// Deno WebCrypto cannot verify P-521 signatures, so ES512 is reported as unsupported.
+const ASYMMETRIC_JWT_ALGORITHMS = new Set(["RS256", "ES256", "ES384"]);
 
 function isValidJWT(jwt: string): Effect.Effect<Option.Option<AuthFailure>> {
   return foreign(() => jose.jwtVerify(jwt, selectedJwks)).pipe(
@@ -359,7 +361,7 @@ export function verifyHybridJWT(
       return yield* isValidLegacyJWT(jwtSecret, jwt);
     }
 
-    if (algorithm === "ES256" || algorithm === "RS256") {
+    if (ASYMMETRIC_JWT_ALGORITHMS.has(algorithm)) {
       return yield* isValidJWT(jwt);
     }
 
