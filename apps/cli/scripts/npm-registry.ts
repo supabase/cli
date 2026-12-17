@@ -19,8 +19,9 @@ const INTEGRITY_READ_BUDGET = "5 minutes";
 // npm answers a re-publish of a version it already accepted with 409 "previously staged" while the
 // upload is still invisible to readers, or E403 "previously published" once it is visible.
 const ALREADY_ON_REGISTRY = /cannot publish over (the )?previously (staged|published) version/i;
+// Provenance also fetches a GitHub OIDC token, which pnpm logs as `GET …/idtoken/… 503 10055ms`.
 const TRANSIENT_FAILURE =
-  /status (?:code )?(408|429|5\d\d)\b|\bE(408|429|5\d\d)\b|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|socket hang up|error sending request/i;
+  /status (?:code )?(408|429|5\d\d)\b|\bE(408|429|5\d\d)\b|\/idtoken\/\S* (408|429|5\d\d) \d+ms|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|socket hang up|error sending request/i;
 
 export type PublishFailureKind = "already-on-registry" | "transient" | "other";
 

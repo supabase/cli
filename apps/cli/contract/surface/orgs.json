@@ -1,0 +1,78 @@
+{
+  "formatVersion": 1,
+  "noun": "orgs",
+  "category": "Organizations",
+  "entries": [
+    {
+      "path": [
+        "orgs"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage Supabase organizations",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "create or list my organizations",
+          "see which orgs I belong to"
+        ],
+        "keywords": [
+          "organization",
+          "org"
+        ]
+      }
+    },
+    {
+      "path": [
+        "orgs",
+        "create"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Create an organization",
+      "description": "Create an organization for the logged-in user.",
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Display name for the new organization."
+        }
+      ],
+      "target": "account",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "create a new organization for my team",
+          "set up a new org to hold projects"
+        ],
+        "keywords": [
+          "new org"
+        ]
+      }
+    },
+    {
+      "path": [
+        "orgs",
+        "list"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "List all organizations",
+      "description": "List all organizations the logged-in user belongs.",
+      "target": "account",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "find my organization id",
+          "see which organizations I am a member of"
+        ],
+        "keywords": [
+          "org id",
+          "slug"
+        ]
+      }
+    }
+  ]
+}

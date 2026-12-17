@@ -231,7 +231,7 @@ GROUP BY cmd ORDER BY users DESC LIMIT 40
 Caveats:
 
 - Telemetry records the command path and the flags set on the command line, with values redacted
-  unless the flag is boolean, a choice, or listed in the command's `safeFlags` (see
+  unless the flag is boolean, a choice, or annotated with `RecordTelemetryValue` (see
   [analytics.md](analytics.md)); positional arguments and free-form values are not recorded, so
   `bench` and the TypeScript target only approximate real use.
 - `device_id` counts machines, not people, short-lived CI runners inflate it, and a large share of

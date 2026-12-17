@@ -19,6 +19,7 @@ import {
   STACK_SELECTOR_FLAGS,
   STACK_SELECTOR_FLAG_NAMES,
 } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
  * `db query` needs its own `--output`/`-o` (`json|table|csv`), but Effect CLI keeps one global
@@ -48,6 +49,14 @@ const config = {
 export type DbQueryFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const dbQueryCommand = Command.make("query", config).pipe(
+  withSearchHints({
+    intents: [
+      "execute a sql statement from the terminal",
+      "select rows from a table",
+      "execute sql against local or remote database",
+    ],
+    keywords: ["select", "adhoc sql"],
+  }),
   Command.withDescription("Execute a SQL query against the database."),
   Command.withShortDescription("Execute a SQL query against the database"),
   Command.withHandler((flags) =>

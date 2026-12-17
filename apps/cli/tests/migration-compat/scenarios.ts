@@ -1,4 +1,11 @@
+import { projectsDelete, backupsRestore } from "./destructive-projects.scenario.ts";
 import { dbAdvisors, dbLint } from "./db-diagnostics.scenario.ts";
+import {
+  branchesSelector,
+  branchesSelectorFailures,
+  branchesUpdateStandalone,
+} from "./branches-selector.scenario.ts";
+import { branchProvisioning } from "./branch-provisioning.scenario.ts";
 import { branchesDelete } from "./branches-delete.scenario.ts";
 import {
   functionsDeploy,
@@ -15,11 +22,14 @@ import {
 } from "./migration-history.scenario.ts";
 import { inspectDbHostedRef } from "./inspect-db-hosted-ref.scenario.ts";
 import { inspectDb } from "./inspect-db.scenario.ts";
+import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
 import { logsSources } from "./logs-sources.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
 import { inventoryVariants } from "./inventory-variants.scenario.ts";
 import { orgsList, orgsListRaw } from "./orgs-list.scenario.ts";
+import { orgsCreate, projectsCreate } from "./provisioning.scenario.ts";
+import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
 import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import { secretsSet, secretsUnset } from "./secrets.scenario.ts";
 import { servicesInventory } from "./services-inventory.scenario.ts";
@@ -32,6 +42,12 @@ import { whoami } from "./whoami.scenario.ts";
 
 export const scenarios: readonly Scenario[] = [
   branchesDelete,
+  branchesSelector,
+  branchesSelectorFailures,
+  branchesUpdateStandalone,
+  branchProvisioning,
+  projectsDelete,
+  backupsRestore,
   dbAdvisors,
   dbLint,
   functionsDelete,
@@ -46,11 +62,16 @@ export const scenarios: readonly Scenario[] = [
   inspectDb,
   inspectDbHostedRef,
   migrationNew,
+  networkBansGet,
+  networkBansRemove,
   orgsList,
   orgsListRaw,
+  orgsCreate,
+  projectsCreate,
   hostedInventory,
   inventoryVariants,
   logsSources,
+  projectsApiKeys,
   projectsList,
   projectsListRaw,
   secretsSet,

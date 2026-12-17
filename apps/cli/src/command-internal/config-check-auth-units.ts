@@ -1,5 +1,5 @@
 import { SMS_PROVIDER_REQUIRED_FIELDS } from "@supabase/config/internal";
-import { Effect, Path, Result, type PlatformError } from "effect";
+import { Effect, Path, Result } from "effect";
 
 import { invalidCustomIssuerUrlMessage, isIssuerUrl } from "../shared/auth/jwks.ts";
 import { defaultJwtSecret } from "../shared/stack-constants.ts";
@@ -18,6 +18,7 @@ import {
   thrown,
   type CliConfigCheckUnit,
   type CliConfigUnitFinding,
+  type CliConfigUnitIo,
   type CliConfigView,
   type CountingCliConfigView,
   type Segments,
@@ -86,15 +87,19 @@ const SIGNING_KEYS_ISSUE = {
 /** Suggests creating the file when the command can, otherwise describes the expected format. */
 const signingKeysHelp = (creatable: boolean) =>
   creatable ? CREATE_SIGNING_KEYS_HELP : SIGNING_KEYS_ISSUE.help;
-const isCreatable = (
+const readSigningKeysForCheck = Effect.fnUntraced(function* (
   view: CliConfigView,
-  absolutePath: string,
   signingKeysPath: string,
-  read: Result.Result<string, PlatformError.PlatformError>,
-) =>
-  Result.isFailure(read)
-    ? canCreateSigningKeys(absolutePath, signingKeysPath, read.failure, view.appliedRemote)
-    : Effect.succeed(false);
+  io: CliConfigUnitIo,
+) {
+  const path = yield* Path.Path;
+  const absolutePath = resolveSigningKeysPath(path, view.workdir, signingKeysPath);
+  const read = yield* readText(io, absolutePath);
+  const creatable = Result.isFailure(read)
+    ? yield* canCreateSigningKeys(absolutePath, signingKeysPath, read.failure, view.appliedRemote)
+    : false;
+  return { read, creatable };
+});
 
 export const authJwtSecret = syncUnit({
   id: "auth.jwt_secret",
@@ -127,10 +132,7 @@ export const authSigningKeys: CliConfigCheckUnit = {
     if (signingKeysPath === undefined) return [];
     const result = yield* Effect.result(readSigningKeys(io, view.workdir, signingKeysPath));
     if (Result.isSuccess(result)) return [];
-    const path = yield* Path.Path;
-    const absolutePath = resolveSigningKeysPath(path, view.workdir, signingKeysPath);
-    const read = yield* readText(io, absolutePath);
-    const creatable = yield* isCreatable(view, absolutePath, signingKeysPath, read);
+    const { read, creatable } = yield* readSigningKeysForCheck(view, signingKeysPath, io);
     const error =
       creatable && Result.isFailure(read)
         ? new ConfigValidateError(
@@ -172,10 +174,7 @@ export const DB_SIGNING_KEYS_UNIT: CliConfigCheckUnit = {
     if (!authOn(view)) return [];
     const signingKeysPath = nonEmpty(view.get(SIGNING_KEYS_PATH));
     if (signingKeysPath === undefined) return [];
-    const path = yield* Path.Path;
-    const absolutePath = resolveSigningKeysPath(path, view.workdir, signingKeysPath);
-    const read = yield* readText(io, absolutePath);
-    const creatable = yield* isCreatable(view, absolutePath, signingKeysPath, read);
+    const { read, creatable } = yield* readSigningKeysForCheck(view, signingKeysPath, io);
     const fail = (message: string) => [
       finding(
         SIGNING_KEYS_PATH,

@@ -5,13 +5,25 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { compose } from "../../../command-internal/command-permissions/model.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { branchProvisioningRuntime } from "../branches.provisioning-runtime.ts";
+import { Effect, Schema } from "effect";
+import { V1CreateABranchOutput } from "@supabase/api/effect";
+import {
+  withManagedHandler,
+  type V3ResultEncodeContext,
+} from "../../../command-internal/command-executor.ts";
+import { encodeEnv, encodeSortedJson } from "../../../command-internal/output.encoders.ts";
+import {
+  encodeStructToml,
+  encodeStructYaml,
+} from "../../../command-internal/struct-output.encoders.ts";
+import { BRANCH_RESPONSE_SHAPE } from "../branches.response-shape.ts";
+import { renderBranchesListTable } from "../branches.format.ts";
 import { branchesCreate } from "./create.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { branchesParentTarget } from "../branches.target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const BRANCH_REGIONS = [
   "ap-east-1",
@@ -91,7 +103,37 @@ const config = {
 
 export type BranchesCreateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+export const branchesCreateDeclaration = {
+  config,
+  handler: branchesCreate,
+  output: Schema.Struct({
+    ...V1CreateABranchOutput.fields,
+    message: Schema.Literal("Created preview branch"),
+  }),
+  hooks: {
+    onV3ResultEncode: (
+      { hookData: branch }: Effect.Success<ReturnType<typeof branchesCreate>>,
+      { format, outputFlag }: V3ResultEncodeContext,
+    ) => {
+      const header = "Created preview branch:\n";
+      if (outputFlag === "json") return header + encodeSortedJson(branch);
+      if (outputFlag === "yaml") return header + encodeStructYaml(branch, BRANCH_RESPONSE_SHAPE);
+      if (outputFlag === "toml") return header + encodeStructToml(branch, BRANCH_RESPONSE_SHAPE);
+      if (outputFlag === "env") return header + encodeEnv(branch) + "\n";
+      return format === "text" ? header + renderBranchesListTable([branch]) : undefined;
+    },
+  },
+};
+
 export const branchesCreateCommand = Command.make("create", config).pipe(
+  withSearchHints({
+    intents: [
+      "spin up a preview branch for my feature work",
+      "make a branch database with a copy of production data",
+      "create a persistent branch in a chosen region and size",
+    ],
+    keywords: ["preview", "branching", "git branch", "with data"],
+  }),
   Command.withDescription("Create a preview branch for the linked project."),
   Command.withShortDescription("Create a preview branch"),
   withPermissions(
@@ -113,9 +155,9 @@ export const branchesCreateCommand = Command.make("create", config).pipe(
       linkedProjectCache,
     ),
   ),
-  Command.withHandler((flags) =>
-    branchesCreate(flags).pipe(withCommandTelemetry({ flags, config }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["branches", "create"])),
+  withManagedHandler({
+    ...branchesCreateDeclaration,
+    runtime: branchProvisioningRuntime("create"),
+  }),
   withTargetPolicy({ group: "hosted", consent: "yes" }),
 );

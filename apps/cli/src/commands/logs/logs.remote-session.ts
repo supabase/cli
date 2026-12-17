@@ -1,4 +1,4 @@
-import { Clock, DateTime, Duration, Effect, Option, Schedule, Schema } from "effect";
+import { DateTime, Duration, Effect, Option, Schedule, Schema } from "effect";
 import { CommandPlatformApiFactory } from "../../auth/command-platform-api-factory.service.ts";
 import { CommandTarget } from "../../shared/output/command-target.service.ts";
 import { sanitizeInlineName } from "../../command-internal/http-errors.ts";
@@ -147,23 +147,26 @@ export const makeRemoteLogsSession = Effect.fn("Logs.remote.session")(function* 
   ) {
     return yield* queryLogs(api, ref, sql, requested).pipe(
       Effect.retry({
-        while: (error) => error._tag === "LogsApiError" && error.status === 429,
         schedule: Schedule.spaced("60 seconds").pipe(
-          Schedule.upTo({ times: 1 }),
           Schedule.setInputType<Effect.Error<ReturnType<typeof queryLogs>>>(),
-          Schedule.modifyDelay(
-            Effect.fnUntraced(function* ({ input, duration }) {
-              const delay = Duration.max(
+          Schedule.while(
+            ({ input: error }) => error._tag === "LogsApiError" && error.status === 429,
+          ),
+          Schedule.upTo({ times: 1 }),
+          Schedule.modifyDelay(({ input, duration }) =>
+            Effect.succeed(
+              Duration.max(
                 duration,
                 Duration.millis(input._tag === "LogsApiError" ? (input.retryAfterMs ?? 0) : 0),
-              );
-              const retryAt = iso((yield* Clock.currentTimeMillis) + Duration.toMillis(delay));
-              yield* progress({
-                message: `Rate limited. Retrying in ${Math.ceil(Duration.toMillis(delay) / 1000)}s at ${retryAt}.`,
-              });
-              return delay;
-            }),
+              ),
+            ),
           ),
+          Schedule.tap(({ duration, now }) => {
+            const delayMs = Duration.toMillis(duration);
+            return progress({
+              message: `Rate limited. Retrying in ${Math.ceil(delayMs / 1000)}s at ${iso(now + delayMs)}.`,
+            });
+          }),
         ),
       }),
     );

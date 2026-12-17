@@ -1,0 +1,41 @@
+{
+  "formatVersion": 1,
+  "noun": "whoami",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "whoami"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show the current user",
+      "description": "Show information about the currently logged-in user.",
+      "examples": [
+        {
+          "command": "supabase whoami",
+          "description": "Show the current user"
+        },
+        {
+          "command": "supabase whoami --output-format json",
+          "description": "Show the current user as JSON"
+        }
+      ],
+      "target": "account",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check which account I am logged in as",
+          "verify the CLI is authenticated",
+          "see current user email"
+        ],
+        "keywords": [
+          "current user",
+          "logged in",
+          "identity"
+        ]
+      }
+    }
+  ]
+}

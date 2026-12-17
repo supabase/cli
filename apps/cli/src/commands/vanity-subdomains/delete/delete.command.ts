@@ -19,6 +19,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { vanitySubdomainsDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -27,6 +28,10 @@ const config = {
 export type VanitySubdomainsDeleteFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const vanitySubdomainsDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: ["give up my vanity subdomain", "go back to the random project ref URL"],
+    keywords: ["release subdomain"],
+  }),
   withSidebar({ title: "Delete vanity subdomain" }),
   Command.withDescription(
     "Deletes the vanity subdomain for a project, and reverts to using the project ref for routing.",

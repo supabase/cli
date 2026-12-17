@@ -99,9 +99,6 @@ function processControlledFailureActionability(command: string): CliErrorActiona
 interface CommandTelemetryOptions<Flags extends Record<string, unknown> = never> {
   readonly analytics?: boolean;
   readonly flags?: Flags;
-  // Flag names (kebab-case) whose values are safe to log verbatim. Boolean flag values are always
-  // passed through regardless of this list.
-  readonly safeFlags?: ReadonlyArray<string>;
   // Declarations supply canonical names, aliases, and choice disclosure. Arguments and values
   // outside this config do not supply flag values.
   // Telemetry records parsed choice values verbatim. Only use choices whose mapped values are safe to disclose.
@@ -491,7 +488,7 @@ function withCommandTracingImplementation() {
 function withCommandAnalyticsImplementation<Flags extends Record<string, unknown>>(
   options?: CommandTelemetryOptions<Flags>,
 ) {
-  const safeFlagSet = new Set(options?.safeFlags ?? []);
+  const safeFlagSet = new Set<string>();
   const declarations = options?.config === undefined ? undefined : flagDeclarations(options.config);
   for (const flag of declarations?.values() ?? []) {
     if (Context.getOption(flag.annotations, RecordTelemetryValue).pipe(Option.contains(true)))

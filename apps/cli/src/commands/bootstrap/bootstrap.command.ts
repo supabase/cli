@@ -18,6 +18,7 @@ import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { bootstrapRuntimeLayer } from "./bootstrap.layers.ts";
 import { bootstrap } from "./bootstrap.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   template: Argument.String("template").pipe(
@@ -34,6 +35,14 @@ const config = {
 export type BootstrapFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const bootstrapCommand = Command.make("bootstrap", config).pipe(
+  withSearchHints({
+    intents: [
+      "start a new project from an example app template",
+      "quickstart a new project from an example app",
+      "clone a starter and set it up end to end",
+    ],
+    keywords: ["starter", "template", "quickstart", "scaffold"],
+  }),
   withSidebar({ category: "general", title: "Launch a quick start template" }),
   Command.withDescription("Bootstrap a Supabase project from a starter template."),
   Command.withShortDescription("Bootstrap a Supabase project from a starter template"),
@@ -59,7 +68,6 @@ export const bootstrapCommand = Command.make("bootstrap", config).pipe(
     ),
   ),
   Command.withHandler((flags) =>
-    // No bootstrap flag is telemetry-safe, so no `safeFlags`.
     bootstrap(flags).pipe(
       withCommandTelemetry({ flags, aliasConfig: config }),
       withJsonErrorHandling,

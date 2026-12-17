@@ -13,7 +13,11 @@ import { login } from "./association.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
 import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
+import { branchesSelector, branchesSelectorFailures } from "./branches-selector.scenario.ts";
+import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
+import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
+import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
 import { inventoryVariants } from "./inventory-variants.scenario.ts";
 import {
   functionsDelete,
@@ -178,9 +182,29 @@ for (const scenario of scenarios) {
             expect(extra).toBeUndefined();
             expect(normalizeStdout(testCase.format, actual.stdout)).toBe(`${error}\n`);
           } else if (
-            scenario === hostedInventory &&
-            (testCase.name === "branches/denied/yaml-stream-json" ||
-              /^(branches|functions|secrets)\/env\/(json|stream-json)$/.test(testCase.name))
+            (scenario === branchesSelector &&
+              testCase.name === `update/${testCase.format}/403/yaml`) ||
+            (scenario === branchesSelectorFailures && !testCase.name.endsWith("/pretty"))
+          ) {
+            // Mixed-format errors now include the same target as plain errors.
+            const target =
+              '{"kind":"linked","project_ref":"bbbbbbbbbbbbbbbbbbbb","environment":"unverified"}';
+            const normalized = (stdout: string) => normalizeStdout(testCase.format, stdout);
+            expect(normalized(actual.stdout)).toBe(
+              normalized(expected.stdout).replace(/^\{/, `{"target":${target},`),
+            );
+          } else if (
+            (scenario === networkBansGet &&
+              /^(json|stream-json)\/(mixed-denied|raw-env|env-denied)$/.test(testCase.name)) ||
+            (scenario === networkBansRemove &&
+              testCase.name === `${testCase.format}/mixed-denied`) ||
+            (scenario === backupsRestore &&
+              /^(json|stream-json)\/denied\/(json|yaml)$/.test(testCase.name)) ||
+            (scenario === hostedInventory &&
+              (testCase.name === "branches/denied/yaml-stream-json" ||
+                /^(branches|functions|secrets)\/env\/(json|stream-json)$/.test(testCase.name))) ||
+            (scenario === projectsApiKeys &&
+              (testCase.name === "json/denied" || testCase.name === "stream-json/denied"))
           ) {
             // Managed failure delivery adds target; all other envelope bytes stay unchanged.
             const historical = normalizeStdout(testCase.format, expected.stdout);
@@ -191,6 +215,20 @@ for (const scenario of scenarios) {
             };
             expect(normalizeStdout(testCase.format, actual.stdout)).toBe(
               historical.replace(/^\{/, `{"target":${JSON.stringify(target)},`),
+            );
+          } else if (
+            scenario === projectsApiKeys &&
+            testCase.name === `${testCase.format}/unlinked`
+          ) {
+            // #8116 added a suggestion to ProjectRefNotLinkedError after the capture.
+            const historical = normalizeStdout(testCase.format, expected.stdout);
+            const message = '"message":"Cannot find project ref. Have you run supabase link?"';
+            expect(historical).toContain(message);
+            expect(normalizeStdout(testCase.format, actual.stdout)).toBe(
+              historical.replace(
+                message,
+                `${message},"suggestion":"Pass --remote=<ref>, or run supabase link <ref>."`,
+              ),
             );
           } else if (scenario === migrationNew && testCase.name.endsWith("/invalid-name")) {
             // See README.md's approved `migration new` difference. Only the diagnostic text changed.

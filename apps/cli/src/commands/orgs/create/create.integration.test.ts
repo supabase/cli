@@ -14,7 +14,17 @@ import {
 import { YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
-import { orgsCreate } from "./create.handler.ts";
+import { orgsCreateDelivery, type OrgsCreateFlags } from "./create.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+
+const orgsCreate = (flags: OrgsCreateFlags) =>
+  CommandExecutor.use((executor) => executor.run(orgsCreateDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([commandExecutorLayer, commandRuntimeLayer(["orgs", "create"])]),
+  );
 
 type CreatedOrganization = typeof V1CreateAnOrganizationOutput.Type;
 
@@ -144,9 +154,10 @@ describe("orgs create integration", () => {
     const { layer, out } = setup({ format: "json" });
     return Effect.gen(function* () {
       yield* orgsCreate({ name: "Acme" });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ id: "combined-fuchsia-lion", name: "Acme" });
+      expect(JSON.parse(out.stdoutText)).toMatchObject({
+        id: "combined-fuchsia-lion",
+        name: "Acme",
+      });
     }).pipe(Effect.provide(layer));
   });
 
@@ -154,7 +165,7 @@ describe("orgs create integration", () => {
     const { layer, out } = setup({ format: "stream-json" });
     return Effect.gen(function* () {
       yield* orgsCreate({ name: "Acme" });
-      expect(out.messages.find((m) => m.type === "success")).toBeDefined();
+      expect(out.events.filter((event) => event.type === "result")).toHaveLength(1);
     }).pipe(Effect.provide(layer));
   });
 

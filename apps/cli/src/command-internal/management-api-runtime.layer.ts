@@ -53,7 +53,11 @@ export function managementApiRuntime(subcommand: ReadonlyArray<string>) {
   );
   const factory = commandPlatformApiFactoryFromApiLayer.pipe(Layer.provide(platformApi));
   return {
-    required: Layer.mergeAll(httpClient, platformApi, projectRefLayer.pipe(Layer.provide(factory))),
+    required: Layer.mergeAll(
+      httpClient,
+      platformApi,
+      projectRefLayer.pipe(Layer.provideMerge(factory)),
+    ),
     // Cache and accounting run after delivery and share identity with the handler.
     // Do not put resources that require pre-delivery release in this layer.
     completion: Layer.mergeAll(
@@ -64,6 +68,9 @@ export function managementApiRuntime(subcommand: ReadonlyArray<string>) {
       telemetryStateLayer,
       identityStitchLayer,
       debugLoggerLayer,
+    ).pipe(
+      Layer.tapCause((cause) => recordFailureBeforeHandler(cause)),
+      Layer.provide(runtime),
     ),
   };
 }
