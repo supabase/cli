@@ -961,7 +961,7 @@ export const apiCommands = [
         description:
           "Defaults to false, preserving historical files and replication progress. When the layout changes, true resets the table and copies it again. This requires initial sync to be enabled. Reads are disrupted during the copy. An unchanged layout never resets the table.",
         searchHints: {
-          intents: ["apply a new layout to files that are already written"],
+          intents: ["rebuild the warehouse table with the new layout"],
           keywords: ["rewrite existing data"],
         },
       },

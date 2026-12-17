@@ -13,8 +13,14 @@ import {
   stackStartRuntimeLayer,
   stackCommand,
 } from "../commands/experimental/stack/stack.command.ts";
-import { stackStartCommand } from "../commands/experimental/stack/start/start.command.ts";
-import { stackStopCommand } from "../commands/experimental/stack/stop/stop.command.ts";
+import {
+  stackStartCommand,
+  stackStartSearchHints,
+} from "../commands/experimental/stack/start/start.command.ts";
+import {
+  stackStopCommand,
+  stackStopSearchHints,
+} from "../commands/experimental/stack/stop/stop.command.ts";
 import type { StackBackend } from "../command-internal/stack-backend.ts";
 import { isFunctionsServePath, stackBackendLayer } from "../command-internal/stack-backend.ts";
 import type {
@@ -56,8 +62,8 @@ import { ssoCommand } from "../commands/sso/sso.command.ts";
 import { startCommand, startSearchHints } from "../commands/start/start.command.ts";
 import { statusCommand, statusSearchHints } from "../commands/status/status.command.ts";
 import { stackModeStatusCommand } from "../commands/experimental/stack/status/stack-mode-status.command.ts";
-import { stopCommand } from "../commands/stop/stop.command.ts";
-import { withSearchHints } from "../command-internal/search-hints.ts";
+import { stopCommand, stopSharedSearchHints } from "../commands/stop/stop.command.ts";
+import { mergeSearchHints, withSearchHints } from "../command-internal/search-hints.ts";
 import { storageCommand } from "../commands/storage/storage.command.ts";
 import { testCommand } from "../commands/test/test.command.ts";
 import { telemetryCommand } from "../commands/telemetry/telemetry.command.ts";
@@ -90,7 +96,7 @@ import {
 // start`/`stack status`/`stack stop`, aliased to the top level — their help text
 // is rewritten below so `--help` refers to `supabase start` etc., not `stack start`.
 export const stackStartAliasCommand = stackStartCommand.pipe(
-  withSearchHints(startSearchHints),
+  withSearchHints(mergeSearchHints(startSearchHints, stackStartSearchHints)),
   Command.provide(commandRuntimeLayer(["start"])),
   Command.provide(stackRuntimeLayer),
   Command.provide(stackStartRuntimeLayer),
@@ -108,6 +114,7 @@ export const stackStartAliasCommand = stackStartCommand.pipe(
 );
 const stackStatusAliasCommand = stackModeStatusCommand.pipe(withSearchHints(statusSearchHints));
 export const stackStopAliasCommand = stackStopCommand.pipe(
+  withSearchHints(mergeSearchHints(stopSharedSearchHints, stackStopSearchHints)),
   Command.provide(commandRuntimeLayer(["stop"])),
   Command.provide(stackRuntimeLayer),
   Command.withShortDescription("Stop the local Supabase stack"),

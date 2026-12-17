@@ -2,7 +2,7 @@ import { Context, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
 /**
- * Hand-written phrases that help `supabase help search` find a command or flag. Annotations
+ * Hand-written phrases that help the planned `supabase help search` find a command or flag. Annotations
  * only: help, completion and the docs spec never read them.
  */
 export interface SearchHints {
@@ -17,7 +17,7 @@ export interface SearchHintsInput {
   readonly keywords?: ReadonlyArray<string>;
 }
 
-export class SearchHintsAnnotation extends Context.Service<SearchHintsAnnotation, SearchHints>()(
+class SearchHintsAnnotation extends Context.Service<SearchHintsAnnotation, SearchHints>()(
   "supabase/SearchHintsAnnotation",
 ) {}
 
@@ -25,6 +25,18 @@ const toHints = (input: SearchHintsInput): SearchHints => ({
   intents: input.intents,
   keywords: input.keywords ?? [],
 });
+
+/** Joins several hint sets into one, dropping a repeated phrase and keeping the first spelling. */
+export const mergeSearchHints = (...sets: ReadonlyArray<SearchHintsInput>): SearchHintsInput => {
+  const unique = (texts: ReadonlyArray<string>) => {
+    const seen = new Set<string>();
+    return texts.filter((text) => !seen.has(text.toLowerCase()) && seen.add(text.toLowerCase()));
+  };
+  return {
+    intents: unique(sets.flatMap(({ intents }) => intents)),
+    keywords: unique(sets.flatMap(({ keywords = [] }) => keywords)),
+  };
+};
 
 /** Attaches search hints to a command or group. */
 export const withSearchHints = (input: SearchHintsInput) =>

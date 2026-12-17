@@ -128,6 +128,8 @@ export const logsCommandFor = () =>
         "debug errors from my project or local stack",
         "search recent logs",
         "query logs with SQL",
+        "see what my compute app printed",
+        "read retained local service logs, even when the stack is stopped",
       ],
       keywords: ["edge logs"],
     }),
