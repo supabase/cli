@@ -927,6 +927,46 @@ function removeProperty(text: string, path: ReadonlyArray<string>): string | und
     : undefined;
 }
 
+/** `removeProperty` only handles a property alone on its line. For one that shares its line,
+ * `modify` deletes everything up to the next property, comments included, and reformats the whole
+ * object; this removes just the property and its own comma. */
+function removeSharedLineProperty(text: string, path: ReadonlyArray<string>): string | undefined {
+  const root = parseTree(text, undefined, { allowTrailingComma: true });
+  const property = root === undefined ? undefined : findNodeAtLocation(root, [...path])?.parent;
+  const object = property?.parent;
+  if (property?.type !== "property" || object?.type !== "object" || object.children === undefined) {
+    return undefined;
+  }
+  const end = property.offset + property.length;
+  const before = text.slice(0, property.offset);
+  const after = text.slice(end);
+  // The only property, with nothing but blanks and commas around it: leave an empty `{}`.
+  const open = object.offset + 1;
+  const close = object.offset + object.length - 1;
+  const rest = text.slice(open, property.offset) + text.slice(end, close);
+  if (object.children.length === 1 && /^[\s,]*$/.test(rest)) {
+    return text.slice(0, open) + text.slice(close);
+  }
+  // Its own comma goes with it, plus the blanks after that comma.
+  if (/^\s*,/.test(after)) {
+    return before + after.replace(/^\s*,[ \t]*/, "");
+  }
+  // The last property, with no comma of its own: the comma before it goes instead.
+  const index = object.children.indexOf(property);
+  if (object.children[index + 1] !== undefined) {
+    return undefined;
+  }
+  const prev = object.children[index - 1];
+  if (prev === undefined) {
+    return before.replace(/[ \t]+$/, "") + after;
+  }
+  const prevEnd = prev.offset + prev.length;
+  const gap = text.slice(prevEnd, property.offset);
+  return /^\s*,/.test(gap)
+    ? text.slice(0, prevEnd) + gap.replace(/^\s*,/, "").trimEnd() + after
+    : undefined;
+}
+
 function applyJsonEdits(source: string, edits: ReadonlyArray<ConfigEdit>): ConfigEditOutcome {
   let parsed: unknown;
   try {
@@ -1229,6 +1269,7 @@ function removeJsonPaths(
     try {
       nextText =
         removeProperty(nextText, path) ??
+        removeSharedLineProperty(nextText, path) ??
         applyJsonEditsToText(
           nextText,
           modify(nextText, [...path], undefined, { formattingOptions }),
