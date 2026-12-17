@@ -30,6 +30,24 @@ const program = Effect.gen(function* () {
 });
 Effect.runPromise(program.pipe(Effect.provide([processControlLayer, NodeServices.layer])));`;
 
+// A held SIGHUP (docker-run holds it around a child) ends nothing, so output keeps its backpressure
+// and is delivered in full. Two megabytes overflow even a pipe buffer the kernel has grown.
+const hangupWriter = `import { NodeServices } from "@effect/platform-node";
+import { Effect, Stdio } from "effect";
+import { writeStdio } from ${outputLayerPath};
+import { ProcessControl } from ${servicePath};
+import { processControlLayer } from ${layerPath};
+const program = Effect.gen(function* () {
+  const stdio = yield* Stdio.Stdio;
+  const control = yield* ProcessControl;
+  yield* control.holdSignals(["SIGINT", "SIGTERM", "SIGHUP"]);
+  process.kill(process.pid, "SIGHUP");
+  yield* Effect.sleep("200 millis");
+  for (let chunk = 0; chunk < 20; chunk++) yield* writeStdio(stdio, "stdout", "x".repeat(100000));
+  yield* control.exit(0);
+}).pipe(Effect.scoped);
+Effect.runPromise(program.pipe(Effect.provide([processControlLayer, NodeServices.layer])));`;
+
 // Like `runCli`, the writer holds SIGINT and SIGTERM until it exits, so only the flush can give up.
 // Direct writes (clack, `--debug`) skip the output layer's wait for delivery, so they are what can
 // still be queued at exit, whatever the pipe's capacity. MODE "held" takes the signal while still
@@ -95,9 +113,14 @@ Effect.runPromise(program.pipe(Effect.provide(NodeServices.layer)));`;
 
 // The fixtures need a POSIX shell, pipes held by `sh`, and a catchable SIGTERM.
 describe.skipIf(process.platform === "win32")("processControlLayer exit", () => {
-  it.live.each(["bun", "node"] as const)(
-    "delivers output queued for a slow pipe reader before exiting (%s)",
-    (runtime) =>
+  it.live.each([
+    { runtime: "bun", fixture: "raw", script: writer, bytes: 80000 },
+    { runtime: "node", fixture: "raw", script: writer, bytes: 80000 },
+    { runtime: "bun", fixture: "after a held SIGHUP", script: hangupWriter, bytes: 2_000_000 },
+    { runtime: "node", fixture: "after a held SIGHUP", script: hangupWriter, bytes: 2_000_000 },
+  ] as const)(
+    "delivers output queued for a slow pipe reader before exiting ($runtime, $fixture)",
+    ({ runtime, script, bytes }) =>
       Effect.gen(function* () {
         const executable =
           runtime === "bun"
@@ -113,11 +136,11 @@ describe.skipIf(process.platform === "win32")("processControlLayer exit", () => 
         const count = yield* spawner.string(
           ChildProcess.make(
             "sh",
-            ["-c", '"$0" "$@" | { sleep 1; wc -c; }', executable, ...runtimeArgs, "-e", writer],
+            ["-c", '"$0" "$@" | { sleep 1; wc -c; }', executable, ...runtimeArgs, "-e", script],
             { cwd: import.meta.dirname },
           ),
         );
-        expect(Number(count.trim())).toBe(80000);
+        expect(Number(count.trim())).toBe(bytes);
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,
   );

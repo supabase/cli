@@ -19,8 +19,8 @@ interface ProcessControlShape {
    * for the lifetime of the surrounding scope. Disables the runtime's default
    * terminate-on-signal behavior so callers can spawn a child in the same
    * process group (detached:false) and let the child handle the signal itself
-   * without the parent exiting prematurely with code 130. A held signal still
-   * marks the run as terminating, so `exit` skips flushing output.
+   * without the parent exiting prematurely with code 130. A held SIGINT or
+   * SIGTERM still marks the run as terminating, so output waits give up.
    */
   readonly holdSignals: (
     signals: ReadonlyArray<CliProcessSignal>,

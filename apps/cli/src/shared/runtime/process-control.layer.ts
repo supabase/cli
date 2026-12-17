@@ -5,9 +5,9 @@ import { ProcessControl, type CliProcessSignal } from "./process-control.service
 
 const defaultSignals: ReadonlyArray<CliProcessSignal> = ["SIGINT", "SIGTERM"];
 
-// A held signal marks the whole run as terminating, whichever `ProcessControl` instance holds it:
-// `runCli` holds SIGINT and SIGTERM until exit, so this also covers a signal that lands after the
-// command finished, when nothing else listens.
+// A held SIGINT or SIGTERM marks the whole run as terminating, whichever `ProcessControl` instance
+// holds it: `runCli` holds both until exit, so this also covers a signal that lands after the
+// command finished. A held SIGHUP only shields children and cleanup; it ends nothing.
 let terminating = false;
 
 const awaitSignal = (signals: ReadonlyArray<CliProcessSignal> = defaultSignals) =>
@@ -107,8 +107,8 @@ export const processControlLayer = Layer.sync(ProcessControl, () =>
     holdSignals: (signals) =>
       Effect.acquireRelease(
         Effect.sync(() => {
-          const hold = () => {
-            terminating = true;
+          const hold = (signal: NodeJS.Signals) => {
+            if (defaultSignals.includes(signal as CliProcessSignal)) terminating = true;
           };
           for (const signal of signals) {
             process.on(signal, hold);
