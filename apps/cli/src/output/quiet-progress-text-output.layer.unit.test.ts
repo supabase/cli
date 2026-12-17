@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { beforeEach, vi } from "vitest";
-import { Effect, Layer, Stdio } from "effect";
+import { Effect, Layer, Sink, Stdio } from "effect";
 import { TestClock } from "effect/testing";
 
 import { mockTty } from "../../tests/helpers/mocks.ts";
@@ -64,9 +64,11 @@ beforeEach(() => {
 });
 
 describe("quietProgressTextOutputLayer", () => {
-  const layer = quietProgressTextOutputLayer.pipe(
-    Layer.provide(Layer.mergeAll(mockTty({ stdoutIsTty: true }), Stdio.layerTest({}))),
-  );
+  const layerWith = (stdio: Layer.Layer<Stdio.Stdio>) =>
+    quietProgressTextOutputLayer.pipe(
+      Layer.provide(Layer.mergeAll(mockTty({ stdoutIsTty: true }), stdio)),
+    );
+  const layer = layerWith(Stdio.layerTest({}));
 
   it.effect("never starts a spinner, even after the spinner delay elapses", () =>
     Effect.gen(function* () {
@@ -103,11 +105,30 @@ describe("quietProgressTextOutputLayer", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("delegates non-progress output to the text layer", () =>
+  it.effect("delegates success to the text layer", () =>
     Effect.gen(function* () {
       const out = yield* Output;
-      yield* out.info("hello");
-      expect(mockClack.log.info).toHaveBeenCalledWith("hello", expect.anything());
+      yield* out.success("hello");
+      expect(mockClack.log.success).toHaveBeenCalledWith("hello", expect.anything());
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect.each(["info", "warn", "error"] as const)("writes %s to stderr", (level) => {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const capture = (chunks: string[]) =>
+      Sink.forEach((chunk: string | Uint8Array) =>
+        Effect.sync(() => {
+          chunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+        }),
+      );
+    const stdio = Stdio.layerTest({ stdout: () => capture(stdout), stderr: () => capture(stderr) });
+    return Effect.gen(function* () {
+      const out = yield* Output;
+      yield* out[level]("Connected to 127.0.0.1 without TLS");
+      expect(stderr.join("")).toBe("Connected to 127.0.0.1 without TLS\n");
+      expect(stdout.join("")).toBe("");
+      expect(mockClack.log[level]).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(layerWith(stdio)));
+  });
 });
