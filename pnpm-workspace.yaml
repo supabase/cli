@@ -96,8 +96,8 @@ minimumReleaseAge: 10200
 minimumReleaseAgeExclude:
   - "@supabase/pg-delta@1.0.0-alpha.66"
   - "@supabase/pg-topo@1.0.0-alpha.10"
-  - "@supabase/postgrest-typegen@0.10.0"
-  - "@supabase/typegen@0.6.2"
+  - "@supabase/postgrest-typegen@0.11.0"
+  - "@supabase/typegen@0.7.1"
   - "undici@8.14.0"
   - "ws@8.23.1"
 

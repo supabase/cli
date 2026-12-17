@@ -238,6 +238,19 @@ describe("CLI functions bootstrap bundle", () => {
     }),
   );
 
+  it.effect("explains how to fix an unknown function", () =>
+    Effect.gen(function* () {
+      const loaded = yield* load(yield* bundleServeMainTemplate(), baseEnv("{}"), okWorker);
+      const response = yield* Effect.promise(() =>
+        loaded.options.handler(new Request("http://localhost/hello")),
+      );
+      expect(response.status).toBe(404);
+      expect(yield* Effect.promise(() => response.text())).toBe(
+        "Function not found. Check that the function has a name and that it is enabled. If you added or enabled it after the Edge Runtime started, restart `supabase functions serve` if it is running, or run `supabase stop`, then `supabase start`.",
+      );
+    }),
+  );
+
   it.effect("retains non-abort handler failures", () =>
     Effect.gen(function* () {
       const bundle = yield* bundleServeMainTemplate();
