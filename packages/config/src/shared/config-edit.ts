@@ -69,10 +69,10 @@ export interface AppliedConfigEdit {
 
 export type ConfigEditOutcome =
   | {
-      readonly kind: "applied";
-      readonly text: string;
-      readonly applied: ReadonlyArray<AppliedConfigEdit>;
-    }
+    readonly kind: "applied";
+    readonly text: string;
+    readonly applied: ReadonlyArray<AppliedConfigEdit>;
+  }
   | { readonly kind: "refused"; readonly refusal: ConfigEditRefusal };
 
 /**
@@ -474,10 +474,10 @@ function renderMissingTableCluster(
     .map((entry, index) => {
       const orderedLeaves = isRemotesLabelRoot(entry.path)
         ? [...entry.leaves].sort((a, b) => {
-            const aRank = lastSegmentOf(a.path) === REMOTE_PROJECT_ID_KEY ? 0 : 1;
-            const bRank = lastSegmentOf(b.path) === REMOTE_PROJECT_ID_KEY ? 0 : 1;
-            return aRank - bRank;
-          })
+          const aRank = lastSegmentOf(a.path) === REMOTE_PROJECT_ID_KEY ? 0 : 1;
+          const bRank = lastSegmentOf(b.path) === REMOTE_PROJECT_ID_KEY ? 0 : 1;
+          return aRank - bRank;
+        })
         : entry.leaves;
       const header = `[${renderKeyPath(entry.path)}]${newline}`;
       const body = orderedLeaves
@@ -587,7 +587,7 @@ function planTomlSplices(scan: TomlScanResult, leaves: ReadonlyArray<LeafEdit>):
 
   function clusterRootOf(path: ReadonlyArray<string>): ReadonlyArray<string> {
     let current = path;
-    for (;;) {
+    for (; ;) {
       const ancestor = nearestMissingAncestor(current);
       if (ancestor === undefined) {
         return current;
@@ -777,7 +777,7 @@ function lineEndAfterTrailer(
 ): { end: number; hadComma: boolean } | null {
   let pos = from;
   let hadComma = false;
-  for (;;) {
+  for (; ;) {
     const ch = text[pos];
     if (ch === " " || ch === "\t") {
       pos++;
@@ -1195,9 +1195,16 @@ function removeTomlPaths(
     if (token.kind !== "header" || !underRemoved(token.path)) {
       return;
     }
-    // The table's heading: comments directly above its header.
-    for (let at = index - 1; at >= 0 && tokens[at]?.kind === "comment"; at--) {
-      doomed.add(at);
+    // The table's heading: comments directly above its header, unless they also touch content
+    // that stays, in which case they belong to that content.
+    let above = index - 1;
+    while (above >= 0 && tokens[above]?.kind === "comment") {
+      above--;
+    }
+    if (above < 0 || tokens[above]?.kind === "blank" || doomed.has(above)) {
+      for (let at = above + 1; at < index; at++) {
+        doomed.add(at);
+      }
     }
     // The header, its keys, and the comments directly after its last key.
     let end = index + 1;
