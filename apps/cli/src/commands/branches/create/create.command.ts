@@ -23,6 +23,7 @@ import { branchesCreate } from "./create.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { branchesParentTarget } from "../branches.target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const BRANCH_REGIONS = [
   "ap-east-1",
@@ -125,6 +126,14 @@ export const branchesCreateDeclaration = {
 };
 
 export const branchesCreateCommand = Command.make("create", config).pipe(
+  withSearchHints({
+    intents: [
+      "spin up a preview branch for my feature work",
+      "make a branch database with a copy of production data",
+      "create a persistent branch in a chosen region and size",
+    ],
+    keywords: ["preview", "branching", "git branch", "with data"],
+  }),
   Command.withDescription("Create a preview branch for the linked project."),
   Command.withShortDescription("Create a preview branch"),
   withPermissions(

@@ -5,8 +5,17 @@ import { storageCpCommand } from "./cp/cp.command.ts";
 import { storageMvCommand } from "./mv/mv.command.ts";
 import { storageRmCommand } from "./rm/rm.command.ts";
 import { STACK_SELECTOR_FLAGS } from "../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 export const storageCommand = Command.make("storage").pipe(
+  withSearchHints({
+    intents: [
+      "list, copy, move and delete files in storage from the terminal",
+      "upload, download and delete storage objects",
+      "work with storage like a filesystem",
+    ],
+    keywords: ["bucket", "files", "ss://"],
+  }),
   withSidebar({ category: "storage", title: "Manage Storage objects" }),
   Command.withDescription("Manage Supabase Storage objects."),
   Command.withShortDescription("Manage Supabase Storage objects"),

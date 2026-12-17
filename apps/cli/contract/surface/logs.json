@@ -1,0 +1,147 @@
+{
+  "formatVersion": 1,
+  "noun": "logs",
+  "category": "Logs",
+  "entries": [
+    {
+      "path": [
+        "logs"
+      ],
+      "runnable": true,
+      "hasSubcommands": true,
+      "summary": "Browse local or hosted logs",
+      "description": "Browse local or hosted logs. Arrows select, Enter details, C copies, L loads more logs, and q quits. Custom SQL uses L to rerun. Pipes and machine output read once. Explicit --output-format text disables the viewer. Use --output-format json|stream-json for structured output; -o/--output is unsupported.",
+      "examples": [
+        {
+          "command": "supabase logs --remote --service postgres --level error --since 30m",
+          "description": "Browse hosted Postgres errors"
+        },
+        {
+          "command": "supabase logs --remote --service auth --search \"invalid token\" --output-format text",
+          "description": "Read plain text once"
+        },
+        {
+          "command": "supabase logs --remote --service postgres --output-format json",
+          "description": "Export full records as JSON"
+        },
+        {
+          "command": "cat errors.sql | supabase logs --remote --file - --output-format json",
+          "description": "Query hosted logs with SQL from stdin"
+        }
+      ],
+      "flags": [
+        {
+          "name": "file",
+          "description": "Read custom hosted log SQL from a file; use - to read stdin."
+        },
+        {
+          "name": "from",
+          "description": "Start at a UTC timestamp ending in Z."
+        },
+        {
+          "name": "kind",
+          "description": "Compute stream; requires --service compute.",
+          "choices": [
+            "app",
+            "requests",
+            "builds"
+          ]
+        },
+        {
+          "name": "level",
+          "description": "Severity filter; repeat for several levels.",
+          "choices": [
+            "error",
+            "warn",
+            "warning",
+            "info",
+            "debug",
+            "log",
+            "notice"
+          ]
+        },
+        {
+          "name": "limit",
+          "description": "Initial filtered history count (maximum 1000). SQL controls its own LIMIT."
+        },
+        {
+          "name": "resource",
+          "description": "Compute name or function ID remotely, or a local instance ID."
+        },
+        {
+          "name": "search",
+          "description": "Case-insensitive message substring (hosted only)."
+        },
+        {
+          "name": "service",
+          "description": "Service selector; repeat for multiple services. See logs sources."
+        },
+        {
+          "name": "since",
+          "description": "Duration or UTC timestamp; defaults to 1h. Local stacks also accept start."
+        },
+        {
+          "name": "sql",
+          "description": "Custom hosted log SQL; requires --remote. L reruns the query."
+        },
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        },
+        {
+          "name": "to",
+          "description": "Initial end at a UTC timestamp ending in Z. L advances to now."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "view postgres, auth and edge function logs",
+          "debug errors from my project or local stack",
+          "search recent logs",
+          "query logs with SQL",
+          "see what my compute app printed"
+        ],
+        "keywords": [
+          "edge logs"
+        ]
+      }
+    },
+    {
+      "path": [
+        "logs",
+        "sources"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "List supported log sources and filters",
+      "description": "List supported sources and filters. Hosted entries describe capabilities and do not imply that rows exist. Local entries list retained stack instances. Use --output-format json|stream-json for structured output; -o/--output is unsupported.",
+      "flags": [
+        {
+          "name": "service",
+          "description": "Describe one service."
+        },
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see which services I can read logs from",
+          "list valid values for the --service flag",
+          "what log sources exist"
+        ],
+        "keywords": [
+          "services",
+          "log filters"
+        ]
+      }
+    }
+  ]
+}

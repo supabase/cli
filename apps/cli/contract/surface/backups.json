@@ -1,0 +1,103 @@
+{
+  "formatVersion": 1,
+  "noun": "backups",
+  "category": "Backups",
+  "entries": [
+    {
+      "path": [
+        "backups"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage Supabase physical backups",
+      "description": "Manage Supabase physical backups.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "recover or inspect saved copies of the hosted database",
+          "disaster recovery and point in time recovery",
+          "database backups for the hosted project"
+        ],
+        "keywords": [
+          "backup",
+          "pitr",
+          "recovery"
+        ]
+      }
+    },
+    {
+      "path": [
+        "backups",
+        "list"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Lists available physical backups",
+      "examples": [
+        {
+          "command": "supabase backups list",
+          "description": "List all physical backups"
+        },
+        {
+          "command": "supabase backups list --remote=<ref>",
+          "description": "List backups for a specific project"
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see available database backups",
+          "check which restore points exist",
+          "find the earliest and latest point to recover to"
+        ],
+        "keywords": [
+          "restore points"
+        ]
+      }
+    },
+    {
+      "path": [
+        "backups",
+        "restore"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Restore to a specific timestamp using PITR",
+      "examples": [
+        {
+          "command": "supabase backups restore --timestamp 1707407047",
+          "description": "Restore to the given Unix epoch timestamp"
+        }
+      ],
+      "flags": [
+        {
+          "name": "timestamp",
+          "aliases": [
+            "t"
+          ],
+          "description": "The recovery time target in seconds since epoch."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "roll my database back to an earlier point in time",
+          "undo a bad change by going back to a past timestamp",
+          "recover the project from a Unix epoch recovery time"
+        ],
+        "keywords": [
+          "pitr",
+          "point-in-time recovery",
+          "rollback",
+          "recovery",
+          "epoch"
+        ]
+      }
+    }
+  ]
+}

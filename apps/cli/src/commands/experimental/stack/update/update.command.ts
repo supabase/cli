@@ -8,6 +8,7 @@ import { stackUpdate } from "./update.handler.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
   services: Argument.String("service").pipe(
@@ -21,6 +22,14 @@ const config = {
 export type StackUpdateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const stackUpdateCommand = Command.make("update", config).pipe(
+  withSearchHints({
+    intents: [
+      "bump locked service versions to their newest release",
+      "re-resolve the version of just auth or studio",
+      "refresh supabase.lock without downloading",
+    ],
+    keywords: ["lockfile", "versions", "upgrade", "bump", "pins"],
+  }),
   Command.withDescription(
     "Re-resolve the named local service versions (all when none are named) in supabase/supabase.lock, even when their entries are up to date: " +
       "a release specifier moves to its newest published revision, a bundled entry to this CLI's pin, and an exact revision stays. " +

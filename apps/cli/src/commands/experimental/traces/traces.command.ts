@@ -16,6 +16,7 @@ import { linkedProjectCache } from "../../../telemetry/linked-project-cache.laye
 import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { tracesGet } from "./traces.handler.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   traceId: Flag.String("trace-id").pipe(
@@ -32,6 +33,14 @@ const config = {
 export type TracesFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const tracesCommand = Command.make("traces", config).pipe(
+  withSearchHints({
+    intents: [
+      "look up a trace by its trace ID",
+      "see the spans and durations of one request trace",
+      "find which service was slow in a trace",
+    ],
+    keywords: ["span", "trace id", "latency", "w3c"],
+  }),
   Command.withDescription(
     "Look up a trace by ID and print its spans. This command is experimental and in closed " +
       "alpha. Its output might change.",
