@@ -17,7 +17,7 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
-import { withSearchHints } from "../../../command-internal/search-hints.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
@@ -33,6 +33,7 @@ const config = {
     also: [[CliConfigKeys.db.seed.enabled, true]],
   }),
   version: Flag.String("version").pipe(
+    withFlagSearchHints({ intents: ["reset the database to a specific migration version"] }),
     Flag.withDescription("Reset up to the specified version."),
     Flag.optional,
   ),

@@ -55,10 +55,10 @@ export const migrationDownDeclaration = {
 export const migrationDownCommand = Command.make("down", config).pipe(
   withSearchHints({
     intents: [
-      "reset the local database to an earlier migration version (drops all data)",
-      "replay migrations only up to an earlier version, wiping user schemas",
+      "reset the database back the last N migrations (drops all data)",
+      "replay migrations minus the most recent N, wiping user schemas",
     ],
-    keywords: ["earlier version", "last n versions"],
+    keywords: ["last n versions", "most recent migrations"],
   }),
   withManagedHandler({
     ...migrationDownDeclaration,

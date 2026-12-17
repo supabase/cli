@@ -8,10 +8,14 @@ import { stdinLayer } from "../../../../shared/runtime/stdin.layer.ts";
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { stackPrune } from "./prune.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../../command-internal/search-hints.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
   dryRun: Flag.Boolean("dry-run").pipe(
+    withFlagSearchHints({
+      intents: ["preview orphaned stacks before deleting them"],
+      keywords: ["dry-run"],
+    }),
     Flag.withDescription(
       "List the stacks whose project directory no longer exists without destroying them.",
     ),
@@ -26,9 +30,8 @@ export const stackPruneCommand = Command.make("prune", config).pipe(
     intents: [
       "clean up stacks left behind by deleted worktrees",
       "remove stacks whose project folder is gone",
-      "preview orphaned stacks before deleting them",
     ],
-    keywords: ["orphan", "stale", "cleanup", "dry-run", "worktree"],
+    keywords: ["orphan", "stale", "cleanup", "worktree"],
   }),
   Command.withDescription(
     "Permanently destroy managed local stacks whose project directory no longer exists, such as those of deleted worktrees or moved directories, with their owned data and Storage uploads. A directory on an unmounted drive counts as missing, so check with --dry-run first.",

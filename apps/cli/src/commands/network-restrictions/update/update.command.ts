@@ -52,7 +52,7 @@ export const networkRestrictionsUpdateCommand = Command.make("update", config).p
   withSearchHints({
     intents: [
       "allow only these IP addresses to reach the database",
-      "add an IP range to the database allow list",
+      "replace the IP ranges allowed to reach the database",
       "change or replace the allowed CIDR list",
     ],
     keywords: ["whitelist", "allow ip"],

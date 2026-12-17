@@ -51,7 +51,7 @@ const config = {
   inspect: Flag.Boolean("inspect").pipe(
     withFlagSearchHints({
       intents: [
-        "debug a function with a breakpoint on the first line",
+        "debug a function with a breakpoint on the first line (not on the stack backend)",
         "attach Chrome DevTools or VS Code to a function (not on the stack backend)",
       ],
       keywords: ["debugger", "breakpoint", "devtools"],

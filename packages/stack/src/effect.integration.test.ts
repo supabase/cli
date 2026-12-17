@@ -2553,3 +2553,53 @@ it.live(
       expect(reopened.kind).toBe("configuration");
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
+
+it.live.each([{ successor: false }, { successor: true }])(
+  "rejects open when the owner stops before the address check (successor: $successor)",
+  ({ successor }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "stack-open-owner-left-" });
+      const locations = { stateRoot: `${root}/state`, cacheRoot: `${root}/cache` };
+      const { id } = yield* create({ ...locations, projectRoot: root, runtime: "native" });
+      const state = yield* StackNamespace.Service.pipe(
+        Effect.provide(StackNamespace.layer({ root: locations.stateRoot })),
+      );
+      const identity = (yield* state.read(id))?.identity;
+      if (identity === undefined) return yield* Effect.die("Expected a registered stack");
+      const testScope = yield* Scope.Scope;
+      const ownership = yield* Scope.fork(testScope, "sequential");
+      const lease = yield* state.acquireLease(id).pipe(Scope.provide(ownership));
+      const control = yield* bindControl();
+      const listenAddress = "0.0.0.0";
+      const reached = {
+        role: "owner",
+        pid: process.pid,
+        port: control.port,
+        secret: "reached-owner-secret",
+        release: yield* currentRelease,
+        lifetime: "detached",
+        startedAt: "2026-01-01T00:00:00.000Z",
+        listenAddress,
+      } satisfies StackNamespace.LeaseHolder;
+      yield* control.server.serve(
+        Effect.gen(function* () {
+          /* The owner open reached stops while answering /identity, before open checks the address. */
+          yield* Scope.close(ownership, Exit.void);
+          if (successor) {
+            const next = yield* state.acquireLease(id).pipe(Scope.provide(testScope));
+            yield* next.publishHolder({ ...reached, secret: "successor" });
+          }
+          const { pid, port, release } = reached;
+          return HttpServerResponse.jsonUnsafe({ stackId: id, identity, pid, port, release });
+        }).pipe(Effect.orDie),
+      );
+      yield* lease.publishHolder(reached);
+
+      const failure = yield* Effect.flip(
+        open({ ...locations, id, startOwner: true, listenAddress }),
+      );
+      expect(failure.kind).toBe("owner-connection");
+      expect(failure.message).toContain("stopped or was replaced while the stack was opening");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+);

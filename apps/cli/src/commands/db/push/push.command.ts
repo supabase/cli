@@ -44,6 +44,10 @@ const config = {
     Flag.withDefault(false),
   ),
   dryRun: Flag.Boolean("dry-run").pipe(
+    withFlagSearchHints({
+      intents: ["preview which migrations would be applied"],
+      keywords: ["dry run"],
+    }),
     Flag.withDescription(
       "Print the migrations that would be applied, but don't actually apply them.",
     ),
@@ -64,10 +68,9 @@ export const dbPushCommand = Command.make("push", config).pipe(
   withSearchHints({
     intents: [
       "apply my local migrations to the hosted project",
-      "preview which migrations would be applied",
       "send migrations, roles and seed data to the remote database",
     ],
-    keywords: ["migrate", "apply", "dry run", "vault secrets", "roles.sql"],
+    keywords: ["migrate", "apply", "vault secrets", "roles.sql"],
   }),
   withSidebar({ title: "Push migration to remote database" }),
   Command.withDescription(
