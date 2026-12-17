@@ -1032,10 +1032,10 @@ function assertLinePreservation(
       if (foundIndex === -1) {
         throw new Error(
           `expected a replaced line matching prefix ${JSON.stringify(prefix)}` +
-          (commentSuffix === undefined
-            ? ""
-            : ` and trailing comment ${JSON.stringify(commentSuffix)}`) +
-          ` at or after output line ${pointer}, found none in ${JSON.stringify(outputLines)}`,
+            (commentSuffix === undefined
+              ? ""
+              : ` and trailing comment ${JSON.stringify(commentSuffix)}`) +
+            ` at or after output line ${pointer}, found none in ${JSON.stringify(outputLines)}`,
         );
       }
       pointer = foundIndex + 1;
@@ -1047,8 +1047,8 @@ function assertLinePreservation(
     if (foundIndex === -1) {
       throw new Error(
         `expected untouched source line ${JSON.stringify(line.text)} to survive verbatim, in ` +
-        `order, at or after output line ${pointer} — byte preservation violated (output: ` +
-        `${JSON.stringify(outputLines)})`,
+          `order, at or after output line ${pointer} — byte preservation violated (output: ` +
+          `${JSON.stringify(outputLines)})`,
       );
     }
     pointer = foundIndex + 1;
@@ -1114,7 +1114,7 @@ describe("applyConfigEdits (toml): randomized property test", () => {
         if (outcome.kind === "refused") {
           throw new Error(
             `expected zero refusals, got "${outcome.refusal.reason}" at path ` +
-            `${JSON.stringify(outcome.refusal.path)}: ${outcome.refusal.detail}`,
+              `${JSON.stringify(outcome.refusal.path)}: ${outcome.refusal.detail}`,
           );
         }
 
