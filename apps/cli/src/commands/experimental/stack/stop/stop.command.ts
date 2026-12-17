@@ -5,7 +5,10 @@ import { withJsonErrorHandling } from "../../../../shared/output/json-error-hand
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { stackStop } from "./stop.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
-import { withSearchHints } from "../../../../command-internal/search-hints.ts";
+import {
+  withSearchHints,
+  type SearchHintsInput,
+} from "../../../../command-internal/search-hints.ts";
 
 const config = {
   all: Flag.Boolean("all").pipe(
@@ -22,15 +25,18 @@ const config = {
 
 export type StackStopFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+/** Shared with the top-level `stop` alias, which adds them to the hints both backends share. */
+export const stackStopSearchHints = {
+  intents: [
+    "stop a named stack but keep its data",
+    "shut down every local stack at once",
+    "stop a stack by its name or ID prefix",
+  ],
+  keywords: ["halt", "shutdown", "preserve"],
+} satisfies SearchHintsInput;
+
 export const stackStopCommand = Command.make("stop", config).pipe(
-  withSearchHints({
-    intents: [
-      "stop a named stack but keep its data",
-      "shut down every local stack at once",
-      "stop a stack by its name or ID prefix",
-    ],
-    keywords: ["halt", "shutdown", "preserve"],
-  }),
+  withSearchHints(stackStopSearchHints),
   Command.withDescription("Stop a managed local Supabase stack while preserving its data."),
   Command.withShortDescription("Stop a managed local stack"),
   Command.withExamples([

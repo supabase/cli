@@ -14,7 +14,11 @@ import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
 import { stackSelectorFlagsLayer } from "../../../../command-internal/stack-target.ts";
-import { withFlagSearchHints, withSearchHints } from "../../../../command-internal/search-hints.ts";
+import {
+  withFlagSearchHints,
+  withSearchHints,
+  type SearchHintsInput,
+} from "../../../../command-internal/search-hints.ts";
 
 const excludeFlag = stringSliceFlag(
   "exclude",
@@ -58,15 +62,18 @@ const config = {
 
 export type StackStartFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+/** Shared with the top-level `start` alias, which adds them to the general local-development hints. */
+export const stackStartSearchHints = {
+  intents: [
+    "create a named local stack for this project",
+    "choose Docker, Podman or native to run local services",
+    "start a separate stack per branch or worktree",
+  ],
+  keywords: ["create", "resume", "runtime", "podman", "native", "named"],
+} satisfies SearchHintsInput;
+
 export const stackStartCommand = Command.make("start", config).pipe(
-  withSearchHints({
-    intents: [
-      "create a named local stack for this project",
-      "choose Docker, Podman or native to run local services",
-      "start a separate stack per branch or worktree",
-    ],
-    keywords: ["create", "resume", "runtime", "podman", "native", "named"],
-  }),
+  withSearchHints(stackStartSearchHints),
   Command.withDescription(
     "Create or resume a managed local Supabase stack using the project config file when present. " +
       "Without a config file, default settings are used and no file is created. " +

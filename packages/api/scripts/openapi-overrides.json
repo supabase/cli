@@ -830,7 +830,7 @@
     "op": "add",
     "path": "/components/schemas/V2WarehouseTableLayoutUpdateRequest/properties/data/properties/attributes/anyOf/0/properties/reset_table/x-search-hints",
     "value": {
-      "intents": ["apply a new layout to files that are already written"],
+      "intents": ["rebuild the warehouse table with the new layout"],
       "keywords": ["rewrite existing data"]
     },
     "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this property; the add then fails and flags this entry. Both anyOf branches carry the same hints because the branches must declare identical properties."
@@ -839,7 +839,7 @@
     "op": "add",
     "path": "/components/schemas/V2WarehouseTableLayoutUpdateRequest/properties/data/properties/attributes/anyOf/1/properties/reset_table/x-search-hints",
     "value": {
-      "intents": ["apply a new layout to files that are already written"],
+      "intents": ["rebuild the warehouse table with the new layout"],
       "keywords": ["rewrite existing data"]
     },
     "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this property; the add then fails and flags this entry. Both anyOf branches carry the same hints because the branches must declare identical properties."

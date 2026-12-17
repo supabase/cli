@@ -4,7 +4,12 @@ import { Command, Flag } from "effect/cli";
 import { helpDocFor } from "../shared/cli/subcommand-flag-suggestions.ts";
 import { textCliOutputFormatter } from "../shared/output/text-formatter.ts";
 import { unwrapParam } from "./param-introspection.ts";
-import { readSearchHints, withFlagSearchHints, withSearchHints } from "./search-hints.ts";
+import {
+  mergeSearchHints,
+  readSearchHints,
+  withFlagSearchHints,
+  withSearchHints,
+} from "./search-hints.ts";
 
 describe("withSearchHints", () => {
   const plainFlag = Flag.Boolean("data-only").pipe(Flag.withDescription("Dumps only data."));
@@ -61,5 +66,20 @@ describe("withSearchHints", () => {
     expect(flagHints(wrap(plainFlag.pipe(withFlagSearchHints({ intents: ["a goal"] }))))).toEqual(
       Option.some({ intents: ["a goal"], keywords: [] }),
     );
+  });
+});
+
+describe("mergeSearchHints", () => {
+  it("joins the sets in order and drops a phrase that repeats, ignoring case", () => {
+    expect(
+      mergeSearchHints(
+        { intents: ["stop the stack", "Shut down"], keywords: ["halt"] },
+        { intents: ["shut down", "keep my data"], keywords: ["Halt", "kill"] },
+        { intents: ["stop the stack"] },
+      ),
+    ).toEqual({
+      intents: ["stop the stack", "Shut down", "keep my data"],
+      keywords: ["halt", "kill"],
+    });
   });
 });
