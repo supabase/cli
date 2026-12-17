@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer } from "effect";
 import { CliOutput, Command } from "effect/cli";
 
+import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { normalizeCause } from "../../shared/output/normalize-error.ts";
 import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
 import { GLOBAL_FLAGS } from "../../command-internal/global-flags.ts";
@@ -15,9 +16,7 @@ import {
 } from "../../../tests/helpers/command-mocks.ts";
 import { networkBansCommand } from "./network-bans.command.ts";
 
-// See postgres-config.experimental-gate.integration.test.ts for the rationale: proves the
-// --experimental gate runs in the command pipeline before managementApiRuntimeLayer's eager
-// access-token resolution.
+// The experimental gate must reject the command before it looks up an access token.
 
 const tempRoot = useTempWorkdir("supabase-network-bans-experimental-int-");
 
@@ -35,14 +34,13 @@ function setup() {
     out,
     api,
     cliSettings: mockCommandSettings({ workdir: tempRoot.current }),
-    // The gate-open case builds the real managementApiRuntimeLayer inline, whose
-    // cliSettings/credentials layers read real files under homeDir and ambient env — an
-    // ambient access token, SUPABASE_EXPERIMENTAL, or keyring entry would make these
-    // assertions non-deterministic.
+    // Once the gate opens, credential lookup reads settings, environment, and keyring.
+    // Isolate those sources so a developer's credentials cannot affect the result.
     runtimeInfo: isolatedHomeLayer(tempRoot.current, { SUPABASE_NO_KEYRING: "1" }),
   });
   const layer = Layer.mergeAll(
     runtime,
+    commandExecutorLayer,
     CliOutput.layer(textCliOutputFormatter()),
     mockTelemetryRuntime({
       configDir: `${tempRoot.current}/.supabase`,
