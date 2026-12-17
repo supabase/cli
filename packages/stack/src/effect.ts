@@ -198,9 +198,21 @@ const loopbackOnEngine = (
 const engineListenAddressMessage =
   "Listening on 127.0.0.1 only is not supported for Docker or Podman stacks, which always listen on every interface";
 
+const ownsAccess = (holder: StackNamespace.LeaseHolder | undefined, access: HostAccess): boolean =>
+  holder?.role === "owner" &&
+  holder.pid === access.endpoint.pid &&
+  holder.port === access.endpoint.port &&
+  holder.secret === access.secret;
+
+/** An owner from an earlier release published no address and bound its runtime's default. */
+const boundAddress = (
+  listenAddress: StackNamespace.ListenAddress | undefined,
+  runtime: SavedStack["runtime"],
+) => listenAddress ?? StackNamespace.defaultListenAddress(runtime);
+
 /**
  * The address the stack's live owner binds, from the holder it published; undefined when no owner
- * holds the lease. An owner from an earlier release published none and bound its runtime default.
+ * holds the lease.
  */
 const liveListenAddress = (
   state: StackNamespace.Interface,
@@ -209,9 +221,7 @@ const liveListenAddress = (
   Effect.gen(function* () {
     if (!(yield* state.leased(stack.id))) return undefined;
     const holder = yield* state.readHolder(stack.id);
-    return holder?.role === "owner"
-      ? (holder.listenAddress ?? StackNamespace.defaultListenAddress(stack.runtime))
-      : undefined;
+    return holder?.role === "owner" ? boundAddress(holder.listenAddress, stack.runtime) : undefined;
   });
 
 /** No owner serves the stack: nothing holds its lease, or a sweeper is cleaning it up. */
@@ -549,13 +559,7 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
   const stillOwned = ({ access }: Connection) =>
     Effect.gen(function* () {
       if (!(yield* state.leased(saved.id))) return false;
-      const holder = yield* state.readHolder(saved.id);
-      return (
-        holder?.role === "owner" &&
-        holder.pid === access.endpoint.pid &&
-        holder.port === access.endpoint.port &&
-        holder.secret === access.secret
-      );
+      return ownsAccess(yield* state.readHolder(saved.id), access);
     });
   const connection = (reach: Reach) =>
     Effect.gen(function* () {
@@ -617,10 +621,7 @@ const makeHandle = Effect.fn("Stack.makeHandle")(function* (
       if (!(yield* state.leased(saved.id))) return { _tag: "Released" } as const;
       const holder = yield* state.readHolder(saved.id);
       if (holder === undefined) return { _tag: "Unpublished" } as const;
-      return holder.role === "owner" &&
-        holder.pid === access.endpoint.pid &&
-        holder.port === access.endpoint.port &&
-        holder.secret === access.secret
+      return ownsAccess(holder, access)
         ? ({ _tag: "Held" } as const)
         : ({ _tag: "Replaced", role: holder.role, holderPid: holder.pid } as const);
     }).pipe(
@@ -1165,8 +1166,17 @@ export const open = Effect.fn("Stack.open")(
     // A freshly launched owner publishes the requested address before it reports ready, so a
     // different one belongs to the running owner this start attached to.
     if (access !== undefined && options.listenAddress !== undefined) {
-      const effective = yield* liveListenAddress(state, saved);
-      if (effective !== undefined && effective !== options.listenAddress)
+      const holder = (yield* state.leased(saved.id))
+        ? yield* state.readHolder(saved.id)
+        : undefined;
+      if (holder?.role !== "owner" || !ownsAccess(holder, access))
+        return yield* failure(
+          "open",
+          "The stack owner stopped or was replaced while the stack was opening; try again",
+          "owner-connection",
+        );
+      const effective = boundAddress(holder.listenAddress, saved.runtime);
+      if (effective !== options.listenAddress)
         return yield* failure(
           "open",
           `The stack is running and listening on ${effective}; stop it before starting it on ${options.listenAddress}`,
