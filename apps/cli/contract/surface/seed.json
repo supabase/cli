@@ -1,0 +1,57 @@
+{
+  "formatVersion": 1,
+  "noun": "seed",
+  "category": "Seed",
+  "entries": [
+    {
+      "path": [
+        "seed"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Seed a Supabase project",
+      "description": "Seed a Supabase project from its config file.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "seed the project from its config file",
+          "populate storage buckets from my config file"
+        ],
+        "keywords": [
+          "seeding"
+        ]
+      }
+    },
+    {
+      "path": [
+        "seed",
+        "buckets"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Seed buckets declared in storage.buckets",
+      "description": "Seed buckets declared in storage.buckets.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "create storage buckets from my config file",
+          "set up file storage buckets declared in config",
+          "populate storage buckets defined in config.toml"
+        ],
+        "keywords": [
+          "storage",
+          "bucket"
+        ]
+      }
+    }
+  ]
+}

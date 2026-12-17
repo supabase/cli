@@ -1,0 +1,433 @@
+{
+  "formatVersion": 1,
+  "noun": "compute",
+  "gates": [
+    {
+      "feature": "compute",
+      "enable": "Set `experimental.compute.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1."
+    }
+  ],
+  "entries": [
+    {
+      "path": [
+        "compute"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage Supabase Compute (experimental)",
+      "description": "Manage Supabase Compute (experimental): deploy and run any code. Source code and config are read from supabase/compute/<name>/. This command is unstable and may change without notice.",
+      "stability": "experimental",
+      "gate": "compute",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "host my own container app next to my project",
+          "host a Dockerfile, Node or Deno service",
+          "keep each compute app's source and config in my project folder"
+        ],
+        "keywords": [
+          "container",
+          "dockerfile",
+          "runtime",
+          "instances"
+        ]
+      }
+    },
+    {
+      "path": [
+        "compute",
+        "delete"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Delete a compute from Supabase",
+      "description": "Delete a compute from the linked Supabase project. Irreversible; its local directory and config file entry are kept.",
+      "examples": [
+        {
+          "command": "supabase compute delete api",
+          "description": "Delete a compute, confirming by typing its name"
+        },
+        {
+          "command": "supabase compute delete api --yes",
+          "description": "Skip the confirmation prompt (scripts and CI)"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Compute to delete."
+        }
+      ],
+      "target": "hosted",
+      "stability": "experimental",
+      "gate": "compute",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "remove a deployed compute app from the project",
+          "tear down a compute I no longer need"
+        ],
+        "keywords": [
+          "remove",
+          "undeploy",
+          "teardown"
+        ]
+      }
+    },
+    {
+      "path": [
+        "compute",
+        "list"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "List this project's compute",
+      "description": "List this project's compute, deployed or not: the union of the project config file's entries and what the Compute API reports.",
+      "examples": [
+        {
+          "command": "supabase compute list",
+          "description": "See every compute in the linked project"
+        }
+      ],
+      "target": "hosted",
+      "stability": "experimental",
+      "gate": "compute",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see which compute apps the project has",
+          "check which compute is deployed and which is only in config"
+        ],
+        "keywords": [
+          "deployed",
+          "apps",
+          "inventory"
+        ]
+      }
+    },
+    {
+      "path": [
+        "compute",
+        "logs"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show a compute's logs",
+      "description": "Deprecated; removed in v4. Use supabase logs instead. Print a compute's recent logs: its own output, the HTTP requests it served, and its deploy lifecycle events.\n\nCovers the last 24 hours, which is the longest window the logs API will answer in one query. Lines are printed oldest first.\n\nUse --follow to keep printing new lines as they arrive. The logs API is rate limited, so following polls every 10 seconds rather than continuously; new lines can take that long to appear.",
+      "examples": [
+        {
+          "command": "supabase compute logs api",
+          "description": "Print the last 100 log lines across all streams"
+        },
+        {
+          "command": "supabase compute logs api --kind requests --tail 20",
+          "description": "Print the 20 most recent HTTP requests the compute served"
+        },
+        {
+          "command": "supabase compute logs api --follow",
+          "description": "Print recent logs, then keep printing new lines until interrupted"
+        },
+        {
+          "command": "supabase compute logs api --tail 0 --follow",
+          "description": "Skip the backlog and print only lines that arrive from now on"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Compute to read logs for."
+        }
+      ],
+      "flags": [
+        {
+          "name": "follow",
+          "aliases": [
+            "f"
+          ],
+          "description": "Keep printing new lines until interrupted, polling every 10 seconds."
+        },
+        {
+          "name": "kind",
+          "description": "Limit to one log stream: app (the compute's own output), requests (HTTP access), builds (deploy lifecycle). Defaults to all three.",
+          "choices": [
+            "app",
+            "requests",
+            "builds"
+          ]
+        },
+        {
+          "name": "tail",
+          "description": "Number of log lines to print. Use 0 with --follow to skip history and print only new lines."
+        }
+      ],
+      "target": "hosted",
+      "stability": "experimental",
+      "gate": "compute",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see what my compute app printed",
+          "view the HTTP requests my compute served",
+          "tail a compute's output live"
+        ],
+        "keywords": [
+          "tail",
+          "follow",
+          "requests",
+          "build"
+        ]
+      }
+    },
+    {
+      "path": [
+        "compute",
+        "new"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Scaffold a compute locally",
+      "description": "Scaffold a compute directory from a runtime's starter files and record the choices in the project config file. Nothing is deployed.",
+      "examples": [
+        {
+          "command": "supabase compute new",
+          "description": "Prompt for the name, then for runtime, size and exposure"
+        },
+        {
+          "command": "supabase compute new api",
+          "description": "Scaffold supabase/compute/api, prompting for runtime, size and exposure"
+        },
+        {
+          "command": "supabase compute new api --runtime node",
+          "description": "Scaffold supabase/compute/api on the node runtime"
+        },
+        {
+          "command": "supabase compute new api --exposure private",
+          "description": "Scaffold a compute with no internet-facing URL"
+        },
+        {
+          "command": "supabase compute new api --instances 3",
+          "description": "Scaffold a compute that deploys at three instances"
+        },
+        {
+          "command": "supabase compute new api --source packages/api",
+          "description": "Scaffold the compute outside the compute directory"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Compute name. Doubles as its directory, and its hostname. Prompted when omitted."
+        }
+      ],
+      "flags": [
+        {
+          "name": "exposure",
+          "description": "Whether the compute is reachable from the internet, recorded as exposure in the project config file. Prompted when omitted.",
+          "choices": [
+            "public",
+            "private"
+          ]
+        },
+        {
+          "name": "instances",
+          "description": "Number of instances to record in the project config file. Not prompted for, and recorded only when it differs from the default of 1."
+        },
+        {
+          "name": "runtime",
+          "description": "Runtime to scaffold and record in the project config file. Prompted when omitted.",
+          "choices": [
+            "dockerfile",
+            "node",
+            "deno"
+          ]
+        },
+        {
+          "name": "secrets-scope",
+          "description": "Controls whether secrets are available, overriding secrets_scope in the project config file for this deploy. Falls back to the recorded value, then all.",
+          "choices": [
+            "all",
+            "supabase",
+            "none"
+          ],
+          "hints": {
+            "intents": [
+              "limit which secrets my compute app can read",
+              "hide secrets from a compute"
+            ],
+            "keywords": [
+              "allowlist",
+              "secret names"
+            ]
+          }
+        },
+        {
+          "name": "secrets-scope:custom",
+          "description": "Controls whether secrets are available, overriding secrets_scope with a comma separated list of allowed secret names. Falls back to the recorded value, then all."
+        },
+        {
+          "name": "size",
+          "description": "Instance size to record in the project config file. Each size implies its own vCPU count, so there is no separate --cpu. Prompted when omitted.",
+          "choices": [
+            "2gb",
+            "4gb"
+          ]
+        },
+        {
+          "name": "source",
+          "description": "Scaffold the compute here instead of the default compute directory, recorded as source in the project config file."
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "gate": "compute",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "create a new compute app from a starter template",
+          "pick runtime, size and exposure for a new compute",
+          "create a compute directory with a Dockerfile, Node or Deno"
+        ],
+        "keywords": [
+          "scaffold",
+          "starter",
+          "runtime",
+          "dockerfile"
+        ]
+      }
+    },
+    {
+      "path": [
+        "compute",
+        "push"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Build and deploy compute",
+      "description": "Build and deploy compute into the linked Supabase project. Reads each compute's runtime, size, exposure and source directory from the project config file.",
+      "examples": [
+        {
+          "command": "supabase compute push",
+          "description": "Deploy every compute in the project"
+        },
+        {
+          "command": "supabase compute push api",
+          "description": "Deploy a single compute"
+        },
+        {
+          "command": "supabase compute push api web",
+          "description": "Deploy several compute by name"
+        },
+        {
+          "command": "supabase compute push api --exposure private",
+          "description": "Deploy without an internet-facing URL"
+        },
+        {
+          "command": "supabase compute push api --no-wait",
+          "description": "Deploy without blocking on the build"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Compute to deploy. Deploys every compute in the project if omitted."
+        }
+      ],
+      "flags": [
+        {
+          "name": "exposure",
+          "description": "Whether the compute is reachable from the internet, overriding exposure in the project config file for this deploy. Falls back to the recorded value, then public.",
+          "choices": [
+            "public",
+            "private"
+          ]
+        },
+        {
+          "name": "instances",
+          "description": "Number of instances to run, overriding instances in the project config file for this deploy. Falls back to the recorded value, then 1."
+        },
+        {
+          "name": "no-wait",
+          "description": "Return once the deploy is accepted, without waiting for the server-side build to finish."
+        },
+        {
+          "name": "secrets-scope",
+          "description": "Controls whether secrets are available, overriding secrets_scope in the project config file for this deploy. Falls back to the recorded value, then all.",
+          "choices": [
+            "all",
+            "supabase",
+            "none"
+          ],
+          "hints": {
+            "intents": [
+              "limit which secrets my compute app can read",
+              "hide secrets from a compute"
+            ],
+            "keywords": [
+              "allowlist",
+              "secret names"
+            ]
+          }
+        },
+        {
+          "name": "secrets-scope:custom",
+          "description": "Controls whether secrets are available, overriding secrets_scope with a comma separated list of allowed secret names. Falls back to the recorded value, then all."
+        }
+      ],
+      "target": "hosted",
+      "stability": "experimental",
+      "gate": "compute",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "build my container and ship it to the project",
+          "redeploy compute with more instances",
+          "deploy a compute with no public URL"
+        ],
+        "keywords": [
+          "build",
+          "container",
+          "instances",
+          "ship"
+        ]
+      }
+    },
+    {
+      "path": [
+        "compute",
+        "status"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show a compute in detail",
+      "description": "Show one compute in detail: build state, size, access, image, live instance tally and source directory.",
+      "examples": [
+        {
+          "command": "supabase compute status api",
+          "description": "Inspect a specific compute"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Compute to inspect."
+        }
+      ],
+      "target": "hosted",
+      "stability": "experimental",
+      "gate": "compute",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "is my compute app up and finished building",
+          "see a compute's image, size, URL and instance count"
+        ],
+        "keywords": [
+          "build state",
+          "instances",
+          "image",
+          "url"
+        ]
+      }
+    }
+  ]
+}

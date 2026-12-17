@@ -1,0 +1,96 @@
+{
+  "formatVersion": 1,
+  "noun": "snippets",
+  "category": "SQL Snippets",
+  "entries": [
+    {
+      "path": [
+        "snippets"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage Supabase SQL snippets",
+      "description": "Manage Supabase SQL snippets.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "work with SQL saved in the dashboard SQL editor",
+          "get my saved SQL snippets",
+          "reuse dashboard queries locally"
+        ],
+        "keywords": [
+          "saved queries"
+        ]
+      }
+    },
+    {
+      "path": [
+        "snippets",
+        "download"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Download contents of a SQL snippet",
+      "description": "Download contents of the specified SQL snippet.",
+      "examples": [
+        {
+          "command": "supabase snippets download <snippet-id>",
+          "description": "Download the SQL contents of the given snippet"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "snippet-id",
+          "description": "ID of the SQL snippet to download."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "get the SQL text of a saved dashboard query",
+          "copy a snippet from the SQL editor to a local file",
+          "export a saved query"
+        ],
+        "keywords": [
+          "saved query"
+        ]
+      }
+    },
+    {
+      "path": [
+        "snippets",
+        "list"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "List all SQL snippets",
+      "description": "List all SQL snippets of the linked project.",
+      "examples": [
+        {
+          "command": "supabase snippets list",
+          "description": "List all SQL snippets"
+        },
+        {
+          "command": "supabase snippets list --remote=<ref>",
+          "description": "List snippets for a specific project"
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see saved SQL queries from the dashboard",
+          "list SQL editor snippets of the project",
+          "find the id of a saved query"
+        ],
+        "keywords": [
+          "saved queries"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "formatVersion": 1,
+  "noun": "network-restrictions",
+  "category": "Network Restrictions",
+  "entries": [
+    {
+      "path": [
+        "network-restrictions"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage network restrictions",
+      "description": "Manage network restrictions.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "limit database access to specific IP ranges",
+          "set an IP allow list for my project",
+          "lock down which networks can connect to Postgres"
+        ],
+        "keywords": [
+          "allowlist",
+          "whitelist",
+          "cidr",
+          "ip allow list"
+        ]
+      }
+    },
+    {
+      "path": [
+        "network-restrictions",
+        "get"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Get the current network restrictions",
+      "description": "Get the current network restrictions.",
+      "target": "hosted",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see which IP ranges are allowed to connect to my database",
+          "show the current IP allow list",
+          "check if network restrictions are enabled"
+        ],
+        "keywords": [
+          "allowlist"
+        ]
+      }
+    },
+    {
+      "path": [
+        "network-restrictions",
+        "update"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Update network restrictions",
+      "description": "Update network restrictions.",
+      "flags": [
+        {
+          "name": "append",
+          "description": "Append to existing restrictions instead of replacing them.",
+          "hints": {
+            "intents": [
+              "add to the existing allow list instead of replacing it"
+            ],
+            "keywords": []
+          }
+        },
+        {
+          "name": "bypass-cidr-checks",
+          "description": "Bypass some of the CIDR validation checks.",
+          "hints": {
+            "intents": [
+              "allow private IP ranges in the allow list"
+            ],
+            "keywords": []
+          }
+        },
+        {
+          "name": "db-allow-cidr",
+          "description": "CIDR to allow DB connections from."
+        }
+      ],
+      "target": "hosted",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "allow only these IP addresses to reach the database",
+          "add an IP range to the database allow list",
+          "change or replace the allowed CIDR list"
+        ],
+        "keywords": [
+          "whitelist",
+          "allow ip"
+        ]
+      }
+    }
+  ]
+}

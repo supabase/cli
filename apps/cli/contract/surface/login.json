@@ -1,0 +1,55 @@
+{
+  "formatVersion": 1,
+  "noun": "login",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "login"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Authenticate using an access token",
+      "description": "Authenticate using an access token.",
+      "flags": [
+        {
+          "name": "code",
+          "description": "Verification code shown after opening the sign-in link."
+        },
+        {
+          "name": "name",
+          "description": "Name that will be used to store token in your settings."
+        },
+        {
+          "name": "no-browser",
+          "description": "Do not open browser automatically."
+        },
+        {
+          "name": "session",
+          "description": "Sign-in session ID from the link that supabase login prints."
+        },
+        {
+          "name": "token",
+          "description": "Use provided token instead of automatic login flow."
+        }
+      ],
+      "target": "account",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "sign in from the terminal",
+          "authenticate the CLI with an access token",
+          "log in in CI with a personal access token"
+        ],
+        "keywords": [
+          "auth",
+          "sign in",
+          "access token",
+          "pat",
+          "sbp_"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,591 @@
+{
+  "formatVersion": 1,
+  "noun": "inspect",
+  "category": "Inspect",
+  "entries": [
+    {
+      "path": [
+        "inspect"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Inspect project tools",
+      "description": "Tools to inspect your Supabase project.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check database health and performance",
+          "diagnose a slow or unhealthy project",
+          "get postgres diagnostics"
+        ],
+        "keywords": [
+          "diagnostics",
+          "healthcheck"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Inspect database",
+      "description": "Tools to inspect your Supabase database. They inspect the local database by default; pass --remote for the linked project, or --remote=<ref|branch|url> for another database.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "diagnose slow queries, locks, bloat and index problems",
+          "check postgres health with pg_stat views",
+          "find performance problems in my database"
+        ],
+        "keywords": [
+          "pg_stat",
+          "perf"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "bloat"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show relation bloat",
+      "description": "Estimates space allocated to a relation that is full of dead tuples.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "find tables wasting disk space from dead rows",
+          "estimate wasted space from dead tuples"
+        ],
+        "keywords": [
+          "dead tuples",
+          "fragmentation"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "blocking"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show blocking queries",
+      "description": "Show queries that are holding locks and the queries that are waiting for them to be released.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "find which query is blocking another query",
+          "why is my query stuck waiting",
+          "see which queries wait on others' locks"
+        ],
+        "keywords": [
+          "blocked",
+          "waiting"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "calls"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show queries by call count",
+      "description": "Show queries from pg_stat_statements ordered by total times called.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "find which queries run most often",
+          "see the most frequently executed queries",
+          "identify chatty or repeated queries"
+        ],
+        "keywords": [
+          "frequent",
+          "hot queries"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "collation-drift"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show indexes affected by collation version drift",
+      "description": "Show indexes affected by collation version drift, with the fix workflow.\n\nPostgres stores btree indexes on text columns in sorted order, using rules from the system collation library (glibc or ICU). When that library is upgraded the rules can change, and indexes built under the old rules are no longer correctly ordered. Postgres reports no error: queries may quietly return missing rows, sort incorrectly, or let duplicates past a unique constraint.\n\nThe output lists the affected indexes and the exact statements to verify (amcheck), rebuild (REINDEX CONCURRENTLY), and record the new version — in the order they must be run. This command itself is read-only.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "indexes corrupted after OS or glibc upgrade",
+          "fix wrong sort order or missing rows after a postgres upgrade",
+          "reindex after collation version change"
+        ],
+        "keywords": [
+          "glibc",
+          "icu",
+          "reindex",
+          "amcheck"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "db-stats"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show database stats",
+      "description": "Show stats such as cache hit rates, total sizes, and WAL size.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see overall database size and cache hit rate",
+          "how big is my database and its WAL",
+          "one-page summary of database usage"
+        ],
+        "keywords": [
+          "wal",
+          "overview"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "index-stats"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show index stats",
+      "description": "Show combined index size, usage percent, scan counts, and unused status.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check whether my indexes are being used",
+          "find unused indexes",
+          "see how large each index is"
+        ],
+        "keywords": [
+          "indexes",
+          "index size",
+          "unused index"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "locks"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show exclusive locks",
+      "description": "Show queries which have taken out an exclusive lock on a relation.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "find which queries hold exclusive locks",
+          "see what is locking a table",
+          "investigate lock contention"
+        ],
+        "keywords": [
+          "lock",
+          "exclusive"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "long-running-queries"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show long-running queries",
+      "description": "Show currently running queries running for longer than 5 minutes.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "find queries that have been running for a long time",
+          "find stuck or hanging queries",
+          "see queries running longer than 5 minutes right now"
+        ],
+        "keywords": [
+          "hanging",
+          "active queries"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "outliers"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show query outliers by time",
+      "description": "Show queries from pg_stat_statements ordered by total execution time.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "find which queries are slowest overall",
+          "find queries using the most total time",
+          "top time-consuming queries from pg_stat_statements"
+        ],
+        "keywords": [
+          "slow queries",
+          "expensive",
+          "slowest"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "replication-slots"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show replication slots",
+      "description": "Show information about replication slots on the database.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check logical replication lag",
+          "find stuck or inactive replication slots",
+          "replication slot is retaining WAL and filling disk"
+        ],
+        "keywords": [
+          "slot",
+          "realtime"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "role-stats"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show role stats",
+      "description": "Show information about roles on the database.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see how many connections each role has",
+          "check connection count per database user",
+          "find which role is using up connections"
+        ],
+        "keywords": [
+          "connections",
+          "max connections"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "table-stats"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show table stats",
+      "description": "Show combined table size, index size, and estimated row count.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see how big each table is",
+          "find the largest tables",
+          "estimate row counts per table"
+        ],
+        "keywords": [
+          "table size",
+          "row count",
+          "largest tables"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "toast-sizes"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show TOAST table sizes and dead chunk counts",
+      "description": "Show TOAST table sizes and dead chunk counts for user tables.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "find tables with large TOAST storage",
+          "see how much space big text, json or bytea columns use",
+          "check dead chunks in toast tables"
+        ],
+        "keywords": [
+          "toast",
+          "jsonb",
+          "large columns"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "traffic-profile"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show traffic profile",
+      "description": "Show read/write activity ratio for tables based on block I/O operations.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see which tables are read heavy or write heavy",
+          "understand table read/write workload",
+          "analyze table I/O patterns"
+        ],
+        "keywords": [
+          "read write ratio",
+          "workload",
+          "iops"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "vacuum-stats"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show vacuum stats",
+      "description": "Show statistics related to vacuum operations per table.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check when tables were last vacuumed or analyzed",
+          "see if autovacuum is keeping up",
+          "find tables with many dead rows needing vacuum"
+        ],
+        "keywords": [
+          "autovacuum",
+          "analyze",
+          "dead rows"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "db",
+        "xid-age"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show XID age for user tables",
+      "description": "Lists user tables with their transaction ID (XID) age, oldest first. Transactions remaining is the headroom to a 2 billion threshold, below PostgreSQL's ~2.1 billion wraparound limit. Autovacuum forces a freeze once a table passes autovacuum_freeze_max_age, and PostgreSQL stops assigning XIDs near the limit. Tables older than 1.5 billion transactions should be treated as urgent.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check for transaction ID wraparound risk",
+          "find tables close to xid wraparound",
+          "database refusing writes because of wraparound"
+        ],
+        "keywords": [
+          "wraparound",
+          "xid",
+          "freeze",
+          "txid"
+        ]
+      }
+    },
+    {
+      "path": [
+        "inspect",
+        "report"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Generate a CSV output for all inspect commands",
+      "description": "Generate a CSV output for all inspect commands. It reports on the local database by default; pass --remote for the linked project, or --remote=<ref|branch|url> for another database.",
+      "flags": [
+        {
+          "name": "output-dir",
+          "description": "Path to save CSV files in."
+        },
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "export all database diagnostics to csv files",
+          "export every inspect check to CSV at once",
+          "save a full database health report"
+        ],
+        "keywords": [
+          "csv",
+          "export"
+        ]
+      }
+    }
+  ]
+}

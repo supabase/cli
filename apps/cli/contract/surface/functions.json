@@ -1,0 +1,346 @@
+{
+  "formatVersion": 1,
+  "noun": "functions",
+  "category": "Edge Functions",
+  "entries": [
+    {
+      "path": [
+        "functions"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage Supabase Edge functions",
+      "description": "Manage Supabase Edge functions.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "work with serverless edge functions",
+          "build, serve and deploy backend functions",
+          "server-side typescript functions"
+        ],
+        "keywords": [
+          "edge function",
+          "deno",
+          "serverless"
+        ]
+      }
+    },
+    {
+      "path": [
+        "functions",
+        "delete"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Delete a Function from Supabase",
+      "description": "Delete a Function from the linked Supabase project. This does NOT remove the Function locally.",
+      "examples": [
+        {
+          "command": "supabase functions delete hello-world",
+          "description": "Delete a deployed function from the linked project"
+        },
+        {
+          "command": "supabase functions delete hello-world --remote=abcdefghijklmnopqrst",
+          "description": "Delete a deployed function from a specific project"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "Function name",
+          "description": "Name of the Function to delete."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "remove an edge function from the hosted project",
+          "undeploy a function",
+          "take a function offline"
+        ],
+        "keywords": [
+          "undeploy",
+          "remove"
+        ]
+      }
+    },
+    {
+      "path": [
+        "functions",
+        "deploy"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Deploy a Function to Supabase",
+      "description": "Deploy a Function to the linked Supabase project.",
+      "examples": [
+        {
+          "command": "supabase functions deploy hello-world",
+          "description": "Deploy a single function to the linked project"
+        },
+        {
+          "command": "supabase functions deploy --remote=abcdefghijklmnopqrst",
+          "description": "Deploy all local functions to a specific project"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "Function name",
+          "description": "Names of Functions to deploy. Deploys all if omitted."
+        }
+      ],
+      "flags": [
+        {
+          "name": "import-map",
+          "description": "Path to import map file."
+        },
+        {
+          "name": "jobs",
+          "aliases": [
+            "j"
+          ],
+          "description": "Maximum number of parallel jobs."
+        },
+        {
+          "name": "no-verify-jwt",
+          "description": "Disable JWT verification for the Function."
+        },
+        {
+          "name": "prune",
+          "description": "Delete Functions that exist in Supabase project but not locally."
+        },
+        {
+          "name": "use-api",
+          "description": "Bundle functions server-side without using Docker.",
+          "hints": {
+            "intents": [
+              "bundle function code server-side so Docker is not required",
+              "bundle on the server instead of locally"
+            ],
+            "keywords": [
+              "no docker",
+              "docker-less",
+              "server-side bundling"
+            ]
+          }
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "publish my edge function to my hosted project",
+          "put my changed function code live",
+          "ship every function in supabase/functions at once"
+        ],
+        "keywords": [
+          "publish",
+          "ship",
+          "edge function",
+          "bundle",
+          "import map"
+        ]
+      }
+    },
+    {
+      "path": [
+        "functions",
+        "download"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Download a Function from Supabase",
+      "description": "Download the source code for a Function from the linked Supabase project. If no function name is provided, downloads all functions.",
+      "examples": [
+        {
+          "command": "supabase functions download hello-world",
+          "description": "Download a single function from the linked project"
+        },
+        {
+          "command": "supabase functions download --remote=abcdefghijklmnopqrst",
+          "description": "Download all functions from a specific project"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "Function name",
+          "description": "Name of the Function to download. Downloads all if omitted."
+        }
+      ],
+      "flags": [
+        {
+          "name": "use-api",
+          "description": "Unbundle functions server-side without using Docker."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "get the source code of a deployed function",
+          "copy edge functions from the hosted project to my machine",
+          "retrieve function code I deployed earlier"
+        ],
+        "keywords": [
+          "fetch function"
+        ]
+      }
+    },
+    {
+      "path": [
+        "functions",
+        "list"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "List all Functions in Supabase",
+      "description": "List all Functions in the linked Supabase project.",
+      "examples": [
+        {
+          "command": "supabase functions list",
+          "description": "List all deployed functions in the linked project"
+        },
+        {
+          "command": "supabase functions list --remote=abcdefghijklmnopqrst",
+          "description": "List all deployed functions in a specific project"
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see which edge functions are deployed",
+          "show all functions in my project",
+          "check deployed function versions"
+        ],
+        "keywords": [
+          "deployed"
+        ]
+      }
+    },
+    {
+      "path": [
+        "functions",
+        "new"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Create a new Function locally",
+      "description": "Create a new Function locally.",
+      "arguments": [
+        {
+          "name": "Function name",
+          "description": "Name of the Function to create."
+        }
+      ],
+      "flags": [
+        {
+          "name": "auth",
+          "description": "use a specific auth mode",
+          "choices": [
+            "none",
+            "apikey",
+            "user"
+          ]
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "scaffold a new edge function",
+          "start writing a new serverless function",
+          "generate boilerplate for a function"
+        ],
+        "keywords": [
+          "scaffold",
+          "boilerplate",
+          "create function"
+        ]
+      }
+    },
+    {
+      "path": [
+        "functions",
+        "serve"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Serve all Functions locally",
+      "description": "Serve all Functions locally.",
+      "arguments": [
+        {
+          "name": "Function name",
+          "description": "Legacy Function names. All Functions are served."
+        }
+      ],
+      "flags": [
+        {
+          "name": "env-file",
+          "description": "Path to an env file. Overrides supabase/functions/.env and per-Function .env files."
+        },
+        {
+          "name": "import-map",
+          "description": "Path to import map file."
+        },
+        {
+          "name": "inspect",
+          "description": "Alias of --inspect-mode brk.",
+          "hints": {
+            "intents": [
+              "debug a function with a breakpoint on the first line",
+              "attach Chrome DevTools or VS Code to a function"
+            ],
+            "keywords": [
+              "debugger",
+              "breakpoint",
+              "devtools"
+            ]
+          }
+        },
+        {
+          "name": "inspect-main",
+          "description": "Allow inspecting the main worker."
+        },
+        {
+          "name": "inspect-mode",
+          "description": "Activate inspector capability for debugging.",
+          "choices": [
+            "run",
+            "brk",
+            "wait"
+          ]
+        },
+        {
+          "name": "no-verify-jwt",
+          "description": "Disable JWT verification for the Function."
+        },
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "serve my edge functions on my machine while developing",
+          "test a function locally with variables from an env file",
+          "debug a function with breakpoints in DevTools"
+        ],
+        "keywords": [
+          "edge runtime",
+          "deno",
+          "inspector"
+        ]
+      }
+    }
+  ]
+}

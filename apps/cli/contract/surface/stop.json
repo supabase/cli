@@ -1,0 +1,94 @@
+{
+  "formatVersion": 1,
+  "noun": "stop",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "stop"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Stop all local Supabase containers",
+      "description": "Stop all local Supabase containers.",
+      "examples": [
+        {
+          "command": "supabase stop --all",
+          "description": "Stop all local Supabase projects on this machine"
+        }
+      ],
+      "flags": [
+        {
+          "name": "all",
+          "description": "Stop all local Supabase instances from all projects across the machine."
+        },
+        {
+          "name": "no-backup",
+          "description": "Deletes all data volumes after stopping."
+        },
+        {
+          "name": "project-id",
+          "description": "Local project ID to stop."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "legacy",
+      "hints": {
+        "intents": [
+          "shut down the local stack",
+          "turn off local development containers",
+          "tear down local services and optionally wipe data"
+        ],
+        "keywords": [
+          "shutdown",
+          "kill",
+          "docker"
+        ]
+      }
+    },
+    {
+      "path": [
+        "stop"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Stop the local Supabase stack",
+      "description": "Stop a managed local Supabase stack while preserving its data.",
+      "examples": [
+        {
+          "command": "supabase stop --stack feature-a",
+          "description": "Stop the existing feature-a stack"
+        }
+      ],
+      "flags": [
+        {
+          "name": "all",
+          "description": "Stop every readable managed stack."
+        },
+        {
+          "name": "stack",
+          "description": "Stop a stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "stack",
+      "hints": {
+        "intents": [
+          "shut down the local stack",
+          "turn off local development containers",
+          "stop a named stack but keep its data",
+          "shut down every local stack at once",
+          "stop a stack by its name or ID prefix"
+        ],
+        "keywords": [
+          "shutdown",
+          "kill",
+          "halt",
+          "preserve"
+        ]
+      }
+    }
+  ]
+}

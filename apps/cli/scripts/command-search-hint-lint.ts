@@ -1,11 +1,15 @@
-import { Option } from "effect";
-import { allFeaturesRoot, hintedCommands } from "../src/command-search/surface/hint-tree.ts";
-import type { SearchHints } from "../src/command-internal/search-hints.ts";
+import { Schema } from "effect";
+import { searchSurfaceShards } from "../contract/surface/manifest.ts";
+import {
+  SearchSurfaceShard,
+  type SearchHintSet,
+} from "../src/command-search/surface/surface.schema.ts";
 
 /**
  * Review aid for search hints, not a gate: it lists hint words that match another command's
  * name, and generic words used across many commands, for command and flag hints alike. Read the
- * output when editing hints.
+ * output when editing hints. It reads the committed surface, so run `surface:generate` after
+ * editing hints.
  * Usage: pnpm --filter supabase search:hints:lint
  */
 const STOPWORDS = new Set([
@@ -266,9 +270,9 @@ const tokenize = (s: string) =>
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length > 0 && !STOPWORDS.has(w));
 
-// The stack backend swaps in its own start, status and stop, so scan both trees and merge by path.
+// The stack backend swaps in its own start, status and stop, so entries of both selections merge by path.
 const byLabel = new Map<string, Node>();
-const addNode = (path: string[], flag: string | undefined, hints: Option.Option<SearchHints>) => {
+const addNode = (path: string[], flag: string | undefined, hints: SearchHintSet | undefined) => {
   const label = flag === undefined ? path.join(" ") : `${path.join(" ")} --${flag}`;
   const node = byLabel.get(label) ?? {
     path,
@@ -277,17 +281,19 @@ const addNode = (path: string[], flag: string | undefined, hints: Option.Option<
     isFlag: flag !== undefined,
     words: new Set<string>(),
   };
-  if (Option.isSome(hints))
-    for (const t of [...hints.value.intents, ...hints.value.keywords])
+  if (hints !== undefined)
+    for (const t of [...hints.intents, ...hints.keywords])
       for (const w of tokenize(t)) node.words.add(w);
   byLabel.set(label, node);
 };
-for (const backend of ["legacy", "stack"] as const) {
-  for (const { path, hints, flags } of hintedCommands(allFeaturesRoot(backend))) {
-    const segments = path.split(" ");
+for (const shard of searchSurfaceShards.map((raw) =>
+  Schema.decodeUnknownSync(SearchSurfaceShard)(raw),
+)) {
+  for (const { path, hints, flags = [] } of shard.entries) {
+    const segments = [...path];
     addNode(segments, undefined, hints);
     for (const flag of flags)
-      if (Option.isSome(flag.hints)) addNode(segments, flag.name, flag.hints);
+      if (flag.hints !== undefined) addNode(segments, flag.name, flag.hints);
   }
 }
 const nodes = [...byLabel.values()];

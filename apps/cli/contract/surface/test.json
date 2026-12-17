@@ -1,0 +1,112 @@
+{
+  "formatVersion": 1,
+  "noun": "test",
+  "category": "Testing",
+  "entries": [
+    {
+      "path": [
+        "test"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Run tests on local Supabase containers",
+      "description": "Run tests on local Supabase containers.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check my database with automated tests on the local stack",
+          "check my database with unit tests"
+        ],
+        "keywords": [
+          "pgtap",
+          "unit tests"
+        ]
+      }
+    },
+    {
+      "path": [
+        "test",
+        "db"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Tests a database with pgTAP",
+      "description": "Tests a database with pgTAP.",
+      "arguments": [
+        {
+          "name": "path",
+          "description": "Paths to test files or directories."
+        }
+      ],
+      "flags": [
+        {
+          "name": "jobs",
+          "aliases": [
+            "j"
+          ],
+          "description": "Maximum number of test files to run in parallel. Use it only for independent test files. Files that change the same database objects, share fixture rows, or need a setup file to run first can fail when run in parallel."
+        },
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "execute my pgTAP database tests",
+          "execute sql unit tests against the local database"
+        ],
+        "keywords": [
+          "pgtap",
+          "pg_prove"
+        ]
+      }
+    },
+    {
+      "path": [
+        "test",
+        "new"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Create a new test file",
+      "description": "Create a new test file.",
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Name of the test file to create."
+        }
+      ],
+      "flags": [
+        {
+          "name": "template",
+          "aliases": [
+            "t"
+          ],
+          "description": "Template framework to generate.",
+          "choices": [
+            "pgtap"
+          ]
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "scaffold a new database test file",
+          "write a new pgTAP test",
+          "create a test for my sql"
+        ],
+        "keywords": [
+          "pgtap",
+          "test file"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,305 @@
+{
+  "formatVersion": 1,
+  "noun": "migration",
+  "category": "Migrations",
+  "entries": [
+    {
+      "path": [
+        "migration"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage database migration scripts",
+      "description": "Manage database migration scripts.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "track the history of database changes",
+          "apply, list or fix schema change scripts",
+          "work with versioned sql files for the database"
+        ],
+        "keywords": [
+          "migrate",
+          "migrations"
+        ]
+      }
+    },
+    {
+      "path": [
+        "migration",
+        "down"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Resets applied migrations up to the last n versions",
+      "description": "Resets applied migrations up to the last n versions.",
+      "flags": [
+        {
+          "name": "last",
+          "description": "Reset up to the last n migration versions."
+        },
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "move the database back by the last n migration versions",
+          "roll back to an earlier migration version",
+          "revert the most recent n migrations"
+        ],
+        "keywords": [
+          "rollback",
+          "revert",
+          "undo",
+          "downgrade"
+        ]
+      }
+    },
+    {
+      "path": [
+        "migration",
+        "fetch"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Fetch migration files from history table",
+      "description": "Fetch migration files from history table.",
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "get migration files that exist on the remote project but not locally",
+          "recover migration sql from the remote history table",
+          "download missing migrations"
+        ],
+        "keywords": [
+          "recover",
+          "missing migrations"
+        ]
+      }
+    },
+    {
+      "path": [
+        "migration",
+        "list"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "List local files and the target database's migration history",
+      "description": "List local migration files and the migration history of the target database.",
+      "flags": [
+        {
+          "name": "password",
+          "aliases": [
+            "p"
+          ],
+          "description": "Database password for the project selected with --remote. Not used for the local database or a database URL."
+        },
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see which migrations have been applied",
+          "compare local migration files with the remote history",
+          "check what is pending to deploy"
+        ],
+        "keywords": [
+          "applied",
+          "pending"
+        ]
+      }
+    },
+    {
+      "path": [
+        "migration",
+        "new"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Create an empty migration script",
+      "description": "Create an empty migration script.",
+      "arguments": [
+        {
+          "name": "migration name",
+          "description": "Name for the new migration file."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "create a new blank migration file",
+          "save piped SQL as a timestamped migration",
+          "start a migration I will write by hand"
+        ],
+        "keywords": [
+          "scaffold",
+          "timestamp",
+          "stdin",
+          "blank",
+          "migrations folder"
+        ]
+      }
+    },
+    {
+      "path": [
+        "migration",
+        "repair"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Repair the migration history table",
+      "description": "Repair the migration history table.",
+      "arguments": [
+        {
+          "name": "version",
+          "description": "Migration version(s) to repair."
+        }
+      ],
+      "flags": [
+        {
+          "name": "password",
+          "aliases": [
+            "p"
+          ],
+          "description": "Database password for the project selected with --remote. Not used for the local database or a database URL."
+        },
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        },
+        {
+          "name": "status",
+          "description": "Version status to update.",
+          "choices": [
+            "applied",
+            "reverted"
+          ],
+          "hints": {
+            "intents": [
+              "mark a migration as applied or reverted"
+            ],
+            "keywords": []
+          }
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "fix a mismatch between local and remote migration history",
+          "mark a migration as applied or reverted",
+          "resolve out of sync migration versions"
+        ],
+        "keywords": [
+          "out of sync",
+          "mismatch",
+          "history table"
+        ]
+      }
+    },
+    {
+      "path": [
+        "migration",
+        "squash"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Squash migrations to a single file",
+      "description": "Squash migrations to a single file.",
+      "examples": [
+        {
+          "command": "supabase migration squash --version 20240414044403",
+          "description": "Squash local migrations up to the specified version"
+        }
+      ],
+      "flags": [
+        {
+          "name": "password",
+          "aliases": [
+            "p"
+          ],
+          "description": "Database password for the project selected with --remote. Not used for the local database or a database URL."
+        },
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        },
+        {
+          "name": "version",
+          "description": "Squash up to the specified version."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "combine many migration files into one",
+          "clean up and shrink migration history",
+          "merge old migrations into a single baseline"
+        ],
+        "keywords": [
+          "consolidate",
+          "baseline",
+          "collapse"
+        ]
+      }
+    },
+    {
+      "path": [
+        "migration",
+        "up"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Apply pending migrations to a database",
+      "description": "Apply pending migrations to a database.",
+      "flags": [
+        {
+          "name": "include-all",
+          "description": "Include all migrations not found in the migration history table."
+        },
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "apply migrations that are still pending",
+          "apply new migration files to the local database without wiping data",
+          "migrate the database forward"
+        ],
+        "keywords": [
+          "migrate",
+          "apply"
+        ]
+      }
+    }
+  ]
+}

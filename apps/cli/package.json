@@ -31,6 +31,8 @@
     "build:shim": "bun build src/shared/cli/bin.ts --outfile dist/supabase.js --target node",
     "docs:spec": "bun scripts/generate-docs-spec.ts",
     "docs:sidebar": "bun scripts/generate-docs-sidebar.ts",
+    "surface:check": "bun scripts/generate-search-surface.ts --check",
+    "surface:generate": "bun scripts/generate-search-surface.ts",
     "schemas:generate": "bun scripts/generate-schemas.ts",
     "search:hints:lint": "bun scripts/command-search-hint-lint.ts",
     "dev": "bun src/main.ts",

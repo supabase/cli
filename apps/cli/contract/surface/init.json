@@ -1,0 +1,57 @@
+{
+  "formatVersion": 1,
+  "noun": "init",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "init"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Initialize a local project",
+      "description": "Initialize a local project.",
+      "examples": [
+        {
+          "command": "supabase init --use-orioledb",
+          "description": "Initialize a project using OrioleDB as the Postgres storage engine"
+        }
+      ],
+      "flags": [
+        {
+          "name": "force",
+          "description": "Write a fresh supabase/config.jsonc, replacing an existing config.jsonc and removing any config.json or config.toml."
+        },
+        {
+          "name": "interactive",
+          "aliases": [
+            "i"
+          ],
+          "description": "Enables interactive mode to configure IDE settings."
+        },
+        {
+          "name": "use-orioledb",
+          "description": "Use OrioleDB storage engine for Postgres."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "initialize my project folder for the first time",
+          "create the supabase directory and its config file",
+          "start over with a fresh config file"
+        ],
+        "keywords": [
+          "config.jsonc",
+          "scaffold",
+          "orioledb",
+          "vscode",
+          "intellij",
+          "ide"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,219 @@
+{
+  "formatVersion": 1,
+  "noun": "gen",
+  "category": "Generate Types",
+  "entries": [
+    {
+      "path": [
+        "gen"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Run code generation tools",
+      "description": "Run code generation tools.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "generate code, types or keys from my project",
+          "create typings and signing keys",
+          "code generation helpers"
+        ],
+        "keywords": [
+          "codegen"
+        ]
+      }
+    },
+    {
+      "path": [
+        "gen",
+        "bearer-jwt"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Generate a Bearer Auth JWT for accessing Data API",
+      "flags": [
+        {
+          "name": "exp",
+          "description": "Expiry timestamp for this token."
+        },
+        {
+          "name": "payload",
+          "description": "Custom claims in JSON format."
+        },
+        {
+          "name": "role",
+          "description": "Postgres role to use."
+        },
+        {
+          "name": "sub",
+          "description": "User ID to impersonate."
+        },
+        {
+          "name": "valid-for",
+          "description": "Validity duration for this token."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "make a token for calling the data api as a user or role",
+          "get a jwt to test requests with curl",
+          "create a JWT for a specific role or user id"
+        ],
+        "keywords": [
+          "jwt",
+          "bearer",
+          "token"
+        ]
+      }
+    },
+    {
+      "path": [
+        "gen",
+        "signing-key"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Generate a JWT signing key",
+      "description": "Securely generate a private JWT signing key for use in the CLI or to import in the dashboard.\n\nSupported algorithms:\n\nES256 - ECDSA with P-256 curve and SHA-256 (recommended)\n\nRS256 - RSA with SHA-256",
+      "examples": [
+        {
+          "command": "supabase gen signing-key",
+          "description": "Generate an ES256 signing key and print it to stdout"
+        },
+        {
+          "command": "supabase gen signing-key --algorithm RS256",
+          "description": "Generate an RSA signing key"
+        },
+        {
+          "command": "supabase gen signing-key --append",
+          "description": "Append a new key to the configured signing key file"
+        }
+      ],
+      "flags": [
+        {
+          "name": "algorithm",
+          "description": "Algorithm for signing key generation.",
+          "choices": [
+            "ES256",
+            "RS256"
+          ]
+        },
+        {
+          "name": "append",
+          "description": "Append new key to existing keys file instead of overwriting."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "create a private key for signing auth tokens",
+          "generate a jwt signing key to import in the dashboard",
+          "make an ES256 or RS256 key pair"
+        ],
+        "keywords": [
+          "jwks",
+          "es256",
+          "rs256"
+        ]
+      }
+    },
+    {
+      "path": [
+        "gen",
+        "types"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Generate types from Postgres schema",
+      "description": "Generate types from Postgres schema.",
+      "examples": [
+        {
+          "command": "supabase gen types",
+          "description": "Generate types from the local dev database"
+        },
+        {
+          "command": "supabase gen types --lang=go --remote",
+          "description": "Generate Go types from the linked project"
+        },
+        {
+          "command": "supabase gen types --schema public --schema private --remote=abcdefghijklmnopqrst",
+          "description": "Generate types from a project ref with specific schemas"
+        },
+        {
+          "command": "supabase gen types --schema public --schema auth --remote='postgresql://...'",
+          "description": "Generate types from a database URL"
+        }
+      ],
+      "flags": [
+        {
+          "name": "csharp-namespace",
+          "description": "Namespace of the generated C# types. Default: <RootNamespace>.Database of the one .csproj in the current directory."
+        },
+        {
+          "name": "lang",
+          "description": "Output language of the generated types.",
+          "choices": [
+            "typescript",
+            "go",
+            "python",
+            "swift",
+            "dart",
+            "csharp",
+            "json"
+          ]
+        },
+        {
+          "name": "query-timeout",
+          "description": "Maximum timeout allowed for the database query."
+        },
+        {
+          "name": "schema",
+          "aliases": [
+            "s"
+          ],
+          "description": "Comma separated list of schema to include."
+        },
+        {
+          "name": "stack",
+          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        },
+        {
+          "name": "swift-access-control",
+          "description": "Access control for Swift generated types.",
+          "choices": [
+            "internal",
+            "public"
+          ]
+        },
+        {
+          "name": "swift-typegen-source",
+          "description": "Where to build supabase-typegen from: a supabase-swift version (3.0.0-alpha.1), a branch (main), a full commit SHA, or a local checkout (./supabase-swift). Default: the supabase-swift pin in the nearest Package.resolved, else the latest 3.x release."
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "get TypeScript types for my database tables",
+          "generate typed client definitions from my schema",
+          "create Go, Swift or Python types for my tables"
+        ],
+        "keywords": [
+          "typescript",
+          "typegen",
+          "type definitions",
+          "database types",
+          "swift",
+          "python"
+        ]
+      }
+    }
+  ]
+}

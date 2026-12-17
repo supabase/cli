@@ -32,6 +32,9 @@
     "api-commands:check": {
       "cache": false
     },
+    "surface:check": {
+      "cache": false
+    },
     "knip:check": {
       "cache": false
     },
