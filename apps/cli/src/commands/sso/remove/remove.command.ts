@@ -13,6 +13,7 @@ import { managementApiRuntimeLayer } from "../../../command-internal/management-
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { ssoRemove } from "./remove.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -23,6 +24,14 @@ const config = {
 export type SsoRemoveFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const ssoRemoveCommand = Command.make("remove", config).pipe(
+  withSearchHints({
+    intents: [
+      "disconnect an identity provider",
+      "delete a SAML SSO connection",
+      "stop company sign-in through an IdP",
+    ],
+    keywords: ["idp"],
+  }),
   withSidebar({ title: "Remove an identity provider" }),
   Command.withDescription(
     "Remove a connection to an already added SSO identity provider. Removing the provider will prevent existing users from logging in. Please treat this command with care.",

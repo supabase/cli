@@ -85,6 +85,13 @@ addition against the original captures for `network-bans-get` (`mixed-denied`, `
 `env-denied`) and `network-bans-remove` (`mixed-denied`). The remaining stdout bytes, stderr,
 exit status and ordered requests must match. No other case has an allowance in these scenarios.
 
+## Approved backup restore failure difference (CLI-3407)
+
+For `backups-restore`, a resolved target appears in machine errors even when a legacy `-o` flag
+selects text rendering locally. For `{json,stream-json}/denied/{json,yaml}`, the verifier expects
+only the leading `target` field to be added to the historical error. Plain-text errors and errors
+before target resolution remain unchanged.
+
 ## Approved `migration new` difference (CLI-3118)
 
 The historical `migration new` capture stays unchanged. For `json/invalid-name` and

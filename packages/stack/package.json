@@ -34,7 +34,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-pg": "catalog:",
     "effect": "catalog:",
-    "jose": "^6.3.0"
+    "jose": "^6.3.1"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

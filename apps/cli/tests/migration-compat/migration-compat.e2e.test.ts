@@ -14,6 +14,7 @@ import { migrationNew } from "./migration-new.scenario.ts";
 import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
+import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
 import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
 import { inventoryVariants } from "./inventory-variants.scenario.ts";
@@ -184,6 +185,8 @@ for (const scenario of scenarios) {
               /^(json|stream-json)\/(mixed-denied|raw-env|env-denied)$/.test(testCase.name)) ||
             (scenario === networkBansRemove &&
               testCase.name === `${testCase.format}/mixed-denied`) ||
+            (scenario === backupsRestore &&
+              /^(json|stream-json)\/denied\/(json|yaml)$/.test(testCase.name)) ||
             (scenario === hostedInventory &&
               (testCase.name === "branches/denied/yaml-stream-json" ||
                 /^(branches|functions|secrets)\/env\/(json|stream-json)$/.test(testCase.name))) ||

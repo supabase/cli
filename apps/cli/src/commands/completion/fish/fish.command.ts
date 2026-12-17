@@ -8,6 +8,7 @@ import { CompletionNoDescriptionsFlagDef } from "../completion.flags.ts";
 import { completionFish } from "./fish.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   noDescriptions: CompletionNoDescriptionsFlagDef,
@@ -15,6 +16,12 @@ const config = {
 export type CompletionFishFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const completionFishCommand = Command.make("fish", config).pipe(
+  withSearchHints({
+    intents: [
+      "enable tab completion in the fish shell",
+      "add autocomplete to the fish completions folder",
+    ],
+  }),
   withSidebar({ title: "Generate fish script" }),
   Command.withDescription(
     "Generate the autocompletion script for the fish shell.\n\n" +

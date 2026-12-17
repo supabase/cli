@@ -20,6 +20,7 @@ import { stringSliceFlag } from "../../../command-internal/string-slice-flag.ts"
 import { validateOutputFormat } from "../../../telemetry/command-telemetry.ts";
 import { networkBansRemove } from "./remove.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
  * CSV-splits each occurrence (`--db-unban-ip=1.2.3.4,5.6.7.8` → two IPs) and appends across
@@ -53,6 +54,14 @@ export const networkBansRemoveDelivery = {
   },
 };
 export const networkBansRemoveCommand = Command.make("remove", config).pipe(
+  withSearchHints({
+    intents: [
+      "unblock an IP address that was banned",
+      "let my IP connect to the database again",
+      "lift a ban after too many failed login attempts",
+    ],
+    keywords: ["unban"],
+  }),
   Command.withDescription("Remove a network ban."),
   Command.withShortDescription("Remove a network ban"),
   withPermissions(

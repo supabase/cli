@@ -1,0 +1,329 @@
+{
+  "formatVersion": 1,
+  "noun": "sso",
+  "category": "Authentication",
+  "entries": [
+    {
+      "path": [
+        "sso"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage Single Sign-On (SSO) authentication",
+      "description": "Manage Single Sign-On (SSO) authentication for projects.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "set up SAML single sign-on for enterprise customers",
+          "connect a SAML identity provider to login",
+          "let company employees sign in with their identity provider"
+        ],
+        "keywords": [
+          "saml",
+          "idp"
+        ]
+      }
+    },
+    {
+      "path": [
+        "sso",
+        "add"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Add a new SSO identity provider",
+      "description": "Add and configure a new connection to a SSO identity provider to your Supabase project.",
+      "examples": [
+        {
+          "command": "supabase sso add --type saml --metadata-url 'https://...' --domains example.com --remote=mwjylndxudmiehsxhmmz",
+          "description": "Add a new SAML SSO provider"
+        }
+      ],
+      "flags": [
+        {
+          "name": "attribute-mapping-file",
+          "description": "File containing a JSON mapping between SAML attributes to custom JWT claims."
+        },
+        {
+          "name": "dedicated-scope",
+          "description": "Scope the SAML entity ID, metadata URL and ACS URL to this identity provider instead of the shared project-wide URLs.",
+          "hints": {
+            "intents": [
+              "use separate SAML entity ID per provider"
+            ],
+            "keywords": []
+          }
+        },
+        {
+          "name": "domains",
+          "description": "Comma separated list of email domains to associate with the added identity provider."
+        },
+        {
+          "name": "metadata-file",
+          "description": "File containing a SAML 2.0 Metadata XML document describing the identity provider."
+        },
+        {
+          "name": "metadata-url",
+          "description": "URL pointing to a SAML 2.0 Metadata XML document describing the identity provider."
+        },
+        {
+          "name": "name-id-format",
+          "description": "URI reference representing the classification of string-based identifier information.",
+          "choices": [
+            "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+            "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified",
+            "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
+            "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"
+          ]
+        },
+        {
+          "name": "skip-url-validation",
+          "description": "Skip local validation of the SAML 2.0 Metadata URL (HTTPS requirement, live GET probe, and UTF-8 body decode). Use in air-gapped CI where the IDP is not reachable from the build agent.",
+          "hints": {
+            "intents": [
+              "allow a metadata URL that fails validation"
+            ],
+            "keywords": []
+          }
+        },
+        {
+          "name": "type",
+          "aliases": [
+            "t"
+          ],
+          "description": "Type of identity provider (according to supported protocol).",
+          "choices": [
+            "saml"
+          ]
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "connect a new SAML identity provider",
+          "register an enterprise SSO connection with metadata XML",
+          "set up SAML login for a company email domain"
+        ],
+        "keywords": [
+          "saml",
+          "idp"
+        ]
+      }
+    },
+    {
+      "path": [
+        "sso",
+        "info"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Returns the SAML SSO settings required for the identity provider",
+      "description": "Returns all of the important SSO information necessary for your project to be registered with a SAML 2.0 compatible identity provider.",
+      "examples": [
+        {
+          "command": "supabase sso info --remote=mwjylndxudmiehsxhmmz",
+          "description": "Get SSO info for a project"
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "get the ACS URL and entity ID to give my identity provider",
+          "values to paste into my identity provider when configuring SAML",
+          "service provider details for SSO setup"
+        ],
+        "keywords": [
+          "acs url",
+          "entity id",
+          "sp metadata"
+        ]
+      }
+    },
+    {
+      "path": [
+        "sso",
+        "list"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "List all SSO identity providers",
+      "description": "List all SSO identity providers for a project.",
+      "examples": [
+        {
+          "command": "supabase sso list --remote=mwjylndxudmiehsxhmmz",
+          "description": "List all SSO providers for a project"
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see all configured SAML identity providers",
+          "which SSO connections does my project have"
+        ],
+        "keywords": [
+          "idp"
+        ]
+      }
+    },
+    {
+      "path": [
+        "sso",
+        "remove"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Remove an existing SSO identity provider",
+      "description": "Remove a connection to an already added SSO identity provider. Removing the provider will prevent existing users from logging in. Please treat this command with care.",
+      "examples": [
+        {
+          "command": "supabase sso remove b5ae62f9-ef1d-4f11-a02b-731c8bbb11e8 --remote=mwjylndxudmiehsxhmmz",
+          "description": "Remove an SSO provider by ID"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "provider-id",
+          "description": "The ID of the SSO identity provider to remove."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "disconnect an identity provider",
+          "delete a SAML SSO connection",
+          "stop company sign-in through an IdP"
+        ],
+        "keywords": [
+          "idp"
+        ]
+      }
+    },
+    {
+      "path": [
+        "sso",
+        "show"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show information about an SSO identity provider",
+      "description": "Provides the information about an established connection to an identity provider. You can use --metadata to obtain the raw SAML 2.0 Metadata XML document stored in your project's configuration.",
+      "examples": [
+        {
+          "command": "supabase sso show b5ae62f9-ef1d-4f11-a02b-731c8bbb11e8 --remote=mwjylndxudmiehsxhmmz",
+          "description": "Show SSO provider details"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "provider-id",
+          "description": "The ID of the SSO identity provider to show."
+        }
+      ],
+      "flags": [
+        {
+          "name": "metadata",
+          "description": "Show SAML 2.0 XML Metadata only"
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see details of one SAML identity provider",
+          "download the SAML metadata XML of a provider",
+          "inspect an SSO connection by id"
+        ],
+        "keywords": [
+          "saml",
+          "xml"
+        ]
+      }
+    },
+    {
+      "path": [
+        "sso",
+        "update"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Update information about an SSO identity provider",
+      "description": "Update the configuration settings of a already added SSO identity provider.",
+      "examples": [
+        {
+          "command": "supabase sso update b5ae62f9-ef1d-4f11-a02b-731c8bbb11e8 --add-domains example.com --remote=mwjylndxudmiehsxhmmz",
+          "description": "Update an SSO provider's domains"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "provider-id",
+          "description": "The ID of the SSO identity provider to update."
+        }
+      ],
+      "flags": [
+        {
+          "name": "add-domains",
+          "description": "Add this comma separated list of email domains to the identity provider."
+        },
+        {
+          "name": "attribute-mapping-file",
+          "description": "File containing a JSON mapping between SAML attributes to custom JWT claims."
+        },
+        {
+          "name": "domains",
+          "description": "Replace domains with this comma separated list of email domains."
+        },
+        {
+          "name": "metadata-file",
+          "description": "File containing a SAML 2.0 Metadata XML document describing the identity provider."
+        },
+        {
+          "name": "metadata-url",
+          "description": "URL pointing to a SAML 2.0 Metadata XML document describing the identity provider."
+        },
+        {
+          "name": "name-id-format",
+          "description": "URI reference representing the classification of string-based identifier information.",
+          "choices": [
+            "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+            "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified",
+            "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
+            "urn:oasis:names:tc:SAML:2.0:nameid-format:transient"
+          ]
+        },
+        {
+          "name": "remove-domains",
+          "description": "Remove this comma separated list of email domains from the identity provider."
+        },
+        {
+          "name": "skip-url-validation",
+          "description": "Skip local validation of the SAML 2.0 Metadata URL (HTTPS requirement, live GET probe, and UTF-8 body decode). Use in air-gapped CI where the IDP is not reachable from the build agent."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "change SAML provider metadata or email domains",
+          "refresh identity provider metadata from a file or URL",
+          "edit attribute mapping for an SSO connection"
+        ],
+        "keywords": [
+          "saml",
+          "idp"
+        ]
+      }
+    }
+  ]
+}

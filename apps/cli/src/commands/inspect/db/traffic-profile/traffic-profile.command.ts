@@ -12,11 +12,20 @@ import {
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const inspectDbTrafficProfileCommand = Command.make(
   "traffic-profile",
   INSPECT_DB_FLAGS,
 ).pipe(
+  withSearchHints({
+    intents: [
+      "see which tables are read heavy or write heavy",
+      "understand table read/write workload",
+      "analyze table I/O patterns",
+    ],
+    keywords: ["read write ratio", "workload"],
+  }),
   withSidebar({ title: "Show read / write activity ratio for tables" }),
   Command.withDescription(
     "Show read/write activity ratio for tables based on block I/O operations.",

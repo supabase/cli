@@ -1,0 +1,106 @@
+{
+  "formatVersion": 1,
+  "noun": "notebooks",
+  "category": "Notebooks",
+  "entries": [
+    {
+      "path": [
+        "notebooks"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage Supabase notebooks",
+      "description": "Manage Supabase notebooks: SQL and markdown cells stored with your project, kept in supabase/notebooks/<name>.json.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "work with SQL notebooks from the dashboard",
+          "sync notebooks between project and local files",
+          "version control my SQL and markdown notebooks"
+        ],
+        "keywords": [
+          "notebook"
+        ]
+      }
+    },
+    {
+      "path": [
+        "notebooks",
+        "pull"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Pull notebooks from Supabase",
+      "description": "Write the linked Supabase project's notebooks into supabase/notebooks. Without a notebook id, existing local files are preserved and only missing notebooks are written.",
+      "examples": [
+        {
+          "command": "supabase notebooks pull",
+          "description": "Pull every notebook from the linked project"
+        },
+        {
+          "command": "supabase notebooks pull 44444444-4444-4444-8444-444444444444",
+          "description": "Replace the local copy of one notebook by id"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "Notebook id",
+          "description": "UUID of the notebook to replace locally. Pulls only locally missing notebooks if omitted."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "download notebooks from the project to local files",
+          "fetch dashboard notebooks into my repo",
+          "save a hosted notebook to disk"
+        ],
+        "keywords": [
+          "download notebook"
+        ]
+      }
+    },
+    {
+      "path": [
+        "notebooks",
+        "push"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Push notebooks to Supabase",
+      "description": "Write supabase/notebooks into the linked Supabase project. If no notebook name is provided, pushes all of them and asks what to do about project notebooks the directory does not have.",
+      "examples": [
+        {
+          "command": "supabase notebooks push",
+          "description": "Push every notebook in supabase/notebooks to the linked project"
+        },
+        {
+          "command": "supabase notebooks push sales-dashboard",
+          "description": "Push a single notebook by name"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "Notebook name",
+          "description": "Name of the notebook to push. Pushes all if omitted."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "upload local notebooks to the project",
+          "publish my edited notebook files to the dashboard",
+          "sync notebooks from disk to hosted project"
+        ],
+        "keywords": [
+          "upload notebook"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,330 @@
+{
+  "formatVersion": 1,
+  "noun": "branches",
+  "category": "Branches",
+  "entries": [
+    {
+      "path": [
+        "branches"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage preview branches",
+      "description": "Manage Supabase preview branches.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "work with isolated preview environments of the project",
+          "git-based database branching"
+        ],
+        "keywords": [
+          "preview",
+          "environments"
+        ]
+      }
+    },
+    {
+      "path": [
+        "branches",
+        "create"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Create a preview branch",
+      "description": "Create a preview branch for the linked project.",
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Name for the new branch."
+        }
+      ],
+      "flags": [
+        {
+          "name": "git-branch",
+          "description": "Associate a git branch with the new preview branch."
+        },
+        {
+          "name": "notify-url",
+          "description": "URL to notify when branch is active healthy."
+        },
+        {
+          "name": "persistent",
+          "description": "Whether to create a persistent branch."
+        },
+        {
+          "name": "region",
+          "description": "Select a region to deploy the branch database.",
+          "choices": [
+            "ap-east-1",
+            "ap-northeast-1",
+            "ap-northeast-2",
+            "ap-south-1",
+            "ap-southeast-1",
+            "ap-southeast-2",
+            "ca-central-1",
+            "eu-central-1",
+            "eu-central-2",
+            "eu-north-1",
+            "eu-west-1",
+            "eu-west-2",
+            "eu-west-3",
+            "sa-east-1",
+            "us-east-1",
+            "us-east-2",
+            "us-west-1",
+            "us-west-2"
+          ]
+        },
+        {
+          "name": "size",
+          "description": "Select a desired instance size for the branch database.",
+          "choices": [
+            "large",
+            "medium",
+            "micro",
+            "12xlarge",
+            "16xlarge",
+            "24xlarge",
+            "24xlarge_high_memory",
+            "24xlarge_optimized_cpu",
+            "24xlarge_optimized_memory",
+            "2xlarge",
+            "48xlarge",
+            "48xlarge_high_memory",
+            "48xlarge_optimized_cpu",
+            "48xlarge_optimized_memory",
+            "4xlarge",
+            "8xlarge",
+            "small",
+            "xlarge"
+          ]
+        },
+        {
+          "name": "with-data",
+          "description": "Whether to clone production data to the branch database."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "spin up a preview branch for my feature work",
+          "make a branch database with a copy of production data",
+          "create a persistent branch in a chosen region and size"
+        ],
+        "keywords": [
+          "preview",
+          "branching",
+          "git branch",
+          "with data"
+        ]
+      }
+    },
+    {
+      "path": [
+        "branches",
+        "delete"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Delete a preview branch",
+      "description": "Delete a preview branch by its name or ID.",
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Branch name or ID to delete."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "remove a preview branch I no longer need",
+          "tear down a preview environment",
+          "clean up old branches"
+        ],
+        "keywords": [
+          "remove branch",
+          "destroy"
+        ]
+      }
+    },
+    {
+      "path": [
+        "branches",
+        "get"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Retrieve details of a preview branch",
+      "description": "Retrieve details of the specified preview branch.\n\nNote: For the main branch, password-dependent fields (POSTGRES_URL, POSTGRES_URL_NON_POOLING) are not populated because production database credentials are not retrievable via API.",
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Branch name or ID."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see connection details and status of one preview branch",
+          "get the database url or keys for a branch",
+          "inspect a single branch"
+        ],
+        "keywords": [
+          "connection string",
+          "postgres url",
+          "branch details"
+        ]
+      }
+    },
+    {
+      "path": [
+        "branches",
+        "list"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "List all preview branches",
+      "description": "List all preview branches of the linked project.",
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see all my preview branches",
+          "show which branches exist and their status",
+          "find a branch id or name"
+        ],
+        "keywords": [
+          "show branches"
+        ]
+      }
+    },
+    {
+      "path": [
+        "branches",
+        "pause"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Pause a preview branch",
+      "description": "Pause a preview branch.",
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Branch name or ID to pause."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "pause a preview branch I am not using",
+          "suspend a preview environment",
+          "put a branch to sleep"
+        ],
+        "keywords": [
+          "suspend",
+          "hibernate"
+        ]
+      }
+    },
+    {
+      "path": [
+        "branches",
+        "unpause"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Unpause a preview branch",
+      "description": "Unpause a preview branch.",
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Branch name or ID to unpause."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "wake up a paused preview branch",
+          "resume a suspended preview environment",
+          "bring a branch back online"
+        ],
+        "keywords": [
+          "resume",
+          "wake"
+        ]
+      }
+    },
+    {
+      "path": [
+        "branches",
+        "update"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Update a preview branch",
+      "description": "Update a preview branch by its name or ID.",
+      "arguments": [
+        {
+          "name": "name",
+          "description": "Branch name or ID to update."
+        }
+      ],
+      "flags": [
+        {
+          "name": "git-branch",
+          "description": "Change the associated git branch."
+        },
+        {
+          "name": "name",
+          "description": "Rename the preview branch."
+        },
+        {
+          "name": "notify-url",
+          "description": "URL to notify when branch is active healthy."
+        },
+        {
+          "name": "persistent",
+          "description": "Switch between ephemeral and persistent branch."
+        },
+        {
+          "name": "status",
+          "description": "Override the current branch status.",
+          "choices": [
+            "RUNNING_MIGRATIONS",
+            "MIGRATIONS_PASSED",
+            "MIGRATIONS_FAILED",
+            "FUNCTIONS_DEPLOYED",
+            "FUNCTIONS_FAILED"
+          ]
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "rename a preview branch or change its settings",
+          "change the git branch linked to a preview branch",
+          "make a branch persistent"
+        ],
+        "keywords": [
+          "rename",
+          "persistent",
+          "edit branch"
+        ]
+      }
+    }
+  ]
+}

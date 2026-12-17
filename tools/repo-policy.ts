@@ -201,6 +201,7 @@ const V3_RESULT_ENCODE = /\bonV3ResultEncode\b/;
 const V3_RESULT_ENCODE_CALLERS: ReadonlySet<string> = new Set([
   "apps/cli/src/command-internal/command-executor.ts",
   "apps/cli/src/commands/backups/list/list.command.ts",
+  "apps/cli/src/commands/backups/restore/restore.command.ts",
   "apps/cli/src/commands/branches/list/list.command.ts",
   "apps/cli/src/commands/functions/list/list.command.ts",
   "apps/cli/src/commands/logs/logs.sources.ts",
@@ -210,6 +211,7 @@ const V3_RESULT_ENCODE_CALLERS: ReadonlySet<string> = new Set([
   "apps/cli/src/commands/network-bans/remove/remove.command.ts",
   "apps/cli/src/commands/projects/api-keys/api-keys.command.ts",
   "apps/cli/src/commands/projects/create/create.command.ts",
+  "apps/cli/src/commands/projects/delete/delete.command.ts",
   "apps/cli/src/commands/projects/list/list.command.ts",
   "apps/cli/src/commands/secrets/list/list.command.ts",
   "apps/cli/src/commands/services/services.command.ts",
