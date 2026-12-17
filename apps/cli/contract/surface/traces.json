@@ -1,0 +1,50 @@
+{
+  "formatVersion": 1,
+  "noun": "traces",
+  "gates": [
+    {
+      "feature": "traces",
+      "enable": "Set `experimental.traces.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_TRACES_ENABLED=1."
+    }
+  ],
+  "entries": [
+    {
+      "path": [
+        "traces"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Look up a trace and print its spans (experimental)",
+      "description": "Look up a trace by ID and print its spans. This command is experimental and in closed alpha. Its output might change.",
+      "examples": [
+        {
+          "command": "supabase traces --trace-id 4bf92f3577b34da6a3ce929d0e0e4736",
+          "description": "Look up a trace by ID and print its spans"
+        }
+      ],
+      "flags": [
+        {
+          "name": "trace-id",
+          "description": "The ID of the trace to look up, as 32 lowercase hexadecimal characters (W3C Trace Context format). Trace search is unavailable."
+        }
+      ],
+      "target": "hosted",
+      "stability": "experimental",
+      "gate": "traces",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "look up a trace by its trace ID",
+          "see the spans and durations of one request trace",
+          "find which service was slow in a trace"
+        ],
+        "keywords": [
+          "span",
+          "trace id",
+          "latency",
+          "w3c"
+        ]
+      }
+    }
+  ]
+}

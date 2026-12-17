@@ -1,0 +1,243 @@
+{
+  "formatVersion": 1,
+  "noun": "storage",
+  "category": "Storage",
+  "entries": [
+    {
+      "path": [
+        "storage"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage Supabase Storage objects",
+      "description": "Manage Supabase Storage objects.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "list, copy, move and delete files in storage from the terminal",
+          "upload, download and delete storage objects",
+          "work with storage like a filesystem"
+        ],
+        "keywords": [
+          "bucket",
+          "files",
+          "ss://"
+        ]
+      }
+    },
+    {
+      "path": [
+        "storage",
+        "cp"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Copy objects from src to dst path",
+      "description": "Copy objects from src to dst path.",
+      "examples": [
+        {
+          "command": "supabase storage cp readme.md ss:///bucket/readme.md",
+          "description": "Upload a local file to storage"
+        },
+        {
+          "command": "supabase storage cp -r docs ss:///bucket/docs",
+          "description": "Upload a directory recursively to storage"
+        },
+        {
+          "command": "supabase storage cp -r ss:///bucket/docs .",
+          "description": "Download a directory from storage"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "src",
+          "description": "Source path to copy from."
+        },
+        {
+          "name": "dst",
+          "description": "Destination path to copy to."
+        }
+      ],
+      "flags": [
+        {
+          "name": "cache-control",
+          "description": "Custom Cache-Control header for HTTP upload."
+        },
+        {
+          "name": "content-type",
+          "description": "Custom Content-Type header for HTTP upload."
+        },
+        {
+          "name": "jobs",
+          "aliases": [
+            "j"
+          ],
+          "description": "Maximum number of parallel jobs."
+        },
+        {
+          "name": "recursive",
+          "aliases": [
+            "r"
+          ],
+          "description": "Recursively copy a directory."
+        }
+      ],
+      "target": "selectable",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "upload a local file to a storage bucket",
+          "download files from storage to my machine",
+          "copy a folder to or from a bucket"
+        ],
+        "keywords": [
+          "upload",
+          "download",
+          "put"
+        ]
+      }
+    },
+    {
+      "path": [
+        "storage",
+        "ls"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "List objects by path prefix",
+      "description": "List objects by path prefix.",
+      "examples": [
+        {
+          "command": "supabase storage ls ss:///bucket/docs",
+          "description": "List objects at a storage path"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "path",
+          "description": "Storage path to list (e.g. ss:///bucket/docs)."
+        }
+      ],
+      "flags": [
+        {
+          "name": "recursive",
+          "aliases": [
+            "r"
+          ],
+          "description": "Recursively list a directory."
+        }
+      ],
+      "target": "selectable",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "list files in a storage bucket",
+          "browse buckets and folders",
+          "see what is stored in a bucket"
+        ],
+        "keywords": [
+          "list files",
+          "dir",
+          "bucket"
+        ]
+      }
+    },
+    {
+      "path": [
+        "storage",
+        "mv"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Move objects from src to dst path",
+      "description": "Move objects from src to dst path.",
+      "examples": [
+        {
+          "command": "supabase storage mv -r ss:///bucket/docs ss:///bucket/www/docs",
+          "description": "Recursively move a directory within storage"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "src",
+          "description": "Source path to move from."
+        },
+        {
+          "name": "dst",
+          "description": "Destination path to move to."
+        }
+      ],
+      "flags": [
+        {
+          "name": "recursive",
+          "aliases": [
+            "r"
+          ],
+          "description": "Recursively move a directory."
+        }
+      ],
+      "target": "selectable",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "rename a storage file",
+          "move a file to another path in the same bucket"
+        ],
+        "keywords": [
+          "rename"
+        ]
+      }
+    },
+    {
+      "path": [
+        "storage",
+        "rm"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Remove objects by file path",
+      "description": "Remove objects by file path.",
+      "examples": [
+        {
+          "command": "supabase storage rm -r ss:///bucket/docs",
+          "description": "Recursively remove a directory from storage"
+        },
+        {
+          "command": "supabase storage rm ss:///bucket/docs/example.md ss:///bucket/readme.md",
+          "description": "Remove multiple files from storage"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "file",
+          "description": "File paths to remove."
+        }
+      ],
+      "flags": [
+        {
+          "name": "recursive",
+          "aliases": [
+            "r"
+          ],
+          "description": "Recursively remove a directory."
+        }
+      ],
+      "target": "selectable",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "delete files from a storage bucket",
+          "remove a folder of storage objects"
+        ],
+        "keywords": [
+          "delete file"
+        ]
+      }
+    }
+  ]
+}

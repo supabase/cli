@@ -32,6 +32,8 @@
     "generate": "bun scripts/generate-embedded-content.ts",
     "docs:spec": "bun scripts/generate-docs-spec.ts",
     "docs:sidebar": "bun scripts/generate-docs-sidebar.ts",
+    "surface:check": "bun scripts/generate-search-surface.ts --check",
+    "surface:generate": "bun scripts/generate-search-surface.ts",
     "schemas:generate": "bun scripts/generate-schemas.ts",
     "search:hints:lint": "bun scripts/command-search-hint-lint.ts",
     "dev": "node --conditions=@supabase/source src/main.ts",

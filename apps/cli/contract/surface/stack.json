@@ -1,0 +1,518 @@
+{
+  "formatVersion": 1,
+  "noun": "stack",
+  "gates": [
+    {
+      "feature": "stack",
+      "enable": "Set `experimental.stack.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_STACK_ENABLED=1."
+    }
+  ],
+  "entries": [
+    {
+      "path": [
+        "stack"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage experimental local stacks",
+      "description": "Manage an experimental, unstable local Supabase stack with the new backend. This command is excluded from the CLI compatibility promise.",
+      "stability": "experimental",
+      "gate": "stack",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "keep several named local environments side by side",
+          "try the experimental local runtime on Docker, Podman or native",
+          "pin which versions of local services a project uses"
+        ],
+        "keywords": [
+          "runtime",
+          "podman",
+          "native",
+          "lockfile",
+          "worktree"
+        ]
+      }
+    },
+    {
+      "path": [
+        "stack",
+        "destroy"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Destroy a managed local stack",
+      "description": "Permanently destroy a managed local stack and its owned data and Storage uploads.",
+      "examples": [
+        {
+          "command": "supabase stack destroy --stack feature-a --yes",
+          "description": "Permanently destroy the feature-a stack"
+        },
+        {
+          "command": "supabase stack destroy --stack 019532ab --stack 019532cd --yes",
+          "description": "Permanently destroy multiple stacks by id or unique id prefix"
+        }
+      ],
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Destroy a stack by name, else by ID or unique ID prefix; repeat to select several. A full ID, such as a container's com.supabase.stack label, also selects the containers a deleted stack left behind. Defaults to SUPABASE_STACK, else the current project stack."
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "gate": "stack",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "delete a local stack and all of its data",
+          "wipe a named stack including its storage uploads",
+          "get rid of a stack I no longer need"
+        ],
+        "keywords": [
+          "delete",
+          "remove",
+          "wipe",
+          "data"
+        ]
+      }
+    },
+    {
+      "path": [
+        "stack",
+        "install"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Resolve and download local stack artifacts",
+      "description": "Resolve the local service versions in supabase/supabase.lock and download everything the lock pins for the chosen runtime, without creating or starting a stack. A missing or out-of-date lock is resolved and written; --frozen (or CI with an existing lock) fails instead.",
+      "examples": [
+        {
+          "command": "supabase stack install",
+          "description": "Resolve the lock and download artifacts for the available runtime"
+        },
+        {
+          "command": "supabase stack install --frozen --runtime native",
+          "description": "Download the locked native archives, failing if the lock is stale"
+        }
+      ],
+      "flags": [
+        {
+          "name": "frozen",
+          "description": "Fail instead of updating supabase/supabase.lock when it is missing or out of date with the project config file. Implied when CI is set and the lock exists."
+        },
+        {
+          "name": "runtime",
+          "description": "Runtime to download artifacts for. auto selects Docker, then Podman, then native, based on what is available. native downloads archives; docker and podman pull images.",
+          "choices": [
+            "auto",
+            "docker",
+            "podman",
+            "native"
+          ]
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "gate": "stack",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "download local service images or archives ahead of time",
+          "resolve the lock file without starting anything",
+          "fail CI when supabase.lock is stale"
+        ],
+        "keywords": [
+          "download",
+          "pull",
+          "prefetch",
+          "lockfile",
+          "artifacts",
+          "frozen"
+        ]
+      }
+    },
+    {
+      "path": [
+        "stack",
+        "list"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "List managed local stacks",
+      "description": "List persisted managed local Supabase stacks.",
+      "target": "local-only",
+      "stability": "experimental",
+      "gate": "stack",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see every local stack on this machine",
+          "find the name or id of a stack",
+          "which projects and branches have a stack"
+        ],
+        "keywords": [
+          "inventory",
+          "registry",
+          "stacks",
+          "ids"
+        ]
+      }
+    },
+    {
+      "path": [
+        "stack",
+        "outdated"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show locked service versions with newer releases",
+      "description": "Report, for each service in supabase/supabase.lock, the release supabase stack update would lock instead, this CLI's bundled pin, and whether the entry is out of date with the project config file. Read-only: it writes nothing and downloads no artifacts.",
+      "examples": [
+        {
+          "command": "supabase stack outdated",
+          "description": "List what supabase stack update would change"
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "gate": "stack",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check if locked service versions have newer releases",
+          "preview what a version update would change",
+          "see whether supabase.lock is behind the config"
+        ],
+        "keywords": [
+          "newer",
+          "versions",
+          "lockfile",
+          "stale",
+          "pins"
+        ]
+      }
+    },
+    {
+      "path": [
+        "stack",
+        "prune"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Destroy stacks whose project directory no longer exists",
+      "description": "Permanently destroy managed local stacks whose project directory no longer exists, such as those of deleted worktrees or moved directories, with their owned data and Storage uploads. A directory on an unmounted drive counts as missing, so check with --dry-run first.",
+      "examples": [
+        {
+          "command": "supabase stack prune --dry-run",
+          "description": "List the stacks whose project directory no longer exists"
+        },
+        {
+          "command": "supabase stack prune --yes",
+          "description": "Permanently destroy every stack whose project directory no longer exists, without a prompt"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "description": "List the stacks whose project directory no longer exists without destroying them.",
+          "hints": {
+            "intents": [
+              "preview orphaned stacks before deleting them"
+            ],
+            "keywords": [
+              "dry-run"
+            ]
+          }
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "gate": "stack",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "clean up stacks left behind by deleted worktrees",
+          "remove stacks whose project folder is gone"
+        ],
+        "keywords": [
+          "orphan",
+          "stale",
+          "cleanup",
+          "worktree"
+        ]
+      }
+    },
+    {
+      "path": [
+        "stack",
+        "restart"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Restart a managed local stack",
+      "description": "Restart an existing managed local Supabase stack using its saved configuration, including the previous start's service selection and activation policy. Project config changes are not applied.",
+      "examples": [
+        {
+          "command": "supabase stack restart",
+          "description": "Restart the current project stack"
+        }
+      ],
+      "flags": [
+        {
+          "name": "stack",
+          "description": "Restart a stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "gate": "stack",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "restart a stack with its previously saved settings",
+          "reboot a stack without re-reading project config",
+          "bounce the current project's stack"
+        ],
+        "keywords": [
+          "reboot",
+          "bounce",
+          "saved-config"
+        ]
+      }
+    },
+    {
+      "path": [
+        "stack",
+        "start"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Start a managed local stack",
+      "description": "Create or resume a managed local Supabase stack using the project config file when present. Without a config file, default settings are used and no file is created. For a new stack, auto selects Docker when its engine is reachable, then Podman, then native on supported platforms; the choice is persisted for that stack. Explicit runtime choices are honored. Values support explicit env(NAME) references and automatic SUPABASE_* overrides.",
+      "examples": [
+        {
+          "command": "supabase stack start",
+          "description": "Start the current project stack"
+        },
+        {
+          "command": "supabase stack start --stack feature-a --runtime docker",
+          "description": "Start a named Docker stack"
+        }
+      ],
+      "flags": [
+        {
+          "name": "eager",
+          "description": "Activate all enabled capabilities before returning and disable automatic idle stops.",
+          "hints": {
+            "intents": [
+              "start every service now instead of on first request",
+              "keep services from stopping when idle"
+            ],
+            "keywords": [
+              "lazy",
+              "idle",
+              "warm",
+              "wake"
+            ]
+          }
+        },
+        {
+          "name": "exclude",
+          "aliases": [
+            "x"
+          ],
+          "description": "Capabilities to leave disabled. [rest, auth, realtime, storage, functions, studio, mail, analytics, pooler]"
+        },
+        {
+          "name": "frozen",
+          "description": "Fail instead of updating supabase/supabase.lock when it is missing or out of date with the project config file. Implied when CI is set and the lock exists."
+        },
+        {
+          "name": "preparation",
+          "description": "Artifact preparation policy.",
+          "choices": [
+            "background",
+            "on-demand"
+          ]
+        },
+        {
+          "name": "runtime",
+          "description": "Runtime to use for a new stack. auto selects Docker, then Podman, then native, based on what is available.",
+          "choices": [
+            "auto",
+            "docker",
+            "podman",
+            "native"
+          ]
+        },
+        {
+          "name": "stack",
+          "description": "Open the stack with this name, else by ID or unique ID prefix; a new stack takes this name (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "gate": "stack",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "create a named local stack for this project",
+          "choose Docker, Podman or native to run local services",
+          "start a separate stack per branch or worktree"
+        ],
+        "keywords": [
+          "create",
+          "resume",
+          "runtime",
+          "podman",
+          "native",
+          "named"
+        ]
+      }
+    },
+    {
+      "path": [
+        "stack",
+        "status"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show stack status",
+      "description": "Show the state of a managed local Supabase stack.",
+      "examples": [
+        {
+          "command": "supabase stack status",
+          "description": "Show the current project stack"
+        },
+        {
+          "command": "supabase stack status --stack feature-a",
+          "description": "Show a named stack"
+        },
+        {
+          "command": "supabase stack status --env --output-format text > .env.local",
+          "description": "Export connection variables as dotenv"
+        }
+      ],
+      "flags": [
+        {
+          "name": "env",
+          "description": "Export connection URLs and credentials as environment variables."
+        },
+        {
+          "name": "override-name",
+          "description": "Rename an exported variable: API_URL=NEXT_PUBLIC_SUPABASE_URL (requires --env)."
+        },
+        {
+          "name": "stack",
+          "description": "Inspect a stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "gate": "stack",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check whether a named stack is ready",
+          "export local URLs and keys to a .env file",
+          "see if a stack drifted from its config"
+        ],
+        "keywords": [
+          "readiness",
+          "drift",
+          "endpoints",
+          "dotenv",
+          "env",
+          "keys"
+        ]
+      }
+    },
+    {
+      "path": [
+        "stack",
+        "stop"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Stop a managed local stack",
+      "description": "Stop a managed local Supabase stack while preserving its data.",
+      "examples": [
+        {
+          "command": "supabase stack stop --stack feature-a",
+          "description": "Stop the existing feature-a stack"
+        }
+      ],
+      "flags": [
+        {
+          "name": "all",
+          "description": "Stop every readable managed stack."
+        },
+        {
+          "name": "stack",
+          "description": "Stop a stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "gate": "stack",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "stop a named stack but keep its data",
+          "shut down every local stack at once",
+          "stop a stack by its name or ID prefix"
+        ],
+        "keywords": [
+          "halt",
+          "shutdown",
+          "preserve"
+        ]
+      }
+    },
+    {
+      "path": [
+        "stack",
+        "update"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Update locked local service versions",
+      "description": "Re-resolve the named local service versions (all when none are named) in supabase/supabase.lock, even when their entries are up to date: a release specifier moves to its newest published revision, a bundled entry to this CLI's pin, and an exact revision stays. A linked entry re-probes the linked project or branch, which needs a login, and observed or published versions are retried. Nothing is downloaded; supabase start and supabase stack install fetch what the lock names.",
+      "examples": [
+        {
+          "command": "supabase stack update",
+          "description": "Move every service to what its specifier now resolves to"
+        },
+        {
+          "command": "supabase stack update auth studio",
+          "description": "Update only auth and studio"
+        }
+      ],
+      "arguments": [
+        {
+          "name": "service",
+          "description": "Services to update; every service when omitted. One of: database, rest, auth, realtime, storage, imgproxy, functions, studio, pgmeta, mail, analytics, pooler."
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "gate": "stack",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "bump locked service versions to their newest release",
+          "re-resolve the version of just auth or studio",
+          "refresh supabase.lock without downloading"
+        ],
+        "keywords": [
+          "lockfile",
+          "versions",
+          "upgrade",
+          "bump",
+          "pins"
+        ]
+      }
+    }
+  ]
+}

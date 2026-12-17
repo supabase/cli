@@ -32,6 +32,12 @@
     "api-commands:check": {
       "cache": false
     },
+    "surface:check": {
+      "cache": false
+    },
+    "surface:generate": {
+      "cache": false
+    },
     "knip:check": {
       "cache": false
     },

@@ -9,6 +9,7 @@ import {
   type OperationEntry,
   withCondition,
 } from "../../command-internal/command-permissions/model.ts";
+import { withApiOperation } from "../../command-internal/api-operation.ts";
 import { type SearchHintsInput, withSearchHints } from "../../command-internal/search-hints.ts";
 import { parseDuration } from "../../command-internal/duration.ts";
 import { GLOBAL_OUTPUT_FORMATS, OutputFlag } from "../../command-internal/global-flags.ts";
@@ -387,6 +388,7 @@ const leafOf = (entry: ApiCommandEntry) => {
       ),
     ),
     withTargetPolicy({ group: "hosted", consent: entry.readOnly ? "none" : "no" }),
+    withApiOperation(entry.operationId),
   );
   return entry.searchHints === undefined ? leaf : leaf.pipe(withSearchHints(entry.searchHints));
 };

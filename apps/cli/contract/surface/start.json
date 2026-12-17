@@ -1,0 +1,136 @@
+{
+  "formatVersion": 1,
+  "noun": "start",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "start"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Start local Supabase stack",
+      "description": "Start containers for Supabase local development.",
+      "flags": [
+        {
+          "name": "exclude",
+          "aliases": [
+            "x"
+          ],
+          "description": "Names of containers to not start. [gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor]"
+        },
+        {
+          "name": "ignore-health-check",
+          "description": "Ignore unhealthy services and exit 0"
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "legacy",
+      "hints": {
+        "intents": [
+          "boot the local development stack",
+          "spin up local postgres, auth, storage and studio",
+          "launch docker containers for local dev"
+        ],
+        "keywords": [
+          "docker",
+          "localhost"
+        ]
+      }
+    },
+    {
+      "path": [
+        "start"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Start the local Supabase stack",
+      "description": "Create or resume a managed local Supabase stack using the project config file when present. Without a config file, default settings are used and no file is created. For a new stack, auto selects Docker when its engine is reachable, then Podman, then native on supported platforms; the choice is persisted for that stack. Explicit runtime choices are honored. Values support explicit env(NAME) references and automatic SUPABASE_* overrides.",
+      "examples": [
+        {
+          "command": "supabase start",
+          "description": "Start the current project stack"
+        },
+        {
+          "command": "supabase start --stack feature-a --runtime docker",
+          "description": "Start a named Docker stack"
+        }
+      ],
+      "flags": [
+        {
+          "name": "eager",
+          "description": "Activate all enabled capabilities before returning and disable automatic idle stops.",
+          "hints": {
+            "intents": [
+              "start every service now instead of on first request",
+              "keep services from stopping when idle"
+            ],
+            "keywords": [
+              "lazy",
+              "idle",
+              "warm",
+              "wake"
+            ]
+          }
+        },
+        {
+          "name": "exclude",
+          "aliases": [
+            "x"
+          ],
+          "description": "Capabilities to leave disabled. [rest, auth, realtime, storage, functions, studio, mail, analytics, pooler]"
+        },
+        {
+          "name": "frozen",
+          "description": "Fail instead of updating supabase/supabase.lock when it is missing or out of date with the project config file. Implied when CI is set and the lock exists."
+        },
+        {
+          "name": "preparation",
+          "description": "Artifact preparation policy.",
+          "choices": [
+            "background",
+            "on-demand"
+          ]
+        },
+        {
+          "name": "runtime",
+          "description": "Runtime to use for a new stack. auto selects Docker, then Podman, then native, based on what is available.",
+          "choices": [
+            "auto",
+            "docker",
+            "podman",
+            "native"
+          ]
+        },
+        {
+          "name": "stack",
+          "description": "Open the stack with this name, else by ID or unique ID prefix; a new stack takes this name (defaults to SUPABASE_STACK, else the current project stack)."
+        }
+      ],
+      "target": "local-only",
+      "stability": "experimental",
+      "selection": "stack",
+      "hints": {
+        "intents": [
+          "boot the local development stack",
+          "spin up local postgres, auth, storage and studio",
+          "launch docker containers for local dev",
+          "create a named local stack for this project",
+          "choose Docker, Podman or native to run local services",
+          "start a separate stack per branch or worktree"
+        ],
+        "keywords": [
+          "docker",
+          "localhost",
+          "create",
+          "resume",
+          "runtime",
+          "podman",
+          "native",
+          "named"
+        ]
+      }
+    }
+  ]
+}

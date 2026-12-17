@@ -5,6 +5,7 @@
     "apps/cli/src/**/*.generated.ts",
     "apps/cli-e2e/fixtures/",
     "apps/cli/schemas/",
+    "apps/cli/contract/surface/*.json",
     "apps/cli/tests/migration-compat/db-advisors.baseline.json",
     "apps/cli/tests/migration-compat/db-lint.baseline.json",
     "apps/cli/tests/migration-compat/migration-history-database.baseline.json",
