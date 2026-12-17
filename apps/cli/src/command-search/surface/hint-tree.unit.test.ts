@@ -1,5 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
+import openApiSpec from "@supabase/api/openapi.json";
 import { Option } from "effect";
+import { apiCommands } from "../../commands/api/generated.ts";
 import type { SearchHints } from "../../command-internal/search-hints.ts";
 import { allFeaturesRoot, hintedCommands, type StackBackend } from "./hint-tree.ts";
 
@@ -108,5 +110,33 @@ describe.each(BACKENDS)("search hints on the %s backend tree", (backend) => {
     expect(byPath("logs")).toMatchObject({ hasSubcommands: true, runnable: true });
     expect(byPath("db")).toMatchObject({ hasSubcommands: true, runnable: false });
     expect(byPath("db dump")).toMatchObject({ hasSubcommands: false, runnable: true });
+  });
+
+  it("gives each generated command the x-search-hints of its operation", () => {
+    const authored = new Map<string, unknown>(
+      Object.values(openApiSpec.paths).flatMap((pathItem) =>
+        Object.values(pathItem).flatMap((operation) =>
+          typeof operation === "object" && operation !== null && "operationId" in operation
+            ? [[String(operation.operationId), Reflect.get(operation, "x-search-hints")] as const]
+            : [],
+        ),
+      ),
+    );
+    const mismatches = apiCommands.flatMap(({ command, operationId }) => {
+      const expected = authored.get(operationId) as
+        | { readonly intents: ReadonlyArray<string>; readonly keywords?: ReadonlyArray<string> }
+        | undefined;
+      const actual = commands.find(({ path }) => path === command.join(" "))?.hints;
+      return expected !== undefined &&
+        actual !== undefined &&
+        Option.isSome(actual) &&
+        JSON.stringify(actual.value) ===
+          JSON.stringify({ intents: expected.intents, keywords: expected.keywords ?? [] })
+        ? []
+        : [command.join(" ")];
+    });
+
+    expect(apiCommands.length).toBeGreaterThan(10);
+    expect(mismatches).toEqual([]);
   });
 });

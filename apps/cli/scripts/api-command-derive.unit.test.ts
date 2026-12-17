@@ -532,6 +532,43 @@ describe("deriveApiCommands", () => {
     expect(result.entries.map((entry) => entry.command)).toEqual([["thing", "create"]]);
   });
 
+  describe("x-search-hints", () => {
+    it("emits the hints the operation carries on its entry", () => {
+      const hints = { intents: ["do the thing", "make a thing"], keywords: ["create"] };
+      const result = derive({ "create-thing": operation({ ...create, "x-search-hints": hints }) });
+
+      expect(result.problems).toEqual([]);
+      expect(result.entries[0]?.searchHints).toEqual(hints);
+    });
+
+    it("leaves keywords out when the operation has none, and emits no hints without the block", () => {
+      const withIntents = derive({
+        "create-thing": operation({ ...create, "x-search-hints": { intents: ["make a thing"] } }),
+      });
+      const without = derive({ "create-thing": operation(create) });
+
+      expect(withIntents.entries[0]?.searchHints).toEqual({ intents: ["make a thing"] });
+      expect(without.problems).toEqual([]);
+      expect(without.entries[0]).not.toHaveProperty("searchHints");
+    });
+
+    it.each([
+      ["an unknown key", { intents: ["make a thing"], bogus: 1 }],
+      ["no intents", { keywords: ["create"] }],
+      ["an empty intent list", { intents: [] }],
+      ["a blank intent", { intents: [""] }],
+      ["a keyword that is not a string", { intents: ["make a thing"], keywords: [1] }],
+      ["a value that is not an object", "make a thing"],
+    ])("reports %s as a problem naming the operation", (_label, hints) => {
+      const result = derive({ "create-thing": operation({ ...create, "x-search-hints": hints }) });
+
+      expect(result.problems).toEqual([
+        expect.stringContaining("create-thing: invalid x-search-hints"),
+      ]);
+      expect(result.entries).toEqual([]);
+    });
+  });
+
   it("strips the stage paragraph from the description whatever the stage word", () => {
     const describe = (description: string) =>
       derive({ "create-thing": operation({ ...create, description }) }).entries[0]?.description;
