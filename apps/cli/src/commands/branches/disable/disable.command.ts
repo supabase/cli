@@ -5,9 +5,12 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { compose } from "../../../command-internal/command-permissions/model.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { branchProvisioningRuntime } from "../branches.provisioning-runtime.ts";
+import { Effect, Schema } from "effect";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+} from "../../../command-internal/command-executor.ts";
 import { branchesDisable } from "./disable.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
@@ -19,6 +22,20 @@ const config = {
 
 export type BranchesDisableFlags = CliCommand.Command.Config.Infer<typeof config>;
 
+export const branchesDisableDeclaration = {
+  config,
+  handler: branchesDisable,
+  output: Schema.Struct({
+    project_ref: Schema.String,
+    message: Schema.Literal("Disabled preview branching for project"),
+  }),
+  hooks: {
+    onResultReady: (
+      { output }: Effect.Success<ReturnType<typeof branchesDisable>>,
+      { ux }: ResultReadyContext,
+    ) => ux.writeStdoutLine(() => `${output.message}: ${output.project_ref}`),
+  },
+};
 export const branchesDisableCommand = Command.make("disable", config).pipe(
   Command.withDescription("Disable preview branching for the linked project."),
   Command.withShortDescription("Disable preview branching"),
@@ -30,9 +47,9 @@ export const branchesDisableCommand = Command.make("disable", config).pipe(
       linkedProjectCache,
     ),
   ),
-  Command.withHandler((flags) =>
-    branchesDisable(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["branches", "disable"])),
+  withManagedHandler({
+    ...branchesDisableDeclaration,
+    runtime: branchProvisioningRuntime("disable"),
+  }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
 );
