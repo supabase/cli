@@ -1,0 +1,129 @@
+{
+  "formatVersion": 1,
+  "noun": "vanity-subdomains",
+  "category": "Vanity Subdomains",
+  "entries": [
+    {
+      "path": [
+        "vanity-subdomains"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage vanity subdomains",
+      "description": "Manage vanity subdomains for Supabase projects.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "get a short friendly project URL under supabase.co",
+          "rename the project subdomain instead of the random project ref",
+          "pick a custom name for my project URL without owning a domain"
+        ],
+        "keywords": [
+          "vanity url",
+          "subdomain"
+        ]
+      }
+    },
+    {
+      "path": [
+        "vanity-subdomains",
+        "activate"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Activate a vanity subdomain",
+      "description": "Activate a vanity subdomain for your Supabase project. This reconfigures your Supabase project to respond to requests on your vanity subdomain. After the vanity subdomain is activated, your project's auth services will no longer function on the {project-ref}.{supabase-domain} hostname.",
+      "flags": [
+        {
+          "name": "desired-subdomain",
+          "description": "The desired vanity subdomain to use for your Supabase project."
+        }
+      ],
+      "target": "hosted",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "claim a vanity subdomain for my project",
+          "switch the project URL to a friendly name under supabase.co",
+          "use my chosen subdomain name"
+        ],
+        "keywords": [
+          "claim"
+        ]
+      }
+    },
+    {
+      "path": [
+        "vanity-subdomains",
+        "check-availability"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Check subdomain availability",
+      "description": "Checks if a desired subdomain is available for use.",
+      "flags": [
+        {
+          "name": "desired-subdomain",
+          "description": "The desired vanity subdomain to use for your Supabase project."
+        }
+      ],
+      "target": "hosted",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "is this project URL name taken",
+          "see if a subdomain name is free before claiming it",
+          "test a vanity name"
+        ],
+        "keywords": [
+          "taken"
+        ]
+      }
+    },
+    {
+      "path": [
+        "vanity-subdomains",
+        "delete"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Delete the vanity subdomain",
+      "description": "Deletes the vanity subdomain for a project, and reverts to using the project ref for routing.",
+      "target": "hosted",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "give up my vanity subdomain",
+          "go back to the random project ref URL"
+        ],
+        "keywords": [
+          "release subdomain"
+        ]
+      }
+    },
+    {
+      "path": [
+        "vanity-subdomains",
+        "get"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Get the current vanity subdomain",
+      "description": "Get the current vanity subdomain.",
+      "target": "hosted",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see which vanity subdomain my project uses",
+          "check if a friendly project URL is set"
+        ],
+        "keywords": []
+      }
+    }
+  ]
+}

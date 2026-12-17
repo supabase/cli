@@ -1,0 +1,139 @@
+{
+  "formatVersion": 1,
+  "noun": "completion",
+  "category": "Autocompletion Scripts",
+  "entries": [
+    {
+      "path": [
+        "completion"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Generate the autocompletion script for the specified shell",
+      "description": "Generate the autocompletion script for supabase for the specified shell. See each sub-command's help for details on how to use the generated script.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "tab completion in my shell",
+          "autocomplete command names and flags",
+          "set up shell completions"
+        ],
+        "keywords": [
+          "autocomplete",
+          "tab complete",
+          "shell"
+        ]
+      }
+    },
+    {
+      "path": [
+        "completion",
+        "bash"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Generate the autocompletion script for bash",
+      "description": "Generate the autocompletion script for the bash shell.\n\nThis script depends on the 'bash-completion' package.\nIf it is not installed already, you can install it via your OS's package manager.\n\nTo load completions in your current shell session:\n\n\tsource <(supabase completion bash)\n\nTo load completions for every new session, execute once:\n\nLinux:\n\n\tsupabase completion bash > /etc/bash_completion.d/supabase\n\nmacOS:\n\n\tsupabase completion bash > $(brew --prefix)/etc/bash_completion.d/supabase\n\nYou will need to start a new shell for this setup to take effect.",
+      "flags": [
+        {
+          "name": "no-descriptions",
+          "description": "disable completion descriptions"
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "enable tab completion in bash",
+          "install bash autocomplete via bash_completion.d"
+        ],
+        "keywords": []
+      }
+    },
+    {
+      "path": [
+        "completion",
+        "fish"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Generate the autocompletion script for fish",
+      "description": "Generate the autocompletion script for the fish shell.\n\nTo load completions in your current shell session:\n\n\tsupabase completion fish | source\n\nTo load completions for every new session, execute once:\n\n\tsupabase completion fish > ~/.config/fish/completions/supabase.fish\n\nYou will need to start a new shell for this setup to take effect.",
+      "flags": [
+        {
+          "name": "no-descriptions",
+          "description": "disable completion descriptions"
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "enable tab completion in the fish shell",
+          "add autocomplete to the fish completions folder"
+        ],
+        "keywords": []
+      }
+    },
+    {
+      "path": [
+        "completion",
+        "powershell"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Generate the autocompletion script for powershell",
+      "description": "Generate the autocompletion script for powershell.\n\nTo load completions in your current shell session:\n\n\tsupabase completion powershell | Out-String | Invoke-Expression\n\nTo load completions for every new session, add the output of the above command\nto your powershell profile.",
+      "flags": [
+        {
+          "name": "no-descriptions",
+          "description": "disable completion descriptions"
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "enable tab completion in PowerShell on Windows",
+          "add autocomplete to a PowerShell profile"
+        ],
+        "keywords": [
+          "pwsh"
+        ]
+      }
+    },
+    {
+      "path": [
+        "completion",
+        "zsh"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Generate the autocompletion script for zsh",
+      "description": "Generate the autocompletion script for the zsh shell.\n\nIf shell completion is not already enabled in your environment you will need\nto enable it.  You can execute the following once:\n\n\techo \"autoload -U compinit; compinit\" >> ~/.zshrc\n\nTo load completions in your current shell session:\n\n\tsource <(supabase completion zsh)\n\nTo load completions for every new session, execute once:\n\nLinux:\n\n\tsupabase completion zsh > \"${fpath[1]}/_supabase\"\n\nmacOS:\n\n\tsupabase completion zsh > $(brew --prefix)/share/zsh/site-functions/_supabase\n\nYou will need to start a new shell for this setup to take effect.",
+      "flags": [
+        {
+          "name": "no-descriptions",
+          "description": "disable completion descriptions"
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "enable tab completion in zsh",
+          "add autocomplete to .zshrc"
+        ],
+        "keywords": [
+          "zshrc",
+          "macos"
+        ]
+      }
+    }
+  ]
+}

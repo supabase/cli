@@ -580,6 +580,7 @@ StorageUnsupportedMoveError
 StorageUnsupportedOperationError
 StorageUrlParseError
 StorageWorkdirError
+SurfaceExtractionError
 TarFieldOutOfRangeError
 TarPathTooLongError
 TargetEmptyValueError
