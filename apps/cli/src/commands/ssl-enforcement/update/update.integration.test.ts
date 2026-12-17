@@ -22,7 +22,23 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { sslEnforcementUpdate } from "./update.handler.ts";
+import { sslEnforcementUpdateDelivery, type SslEnforcementUpdateFlags } from "./update.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const sslEnforcementUpdate = (flags: SslEnforcementUpdateFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(sslEnforcementUpdateDelivery, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["ssl-enforcement", "update"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -421,9 +437,7 @@ describe("ssl-enforcement update integration", () => {
         enableDbSslEnforcement: true,
         disableDbSslEnforcement: false,
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
         currentConfig: { database: true },
         appliedSuccessfully: true,
       });
@@ -439,9 +453,9 @@ describe("ssl-enforcement update integration", () => {
         enableDbSslEnforcement: true,
         disableDbSslEnforcement: false,
       });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ currentConfig: { database: true } });
+      expect(out.events.filter((event) => event.type === "result")).toMatchObject([
+        { data: { currentConfig: { database: true } } },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 

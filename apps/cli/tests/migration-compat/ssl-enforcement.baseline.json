@@ -1,0 +1,386 @@
+{
+  "revision": "9f6d283b2bc40628d0fea10163ec1222fe41697e",
+  "argv": [
+    "ssl-enforcement"
+  ],
+  "cases": {
+    "get/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"currentConfig\":{\"database\":true},\"appliedSuccessfully\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"SslEnforcementGetUnexpectedStatusError\",\"message\":\"unexpected SSL enforcement status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SslEnforcementGetUnexpectedStatusError\",\"message\":\"unexpected SSL enforcement status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"currentConfig\":{\"database\":true},\"appliedSuccessfully\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"appliedSuccessfully\": true,\n  \"currentConfig\": {\n    \"database\": true\n  }\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "appliedsuccessfully: true\ncurrentconfig:\n    database: true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "AppliedSuccessfully = true\n\n[CurrentConfig]\n  Database = true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "APPLIEDSUCCESSFULLY=\"true\"\nCURRENTCONFIG_DATABASE=\"true\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"currentConfig\":{\"database\":true},\"appliedSuccessfully\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-17T18:32:22.033Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"SslEnforcementGetUnexpectedStatusError\",\"message\":\"unexpected SSL enforcement status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-17T18:32:22.147Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SslEnforcementGetUnexpectedStatusError\",\"message\":\"unexpected SSL enforcement status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-17T18:32:22.266Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-17T18:32:22.367Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/stream-json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-17T18:32:22.472Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"currentConfig\":{\"database\":true},\"appliedSuccessfully\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-17T18:32:22.587Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"appliedSuccessfully\": true,\n  \"currentConfig\": {\n    \"database\": true\n  }\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "appliedsuccessfully: true\ncurrentconfig:\n    database: true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "AppliedSuccessfully = true\n\n[CurrentConfig]\n  Database = true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "APPLIEDSUCCESSFULLY=\"true\"\nCURRENTCONFIG_DATABASE=\"true\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"currentConfig\":{\"database\":true},\"appliedSuccessfully\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"SslEnforcementUpdateUnexpectedStatusError\",\"message\":\"unexpected update SSL status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SslEnforcementUpdateUnexpectedStatusError\",\"message\":\"unexpected update SSL status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"currentConfig\":{\"database\":true},\"appliedSuccessfully\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"appliedSuccessfully\": true,\n  \"currentConfig\": {\n    \"database\": true\n  }\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "appliedsuccessfully: true\ncurrentconfig:\n    database: true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "AppliedSuccessfully = true\n\n[CurrentConfig]\n  Database = true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/raw-env": {
+      "exitCode": 0,
+      "stdout": "APPLIEDSUCCESSFULLY=\"true\"\nCURRENTCONFIG_DATABASE=\"true\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/json/both": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SslEnforcementMutuallyExclusiveFlagsError\",\"message\":\"if any flags in the group [enable-db-ssl-enforcement disable-db-ssl-enforcement] are set none of the others can be\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/json/neither": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"SslEnforcementNoEnableDisableFlagError\",\"message\":\"enable/disable not specified\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/json/disable": {
+      "exitCode": 0,
+      "stdout": "{\"currentConfig\":{\"database\":false},\"appliedSuccessfully\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"currentConfig\":{\"database\":true},\"appliedSuccessfully\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-17T18:32:24.682Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"SslEnforcementUpdateUnexpectedStatusError\",\"message\":\"unexpected update SSL status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-17T18:32:24.798Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SslEnforcementUpdateUnexpectedStatusError\",\"message\":\"unexpected update SSL status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-17T18:32:24.916Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-17T18:32:25.017Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/stream-json/invalid-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-17T18:32:25.121Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"currentConfig\":{\"database\":true},\"appliedSuccessfully\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-17T18:32:25.236Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"appliedSuccessfully\": true,\n  \"currentConfig\": {\n    \"database\": true\n  }\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "appliedsuccessfully: true\ncurrentconfig:\n    database: true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "AppliedSuccessfully = true\n\n[CurrentConfig]\n  Database = true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "APPLIEDSUCCESSFULLY=\"true\"\nCURRENTCONFIG_DATABASE=\"true\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/stream-json/both": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SslEnforcementMutuallyExclusiveFlagsError\",\"message\":\"if any flags in the group [enable-db-ssl-enforcement disable-db-ssl-enforcement] are set none of the others can be\"},\"timestamp\":\"2026-12-17T18:32:25.818Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/stream-json/neither": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"SslEnforcementNoEnableDisableFlagError\",\"message\":\"enable/disable not specified\"},\"timestamp\":\"2026-12-17T18:32:25.929Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "update/stream-json/disable": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"currentConfig\":{\"database\":false},\"appliedSuccessfully\":true,\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-17T18:32:26.044Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}
