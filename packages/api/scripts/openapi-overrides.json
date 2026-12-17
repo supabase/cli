@@ -695,5 +695,153 @@
       "keywords": ["cleanup state", "operation id", "deletion failed", "partial cleanup"]
     },
     "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this operation; the add then fails and flags this entry."
+  },
+  {
+    "op": "test",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1capacity/get/parameters/4/name",
+    "value": "attributes",
+    "$comment": "Guards the parameter position that the search hints below attach to."
+  },
+  {
+    "op": "add",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1capacity/get/parameters/4/x-search-hints",
+    "value": {
+      "intents": ["pick which metrics to return", "show only worker admission and assignment waits"]
+    },
+    "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this parameter; the add then fails and flags this entry."
+  },
+  {
+    "op": "test",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1capacity/get/parameters/5/name",
+    "value": "interval",
+    "$comment": "Guards the parameter position that the search hints below attach to."
+  },
+  {
+    "op": "add",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1capacity/get/parameters/5/x-search-hints",
+    "value": {
+      "intents": ["change the resolution of the returned data points"],
+      "keywords": ["resolution", "granularity", "bucket size"]
+    },
+    "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this parameter; the add then fails and flags this entry."
+  },
+  {
+    "op": "test",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1ingestion-stats/get/parameters/4/name",
+    "value": "attributes",
+    "$comment": "Guards the parameter position that the search hints below attach to."
+  },
+  {
+    "op": "add",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1ingestion-stats/get/parameters/4/x-search-hints",
+    "value": {
+      "intents": ["pick which metrics to return", "show only replication lag"]
+    },
+    "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this parameter; the add then fails and flags this entry."
+  },
+  {
+    "op": "test",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1ingestion-stats/get/parameters/5/name",
+    "value": "interval",
+    "$comment": "Guards the parameter position that the search hints below attach to."
+  },
+  {
+    "op": "add",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1ingestion-stats/get/parameters/5/x-search-hints",
+    "value": {
+      "intents": ["change the resolution of the returned data points"],
+      "keywords": ["resolution", "granularity", "bucket size"]
+    },
+    "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this parameter; the add then fails and flags this entry."
+  },
+  {
+    "op": "test",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1query-stats/get/parameters/4/name",
+    "value": "attributes",
+    "$comment": "Guards the parameter position that the search hints below attach to."
+  },
+  {
+    "op": "add",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1query-stats/get/parameters/4/x-search-hints",
+    "value": {
+      "intents": ["pick which metrics to return", "show only query latency percentiles"]
+    },
+    "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this parameter; the add then fails and flags this entry."
+  },
+  {
+    "op": "test",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1query-stats/get/parameters/5/name",
+    "value": "interval",
+    "$comment": "Guards the parameter position that the search hints below attach to."
+  },
+  {
+    "op": "add",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1query-stats/get/parameters/5/x-search-hints",
+    "value": {
+      "intents": ["change the resolution of the returned data points"],
+      "keywords": ["resolution", "granularity", "bucket size"]
+    },
+    "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this parameter; the add then fails and flags this entry."
+  },
+  {
+    "op": "test",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1storage-stats/get/parameters/4/name",
+    "value": "attributes",
+    "$comment": "Guards the parameter position that the search hints below attach to."
+  },
+  {
+    "op": "add",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1storage-stats/get/parameters/4/x-search-hints",
+    "value": {
+      "intents": [
+        "pick which metrics to return",
+        "show only file maintenance and small-file measurements"
+      ]
+    },
+    "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this parameter; the add then fails and flags this entry."
+  },
+  {
+    "op": "test",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1storage-stats/get/parameters/5/name",
+    "value": "interval",
+    "$comment": "Guards the parameter position that the search hints below attach to."
+  },
+  {
+    "op": "add",
+    "path": "/paths/~1v2~1projects~1{ref}~1warehouse~1storage-stats/get/parameters/5/x-search-hints",
+    "value": {
+      "intents": ["change the resolution of the returned data points"],
+      "keywords": ["resolution", "granularity", "bucket size"]
+    },
+    "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this parameter; the add then fails and flags this entry."
+  },
+  {
+    "op": "add",
+    "path": "/components/schemas/V2WarehouseEnableRequest/properties/data/properties/attributes/properties/destination_project_ref/x-search-hints",
+    "value": {
+      "intents": [
+        "keep warehouse data in a different project than the source",
+        "store the warehouse catalog and files in another project"
+      ]
+    },
+    "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this property; the add then fails and flags this entry."
+  },
+  {
+    "op": "add",
+    "path": "/components/schemas/V2WarehouseTableLayoutUpdateRequest/properties/data/properties/attributes/anyOf/0/properties/reset_table/x-search-hints",
+    "value": {
+      "intents": ["apply a new layout to files that are already written"],
+      "keywords": ["rewrite existing data"]
+    },
+    "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this property; the add then fails and flags this entry. Both anyOf branches carry the same hints because the branches must declare identical properties."
+  },
+  {
+    "op": "add",
+    "path": "/components/schemas/V2WarehouseTableLayoutUpdateRequest/properties/data/properties/attributes/anyOf/1/properties/reset_table/x-search-hints",
+    "value": {
+      "intents": ["apply a new layout to files that are already written"],
+      "keywords": ["rewrite existing data"]
+    },
+    "$comment": "Search hints for the CLI's natural-language command search. Remove this override once the Management API spec carries `x-search-hints` for this property; the add then fails and flags this entry. Both anyOf branches carry the same hints because the branches must declare identical properties."
   }
 ]
