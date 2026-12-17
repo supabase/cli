@@ -26,6 +26,26 @@ const repeated = (texts: ReadonlyArray<string>): ReadonlyArray<string> => {
 const hintsOf = (hints: Option.Option<SearchHints>): SearchHints =>
   Option.getOrElse(hints, () => ({ intents: [], keywords: [] }));
 
+describe("search hints on the top-level aliases of the stack backend", () => {
+  const commands = hintedCommands(allFeaturesRoot("stack"));
+  const intentsAt = (path: string) =>
+    hintsOf(commands.find((command) => command.path === path)?.hints ?? Option.none()).intents;
+
+  it("adds the named-stack and runtime intents to start", () => {
+    expect(intentsAt("start")).toEqual(
+      expect.arrayContaining([
+        "create a named local stack for this project",
+        "choose Docker, Podman or native to run local services",
+      ]),
+    );
+  });
+
+  it("keeps the data-preserving wording on stop and drops the wipe intent", () => {
+    expect(intentsAt("stop")).toContain("stop a named stack but keep its data");
+    expect(intentsAt("stop").filter((intent) => intent.includes("wipe"))).toEqual([]);
+  });
+});
+
 describe.each(BACKENDS)("search hints on the %s backend tree", (backend) => {
   const commands = hintedCommands(allFeaturesRoot(backend));
 
@@ -78,6 +98,9 @@ describe.each(BACKENDS)("search hints on the %s backend tree", (backend) => {
               (intent) =>
                 `${path} --${name}: intent over ${MAX_INTENT_LENGTH} characters: ${intent}`,
             ),
+          ...[...intents, ...keywords]
+            .filter((text) => text.trim() !== text || text === "")
+            .map((text) => `${path} --${name}: blank or untrimmed hint "${text}"`),
           ...repeated(intents).map((text) => `${path} --${name}: repeated intent "${text}"`),
           ...repeated(keywords).map((text) => `${path} --${name}: repeated keyword "${text}"`),
         ];
@@ -110,6 +133,14 @@ describe.each(BACKENDS)("search hints on the %s backend tree", (backend) => {
     expect(byPath("logs")).toMatchObject({ hasSubcommands: true, runnable: true });
     expect(byPath("db")).toMatchObject({ hasSubcommands: true, runnable: false });
     expect(byPath("db dump")).toMatchObject({ hasSubcommands: false, runnable: true });
+  });
+
+  it("keeps the vocabulary both backends share on the top-level start and stop", () => {
+    const hintsAt = (path: string) =>
+      hintsOf(commands.find((command) => command.path === path)?.hints ?? Option.none());
+
+    expect(hintsAt("start").intents).toContain("boot the local development stack");
+    expect(hintsAt("stop").intents).toContain("shut down the local stack");
   });
 
   it("gives each generated command the x-search-hints of its operation", () => {
