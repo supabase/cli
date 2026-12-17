@@ -632,7 +632,7 @@ export const makeContainerRuntime = (options: {
 
     const loggedStderr = Effect.fn("Container.loggedStderr")(function* (name: string) {
       const collected = yield* Ref.make(new Uint8Array(0));
-      yield* Effect.scoped(
+      const tail = yield* Effect.scoped(
         Effect.gen(function* () {
           const child = yield* spawner.spawn(
             command(["logs", name], { forceKillAfter: "5 seconds" }),
@@ -658,18 +658,22 @@ export const makeContainerRuntime = (options: {
             { concurrency: "unbounded" },
           );
           yield* Effect.annotateCurrentSpan("process.exit_code", Number(code));
-          if (Number(code) !== 0) yield* Ref.set(collected, new Uint8Array(0));
+          if (Number(code) !== 0) return new Uint8Array(0);
+          const kept = yield* Ref.get(collected);
+          // A truncated tail can begin inside a multibyte UTF-8 character.
+          let start = 0;
+          while (start < kept.byteLength && ((kept[start] ?? 0) & 0xc0) === 0x80) start += 1;
+          return kept.subarray(start);
         }),
       ).pipe(
-        Effect.timeout("10 seconds"),
+        Effect.timeout("5 seconds"),
         Effect.tapError((cause) =>
           Effect.logDebug(`Could not read logs of container ${name}`, cause),
         ),
-        Effect.ignore,
+        Effect.orElseSucceed(() => new Uint8Array(0)),
       );
-      const bytes = yield* Ref.get(collected);
-      yield* Effect.annotateCurrentSpan("container.stderr_recovered_bytes", bytes.byteLength);
-      return bytes;
+      yield* Effect.annotateCurrentSpan("container.stderr_recovered_bytes", tail.byteLength);
+      return tail;
     });
     // An attach session can end before relaying a failed process's stderr, so a failure with no
     // attached stderr reports what the engine logged for the container instead.
@@ -685,7 +689,9 @@ export const makeContainerRuntime = (options: {
             Stream.concat(
               Stream.unwrap(
                 Effect.gen(function* () {
-                  if ((yield* Ref.get(relayed)) || (yield* exitCode) === 0) return Stream.empty;
+                  if (yield* Ref.get(relayed)) return Stream.empty;
+                  const code = yield* exitCode.pipe(Effect.orElseSucceed(() => 0));
+                  if (code === 0) return Stream.empty;
                   const bytes = yield* loggedStderr(name);
                   return bytes.byteLength === 0 ? Stream.empty : Stream.make(bytes);
                 }),
