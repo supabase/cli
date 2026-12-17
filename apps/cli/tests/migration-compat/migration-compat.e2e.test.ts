@@ -14,6 +14,7 @@ import { migrationNew } from "./migration-new.scenario.ts";
 import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
 import { branchesSelector, branchesSelectorFailures } from "./branches-selector.scenario.ts";
+import { networkRestrictions } from "./network-restrictions.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
@@ -194,6 +195,8 @@ for (const scenario of scenarios) {
               normalized(expected.stdout).replace(/^\{/, `{"target":${target},`),
             );
           } else if (
+            (scenario === networkRestrictions &&
+              /^(get|replace|append)\/(json|stream-json)\/mixed-denied$/.test(testCase.name)) ||
             (scenario === networkBansGet &&
               /^(json|stream-json)\/(mixed-denied|raw-env|env-denied)$/.test(testCase.name)) ||
             (scenario === networkBansRemove &&

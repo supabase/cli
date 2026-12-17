@@ -1,0 +1,61 @@
+import type { Scenario, ScenarioCase } from "./scenario.ts";
+
+const ref = "abcdefghijklmnopqrst";
+const path = `/v1/projects/${ref}/network-restrictions`;
+const ranges = { dbAllowedCidrs: ["1.2.3.0/24"], dbAllowedCidrsV6: ["2001:db8::/64"] };
+export const networkRestrictions: Scenario = {
+  name: "network-restrictions",
+  argv: ["network-restrictions"],
+  cases: (["get", "replace", "append"] as const).flatMap((mode) =>
+    (["json", "stream-json"] as const).flatMap((format): ScenarioCase[] => {
+      const get = mode === "get";
+      const append = mode === "append";
+      const route = get ? `GET ${path}` : append ? `PATCH ${path}` : `POST ${path}/apply`;
+      return ["ok", "denied", "mixed-denied", "pretty", "json", "yaml", "toml", "env"].map(
+        (variant) => {
+          const denied = variant.endsWith("denied");
+          const legacy =
+            variant === "mixed-denied" ? "yaml" : variant === "ok" || denied ? undefined : variant;
+          return {
+            name: `${mode}/${format}/${variant}`,
+            format: legacy && legacy !== "pretty" && !denied ? "text" : format,
+            args: [
+              get ? "get" : "update",
+              "--experimental",
+              "--yes",
+              `--remote=${ref}`,
+              "--output-format",
+              format,
+              ...(get ? [] : ["--db-allow-cidr", "1.2.3.0/24,2001:db8::/64"]),
+              ...(append ? ["--append"] : []),
+              ...(legacy ? ["-o", legacy] : []),
+            ],
+            exitCode: denied ? 1 : 0,
+            routes: {
+              [route]: {
+                required: true,
+                expectedRequestBody: get ? undefined : append ? { add: ranges } : ranges,
+                status: denied ? 403 : mode === "replace" ? 201 : 200,
+                body: denied
+                  ? { message: "Forbidden" }
+                  : {
+                      config: append
+                        ? {
+                            dbAllowedCidrs: [
+                              { type: "v4", address: "1.2.3.0/24" },
+                              { type: "v6", address: "2001:db8::/64" },
+                            ],
+                          }
+                        : ranges,
+                      entitlement: "allowed",
+                      status: "applied",
+                    },
+              },
+              [`GET /v1/projects/${ref}`]: { body: { ref, id: ref, name: "Fixture" } },
+            },
+          };
+        },
+      );
+    }),
+  ),
+};

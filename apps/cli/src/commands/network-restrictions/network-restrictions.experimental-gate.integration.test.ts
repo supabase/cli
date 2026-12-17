@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer } from "effect";
 import { CliOutput, Command } from "effect/cli";
 
+import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
 import { normalizeCause } from "../../shared/output/normalize-error.ts";
 import { textCliOutputFormatter } from "../../shared/output/text-formatter.ts";
 import { ExperimentalRequiredError } from "../../command-internal/experimental-gate.ts";
@@ -45,6 +46,7 @@ function setup() {
   });
   const layer = Layer.mergeAll(
     runtime,
+    commandExecutorLayer,
     CliOutput.layer(textCliOutputFormatter()),
     // The gate-open case reaches the real managementApiRuntimeLayer (provided inline, not
     // by this test's mocked runtime), which reads credentials/env directly — an ambient

@@ -1,0 +1,440 @@
+{
+  "revision": "9f6d283b2bc40628d0fea10163ec1222fe41697e",
+  "argv": [
+    "network-restrictions"
+  ],
+  "cases": {
+    "get/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[\"1.2.3.0/24\"],\"dbAllowedCidrsV6\":[\"2001:db8::/64\"]},\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkRestrictionsGetUnexpectedStatusError\",\"message\":\"failed to retrieve network restrictions; received: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkRestrictionsGetUnexpectedStatusError\",\"message\":\"failed to retrieve network restrictions; received: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[\"1.2.3.0/24\"],\"dbAllowedCidrsV6\":[\"2001:db8::/64\"]},\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"config\": {\n    \"dbAllowedCidrs\": [\n      \"1.2.3.0/24\"\n    ],\n    \"dbAllowedCidrsV6\": [\n      \"2001:db8::/64\"\n    ]\n  },\n  \"entitlement\": \"allowed\",\n  \"status\": \"applied\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/yaml": {
+      "exitCode": 0,
+      "stdout": "entitlement: allowed\nconfig:\n  dbAllowedCidrs:\n    - 1.2.3.0/24\n  dbAllowedCidrsV6:\n    - 2001:db8::/64\nstatus: applied\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/toml": {
+      "exitCode": 0,
+      "stdout": "entitlement = \"allowed\"\nstatus = \"applied\"\n\n[config]\ndbAllowedCidrs = [ \"1.2.3.0/24\" ]\ndbAllowedCidrsV6 = [ \"2001:db8::/64\" ]\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/json/env": {
+      "exitCode": 0,
+      "stdout": "CONFIG_DBALLOWEDCIDRS=\"\"\nCONFIG_DBALLOWEDCIDRSV6=\"\"\nENTITLEMENT=\"allowed\"\nSTATUS=\"applied\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[\"1.2.3.0/24\"],\"dbAllowedCidrsV6\":[\"2001:db8::/64\"]},\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-17T18:31:21.352Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"NetworkRestrictionsGetUnexpectedStatusError\",\"message\":\"failed to retrieve network restrictions; received: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-17T18:31:21.537Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NetworkRestrictionsGetUnexpectedStatusError\",\"message\":\"failed to retrieve network restrictions; received: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-17T18:31:21.698Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[\"1.2.3.0/24\"],\"dbAllowedCidrsV6\":[\"2001:db8::/64\"]},\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-17T18:31:21.858Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"config\": {\n    \"dbAllowedCidrs\": [\n      \"1.2.3.0/24\"\n    ],\n    \"dbAllowedCidrsV6\": [\n      \"2001:db8::/64\"\n    ]\n  },\n  \"entitlement\": \"allowed\",\n  \"status\": \"applied\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "entitlement: allowed\nconfig:\n  dbAllowedCidrs:\n    - 1.2.3.0/24\n  dbAllowedCidrsV6:\n    - 2001:db8::/64\nstatus: applied\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "entitlement = \"allowed\"\nstatus = \"applied\"\n\n[config]\ndbAllowedCidrs = [ \"1.2.3.0/24\" ]\ndbAllowedCidrsV6 = [ \"2001:db8::/64\" ]\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "get/stream-json/env": {
+      "exitCode": 0,
+      "stdout": "CONFIG_DBALLOWEDCIDRS=\"\"\nCONFIG_DBALLOWEDCIDRSV6=\"\"\nENTITLEMENT=\"allowed\"\nSTATUS=\"applied\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[\"1.2.3.0/24\"],\"dbAllowedCidrsV6\":[\"2001:db8::/64\"]},\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkRestrictionsUpdateUnexpectedStatusError\",\"message\":\"failed to apply network restrictions: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkRestrictionsUpdateUnexpectedStatusError\",\"message\":\"failed to apply network restrictions: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/json/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[\"1.2.3.0/24\"],\"dbAllowedCidrsV6\":[\"2001:db8::/64\"]},\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"config\": {\n    \"dbAllowedCidrs\": [\n      \"1.2.3.0/24\"\n    ],\n    \"dbAllowedCidrsV6\": [\n      \"2001:db8::/64\"\n    ]\n  },\n  \"entitlement\": \"allowed\",\n  \"status\": \"applied\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/json/yaml": {
+      "exitCode": 0,
+      "stdout": "entitlement: allowed\nconfig:\n  dbAllowedCidrs:\n    - 1.2.3.0/24\n  dbAllowedCidrsV6:\n    - 2001:db8::/64\nstatus: applied\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/json/toml": {
+      "exitCode": 0,
+      "stdout": "entitlement = \"allowed\"\nstatus = \"applied\"\n\n[config]\ndbAllowedCidrs = [ \"1.2.3.0/24\" ]\ndbAllowedCidrsV6 = [ \"2001:db8::/64\" ]\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/json/env": {
+      "exitCode": 0,
+      "stdout": "CONFIG_DBALLOWEDCIDRS=\"\"\nCONFIG_DBALLOWEDCIDRSV6=\"\"\nENTITLEMENT=\"allowed\"\nSTATUS=\"applied\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[\"1.2.3.0/24\"],\"dbAllowedCidrsV6\":[\"2001:db8::/64\"]},\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-17T18:31:24.239Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"NetworkRestrictionsUpdateUnexpectedStatusError\",\"message\":\"failed to apply network restrictions: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-17T18:31:24.397Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NetworkRestrictionsUpdateUnexpectedStatusError\",\"message\":\"failed to apply network restrictions: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-17T18:31:24.569Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/stream-json/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[\"1.2.3.0/24\"],\"dbAllowedCidrsV6\":[\"2001:db8::/64\"]},\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-17T18:31:24.720Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/stream-json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"config\": {\n    \"dbAllowedCidrs\": [\n      \"1.2.3.0/24\"\n    ],\n    \"dbAllowedCidrsV6\": [\n      \"2001:db8::/64\"\n    ]\n  },\n  \"entitlement\": \"allowed\",\n  \"status\": \"applied\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "entitlement: allowed\nconfig:\n  dbAllowedCidrs:\n    - 1.2.3.0/24\n  dbAllowedCidrsV6:\n    - 2001:db8::/64\nstatus: applied\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "entitlement = \"allowed\"\nstatus = \"applied\"\n\n[config]\ndbAllowedCidrs = [ \"1.2.3.0/24\" ]\ndbAllowedCidrsV6 = [ \"2001:db8::/64\" ]\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/stream-json/env": {
+      "exitCode": 0,
+      "stdout": "CONFIG_DBALLOWEDCIDRS=\"\"\nCONFIG_DBALLOWEDCIDRSV6=\"\"\nENTITLEMENT=\"allowed\"\nSTATUS=\"applied\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[{\"address\":\"1.2.3.0/24\",\"type\":\"v4\"},{\"address\":\"2001:db8::/64\",\"type\":\"v6\"}]},\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkRestrictionsUpdateUnexpectedStatusError\",\"message\":\"failed to apply network restrictions: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkRestrictionsUpdateUnexpectedStatusError\",\"message\":\"failed to apply network restrictions: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/json/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[{\"address\":\"1.2.3.0/24\",\"type\":\"v4\"},{\"address\":\"2001:db8::/64\",\"type\":\"v6\"}]},\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"config\": {\n    \"dbAllowedCidrs\": [\n      {\n        \"address\": \"1.2.3.0/24\",\n        \"type\": \"v4\"\n      },\n      {\n        \"address\": \"2001:db8::/64\",\n        \"type\": \"v6\"\n      }\n    ]\n  },\n  \"entitlement\": \"allowed\",\n  \"status\": \"applied\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/json/yaml": {
+      "exitCode": 0,
+      "stdout": "entitlement: allowed\nconfig:\n  dbAllowedCidrs:\n    - address: 1.2.3.0/24\n      type: v4\n    - address: 2001:db8::/64\n      type: v6\nstatus: applied\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/json/toml": {
+      "exitCode": 0,
+      "stdout": "entitlement = \"allowed\"\nstatus = \"applied\"\n\n[[config.dbAllowedCidrs]]\naddress = \"1.2.3.0/24\"\ntype = \"v4\"\n\n[[config.dbAllowedCidrs]]\naddress = \"2001:db8::/64\"\ntype = \"v6\"\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/json/env": {
+      "exitCode": 0,
+      "stdout": "CONFIG_DBALLOWEDCIDRS=\"\"\nENTITLEMENT=\"allowed\"\nSTATUS=\"applied\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[{\"address\":\"1.2.3.0/24\",\"type\":\"v4\"},{\"address\":\"2001:db8::/64\",\"type\":\"v6\"}]},\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-17T18:31:26.845Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"NetworkRestrictionsUpdateUnexpectedStatusError\",\"message\":\"failed to apply network restrictions: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-17T18:31:27.001Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NetworkRestrictionsUpdateUnexpectedStatusError\",\"message\":\"failed to apply network restrictions: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-17T18:31:27.156Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/stream-json/pretty": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[{\"address\":\"1.2.3.0/24\",\"type\":\"v4\"},{\"address\":\"2001:db8::/64\",\"type\":\"v6\"}]},\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-17T18:31:27.300Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/stream-json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"config\": {\n    \"dbAllowedCidrs\": [\n      {\n        \"address\": \"1.2.3.0/24\",\n        \"type\": \"v4\"\n      },\n      {\n        \"address\": \"2001:db8::/64\",\n        \"type\": \"v6\"\n      }\n    ]\n  },\n  \"entitlement\": \"allowed\",\n  \"status\": \"applied\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "entitlement: allowed\nconfig:\n  dbAllowedCidrs:\n    - address: 1.2.3.0/24\n      type: v4\n    - address: 2001:db8::/64\n      type: v6\nstatus: applied\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "entitlement = \"allowed\"\nstatus = \"applied\"\n\n[[config.dbAllowedCidrs]]\naddress = \"1.2.3.0/24\"\ntype = \"v4\"\n\n[[config.dbAllowedCidrs]]\naddress = \"2001:db8::/64\"\ntype = \"v6\"\n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/stream-json/env": {
+      "exitCode": 0,
+      "stdout": "CONFIG_DBALLOWEDCIDRS=\"\"\nENTITLEMENT=\"allowed\"\nSTATUS=\"applied\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}
