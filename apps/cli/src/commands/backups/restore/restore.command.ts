@@ -5,9 +5,15 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { compose } from "../../../command-internal/command-permissions/model.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { Effect, Schema } from "effect";
+import {
+  withManagedHandler,
+  type ResultReadyContext,
+  type V3ResultEncodeContext,
+} from "../../../command-internal/command-executor.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { encodeSortedJson } from "../../../command-internal/output.encoders.ts";
+import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { backupsRestore } from "./restore.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
@@ -24,6 +30,25 @@ const config = {
 } as const;
 
 export type BackupsRestoreFlags = CliCommand.Command.Config.Infer<typeof config>;
+
+type Result = Effect.Success<ReturnType<typeof backupsRestore>>;
+export const backupsRestoreDelivery = {
+  config,
+  handler: backupsRestore,
+  resolveProject: (flags: BackupsRestoreFlags) => resolveProjectTarget(flags),
+  output: Schema.Struct({
+    project_ref: Schema.String,
+    message: Schema.Literal("Started PITR restore"),
+  }),
+  hooks: {
+    onResultReady: ({ output, hookData }: Result, { ux }: ResultReadyContext) =>
+      hookData.stderr
+        ? ux.writeStderrLine(`Started PITR restore: ${output.project_ref}`)
+        : Effect.void,
+    onV3ResultEncode: ({ output, hookData }: Result, { outputFlag }: V3ResultEncodeContext) =>
+      outputFlag === "json" ? encodeSortedJson(output) : hookData.stderr ? "" : undefined,
+  },
+};
 
 export const backupsRestoreCommand = Command.make("restore", config).pipe(
   withSearchHints({
@@ -53,12 +78,9 @@ export const backupsRestoreCommand = Command.make("restore", config).pipe(
       branchResolution,
     ),
   ),
-  Command.withHandler((flags) =>
-    backupsRestore(flags).pipe(
-      withCommandTelemetry({ flags, aliasConfig: config }),
-      withJsonErrorHandling,
-    ),
-  ),
-  Command.provide(managementApiRuntimeLayer(["backups", "restore"])),
+  withManagedHandler({
+    ...backupsRestoreDelivery,
+    runtime: managementApiRuntime(["backups", "restore"]),
+  }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
 );

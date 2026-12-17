@@ -1,0 +1,282 @@
+{
+  "revision": "0f59cc31170e2a2db90d11da41dd99e92ef5fdf3",
+  "argv": ["backups", "restore"],
+  "cases": {
+    "default/unset": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\nStarted PITR restore: abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "default/unset/timestamp": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\nStarted PITR restore: abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "default/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"message\": \"Started PITR restore\",\n  \"project_ref\": \"abcdefghijklmnopqrst\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "default/json/timestamp": {
+      "exitCode": 0,
+      "stdout": "{\n  \"message\": \"Started PITR restore\",\n  \"project_ref\": \"abcdefghijklmnopqrst\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "default/yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\nStarted PITR restore: abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "default/yaml/timestamp": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\nStarted PITR restore: abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "default/denied": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\nunexpected restore backup status 403: {\"message\":\"denied\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "default/denied/json": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\nunexpected restore backup status 403: {\"message\":\"denied\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/success": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"Started PITR restore\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/consent": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Start a PITR restore without a recovery time target (target: project abcdefghijklmnopqrst). This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "json/missing": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ProjectRefNotLinkedError\",\"message\":\"Cannot find project ref. Have you run supabase link?\",\"suggestion\":\"Pass --remote=<ref>, or run supabase link <ref>.\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BackupRestoreUnexpectedStatusError\",\"message\":\"unexpected restore backup status 403: {\\\"message\\\":\\\"denied\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/pretty": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\nStarted PITR restore: abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"message\": \"Started PITR restore\",\n  \"project_ref\": \"abcdefghijklmnopqrst\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\nStarted PITR restore: abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/toml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\nStarted PITR restore: abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\nStarted PITR restore: abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BackupRestoreUnexpectedStatusError\",\"message\":\"unexpected restore backup status 403: {\\\"message\\\":\\\"denied\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/denied/yaml": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BackupRestoreUnexpectedStatusError\",\"message\":\"unexpected restore backup status 403: {\\\"message\\\":\\\"denied\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/denied/pretty": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BackupRestoreUnexpectedStatusError\",\"message\":\"unexpected restore backup status 403: {\\\"message\\\":\\\"denied\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/success": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"Started PITR restore\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-16T16:51:42.395Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/consent": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Start a PITR restore without a recovery time target (target: project abcdefghijklmnopqrst). This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-16T16:51:42.510Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "stream-json/missing": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ProjectRefNotLinkedError\",\"message\":\"Cannot find project ref. Have you run supabase link?\",\"suggestion\":\"Pass --remote=<ref>, or run supabase link <ref>.\"},\"timestamp\":\"2026-12-16T16:51:42.623Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BackupRestoreUnexpectedStatusError\",\"message\":\"unexpected restore backup status 403: {\\\"message\\\":\\\"denied\\\"}\"},\"timestamp\":\"2026-12-16T16:51:42.737Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/pretty": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\nStarted PITR restore: abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"message\": \"Started PITR restore\",\n  \"project_ref\": \"abcdefghijklmnopqrst\"\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/yaml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\nStarted PITR restore: abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/toml": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\nStarted PITR restore: abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/env": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Restore the database to Unix timestamp 1707407047 (PITR) on project abcdefghijklmnopqrst\nStarted PITR restore: abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BackupRestoreUnexpectedStatusError\",\"message\":\"unexpected restore backup status 403: {\\\"message\\\":\\\"denied\\\"}\"},\"timestamp\":\"2026-12-16T17:00:15.875Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/denied/yaml": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BackupRestoreUnexpectedStatusError\",\"message\":\"unexpected restore backup status 403: {\\\"message\\\":\\\"denied\\\"}\"},\"timestamp\":\"2026-12-16T17:00:15.989Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/denied/pretty": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BackupRestoreUnexpectedStatusError\",\"message\":\"unexpected restore backup status 403: {\\\"message\\\":\\\"denied\\\"}\"},\"timestamp\":\"2026-12-16T17:41:02.186Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Start a PITR restore without a recovery time target on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/database/backups/restore-pitr",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

@@ -24,7 +24,21 @@ import { YesFlag } from "../../../command-internal/global-flags.ts";
 import { writeProjectLink } from "../../../shared/config/project-link.ts";
 import { projectStateModeLayer } from "../../../shared/config/project-state-mode.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
-import { projectsDelete } from "./delete.handler.ts";
+import { projectsDeleteDelivery, type ProjectsDeleteFlags } from "./delete.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+const projectsDelete = (flags: ProjectsDeleteFlags) =>
+  CommandExecutor.use((executor) => executor.run(projectsDeleteDelivery, flags, Layer.empty)).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandProjectLayer,
+      commandRuntimeLayer(["projects", "delete"]),
+    ]),
+  );
 
 const OTHER_REF = "qrstuvwxyzabcdefghij";
 const API = "https://api.supabase.com";
@@ -224,8 +238,12 @@ describe("projects delete integration", () => {
     const { layer, out } = setup({ format: "stream-json", yes: true });
     return Effect.gen(function* () {
       yield* projectsDelete({ ref: Option.some(VALID_REF) });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.message).toBe("Deleted project");
+      expect(out.events).toContainEqual(
+        expect.objectContaining({
+          type: "result",
+          data: { name: "alpha", message: "Deleted project" },
+        }),
+      );
     }).pipe(Effect.provide(layer));
   });
 
@@ -386,9 +404,7 @@ describe("projects delete integration", () => {
     const { layer, out } = setup({ format: "json", yes: true });
     return Effect.gen(function* () {
       yield* projectsDelete({ ref: Option.some(VALID_REF) });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success?.message).toBe("Deleted project");
-      expect(success?.data).toMatchObject({ name: "alpha" });
+      expect(JSON.parse(out.stdoutText)).toEqual({ message: "Deleted project", name: "alpha" });
     }).pipe(Effect.provide(layer));
   });
 

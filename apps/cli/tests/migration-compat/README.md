@@ -77,6 +77,13 @@ omit `-o yaml` and already include `target`, so they need no adjustment.
 For `json/unlinked` and `stream-json/unlinked`, the verifier expects the `suggestion` field
 added to `ProjectRefNotLinkedError` in #8116. All other fields match the original captures.
 
+## Approved backup restore failure difference (CLI-3407)
+
+For `backups-restore`, a resolved target appears in machine errors even when a legacy `-o` flag
+selects text rendering locally. For `{json,stream-json}/denied/{json,yaml}`, the verifier expects
+only the leading `target` field to be added to the historical error. Plain-text errors and errors
+before target resolution remain unchanged.
+
 ## Approved `migration new` difference (CLI-3118)
 
 The historical `migration new` capture stays unchanged. For `json/invalid-name` and
