@@ -180,10 +180,6 @@
           "description": "Comma separated list of schema to include."
         },
         {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
-        },
-        {
           "name": "swift-access-control",
           "description": "Access control for Swift generated types.",
           "choices": [

@@ -46,10 +46,6 @@
             "j"
           ],
           "description": "Maximum number of test files to run in parallel. Use it only for independent test files. Files that change the same database objects, share fixture rows, or need a setup file to run first can fail when run in parallel."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "selectable",

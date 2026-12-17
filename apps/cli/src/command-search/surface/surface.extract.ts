@@ -4,6 +4,7 @@ import { readExperimentalAccess } from "../../command-internal/command-access-po
 import { DOCS_SIDEBAR_CATEGORIES, readSidebar } from "../../command-internal/command-sidebar.ts";
 import { flagDocumentation } from "../../command-internal/flag-documentation.ts";
 import { unwrapParam } from "../../command-internal/param-introspection.ts";
+import { STACK_SELECTOR_FLAG_NAMES } from "../../command-internal/stack-target.ts";
 import { readApiOperation } from "../../command-internal/api-operation.ts";
 import { readSearchHints, type SearchHints } from "../../command-internal/search-hints.ts";
 import { readTargetPolicy } from "../../command-internal/target/target-policy.ts";
@@ -95,11 +96,12 @@ const flagsOf = (
 ): ReadonlyArray<SearchFlag> => {
   const seen = new Set<string>();
   const flags: Array<SearchFlag> = [];
-  for (const param of [
-    ...commandInternals(command).config.flags,
-    ...userGlobalFlagParams(command),
-    ...inherited,
-  ]) {
+  const own = commandInternals(command).config.flags.map((param) => ({ param, global: false }));
+  const global = [...userGlobalFlagParams(command), ...inherited].map((param) => ({
+    param,
+    global: true,
+  }));
+  for (const { param, global: isGlobal } of [...own, ...global]) {
     const unwrapped = unwrapParam(param);
     if (unwrapped === undefined) {
       problems.push(`${where}: a flag wraps an unrecognized Param variant`);
@@ -109,6 +111,7 @@ const flagsOf = (
     if (seen.has(single.name)) continue;
     seen.add(single.name);
     if (single.hidden || isRemoteFlag(single)) continue;
+    if (isGlobal && STACK_SELECTOR_FLAG_NAMES.some((name) => name === single.name)) continue;
     const choices = flagDocumentation(single).choices ?? choiceKeysOf(single.primitiveType);
     const description = Option.match(single.description, {
       onNone: () => "",
@@ -281,7 +284,11 @@ const mergeSelections = (
     const asAll = variants.map((entry): SearchEntry => ({ ...entry, selection: "all" }));
     const [first] = asAll;
     const agree = first !== undefined && asAll.every((entry) => sameEntry(entry, first));
-    return agree && variants.length === perSource.length ? [first] : variants;
+    if (agree && variants.length === perSource.length) return [first];
+    // A variant only one backend shows is what the stack backend swaps in or adds, which is experimental.
+    return variants.map((entry): SearchEntry =>
+      entry.selection === "stack" ? { ...entry, stability: "experimental" } : entry,
+    );
   });
 };
 

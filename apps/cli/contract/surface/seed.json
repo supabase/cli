@@ -32,12 +32,6 @@
       "hasSubcommands": false,
       "summary": "Seed buckets declared in storage.buckets",
       "description": "Seed buckets declared in storage.buckets.",
-      "flags": [
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
-        }
-      ],
       "target": "selectable",
       "stability": "stable",
       "selection": "all",

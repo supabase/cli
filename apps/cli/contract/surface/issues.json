@@ -49,10 +49,6 @@
           }
         },
         {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
-        },
-        {
           "name": "type",
           "description": "Type of issues to check: all, security, performance, health.",
           "choices": [

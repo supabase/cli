@@ -85,7 +85,7 @@
         }
       ],
       "target": "local-only",
-      "stability": "stable",
+      "stability": "experimental",
       "selection": "stack",
       "hints": {
         "intents": [

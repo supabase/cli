@@ -38,10 +38,6 @@
         {
           "name": "last",
           "description": "Reset up to the last n migration versions."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "selectable",
@@ -67,12 +63,6 @@
       "hasSubcommands": false,
       "summary": "Fetch migration files from history table",
       "description": "Fetch migration files from history table.",
-      "flags": [
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
-        }
-      ],
       "target": "selectable",
       "stability": "stable",
       "selection": "all",
@@ -104,10 +94,6 @@
             "p"
           ],
           "description": "Database password for the project selected with --remote. Not used for the local database or a database URL."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "selectable",
@@ -182,10 +168,6 @@
           "description": "Database password for the project selected with --remote. Not used for the local database or a database URL."
         },
         {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
-        },
-        {
           "name": "status",
           "description": "Version status to update.",
           "choices": [
@@ -240,10 +222,6 @@
           "description": "Database password for the project selected with --remote. Not used for the local database or a database URL."
         },
         {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
-        },
-        {
           "name": "version",
           "description": "Squash up to the specified version."
         }
@@ -277,10 +255,6 @@
         {
           "name": "include-all",
           "description": "Include all migrations not found in the migration history table."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "selectable",

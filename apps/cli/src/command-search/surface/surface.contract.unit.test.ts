@@ -130,6 +130,19 @@ describe("the committed command search surface", () => {
     expect(paths.has("stack")).toBe(true);
   });
 
+  it("marks the variants only the stack backend shows as experimental", () => {
+    const stackOnly = allEntries.filter(({ selection }) => selection === "stack");
+
+    expect(stackOnly.map(pathOf)).toEqual(expect.arrayContaining(["start", "status", "stop"]));
+    expect(stackOnly.filter(({ stability }) => stability !== "experimental").map(pathOf)).toEqual(
+      [],
+    );
+  });
+
+  it("does not offer the global stack selector on a command both backends share", () => {
+    expect(entryAt("legacy", "db dump")?.flags?.map(({ name }) => name)).not.toContain("stack");
+  });
+
   it("gives every runnable command a target and no group one", () => {
     const wrong = allEntries.filter((entry) => entry.runnable !== (entry.target !== undefined));
 

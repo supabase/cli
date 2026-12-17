@@ -65,10 +65,6 @@
           ]
         },
         {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
-        },
-        {
           "name": "type",
           "description": "Type of advisors to check: all, security, performance.",
           "choices": [
@@ -138,10 +134,6 @@
             "s"
           ],
           "description": "Comma separated list of schema to include."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         },
         {
           "name": "strict-coverage",
@@ -258,10 +250,6 @@
           "description": "Comma separated list of schema to include."
         },
         {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
-        },
-        {
           "name": "use-copy",
           "description": "Use copy statements in place of inserts."
         }
@@ -340,10 +328,6 @@
             "s"
           ],
           "description": "Comma separated list of schema to include."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "selectable",
@@ -402,10 +386,6 @@
             "s"
           ],
           "description": "Comma separated list of schema to include."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         },
         {
           "name": "strict-coverage",
@@ -479,10 +459,6 @@
         {
           "name": "skip-vault",
           "description": "Skip updating vault secrets from the config file."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "selectable",
@@ -529,10 +505,6 @@
         {
           "name": "read-only",
           "description": "Runs the statement in a read-only transaction; a hosted target needs no confirmation."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "selectable",
@@ -581,10 +553,6 @@
         {
           "name": "sql-paths",
           "description": "Override db.seed.sql_paths for this reset. May be repeated; each value accepts a SQL file path or glob pattern relative to the supabase directory and force-enables seeding."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         },
         {
           "name": "version",
@@ -695,10 +663,6 @@
           "description": "Comma separated list of schema to include."
         },
         {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
-        },
-        {
           "name": "strict-coverage",
           "description": "Fail when bundled pg-delta finds schema objects it cannot manage instead of leaving them unmanaged."
         }
@@ -768,10 +732,6 @@
           "description": "Comma separated list of schema to include."
         },
         {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
-        },
-        {
           "name": "strict-coverage",
           "description": "Fail when bundled pg-delta finds schema objects it cannot manage instead of leaving them unmanaged."
         },
@@ -807,10 +767,6 @@
         {
           "name": "from-backup",
           "description": "Path to a logical backup file."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "local-only",

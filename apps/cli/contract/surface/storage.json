@@ -81,10 +81,6 @@
             "r"
           ],
           "description": "Recursively copy a directory."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "selectable",
@@ -131,10 +127,6 @@
             "r"
           ],
           "description": "Recursively list a directory."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "selectable",
@@ -185,10 +177,6 @@
             "r"
           ],
           "description": "Recursively move a directory."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "selectable",
@@ -236,10 +224,6 @@
             "r"
           ],
           "description": "Recursively remove a directory."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "selectable",

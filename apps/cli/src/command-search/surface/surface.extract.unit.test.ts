@@ -6,6 +6,7 @@ import { withDeprecated } from "../../command-internal/command-access-policy.ts"
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { ExperimentalFlag } from "../../command-internal/global-flags.ts";
 import { withFlagSearchHints, withSearchHints } from "../../command-internal/search-hints.ts";
+import { STACK_SELECTOR_FLAGS } from "../../command-internal/stack-target.ts";
 import { targetFlags } from "../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import {
@@ -245,6 +246,21 @@ describe("extractSearchSurface", () => {
       undefined,
       undefined,
     ]);
+    expect(
+      entries.filter(({ path }) => path[0] === "start").map(({ stability }) => stability),
+    ).toEqual(["stable", "experimental"]);
+  });
+
+  it("leaves the stack selector out as a global flag but keeps a command's own flag of that name", () => {
+    const entries = entriesOf(
+      single([
+        leaf("dump").pipe(Command.withGlobalFlags([...STACK_SELECTOR_FLAGS])),
+        leaf("logs", { stack: Flag.String("stack") }),
+      ]),
+    );
+
+    expect(entryAt(entries, "dump")).not.toHaveProperty("flags");
+    expect(entryAt(entries, "logs")?.flags?.map(({ name }) => name)).toEqual(["stack"]);
   });
 
   it("marks a generated API command with its operation id", () => {

@@ -320,10 +320,6 @@
         {
           "name": "no-verify-jwt",
           "description": "Disable JWT verification for the Function."
-        },
-        {
-          "name": "stack",
-          "description": "Select a local stack by name, else by ID or unique ID prefix (defaults to SUPABASE_STACK, else the current project stack)."
         }
       ],
       "target": "local-only",
