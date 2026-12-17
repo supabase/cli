@@ -356,8 +356,8 @@ importers:
         specifier: 'catalog:'
         version: 2.120.0(@opentelemetry/api@1.10.0)
       '@supabase/typegen':
-        specifier: 0.6.2
-        version: 0.6.2(oxfmt@0.82.0)
+        specifier: 0.7.1
+        version: 0.7.1(oxfmt@0.82.0)(supports-color@7.2.0)
       '@tsconfig/bun':
         specifier: 'catalog:'
         version: 1.0.12
@@ -722,12 +722,6 @@ packages:
     peerDependenciesMeta:
       zod:
         optional: true
-
-  '@ark/schema@0.56.9':
-    resolution: {integrity: sha512-3kFUweE9PagqzEC9FEOirBRrVxBj0D6o8UiZDDrCyrcaBepRFHjUezf6MuTk8mKfJ4NKzSsaUCOVK+jzcm+dPw==}
-
-  '@ark/util@0.56.9':
-    resolution: {integrity: sha512-/yA1me+AMmI75VaQ5owz1A1owopAJ0ZZFXy9SI1Q69kErJfxuglQBYjGeOTFyygJjZ9Rf4UjCtD5XTuEiNiGHw==}
 
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
@@ -1094,6 +1088,10 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@gar/promise-retry@1.0.3':
+    resolution: {integrity: sha512-GmzA9ckNokPypTg10pgpeHNQe7ph+iIKKmhKu3Ob9ANkswreCx7R3cKmY781K8QK3AqVL3xVh9A42JvIAbkkSA==}
+    engines: {node: ^20.17.0 || >=22.9.0}
 
   '@hono/node-server@2.1.11':
     resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
@@ -1990,6 +1988,26 @@ packages:
     peerDependencies:
       semantic-release: '>=20.1.0'
 
+  '@sigstore/bundle@5.0.1':
+    resolution: {integrity: sha512-7q8DOObFzN+/eQrvL2O0cylDp95ssgBCAomQxSYfGAMO9+q4xceRbg0L3L0G2/8NyideoYCs7HuVxWKCdn/maQ==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
+  '@sigstore/core@4.0.2':
+    resolution: {integrity: sha512-wf6WUZeztW4jUqCqFoofr9kcIKbDjhgIU1nddbb8H7Iwug36vOJkcvS5/6inmjjlLqgsHiHkfYh0ty0WQNBVTA==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
+  '@sigstore/protobuf-specs@0.5.2':
+    resolution: {integrity: sha512-SQqvFMt4V78fdjcDdYX6HbiVSOR4QK3ZgwCa2KOsopAgPIHy1rU5UDUmzLl02r5oyyaYcYHR1hpwDRk/yUe+Mw==}
+    engines: {node: ^18.17.0 || >=20.5.0}
+
+  '@sigstore/tuf@5.0.2':
+    resolution: {integrity: sha512-mGXsLzJyzm2fq7q7nM9BqISes8kPZpuGvheQ7QEgGb+G0h8+rNyzMAEqxlLy3vYv7Xdf1+Pp9myRVoz+wNxLiQ==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
+  '@sigstore/verify@4.1.4':
+    resolution: {integrity: sha512-5QPG+E4Lakpqy2IBNTiz7Bf/rVtu8J/z6B6p6QGzjTVnDTwHECAAz/9s9p8DweX4iZ6tvNG3EeQETJZZco4M1A==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
   '@simple-libs/child-process-utils@2.0.0':
     resolution: {integrity: sha512-dvNoRKLijXnD0XoJAz94pbNuB5GQgDr55UhpSPhffDkTT0Cmcqh9jSCOtwfT2d4H6MI9E7c4SgtMuJXZ6F3c6A==}
     engines: {node: '>=22'}
@@ -2048,8 +2066,8 @@ packages:
     resolution: {integrity: sha512-ApkAXcTuDEFqbOqHt0hjxvK/+bp7uUJ11xoDJeeoVpMmGy//O9+ubeFQIboo0aV8q32QU6IhChNB8g2WGVrMBw==}
     engines: {node: '>=22.0.0'}
 
-  '@supabase/postgrest-typegen@0.10.0':
-    resolution: {integrity: sha512-LIW3yFZdWCGn81CAlS6vwjEGNG/EnkoHs11Dia5JHJKo1hlrJro8vGkBinC1Ln4RYPTXl9HH7NsoZXxSTvAYTQ==}
+  '@supabase/postgrest-typegen@0.11.0':
+    resolution: {integrity: sha512-LspiD9JBRW2R6zO+rmem95j0fyYoXwfcBRI7DeerFzAY3GUNG5yb01aOPv1qi5/wb/+Qzzumfn8ZLNSOxbcdeg==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       oxfmt: '>=0.66.0 <0.82.0'
@@ -2074,9 +2092,9 @@ packages:
       '@opentelemetry/api':
         optional: true
 
-  '@supabase/typegen@0.6.2':
-    resolution: {integrity: sha512-ggyVgu8DAb+klnbI3OV7r1JDyGw6h65nEvNrOBkoaskkVps3d0LMvtLKFGNdBtLoDLTBKsvBjadFxfniIquCPw==}
-    engines: {node: '>=22.12.0'}
+  '@supabase/typegen@0.7.1':
+    resolution: {integrity: sha512-QUkUsHEMOgrHa3HpaLnonFD5zriP0e6NyBsCxPlgUBkjOeO3wja2E+RWeziDWjAtcELQ706flS0aP5If7lgbIg==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       oxfmt: 0.66.0
     peerDependenciesMeta:
@@ -2137,6 +2155,14 @@ packages:
     engines: {node: '>=16.20.0'}
     cpu: [x64]
     os: [win32]
+
+  '@tufjs/canonical-json@2.0.0':
+    resolution: {integrity: sha512-yVtV8zsdo8qFHe+/3kw81dSLyF7D576A5cCFCi4X7B39tWT7SekaEFUnvnWJHz+9qO7qJTah1JbrDjWKqFtdWA==}
+    engines: {node: ^16.14.0 || >=18.0.0}
+
+  '@tufjs/models@5.0.3':
+    resolution: {integrity: sha512-rNNqM2QoZoGLhUxMp0RK4fIFRhQz9viRHph6N3qA4+Hpa8linMhZv0VdQ+tDaNRzbWPiE2YAikU0orDk2X4DvA==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
   '@turbo/darwin-64@2.11.14':
     resolution: {integrity: sha512-ti7YYdhZf2RemBVwDAl1fp3GfpnmSX/mT6tfMzAroFhg6r/b4fB+bTUGLCH8sHDe4Bg2uy91mM4ASsrc84NDRg==}
@@ -2402,11 +2428,9 @@ packages:
   argv-formatter@1.0.0:
     resolution: {integrity: sha512-F2+Hkm9xFaRg+GkaNnbwXNDV5O6pnCFEmqyhvfC/Ic5LbgOWjJh3L+mN/s91rxVL3znE7DYVpW0GJFT+4YBgWw==}
 
-  arkregex@0.0.15:
-    resolution: {integrity: sha512-mu9vS4b8kTipqr2AfVIL1NYhGH47CZgPdYFzB762lu4/dsxm7hmNsN3ayDahcM9OhepOpTQc+W744yh4KE+mAw==}
-
-  arktype@2.2.10:
-    resolution: {integrity: sha512-xfum3++1RGjULFBeeXph3XrejEhAfswZlpH/V5m324j8aZ/53tHUd8OPCXE1v5iU/2UEkn/ZDFUT0Exkjv96xA==}
+  arktype@3.0.4:
+    resolution: {integrity: sha512-oPr5Oea7N8ssQ36QxBQ6PSHe7dOhGy+h1ub3AYQea5l/Ej+LSKYRsCn8m+YL4tJDRrwKpJNLWghzrHfLxBeyJw==}
+    hasBin: true
 
   array-ify@1.0.0:
     resolution: {integrity: sha512-c5AMf34bKdvPhQ7tBGhqkgKNUzMr4WUs+WDtC2ZUGOUncbxKMTvqxYctiseW3+L4bA8ec+GcZ6/A/FW4m8ukng==}
@@ -3558,6 +3582,10 @@ packages:
     resolution: {integrity: sha512-e5ISH9xMYU0DzrT+jl8q2ze9D6eWBto+I8CNpe+VI+K2J/F/k3PdkdTdz4wvGVH4NTpo+NRYTVIuMQEMMcsLqg==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
 
+  minimatch@11.0.12:
+    resolution: {integrity: sha512-dGyog28vhmnAFXZovYZ1g2HRZoWBXiVSkNSttBGkPU/1u33JN7ZX/iY+xsXbrDcTkkFfeG9kLrJ89IuHZvoxRg==}
+    engines: {node: 20 || >=22}
+
   minimatch@11.0.3:
     resolution: {integrity: sha512-iny/40PEGkNJQ5/Pv6z3nm6FbRAby32GeZRjCUJk2WnNDbgPSTcdI+DDvLqsgBdD4cD5sMtMheqPPnehCCa8Nw==}
     engines: {node: 18 || 20 || >=22}
@@ -4428,6 +4456,10 @@ packages:
     engines: {node: '>=16.20.0'}
     hasBin: true
 
+  tuf-js@6.0.3:
+    resolution: {integrity: sha512-CQz50PPEMX20Fv7VMjsZLrCT7sb5TZ1I43h59JPO7AixmWBJKbgYNLBbRUYXI4dAR1/gdi964+XG7vxIN98wzQ==}
+    engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+
   tunnel@0.0.6:
     resolution: {integrity: sha512-1h/Lnq9yajKY2PEbBadPXj3VxsDDu844OnaAo52UVmIzIvwwtBPIuNvkjuzBlTWpfJyUbG3ez0KSBibQkj4ojg==}
     engines: {node: '>=0.6.11 <=0.7.0 || >=0.7.3'}
@@ -4800,12 +4832,6 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
-  '@ark/schema@0.56.9':
-    dependencies:
-      '@ark/util': 0.56.9
-
-  '@ark/util@0.56.9': {}
-
   '@babel/code-frame@7.29.7':
     dependencies:
       '@babel/helper-validator-identifier': 7.29.7
@@ -5128,6 +5154,8 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.2':
     optional: true
+
+  '@gar/promise-retry@1.0.3': {}
 
   '@hono/node-server@2.1.11(hono@4.13.22)':
     dependencies:
@@ -5798,6 +5826,27 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  '@sigstore/bundle@5.0.1':
+    dependencies:
+      '@sigstore/protobuf-specs': 0.5.2
+
+  '@sigstore/core@4.0.2': {}
+
+  '@sigstore/protobuf-specs@0.5.2': {}
+
+  '@sigstore/tuf@5.0.2(supports-color@7.2.0)':
+    dependencies:
+      '@sigstore/protobuf-specs': 0.5.2
+      tuf-js: 6.0.3(supports-color@7.2.0)
+    transitivePeerDependencies:
+      - supports-color
+
+  '@sigstore/verify@4.1.4':
+    dependencies:
+      '@sigstore/bundle': 5.0.1
+      '@sigstore/core': 4.0.2
+      '@sigstore/protobuf-specs': 0.5.2
+
   '@simple-libs/child-process-utils@2.0.0':
     dependencies:
       '@simple-libs/stream-utils': 2.0.0
@@ -5847,9 +5896,9 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@supabase/postgrest-typegen@0.10.0(oxfmt@0.82.0)':
+  '@supabase/postgrest-typegen@0.11.0(oxfmt@0.82.0)':
     dependencies:
-      arktype: 2.2.10
+      arktype: 3.0.4
     optionalDependencies:
       oxfmt: 0.82.0
 
@@ -5873,12 +5922,17 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
 
-  '@supabase/typegen@0.6.2(oxfmt@0.82.0)':
+  '@supabase/typegen@0.7.1(oxfmt@0.82.0)(supports-color@7.2.0)':
     dependencies:
-      '@supabase/postgrest-typegen': 0.10.0(oxfmt@0.82.0)
+      '@sigstore/bundle': 5.0.1
+      '@sigstore/tuf': 5.0.2(supports-color@7.2.0)
+      '@sigstore/verify': 4.1.4
+      '@supabase/postgrest-typegen': 0.11.0(oxfmt@0.82.0)
       smol-toml: 1.9.1
     optionalDependencies:
       oxfmt: 0.82.0
+    transitivePeerDependencies:
+      - supports-color
 
   '@tsconfig/bun@1.0.12': {}
 
@@ -5921,6 +5975,13 @@ snapshots:
     dependencies:
       '@effect/tsgo': 0.73.7
     optional: true
+
+  '@tufjs/canonical-json@2.0.0': {}
+
+  '@tufjs/models@5.0.3':
+    dependencies:
+      '@tufjs/canonical-json': 2.0.0
+      minimatch: 11.0.12
 
   '@turbo/darwin-64@2.11.14':
     optional: true
@@ -6345,15 +6406,7 @@ snapshots:
 
   argv-formatter@1.0.0: {}
 
-  arkregex@0.0.15:
-    dependencies:
-      '@ark/util': 0.56.9
-
-  arktype@2.2.10:
-    dependencies:
-      '@ark/schema': 0.56.9
-      '@ark/util': 0.56.9
-      arkregex: 0.0.15
+  arktype@3.0.4: {}
 
   array-ify@1.0.0: {}
 
@@ -7507,6 +7560,11 @@ snapshots:
 
   mimic-response@4.0.0: {}
 
+  minimatch@11.0.12:
+    dependencies:
+      '@isaacs/nonrecursive-glob-match': 1.1.0
+      brace-expansion: 5.1.0
+
   minimatch@11.0.3:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.0
@@ -8393,6 +8451,14 @@ snapshots:
       '@tsrs/linux-x64-musl': 7.1.0-beta.tsrs5
       '@tsrs/win32-arm64': 7.1.0-beta.tsrs5
       '@tsrs/win32-x64': 7.1.0-beta.tsrs5
+
+  tuf-js@6.0.3(supports-color@7.2.0):
+    dependencies:
+      '@gar/promise-retry': 1.0.3
+      '@tufjs/models': 5.0.3
+      debug: 4.4.3(supports-color@7.2.0)
+    transitivePeerDependencies:
+      - supports-color
 
   tunnel@0.0.6: {}
 
