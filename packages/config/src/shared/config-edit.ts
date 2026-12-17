@@ -865,7 +865,7 @@ export function updateJsonDocument(source: string, target: unknown): string | un
       for (const key of Object.keys(from)) {
         if (!Object.hasOwn(to, key)) {
           text =
-            removeProperty(text, [...path, key]) ??
+            removeProperty(text, [...path, key], false) ??
             applyJsonEditsToText(
               text,
               modify(text, [...path, key], undefined, { formattingOptions }),
@@ -895,7 +895,11 @@ export function updateJsonDocument(source: string, target: unknown): string | un
 
 /** `modify` removes from the end of the previous value, which moves a trailing comment onto the
  * wrong key; this removes the property's own line and keeps the previous key's separator strict. */
-function removeProperty(text: string, path: ReadonlyArray<string>): string | undefined {
+function removeProperty(
+  text: string,
+  path: ReadonlyArray<string>,
+  heading: boolean,
+): string | undefined {
   const root = parseTree(text, undefined, { allowTrailingComma: true });
   const property = root === undefined ? undefined : findNodeAtLocation(root, [...path])?.parent;
   const object = property?.parent;
@@ -906,13 +910,23 @@ function removeProperty(text: string, path: ReadonlyArray<string>): string | und
   if (!/^[ \t]*$/.test(text.slice(lineStart, property.offset))) {
     return undefined;
   }
-  // Comment lines directly above the property are its heading and go with it.
-  while (lineStart > 0) {
-    const above = text.lastIndexOf("\n", lineStart - 2) + 1;
-    if (!/^[ \t]*(\/\/.*|\/\*.*\*\/)\r?$/.test(text.slice(above, lineStart - 1))) {
-      break;
+  // An explicit removal also takes the comment lines directly above the property as its heading,
+  // unless they touch a line that stays: only a blank line, the start of the file or the line
+  // opening the object mark the block as the property's own. A save leaves comments alone.
+  if (heading) {
+    let top = lineStart;
+    while (top > 0) {
+      const above = text.lastIndexOf("\n", top - 2) + 1;
+      if (!/^[ \t]*(\/\/.*|\/\*.*\*\/)\r?$/.test(text.slice(above, top - 1))) {
+        break;
+      }
+      top = above;
     }
-    lineStart = above;
+    const aboveBlock =
+      top === 0 ? "" : text.slice(text.lastIndexOf("\n", top - 2) + 1, top - 1).replace(/\r$/, "");
+    if (/^\s*$/.test(aboveBlock) || /\{\s*$/.test(aboveBlock)) {
+      lineStart = top;
+    }
   }
   const trailer = lineEndAfterTrailer(text, property.offset + property.length);
   if (trailer === null) {
@@ -922,6 +936,7 @@ function removeProperty(text: string, path: ReadonlyArray<string>): string | und
   const open = object.offset + 1;
   const close = object.offset + object.length - 1;
   if (
+    heading &&
     object.children.length === 1 &&
     /^[\s,]*$/.test(text.slice(open, lineStart) + text.slice(trailer.end, close))
   ) {
@@ -1305,7 +1320,7 @@ function removeJsonPaths(
   for (const path of live) {
     try {
       nextText =
-        removeProperty(nextText, path) ??
+        removeProperty(nextText, path, true) ??
         removeSharedLineProperty(nextText, path) ??
         applyJsonEditsToText(
           nextText,
