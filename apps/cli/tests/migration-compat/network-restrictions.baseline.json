@@ -435,6 +435,24 @@
         "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
         "GET /v1/projects/abcdefghijklmnopqrst"
       ]
+    },
+    "append/json/empty-timestamp": {
+      "exitCode": 0,
+      "stdout": "{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[]},\"updated_at\":\"2026-01-01T00:00:00Z\",\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/stream-json/empty-timestamp": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"entitlement\":\"allowed\",\"config\":{\"dbAllowedCidrs\":[]},\"updated_at\":\"2026-01-01T00:00:00Z\",\"status\":\"applied\",\"message\":\"\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-17T18:59:51.496Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
     }
   }
 }

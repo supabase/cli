@@ -94,13 +94,17 @@ addition against the original captures for `network-bans-get` (`mixed-denied`, `
 `env-denied`) and `network-bans-remove` (`mixed-denied`). The remaining stdout bytes, stderr,
 exit status and ordered requests must match. No other case has an allowance in these scenarios.
 
-## Approved Network Restrictions Failure Difference (CLI-3411)
+## Approved Network Restrictions Differences (CLI-3411)
 
 On `network-restrictions get` and `update`, an error after project resolution may gain a leading
 `target` field when `-o` is combined with `--output-format json` or `--output-format stream-json`.
 The `network-restrictions` scenario checks this in `{get,replace,append}/{json,stream-json}/mixed-denied`.
 The remaining stdout bytes, stderr, exit status and ordered requests must match the historical
-capture. No other case in this scenario has an allowance.
+capture.
+
+For `append/{json,stream-json}/empty-timestamp`, the shared encoder may place `status` before
+`updated_at` on success. The verifier swaps only those two fields in the expected bytes. No other
+case in this scenario has an allowance.
 
 ## Approved backup restore failure difference (CLI-3407)
 

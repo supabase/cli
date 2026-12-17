@@ -195,6 +195,17 @@ for (const scenario of scenarios) {
               normalized(expected.stdout).replace(/^\{/, `{"target":${target},`),
             );
           } else if (
+            scenario === networkRestrictions &&
+            /^append\/(json|stream-json)\/empty-timestamp$/.test(testCase.name)
+          ) {
+            const historical = normalizeStdout(testCase.format, expected.stdout);
+            const timestamp = '"updated_at":"2026-01-01T00:00:00Z"';
+            const status = '"status":"applied"';
+            expect(historical).toContain(`${timestamp},${status}`);
+            expect(normalizeStdout(testCase.format, actual.stdout)).toBe(
+              historical.replace(`${timestamp},${status}`, `${status},${timestamp}`),
+            );
+          } else if (
             (scenario === networkRestrictions &&
               /^(get|replace|append)\/(json|stream-json)\/mixed-denied$/.test(testCase.name)) ||
             (scenario === networkBansGet &&

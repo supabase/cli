@@ -11,51 +11,69 @@ export const networkRestrictions: Scenario = {
       const get = mode === "get";
       const append = mode === "append";
       const route = get ? `GET ${path}` : append ? `PATCH ${path}` : `POST ${path}/apply`;
-      return ["ok", "denied", "mixed-denied", "pretty", "json", "yaml", "toml", "env"].map(
-        (variant) => {
-          const denied = variant.endsWith("denied");
-          const legacy =
-            variant === "mixed-denied" ? "yaml" : variant === "ok" || denied ? undefined : variant;
-          return {
-            name: `${mode}/${format}/${variant}`,
-            format: legacy && legacy !== "pretty" && !denied ? "text" : format,
-            args: [
-              get ? "get" : "update",
-              "--experimental",
-              "--yes",
-              `--remote=${ref}`,
-              "--output-format",
-              format,
-              ...(get ? [] : ["--db-allow-cidr", "1.2.3.0/24,2001:db8::/64"]),
-              ...(append ? ["--append"] : []),
-              ...(legacy ? ["-o", legacy] : []),
-            ],
-            exitCode: denied ? 1 : 0,
-            routes: {
-              [route]: {
-                required: true,
-                expectedRequestBody: get ? undefined : append ? { add: ranges } : ranges,
-                status: denied ? 403 : mode === "replace" ? 201 : 200,
-                body: denied
-                  ? { message: "Forbidden" }
-                  : {
-                      config: append
-                        ? {
-                            dbAllowedCidrs: [
-                              { type: "v4", address: "1.2.3.0/24" },
-                              { type: "v6", address: "2001:db8::/64" },
-                            ],
-                          }
-                        : ranges,
-                      entitlement: "allowed",
-                      status: "applied",
-                    },
-              },
-              [`GET /v1/projects/${ref}`]: { body: { ref, id: ref, name: "Fixture" } },
+      return [
+        "ok",
+        "denied",
+        "mixed-denied",
+        "pretty",
+        "json",
+        "yaml",
+        "toml",
+        "env",
+        ...(append ? ["empty-timestamp"] : []),
+      ].map((variant) => {
+        const denied = variant.endsWith("denied");
+        const legacy =
+          variant === "mixed-denied"
+            ? "yaml"
+            : variant === "ok" || variant === "empty-timestamp" || denied
+              ? undefined
+              : variant;
+        return {
+          name: `${mode}/${format}/${variant}`,
+          format: legacy && legacy !== "pretty" && !denied ? "text" : format,
+          args: [
+            get ? "get" : "update",
+            "--experimental",
+            "--yes",
+            `--remote=${ref}`,
+            "--output-format",
+            format,
+            ...(get ? [] : ["--db-allow-cidr", "1.2.3.0/24,2001:db8::/64"]),
+            ...(append ? ["--append"] : []),
+            ...(legacy ? ["-o", legacy] : []),
+          ],
+          exitCode: denied ? 1 : 0,
+          routes: {
+            [route]: {
+              required: true,
+              expectedRequestBody: get ? undefined : append ? { add: ranges } : ranges,
+              status: denied ? 403 : mode === "replace" ? 201 : 200,
+              body: denied
+                ? { message: "Forbidden" }
+                : {
+                    ...(variant === "empty-timestamp"
+                      ? { updated_at: "2026-01-01T00:00:00Z" }
+                      : {}),
+                    config:
+                      variant === "empty-timestamp"
+                        ? { dbAllowedCidrs: [] }
+                        : append
+                          ? {
+                              dbAllowedCidrs: [
+                                { type: "v4", address: "1.2.3.0/24" },
+                                { type: "v6", address: "2001:db8::/64" },
+                              ],
+                            }
+                          : ranges,
+                    entitlement: "allowed",
+                    status: "applied",
+                  },
             },
-          };
-        },
-      );
+            [`GET /v1/projects/${ref}`]: { body: { ref, id: ref, name: "Fixture" } },
+          },
+        };
+      });
     }),
   ),
 };
