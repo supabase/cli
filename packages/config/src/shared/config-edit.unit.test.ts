@@ -6,6 +6,7 @@ import {
   type ConfigEdit,
   type ConfigEditOutcome,
 } from "./config-edit.ts";
+import { parseJsonc } from "./jsonc.ts";
 
 function applied(outcome: ConfigEditOutcome): {
   text: string;
@@ -799,6 +800,26 @@ describe("applyConfigEdits (json)", () => {
     expect(applied(outcome).applied).toEqual([
       { path: ["api", "max_rows"], action: "replaced", createdTables: [] },
     ]);
+  });
+
+  test("extending an array in a commented JSONC source keeps the comments on existing entries", () => {
+    const source = `{
+  "exclude": [
+    // legacy table
+    "public.a", // keep
+    /* owned by billing */
+    "public.b"
+  ]
+}
+`;
+    const outcome = applyConfigEdits(source, "json", [
+      { path: ["exclude"], value: ["public.a", "public.b", "public.c"] },
+    ]);
+    const { text } = applied(outcome);
+    expect(text).toContain("// legacy table");
+    expect(text).toContain('"public.a", // keep');
+    expect(text).toContain("/* owned by billing */");
+    expect(parseJsonc(text)).toEqual({ exclude: ["public.a", "public.b", "public.c"] });
   });
 
   test("inserting keys into a commented JSONC source keeps every comment and trailing comma", () => {

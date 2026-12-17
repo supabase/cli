@@ -248,7 +248,6 @@ const runCommand = Effect.fnUntraced(function* <A, E, R>(
   return { exit, output, stderr: stripAnsi(output.stderrText) };
 });
 
-/** Writes a project, then runs `migration up` on it. */
 const runUp = Effect.fnUntraced(function* (input: {
   readonly config: string;
   readonly migrations: Readonly<Record<string, string>>;

@@ -67,7 +67,7 @@ const LegacyObjectName = Schema.String.check(
 const isObjectName = (value: string): boolean => Schema.is(ObjectName)(value);
 const isLegacyObjectName = (value: string): boolean => Schema.is(LegacyObjectName)(value);
 
-const quotePart = (part: string): string => `"${part.replaceAll('"', '""')}"`;
+export const quotePart = (part: string): string => `"${part.replaceAll('"', '""')}"`;
 
 const normalizeObjectName = (entry: unknown): unknown => {
   if (typeof entry !== "string" || isObjectName(entry) || !isLegacyObjectName(entry)) return entry;

@@ -1069,6 +1069,21 @@ function applyJsonEdits(source: string, edits: ReadonlyArray<ConfigEdit>): Confi
   let nextText = source;
   for (const leaf of leaves) {
     try {
+      // An extended array gets only its new elements inserted, so comments on the existing ones survive.
+      const current = valueAtPath(parsed, leaf.path);
+      const additions = appendedElements(current, leaf.value);
+      if (additions !== undefined && Array.isArray(current)) {
+        for (const [offset, element] of additions.entries()) {
+          nextText = applyJsonEditsToText(
+            nextText,
+            modify(nextText, [...leaf.path, current.length + offset], element, {
+              formattingOptions,
+              isArrayInsertion: true,
+            }),
+          );
+        }
+        continue;
+      }
       nextText =
         insertAfterLastProperty(nextText, leaf, formattingOptions) ??
         applyJsonEditsToText(

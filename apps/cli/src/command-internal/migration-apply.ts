@@ -82,8 +82,8 @@ export const isPipelineIncompatible = (sql: string): boolean => {
 
 /** Whether the statement owns a transaction boundary that must not be nested. */
 export const hasTransactionControl = (sql: string): boolean => {
-  // PostgreSQL treats a comment as whitespace, so `BEGIN/* x */` and `ROLLBACK /* x */ TO sp`
-  // are boundaries too; blank comments out before looking at the leading words.
+  // PostgreSQL treats a comment as whitespace, so blank comments out before reading the leading
+  // words: `BEGIN/* x */` is a boundary, `ROLLBACK /* x */ TO sp` is not.
   const upper = trimLeadingSqlComments(sql)
     .replace(/\/\*[\s\S]*?\*\/|--[^\n]*/gu, " ")
     .trim()
@@ -105,7 +105,7 @@ const leadingWord = (sql: string): string | undefined =>
     .split(/[\s;]+/u)[0]
     ?.toUpperCase();
 
-export const chainsTransaction = (sql: string): boolean =>
+const chainsTransaction = (sql: string): boolean =>
   /\bAND\s+CHAIN\b/u.test(
     trimLeadingSqlComments(sql)
       .replace(/\/\*[\s\S]*?\*\/|--[^\n]*/gu, " ")

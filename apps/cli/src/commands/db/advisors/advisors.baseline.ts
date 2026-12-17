@@ -2,6 +2,7 @@ import {
   applyConfigEdits,
   MIGRATION_CHECK_RULES,
   type MigrationCheckRule,
+  quotePart,
   writeCliConfigDocumentText,
 } from "@supabase/config/internal";
 import { parseObjectName } from "@supabase/pg-checks";
@@ -34,8 +35,6 @@ interface BaselineExclusion {
 
 const EXCLUDE_PATH = ["db", "migrations", "checks", "exclude"] as const;
 
-const quotedPart = (part: string): string => `"${part.replaceAll('"', '""')}"`;
-
 /**
  * The `[db.migrations.checks.exclude]` entry for a finding's object, `schema.name`, with a part
  * double-quoted when it holds a quote, edge whitespace, or (for the schema) a dot; `undefined`
@@ -46,7 +45,7 @@ const exclusionEntry = (schema: string, name: string): string | undefined => {
     return undefined;
   }
   const plain = (part: string) => !part.includes('"') && part === part.trim();
-  return `${plain(schema) && !schema.includes(".") ? schema : quotedPart(schema)}.${plain(name) ? name : quotedPart(name)}`;
+  return `${plain(schema) && !schema.includes(".") ? schema : quotePart(schema)}.${plain(name) ? name : quotePart(name)}`;
 };
 
 /** Rules `--baseline` records: every rule the policy does not turn off. */

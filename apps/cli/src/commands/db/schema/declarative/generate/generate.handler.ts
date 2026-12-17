@@ -6,7 +6,10 @@ import {
   resolveYesWithProjectEnv,
 } from "../../../../../command-internal/global-flags.ts";
 import { promptYesNo } from "../../../../../command-internal/prompt-yes-no.ts";
-import { MigrationChecksSkipped } from "../../../../../command-internal/migration-checks.ts";
+import {
+  MigrationChecksSkipped,
+  SkipChecksFlagOffered,
+} from "../../../../../command-internal/migration-checks.ts";
 import { Output } from "../../../../../shared/output/output.service.ts";
 import { CommandSettings } from "../../../../../config/command-settings.service.ts";
 import {
@@ -132,6 +135,7 @@ export const dbSchemaDeclarativeGenerate = Effect.fn("db.schema.declarative.gene
           // to read the schema back, so a security check must not block them.
           yield* prepareLocalTargetEndpoint(Effect.succeed(flags.reset), flags.password).pipe(
             Effect.provideService(MigrationChecksSkipped, true),
+            Effect.provideService(SkipChecksFlagOffered, false),
           )
         : yield* resolveTargetEndpoint(target, flags.password, true);
 

@@ -36,7 +36,6 @@ export interface MigrationChecksRun {
   readonly targetFlags: string;
 }
 
-/** Builds the run settings from the loaded `config.toml`. */
 export const migrationChecksRun = (
   toml: Pick<DbConfigValues, "migrationChecks" | "apiSchemas">,
   skip: boolean,
@@ -55,6 +54,16 @@ export const migrationChecksRun = (
 export const MigrationChecksSkipped = Context.Reference<boolean>(
   "supabase/migration-checks/MigrationChecksSkipped",
   { defaultValue: () => false },
+);
+
+/**
+ * Whether the running command accepts `--skip-checks`, which blocked-run suggestions name.
+ * `bootstrap`, `db advisors --baseline` and `db schema declarative generate` have no such flag and
+ * provide `false`; for `generate`'s internal skip this also drops the `--skip-checks` warning.
+ */
+export const SkipChecksFlagOffered = Context.Reference<boolean>(
+  "supabase/migration-checks/SkipChecksFlagOffered",
+  { defaultValue: () => true },
 );
 
 /**
@@ -149,7 +158,10 @@ export const leavesMigrationsApplied = (cause: Cause.Cause<unknown>): boolean =>
     (error) => error instanceof MigrationChecksBlockedError && error.reason !== "invalid_config",
   );
 
-const SKIP_CHECKS_SUGGESTION = "Rerun with --skip-checks to apply without security checks.";
+const skipChecksSuggestion = (flagOffered: boolean): string =>
+  flagOffered
+    ? "Rerun with --skip-checks to apply without security checks."
+    : 'Set the rules to "off" in [db.migrations.checks], then run supabase db push.';
 
 const BLOCKED_CODE = "SB001";
 const TIMED_OUT_CODE = "SB002";
@@ -289,12 +301,14 @@ const findingKey = (finding: Finding): string =>
   JSON.stringify([finding.rule, finding.schema, finding.name, finding.type, finding.detail]);
 
 /** How to let the blocked objects through without touching the database. */
-const allowSuggestion = (errors: ReadonlyArray<Finding>): string => {
+const allowSuggestion = (errors: ReadonlyArray<Finding>, flagOffered: boolean): string => {
   const rules = [...new Set(errors.map((finding) => finding.rule))];
   const objects = [...new Set(errors.map(displayName))];
   return (
     `To allow ${objects.length === 1 ? objects[0] : "these objects"}, set ${rules.join(", ")} to "warn" or "off" in [db.migrations.checks], ` +
-    `add the object to [db.migrations.checks.exclude], or rerun with --skip-checks.`
+    (flagOffered
+      ? `add the object to [db.migrations.checks.exclude], or rerun with --skip-checks.`
+      : `or add the object to [db.migrations.checks.exclude], then run supabase db push.`)
   );
 };
 
@@ -305,25 +319,27 @@ const baselineCommand = (targetFlags: string): string =>
 const validateExposedSchemas = Effect.fnUntraced(function* (schemas: ReadonlyArray<string>) {
   const invalid = schemas.filter((schema) => schema.includes(","));
   if (invalid.length === 0) return;
+  const flagOffered = yield* SkipChecksFlagOffered;
   return yield* new MigrationChecksBlockedError({
     message: `[api].schemas entry ${invalid.map((schema) => JSON.stringify(schema)).join(", ")} contains a comma, which security checks cannot represent: the Data API reads its schema list comma-separated.`,
-    suggestion: `Remove the comma from the schema name in [api].schemas, or rerun with --skip-checks.`,
+    suggestion: `Remove the comma from the schema name in [api].schemas${flagOffered ? ", or rerun with --skip-checks" : ""}.`,
     reason: "invalid_config",
   });
 });
 
 /** Runs a `@supabase/pg-checks` SQL builder, failing with `invalid_config` where it would throw. */
-const buildChecks = <A>(build: () => A) =>
-  Effect.try({
+const buildChecks = Effect.fnUntraced(function* <A>(build: () => A) {
+  const flagOffered = yield* SkipChecksFlagOffered;
+  return yield* Effect.try({
     try: build,
     catch: (cause) =>
       new MigrationChecksBlockedError({
         message: `Security checks cannot use this configuration: ${errorMessage(cause)}`,
-        suggestion:
-          "Fix [api].schemas or [db.migrations.checks.exclude] in config.toml, or rerun with --skip-checks.",
+        suggestion: `Fix [api].schemas or [db.migrations.checks.exclude] in config.toml${flagOffered ? ", or rerun with --skip-checks" : ""}.`,
         reason: "invalid_config",
       }),
   });
+});
 
 /**
  * Fails before any destructive step when the checks would reject this run's settings; a skipped
@@ -341,7 +357,11 @@ export const preflightMigrationChecks = Effect.fnUntraced(function* (
   );
 });
 
-const readFindings = Effect.fn("MigrationChecks.read")(function* (
+/**
+ * Reads every current finding for the rules at `warn` and `error`. Callers outside an apply run
+ * (`db advisors --baseline`) call {@link preflightMigrationChecks} first.
+ */
+export const readFindings = Effect.fn("MigrationChecks.read")(function* (
   session: DbSession,
   run: Pick<MigrationChecksRun, "policy" | "exposedSchemas">,
 ) {
@@ -366,15 +386,6 @@ const readFindings = Effect.fn("MigrationChecks.read")(function* (
   const findings = cleanFindings(parseFindings(rows, run.policy));
   yield* Effect.annotateCurrentSpan("migration_checks.finding_count", findings.length);
   return findings;
-});
-
-/** Reads every current finding for the rules at `warn` and `error`, as `db advisors --baseline` records them. */
-export const readMigrationCheckFindings = Effect.fn("MigrationChecks.readAll")(function* (
-  session: DbSession,
-  run: Pick<MigrationChecksRun, "policy" | "exposedSchemas">,
-) {
-  yield* preflightMigrationChecks({ ...run, skip: false });
-  return yield* readFindings(session, run);
 });
 
 /** Tracks one apply run: the in-transaction check SQL and the findings present before the run. */
@@ -405,7 +416,8 @@ const skippedTracker = (outcome: "skipped" | "off"): MigrationChecksTracker => {
   const report: MigrationChecksReport = { outcome, findings: [], checkedAfterCommit: [] };
   return {
     inBatch: [],
-    inBatchFailure: (file, check, cause) => inBatchCheckError(file, check, cause, new Set(), ""),
+    inBatchFailure: (file, check, cause) =>
+      inBatchCheckError(file, check, cause, new Set(), "", true),
     afterCommit: () => Effect.succeed(report),
     endState: Effect.succeed(report),
   };
@@ -417,18 +429,19 @@ const inBatchCheckError = (
   cause: string,
   preexisting: ReadonlySet<string>,
   targetFlags: string,
+  flagOffered: boolean,
 ): MigrationChecksBlockedError => {
   if (check === undefined) {
     return new MigrationChecksBlockedError({
       message: `Security checks on ${file} failed, so the migration was rolled back: ${cause}`,
-      suggestion: SKIP_CHECKS_SUGGESTION,
+      suggestion: skipChecksSuggestion(flagOffered),
       reason: "unchecked",
     });
   }
   if (check.kind === "timed_out") {
     return new MigrationChecksBlockedError({
       message: `${TIMED_OUT_CODE}: Security checks on ${file} timed out, so the migration was rolled back.`,
-      suggestion: SKIP_CHECKS_SUGGESTION,
+      suggestion: skipChecksSuggestion(flagOffered),
       reason: "timed_out",
       errorCode: TIMED_OUT_CODE,
     });
@@ -455,7 +468,7 @@ const inBatchCheckError = (
                 ...existing.map(renderFinding),
               ]),
         ];
-  return blockedError(headline ?? "", joinSections(sections), allowSuggestion(errors));
+  return blockedError(headline ?? "", joinSections(sections), allowSuggestion(errors, flagOffered));
 };
 
 /** Wraps each heading and joins it with the findings, which already end with their own newline. */
@@ -522,6 +535,7 @@ export const startMigrationChecks = Effect.fn("MigrationChecks.start")(function*
   run: MigrationChecksRun,
 ) {
   const output = yield* Output;
+  const flagOffered = yield* SkipChecksFlagOffered;
   const errorRules = rulesAt(run.policy, "error").length;
   const warnRules = rulesAt(run.policy, "warn").length;
   yield* Effect.annotateCurrentSpan({
@@ -530,10 +544,13 @@ export const startMigrationChecks = Effect.fn("MigrationChecks.start")(function*
     "migration_checks.warn_rule_count": warnRules,
   });
   if (run.skip) {
-    yield* output.raw(
-      `${yellow("WARNING:")} Skipping security checks (--skip-checks).\n`,
-      "stderr",
-    );
+    // Without the flag the skip is internal (`generate`), so there is nothing to warn about.
+    if (flagOffered) {
+      yield* output.raw(
+        `${yellow("WARNING:")} Skipping security checks (--skip-checks).\n`,
+        "stderr",
+      );
+    }
     return skippedTracker("skipped");
   }
   if (errorRules + warnRules === 0) return skippedTracker("off");
@@ -613,7 +630,7 @@ export const startMigrationChecks = Effect.fn("MigrationChecks.start")(function*
   const tracker: MigrationChecksTracker = {
     inBatch,
     inBatchFailure: (file, check, cause) =>
-      inBatchCheckError(file, check, cause, preexisting, targetFlags),
+      inBatchCheckError(file, check, cause, preexisting, targetFlags, flagOffered),
     afterCommit: Effect.fn("MigrationChecks.afterCommit")(function* (
       checkedAfterCommit: ReadonlyArray<string>,
       announce = false,
@@ -669,7 +686,7 @@ export const startMigrationChecks = Effect.fn("MigrationChecks.start")(function*
         return yield* blockedError(
           `Security checks found ${plural(errors.length, "error")} after applying migrations to the ${databaseKind} database. The database is left with every migration applied.`,
           joinSections([...errors, ...warnings].map(findingRenderer())),
-          `To proceed, fix the findings in a new migration, run ${baselineCommand(targetFlags)} to exclude the current ones. ${allowSuggestion(errors)}`,
+          `To proceed, fix the findings in a new migration, run ${baselineCommand(targetFlags)} to exclude the current ones. ${allowSuggestion(errors, flagOffered)}`,
         );
       }
       return yield* conclude(findings.value, []);

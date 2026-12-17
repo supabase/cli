@@ -10,15 +10,16 @@ import { CommandCredentials } from "../../../auth/command-credentials.service.ts
 import { aqua } from "../../../command-internal/colors.ts";
 import { missingAccessTokenMessage } from "../../../auth/access-token.ts";
 import { failsOn } from "../../../command-internal/fail-on.ts";
-import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
-import { DbConnection, type DbSession } from "../../../command-internal/db-connection.service.ts";
-import { hostedMutationPreapproval } from "../../../command-internal/hosted-consent/hosted-consent.ts";
 import {
   preflightMigrationChecks,
-  readMigrationCheckFindings,
+  readFindings,
+  SkipChecksFlagOffered,
 } from "../../../command-internal/migration-checks.ts";
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
-import { collectLocalAdvisorLints } from "../../../command-internal/advisors/advisors.local.ts";
+import {
+  collectLocalAdvisorLints,
+  withTargetSession,
+} from "../../../command-internal/advisors/advisors.local.ts";
 import type { DbAdvisorsFlags } from "./advisors.command.ts";
 import {
   DbAdvisorsBaselineError,
@@ -94,29 +95,6 @@ const collectLinkedAdvisorLints = Effect.fn("db.advisors.runLinked")(function* (
   }).pipe(Effect.ensuring(linkedProjectCache.cache(ref)));
 });
 
-/** Runs `use` on a connection to the target database. */
-const withSession = <A, E, R>(
-  target: ResolvedTarget,
-  dnsResolver: "native" | "https",
-  use: (session: DbSession) => Effect.Effect<A, E, R>,
-) =>
-  Effect.gen(function* () {
-    const resolver = yield* DbConfigResolver;
-    const dbConn = yield* DbConnection;
-    const cfg = yield* resolver.resolveConnection({
-      target,
-      dnsResolver,
-      password: Option.none(),
-      networkBanRemoval: yield* hostedMutationPreapproval,
-    });
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const session = yield* dbConn.connect(cfg.conn, { isLocal: cfg.isLocal, dnsResolver });
-        return yield* use(session);
-      }),
-    );
-  });
-
 /**
  * `--baseline`: reads every current finding for the `[db.migrations.checks]` rules that are not
  * off, with the read `db push` runs and this checkout's `[api].schemas`, and records it in
@@ -130,8 +108,8 @@ const runBaseline = Effect.fn("db.advisors.baseline")(function* (
   // Before the connection: a remote read creates a login role first.
   yield* requireBaselineConfig();
   yield* preflightMigrationChecks({ ...checks, skip: false });
-  const read = withSession(target, dnsResolver, (session) =>
-    readMigrationCheckFindings(session, checks).pipe(
+  const read = withTargetSession(target, dnsResolver, (session) =>
+    readFindings(session, checks).pipe(
       Effect.catchTag(
         "DbExecError",
         (cause) => new DbAdvisorsQueryError({ message: `failed to query lints: ${cause.message}` }),
@@ -171,7 +149,10 @@ export const dbAdvisors = Effect.fn("db.advisors")(function* (flags: DbAdvisorsF
       });
     }
     yield* Effect.annotateCurrentSpan({ "db.conn_type": target.kind, "advisor.baseline": true });
-    const { baseline, text } = yield* runBaseline(target, dnsResolver);
+    // `db advisors` has no `--skip-checks`, so a rejected configuration must not suggest it.
+    const { baseline, text } = yield* runBaseline(target, dnsResolver).pipe(
+      Effect.provideService(SkipChecksFlagOffered, false),
+    );
     return { output: { baseline }, hookData: { baselineText: text } };
   }
 
