@@ -1411,6 +1411,14 @@ port = 1
     expect(text).toBe(source);
   });
 
+  test("leaves an empty object when removing the only property of a multi-line JSONC object", () => {
+    const source = `{\n  "functions": {\n    "hello": { "verify_jwt": true }\n  }\n}\n`;
+    const { text } = applied(
+      applyConfigEdits(source, "json", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`{\n  "functions": {}\n}\n`);
+  });
+
   test("edit carrying `remove: false` should not treated as removal", () => {
     const source = `[db]\nport = 1\n`;
     const edit = { path: ["db", "port"], value: 5432, remove: false };

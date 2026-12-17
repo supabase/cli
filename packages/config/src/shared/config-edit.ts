@@ -900,13 +900,30 @@ function removeProperty(text: string, path: ReadonlyArray<string>): string | und
   if (property?.type !== "property" || object?.type !== "object" || object.children === undefined) {
     return undefined;
   }
-  const lineStart = text.lastIndexOf("\n", property.offset - 1) + 1;
+  let lineStart = text.lastIndexOf("\n", property.offset - 1) + 1;
   if (!/^[ \t]*$/.test(text.slice(lineStart, property.offset))) {
     return undefined;
+  }
+  // Comment lines directly above the property are its heading and go with it.
+  while (lineStart > 0) {
+    const above = text.lastIndexOf("\n", lineStart - 2) + 1;
+    if (!/^[ \t]*(\/\/.*|\/\*.*\*\/)\r?$/.test(text.slice(above, lineStart - 1))) {
+      break;
+    }
+    lineStart = above;
   }
   const trailer = lineEndAfterTrailer(text, property.offset + property.length);
   if (trailer === null) {
     return undefined;
+  }
+  // The only property: leave an empty `{}` rather than a stray line break.
+  const open = object.offset + 1;
+  const close = object.offset + object.length - 1;
+  if (
+    object.children.length === 1 &&
+    /^[\s,]*$/.test(text.slice(open, lineStart) + text.slice(trailer.end, close))
+  ) {
+    return text.slice(0, open) + text.slice(close);
   }
   const eolLength = text.startsWith("\r\n", trailer.end) ? 2 : text[trailer.end] === "\n" ? 1 : 0;
   const removed = text.slice(0, lineStart) + text.slice(trailer.end + eolLength);
