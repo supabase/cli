@@ -175,11 +175,7 @@ interface SelectionTree {
 }
 
 /** The entries of one backend selection's tree, each stamped with that selection. */
-const entriesOf = (
-  source: SurfaceRoot,
-  input: SurfaceInput,
-  problems: Array<string>,
-): SelectionTree => {
+const entriesOf = (source: SurfaceRoot, problems: Array<string>): SelectionTree => {
   const probes = source.gates.map((gate) => ({ gate, paths: publishedPaths(gate.without) }));
   const entries: Array<SearchEntry> = [];
   const categories = new Map<string, string>();
@@ -202,7 +198,9 @@ const entriesOf = (
       problems.push(`${where}: a removed command is still listed in help`);
     }
     const target =
-      Option.isSome(policy) && policy.value.group !== "removed" ? policy.value.group : undefined;
+      runnable && Option.isSome(policy) && policy.value.group !== "removed"
+        ? policy.value.group
+        : undefined;
 
     const hints = readSearchHints(command.annotations);
     if (Option.isNone(hints)) problems.push(`${where}: no search hints; add withSearchHints`);
@@ -230,7 +228,9 @@ const entriesOf = (
         : {
             examples: command.examples.map(({ command: text, description: about }) => ({
               command: text,
-              ...(about === undefined || about === "" ? {} : { description: about }),
+              ...(about === undefined || plainText(about) === ""
+                ? {}
+                : { description: plainText(about) }),
             })),
           }),
       ...(positional.length === 0 ? {} : { arguments: positional }),
@@ -311,7 +311,7 @@ export const extractSearchSurface = (
 ): Effect.Effect<ReadonlyArray<SearchSurfaceShard>, SurfaceExtractionError> =>
   Effect.gen(function* () {
     const problems: Array<string> = [];
-    const trees = input.roots.map((source) => entriesOf(source, input, problems));
+    const trees = input.roots.map((source) => entriesOf(source, problems));
     const advice = gateAdvice(input.roots, problems);
     const entries = mergeSelections(trees.map(({ entries: own }) => own));
     const categories = new Map<string, string>();

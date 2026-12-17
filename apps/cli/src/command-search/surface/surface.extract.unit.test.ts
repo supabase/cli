@@ -137,6 +137,27 @@ describe("extractSearchSurface", () => {
     });
   });
 
+  it("shows example descriptions as plain text and keeps the command verbatim", () => {
+    const command = leaf("push").pipe(
+      Command.withExamples([
+        { command: "supabase push `--dry-run`", description: "Skip `pg_temp` and **all** locks." },
+      ]),
+    );
+    const [entry] = entriesOf(single([command]));
+
+    expect(entry?.examples).toEqual([
+      { command: "supabase push `--dry-run`", description: "Skip pg_temp and all locks." },
+    ]);
+  });
+
+  it("leaves the target off a group that is not runnable", () => {
+    const grouped = group("db", [leaf("push")]).pipe(local);
+    const entries = entriesOf(single([grouped]));
+
+    expect(entryAt(entries, "db")).not.toHaveProperty("target");
+    expect(entryAt(entries, "db push")).toMatchObject({ target: "local-only" });
+  });
+
   it("keeps the long description when a short description is set", () => {
     const command = leaf("push").pipe(
       Command.withShortDescription("Push changes"),

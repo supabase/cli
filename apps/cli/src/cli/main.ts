@@ -24,7 +24,9 @@ const args = await Effect.runPromise(
 // One run for the selection and the opt-in advice inputs, so startup builds the services once.
 const { selectionExit, offFeatures, configFile } = await Effect.runPromise(
   Effect.gen(function* () {
-    const selectionExit = yield* Effect.exit(resolveSelectedFeatures({ args, cwd: process.cwd() }));
+    const selectionExit = yield* Effect.exit(
+      Effect.suspend(() => resolveSelectedFeatures({ args, cwd: process.cwd() })),
+    );
     const features = Exit.isSuccess(selectionExit) ? selectionExit.value : legacyFeatures;
     const off = Rec.keys(optInGates).filter((feature) => optInGates[feature].isOff(features));
     if (off.length === 0) return { selectionExit, offFeatures: [], configFile: undefined };

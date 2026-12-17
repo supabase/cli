@@ -16,21 +16,20 @@ export interface SurfaceFile {
 
 const encodeShard = Schema.encodeEffect(SearchSurfaceShardJson);
 
-/** Prefixed so a noun such as `import` or `2fa` still makes a valid binding. */
-const identifierOf = (noun: string): string =>
-  `surface${noun.replace(/(?:^|-)([a-z0-9])/g, (_match, letter: string) => letter.toUpperCase())}`;
-
 /** The only names the generator owns: a JSON shard per noun and the manifest. Anything else is left alone. */
 export const isGeneratedSurfaceFile = (name: string): boolean =>
   name === MANIFEST_FILE || name.endsWith(".json");
+
+/** Numbered, so any two nouns get distinct, valid bindings whatever they are called. */
+const bindingOf = (index: number): string => `shard${index}`;
 
 /** A static import per shard, because the bundler cannot follow a glob, and one array of them all. */
 export const renderManifest = (shards: ReadonlyArray<SearchSurfaceShard>): string =>
   [
     MANIFEST_HEADER,
-    ...shards.map(({ noun }) => `import ${identifierOf(noun)} from "./${noun}.json";\n`),
+    ...shards.map(({ noun }, index) => `import ${bindingOf(index)} from "./${noun}.json";\n`),
     "\nexport const searchSurfaceShards = [\n",
-    ...shards.map(({ noun }) => `  ${identifierOf(noun)},\n`),
+    ...shards.map((_shard, index) => `  ${bindingOf(index)},\n`),
     "];\n",
   ].join("");
 

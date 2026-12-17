@@ -305,7 +305,7 @@
         },
         {
           "command": "supabase db lint --ignore '42P01:pg_temp.' --fail-on error",
-          "description": "Ignore missing-relation errors whose message contains `pg_temp.`"
+          "description": "Ignore missing-relation errors whose message contains pg_temp."
         },
         {
           "command": "supabase db lint --ignore '42P01:\"scratch_rows\"' --fail-on error",
