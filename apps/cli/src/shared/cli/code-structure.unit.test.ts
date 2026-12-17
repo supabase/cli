@@ -30,10 +30,16 @@ const layout = Effect.gen(function* () {
   };
 });
 
+/* Most tests scan the whole tree, so each listing and file is read once per run, not per test. */
+const listings = new Map<string, Array<string>>();
+const sources = new Map<string, string>();
+
 const walk = (
   dir: string,
 ): Effect.Effect<Array<string>, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
+    const listed = listings.get(dir);
+    if (listed !== undefined) return listed;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const entries = yield* fs.readDirectory(dir);
@@ -48,13 +54,23 @@ const walk = (
           ),
         );
     });
-    return nested.flat();
+    const files = nested.flat();
+    listings.set(dir, files);
+    return files;
+  });
+
+const readSource = (filePath: string) =>
+  Effect.gen(function* () {
+    const cached = sources.get(filePath);
+    if (cached !== undefined) return cached;
+    const source = yield* (yield* FileSystem.FileSystem).readFileString(filePath);
+    sources.set(filePath, source);
+    return source;
   });
 
 const extractRelativeImports = (filePath: string) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const source = yield* fs.readFileString(filePath);
+    const source = yield* readSource(filePath);
     const imports = Array.from(source.matchAll(/from\s+["']([^"']+)["']/g), (match) => match[1]!);
     return imports.filter((specifier) => specifier.startsWith("."));
   });
@@ -284,12 +300,11 @@ const scanSource = (
   rule: (relativePath: string, source: string) => ReadonlyArray<string>,
 ) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const violations: Array<string> = [];
     for (const filePath of files) {
       const relativePath = path.relative(srcDir, filePath).split(path.sep).join("/");
-      const source = yield* fs.readFileString(filePath);
+      const source = yield* readSource(filePath);
       for (const hit of rule(relativePath, source)) violations.push(`${relativePath}: ${hit}`);
     }
     return violations;
