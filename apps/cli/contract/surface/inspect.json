@@ -483,8 +483,7 @@
         ],
         "keywords": [
           "read write ratio",
-          "workload",
-          "iops"
+          "workload"
         ]
       }
     },
@@ -578,7 +577,7 @@
       "hints": {
         "intents": [
           "export all database diagnostics to csv files",
-          "export every inspect check to CSV at once",
+          "export the inspect checks to CSV at once",
           "save a full database health report"
         ],
         "keywords": [

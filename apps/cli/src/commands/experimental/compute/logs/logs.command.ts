@@ -2,7 +2,6 @@ import { Effect } from "effect";
 import { Output } from "../../../../shared/output/output.service.ts";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
-import { withDeprecated } from "../../../../command-internal/command-access-policy.ts";
 import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose, withContext } from "../../../../command-internal/command-permissions/model.ts";
 import { projectRefPicker } from "../../../../config/project-ref.layer.ts";
@@ -19,7 +18,7 @@ import { computeLogs } from "./logs.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../../command-internal/target/target-flags.ts";
-import { withSearchHints } from "../../../../command-internal/search-hints.ts";
+import { withDeprecated } from "../../../../command-internal/command-access-policy.ts";
 
 const MAX_TAIL = 1000;
 
@@ -56,14 +55,7 @@ const config = {
 export type ComputeLogsFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const computeLogsCommand = Command.make("logs", config).pipe(
-  withSearchHints({
-    intents: [
-      "see what my compute app printed",
-      "view the HTTP requests my compute served",
-      "tail a compute's output live",
-    ],
-    keywords: ["tail", "follow", "requests", "build"],
-  }),
+  withDeprecated,
   Command.withDescription(
     "Deprecated; removed in v4. Use supabase logs instead. Print a compute's recent logs: its own output, the HTTP requests it served, and its " +
       "deploy lifecycle events.\n\n" +
@@ -126,5 +118,4 @@ export const computeLogsCommand = Command.make("logs", config).pipe(
   ),
   Command.provide(managementApiRuntimeLayer(["compute", "logs"])),
   withTargetPolicy({ group: "hosted", consent: "none" }),
-  withDeprecated,
 );

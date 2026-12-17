@@ -49,15 +49,12 @@
       "selection": "all",
       "hints": {
         "intents": [
-          "move the database back by the last n migration versions",
-          "roll back to an earlier migration version",
-          "revert the most recent n migrations"
+          "reset the local database to an earlier migration version (drops all data)",
+          "replay migrations only up to an earlier version, wiping user schemas"
         ],
         "keywords": [
-          "rollback",
-          "revert",
-          "undo",
-          "downgrade"
+          "earlier version",
+          "last n versions"
         ]
       }
     },
@@ -81,13 +78,13 @@
       "selection": "all",
       "hints": {
         "intents": [
-          "get migration files that exist on the remote project but not locally",
+          "replace local migration files with the remote migration history",
           "recover migration sql from the remote history table",
-          "download missing migrations"
+          "rebuild my local migrations folder from the remote project"
         ],
         "keywords": [
           "recover",
-          "missing migrations"
+          "remote history"
         ]
       }
     },

@@ -65,7 +65,7 @@
       "selection": "all",
       "hints": {
         "intents": [
-          "allow the CLI to send anonymous usage data",
+          "allow the CLI to send usage data",
           "opt in to analytics",
           "turn tracking back on"
         ],

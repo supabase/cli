@@ -133,7 +133,10 @@ const flagConfig = (entry: ApiCommandEntry, waitable: boolean) => ({
         ),
       }),
   api: Object.fromEntries(
-    entry.flags.map((flag) => [flag.name, apiFlag(flag, flagLocation(entry, flag))]),
+    entry.flags.map((flag) => [
+      flag.name,
+      apiFlag(flag, flagLocation(entry, flag), entry.flagSearchHints?.[flag.name]),
+    ]),
   ),
 });
 

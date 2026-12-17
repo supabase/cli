@@ -49,7 +49,6 @@ const config = {
   secretsScope: Flag.Literals("secrets-scope", COMPUTE_SECRETS_SCOPE).pipe(
     withFlagSearchHints({
       intents: ["limit which secrets my compute app can read", "hide secrets from a compute"],
-      keywords: ["allowlist", "secret names"],
     }),
     Flag.withDescription(
       "Controls whether secrets are available, overriding `secrets_scope` in the project config file for this deploy. Falls back to the recorded value, then all.",
@@ -57,6 +56,10 @@ const config = {
     Flag.optional,
   ),
   secretsScopeCustom: Flag.String("secrets-scope:custom").pipe(
+    withFlagSearchHints({
+      intents: ["let my compute app read only the secrets I name"],
+      keywords: ["allowlist", "secret names"],
+    }),
     Flag.map(parseSecretsScopeCustom),
     Flag.withMetavar("SECRET_NAMES"),
     Flag.withDescription(

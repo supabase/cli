@@ -2,8 +2,8 @@ import { Context, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 
 /**
- * Hand-written phrases that help the planned `supabase help search` find a command or flag. Annotations
- * only: help, completion and the docs spec never read them.
+ * Hand-written phrases that help the planned `supabase help search` find a command or flag.
+ * Annotations only: help, completion and the docs spec never read them.
  */
 export interface SearchHints {
   /** Short goals in a user's own words, each describing what they are trying to get done. */
@@ -13,7 +13,8 @@ export interface SearchHints {
 }
 
 export interface SearchHintsInput {
-  readonly intents: ReadonlyArray<string>;
+  /** At least one, so a hint set always says what its command or flag is for. */
+  readonly intents: readonly [string, ...ReadonlyArray<string>];
   readonly keywords?: ReadonlyArray<string>;
 }
 
@@ -27,13 +28,18 @@ const toHints = (input: SearchHintsInput): SearchHints => ({
 });
 
 /** Joins several hint sets into one, dropping a repeated phrase and keeping the first spelling. */
-export const mergeSearchHints = (...sets: ReadonlyArray<SearchHintsInput>): SearchHintsInput => {
+export const mergeSearchHints = (
+  first: SearchHintsInput,
+  ...others: ReadonlyArray<SearchHintsInput>
+): SearchHintsInput => {
+  const sets = [first, ...others];
   const unique = (texts: ReadonlyArray<string>) => {
     const seen = new Set<string>();
     return texts.filter((text) => !seen.has(text.toLowerCase()) && seen.add(text.toLowerCase()));
   };
+  const [head = first.intents[0], ...tail] = unique(sets.flatMap(({ intents }) => intents));
   return {
-    intents: unique(sets.flatMap(({ intents }) => intents)),
+    intents: [head, ...tail],
     keywords: unique(sets.flatMap(({ keywords = [] }) => keywords)),
   };
 };

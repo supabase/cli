@@ -1112,8 +1112,7 @@
         "keywords": [
           "partition by",
           "sort by",
-          "bucket",
-          "reset table"
+          "bucket"
         ]
       }
     },

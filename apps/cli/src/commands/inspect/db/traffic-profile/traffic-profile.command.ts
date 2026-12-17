@@ -24,7 +24,7 @@ export const inspectDbTrafficProfileCommand = Command.make(
       "understand table read/write workload",
       "analyze table I/O patterns",
     ],
-    keywords: ["read write ratio", "workload", "iops"],
+    keywords: ["read write ratio", "workload"],
   }),
   withSidebar({ title: "Show read / write activity ratio for tables" }),
   Command.withDescription(

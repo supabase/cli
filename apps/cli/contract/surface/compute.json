@@ -181,15 +181,21 @@
               "limit which secrets my compute app can read",
               "hide secrets from a compute"
             ],
+            "keywords": []
+          }
+        },
+        {
+          "name": "secrets-scope:custom",
+          "description": "Controls whether secrets are available, overriding secrets_scope with a comma separated list of allowed secret names. Falls back to the recorded value, then all.",
+          "hints": {
+            "intents": [
+              "let my compute app read only the secrets I name"
+            ],
             "keywords": [
               "allowlist",
               "secret names"
             ]
           }
-        },
-        {
-          "name": "secrets-scope:custom",
-          "description": "Controls whether secrets are available, overriding secrets_scope with a comma separated list of allowed secret names. Falls back to the recorded value, then all."
         },
         {
           "name": "size",
@@ -289,15 +295,21 @@
               "limit which secrets my compute app can read",
               "hide secrets from a compute"
             ],
+            "keywords": []
+          }
+        },
+        {
+          "name": "secrets-scope:custom",
+          "description": "Controls whether secrets are available, overriding secrets_scope with a comma separated list of allowed secret names. Falls back to the recorded value, then all.",
+          "hints": {
+            "intents": [
+              "let my compute app read only the secrets I name"
+            ],
             "keywords": [
               "allowlist",
               "secret names"
             ]
           }
-        },
-        {
-          "name": "secrets-scope:custom",
-          "description": "Controls whether secrets are available, overriding secrets_scope with a comma separated list of allowed secret names. Falls back to the recorded value, then all."
         }
       ],
       "target": "hosted",

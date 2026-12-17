@@ -1,8 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
-import openApiSpec from "@supabase/api/openapi.json";
 import { Effect, Schema } from "effect";
 import { searchSurfaceShards } from "../../../contract/surface/manifest.ts";
+import { commandPolicies, type ApiCommandPolicy } from "../../commands/api/api-command-policy.ts";
 import { apiCommands } from "../../commands/api/generated.ts";
+import type { SearchHintsInput } from "../../command-internal/search-hints.ts";
 import {
   SearchSurfaceShard,
   type SearchEntry,
@@ -105,7 +106,6 @@ describe("the committed command search surface", () => {
           if (hints === undefined) return [];
           const where = `${pathOf(entry)} --${name}`;
           return [
-            ...(hints.intents.length === 0 ? [`${where}: no intents`] : []),
             ...(hints.intents.length > MAX_FLAG_INTENTS
               ? [`${where}: ${hints.intents.length} intents`]
               : []),
@@ -204,55 +204,20 @@ describe("the committed command search surface", () => {
   });
 
   describe("generated API commands", () => {
-    const record = (value: unknown): Record<string, unknown> =>
-      typeof value === "object" && value !== null ? Object(value) : {};
-    const resolve = (node: unknown): Record<string, unknown> => {
-      const ref = record(node)["$ref"];
-      return typeof ref === "string"
-        ? resolve(
-            ref
-              .slice(2)
-              .split("/")
-              .reduce<unknown>((current, segment) => record(current)[segment], openApiSpec),
-          )
-        : record(node);
-    };
-    const operations = Object.values(openApiSpec.paths)
-      .flatMap((pathItem) => Object.values(pathItem))
-      .map(record);
-    const operationOf = (operationId: string) =>
-      operations.find((operation) => operation["operationId"] === operationId) ?? {};
-    /** The properties of the envelope's attributes; an `anyOf` of branches that share them reads from its first. */
-    const attributesOf = (operation: Record<string, unknown>) => {
-      const body = record(
-        record(resolve(record(operation["requestBody"])["content"])["application/json"])["schema"],
-      );
-      const attributes = resolve(record(record(resolve(body)["properties"])["data"])["properties"]);
-      const field = resolve(attributes["attributes"]);
-      return record(
-        record(Array.isArray(field["anyOf"]) ? resolve(field["anyOf"][0]) : field)["properties"],
-      );
-    };
-    const authoredHints = (value: unknown): SearchHintSet | undefined => {
-      const hints = record(record(value)["x-search-hints"]);
-      const intents = hints["intents"];
-      const keywords = hints["keywords"];
-      return Array.isArray(intents)
-        ? {
-            intents: intents.map(String),
-            keywords: Array.isArray(keywords) ? keywords.map(String) : [],
-          }
-        : undefined;
-    };
+    const policies: ReadonlyMap<string, ApiCommandPolicy> = new Map(
+      Object.entries(commandPolicies),
+    );
+    const asHints = (input: SearchHintsInput | undefined): SearchHintSet | undefined =>
+      input === undefined ? undefined : { intents: input.intents, keywords: input.keywords ?? [] };
 
     describe.each(["legacy", "stack"] as const)("under the %s backend", (selection) => {
-      it("carries the x-search-hints of its operation, and its operation id", () => {
+      it("carries the hints of its CLI policy, and its operation id", () => {
         const mismatches = apiCommands.flatMap(({ command, operationId }) => {
           const entry = entryAt(selection, command.join(" "));
-          const expected = authoredHints(operationOf(operationId));
-          return expected !== undefined &&
-            JSON.stringify(entry?.hints) === JSON.stringify(expected) &&
-            entry?.api?.operationId === operationId
+          const expected = asHints(policies.get(operationId)?.searchHints);
+          return entry !== undefined &&
+            JSON.stringify(entry.hints) === JSON.stringify(expected) &&
+            entry.api?.operationId === operationId
             ? []
             : [command.join(" ")];
         });
@@ -261,33 +226,29 @@ describe("the committed command search surface", () => {
         expect(mismatches).toEqual([]);
       });
 
-      it("gives each flag the x-search-hints of its parameter or body property", () => {
-        let hinted = 0;
-        const mismatches = apiCommands.flatMap(({ command, operationId, bindings, flags }) => {
-          const operation = operationOf(operationId);
-          const parameters = Array.isArray(operation["parameters"]) ? operation["parameters"] : [];
-          const entry = entryAt(selection, command.join(" "));
-          return flags.flatMap(({ name }) => {
-            const binding = bindings.find(
-              (candidate) => candidate.source === "flag" && candidate.flag === name,
-            );
-            const authored =
-              binding?.location === "query"
-                ? parameters.map(record).find((parameter) => parameter["name"] === binding.name)
-                : binding?.location === "body"
-                  ? resolve(attributesOf(operation)[binding.name])
-                  : undefined;
-            const expected = authoredHints(authored);
-            const flag = entry?.flags?.find((candidate) => candidate.name === name);
-            if (expected !== undefined) hinted += 1;
-            return flag !== undefined && JSON.stringify(flag.hints) === JSON.stringify(expected)
-              ? []
-              : [`${command.join(" ")} --${name}`];
-          });
+      it("gives each flag the hints of its CLI policy, and no flag a stray hint", () => {
+        const hinted: Array<string> = [];
+        const mismatches = apiCommands.flatMap(({ command, operationId, flags }) => {
+          const path = command.join(" ");
+          const entry = entryAt(selection, path);
+          const authored = policies.get(operationId)?.flagSearchHints ?? {};
+          return [
+            ...Object.keys(authored)
+              .filter((name) => !flags.some((flag) => flag.name === name))
+              .map((name) => `${path} --${name} is not a flag`),
+            ...flags.flatMap(({ name }) => {
+              const flag = entry?.flags?.find((candidate) => candidate.name === name);
+              const expected = asHints(authored[name]);
+              if (expected !== undefined) hinted.push(`${path} --${name}`);
+              return flag !== undefined && JSON.stringify(flag.hints) === JSON.stringify(expected)
+                ? []
+                : [`${path} --${name}`];
+            }),
+          ];
         });
 
-        expect(hinted).toBeGreaterThan(0);
         expect(mismatches).toEqual([]);
+        expect(hinted.length).toBeGreaterThan(0);
       });
     });
   });

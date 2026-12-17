@@ -13,11 +13,7 @@ export type TelemetryEnableFlags = CliCommand.Command.Config.Infer<typeof config
 
 export const telemetryEnableCommand = Command.make("enable", config).pipe(
   withSearchHints({
-    intents: [
-      "allow the CLI to send anonymous usage data",
-      "opt in to analytics",
-      "turn tracking back on",
-    ],
+    intents: ["allow the CLI to send usage data", "opt in to analytics", "turn tracking back on"],
     keywords: ["opt in", "analytics"],
   }),
   Command.withDescription("Enable CLI telemetry."),
