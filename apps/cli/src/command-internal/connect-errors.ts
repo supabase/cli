@@ -92,11 +92,28 @@ export const startLocalStackSuggestion = (projectRoot: string): string =>
   `Run \`supabase start\` in ${projectRoot}.`;
 
 /**
- * Adds {@link SUGGEST_LINKED_PROJECT} to a local-stack failure's suggestion. Only for a linked
- * checkout, and only on commands whose `--remote` reaches the linked project.
+ * For a project stack that is only partly up (its database down while another service runs or is
+ * set to wake): `supabase start` refuses that state until the stack is stopped.
  */
-export const appendLinkedProjectSuggestion = (suggestion: string | undefined): string =>
-  suggestion === undefined ? SUGGEST_LINKED_PROJECT : `${suggestion}\n${SUGGEST_LINKED_PROJECT}`;
+export const restartLocalStackSuggestion = (projectRoot: string): string =>
+  `Run \`supabase stop\`, then \`supabase start\` in ${projectRoot}.`;
+
+/** {@link SUGGEST_LINKED_PROJECT} for a run that passed `--stack`, which `--remote` cannot join. */
+const SUGGEST_LINKED_PROJECT_WITHOUT_STACK =
+  "To use the linked project instead, drop --stack and pass --remote.";
+
+/**
+ * Adds {@link SUGGEST_LINKED_PROJECT} to a local-stack failure's suggestion. Only for a linked
+ * checkout, and only on commands whose `--remote` reaches the linked project. `stackFlagPassed`
+ * swaps in {@link SUGGEST_LINKED_PROJECT_WITHOUT_STACK}, since `--stack` conflicts with `--remote`.
+ */
+export const appendLinkedProjectSuggestion = (
+  suggestion: string | undefined,
+  stackFlagPassed = false,
+): string => {
+  const linked = stackFlagPassed ? SUGGEST_LINKED_PROJECT_WITHOUT_STACK : SUGGEST_LINKED_PROJECT;
+  return suggestion === undefined ? linked : `${suggestion}\n${linked}`;
+};
 
 export const SUGGEST_NETWORK_RESTRICTIONS =
   "Make sure your local IP is allowed in Network Restrictions and Network Bans.";

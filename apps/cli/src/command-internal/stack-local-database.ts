@@ -6,7 +6,7 @@ import {
   type CliErrorActionabilityDeclaration,
   ErrorActionabilityId,
 } from "../shared/telemetry/error-actionability.ts";
-import { startLocalStackSuggestion } from "./connect-errors.ts";
+import { restartLocalStackSuggestion, startLocalStackSuggestion } from "./connect-errors.ts";
 import { parseConnectionString } from "./db-config.parse.ts";
 import { toUserFacingDatabaseUrl } from "./postgres-url.ts";
 import { CommandSettings } from "../config/command-settings.service.ts";
@@ -59,6 +59,12 @@ const projectNotRunning = (projectRoot: string) =>
   new LocalDbRunningError({
     message: "The local stack is not running.",
     suggestion: startLocalStackSuggestion(projectRoot),
+  });
+/** The project's stack is partly up, a state `supabase start` refuses until it is stopped. */
+const projectPartlyRunning = (projectRoot: string) =>
+  new LocalDbRunningError({
+    message: "The local stack is only partly running.",
+    suggestion: restartLocalStackSuggestion(projectRoot),
   });
 const unavailable = (cause: { readonly message: string; readonly suggestion?: string }) =>
   cause instanceof LocalDbRunningError
@@ -184,6 +190,32 @@ const databaseStopped = Effect.fn("StackLocalDatabase.stopped")(function* (stack
   );
 });
 
+/**
+ * Whether every service is stopped with wake off: the state `supabase start` starts a saved stack
+ * from. Any other state without a running database is partial, and `start` refuses it.
+ */
+export const servicesFullyStopped = (
+  statuses: ReadonlyArray<{ readonly lifecycle: string; readonly wakeEnabled: boolean }>,
+) => statuses.every(({ lifecycle, wakeEnabled }) => lifecycle === "stopped" && !wakeEnabled);
+
+/**
+ * Whether the project's stack exists with its database not running while it is not fully stopped,
+ * so `supabase start` would refuse it. Any failure to tell answers false: the caller then gives
+ * the plain start advice, as it did before this check.
+ */
+const projectStackPartlyUp = Effect.gen(function* () {
+  const { stack } = yield* openProjectStack();
+  if (Option.isNone(stack)) return false;
+  const composition = yield* stack.value.composition.describe;
+  const members = yield* Effect.forEach(composition.members, ({ id }) =>
+    stack.value.services.get(id),
+  );
+  const statuses = yield* Effect.forEach(members, (member) => member.status);
+  const database = databaseFor(members);
+  const databaseStatus = statuses.find(({ id }) => id === database?.id);
+  return databaseStatus?.lifecycle !== "running" && !servicesFullyStopped(statuses);
+}).pipe(Effect.orElseSucceed(() => false));
+
 /** Opens the registered project stack without starting its owner; a selected one must not be stopped. */
 export const stackOpenProjectBy = <E>(
   onFailure: (cause: { readonly message: string; readonly suggestion?: string }) => E,
@@ -285,7 +317,12 @@ export const stackRejectNativeDockerDiffEngine = (
 const stackLocalDatabaseUrl: Effect.Effect<string, LocalDbRunningError, ProjectStackServices> =
   Effect.gen(function* () {
     const opened = yield* stackOpenReadyProject.pipe(Effect.mapError(unavailable));
-    if (Option.isNone(opened)) return yield* projectNotRunning((yield* CommandSettings).workdir);
+    if (Option.isNone(opened)) {
+      const projectRoot = (yield* CommandSettings).workdir;
+      return yield* (yield* projectStackPartlyUp)
+        ? projectPartlyRunning(projectRoot)
+        : projectNotRunning(projectRoot);
+    }
     const status = yield* opened.value.database.status.pipe(Effect.mapError(unavailable));
     const endpoint = status.endpoints.find(({ name }) => name === "sql");
     if (status.config.service !== "database")

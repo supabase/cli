@@ -974,6 +974,9 @@ export const dbConfigResolverLayer = Layer.effect(
         });
         const backend = yield* currentStackBackend;
         if (backend.kind === "stack") {
+          // `--stack` conflicts with `--remote`, so the hint says to drop it; `SUPABASE_STACK` doesn't.
+          const stackFlagPassed =
+            (yield* passedStackSelectorFlag.pipe(provideStackSelector)) !== undefined;
           return {
             // A linked checkout can reach the hosted project with `--remote` instead, as the
             // legacy backend's connect failure says (`localStackSuggestion`).
@@ -983,7 +986,7 @@ export const dbConfigResolverLayer = Layer.effect(
                   ? new LocalDbRunningError({
                       message: error.message,
                       ...(error.daemonDown === undefined ? {} : { daemonDown: error.daemonDown }),
-                      suggestion: appendLinkedProjectSuggestion(error.suggestion),
+                      suggestion: appendLinkedProjectSuggestion(error.suggestion, stackFlagPassed),
                       cause: error.cause,
                     })
                   : error,
