@@ -78,12 +78,6 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
   const settings = Option.getOrUndefined(yield* Effect.serviceOption(CommandSettings));
   const profile =
     typeof stamped?.profile === "string" ? stamped.profile : (settings?.profile ?? "supabase");
-  const dashboard =
-    typeof stamped?.dashboardUrl === "string"
-      ? stamped.dashboardUrl
-      : typeof stamped?.profile === "string"
-        ? dashboardUrl(stamped.profile)
-        : (settings?.dashboardUrl ?? dashboardUrl(profile));
   const source =
     typeof stamped?.profileSource === "string"
       ? stamped.profileSource
@@ -102,13 +96,19 @@ export const emitAgentSignupHint = Effect.fnUntraced(function* (options: {
   if (stamped?._tag === "LoginMissingTokenError") {
     yield* emitNudge(
       [
-        "You can't log in for your human. If other commands already work, you're logged in and can carry on. Otherwise stop and:",
+        "You can't log in for your human. If commands that use your Supabase account (like `supabase projects list`) already work, you're logged in and can carry on. Otherwise stop and:",
         `  1. Ask them to run ${login} in their own terminal`,
         "  2. Continue once they tell you they are logged in",
       ].join("\n"),
     ).pipe(Effect.catchDefect(() => Effect.void));
     return;
   }
+  const dashboard =
+    typeof stamped?.dashboardUrl === "string"
+      ? stamped.dashboardUrl
+      : typeof stamped?.profile === "string"
+        ? dashboardUrl(stamped.profile)
+        : (settings?.dashboardUrl ?? dashboardUrl(profile));
   const arm =
     Predicate.isObject(error) && relayArms.has(error)
       ? relayArms.get(error)

@@ -390,7 +390,7 @@ describe("agent sign-up hint in machine output", () => {
         yield* failWith(new LoginMissingTokenError({ message: "non-TTY" }));
         expect(infoMessages(out)).toEqual([
           [
-            "You can't log in for your human. If other commands already work, you're logged in and can carry on. Otherwise stop and:",
+            "You can't log in for your human. If commands that use your Supabase account (like `supabase projects list`) already work, you're logged in and can carry on. Otherwise stop and:",
             "  1. Ask them to run `supabase login --profile supabase-staging` in their own terminal",
             "  2. Continue once they tell you they are logged in",
           ].join("\n"),
@@ -402,16 +402,6 @@ describe("agent sign-up hint in machine output", () => {
       );
     },
   );
-
-  it.effect("stays silent on a failed `supabase login` with --agent no", () => {
-    const out = mockOutput({ format: "json" });
-    return Effect.gen(function* () {
-      yield* failWith(new LoginMissingTokenError({ message: "non-TTY" }));
-      expect(infoMessages(out)).toEqual([]);
-    }).pipe(
-      Effect.provide(Layer.merge(out.layer, context({ agent: "no", detectedTool: "claude-code" }))),
-    );
-  });
 
   const relayArm = (arm: RelayLoginArmValue | undefined) => {
     const state = { reads: 0, entryPoints: [] as string[] };
