@@ -1,0 +1,88 @@
+{
+  "formatVersion": 1,
+  "noun": "issues",
+  "category": "Projects",
+  "entries": [
+    {
+      "path": [
+        "issues"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Checks security, performance, and health issues",
+      "description": "Checks security, performance, and health issues. Remote health checks cover elevated error rates for the Data API, Auth, Storage, and Edge Functions. Remote category failures preserve available findings, report unavailable coverage, and exit with status 1. Authentication and authorization failures are fatal.",
+      "flags": [
+        {
+          "name": "fail-on",
+          "description": "Minimum displayed issue severity to exit with non-zero status.",
+          "choices": [
+            "none",
+            "info",
+            "warning",
+            "critical"
+          ],
+          "hints": {
+            "intents": [
+              "exit with an error in CI when problems are found",
+              "break the build on critical warnings"
+            ],
+            "keywords": [
+              "ci",
+              "exit code"
+            ]
+          }
+        },
+        {
+          "name": "severity",
+          "description": "Minimum issue severity to display: info, warning, critical.",
+          "choices": [
+            "info",
+            "warning",
+            "critical"
+          ],
+          "hints": {
+            "intents": [
+              "hide minor warnings",
+              "only show critical problems"
+            ],
+            "keywords": []
+          }
+        },
+        {
+          "name": "type",
+          "description": "Type of issues to check: all, security, performance, health.",
+          "choices": [
+            "all",
+            "security",
+            "performance",
+            "health"
+          ],
+          "hints": {
+            "intents": [
+              "only check security or performance"
+            ],
+            "keywords": [
+              "advisor type"
+            ]
+          }
+        }
+      ],
+      "target": "selectable",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check my project for security, performance or health problems",
+          "see security and performance findings for my project",
+          "is my database healthy or misconfigured",
+          "fail CI when there are critical warnings"
+        ],
+        "keywords": [
+          "advisors",
+          "audit",
+          "health check"
+        ]
+      }
+    }
+  ]
+}

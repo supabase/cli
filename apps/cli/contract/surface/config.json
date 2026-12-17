@@ -1,0 +1,272 @@
+{
+  "formatVersion": 1,
+  "noun": "config",
+  "category": "Config",
+  "entries": [
+    {
+      "path": [
+        "config"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage project configurations",
+      "description": "Manage Supabase project configurations.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "edit config.toml settings",
+          "sync project settings between local file and hosted project",
+          "settings as code"
+        ],
+        "keywords": [
+          "config.toml",
+          "config.jsonc"
+        ]
+      }
+    },
+    {
+      "path": [
+        "config",
+        "convert"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Convert config.toml to config.jsonc, or back with --to toml",
+      "description": "Converts supabase/config.toml to supabase/config.jsonc, carrying comments over, and moves the TOML file to supabase/config.toml.bak. Everyone on the project needs Supabase CLI 3.1.0 or later. With --to toml, converts supabase/config.jsonc (or config.json) back to supabase/config.toml and moves the JSON file to a .bak backup.",
+      "examples": [
+        {
+          "command": "supabase config convert --dry-run",
+          "description": "Preview the converted config.jsonc without writing it"
+        },
+        {
+          "command": "supabase config convert",
+          "description": "Convert supabase/config.toml to supabase/config.jsonc"
+        },
+        {
+          "command": "supabase config convert --to toml",
+          "description": "Convert supabase/config.jsonc back to supabase/config.toml"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "description": "Print the converted configuration to stdout without writing files."
+        },
+        {
+          "name": "reason",
+          "description": "Why you're switching back to TOML. The CLI uses this choice only for usage telemetry.",
+          "choices": [
+            "editor",
+            "third-party-tool",
+            "older-cli",
+            "ci-or-deploy",
+            "ai-agent",
+            "preference",
+            "other"
+          ]
+        },
+        {
+          "name": "to",
+          "description": "Choose json to write supabase/config.jsonc or toml to write supabase/config.toml.",
+          "choices": [
+            "json",
+            "toml"
+          ]
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "switch config from toml to jsonc",
+          "migrate config.toml to the json config format",
+          "convert config file format"
+        ],
+        "keywords": [
+          "toml",
+          "jsonc"
+        ]
+      }
+    },
+    {
+      "path": [
+        "config",
+        "diff"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Diff local config against a remote project",
+      "description": "Shows configuration differences between the project config file and a remote project or branch. Read-only: never modifies local or remote configuration.",
+      "examples": [
+        {
+          "command": "supabase config diff",
+          "description": "Diff against the linked project"
+        },
+        {
+          "command": "supabase config diff --exit-code --remote=staging",
+          "description": "Diff against the 'staging' branch, exiting 2 on drift"
+        }
+      ],
+      "flags": [
+        {
+          "name": "exit-code",
+          "description": "Exit with status 2 when any difference is found (errors keep exiting 1)."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see what differs between local config and hosted project",
+          "preview config changes before pushing",
+          "check config drift"
+        ],
+        "keywords": [
+          "drift",
+          "compare"
+        ]
+      }
+    },
+    {
+      "path": [
+        "config",
+        "pull"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Pull remote config into the project config file",
+      "description": "Writes configuration from a remote project or branch into the project config file. Prompts for confirmation before writing on an interactive TTY, unless --yes is set; --output-format json|stream-json skips the prompt entirely and takes its default answer, while a non-interactive text run still prints the prompt to stderr and reads one line from piped stdin (y/yes/n/no honored, empty takes the default, anything else declines) — use --dry-run to preview first.",
+      "examples": [
+        {
+          "command": "supabase config pull",
+          "description": "Pull from the linked project into the config root"
+        },
+        {
+          "command": "supabase config pull --remote=staging",
+          "description": "Pull from the 'staging' branch into remotes.staging"
+        },
+        {
+          "command": "supabase config pull --dry-run",
+          "description": "Preview the changes without writing the config file"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "description": "Show what would be written without touching the config file."
+        },
+        {
+          "name": "force",
+          "description": "Write even when the project config file has uncommitted changes in git."
+        },
+        {
+          "name": "remote-label",
+          "description": "Name of the [remotes.*] block to write into, overriding the block config pull would otherwise reuse or create."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "download hosted project settings into config file",
+          "sync remote settings to local config",
+          "import hosted project settings into config.toml"
+        ],
+        "keywords": [
+          "fetch settings",
+          "remotes"
+        ]
+      }
+    },
+    {
+      "path": [
+        "config",
+        "push"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Push local config to linked project",
+      "description": "Pushes the properties your local config file declares to the linked project or one of its branches. Properties the file does not declare are left unchanged; run supabase config diff to preview. Shows the exact diff for every changed resource, then asks once before anything is written (the default answer is no). Piped answers are not read: non-interactive and JSON runs need --yes or a SUPABASE_YES set in the shell. Run supabase config diff first to review the changes.",
+      "examples": [
+        {
+          "command": "supabase config push",
+          "description": "Push local config to the linked project"
+        },
+        {
+          "command": "supabase config push --remote=abcdefghijklmnopqrst",
+          "description": "Push local config to a specific project"
+        },
+        {
+          "command": "supabase config push --remote=staging",
+          "description": "Push local config to the 'staging' branch"
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "apply local config.toml to hosted project",
+          "deploy auth, api and storage settings from config file",
+          "update remote project settings from code"
+        ],
+        "keywords": [
+          "apply settings",
+          "deploy config"
+        ]
+      }
+    },
+    {
+      "path": [
+        "config",
+        "validate"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Validate the project config file",
+      "description": "Checks the project config file for syntax errors, unknown and removed keys, invalid values and failed validations, and reports every problem with its line. Reads the shell and .env files only with --resolve-env. Never modifies files or contacts the Supabase API. Exits 1 when any error is found.",
+      "examples": [
+        {
+          "command": "supabase config validate",
+          "description": "Validate supabase/config.toml, config.json or config.jsonc"
+        },
+        {
+          "command": "supabase config validate --workdir path/to/project",
+          "description": "Validate the config of another project directory"
+        },
+        {
+          "command": "supabase config validate --output-format json",
+          "description": "Print the report as JSON for scripts and agents"
+        },
+        {
+          "command": "supabase config validate --resolve-env",
+          "description": "Also check the values that env() references take from the shell and .env files"
+        }
+      ],
+      "flags": [
+        {
+          "name": "resolve-env",
+          "description": "Read the shell and .env files, and check the values env() references supply. Without it, env() values are left unchecked."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check config file for mistakes",
+          "check config.toml for unknown or invalid keys",
+          "verify config syntax"
+        ],
+        "keywords": [
+          "syntax",
+          "typo"
+        ]
+      }
+    }
+  ]
+}

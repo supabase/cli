@@ -1,0 +1,31 @@
+{
+  "formatVersion": 1,
+  "noun": "unlink",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "unlink"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Unlink a Supabase project",
+      "description": "Unlink a Supabase project.",
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "disconnect this folder from the hosted project",
+          "stop pointing the CLI at a remote project",
+          "detach from a linked project"
+        ],
+        "keywords": [
+          "disconnect",
+          "detach",
+          "forget project"
+        ]
+      }
+    }
+  ]
+}
