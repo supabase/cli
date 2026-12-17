@@ -85,12 +85,15 @@ type ParsedXOperation =
   | { readonly kind: "invalid"; readonly reason: string };
 
 /**
- * An `x-search-hints` block: phrases that help `supabase help search` find the command, in the
- * shape of the hand-written `withSearchHints` annotation.
+ * An `x-search-hints` block: phrases that help `supabase help search` find the command, or the
+ * flag a parameter or body property becomes, in the shape of the hand-written annotations. A
+ * phrase may not be blank.
  */
+const HintText = Schema.String.check(Schema.isPattern(/\S/u));
+
 const XSearchHintsSchema = Schema.Struct({
-  intents: Schema.NonEmptyArray(Schema.NonEmptyString),
-  keywords: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  intents: Schema.NonEmptyArray(HintText),
+  keywords: Schema.optionalKey(Schema.Array(HintText)),
 });
 
 const decodeXSearchHints = Schema.decodeUnknownExit(XSearchHintsSchema, {
@@ -734,6 +737,18 @@ export function deriveApiCommands(input: DeriveInput): DeriveResult {
       }
     }
 
+    /** The `x-search-hints` of a parameter or body property; a malformed block is a lint problem. */
+    const flagHints = (node: unknown, label: string): SearchHintsInput | undefined => {
+      const block = asRecord(node)?.["x-search-hints"];
+      if (block === undefined) return undefined;
+      const parsed = parseXSearchHints(block);
+      if (parsed.kind === "invalid") {
+        fail(`invalid x-search-hints on ${label}: ${parsed.reason}`);
+        return undefined;
+      }
+      return parsed.hints;
+    };
+
     requireNoPathItemParameters(operation, fail);
     const summary = asString(operation.node.summary);
     if (summary === undefined) fail("operation has no summary");
@@ -746,6 +761,7 @@ export function deriveApiCommands(input: DeriveInput): DeriveResult {
       readonly required: boolean;
       readonly description: string | undefined;
       readonly writeOnly: boolean;
+      readonly searchHints?: SearchHintsInput;
     }> = [];
 
     const pathBindings: Array<ApiCommandBinding> = [];
@@ -796,6 +812,7 @@ export function deriveApiCommands(input: DeriveInput): DeriveResult {
           } else if (shape === undefined || shape.repeatable) {
             fail(`unsupported in this runtime: query parameter "${parameterName}" is not a scalar`);
           } else {
+            const hints = flagHints(parameter, `query parameter "${parameterName}"`);
             fields.push({
               location: "query",
               key: parameterName,
@@ -804,6 +821,7 @@ export function deriveApiCommands(input: DeriveInput): DeriveResult {
               description:
                 asString(parameter.description) ?? schemaDescription(spec, parameter.schema),
               writeOnly: false,
+              ...(hints === undefined ? {} : { searchHints: hints }),
             });
           }
           break;
@@ -884,6 +902,7 @@ export function deriveApiCommands(input: DeriveInput): DeriveResult {
               `unsupported in this runtime: body field "${field}" ${secret === field ? "is a secret" : `holds the secret "${secret}"`}, and the dry-run preview masks only scalar flag values`,
             );
           }
+          const hints = flagHints(resolve(spec, schema), `body field "${field}"`);
           fields.push({
             location: "body",
             key: field,
@@ -892,6 +911,7 @@ export function deriveApiCommands(input: DeriveInput): DeriveResult {
             required: required.includes(field),
             description: schemaDescription(spec, schema),
             writeOnly: secret !== undefined,
+            ...(hints === undefined ? {} : { searchHints: hints }),
           });
         }
       }
@@ -981,6 +1001,7 @@ export function deriveApiCommands(input: DeriveInput): DeriveResult {
         required: field.required,
         ...(isSensitive ? { sensitive: true as const } : {}),
         ...(field.description === undefined ? {} : { description: field.description }),
+        ...(field.searchHints === undefined ? {} : { searchHints: field.searchHints }),
       });
     }
 
