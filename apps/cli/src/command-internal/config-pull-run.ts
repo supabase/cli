@@ -484,10 +484,10 @@ const validateConfigPullPlan = Effect.fnUntraced(function* (input: {
     const mergedDecoded =
       destination.kind === "remote"
         ? yield* decodeConfigPullValidation(document, {
-          path: input.configPath,
-          format: input.format,
-          remoteName: destination.label,
-        })
+            path: input.configPath,
+            format: input.format,
+            remoteName: destination.label,
+          })
         : undefined;
 
     if (
@@ -988,10 +988,10 @@ function destinationPayload(destination: ConfigPullDestination): Record<string, 
   return destination.kind === "root"
     ? { scope: "base", created: false }
     : {
-      scope: `remotes.${destination.label}`,
-      label: destination.label,
-      created: destination.created,
-    };
+        scope: `remotes.${destination.label}`,
+        label: destination.label,
+        created: destination.created,
+      };
 }
 
 /**
@@ -1050,11 +1050,11 @@ export function configPullPayload(
       ...(warning.missingFields === undefined
         ? {}
         : {
-          missing_fields: warning.missingFields.map((field) => ({
-            path: field.path,
-            ...(field.envVariable === undefined ? {} : { env_variable: field.envVariable }),
-          })),
-        }),
+            missing_fields: warning.missingFields.map((field) => ({
+              path: field.path,
+              ...(field.envVariable === undefined ? {} : { env_variable: field.envVariable }),
+            })),
+          }),
     })),
     masked: changeSet.masked,
     unmanaged: changeSet.unmanaged,
