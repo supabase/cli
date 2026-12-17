@@ -1209,6 +1209,13 @@ function removeTomlPaths(
       }
       end++;
     }
+    // Comments touching the header of a table that stays belong to that header, not to this one.
+    const next = tokens[end];
+    if (ownEnd === end && next?.kind === "header" && !underRemoved(next.path)) {
+      while (ownEnd > index + 1 && tokens[ownEnd - 1]?.kind === "comment") {
+        ownEnd--;
+      }
+    }
     for (let at = index; at < ownEnd; at++) {
       doomed.add(at);
     }
