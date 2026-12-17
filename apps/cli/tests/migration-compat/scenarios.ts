@@ -5,6 +5,7 @@ import {
   branchesSelectorFailures,
   branchesUpdateStandalone,
 } from "./branches-selector.scenario.ts";
+import { branchProvisioning } from "./branch-provisioning.scenario.ts";
 import { branchesDelete } from "./branches-delete.scenario.ts";
 import {
   functionsDeploy,
@@ -43,6 +44,7 @@ export const scenarios: readonly Scenario[] = [
   branchesSelector,
   branchesSelectorFailures,
   branchesUpdateStandalone,
+  branchProvisioning,
   projectsDelete,
   backupsRestore,
   dbAdvisors,

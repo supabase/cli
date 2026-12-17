@@ -5,9 +5,9 @@ import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.
 import { jsonResponse } from "../../../tests/helpers/command-mocks.ts";
 import { describeHostedTargetSelection } from "../../../tests/helpers/hosted-target-selection.ts";
 import { branchRow } from "../../../tests/helpers/remote-selection.ts";
-import { branchesCreate } from "./create/create.handler.ts";
+import { runBranchesCreate as branchesCreate } from "./create/create.test-helper.ts";
 import { runBranchesDelete } from "./delete/delete.test-helper.ts";
-import { branchesDisable } from "./disable/disable.handler.ts";
+import { runBranchesDisable as branchesDisable } from "./disable/disable.test-helper.ts";
 import { branchesGet } from "./get/get.handler.ts";
 import { branchesListDelivery } from "./list/list.command.ts";
 import { runBranchesPause } from "./pause/pause.test-helper.ts";
