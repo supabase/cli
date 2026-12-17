@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Command, Flag } from "effect/cli";
+import { withApiOperation } from "../../command-internal/api-operation.ts";
 import { withDeprecated } from "../../command-internal/command-access-policy.ts";
 import { withSidebar } from "../../command-internal/command-sidebar.ts";
 import { ExperimentalFlag } from "../../command-internal/global-flags.ts";
@@ -32,10 +33,7 @@ const rootOf = (children: ReadonlyArray<Command.Command.Any>) =>
     Command.withGlobalFlags([ExperimentalFlag]),
   );
 
-const input = (roots: ReadonlyArray<SurfaceRoot>): SurfaceInput => ({
-  roots,
-  apiOperations: new Map(),
-});
+const input = (roots: ReadonlyArray<SurfaceRoot>): SurfaceInput => ({ roots });
 
 const single = (children: ReadonlyArray<Command.Command.Any>): SurfaceInput =>
   input([{ selection: "legacy", root: rootOf(children), gates: [] }]);
@@ -229,10 +227,9 @@ describe("extractSearchSurface", () => {
   });
 
   it("marks a generated API command with its operation id", () => {
-    const entries = entriesOf({
-      ...single([leaf("push"), leaf("pull")]),
-      apiOperations: new Map([["pull", "v1-pull"]]),
-    });
+    const entries = entriesOf(
+      single([leaf("push"), leaf("pull").pipe(withApiOperation("v1-pull"))]),
+    );
 
     expect(entryAt(entries, "pull")?.api).toEqual({ operationId: "v1-pull" });
     expect(entryAt(entries, "push")).not.toHaveProperty("api");

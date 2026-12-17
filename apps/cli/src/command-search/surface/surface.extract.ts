@@ -4,6 +4,7 @@ import { readExperimentalAccess } from "../../command-internal/command-access-po
 import { DOCS_SIDEBAR_CATEGORIES, readSidebar } from "../../command-internal/command-sidebar.ts";
 import { flagDocumentation } from "../../command-internal/flag-documentation.ts";
 import { unwrapParam } from "../../command-internal/param-introspection.ts";
+import { readApiOperation } from "../../command-internal/api-operation.ts";
 import { readSearchHints, type SearchHints } from "../../command-internal/search-hints.ts";
 import { readTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { isRemoteFlag } from "../../command-internal/target/target-flags.ts";
@@ -50,8 +51,6 @@ export interface SurfaceRoot {
 
 export interface SurfaceInput {
   readonly roots: ReadonlyArray<SurfaceRoot>;
-  /** Space-joined command path to the operation id of each generated API command. */
-  readonly apiOperations: ReadonlyMap<string, string>;
 }
 
 const pathKey = (path: ReadonlyArray<string>): string => path.join(" ");
@@ -216,7 +215,7 @@ const entriesOf = (
 
     const summary = plainText(docsSummary(command));
     const description = descriptionBody(command, summary);
-    const operationId = input.apiOperations.get(key);
+    const operationId = Option.getOrUndefined(readApiOperation(command.annotations));
     const flags = runnable ? flagsOf(command, inherited, where, problems) : [];
     const positional = argumentsOf(command, where, problems);
 

@@ -6,7 +6,6 @@ import {
 } from "../src/command-internal/config-advice.ts";
 import { legacyFeatures, optInGates, type SelectedFeatures } from "../src/cli/feature-gates.ts";
 import { rootCommandForFeatures } from "../src/cli/root.ts";
-import { apiCommands } from "../src/commands/api/generated.ts";
 import {
   extractSearchSurface,
   type SurfaceRoot,
@@ -65,10 +64,6 @@ const sourceFor = (selection: SurfaceRoot["selection"]): SurfaceRoot => {
   };
 };
 
-const apiOperations = new Map(
-  apiCommands.map(({ command, operationId }) => [command.join(" "), operationId] as const),
-);
-
 const readCommitted = Effect.fn("SearchSurface.readCommitted")(function* (directory: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -89,7 +84,6 @@ const main = Effect.gen(function* () {
 
   const shards = yield* extractSearchSurface({
     roots: [sourceFor("legacy"), sourceFor("stack")],
-    apiOperations,
   }).pipe(Effect.withSpan("SearchSurface.extract"));
   const expected = yield* renderSurfaceFiles(shards);
   const committed = yield* readCommitted(directory);
