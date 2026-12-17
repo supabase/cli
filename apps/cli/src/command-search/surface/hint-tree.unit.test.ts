@@ -139,4 +139,71 @@ describe.each(BACKENDS)("search hints on the %s backend tree", (backend) => {
     expect(apiCommands.length).toBeGreaterThan(10);
     expect(mismatches).toEqual([]);
   });
+
+  it("gives each generated flag the x-search-hints of its parameter or body property", () => {
+    const record = (value: unknown): Record<string, unknown> =>
+      typeof value === "object" && value !== null ? Object(value) : {};
+    const resolve = (node: unknown): Record<string, unknown> => {
+      const ref = record(node)["$ref"];
+      return typeof ref === "string"
+        ? resolve(
+            ref
+              .slice(2)
+              .split("/")
+              .reduce<unknown>((current, segment) => record(current)[segment], openApiSpec),
+          )
+        : record(node);
+    };
+    const operationOf = (operationId: string) =>
+      Object.values(openApiSpec.paths)
+        .flatMap((pathItem) => Object.values(pathItem))
+        .map(record)
+        .find((operation) => operation["operationId"] === operationId) ?? {};
+    /** The properties of the envelope's attributes; an `anyOf` of branches that share them reads from its first. */
+    const attributesOf = (operation: Record<string, unknown>) => {
+      const body = record(
+        record(resolve(record(operation["requestBody"])["content"])["application/json"])["schema"],
+      );
+      const attributes = resolve(record(record(resolve(body)["properties"])["data"])["properties"]);
+      const field = resolve(attributes["attributes"]);
+      return record(
+        record(Array.isArray(field["anyOf"]) ? resolve(field["anyOf"][0]) : field)["properties"],
+      );
+    };
+
+    let hinted = 0;
+    const mismatches = apiCommands.flatMap(({ command, operationId, bindings, flags }) => {
+      const operation = operationOf(operationId);
+      const parameters = Array.isArray(operation["parameters"]) ? operation["parameters"] : [];
+      return flags.flatMap(({ name }) => {
+        const binding = bindings.find(
+          (candidate) => candidate.source === "flag" && candidate.flag === name,
+        );
+        const authored =
+          binding?.location === "query"
+            ? parameters.map(record).find((parameter) => parameter["name"] === binding.name)
+            : binding?.location === "body"
+              ? resolve(attributesOf(operation)[binding.name])
+              : undefined;
+        const expected = record(authored)["x-search-hints"] as
+          | { readonly intents: ReadonlyArray<string>; readonly keywords?: ReadonlyArray<string> }
+          | undefined;
+        const actual = commands
+          .find(({ path }) => path === command.join(" "))
+          ?.flags.find((flag) => flag.name === name)?.hints;
+        if (expected !== undefined) hinted += 1;
+        const matches =
+          expected === undefined
+            ? actual !== undefined && Option.isNone(actual)
+            : actual !== undefined &&
+              Option.isSome(actual) &&
+              JSON.stringify(actual.value) ===
+                JSON.stringify({ intents: expected.intents, keywords: expected.keywords ?? [] });
+        return matches ? [] : [`${command.join(" ")} --${name}`];
+      });
+    });
+
+    expect(hinted).toBeGreaterThan(0);
+    expect(mismatches).toEqual([]);
+  });
 });
