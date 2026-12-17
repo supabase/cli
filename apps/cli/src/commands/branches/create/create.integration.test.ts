@@ -480,9 +480,7 @@ describe("branches create integration", () => {
         },
       });
       return Effect.gen(function* () {
-        yield* branchesCreate({ ...baseFlags, name: Option.some("feat-x") }).pipe(
-          withJsonErrorHandling,
-        );
+        yield* Effect.exit(branchesCreate({ ...baseFlags, name: Option.some("feat-x") }));
         expect(out.failures).toHaveLength(1);
         expect(out.failures[0]).toMatchObject({
           code: "BranchesCreateUnexpectedStatusError",
