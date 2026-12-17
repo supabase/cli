@@ -8,6 +8,7 @@ import {
 import * as SmolToml from "smol-toml";
 import type { ConfigFormat } from "./config-format.ts";
 import { parseJsonc } from "./jsonc.ts";
+import { SCHEMA_DIRECTIVE_LINE } from "./schema-version.ts";
 import {
   scanTomlDocument,
   skipInlineWhitespace,
@@ -1203,7 +1204,11 @@ function removeTomlPaths(
     }
     if (above < 0 || tokens[above]?.kind === "blank" || doomed.has(above)) {
       for (let at = above + 1; at < index; at++) {
-        doomed.add(at);
+        const token = tokens[at];
+        const line = token === undefined ? "" : source.slice(token.start, token.end);
+        if (!SCHEMA_DIRECTIVE_LINE.test(line)) {
+          doomed.add(at);
+        }
       }
     }
     // The header, its keys, and the comments directly after its last key.
