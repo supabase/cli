@@ -77,6 +77,14 @@ omit `-o yaml` and already include `target`, so they need no adjustment.
 For `json/unlinked` and `stream-json/unlinked`, the verifier expects the `suggestion` field
 added to `ProjectRefNotLinkedError` in #8116. All other fields match the original captures.
 
+## Approved Network Bans Failure Difference (CLI-3410)
+
+When `-o` is combined with `--output-format json` or `--output-format stream-json`, an error
+raised after project resolution may gain a leading `target` field. The verifier checks this
+addition against the original captures for `network-bans-get` (`mixed-denied`, `raw-env`,
+`env-denied`) and `network-bans-remove` (`mixed-denied`). The remaining stdout bytes, stderr,
+exit status and ordered requests must match. No other case has an allowance in these scenarios.
+
 ## Approved backup restore failure difference (CLI-3407)
 
 For `backups-restore`, a resolved target appears in machine errors even when a legacy `-o` flag

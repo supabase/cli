@@ -1,0 +1,216 @@
+{
+  "revision": "8daf7975c1f28ab6cc78f8198a49bade50599415",
+  "argv": ["network-bans", "remove"],
+  "cases": {
+    "json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"message\":\"Successfully removed network bans.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkBansRemoveUnexpectedStatusError\",\"message\":\"unexpected unban status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkBansRemoveUnexpectedStatusError\",\"message\":\"unexpected unban status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/bad-format-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidValue\",\"message\":\"Invalid value for flag --output: \\\"bad\\\". Expected: \\\"env\\\" | \\\"pretty\\\" | \\\"json\\\" | \\\"toml\\\" | \\\"yaml\\\" | \\\"table\\\" | \\\"csv\\\"\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/unsupported-format-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "Successfully removed network bans.\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/raw-json": {
+      "exitCode": 0,
+      "stdout": "Successfully removed network bans.\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "Successfully removed network bans.\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "Successfully removed network bans.\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/raw-env": {
+      "exitCode": 0,
+      "stdout": "Successfully removed network bans.\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/ips": {
+      "exitCode": 0,
+      "stdout": "{\"message\":\"Successfully removed network bans.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "json/invalid-ip": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"NetworkBansInvalidIpError\",\"message\":\"invalid IP address: invalid\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    },
+    "stream-json/ok": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"Successfully removed network bans.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-16T21:26:36.326Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/denied": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"NetworkBansRemoveUnexpectedStatusError\",\"message\":\"unexpected unban status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-16T21:26:36.438Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/mixed-denied": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"NetworkBansRemoveUnexpectedStatusError\",\"message\":\"unexpected unban status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-16T21:26:36.552Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-16T21:26:36.641Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/bad-format-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidValue\",\"message\":\"Invalid value for flag --output: \\\"bad\\\". Expected: \\\"env\\\" | \\\"pretty\\\" | \\\"json\\\" | \\\"toml\\\" | \\\"yaml\\\" | \\\"table\\\" | \\\"csv\\\"\"},\"timestamp\":\"2026-12-16T21:26:36.741Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/unsupported-format-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-17T17:52:36.192Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/raw-pretty": {
+      "exitCode": 0,
+      "stdout": "Successfully removed network bans.\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/raw-json": {
+      "exitCode": 0,
+      "stdout": "Successfully removed network bans.\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/raw-toml": {
+      "exitCode": 0,
+      "stdout": "Successfully removed network bans.\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/raw-yaml": {
+      "exitCode": 0,
+      "stdout": "Successfully removed network bans.\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/raw-env": {
+      "exitCode": 0,
+      "stdout": "Successfully removed network bans.\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/ips": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"message\":\"Successfully removed network bans.\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-16T21:26:37.427Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Remove network bans on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/network-bans",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "stream-json/invalid-ip": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"NetworkBansInvalidIpError\",\"message\":\"invalid IP address: invalid\"},\"timestamp\":\"2026-12-16T21:26:37.544Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": ["GET /v1/projects/abcdefghijklmnopqrst"]
+    }
+  }
+}
