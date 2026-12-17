@@ -356,8 +356,8 @@ importers:
         specifier: 'catalog:'
         version: 2.120.0(@opentelemetry/api@1.10.0)
       '@supabase/typegen':
-        specifier: 0.7.0
-        version: 0.7.0(oxfmt@0.82.0)(supports-color@7.2.0)
+        specifier: 0.7.1
+        version: 0.7.1(oxfmt@0.82.0)(supports-color@7.2.0)
       '@tsconfig/bun':
         specifier: 'catalog:'
         version: 1.0.12
@@ -2092,8 +2092,8 @@ packages:
       '@opentelemetry/api':
         optional: true
 
-  '@supabase/typegen@0.7.0':
-    resolution: {integrity: sha512-IiWRFBNDUiNZT5J62JhpVFroB00UgOeou+TT+ucdWFmBGJXG9vrPU+PmXyZWSjpAXkWsyZs4nCbTDmxXCojnfg==}
+  '@supabase/typegen@0.7.1':
+    resolution: {integrity: sha512-QUkUsHEMOgrHa3HpaLnonFD5zriP0e6NyBsCxPlgUBkjOeO3wja2E+RWeziDWjAtcELQ706flS0aP5If7lgbIg==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       oxfmt: 0.66.0
@@ -5922,7 +5922,7 @@ snapshots:
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
 
-  '@supabase/typegen@0.7.0(oxfmt@0.82.0)(supports-color@7.2.0)':
+  '@supabase/typegen@0.7.1(oxfmt@0.82.0)(supports-color@7.2.0)':
     dependencies:
       '@sigstore/bundle': 5.0.1
       '@sigstore/tuf': 5.0.2(supports-color@7.2.0)
