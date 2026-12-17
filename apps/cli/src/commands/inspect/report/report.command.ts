@@ -32,7 +32,7 @@ export const inspectReportCommand = Command.make("report", config).pipe(
   withSearchHints({
     intents: [
       "export all database diagnostics to csv files",
-      "export every inspect check to CSV at once",
+      "export the inspect checks to CSV at once",
       "save a full database health report",
     ],
     keywords: ["csv", "export"],

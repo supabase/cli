@@ -52,7 +52,7 @@ const config = {
     withFlagSearchHints({
       intents: [
         "debug a function with a breakpoint on the first line",
-        "attach Chrome DevTools or VS Code to a function",
+        "attach Chrome DevTools or VS Code to a function (not on the stack backend)",
       ],
       keywords: ["debugger", "breakpoint", "devtools"],
     }),
@@ -87,7 +87,7 @@ export const functionsServeCommand = Command.make("serve", commandConfig).pipe(
     intents: [
       "serve my edge functions on my machine while developing",
       "test a function locally with variables from an env file",
-      "debug a function with breakpoints in DevTools",
+      "debug a function with breakpoints in DevTools (not on the stack backend)",
     ],
     keywords: ["edge runtime", "deno", "inspector"],
   }),

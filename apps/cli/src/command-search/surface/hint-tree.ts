@@ -4,8 +4,7 @@ import { unwrapParam } from "../../command-internal/param-introspection.ts";
 import { rootCommandForFeatures } from "../../cli/root.ts";
 import { nouns } from "../../commands/api/api-command-policy.ts";
 import { commandInternals } from "../../docs/docs-introspection.ts";
-import { docsSummary, walkDocsCommands } from "../../docs/docs-spec.ts";
-import { hasOptionalSubcommand } from "../../shared/output/optional-subcommand-usage.ts";
+import { walkDocsCommands } from "../../docs/docs-spec.ts";
 import { readSearchHints, type SearchHints } from "../../command-internal/search-hints.ts";
 
 export type StackBackend = "legacy" | "stack";
@@ -18,11 +17,6 @@ interface HintedFlag {
 export interface HintedCommand {
   /** Space-joined path below the root, e.g. `db schema declarative sync`. */
   readonly path: string;
-  /** Whether the path has published subcommands. */
-  readonly hasSubcommands: boolean;
-  /** Whether a user can run the path itself: a leaf, or a group with an optional subcommand like `logs`. */
-  readonly runnable: boolean;
-  readonly summary: string;
   readonly hints: Option.Option<SearchHints>;
   readonly flags: ReadonlyArray<HintedFlag>;
 }
@@ -52,12 +46,9 @@ const flagsOf = (
 /** The visible commands and groups of a root, with their search hints, in documentation order. */
 export const hintedCommands = (root: Command.Command.Any): ReadonlyArray<HintedCommand> => {
   const commands: Array<HintedCommand> = [];
-  walkDocsCommands(root, (command, path, inherited, children, publishedChildren) => {
+  walkDocsCommands(root, (command, path, inherited) => {
     commands.push({
       path: path.slice(1).join(" "),
-      hasSubcommands: publishedChildren.length > 0,
-      runnable: children.length === 0 || hasOptionalSubcommand(command),
-      summary: docsSummary(command),
       hints: readSearchHints(command.annotations),
       flags: flagsOf(command, inherited),
     });

@@ -27,7 +27,7 @@ export const snippetsDownloadCommand = Command.make("download", config).pipe(
   withSearchHints({
     intents: [
       "get the SQL text of a saved dashboard query",
-      "copy a snippet from the SQL editor to a local file",
+      "print a snippet from the SQL editor",
       "export a saved query",
     ],
     keywords: ["saved query"],

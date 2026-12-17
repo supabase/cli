@@ -120,138 +120,6 @@ const STOPWORDS = new Set([
 const GENERIC_MIN_COMMANDS = 5;
 const PREFIX_MIN = 4;
 
-// "<command>|<word>" or "<command>|<word>|<colliding command>" -> justification. A trailing "*" on a
-// command matches every command with that prefix. With a third part, only collisions with matching
-// commands are allowed; without one, every collision on that word is.
-const COLLISION_ALLOWLIST: Record<string, string> = {
-  "db reset|migrations": "db reset replays every migration",
-  "db push|migrations": "db push applies local migrations",
-  "db pull|migration": "db pull writes a migration file",
-  "db diff|migration": "db diff output becomes a migration",
-  "db lint|check": "db lint checks the schema; check-availability is a different noun",
-  "db lint|type": "lint results are about column and function types",
-  "db schema|migrations": "declarative schemas replace hand-written migrations",
-  "db schema declarative sync|migration": "sync generates a migration from the declared schema",
-  "db*|schema": "the database schema is what these commands operate on",
-  "gen types|schema": "types are generated from the database schema",
-  "db diff|diff":
-    "db diff is the diff command for the database; config diff is the config counterpart",
-  "migration repair|sync": "repair re-syncs migration history, not the declarative sync command",
-  "config*|config": "config commands manage the config document",
-  "postgres-config*|configuration": "postgres-config is a configuration command",
-  "seed buckets|config": "bucket definitions live in config",
-  "seed buckets|storage": "seed buckets seeds storage buckets",
-  "storage*|bucket": "storage objects live in buckets",
-  "storage*|buckets": "storage objects live in buckets",
-  "inspect*|*|inspect*":
-    "inspect db reports share table, index, role and size vocabulary by design",
-  "branches create|feature": "branches are per feature",
-  "orgs create|new": "creating a new organization",
-  "domains|api": "custom domain for the API",
-  "domains|project": "domains belong to a project",
-  "encryption*|key": "root key is the subject of encryption commands",
-  "encryption*|root": "root key is the subject of encryption commands",
-  "gen|keys": "gen signing-key creates keys",
-  "gen signing-key|key": "signing key",
-  "gen signing-key|jwt": "signing keys sign JWTs",
-  "gen bearer-jwt|role": "JWT carries a role claim",
-  "functions new|serverless": "edge functions are serverless",
-  "issue|issue": "issue is the command's own noun",
-  "issue|report": "issue files a report",
-  "issues|advisors": "issues lists advisor findings",
-  "login|sign": "sign in",
-  "logout|sign": "sign out",
-  "sso*|sign": "single sign-on",
-  "sso*|login": "single sign-on login",
-  "notebooks pull|download": "pull downloads notebooks",
-  "projects api-keys|key": "api keys",
-  "projects api-keys|role": "anon and service_role keys",
-  "projects api-keys|secret": "secret api key",
-  "projects api-keys|service": "service_role key",
-  "secrets*|functions": "secrets are consumed by edge functions",
-  "pull|functions": "pull fetches remote functions",
-  "pull|schema": "pull fetches the remote schema",
-  "status|connection": "status prints connection strings",
-  "stop|down": "stops the stack",
-  "unlink|stop": "stop tracking a linked project",
-  "vanity-subdomains check-availability|test": "tests availability",
-};
-// Words that may repeat across many commands' hints without being flagged as generic.
-const GENERIC_ALLOWLIST = new Set([
-  // Product nouns that name the thing most commands operate on.
-  "database",
-  "hosted",
-  "local",
-  "supabase",
-  "remote",
-  "backend",
-  "cli",
-  "sql",
-  "settings",
-  "edge",
-  "url",
-  "custom",
-  "dashboard",
-  "data",
-  "code",
-  "environment",
-  "auth",
-  "schema",
-  "tables",
-  "relations",
-  "stack",
-  "runtime",
-  "access",
-  "analytics",
-  "identity",
-  "hostname",
-  "token",
-  "credentials",
-  "toml",
-  "terminal",
-  "folder",
-  "file",
-  "files",
-  // Verbs that describe the same action across sibling commands, kept for natural-language phrasing.
-  "changes",
-  "change",
-  "copy",
-  "drop",
-  "erase",
-  "keep",
-  "put",
-  "write",
-  "apply",
-  "publish",
-  "retrieve",
-  "produce",
-  "scaffold",
-  "install",
-  "export",
-  "begin",
-  "bring",
-  "reach",
-  "setup",
-  "missing",
-  "saved",
-  "full",
-  // Qualifiers shared by closely related commands (branches, domains, history, versions).
-  "preview",
-  "id",
-  "disk",
-  "structure",
-  "version",
-  "development",
-  "entries",
-  "name",
-  "rows",
-  "state",
-  "ip",
-  "history",
-  "am",
-  "statements",
-]);
-
 // A command, or one flag of a command. `path` is the owning command's path.
 type Node = {
   path: string[];
@@ -305,41 +173,20 @@ const matches = (word: string, seg: string) => {
     return min >= PREFIX_MIN && (f.startsWith(word) || word.startsWith(f));
   });
 };
-const globMatches = (pattern: string, value: string) =>
-  pattern.endsWith("*") ? value.startsWith(pattern.slice(0, -1)) : pattern === value;
 
 let collisions = 0;
-let allowed = 0;
-const used = new Set<string>();
 console.log("## Hint words colliding with another command's path segment");
 for (const n of nodes) {
-  const owner = n.path.join(" ");
   for (const w of [...n.words].sort()) {
     const hits = commandNodes.filter(
       (d) => !related(n.path, d.path) && matches(w, d.path[d.path.length - 1]!),
     );
-    const open = hits.filter((d) => {
-      const key = Object.keys(COLLISION_ALLOWLIST).find((k) => {
-        const [c, kw, to] = k.split("|") as [string, string, string | undefined];
-        return (
-          globMatches(c, owner) &&
-          (kw === "*" || kw === w) &&
-          (to === undefined || globMatches(to, d.label))
-        );
-      });
-      if (key === undefined) return true;
-      used.add(key);
-      return false;
-    });
-    allowed += hits.length - open.length > 0 && open.length === 0 ? 1 : 0;
-    if (open.length === 0) continue;
+    if (hits.length === 0) continue;
     collisions++;
-    console.log(`  ${n.label}: "${w}" -> ${open.map((d) => d.label).join(", ")}`);
+    console.log(`  ${n.label}: "${w}" -> ${hits.map((d) => d.label).join(", ")}`);
   }
 }
-console.log(`collisions: ${collisions} (allowlisted: ${allowed})`);
-for (const k of Object.keys(COLLISION_ALLOWLIST))
-  if (!used.has(k)) console.log(`  unused allowlist entry: ${k}`);
+console.log(`collisions: ${collisions}`);
 
 console.log(`\n## Generic words in hints of ${GENERIC_MIN_COMMANDS}+ commands or flags`);
 const byWord = new Map<string, string[]>();
@@ -353,7 +200,7 @@ let generic = 0;
 for (const [w, labels] of [...byWord].sort(
   (a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]),
 )) {
-  if (labels.length < GENERIC_MIN_COMMANDS || GENERIC_ALLOWLIST.has(w)) continue;
+  if (labels.length < GENERIC_MIN_COMMANDS) continue;
   if (new Set(labels.map((c) => c.split(" ")[0])).size < 2) continue; // vocabulary of a single command family
   generic++;
   console.log(`  "${w}" x${labels.length}: ${labels.join(", ")}`);

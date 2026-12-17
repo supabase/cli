@@ -24,11 +24,11 @@ export type MigrationFetchFlags = CliCommand.Command.Config.Infer<typeof config>
 export const migrationFetchCommand = Command.make("fetch", config).pipe(
   withSearchHints({
     intents: [
-      "get migration files that exist on the remote project but not locally",
+      "replace local migration files with the remote migration history",
       "recover migration sql from the remote history table",
-      "download missing migrations",
+      "rebuild my local migrations folder from the remote project",
     ],
-    keywords: ["recover", "missing migrations"],
+    keywords: ["recover", "remote history"],
   }),
   Command.withDescription("Fetch migration files from history table."),
   Command.withShortDescription("Fetch migration files from history table"),
