@@ -67,6 +67,23 @@ const config = {
 export type BranchesUpdateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 type BranchResult = Effect.Success<ReturnType<typeof branchesUpdate>>;
+
+function legacyBranchEncoder(
+  flag: V3ResultEncodeContext["outputFlag"],
+): ((branch: BranchResult["hookData"]) => string) | undefined {
+  switch (flag) {
+    case "json":
+      return encodeSortedJson;
+    case "yaml":
+      return (branch) => encodeStructYaml(branch, BRANCH_RESPONSE_SHAPE);
+    case "toml":
+      return (branch) => encodeStructToml(branch, BRANCH_RESPONSE_SHAPE);
+    case "env":
+      return (branch) => encodeEnv(branch) + "\n";
+    default:
+      return undefined;
+  }
+}
 export const branchesUpdateDeclaration = {
   config,
   output: V1UpdateABranchConfigOutput.mapFields((fields) => ({
@@ -80,30 +97,16 @@ export const branchesUpdateDeclaration = {
       Effect.gen(function* () {
         const flag = Option.getOrUndefined(Option.flatten(yield* Effect.serviceOption(OutputFlag)));
         yield* ux.writeStderrLine("Updated preview branch:", {
-          suppressInMachineMode: !(
-            flag === "json" ||
-            flag === "yaml" ||
-            flag === "toml" ||
-            flag === "env"
-          ),
+          suppressInMachineMode: legacyBranchEncoder(flag) === undefined,
         });
       }),
     onV3ResultEncode: (
       { hookData }: BranchResult,
       { format, outputFlag }: V3ResultEncodeContext,
     ) => {
-      switch (outputFlag) {
-        case "json":
-          return encodeSortedJson(hookData);
-        case "yaml":
-          return encodeStructYaml(hookData, BRANCH_RESPONSE_SHAPE);
-        case "toml":
-          return encodeStructToml(hookData, BRANCH_RESPONSE_SHAPE);
-        case "env":
-          return encodeEnv(hookData) + "\n";
-        default:
-          return format === "text" ? renderBranchesListTable([hookData]) : undefined;
-      }
+      const encode = legacyBranchEncoder(outputFlag);
+      if (encode) return encode(hookData);
+      return format === "text" ? renderBranchesListTable([hookData]) : undefined;
     },
   },
 };
