@@ -116,7 +116,8 @@ printf 'supabase-typegen args: %s\\n' "$*"
 cat
 `;
 
-/** The pinned commit. A branch pin has no release to download, so the driver runs the source build it cached under this SHA. */
+const SWIFT_VERSION = "3.0.0-alpha.1";
+/** The pinned commit; the driver caches the binary it builds under this SHA. */
 const SWIFT_REVISION = "0123456789abcdef0123456789abcdef01234567";
 
 /** Pins supabase-swift the way a SwiftPM `Package.resolved` does. */
@@ -126,7 +127,7 @@ const PACKAGE_RESOLVED = JSON.stringify({
       identity: "supabase-swift",
       kind: "remoteSourceControl",
       location: "https://github.com/supabase/supabase-swift",
-      state: { branch: "main", revision: SWIFT_REVISION },
+      state: { revision: SWIFT_REVISION, version: SWIFT_VERSION },
     },
   ],
   version: 3,
