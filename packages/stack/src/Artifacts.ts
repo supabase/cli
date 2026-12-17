@@ -157,24 +157,24 @@ const definitions: Readonly<Record<ArtifactKind, ArtifactDefinition>> = {
       "bin/psql",
     ],
     {
-      "15.20.0.009": {
-        upstreamVersion: "15.20.0.009",
+      "15.20.0.010": {
+        upstreamVersion: "15.20.0.010",
         revision: 0,
         image:
-          "ghcr.io/supabase/cli/postgres:15.20.0.009-r0@sha256:cf63b2c962eaf32c9120c0951510b414e37ff3d8e6543b5696bdae8682abf80c",
-        upstreamImage: "supabase/postgres:15.20.0.009",
+          "ghcr.io/supabase/cli/postgres:15.20.0.010-r0@sha256:d1db3a1fde5b6e9eb992f254ee0d6e1710c86e563ec6c81b1dd0a2d3631cbfca",
+        upstreamImage: "supabase/postgres:15.20.0.010",
         natives: {
           "darwin-arm64": {
-            archive: "839c9bc8a84d17b64deea73ee6aafa9f1e0230dfb1f4255d36124055cb648eb2",
-            manifest: "fe391b0c3c36d35fcf3fb128bd05d736af7544853738ded580d54218bcd33374",
+            archive: "20bf6f7f76b338f99c61fc07485f21ea475239000f1ccb80e4bea13902ea96a4",
+            manifest: "55ba4bc66b0045d92f4ffae722c3da7456962f258f3b0497e8f14ae0db8d21b9",
           },
           "linux-amd64": {
-            archive: "4c941bf9ace5fc72a0d4f67223d65d57c1fe1138947a2910a5626d279f2ac10b",
-            manifest: "b6ef3fa98aa3471f131ce8745e41ae1add8c0b1c7a2c8baad487e110ac44f50c",
+            archive: "be3fd4d23adc7daeab6669395df22e4012540c051a22e0498d4aa670d9d75558",
+            manifest: "bcefd023874a1277b94e7f4dcad0bca3a7540ccb890d5076d34d470ca04b674f",
           },
           "linux-arm64": {
-            archive: "d58ab0ed27c5762d7cec9f497e130e56ee6755bc535a8d0acabf08196c1ddcb9",
-            manifest: "5f2a21b9757abec757d085c3fd245ee6e073038855f4f9bde92276e2655e952b",
+            archive: "fd28522a35bfa27ca9b181020c0c63d43464f14d124bfddd724701d6ae506700",
+            manifest: "202e39c2a6cd9a3d6e68f169b86c643b6736dca59a0598fc9421077d57354554",
           },
         },
       },
