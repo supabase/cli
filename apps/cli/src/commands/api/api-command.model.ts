@@ -90,7 +90,7 @@ export interface ApiCommandEntry {
   };
   /** Concrete invocation examples maintained by the CLI command policy. */
   readonly examples?: readonly { readonly command: string; readonly description: string }[];
-  /** Search hints maintained by the CLI command policy; they annotate the command and change no help. */
+  /** Search hints from the operation's `x-search-hints`; they annotate the command and change no help. */
   readonly searchHints?: SearchHintsInput;
   readonly flags: readonly ApiCommandFlag[];
   readonly bindings: readonly ApiCommandBinding[];
