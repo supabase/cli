@@ -27,7 +27,7 @@ import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.
 import { CliArgs } from "../../shared/cli/cli-args.service.ts";
 import { TerminalResponse } from "../../shared/cli/terminal-response.service.ts";
 import { normalizeCliError } from "../../shared/output/normalize-error.ts";
-import { ProfileFlag } from "../../command-internal/global-flags.ts";
+import { AgentFlag, ProfileFlag } from "../../command-internal/global-flags.ts";
 import { loginApiLayer } from "../../command-internal/login-api.layer.ts";
 import { loginCryptoLayer } from "../../command-internal/login-crypto.layer.ts";
 import { assertPermissionDrift } from "../../../tests/helpers/permission-drift.ts";
@@ -744,6 +744,18 @@ describe("login integration", () => {
       }).pipe(Effect.provide(layer));
     });
   }
+
+  it.effect("hands the login to the human before the error when an agent has no token", () => {
+    const { layer, out } = setupLogin({ format: "stream-json" });
+    return Effect.gen(function* () {
+      yield* Effect.exit(runLogin(flags()));
+      expect(out.messages.map((message) => message.type)).toEqual(["info", "fail"]);
+      expect(out.messages[0]?.message).toContain(
+        "  1. Ask them to run `supabase login` in their own terminal",
+      );
+      expect(out.failures[0]?.code).toBe("LoginMissingTokenError");
+    }).pipe(Effect.provide([layer, Layer.succeed(AgentFlag, "yes")]));
+  });
 
   describe("relay arm", () => {
     const relayUrl = loginUrl("cli_test@host_123");
