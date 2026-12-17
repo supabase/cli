@@ -18,7 +18,7 @@ class ScenarioError extends Data.TaggedError("ScenarioError")<{
 
 interface Route {
   readonly body: unknown;
-  readonly expectedRequestJson?: unknown;
+  readonly expectedRequestBody?: unknown;
   readonly raw?: boolean;
   readonly contentType?: string;
   readonly nextResponse?: { readonly body: unknown; readonly status: number };
@@ -79,12 +79,10 @@ export const runCase = Effect.fn("MigrationCompat.runCase")(
             }
             const next = requests.includes(key) ? route.nextResponse : undefined;
             requests.push(key);
-            if (route.expectedRequestJson !== undefined) {
-              const actual = await request.json().catch(() => undefined);
-              if (!isDeepStrictEqual(actual, route.expectedRequestJson)) {
-                unexpected.add(
-                  `${key}: expected ${JSON.stringify(route.expectedRequestJson)}, received ${JSON.stringify(actual)}`,
-                );
+            if (route.expectedRequestBody !== undefined) {
+              const body = await request.json().catch(() => undefined);
+              if (!isDeepStrictEqual(body, route.expectedRequestBody)) {
+                unexpected.add(`${key}: unexpected JSON request body`);
                 return new Response(null, { status: 400 });
               }
             }

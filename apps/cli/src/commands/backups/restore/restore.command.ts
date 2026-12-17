@@ -5,9 +5,7 @@ import { withPermissions } from "../../../command-internal/command-permissions/c
 import { compose } from "../../../command-internal/command-permissions/model.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { Context, Effect, Schema } from "effect";
-import { MachineErrorContext } from "../../../shared/output/machine-error-context.service.ts";
-import { Output } from "../../../shared/output/output.service.ts";
+import { Effect, Schema } from "effect";
 import {
   withManagedHandler,
   type ResultReadyContext,
@@ -36,18 +34,7 @@ type Result = Effect.Success<ReturnType<typeof backupsRestore>>;
 export const backupsRestoreDelivery = {
   config,
   handler: backupsRestore,
-  resolveProject: Effect.fnUntraced(function* (flags: BackupsRestoreFlags) {
-    const resolve = resolveProjectTarget(flags);
-    // A legacy -o override can select text locally while the root still writes a machine error.
-    // Keep the resolved target out of that envelope, as it was before managed delivery.
-    return yield* (yield* Output).format === "text"
-      ? resolve.pipe(
-          Effect.updateContext((context: Context.Context<Effect.Services<typeof resolve>>) =>
-            Context.omit(MachineErrorContext)(context),
-          ),
-        )
-      : resolve;
-  }),
+  resolveProject: (flags: BackupsRestoreFlags) => resolveProjectTarget(flags),
   output: Schema.Struct({
     project_ref: Schema.String,
     message: Schema.Literal("Started PITR restore"),

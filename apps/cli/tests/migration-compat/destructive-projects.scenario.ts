@@ -11,7 +11,7 @@ function destructiveScenario(restore: boolean): Scenario {
   const success = { required: true, status: restore ? 201 : 200, body: restore ? null : deleted };
   const successRoutes = (timestamp: number) => ({
     [route]: restore
-      ? { ...success, expectedRequestJson: { recovery_time_target_unix: timestamp } }
+      ? { ...success, expectedRequestBody: { recovery_time_target_unix: timestamp } }
       : success,
   });
   const cases: ScenarioCase[] = [];
