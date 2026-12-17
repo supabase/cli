@@ -10,7 +10,7 @@ import {
   type SearchSelection,
 } from "./surface.schema.ts";
 
-/** Proxy for the binary growth of embedding the surface; raising it is a reviewed change. */
+/** Proxy for the binary growth of embedding the surface once the engine loads it; raising it is a reviewed change. */
 const MAX_MINIFIED_SURFACE_BYTES = 215_000;
 const MAX_COMMAND_INTENTS = 6;
 const MIN_COMMAND_INTENTS = 2;
@@ -153,6 +153,18 @@ describe("the committed command search surface", () => {
     ]);
     expect(warehouse?.entries.filter(({ gate }) => gate !== "warehouse")).toEqual([]);
     expect(entryAt("legacy", "db push")).not.toHaveProperty("gate");
+  });
+
+  it("lists what the stack gate adds under both backends, marked with its gate", () => {
+    const stack = decoded.find(({ noun }) => noun === "stack");
+
+    expect(stack?.gates).toEqual([
+      { feature: "stack", enable: expect.stringContaining("experimental.stack.enabled") },
+    ]);
+    expect(
+      stack?.entries.filter(({ gate, selection }) => gate !== "stack" || selection !== "all"),
+    ).toEqual([]);
+    expect(entryAt("legacy", "stack start")).toBeDefined();
   });
 
   describe("the stack backend's top-level aliases", () => {

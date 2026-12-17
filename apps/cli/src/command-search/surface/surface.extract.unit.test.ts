@@ -197,7 +197,7 @@ describe("extractSearchSurface", () => {
     ]);
   });
 
-  it("keeps one entry per selection where the variants differ or only one has the path", () => {
+  it("keeps one entry per selection where the variants differ, and marks what the stack gate adds as all", () => {
     const entries = entriesOf(
       input([
         {
@@ -217,8 +217,8 @@ describe("extractSearchSurface", () => {
     );
 
     expect(entries.map(({ path, selection }) => [path.join(" "), selection])).toEqual([
-      ["stack", "stack"],
-      ["stack destroy", "stack"],
+      ["stack", "all"],
+      ["stack destroy", "all"],
       ["start", "legacy"],
       ["start", "stack"],
     ]);
@@ -298,6 +298,46 @@ describe("extractSearchSurface", () => {
       );
 
       expect(problems).toEqual(["both (legacy): gated by more than one feature (compute, traces)"]);
+    });
+
+    it("fails on a removed command that is still listed", () => {
+      const removed = Command.make("branch").pipe(
+        hints,
+        withTargetPolicy({ group: "removed", consent: "none" }),
+      );
+
+      expect(problemsOf(single([removed]))).toEqual([
+        "branch (legacy): a removed command is still listed in help",
+      ]);
+    });
+
+    it("fails when the selections disagree on how to enable a feature", () => {
+      const full = rootOf([leaf("push"), leaf("both")]);
+      const only = rootOf([leaf("push")]);
+      const probe = (enable: string) => [{ feature: "compute" as const, enable, without: only }];
+
+      expect(
+        problemsOf(
+          input([
+            { selection: "legacy", root: full, gates: probe("one") },
+            { selection: "stack", root: full, gates: probe("two") },
+          ]),
+        ),
+      ).toEqual(["compute: the selections give different enable advice"]);
+    });
+
+    it("fails when the selections disagree on a command's sidebar category", () => {
+      const sidebarRoot = (category: "database" | "branches") =>
+        rootOf([group("db", [leaf("push")]).pipe(withSidebar({ category }))]);
+
+      expect(
+        problemsOf(
+          input([
+            { selection: "legacy", root: sidebarRoot("database"), gates: [] },
+            { selection: "stack", root: sidebarRoot("branches"), gates: [] },
+          ]),
+        ),
+      ).toEqual(["db: the selections give different sidebar categories"]);
     });
 
     it("fails when turning a feature off changes nothing", () => {

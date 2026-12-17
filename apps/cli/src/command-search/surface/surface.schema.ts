@@ -49,6 +49,7 @@ const SearchTargetGroup = Schema.Literals(["local-only", "account", "hosted", "s
  * Which backend selection's `--help` shows the entry: `all` when every selection shows it the same.
  * A path whose variants differ, or that exists in one selection only, has one entry per selection,
  * so a reader keeps the entries whose selection is `all` or the active one and never keys on it.
+ * What the stack gate adds is always `all`: the gate, not the selection, says when it applies.
  */
 export const SearchSelection = Schema.Literals(["all", "legacy", "stack"]);
 

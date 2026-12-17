@@ -74,7 +74,7 @@ const readCommitted = Effect.fn("SearchSurface.readCommitted")(function* (direct
   const path = yield* Path.Path;
   const names = (yield* fs.exists(directory)) ? yield* fs.readDirectory(directory) : [];
   const committed = new Map<string, string>();
-  for (const name of names) {
+  for (const name of names.filter((entry) => !entry.startsWith("."))) {
     committed.set(name, yield* fs.readFileString(path.join(directory, name)));
   }
   yield* Effect.annotateCurrentSpan({ "files.count": committed.size });

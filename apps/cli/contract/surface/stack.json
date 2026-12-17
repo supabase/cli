@@ -18,7 +18,7 @@
       "description": "Manage an experimental, unstable local Supabase stack with the new backend. This command is excluded from the CLI compatibility promise.",
       "stability": "experimental",
       "gate": "stack",
-      "selection": "stack",
+      "selection": "all",
       "hints": {
         "intents": [
           "keep several named local environments side by side",
@@ -62,7 +62,7 @@
       "target": "local-only",
       "stability": "experimental",
       "gate": "stack",
-      "selection": "stack",
+      "selection": "all",
       "hints": {
         "intents": [
           "delete a local stack and all of its data",
@@ -115,7 +115,7 @@
       "target": "local-only",
       "stability": "experimental",
       "gate": "stack",
-      "selection": "stack",
+      "selection": "all",
       "hints": {
         "intents": [
           "download local service images or archives ahead of time",
@@ -144,7 +144,7 @@
       "target": "local-only",
       "stability": "experimental",
       "gate": "stack",
-      "selection": "stack",
+      "selection": "all",
       "hints": {
         "intents": [
           "see every local stack on this machine",
@@ -210,7 +210,7 @@
       "target": "local-only",
       "stability": "experimental",
       "gate": "stack",
-      "selection": "stack",
+      "selection": "all",
       "hints": {
         "intents": [
           "read a stack's retained service logs, even when stopped",
@@ -244,7 +244,7 @@
       "target": "local-only",
       "stability": "experimental",
       "gate": "stack",
-      "selection": "stack",
+      "selection": "all",
       "hints": {
         "intents": [
           "check if locked service versions have newer releases",
@@ -288,7 +288,7 @@
       "target": "local-only",
       "stability": "experimental",
       "gate": "stack",
-      "selection": "stack",
+      "selection": "all",
       "hints": {
         "intents": [
           "clean up stacks left behind by deleted worktrees",
@@ -328,7 +328,7 @@
       "target": "local-only",
       "stability": "experimental",
       "gate": "stack",
-      "selection": "stack",
+      "selection": "all",
       "hints": {
         "intents": [
           "restart a stack with its previously saved settings",
@@ -415,7 +415,7 @@
       "target": "local-only",
       "stability": "experimental",
       "gate": "stack",
-      "selection": "stack",
+      "selection": "all",
       "hints": {
         "intents": [
           "create a named local stack for this project",
@@ -472,7 +472,7 @@
       "target": "local-only",
       "stability": "experimental",
       "gate": "stack",
-      "selection": "stack",
+      "selection": "all",
       "hints": {
         "intents": [
           "check whether a named stack is ready",
@@ -517,7 +517,7 @@
       "target": "local-only",
       "stability": "experimental",
       "gate": "stack",
-      "selection": "stack",
+      "selection": "all",
       "hints": {
         "intents": [
           "stop a named stack but keep its data",
@@ -559,7 +559,7 @@
       "target": "local-only",
       "stability": "experimental",
       "gate": "stack",
-      "selection": "stack",
+      "selection": "all",
       "hints": {
         "intents": [
           "bump locked service versions to their newest release",

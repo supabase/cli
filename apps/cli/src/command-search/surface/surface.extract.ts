@@ -242,7 +242,8 @@ const entriesOf = (
           ? "experimental"
           : "stable",
       ...(gate === undefined ? {} : { gate }),
-      selection: source.selection,
+      // The stack gate is the stack selection itself, so what it adds has no variants to choose between.
+      selection: gate === source.selection ? "all" : source.selection,
       ...(operationId === undefined ? {} : { api: { operationId } }),
       hints: Option.isSome(hints) ? hintSet(hints.value) : { intents: [], keywords: [] },
     });
@@ -314,7 +315,14 @@ export const extractSearchSurface = (
     const trees = input.roots.map((source) => entriesOf(source, input, problems));
     const advice = gateAdvice(input.roots, problems);
     const entries = mergeSelections(trees.map(({ entries: own }) => own));
-    const categories = new Map(trees.flatMap(({ categories: own }) => [...own]));
+    const categories = new Map<string, string>();
+    for (const [noun, category] of trees.flatMap(({ categories: own }) => [...own])) {
+      const known = categories.get(noun);
+      if (known !== undefined && known !== category) {
+        problems.push(`${noun}: the selections give different sidebar categories`);
+      }
+      categories.set(noun, category);
+    }
     if (problems.length > 0) {
       const unique = [...new Set(problems)].toSorted(compareText);
       return yield* new SurfaceExtractionError({ message: unique.join("\n"), problems: unique });
