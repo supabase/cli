@@ -556,7 +556,9 @@ describe("deriveApiCommands", () => {
       ["an unknown key", { intents: ["make a thing"], bogus: 1 }],
       ["no intents", { keywords: ["create"] }],
       ["an empty intent list", { intents: [] }],
-      ["a blank intent", { intents: [""] }],
+      ["an empty intent", { intents: [""] }],
+      ["an intent of only spaces", { intents: ["make a thing", "   "] }],
+      ["a keyword of only spaces", { intents: ["make a thing"], keywords: [" \t"] }],
       ["a keyword that is not a string", { intents: ["make a thing"], keywords: [1] }],
       ["a value that is not an object", "make a thing"],
     ])("reports %s as a problem naming the operation", (_label, hints) => {
@@ -567,6 +569,103 @@ describe("deriveApiCommands", () => {
       ]);
       expect(result.entries).toEqual([]);
     });
+  });
+
+  describe("x-search-hints on flags", () => {
+    const ref = { name: "ref", in: "path", required: true, schema: { type: "string" } };
+    const hints = { intents: ["narrow the result"], keywords: ["filter"] };
+    const queryOperation = (hintsBlock: unknown) =>
+      operation({
+        ...create,
+        parameters: [
+          ref,
+          {
+            name: "page_size",
+            in: "query",
+            schema: { type: "string" },
+            "x-search-hints": hintsBlock,
+          },
+          { name: "other", in: "query", schema: { type: "string" } },
+        ],
+      });
+    const bodyOperation = (hintsBlock: unknown) =>
+      operation({
+        ...create,
+        requestBody: envelope({
+          title: { type: "string", "x-search-hints": hintsBlock },
+          plain: { type: "string" },
+        }),
+      });
+
+    it.each([
+      ["a query parameter", queryOperation(hints), "page-size"],
+      ["a body property", bodyOperation(hints), "title"],
+    ])("gives the flag of %s the hints it carries", (_label, node, flagName) => {
+      const result = derive({ "create-thing": node });
+      const flags = result.entries[0]?.flags ?? [];
+
+      expect(result.problems).toEqual([]);
+      expect(flags.find((flag) => flag.name === flagName)?.searchHints).toEqual(hints);
+      expect(flags.filter((flag) => flag.searchHints !== undefined)).toHaveLength(1);
+    });
+
+    it("reads the hints of a body property that is a shared schema reference", () => {
+      const result = derive(
+        {
+          "create-thing": operation({
+            ...create,
+            requestBody: envelope({ title: { $ref: "#/components/schemas/Title" } }),
+          }),
+        },
+        undefined,
+        { schemas: { Title: { type: "string", "x-search-hints": hints } } },
+      );
+
+      expect(result.problems).toEqual([]);
+      expect(result.entries[0]?.flags.find((flag) => flag.name === "title")?.searchHints).toEqual(
+        hints,
+      );
+    });
+
+    it("reads body property hints from branches that declare the same properties", () => {
+      const branch = (required: ReadonlyArray<string>) =>
+        closedBranch(
+          { name: { type: "string" }, note: { type: "string", "x-search-hints": hints } },
+          required,
+        );
+      const result = derive({
+        "create-thing": operation({
+          ...create,
+          requestBody: unionEnvelope([branch(["name"]), branch(["name", "note"])]),
+        }),
+      });
+
+      expect(result.problems).toEqual([]);
+      expect(result.entries[0]?.flags.find((flag) => flag.name === "note")?.searchHints).toEqual(
+        hints,
+      );
+    });
+
+    it.each([
+      [
+        "a query parameter",
+        queryOperation({ intents: [] }),
+        'create-thing: invalid x-search-hints on query parameter "page_size"',
+      ],
+      [
+        "a body property",
+        bodyOperation({ intents: ["narrow the result"], keywords: ["  "] }),
+        'create-thing: invalid x-search-hints on body field "title"',
+      ],
+    ])(
+      "reports an invalid block on %s, naming the operation and the field",
+      (_label, node, message) => {
+        const result = derive({ "create-thing": node });
+
+        expect(result.problems).toEqual([expect.stringContaining(message)]);
+        expect(result.entries).toEqual([]);
+      },
+    );
   });
 
   it("strips the stage paragraph from the description whatever the stage word", () => {
