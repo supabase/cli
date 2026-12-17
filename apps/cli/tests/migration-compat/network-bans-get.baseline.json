@@ -41,6 +41,12 @@
       "stderr": "",
       "requests": []
     },
+    "json/unsupported-format-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
     "json/raw-pretty": {
       "exitCode": 0,
       "stdout": "[\n  \"192.0.2.1\"\n]\n",
@@ -140,6 +146,12 @@
     "stream-json/bad-format-before-gate": {
       "exitCode": 1,
       "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidValue\",\"message\":\"Invalid value for flag --output: \\\"bad\\\". Expected: \\\"env\\\" | \\\"pretty\\\" | \\\"json\\\" | \\\"toml\\\" | \\\"yaml\\\" | \\\"table\\\" | \\\"csv\\\"\"},\"timestamp\":\"2026-12-16T21:26:17.406Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "stream-json/unsupported-format-before-gate": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-17T17:52:20.448Z\"}\n",
       "stderr": "",
       "requests": []
     },

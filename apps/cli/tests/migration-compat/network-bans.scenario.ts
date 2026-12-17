@@ -59,6 +59,7 @@ function bansScenario(leaf: "get" | "remove"): Scenario {
         run("mixed-denied", ["-o", "yaml"], 1, "denied"),
         run("gate", [], 1, "none", format, false),
         run("bad-format-before-gate", ["-o", "bad"], 1, "none", format, false),
+        run("unsupported-format-before-gate", ["-o", "table"], 1, "none", format, false),
         ...(["pretty", "json", "toml", "yaml", "env"] as const).map((o) =>
           run(
             `raw-${o}`,
