@@ -5,12 +5,12 @@ import { ProcessControl, type CliProcessSignal } from "./process-control.service
 
 const defaultSignals: ReadonlyArray<CliProcessSignal> = ["SIGINT", "SIGTERM"];
 
-// A held SIGINT or SIGTERM marks the whole run as terminating, whichever `ProcessControl` instance
-// holds it: `runCli` holds both until exit, so this also covers a signal that lands after the
-// command finished. A held SIGHUP only shields children and cleanup; it ends nothing.
-let terminating = false;
+// The first held SIGINT or SIGTERM ends the run, whichever `ProcessControl` instance holds it:
+// `runCli` holds both until exit, so a signal can land before a command listens for it (`functions
+// serve` listens once started) or after it finished. A held SIGHUP only shields children; it ends nothing.
+let terminatedBy: CliProcessSignal | undefined;
 
-const awaitSignal = (signals: ReadonlyArray<CliProcessSignal> = defaultSignals) =>
+const listenForSignal = (signals: ReadonlyArray<CliProcessSignal>) =>
   Effect.callback<CliProcessSignal>((resume) => {
     const cleanup = () => {
       for (const { signal, listener } of listeners) {
@@ -33,6 +33,13 @@ const awaitSignal = (signals: ReadonlyArray<CliProcessSignal> = defaultSignals) 
     return Effect.sync(cleanup);
   });
 
+const awaitSignal = (signals: ReadonlyArray<CliProcessSignal> = defaultSignals) =>
+  Effect.suspend(() =>
+    terminatedBy !== undefined && signals.includes(terminatedBy)
+      ? Effect.succeed(terminatedBy)
+      : listenForSignal(signals),
+  );
+
 // `process.exit` drops output still queued for a pipe whose reader is behind. A zero-length write
 // calls back once everything queued before it is written, or fails once the reader has gone.
 const flushed = (stream: NodeJS.WriteStream) =>
@@ -51,7 +58,7 @@ const flushed = (stream: NodeJS.WriteStream) =>
  * the process, so a wait on a pipe reader that never drains would otherwise keep it alive. */
 export const untilTerminating = <E>(effect: Effect.Effect<void, E>) =>
   Effect.suspend(() =>
-    terminating ? Effect.void : Effect.raceFirst(effect, Effect.asVoid(awaitSignal())),
+    terminatedBy ? Effect.void : Effect.raceFirst(effect, Effect.asVoid(awaitSignal())),
   );
 
 const flushStdio = untilTerminating(
@@ -108,7 +115,9 @@ export const processControlLayer = Layer.sync(ProcessControl, () =>
       Effect.acquireRelease(
         Effect.sync(() => {
           const hold = (signal: NodeJS.Signals) => {
-            if (defaultSignals.includes(signal as CliProcessSignal)) terminating = true;
+            if (defaultSignals.includes(signal as CliProcessSignal)) {
+              terminatedBy ??= signal as CliProcessSignal;
+            }
           };
           for (const signal of signals) {
             process.on(signal, hold);

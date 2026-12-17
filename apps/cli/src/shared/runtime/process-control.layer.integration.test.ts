@@ -80,6 +80,26 @@ const program = Effect.gen(function* () {
 }).pipe(Effect.scoped);
 Effect.runPromise(program.pipe(Effect.provide([processControlLayer, NodeServices.layer])));`;
 
+// `functions serve` listens for signals only once started, so a SIGTERM that lands while the root
+// hold swallows it, during startup, must still reach that later listener.
+const lateListener = `import { NodeServices } from "@effect/platform-node";
+import { Effect } from "effect";
+import { ProcessControl } from ${servicePath};
+import { processControlLayer } from ${layerPath};
+const program = Effect.gen(function* () {
+  const control = yield* ProcessControl;
+  yield* control.holdSignals(["SIGINT", "SIGTERM"]);
+  process.stdout.write("ready " + process.pid + "\\n");
+  yield* Effect.sleep("1 second");
+  const outcome = yield* Effect.raceFirst(
+    control.awaitSignal().pipe(Effect.map((signal) => "observed " + signal)),
+    Effect.sleep("3 seconds").pipe(Effect.as("missed")),
+  );
+  process.stdout.write(outcome + "\\n");
+  yield* control.exit(0);
+}).pipe(Effect.scoped);
+Effect.runPromise(program.pipe(Effect.provide([processControlLayer, NodeServices.layer])));`;
+
 const nodeExecutable = Effect.sync(() =>
   Bun.which("node", { PATH: withoutBunNodeShim(process.env["PATH"] ?? "") }),
 ).pipe(
@@ -234,6 +254,43 @@ describe.skipIf(process.platform === "win32")("processControlLayer exit", () => 
             Effect.timeout("20 seconds"),
           );
           expect(Array.from(lines).at(-1), Array.from(lines).join("\n")).toBe("exit 0");
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+    30_000,
+  );
+
+  it.live.each(["bun", "node"] as const)(
+    "lets a listener added after a held SIGTERM observe it (%s)",
+    (runtime) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const executable = runtime === "bun" ? Bun.which("bun") : yield* nodeExecutable;
+          if (!executable) {
+            return yield* Effect.die(new Error(`${runtime} executable not found`));
+          }
+          const runtimeArgs =
+            runtime === "node" ? ["--conditions=@supabase/source", "--input-type=module"] : [];
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const child = yield* spawner.spawn(
+            ChildProcess.make(executable, [...runtimeArgs, "-e", lateListener], {
+              cwd: import.meta.dirname,
+              stdin: "ignore",
+              stdout: "pipe",
+              stderr: "inherit",
+            }),
+          );
+          const lines = yield* child.stdout.pipe(
+            Stream.decodeText(),
+            Stream.splitLines,
+            Stream.tap((line) =>
+              line.startsWith("ready ")
+                ? Effect.sync(() => process.kill(Number(line.slice("ready ".length)), "SIGTERM"))
+                : Effect.void,
+            ),
+            Stream.runCollect,
+            Effect.timeout("20 seconds"),
+          );
+          expect(Array.from(lines).at(-1)).toBe("observed SIGTERM");
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     30_000,

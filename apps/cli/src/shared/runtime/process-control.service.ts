@@ -20,7 +20,8 @@ interface ProcessControlShape {
    * terminate-on-signal behavior so callers can spawn a child in the same
    * process group (detached:false) and let the child handle the signal itself
    * without the parent exiting prematurely with code 130. A held SIGINT or
-   * SIGTERM still marks the run as terminating, so output waits give up.
+   * SIGTERM still ends the run: output waits give up, and a later
+   * `awaitSignal` for that signal resolves at once.
    */
   readonly holdSignals: (
     signals: ReadonlyArray<CliProcessSignal>,
