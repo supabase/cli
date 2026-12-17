@@ -112,9 +112,10 @@ stopped or sleeping members, while `--env` requires a reachable owner and a runn
 database.
 
 `stack status` JSON (and plain `status` in stack mode) returns `listen_address`, the address the
-running stack started with from `[local] listen_address` or `SUPABASE_LOCAL_LISTEN_ADDRESS`:
-`127.0.0.1` or `0.0.0.0` (always for Docker and Podman), or `null` when `owner` is `unavailable` or
-the address cannot be read. Like `owner`, it is read once, so a stack that stops while status runs
+running owner bound (`[local] listen_address` or `SUPABASE_LOCAL_LISTEN_ADDRESS` when `start`
+launched it; `stack restart` of a stopped native stack binds `127.0.0.1`): `127.0.0.1` or
+`0.0.0.0` (always for Docker and Podman), or `null` when `owner` is `unavailable` or the address
+cannot be read. Like `owner`, it is read once, so a stack that stops while status runs
 can report its runtime default. A native stack at `0.0.0.0` listens on every interface for the
 API, Studio, database and pooler SQL ports only, and text output warns about it. Endpoint URLs
 stay on `127.0.0.1`.
