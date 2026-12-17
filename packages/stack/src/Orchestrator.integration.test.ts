@@ -25,6 +25,7 @@ import type { LifecycleEvent } from "./Lifecycle.ts";
 import * as Network from "./Network.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import type { RegisteredInstance } from "./Orchestrator.ts";
+import { enterPrepareStep } from "./preparation/PrepareStep.ts";
 import { ProxyError } from "./Proxy.ts";
 import { makeService, ServiceError } from "./Service.ts";
 import * as StackNamespace from "./StackNamespace.ts";
@@ -1162,6 +1163,42 @@ describe("wake and idle sleep", () => {
           yield* Deferred.succeed(continuePreparation, undefined);
           yield* Fiber.join(late);
           expect(yield* Ref.get(api.starts)).toHaveLength(1);
+        }),
+      ).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.live(
+    "names the preparation sub-step a stalled service last entered when a waiter's budget expires",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const orchestrator = yield* makeTestOrchestrator();
+          const downloading = yield* Deferred.make<void>();
+          yield* makeInstance(orchestrator, "pgmeta", {
+            prepare: Effect.gen(function* () {
+              yield* enterPrepareStep("artifact pin pgmeta");
+              yield* TestClock.adjust("20 seconds");
+              yield* enterPrepareStep("artifact download pgmeta");
+              yield* Deferred.succeed(downloading, undefined);
+              return yield* Effect.never;
+            }),
+          });
+          yield* orchestrator.configure({
+            members: [{ id: "pgmeta", activation: "lazy" }],
+            dependencies: [],
+          });
+          yield* orchestrator.startComposition;
+
+          const waiter = yield* Effect.scoped(orchestrator.acquire("pgmeta")).pipe(
+            Effect.flip,
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(downloading);
+          yield* TestClock.adjust("100 seconds");
+
+          expect((yield* Fiber.join(waiter)).message).toBe(
+            "pgmeta wake budget exceeded while waiting for pgmeta to finish preparing (pgmeta, preparing for 120.0s, in artifact download pgmeta for 100.0s)",
+          );
         }),
       ).pipe(Effect.provide(TestClock.layer())),
   );

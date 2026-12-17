@@ -1,5 +1,6 @@
 import {
   Cause,
+  Clock,
   Data,
   Effect,
   Exit,
@@ -13,6 +14,7 @@ import {
 import type { Stream } from "effect";
 import type { StackFailureKind } from "./FailureKind.ts";
 import { LifecycleEvent } from "./Lifecycle.ts";
+import { PrepareStepReporter } from "./preparation/PrepareStep.ts";
 
 /** The execution step a service is performing right now, for status reporting. */
 type ServiceOperation = "start" | "stop" | "restart" | "storage" | "destroy" | "sleep";
@@ -27,6 +29,14 @@ export interface ServiceObservation<Config> {
   readonly error: ServiceError | undefined;
   readonly exit: Exit.Exit<void, ServiceError> | undefined;
   readonly currentOperation: ServiceOperation | undefined;
+}
+
+/** The sub-step a launch's `prepare` last entered, for naming where a stalled preparation is. */
+interface PrepareStep {
+  readonly generation: number;
+  readonly step: string;
+  /** Monotonic nanoseconds. */
+  readonly since: bigint;
 }
 
 export class ServiceError extends Data.TaggedError("ServiceError")<{
@@ -91,6 +101,8 @@ export interface ServiceInstance<Config> {
   readonly observation: Stream.Stream<ServiceObservation<Config>>;
   readonly get: Effect.Effect<ServiceObservation<Config>>;
   readonly prepare: (config: Config) => Effect.Effect<void, ServiceError>;
+  /** The sub-step the running launch's `prepare` is in, cleared once it finishes. */
+  readonly prepareStep: Effect.Effect<PrepareStep | undefined>;
   /** Runs generation `generation`'s launch and readiness check; outcomes are reported, never returned. */
   readonly launch: (generation: number, config: Config) => Effect.Effect<void>;
   /**
@@ -172,6 +184,7 @@ export const makeService = <Config>(
     // The highest generation already stopped: a launch for it, admitted late, must never run.
     const stoppedThrough = yield* Ref.make(0);
     const config = yield* Ref.make(options.config);
+    const prepareStep = yield* Ref.make<PrepareStep | undefined>(undefined);
     const observations = yield* SubscriptionRef.make<ServiceObservation<Config>>({
       id,
       config: options.config,
@@ -357,7 +370,17 @@ export const makeService = <Config>(
     ) {
       yield* Effect.annotateCurrentSpan({ member_id: id, generation });
       yield* update({ error: undefined });
-      const prepared = yield* (definition.prepare?.(launchConfig) ?? Effect.void).pipe(Effect.exit);
+      const prepared = yield* (definition.prepare?.(launchConfig) ?? Effect.void).pipe(
+        Effect.provideService(PrepareStepReporter, (step) =>
+          Clock.monotonicTimeNanos.pipe(
+            Effect.flatMap((since) => Ref.set(prepareStep, { generation, step, since })),
+          ),
+        ),
+        Effect.ensuring(
+          Ref.update(prepareStep, (last) => (last?.generation === generation ? undefined : last)),
+        ),
+        Effect.exit,
+      );
       if (Exit.isFailure(prepared)) {
         // A stopped generation's late failure must not mark the observation of its successor.
         if (generation <= (yield* Ref.get(stoppedThrough))) return;
@@ -521,6 +544,7 @@ export const makeService = <Config>(
       observation: SubscriptionRef.changes(observations),
       get: SubscriptionRef.get(observations),
       prepare: (candidate) => definition.prepare?.(candidate) ?? Effect.void,
+      prepareStep: Ref.get(prepareStep),
       launch,
       stop,
       reprobe,
