@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { Cause, Clock, Effect, Exit, FileSystem, Path, Random } from "effect";
 import { expect } from "vitest";
 
@@ -48,6 +48,6 @@ test("pushes a local migration to the remote database", ({
           };
         }),
       );
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
     { signal },
   ).then(({ targetError, cleanupErrors }) => throwWithCleanup(targetError, cleanupErrors)));

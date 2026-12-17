@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
 
@@ -18,20 +18,20 @@ const writeProjectEnv = (workdir: string, contents: string) =>
     const supabaseDir = path.join(workdir, "supabase");
     yield* fs.makeDirectory(supabaseDir, { recursive: true });
     yield* fs.writeFileString(path.join(supabaseDir, ".env"), contents);
-  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
+  }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
 
 /** Runs against a shell environment of exactly `env`, with the real config service and an empty Docker config dir. */
 const layerWithShellEnv = (workdir: string, env: Readonly<Record<string, string>> = {}) =>
   Layer.fresh(
     Layer.mergeAll(
-      NodeServices.layer,
-      NodeCrypto.layer,
+      Platform.layer,
+      Platform.cryptoLayer,
       runtimeInfoLayer,
       cliConfigValuesLayer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            NodeServices.layer,
-            NodeCrypto.layer,
+            Platform.layer,
+            Platform.cryptoLayer,
             mockOutput().layer,
             Layer.succeed(CliConfigFlagInputs, makeCliConfigFlagInputs()),
           ),

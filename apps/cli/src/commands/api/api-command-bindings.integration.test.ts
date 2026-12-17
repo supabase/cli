@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import openApiSpec from "@supabase/api/openapi.json";
 import { Effect, Layer, Predicate, Schema, Stdio } from "effect";
@@ -290,7 +290,7 @@ const send = (path: ReadonlyArray<string>, argv: ReadonlyArray<string>, status: 
       stdin: mockStdin(false),
       cliArgs: args,
     }),
-    NodeServices.layer,
+    Platform.layer,
     CliOutput.layer(textCliOutputFormatter()),
     Layer.succeed(ExperimentalFlag, false),
     mockTelemetryRuntime({ configDir: tempRoot.current }),

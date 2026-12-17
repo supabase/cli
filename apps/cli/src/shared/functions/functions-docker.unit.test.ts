@@ -1,4 +1,4 @@
-import { NodePath } from "@effect/platform-node";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -83,7 +83,7 @@ describe("toDockerPath", () => {
       expect(toDockerPath("/home/u/p/supabase/functions", path)).toBe(
         "/home/u/p/supabase/functions",
       );
-    }).pipe(Effect.provide(NodePath.layer));
+    }).pipe(Effect.provide(Platform.pathLayer));
   });
 
   it.effect("translates Windows drive paths with the Windows path service on every host", () =>
@@ -92,7 +92,7 @@ describe("toDockerPath", () => {
       const containerPath = toDockerPath("C:\\Users\\u\\p\\supabase\\functions", path);
       expect(containerPath).toBe("/Users/u/p/supabase/functions");
       expect(containerPath).not.toContain(":");
-    }).pipe(Effect.provide(NodePath.layerWin32)),
+    }).pipe(Effect.provide(Platform.win32PathLayer)),
   );
 
   it.effect.runIf(process.platform === "win32")(
@@ -107,7 +107,7 @@ describe("toDockerPath", () => {
         const containerPath = toDockerPath("C:\\Users\\u\\p\\supabase\\functions", path);
         expect(containerPath).toBe("/Users/u/p/supabase/functions");
         expect(containerPath).not.toContain(":");
-      }).pipe(Effect.provide(NodePath.layer));
+      }).pipe(Effect.provide(Platform.pathLayer));
     },
   );
 
@@ -116,7 +116,7 @@ describe("toDockerPath", () => {
       const path = yield* Path.Path;
       const containerPath = toDockerPath("/home/u/repo:with:colons/supabase/functions", path);
       expect(containerPath).toBe("/home/u/repo:with:colons/supabase/functions");
-    }).pipe(Effect.provide(NodePath.layer));
+    }).pipe(Effect.provide(Platform.pathLayer));
   });
 });
 

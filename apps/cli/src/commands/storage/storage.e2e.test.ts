@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { Effect, FileSystem, Path } from "effect";
 
 import { runSupabaseEffect } from "../../../tests/helpers/cli.ts";
@@ -20,7 +20,7 @@ const withStorageProject = <A, E, R>(
       'project_id = "test"\n',
     );
     return yield* use(projectDir);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+  }).pipe(Effect.scoped, Effect.provide(Platform.layer));
 
 /**
  * Golden-path e2e for `storage`: the compiled binary and `--remote` target selection. Object

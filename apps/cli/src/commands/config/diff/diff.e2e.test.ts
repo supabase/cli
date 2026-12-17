@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 
@@ -24,6 +24,6 @@ describe("config diff CLI surface", () => {
       expect(combined).toContain(
         "failed to read supabase/config.toml, config.json or config.jsonc: file not found. Run `supabase init` to create one.",
       );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "./platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Duration, Effect, Fiber, Layer, Option, Queue, Ref, Stream } from "effect";
 import { systemError, type PlatformError } from "effect/PlatformError";
@@ -375,7 +375,7 @@ describe.skipIf(process.platform === "win32")("stdinLayer over fd 0", () => {
       }).pipe(
         // A failed assertion must not leave the child waiting on its second prompt.
         Effect.scoped,
-        Effect.provide(NodeServices.layer),
+        Effect.provide(Platform.layer),
       ),
     30_000,
   );
@@ -429,7 +429,7 @@ describe.skipIf(process.platform === "win32")("stdinLayer over fd 0", () => {
           { includeStderr: true },
         );
         expect(output.trim().split("\n").slice(-2)).toStrictEqual(["done", "exit 0"]);
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     30_000,
   );
 
@@ -501,7 +501,7 @@ describe.skipIf(process.platform === "win32")("stdinLayer over fd 0", () => {
         const [answers, left] = stdout.trim().split("\n");
         expect(answers).toBe("line-0 line-1 line-2");
         expect(payload.length - Number(left)).toBeLessThanOrEqual(256 * 1024);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     30_000,
   );
 });

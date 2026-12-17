@@ -1,6 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- no Effect platform stream reads fd 0 with backpressure and non-blocking EAGAIN handling (#6287).
 import { createReadStream } from "node:fs";
-import { NodeStream } from "@effect/platform-node";
+import * as Platform from "./platform.ts";
 import {
   Channel,
   Duration,
@@ -26,7 +26,7 @@ const isEagain = (cause: unknown) =>
 // read), so an unbounded producer OOMs. A file stream over fd 0 honors backpressure instead;
 // EAGAIN from the non-blocking fd is reported as WouldBlock for the reader to wait out.
 // See https://github.com/supabase/cli/issues/6287
-const processStdin: Stream.Stream<Uint8Array, PlatformError> = NodeStream.fromReadable({
+const processStdin: Stream.Stream<Uint8Array, PlatformError> = Platform.streamFromReadable({
   // Never destroyed: Node's destroy closes fd 0 despite `autoClose: false`, and a WouldBlock retry
   // reopens it. The listener absorbs a late EAGAIN from a read in flight once the consumer stopped.
   evaluate: () => createReadStream("", { fd: 0, autoClose: false }).on("error", () => {}),

@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
 import { badArgument } from "effect/PlatformError";
@@ -45,7 +45,7 @@ function failingFsLayer(op: "writeFileString" | "makeDirectory") {
           ),
       });
     }),
-  ).pipe(Layer.provide(NodeServices.layer));
+  ).pipe(Layer.provide(Platform.layer));
 }
 
 function setup(opts: SetupOpts = {}) {
@@ -61,7 +61,7 @@ function setup(opts: SetupOpts = {}) {
     telemetry.layer,
     // The failing layer is appended last so it overrides NodeServices' FileSystem
     // (duplicate-tag mergeAll is last-wins); Path still comes from NodeServices.
-    NodeServices.layer,
+    Platform.layer,
     ...(opts.writeFails === true ? [failingFsLayer("writeFileString")] : []),
     ...(opts.mkdirFails === true ? [failingFsLayer("makeDirectory")] : []),
   );

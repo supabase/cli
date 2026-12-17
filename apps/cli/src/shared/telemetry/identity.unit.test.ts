@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../runtime/platform.ts";
 import { Clock, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { useTempWorkdir } from "../../../tests/helpers/command-mocks.ts";
 import { makeTelemetryIdentity, resetIdentity, resolveIdentity } from "./identity.ts";
@@ -28,7 +28,7 @@ const readConfig = (dir: string) =>
     return yield* Schema.decodeEffect(TelemetryConfigJson)(content);
   });
 
-const fsLayer = Layer.merge(NodeServices.layer, NodeCrypto.layer);
+const fsLayer = Layer.merge(Platform.layer, Platform.cryptoLayer);
 
 const tempRoot = useTempWorkdir("supabase-identity-test-");
 

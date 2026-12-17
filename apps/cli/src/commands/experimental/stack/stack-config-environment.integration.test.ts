@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Layer } from "effect";
 import type { ServiceCreationInput } from "@supabase/stack/effect";
@@ -17,14 +17,14 @@ const project = (
   createStackConfigProject(config, {
     prefix: "supabase-stack-config-env-",
     ...options,
-  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
+  }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
 
 const load = (projectRoot: string) =>
   loadStackConfig(projectRoot).pipe(
     Effect.provide(
       Layer.mergeAll(
-        NodeServices.layer,
-        NodeCrypto.layer,
+        Platform.layer,
+        Platform.cryptoLayer,
         runtimeInfoLayer,
         mockCommandSettings({ workdir: projectRoot }),
         cliConfigValuesTestLayer,
@@ -51,7 +51,7 @@ describe("loadStackConfig environment overrides", () => {
       const config = yield* load(root);
       const creations = yield* config.creations("functions-env-malformed");
       expect(service(creations, "database")?.service).toBe("database");
-    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect("uses shell > supabase dotenv > project-root dotenv precedence", () =>

@@ -1,4 +1,4 @@
-import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import {
   Cause,
   Clock,
@@ -73,8 +73,8 @@ interface StackE2eCleanupManager {
 
 type HostServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner;
 
-const hostLayer: Layer.Layer<HostServices> = NodeChildProcessSpawner.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
+const hostLayer: Layer.Layer<HostServices> = Platform.childProcessSpawnerLayer.pipe(
+  Layer.provideMerge(Layer.mergeAll(Platform.fileSystemLayer, Platform.pathLayer)),
 );
 
 /* Promise edge of the real environment: a host failure rejects with the original error. */

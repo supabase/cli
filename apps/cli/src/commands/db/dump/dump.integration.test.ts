@@ -1,5 +1,5 @@
 import process from "node:process";
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -529,7 +529,7 @@ function setup(opts: SetupOpts = {}) {
     Layer.succeed(YesFlag, opts.yes ?? false),
     Layer.succeed(CliArgs, { args: [] }),
     Layer.succeed(DnsResolverFlag, "native"),
-    NodeServices.layer,
+    Platform.layer,
   );
   return { layer, out, telemetry, resolver, docker, bundled, cache, projectHttp };
 }
@@ -970,7 +970,7 @@ describe("db dump integration", () => {
         `${key}:/run/supabase/tls/client.key:ro`,
       ]);
       expect(docker.lastOpts?.securityOpt).toEqual(["label:disable"]);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("fails before pg_dump runs when a TLS file is missing", () =>
@@ -987,7 +987,7 @@ describe("db dump integration", () => {
       );
       expect(failMessage(exit)).toContain(`failed to read sslrootcert ${missing}`);
       expect(docker.allOpts).toHaveLength(0);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("uses the image CA bundle without a host root cert", () =>
@@ -1045,7 +1045,7 @@ describe("db dump integration", () => {
       expect(docker.lastOpts?.cmd[2]).toContain(
         "(umask 077 && cp /run/supabase/tls/client.key /tmp/supabase-client.key) || exit 1\n",
       );
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("verifies a pinned Supabase project against the bundled CA in a native pg_dump", () =>
@@ -1075,7 +1075,7 @@ describe("db dump integration", () => {
       expect(env["PGSSLROOTCERT"]).toMatch(/supabase-root-.*\.crt$/u);
       expect(rootCertDuringRun).toBe(rootCaBundle());
       expect(yield* fs.exists(env["PGSSLROOTCERT"] ?? "")).toBe(false);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("mounts the linked project's TLS files into a Windows tool container", () =>
@@ -1099,7 +1099,7 @@ describe("db dump integration", () => {
         { source: root, target: "/run/supabase/tls/root.crt", readOnly: true },
       ]);
       expect(bundled.lastOpts?.securityOpt).toEqual(["label:disable"]);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("rejects a TLS file path that a Docker bind mount cannot carry", () => {
@@ -1229,7 +1229,7 @@ describe("db dump integration", () => {
             PGSSLMODE: "verify-full",
             PGSSLROOTCERT: expected,
           });
-        }).pipe(Effect.provide(NodeServices.layer)),
+        }).pipe(Effect.provide(Platform.layer)),
       );
     },
   );
@@ -1540,7 +1540,7 @@ describe("db dump integration", () => {
       );
       expect(exitCode).toBe(0);
       expect(stdout).toBe("true");
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.live.skipIf(process.platform === "win32")(
@@ -1565,7 +1565,7 @@ describe("db dump integration", () => {
         );
         expect(exitCode).toBe(0);
         expect(yield* readUtf8(file)).toBe("false");
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("windows: warns when a piped stdout dump contains non-ASCII text", () => {
@@ -1684,7 +1684,7 @@ describe("db dump permissions through the real resolver and cache", () => {
         requests: asRecordedRequests(requests),
         exact: true,
       });
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer));
   });
 
   it.effect("does not mint a login role when --password is given", () => {
@@ -1716,7 +1716,7 @@ describe("db dump permissions through the real resolver and cache", () => {
         requests: asRecordedRequests(requests),
         exact: true,
       });
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer));
   });
 
   it.effect(
@@ -1741,7 +1741,7 @@ describe("db dump permissions through the real resolver and cache", () => {
           requests: [],
           exact: true,
         });
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer));
     },
   );
 
@@ -1778,6 +1778,6 @@ describe("db dump permissions through the real resolver and cache", () => {
         requests: [...asRecordedRequests(requests), ...projectHttp.calls],
         exact: true,
       });
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer));
   });
 });

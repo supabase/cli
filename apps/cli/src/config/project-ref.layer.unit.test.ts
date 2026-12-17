@@ -1,6 +1,6 @@
 import type { ApiClient } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { Effect, Exit, FileSystem, Layer, Option, Path, Schema } from "effect";
 
 import { CommandPlatformApiFactory } from "../auth/command-platform-api-factory.service.ts";
@@ -115,7 +115,7 @@ function makeLayer(opts: {
             : Effect.fail(opts.platformApiFailure),
       }),
     ),
-    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(Platform.layer),
   );
   return { layer, out };
 }

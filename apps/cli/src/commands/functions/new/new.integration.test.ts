@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Layer, Path, Stdio } from "effect";
 
@@ -66,13 +66,13 @@ function setup(options: SetupOptions = {}) {
   });
   const analytics = mockContextualAnalytics();
   const layer = Layer.mergeAll(
-    NodeServices.layer,
+    Platform.layer,
     commandExecutorLayer,
     analytics.layer,
     mockProcessControl().layer,
     mockLinkedProjectCacheLayer,
     Stdio.layerTest({ args: Effect.succeed(["functions", "new", "hello"]) }),
-    commandRuntimeLayer(["functions", "new"]).pipe(Layer.provide(NodeCrypto.layer)),
+    commandRuntimeLayer(["functions", "new"]).pipe(Layer.provide(Platform.cryptoLayer)),
     out.layer,
     telemetry.layer,
     cliSettings,
@@ -463,6 +463,6 @@ describe("functions new integration", () => {
         expect(error.message).toContain("failed to change workdir: chdir");
         expect(yield* fs.exists(path.join(badWorkdir, "supabase"))).toBe(false);
         expect(telemetry.flushed).toBe(true);
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 });

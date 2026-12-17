@@ -1,4 +1,4 @@
-import { NodeFileSystem, NodePath } from "@effect/platform-node";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { makeApiClient } from "@supabase/api/effect";
 import { Cause, Effect, Exit, Layer } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -132,7 +132,12 @@ describe("live project provisioning", () => {
         expect(message).not.toContain("sentinel-secret");
       }).pipe(
         Effect.provide(
-          Layer.mergeAll(platformApi, NodeFileSystem.layer, NodePath.layer, cliConfigProviderLayer),
+          Layer.mergeAll(
+            platformApi,
+            Platform.fileSystemLayer,
+            Platform.pathLayer,
+            cliConfigProviderLayer,
+          ),
         ),
       ),
     );
@@ -239,7 +244,12 @@ describe("live project provisioning", () => {
         expect(ownedProjects).toEqual(new Set());
       }).pipe(
         Effect.provide(
-          Layer.mergeAll(platformApi, NodeFileSystem.layer, NodePath.layer, cliConfigProviderLayer),
+          Layer.mergeAll(
+            platformApi,
+            Platform.fileSystemLayer,
+            Platform.pathLayer,
+            cliConfigProviderLayer,
+          ),
         ),
       ),
     );

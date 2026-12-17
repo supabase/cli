@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { NodeFileSystem } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { Effect, FileSystem, Option } from "effect";
 import { GlobalFlag } from "effect/cli";
 import { fileURLToPath } from "node:url";
@@ -116,7 +116,7 @@ describe("skill topic registry", () => {
         .filter((name) => name.endsWith(".md"))
         .map((name) => name.slice(0, -".md".length));
       expect(files.toSorted()).toEqual([...topicSlugs].toSorted());
-    }).pipe(Effect.provide(NodeFileSystem.layer)),
+    }).pipe(Effect.provide(Platform.fileSystemLayer)),
   );
 
   it("lists every other topic in the overview", () => {

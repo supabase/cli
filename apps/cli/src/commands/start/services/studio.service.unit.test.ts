@@ -1,4 +1,4 @@
-import { NodePath } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { Effect, Path } from "effect";
 import { it } from "@effect/vitest";
 import { describe, expect } from "vitest";
@@ -75,7 +75,7 @@ describe("buildStudioEnv", () => {
         HOSTNAME: "0.0.0.0",
         POSTGRES_USER_READ_WRITE: "postgres",
       });
-    }).pipe(Effect.provide(NodePath.layer));
+    }).pipe(Effect.provide(Platform.pathLayer));
   });
 
   it.effect(
@@ -85,7 +85,7 @@ describe("buildStudioEnv", () => {
         const path = yield* Path.Path;
         const env = buildStudioEnv(baseEnvInput, path);
         expect(env["LOGFLARE_PRIVATE_ACCESS_TOKEN"]).toBe("api-key");
-      }).pipe(Effect.provide(NodePath.layer));
+      }).pipe(Effect.provide(Platform.pathLayer));
     },
   );
 
@@ -94,7 +94,7 @@ describe("buildStudioEnv", () => {
       const path = yield* Path.Path;
       const env = buildStudioEnv({ ...baseEnvInput, openaiApiKey: undefined }, path);
       expect(env["OPENAI_API_KEY"]).toBe("");
-    }).pipe(Effect.provide(NodePath.layer));
+    }).pipe(Effect.provide(Platform.pathLayer));
   });
 
   it.effect("passes through a configured OPENAI_API_KEY", () => {
@@ -102,7 +102,7 @@ describe("buildStudioEnv", () => {
       const path = yield* Path.Path;
       const env = buildStudioEnv({ ...baseEnvInput, openaiApiKey: "sk-test" }, path);
       expect(env["OPENAI_API_KEY"]).toBe("sk-test");
-    }).pipe(Effect.provide(NodePath.layer));
+    }).pipe(Effect.provide(Platform.pathLayer));
   });
 
   it.effect("reflects analyticsEnabled/analyticsBackend verbatim", () => {
@@ -118,7 +118,7 @@ describe("buildStudioEnv", () => {
       );
       expect(env["ENABLED_FEATURES_LOGS_ALL"]).toBe("false");
       expect(env["NEXT_ANALYTICS_BACKEND_PROVIDER"]).toBe("bigquery");
-    }).pipe(Effect.provide(NodePath.layer));
+    }).pipe(Effect.provide(Platform.pathLayer));
   });
 
   it.effect(
@@ -136,7 +136,7 @@ describe("buildStudioEnv", () => {
         expect(env["EDGE_FUNCTIONS_MANAGEMENT_FOLDER"]).toBe(
           "/Users/me/my-project/supabase/functions",
         );
-      }).pipe(Effect.provide(NodePath.layer));
+      }).pipe(Effect.provide(Platform.pathLayer));
     },
   );
 });
@@ -176,7 +176,7 @@ describe("buildStudioContainerSpec", () => {
         });
 
         expect(spec.env["STUDIO_PG_META_URL"]).toBe("http://test-pgmeta:8080");
-      }).pipe(Effect.provide(NodePath.layer));
+      }).pipe(Effect.provide(Platform.pathLayer));
     },
   );
 
@@ -198,7 +198,7 @@ describe("buildStudioContainerSpec", () => {
           "/project/supabase/snippets:/project/supabase/snippets:rw",
         ]);
         expect(spec.env["SNIPPETS_MANAGEMENT_FOLDER"]).toBe("/project/supabase/snippets");
-      }).pipe(Effect.provide(NodePath.layer));
+      }).pipe(Effect.provide(Platform.pathLayer));
     },
   );
 
@@ -214,7 +214,7 @@ describe("buildStudioContainerSpec", () => {
       );
 
       expect(spec.binds).toEqual(["/project/supabase/snippets:/project/supabase/snippets:rw"]);
-    }).pipe(Effect.provide(NodePath.layer));
+    }).pipe(Effect.provide(Platform.pathLayer));
   });
   it.effect("translates Windows function and snippet mounts for the container", () =>
     Effect.gen(function* () {
@@ -226,6 +226,6 @@ describe("buildStudioContainerSpec", () => {
       expect(spec.env.EDGE_FUNCTIONS_MANAGEMENT_FOLDER).toBe("/project/supabase/functions");
       expect(spec.env.SNIPPETS_MANAGEMENT_FOLDER).toBe("/project/supabase/snippets");
       expect(spec.binds).toContain("C:\\project\\supabase\\snippets:/project/supabase/snippets:rw");
-    }).pipe(Effect.provide(NodePath.layerWin32)),
+    }).pipe(Effect.provide(Platform.win32PathLayer)),
   );
 });

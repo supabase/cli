@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { Cause, Effect, Exit, FileSystem, Path } from "effect";
 import { expect } from "vitest";
 
@@ -72,5 +72,5 @@ test("moves an uploaded object to a new path", ({ cli, cliEffect, project, works
         targetError: Exit.isFailure(targetExit) ? Cause.squash(targetExit.cause) : undefined,
         cleanupErrors,
       };
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   ).then(({ targetError, cleanupErrors }) => throwWithCleanup(targetError, cleanupErrors)));

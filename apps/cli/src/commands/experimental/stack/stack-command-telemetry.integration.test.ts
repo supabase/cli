@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { CliOutput, Command } from "effect/cli";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
@@ -44,8 +44,8 @@ const setup = () =>
       analytics,
       output,
       layer: Layer.mergeAll(
-        NodeServices.layer,
-        legacyProjectStateLayer.pipe(Layer.provide(NodeServices.layer)),
+        Platform.layer,
+        legacyProjectStateLayer.pipe(Layer.provide(Platform.layer)),
         CliOutput.layer(textCliOutputFormatter()),
         output.layer,
         analytics.layer,
@@ -89,7 +89,7 @@ describe("stack command telemetry", () => {
           expect(event?.properties[PropCommandRunId]).toEqual(expect.any(String));
         }).pipe(Effect.provide(fixture.layer));
       }),
-      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
     );
   });
 
@@ -118,7 +118,7 @@ describe("stack command telemetry", () => {
           );
         }).pipe(Effect.provide(fixture.layer));
       }),
-      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
     );
   });
 
@@ -138,7 +138,7 @@ describe("stack command telemetry", () => {
           expect(event?.properties[PropCommand]).toBe("stack destroy");
         }).pipe(Effect.provide(fixture.layer));
       }),
-      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
     );
   });
 
@@ -157,7 +157,7 @@ describe("stack command telemetry", () => {
           expect(event?.properties[PropCommand]).toBe("logs");
         }).pipe(Effect.provide(fixture.layer));
       }),
-      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
     );
   });
 
@@ -177,7 +177,7 @@ describe("stack command telemetry", () => {
           expect(event?.properties[PropCommand]).toBe("stack restart");
         }).pipe(Effect.provide(fixture.layer));
       }),
-      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
     );
   });
 });

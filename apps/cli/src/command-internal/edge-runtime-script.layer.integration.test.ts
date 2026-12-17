@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
 import { vi } from "vitest";
 
@@ -83,7 +83,7 @@ function setup(
         }),
         Layer.succeed(DebugFlag, false),
         Layer.succeed(NetworkIdFlag, Option.none<string>()),
-        NodeServices.layer,
+        Platform.layer,
         cliConfigValuesTestLayer,
       ),
     ),
@@ -180,7 +180,7 @@ describe("edgeRuntimeScriptLayer sentinel handling", () => {
         }).pipe(Effect.provide(layer));
         expect(docker.lastOpts?.image).toContain("edge-runtime:v-from-caller");
         expect(docker.lastOpts?.image).not.toContain("v-from-config");
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(
@@ -226,7 +226,7 @@ describe("edgeRuntimeScriptLayer sentinel handling", () => {
         yield* runScript().pipe(Effect.provide(Layer.merge(layer, projectStateModeLayer("stack"))));
 
         expect(docker.lastOpts?.image).toContain("edge-runtime:v1.99.0");
-      }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.effect(
@@ -273,7 +273,7 @@ describe("edgeRuntimeScriptLayer sentinel handling", () => {
         expect(docker.lastOpts?.image).toBe(lockedImage);
       }).pipe(
         Effect.scoped,
-        Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+        Effect.provide([Platform.layer, Platform.cryptoLayer]),
         Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
       ),
   );

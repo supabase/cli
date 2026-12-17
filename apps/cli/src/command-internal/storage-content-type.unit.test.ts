@@ -1,4 +1,4 @@
-import { NodePath } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Path } from "effect";
 
@@ -11,7 +11,7 @@ function bytes(s: string): Uint8Array {
   return out;
 }
 
-layer(NodePath.layer)("contentTypeForUpload", (it) => {
+layer(Platform.pathLayer)("contentTypeForUpload", (it) => {
   // `http.DetectContentType` (bytes win) then refine only generic text/plain
   // by extension via `mime.TypeByExtension`.
   it.effect("lets the sniffed bytes win over the extension (PNG named .txt)", () =>
@@ -67,7 +67,7 @@ layer(NodePath.layer)("contentTypeForUpload", (it) => {
   );
 });
 
-layer(NodePath.layer)("refineUploadContentType", (it) => {
+layer(Platform.pathLayer)("refineUploadContentType", (it) => {
   it.effect("refines an explicit text/plain content-type by extension", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;

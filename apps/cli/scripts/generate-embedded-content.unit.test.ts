@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../src/shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 import { embeddedModulePath, renderEmbeddedModules } from "./generate-embedded-content.ts";
@@ -13,5 +13,5 @@ it.effect("committed embedded-content modules match a fresh render of their sour
         `${module.path} is stale; run \`pnpm run generate\``,
       ).toBe(true);
     }
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(Platform.layer)),
 );

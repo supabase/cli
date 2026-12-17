@@ -6,7 +6,7 @@
 //   bun apps/cli/scripts/generate-embedded-content.ts   # writes the modules
 //
 // `generate-embedded-content.unit.test.ts` fails when a committed module differs from a fresh render.
-import { NodeRuntime, NodeServices } from "@effect/platform-node";
+import * as Platform from "../src/shared/runtime/platform.ts";
 import { Data, Effect, FileSystem, Path, Schema } from "effect";
 
 import { COMPUTE_RUNTIMES } from "../src/shared/compute/compute-runtimes.ts";
@@ -175,11 +175,11 @@ export const embeddedModulePath = (module: EmbeddedModule) =>
   });
 
 if (import.meta.main)
-  NodeRuntime.runMain(
+  Platform.runMain(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       for (const module of yield* renderEmbeddedModules()) {
         yield* fs.writeFileString(yield* embeddedModulePath(module), module.source);
       }
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );

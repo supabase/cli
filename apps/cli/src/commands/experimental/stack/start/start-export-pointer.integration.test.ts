@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { CliOutput, Command } from "effect/cli";
 import { Effect, Layer, Option, Redacted, Schema, Stream } from "effect";
@@ -234,8 +234,8 @@ const runStatusEnv = (input: {
     yield* Command.runWith(testRoot, { version: "0.0.0-test" })(input.argv).pipe(
       Effect.provide(
         Layer.mergeAll(
-          NodeServices.layer,
-          NodeCrypto.layer,
+          Platform.layer,
+          Platform.cryptoLayer,
           CliOutput.layer(textCliOutputFormatter()),
           output.layer,
           analytics.layer,
@@ -252,7 +252,7 @@ const runStatusEnv = (input: {
     return yield* Schema.decodeEffect(
       Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
     )(output.rawChunks.map(({ text }) => text).join(""));
-  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
+  }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
 
 describe("stack start export pointer", () => {
   it.effect(

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { Effect, Exit, Layer, Record as Rec, Stdio } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { runCli } from "../shared/cli/run.ts";
@@ -25,7 +25,7 @@ const args = await Effect.runPromise(
   Effect.gen(function* () {
     const stdio = yield* Stdio.Stdio;
     return yield* stdio.args;
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(Platform.layer)),
 );
 
 const selection = Effect.gen(function* () {
@@ -99,7 +99,7 @@ const { selectionExit, offFeatures, configFile } = await Effect.runPromise(
     );
     const configFile = yield* readProjectConfigFileRef({ args, cwd: process.cwd() });
     return { selectionExit, offFeatures, configFile };
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, cliConfigProviderLayer))),
+  }).pipe(Effect.provide(Layer.mergeAll(Platform.layer, cliConfigProviderLayer))),
 );
 const selectedFeatures = Exit.isSuccess(selectionExit) ? selectionExit.value : legacyFeatures;
 const { rootCommand: selectedRoot, agentDefaultOutputFormat } = cliEntrypointForFeatures(

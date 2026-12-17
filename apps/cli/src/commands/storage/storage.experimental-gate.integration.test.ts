@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { Cause, Effect, Exit, FileSystem, Layer, Option } from "effect";
 import { CliOutput, Command } from "effect/cli";
 
@@ -34,8 +34,8 @@ function setup(args: ReadonlyArray<string>, experimental?: string) {
   const analytics = mockAnalytics();
   const layer = Layer.mergeAll(
     commandExecutorLayer,
-    NodeServices.layer,
-    NodeCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     CliOutput.layer(textCliOutputFormatter()),
     out.layer,
     commandTargetLayer.pipe(Layer.provide(out.layer)),

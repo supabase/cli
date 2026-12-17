@@ -1,4 +1,4 @@
-import { NodePath, NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 
@@ -18,7 +18,7 @@ const tempWorkdir = Effect.fnUntraced(function* (prefix: string) {
 });
 
 /**
- * Runs `use` with win32 path semantics (`NodePath.layerWin32` + `process.platform`), the same
+ * Runs `use` with win32 path semantics (`Platform.win32PathLayer` + `process.platform`), the same
  * branch a real Windows install takes.
  */
 const withWin32Path = <A, E, R>(use: (path: Path.Path) => Effect.Effect<A, E, R>) =>
@@ -28,7 +28,7 @@ const withWin32Path = <A, E, R>(use: (path: Path.Path) => Effect.Effect<A, E, R>
       Object.defineProperty(process, "platform", { value: "win32" });
       return platform;
     }),
-    () => Effect.flatMap(Path.Path, use).pipe(Effect.provide(NodePath.layerWin32)),
+    () => Effect.flatMap(Path.Path, use).pipe(Effect.provide(Platform.win32PathLayer)),
     (platform) =>
       Effect.sync(() => {
         Object.defineProperty(process, "platform", { value: platform });
@@ -45,7 +45,7 @@ const withMode = <A, E, R>(target: string, mode: number, body: Effect.Effect<A, 
     ),
   );
 
-layer(NodeServices.layer)("sqlFilesGlob", (it) => {
+layer(Platform.layer)("sqlFilesGlob", (it) => {
   it.effect("treats an empty pattern as no match, not the workdir itself", () =>
     Effect.gen(function* () {
       const { dir } = yield* tempWorkdir("sql-glob-empty-");
@@ -203,7 +203,7 @@ layer(NodeServices.layer)("sqlFilesGlob", (it) => {
       // For `a\x.sql` vs `a0\x.sql`, sorting the raw backslash bytes puts `a0\x.sql` first
       // (`\` is `0x5C` > `0`'s `0x30`), while sorting the slashed form would put `a/x.sql`
       // first instead — a fully faked filesystem supplies canned results keyed by the exact
-      // backslash-joined paths `NodePath.layerWin32`'s `path.join` computes.
+      // backslash-joined paths `Platform.win32PathLayer`'s `path.join` computes.
       const { fs, path, dir } = yield* tempWorkdir("sql-glob-win-sort-");
       const canaryFile = path.join(dir, "canary.sql");
       yield* fs.writeFileString(canaryFile, "select 1;");

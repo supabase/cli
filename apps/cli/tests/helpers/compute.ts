@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { makeApiClient } from "@supabase/api/effect";
 import { Effect, FileSystem, Layer, Option, Path, Predicate, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -403,7 +403,7 @@ const testCliConfigLayer = (workdir: string, explicitWorkdir: boolean) =>
         apiMaxRetries: Option.none(),
       });
     }),
-  ).pipe(Layer.provide(NodeServices.layer));
+  ).pipe(Layer.provide(Platform.layer));
 
 /** The resolver, stubbed: `--project-ref` wins, else the linked project. */
 const testProjectRefLayer = (linked: boolean) => {
@@ -535,7 +535,7 @@ export function setupCompute(options: ComputeSetupOptions) {
           Layer.provide(tty),
           Layer.provide(commandTargetLayer.pipe(Layer.provide(out.layer))),
           Layer.provide(out.layer),
-          Layer.provide(NodeServices.layer),
+          Layer.provide(Platform.layer),
         )
       : testProjectRefLayer(options.linked !== false);
   const linkedProjectCache =
@@ -567,7 +567,7 @@ export function setupCompute(options: ComputeSetupOptions) {
       Layer.succeed(TargetPolicy, { group: "hosted", consent: "no" }),
       Layer.succeed(CliArgs, { args: options.cliArgs ?? [] }),
       processControl.layer,
-      NodeServices.layer,
+      Platform.layer,
     ),
   };
 }

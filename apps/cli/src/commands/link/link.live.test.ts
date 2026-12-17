@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { expect } from "vitest";
 
@@ -27,6 +27,6 @@ test("links a project and writes its workspace cache", ({
         ),
       );
       expect(cache.ref).toBe(project.ref);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
     { signal },
   ));

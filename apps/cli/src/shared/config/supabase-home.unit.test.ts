@@ -1,11 +1,11 @@
 import { expect, layer } from "@effect/vitest";
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../runtime/platform.ts";
 import { ConfigProvider, Effect, Path } from "effect";
 
 import { withConfigEnv } from "../../../tests/helpers/command-mocks.ts";
 import { readSupabaseHome } from "./supabase-home.ts";
 
-layer(NodeServices.layer)("readSupabaseHome", (it) => {
+layer(Platform.layer)("readSupabaseHome", (it) => {
   const resolve = (env: Record<string, string>) =>
     Effect.gen(function* () {
       const path = yield* Path.Path;

@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { Cause, Clock, Data, Duration, Effect, Layer } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process";
@@ -50,7 +50,7 @@ export function ensureImage(
   deadline?: number,
   // Injectable so the queue/memo behavior is unit-testable with a fake spawner;
   // every e2e caller uses the real default.
-  services: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner> = NodeServices.layer,
+  services: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner> = Platform.layer,
 ): Promise<string> {
   const memo = resolvedImages.get(image);
   if (memo !== undefined) return memo;

@@ -1,6 +1,6 @@
 import { legacyProjectStateLayer } from "../../src/shared/config/legacy-project-state.layer.ts";
 
-import { NodeCrypto, NodeFileSystem, NodePath, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import {
   type ApiClient,
   makeApiClient,
@@ -88,7 +88,7 @@ import {
 } from "./mocks.ts";
 import { EXEC_FAILED_STATE } from "./docker-health.ts";
 
-const hostPath = Effect.runSync(Path.Path.pipe(Effect.provide(NodePath.layer)));
+const hostPath = Effect.runSync(Path.Path.pipe(Effect.provide(Platform.pathLayer)));
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 const encodeUnknownJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -771,7 +771,7 @@ export function useTempWorkdir(prefix = "supabase-test-"): {
     }).pipe(
       /* A host failure rejects the hook with the raw host error. */
       Effect.catch((error) => Effect.die(error.cause ?? error)),
-      Effect.provide(NodeFileSystem.layer),
+      Effect.provide(Platform.fileSystemLayer),
       Effect.runPromise,
     ),
   );
@@ -784,7 +784,7 @@ export function useTempWorkdir(prefix = "supabase-test-"): {
       }
     }).pipe(
       Effect.catch((error) => Effect.die(error.cause ?? error)),
-      Effect.provide(NodeFileSystem.layer),
+      Effect.provide(Platform.fileSystemLayer),
       Effect.runPromise,
     ),
   );
@@ -918,7 +918,7 @@ export function isolatedHomeLayer(
 // Wraps the real `NodeServices` `FileSystem` and fails a chosen `writeFileString` with a `PlatformError`,
 // so cleanup-on-failure paths (e.g. the pg-delta multi-file migration writer) can be exercised
 // deterministically. Every other call delegates to the real filesystem, so config reads/earlier
-// writes behave normally. Merge this after `NodeServices.layer` (last-wins) so it overrides only
+// writes behave normally. Merge this after `Platform.layer` (last-wins) so it overrides only
 // `FileSystem`; `Path` still comes from `NodeServices`.
 export function failWriteStringOnNthCallFsLayer(
   failOnCall: number,
@@ -965,7 +965,7 @@ function failWriteStringFsLayer(
         },
       });
     }),
-  ).pipe(Layer.provide(NodeServices.layer));
+  ).pipe(Layer.provide(Platform.layer));
 }
 
 // Shadow-database container-CLI spawner, shared by `db diff`/`db pull`'s native
@@ -1512,8 +1512,8 @@ export function buildTestRuntime(opts: BuildTestRuntimeOpts) {
   const httpClient = opts.api.httpClientLayer;
   const platform =
     opts.fileSystem === undefined
-      ? Layer.merge(NodeServices.layer, NodeCrypto.layer)
-      : Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, opts.fileSystem);
+      ? Layer.merge(Platform.layer, Platform.cryptoLayer)
+      : Layer.mergeAll(Platform.layer, Platform.cryptoLayer, opts.fileSystem);
 
   // When the caller doesn't expose an HttpClient layer, use a stub that fails
   // loudly if any code path tries to consume it. Always wiring HttpClient at
@@ -1560,7 +1560,7 @@ export function buildTestRuntime(opts: BuildTestRuntimeOpts) {
     opts.commandPath === undefined
       ? Layer.empty
       : commandRuntimeLayer(opts.commandPath).pipe(
-          Layer.provide([NodeServices.layer, NodeCrypto.layer]),
+          Layer.provide([Platform.layer, Platform.cryptoLayer]),
         ),
     linkedProjectCache,
     telemetry,

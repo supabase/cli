@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import {
   Cause,
   Data,
@@ -341,7 +341,7 @@ describe("stack gateway CORS (live)", () => {
         ).pipe(
           Effect.provide(
             Layer.mergeAll(
-              NodeServices.layer,
+              Platform.layer,
               FetchHttpClient.layer,
               Layer.succeed(HttpClient.TracerPropagationEnabled, false),
             ),

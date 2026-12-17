@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { FetchHttpClient } from "effect/http";
 import { Cause, Effect, Exit, Fiber, FileSystem, Layer, Option, Redacted, Schedule } from "effect";
@@ -33,7 +33,7 @@ import { cliConfigValuesTestLayer } from "../../tests/helpers/config-values-laye
 import { selection } from "../../tests/helpers/pins.ts";
 
 const runtimes = ["native", "docker"] as const;
-const liveStackApi = stackApiLayer.pipe(Layer.provide([NodeServices.layer, NodeCrypto.layer]));
+const liveStackApi = stackApiLayer.pipe(Layer.provide([Platform.layer, Platform.cryptoLayer]));
 
 const databaseCreation = {
   service: "database" as const,
@@ -317,9 +317,7 @@ describe("managed test db pgTAP", { timeout: 180_000 }, () => {
           expect(processControl.exitCode).toBe(1);
           yield* assertPgtapDropped.pipe(Effect.provide(services));
         }),
-      ).pipe(
-        Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer, liveStackApi)),
-      ),
+      ).pipe(Effect.provide(Layer.mergeAll(Platform.layer, FetchHttpClient.layer, liveStackApi))),
     );
   }
 });

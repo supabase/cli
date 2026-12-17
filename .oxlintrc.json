@@ -95,6 +95,16 @@
       }
     },
     {
+      // The CLI binds to its JavaScript runtime in one module, so a runtime change edits that file
+      // only. Plugin rule, not `no-restricted-imports`, for the same reason as the override above.
+      "files": ["apps/cli/**"],
+      "excludeFiles": ["apps/cli/src/shared/runtime/platform.ts"],
+      "jsPlugins": ["./tools/oxlint/supabase-plugin.js"],
+      "rules": {
+        "supabase/platform-import-boundary": "error"
+      }
+    },
+    {
       // Ambient env reads go through `CliConfigValues` (registry names) or the shared env-option
       // helpers, so a stray `process.env` can't bypass the flag > shell > .env > config order.
       "files": ["apps/cli/src/**"],

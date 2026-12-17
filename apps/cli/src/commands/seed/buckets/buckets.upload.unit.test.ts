@@ -1,12 +1,12 @@
-import { NodePath } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Path } from "effect";
 
 import { bucketObjectKey } from "./buckets.upload.ts";
 
-const path = Effect.runSync(Effect.provide(Path.Path, NodePath.layer));
-const posixPath = Effect.runSync(Effect.provide(Path.Path, NodePath.layerPosix));
-const win32Path = Effect.runSync(Effect.provide(Path.Path, NodePath.layerWin32));
+const path = Effect.runSync(Effect.provide(Path.Path, Platform.pathLayer));
+const posixPath = Effect.runSync(Effect.provide(Path.Path, Platform.posixPathLayer));
+const win32Path = Effect.runSync(Effect.provide(Path.Path, Platform.win32PathLayer));
 
 describe("bucketObjectKey", () => {
   it("maps a single-file objects_path to its basename", () => {

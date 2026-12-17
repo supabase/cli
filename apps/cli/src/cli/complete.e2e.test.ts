@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { runSupabaseEffect, withTempCliProject, withTempHome } from "../../tests/helpers/cli.ts";
@@ -140,7 +140,7 @@ describe("supabase __complete", () => {
             });
           }),
         ),
-      ).pipe(Effect.provide(NodeServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 });

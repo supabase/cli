@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import {
   Cause,
   Console,
@@ -305,8 +305,8 @@ describe("gen signing-key integration", () => {
       const out = mockOutput({ format: "text", interactive: false });
       const analytics = mockAnalytics();
       const layer = Layer.mergeAll(
-        NodeServices.layer,
-        NodeCrypto.layer,
+        Platform.layer,
+        Platform.cryptoLayer,
         processControlLayer,
         CliOutput.layer(textCliOutputFormatter()),
         out.layer,
@@ -346,7 +346,7 @@ describe("gen signing-key integration", () => {
         expect(parsed.alg).toBe("ES256");
         expect(out.stderrText).toContain("To enable JWT signing keys in your local project:");
       }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect(

@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { Cause, Data, Effect, Exit, FileSystem, Path, Schedule, Schema } from "effect";
 import { expect } from "vitest";
 
@@ -164,6 +164,6 @@ test(
           targetError: Exit.isFailure(targetExit) ? Cause.squash(targetExit.cause) : undefined,
           cleanupErrors: Exit.isFailure(cleanupExit) ? [Cause.squash(cleanupExit.cause)] : [],
         };
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     ).then(({ targetError, cleanupErrors }) => throwWithCleanup(targetError, cleanupErrors)),
 );

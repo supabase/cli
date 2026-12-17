@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
 import { vi } from "vitest";
@@ -186,11 +186,11 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     Layer.succeed(DnsResolverFlag, "native"),
     Layer.succeed(CliArgs, { args: opts.args ?? [] }),
     commandRuntimeLayer(["migration", "up"]).pipe(
-      Layer.provide([NodeServices.layer, NodeCrypto.layer]),
+      Layer.provide([Platform.layer, Platform.cryptoLayer]),
     ),
     branchApi.layer,
-    NodeServices.layer,
-    NodeCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
   );
   return {
     layer,

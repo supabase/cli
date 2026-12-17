@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,7 @@ const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 
 const BUN_IMPORT = "no-bun-import";
 const IMPORT_ATTRIBUTE = "no-import-attribute-except-json";
+const PLATFORM_IMPORT = "platform-import-boundary";
 
 const flagged: Record<string, { readonly rule: string; readonly source: string }> = {
   "static-import.ts": { rule: BUN_IMPORT, source: 'import { Database } from "bun:sqlite";' },
@@ -21,6 +22,22 @@ const flagged: Record<string, { readonly rule: string; readonly source: string }
   },
   "meta-dir.ts": { rule: BUN_IMPORT, source: "export const dir = import.meta.dir;" },
   "meta-computed.ts": { rule: BUN_IMPORT, source: 'export const p = import.meta["path"];' },
+  "platform-node.ts": {
+    rule: PLATFORM_IMPORT,
+    source: 'import { NodeServices } from "@effect/platform-node";',
+  },
+  "platform-node-subpath.ts": {
+    rule: PLATFORM_IMPORT,
+    source: 'import * as NodePath from "@effect/platform-node/NodePath";',
+  },
+  "platform-node-reexport.ts": {
+    rule: PLATFORM_IMPORT,
+    source: 'export { NodeServices } from "@effect/platform-node";',
+  },
+  "platform-node-dynamic.ts": {
+    rule: PLATFORM_IMPORT,
+    source: 'export const m = import("@effect/platform-node");',
+  },
   "text-attribute.ts": {
     rule: IMPORT_ATTRIBUTE,
     source: 'import body from "./body.md" with { type: "text" };',
@@ -44,6 +61,9 @@ const allowed: Record<string, string> = {
   "node-import.ts": 'import { readFile } from "node:fs/promises";\nexport { readFile };',
   "json-attribute.ts": 'import data from "./a.json" with { type: "json" };\nexport { data };',
   "dynamic-json.ts": 'export const m = import("./a.json", { with: { type: "json" } });',
+  "platform-node-shared.ts":
+    'import { NodeServices } from "@effect/platform-node-shared";\nexport { NodeServices };',
+  "platform-node-in-string.ts": 'export const source = `import "@effect/platform-node";`;',
   "dynamic-plain.ts": 'export const m = import("./a.ts");',
   "node-meta.ts": [
     "export const url = import.meta.url;",
@@ -83,6 +103,7 @@ describe("runtime Node guards", () => {
             rules: {
               [`supabase/${BUN_IMPORT}`]: "error",
               [`supabase/${IMPORT_ATTRIBUTE}`]: "error",
+              [`supabase/${PLATFORM_IMPORT}`]: "error",
             },
           }),
         );
@@ -115,7 +136,7 @@ describe("runtime Node guards", () => {
           const name = path.basename(diagnostic.filename);
           codesByFile.set(name, (codesByFile.get(name) ?? new Set()).add(diagnostic.code));
         }
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     ),
   );
 
@@ -124,7 +145,7 @@ describe("runtime Node guards", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         yield* fs.remove(dir, { recursive: true, force: true });
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     ),
   );
 

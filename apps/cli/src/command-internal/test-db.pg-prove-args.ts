@@ -1,10 +1,10 @@
-import { NodePath } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { Effect, Option, Path } from "effect";
 import { postgresMajor } from "@supabase/stack/internal/artifacts";
 import { toDockerMountPath } from "./docker-path.ts";
 
-const nodePath = Effect.runSync(Effect.provide(Path.Path, NodePath.layer));
-const posixPath = Effect.runSync(Effect.provide(Path.Path, NodePath.layerPosix));
+const nodePath = Effect.runSync(Effect.provide(Path.Path, Platform.pathLayer));
+const posixPath = Effect.runSync(Effect.provide(Path.Path, Platform.posixPathLayer));
 
 interface PostgresClientMount {
   readonly source: string;

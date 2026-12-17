@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Option, Path, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -69,9 +69,9 @@ const startFlags = () => ({
 
 const makeLayers = (root: string) => {
   const settings = mockCommandSettings({ workdir: root, supabaseHome: root });
-  const liveStackApi = stackApiLayer.pipe(Layer.provide(NodeServices.layer));
+  const liveStackApi = stackApiLayer.pipe(Layer.provide(Platform.layer));
   const resolver = stackTargetResolverLayer.pipe(
-    Layer.provide(Layer.mergeAll(NodeServices.layer, settings, liveStackApi)),
+    Layer.provide(Layer.mergeAll(Platform.layer, settings, liveStackApi)),
   );
   const output = mockOutput();
   const telemetry = mockTelemetryStateTracked();
@@ -94,7 +94,7 @@ const makeLayers = (root: string) => {
     Layer.succeed(CommandPlatformApiFactory, { make: Effect.die("unused") }),
     stdinLayer.pipe(Layer.provide(tty)),
     tty,
-  ).pipe(Layer.provideMerge(NodeServices.layer));
+  ).pipe(Layer.provideMerge(Platform.layer));
 };
 
 describe("native stack Storage gateway", () => {
@@ -178,7 +178,7 @@ describe("native stack Storage gateway", () => {
             yield* destroyTestStacks(api, path.join(root, "stacks"), path.join(root, "cache"));
           }),
         ).pipe(Effect.provide(layers));
-      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     { timeout: 180_000 },
   );
 });

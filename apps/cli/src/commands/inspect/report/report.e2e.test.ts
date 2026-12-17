@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 
@@ -43,7 +43,7 @@ describe("supabase inspect report", () => {
           expect(dated.length).toBe(1);
           expect(yield* fs.exists(path.join(outputDir, dated[0] ?? ""))).toBe(true);
         }),
-      ).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      ).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 });

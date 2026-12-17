@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { Effect, FileSystem, Path } from "effect";
 import { expect } from "vitest";
 
@@ -29,6 +29,6 @@ test("unlinks a linked workspace, leaving no local link state", ({
       expect(result.stderr).toContain(`Unlinking project: ${project.ref}`);
       const tempDirExists = yield* fs.exists(path.join(workspace.path, "supabase", ".temp"));
       expect(tempDirExists, result.stderr).toBe(false);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
     { signal },
   ));

@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -61,9 +61,9 @@ ${options.webhooks === true ? "\n[experimental.webhooks]\nenabled = true\n" : ""
 
 const makeLayers = (root: string) => {
   const settings = mockCommandSettings({ workdir: root, supabaseHome: root });
-  const liveStackApi = stackApiLayer.pipe(Layer.provide(NodeServices.layer));
+  const liveStackApi = stackApiLayer.pipe(Layer.provide(Platform.layer));
   const resolver = stackTargetResolverLayer.pipe(
-    Layer.provide(Layer.mergeAll(NodeServices.layer, settings, liveStackApi)),
+    Layer.provide(Layer.mergeAll(Platform.layer, settings, liveStackApi)),
   );
   const output = mockOutput();
   const telemetry = mockTelemetryStateTracked();
@@ -88,7 +88,7 @@ const makeLayers = (root: string) => {
       Layer.succeed(CommandPlatformApiFactory, { make: Effect.die("unused") }),
       stdinLayer.pipe(Layer.provide(tty)),
       tty,
-    ).pipe(Layer.provideMerge(NodeServices.layer)),
+    ).pipe(Layer.provideMerge(Platform.layer)),
   };
 };
 
@@ -204,7 +204,7 @@ describe("db start preload settings on the native stack backend", () => {
             );
           }),
         ).pipe(Effect.provide(fixture.layer));
-      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     { timeout: 300_000 },
   );
 
@@ -301,7 +301,7 @@ describe("db start preload settings on the native stack backend", () => {
             );
           }),
         ).pipe(Effect.provide(fixture.layer));
-      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     { timeout: 300_000 },
   );
 });

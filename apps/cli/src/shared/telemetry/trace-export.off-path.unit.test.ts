@@ -1,11 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import { vi } from "vitest";
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../runtime/platform.ts";
 import { Effect, Layer, Option, References, Sink, Stdio } from "effect";
 import { mockRuntimeInfo } from "../../../tests/helpers/mocks.ts";
 import { withTraceExport } from "./trace-export.layer.ts";
 
-const runtime = Layer.mergeAll(mockRuntimeInfo(), NodeServices.layer, NodeCrypto.layer);
+const runtime = Layer.mergeAll(mockRuntimeInfo(), Platform.layer, Platform.cryptoLayer);
 
 const sinkModule = vi.hoisted(() => ({ evaluated: false }));
 

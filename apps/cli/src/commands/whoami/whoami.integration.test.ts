@@ -1,6 +1,6 @@
 import type { V1GetProfileOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { NodeCrypto } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { Cause, Context, Effect, Exit, Layer, Option, Schema, Stdio } from "effect";
 import { OutputFlagPolicy } from "../../command-internal/output-flag-policy.ts";
 
@@ -248,7 +248,7 @@ describe("whoami integration", () => {
         Effect.provide(
           Layer.mergeAll(
             layer,
-            commandRuntimeLayer(["whoami"]).pipe(Layer.provide(NodeCrypto.layer)),
+            commandRuntimeLayer(["whoami"]).pipe(Layer.provide(Platform.cryptoLayer)),
             Stdio.layerTest({ args: Effect.succeed(["whoami", "-o", outputFlag]) }),
           ),
         ),

@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -135,7 +135,7 @@ describe("supabase db diff (stack shadow baseline cache)", () => {
         }).pipe(
           Effect.scoped,
           Effect.provide([
-            Layer.merge(NodeServices.layer, NodeCrypto.layer),
+            Layer.merge(Platform.layer, Platform.cryptoLayer),
             FetchHttpClient.layer,
           ]),
         ),

@@ -1,4 +1,4 @@
-import { NodeTerminal } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import type { LogsFlags, LogsProgress, LogsSession } from "./logs.session.ts";
 import { LogsClipboard } from "./logs.clipboard.ts";
 import process from "node:process";
@@ -22,7 +22,7 @@ import {
 
 export const logsTerminalLayer = Layer.effect(
   Terminal.Terminal,
-  NodeTerminal.make(() => false),
+  Platform.makeTerminal(() => false),
 );
 
 export const useLogsBrowser = Effect.fnUntraced(function* () {

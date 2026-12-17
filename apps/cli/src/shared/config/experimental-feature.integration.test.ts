@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 import { withConfigEnv, withEmptyConfigEnv } from "../../../tests/helpers/command-mocks.ts";
@@ -43,6 +43,6 @@ describe("experimental gate set to env(NAME)", () => {
       yield* fs.writeFileString(path.join(root, "supabase/.env"), 'A="unterminated\n');
       expect(yield* resolve({ GATE_SWITCH: "true" })).toBe(true);
       expect(yield* resolve({})).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

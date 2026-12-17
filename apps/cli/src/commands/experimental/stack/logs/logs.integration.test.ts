@@ -6,7 +6,7 @@ import {
   buildTestRuntime,
   mockCommandPlatformApi,
 } from "../../../../../tests/helpers/command-mocks.ts";
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { TestClock } from "effect/testing";
 import {
@@ -71,7 +71,7 @@ import { projectStateModeLayer } from "../../../../shared/config/project-state-m
 import { selection } from "../../../../../tests/helpers/pins.ts";
 
 const decodeRows = Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.JsonObject)));
-const live = Layer.provideMerge(stackApiLayer, Layer.merge(NodeServices.layer, NodeCrypto.layer));
+const live = Layer.provideMerge(stackApiLayer, Layer.merge(Platform.layer, Platform.cryptoLayer));
 
 type SavedInstance = SavedStack["instances"][number];
 const mail = (id: string): SavedInstance => ({
@@ -751,7 +751,7 @@ describe("retained local logs", () => {
                   position: { generation: 1, byteOffset: 1_000_000 },
                 }),
               ),
-              Stream.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+              Stream.provide(Layer.merge(Platform.layer, Platform.cryptoLayer)),
             ),
           );
       const f = yield* fixture({

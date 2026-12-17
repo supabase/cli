@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -50,7 +50,7 @@ it.live("refuses to record a baseline in CI before processing arguments", () =>
   }).pipe(
     Effect.withSpan("MigrationCompat.checkRecorderCiGuard"),
     Effect.scoped,
-    Effect.provide(NodeServices.layer),
+    Effect.provide(Platform.layer),
   ),
 );
 
@@ -99,7 +99,7 @@ it.live.each([
       if (!expected) return expect.fail(`Missing baseline for ${scenario.name}/${name}`);
       expect(actual.exitCode).toBe(expected.exitCode);
       expect(actual.stdout).toBe(expected.stdout);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
 );
 
 const fixtureTest = (testCase: ScenarioCase) =>
@@ -115,7 +115,7 @@ for (const { code, ...testCase } of migrationHistoryFailures.cases) {
         testCase,
       );
       expect(JSON.parse(actual.stdout)).toMatchObject({ _tag: "Error", error: { code } });
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 }
 
@@ -228,7 +228,7 @@ for (const scenario of scenarios) {
               normalizeStdout(testCase.format, expected.stdout, testCase.jsonSequence),
             );
           }
-        }).pipe(Effect.provide(NodeServices.layer)),
+        }).pipe(Effect.provide(Platform.layer)),
     );
   }
 }

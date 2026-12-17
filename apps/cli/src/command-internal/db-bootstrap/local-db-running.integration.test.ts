@@ -1,6 +1,6 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- NodeHttpServer.make requires a native server factory.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Platform.makeHttpServer requires a native server factory.
 import { createServer } from "node:http";
-import { NodeCrypto, NodeHttpServer, NodeServices, NodeSocketServer } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schedule, Stream } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -70,7 +70,7 @@ const makeEngineServer = (
     const dir = yield* fs.makeTempDirectoryScoped({ prefix: "ldbeng-" });
     const socketPath = path.join(dir, "d.sock");
     const requestedUrls: Array<string> = [];
-    const server = yield* NodeHttpServer.make(() => createServer(), { path: socketPath });
+    const server = yield* Platform.makeHttpServer(() => createServer(), { path: socketPath });
     yield* server.serve(
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
@@ -92,7 +92,7 @@ const makeRawEngineServer = (reply: string | undefined) =>
     const path = yield* Path.Path;
     const dir = yield* fs.makeTempDirectoryScoped({ prefix: "ldbraw-" });
     const socketPath = path.join(dir, "d.sock");
-    const server = yield* NodeSocketServer.make({ path: socketPath });
+    const server = yield* Platform.makeSocketServer({ path: socketPath });
     yield* server
       .run((socket) =>
         Effect.scoped(
@@ -123,7 +123,7 @@ const missingSocketEndpoint = Effect.gen(function* () {
 });
 
 const localDockerEngineTestLayer = localDockerEngineLayer.pipe(
-  Layer.provide([NodeServices.layer, NodeCrypto.layer]),
+  Layer.provide([Platform.layer, Platform.cryptoLayer]),
   Layer.provide(runtimeInfoLayer),
 );
 
@@ -159,7 +159,7 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
           );
           expect(engine.requestedUrls).toEqual(["/containers/supabase_db_engine-probe/json"]);
         }),
-      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.live.each([
@@ -190,7 +190,7 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
             );
             expect(answer).toEqual(Option.some({ exists: true, running, status }));
           }),
-        ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+        ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.live("answers absent for an Engine 404", () =>
@@ -205,7 +205,7 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
           );
           expect(answer).toEqual(Option.some({ exists: false }));
         }),
-      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.live("gives no answer for a responder that does not identify as a Docker engine", () =>
@@ -246,7 +246,7 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
           expect(absent).toEqual(Option.none());
           expect(viaServerHeader).toEqual(Option.some({ exists: false }));
         }),
-      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.live("gives no answer for an empty or malformed Engine 200 body", () =>
@@ -271,7 +271,7 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
           expect(empty).toEqual(Option.none());
           expect(malformed).toEqual(Option.none());
         }),
-      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.live(
@@ -288,7 +288,7 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
             );
             expect(answer).toEqual(Option.none());
           }),
-        ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+        ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.live(
@@ -303,7 +303,7 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
             );
             expect(answer).toEqual(Option.none());
           }),
-        ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+        ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
       15_000,
     );
 
@@ -319,7 +319,7 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
           );
           expect(answer).toEqual(Option.none());
         }),
-      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.live("gives no answer when the peer resets after the headers", () =>
@@ -335,7 +335,7 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
           );
           expect(answer).toEqual(Option.none());
         }),
-      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.live("traces the request, the decline, and the fallback through DebugLogger", () => {
@@ -387,7 +387,7 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
             lines.some((l) => l.startsWith("debug:") && l.includes("no definitive Engine answer")),
           ).toBe(true);
         }),
-      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
+      ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
     });
 
     it.live(
@@ -414,7 +414,7 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
             );
             expect(answer).toEqual(Option.none());
           }),
-        ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+        ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
       15_000,
     );
   });
@@ -428,7 +428,7 @@ describe("LocalDockerEngine (direct Engine-API transport)", () => {
         );
         expect(answer).toEqual(Option.none());
       }),
-    ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+    ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it.live("gives no answer for an endpoint the transport cannot address (ssh)", () =>
@@ -465,7 +465,7 @@ describe("isLocalDbRunning", () => {
     ).pipe(
       Effect.provide(
         configValuesLayer({ output: mockOutput().layer, env: options.env }).pipe(
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, spawnerLayer)),
+          Layer.provideMerge(Layer.mergeAll(Platform.layer, spawnerLayer)),
         ),
       ),
     );
@@ -600,7 +600,7 @@ describe("isLocalDbRunning", () => {
             ["container", "inspect", "supabase_db_engine-probe"],
           ]);
         }),
-      ).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
+      ).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
     },
   );
 });
@@ -618,7 +618,7 @@ describe("localDbState", () => {
     ).pipe(
       Effect.provide(
         configValuesLayer({ output: mockOutput().layer }).pipe(
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, spawnerLayer)),
+          Layer.provideMerge(Layer.mergeAll(Platform.layer, spawnerLayer)),
         ),
       ),
       Effect.provideService(LocalDockerEngine, {

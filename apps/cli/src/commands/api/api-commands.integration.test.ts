@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import type { OperationOutput } from "@supabase/api/effect";
 import {
@@ -320,7 +320,7 @@ const tempRoot = useTempWorkdir("supabase-api-commands-int-");
 /** What the real root needs around a leaf that is not part of the command tree under test. */
 const cliServices = (workdir: string, args: ReadonlyArray<string>) =>
   Layer.mergeAll(
-    NodeServices.layer,
+    Platform.layer,
     CliOutput.layer(textCliOutputFormatter()),
     Layer.succeed(ExperimentalFlag, false),
     mockTelemetryRuntime({ configDir: workdir }),
@@ -1194,7 +1194,7 @@ describe("generated warehouse commands", () => {
             },
           ]);
           expect(decodeJson(out.stdoutText)).toEqual(response);
-        }).pipe(Effect.provide(NodeServices.layer));
+        }).pipe(Effect.provide(Platform.layer));
       },
     );
 
@@ -1786,7 +1786,7 @@ describe("generated warehouse commands", () => {
         expect(bodiesOf(sent)).toEqual([
           { data: { type: "warehouse_setup", attributes: { schema: "file" } } },
         ]);
-      }).pipe(Effect.provide(NodeServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("rejects an unknown key in --body as a usage error and sends nothing", () => {
@@ -1901,7 +1901,7 @@ describe("generated warehouse commands", () => {
               path.join(tempRoot.current, "supabase", ".temp", "linked-project.json"),
             ),
           ).toBe(false);
-        }).pipe(Effect.provide(NodeServices.layer));
+        }).pipe(Effect.provide(Platform.layer));
       },
     );
 
@@ -3186,7 +3186,7 @@ describe("generated warehouse commands", () => {
       args: ReadonlyArray<string> = ["warehouse"],
     ) =>
       withConfigEnv(env, resolveApiCommandFeatures({ args, cwd })).pipe(
-        Effect.provide(NodeServices.layer),
+        Effect.provide(Platform.layer),
       );
 
     const withConfig = (config: string) =>
@@ -3195,7 +3195,7 @@ describe("generated warehouse commands", () => {
         const path = yield* Path.Path;
         yield* fs.makeDirectory(path.join(tempRoot.current, "supabase"), { recursive: true });
         yield* fs.writeFileString(path.join(tempRoot.current, "supabase", "config.toml"), config);
-      }).pipe(Effect.provide(NodeServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
 
     it.effect("is off by default and absent from the tree and completion", () =>
       Effect.gen(function* () {

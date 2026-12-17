@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, FileSystem, Path } from "effect";
 import { makeTempHome, runSupabaseEffect, spawnSupabase } from "../../../tests/helpers/cli.ts";
@@ -90,7 +90,7 @@ describe("CLI upgrade notice (#5853)", () => {
       });
       expect(helped.exitCode).toBe(0);
       expect(helped.stderr).toContain("A new version of Supabase CLI is available: v99.99.99");
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("a failing command exits non-zero and prints no notice", () =>
@@ -103,7 +103,7 @@ describe("CLI upgrade notice (#5853)", () => {
       });
       expect(exitCode).toBe(1);
       expect(stderr).not.toContain("A new version of Supabase CLI is available");
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live("keeps the upgrade notice before a native command suggestion", () =>
@@ -127,7 +127,7 @@ describe("CLI upgrade notice (#5853)", () => {
       expect(suppressed.exitCode).toBe(0);
       expect(suppressed.stderr).not.toContain("A new version of Supabase CLI is available");
       expect(suppressed.stderr).toContain("To enable JWT signing keys in your local project:");
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });
 
@@ -222,6 +222,6 @@ describe("CLI interrupt", () => {
 
       expect(interrupted.exitFailure).toBeUndefined();
       expect(interrupted.exitCode).toBe(130);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

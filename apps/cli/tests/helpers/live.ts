@@ -1,4 +1,4 @@
-import { NodeFileSystem } from "@effect/platform-node";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { Data, DateTime, Effect, FileSystem, Layer, Predicate, Random, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import pg from "pg";
@@ -165,7 +165,7 @@ const base = vitestTest.extend<LiveFixtures>({
             .remove(directory, { recursive: true, force: true })
             .pipe(Effect.mapError(foreignFailure)),
         );
-      }).pipe(Effect.provide(NodeFileSystem.layer)),
+      }).pipe(Effect.provide(Platform.fileSystemLayer)),
     ),
 
   cli: ({ workspace, home }, use) =>

@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "./platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -161,7 +161,7 @@ describe.skipIf(process.platform === "win32")("processControlLayer exit", () => 
           ),
         );
         expect(Number(count.trim())).toBe(bytes);
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     30_000,
   );
 
@@ -192,7 +192,7 @@ describe.skipIf(process.platform === "win32")("processControlLayer exit", () => 
           );
           expect(output.trim().split("\n")).toStrictEqual(["write failure: EPIPE", "exit 0"]);
         }),
-      ).pipe(Effect.provide(NodeServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     30_000,
   );
 
@@ -255,7 +255,7 @@ describe.skipIf(process.platform === "win32")("processControlLayer exit", () => 
           );
           expect(Array.from(lines).at(-1), Array.from(lines).join("\n")).toBe("exit 0");
         }),
-      ).pipe(Effect.provide(NodeServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     30_000,
   );
 
@@ -292,7 +292,7 @@ describe.skipIf(process.platform === "win32")("processControlLayer exit", () => 
           );
           expect(Array.from(lines).at(-1)).toBe("observed SIGTERM");
         }),
-      ).pipe(Effect.provide(NodeServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     30_000,
   );
 });

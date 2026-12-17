@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Data, Effect, FileSystem, Path } from "effect";
 import { createCipheriv, createECDH, randomBytes } from "node:crypto";
@@ -210,7 +210,7 @@ describe("relay login", () => {
             login_session_id: link.session_id,
           },
         ]);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 
@@ -230,7 +230,7 @@ describe("relay login", () => {
         expect(
           eventNamed(takeEvents(), "$feature_flag_called").map(({ source }) => source),
         ).toEqual(["network", "cache"]);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 
@@ -255,7 +255,7 @@ describe("relay login", () => {
           expect(properties).not.toHaveProperty("relay_login_arm");
           expect(properties).not.toHaveProperty("login_session_id");
         }
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 
@@ -299,7 +299,7 @@ describe("relay login", () => {
         expect(`${stdout}${stderr}`).not.toContain("Give your human");
         expect(state.flagRequests).toBe(flagRequests);
         expect(yield* fs.exists(path.join(home.dir, "login-sessions"))).toBe(false);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 
@@ -335,7 +335,7 @@ describe("relay login", () => {
         const today = yield* inControl.run(["projects", "list", "--output-format", "text"], AGENT);
         expect(stripAnsi(today.stderr)).toContain("in their own terminal");
         expect(stripAnsi(today.stderr)).not.toContain("give your human the link");
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 
@@ -373,7 +373,7 @@ describe("relay login", () => {
             entryPoint: undefined,
           },
         ]);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 });

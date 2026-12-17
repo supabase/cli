@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, ConfigProvider, Effect, Exit, Layer, Option, Redacted } from "effect";
 import { vi } from "vitest";
@@ -555,7 +555,7 @@ describe("inspect db through the real database-config resolver", () => {
         }
       }).pipe(
         Effect.scoped,
-        Effect.provide(Layer.mergeAll(layer, NodeServices.layer)),
+        Effect.provide(Layer.mergeAll(layer, Platform.layer)),
         provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
       );
     },
@@ -580,7 +580,7 @@ describe("inspect db through the real database-config resolver", () => {
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide(Layer.mergeAll(layer, NodeServices.layer)),
+      Effect.provide(Layer.mergeAll(layer, Platform.layer)),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });
@@ -601,7 +601,7 @@ describe("inspect db through the real database-config resolver", () => {
       expect(requests).toEqual([]);
     }).pipe(
       Effect.scoped,
-      Effect.provide(Layer.mergeAll(layer, NodeServices.layer)),
+      Effect.provide(Layer.mergeAll(layer, Platform.layer)),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });

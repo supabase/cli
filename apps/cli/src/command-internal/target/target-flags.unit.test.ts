@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Option, Redacted } from "effect";
 import { CliError, CliOutput, Command, Flag } from "effect/cli";
@@ -32,7 +32,7 @@ const runParse = <Config extends CliCommand.Command.Config>(
     Command.withHandler((flags) => Effect.sync(() => parsed.push(flags))),
   );
   return Command.runWith(command, { version: "0.0.0-test" })(args).pipe(
-    Effect.provide(Layer.mergeAll(NodeServices.layer, CliOutput.layer(silentFormatter))),
+    Effect.provide(Layer.mergeAll(Platform.layer, CliOutput.layer(silentFormatter))),
   );
 };
 

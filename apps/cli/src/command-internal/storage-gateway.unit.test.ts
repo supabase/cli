@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -97,7 +97,7 @@ function setup(
       );
     }),
   );
-  return { requests, layer: Layer.mergeAll(httpLayer, NodeServices.layer) };
+  return { requests, layer: Layer.mergeAll(httpLayer, Platform.layer) };
 }
 
 describe("makeStorageGateway", () => {
@@ -273,7 +273,7 @@ describe("withStorageGatewayFetch", () => {
             FetchHttpClient.layer.pipe(
               Layer.provide(Layer.succeed(FetchHttpClient.Fetch, dohFetch)),
             ),
-            NodeServices.layer,
+            Platform.layer,
           ),
         ),
       ),

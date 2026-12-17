@@ -102,6 +102,35 @@ const noBunImport = {
   },
 };
 
+const PLATFORM_IMPORT_MESSAGE =
+  "Import platform layers from apps/cli/src/shared/runtime/platform.ts so the runtime choice stays in one file.";
+
+const isPlatformNodeModule = (source) =>
+  typeof source === "string" &&
+  (source === "@effect/platform-node" || source.startsWith("@effect/platform-node/"));
+
+const platformImportBoundary = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Disallow `@effect/platform-node` imports outside the CLI's platform module.",
+    },
+  },
+  create(context) {
+    const check = (node) => {
+      if (isPlatformNodeModule(staticSpecifier(node.source))) {
+        context.report({ node, message: PLATFORM_IMPORT_MESSAGE });
+      }
+    };
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: check,
+      ImportExpression: check,
+    };
+  },
+};
+
 const IMPORT_ATTRIBUTE_MESSAGE =
   'Runtime code loads from source under Node, which only supports `with { type: "json" }`; generate a TypeScript module for other embedded content.';
 
@@ -162,6 +191,7 @@ export default {
   rules: {
     "no-raw-management-api-url": rule,
     "no-bun-import": noBunImport,
+    "platform-import-boundary": platformImportBoundary,
     "no-import-attribute-except-json": noImportAttributeExceptJson,
   },
 };

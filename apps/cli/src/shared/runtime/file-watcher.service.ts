@@ -1,6 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- FileSystem.watch drops root events and classifies renames asynchronously.
 import { existsSync, watch } from "node:fs";
-import { NodePath } from "@effect/platform-node";
+import * as Platform from "./platform.ts";
 import { Cause, Context, Data, Effect, Layer, Path, Queue, Stream } from "effect";
 
 import {
@@ -78,4 +78,4 @@ export const fileWatcherLayer = Layer.effect(
         ),
     }),
   ),
-).pipe(Layer.provide(NodePath.layer));
+).pipe(Layer.provide(Platform.pathLayer));

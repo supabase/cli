@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { ConfigProvider, Effect, Layer } from "effect";
 
 import {
@@ -65,7 +65,7 @@ export const configValuesLayer = (
         cliConfigValuesLayer.pipe(
           Layer.provide(
             Layer.mergeAll(
-              NodeServices.layer,
+              Platform.layer,
               options.output ?? mockOutput().layer,
               options.debugLogger ?? Layer.empty,
               Layer.succeed(CliConfigFlagInputs, makeCliConfigFlagInputs(options.flags)),

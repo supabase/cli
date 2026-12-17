@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Deferred,
@@ -358,7 +358,7 @@ describe("stack catalog setup", { timeout: 180_000 }, () => {
               buildOutput.layer,
               stackCatalogSetupLayer,
               dbConnectionLayer,
-            ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+            ).pipe(Layer.provideMerge(Layer.merge(Platform.layer, Platform.cryptoLayer))),
           ),
         );
       },

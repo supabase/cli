@@ -1,6 +1,6 @@
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema, Stdio } from "effect";
 import { legacyProjectStateLayer } from "../config/legacy-project-state.layer.ts";
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../runtime/platform.ts";
 import { CliOutput, Command, type HelpDoc } from "effect/cli";
 import { describe, expect, it } from "@effect/vitest";
 import { commandExecutorLayer } from "../../command-internal/command-executor.ts";
@@ -52,9 +52,9 @@ const testRootLayer = (formatter: CliOutput.Formatter, args: ReadonlyArray<strin
     Layer.succeed(CliArgs, { args }),
     out.layer,
     commandTargetLayer.pipe(Layer.provide(out.layer)),
-    NodeServices.layer,
-    NodeCrypto.layer,
-    legacyProjectStateLayer.pipe(Layer.provide([NodeServices.layer, NodeCrypto.layer])),
+    Platform.layer,
+    Platform.cryptoLayer,
+    legacyProjectStateLayer.pipe(Layer.provide([Platform.layer, Platform.cryptoLayer])),
     mockRuntimeInfo(),
     mockAnalytics().layer,
     mockTelemetryRuntime(),
@@ -174,8 +174,8 @@ describe("native hidden flags", () => {
       ]),
     );
     const parserLayer = Layer.mergeAll(
-      NodeServices.layer,
-      NodeCrypto.layer,
+      Platform.layer,
+      Platform.cryptoLayer,
       CliOutput.layer(silentCliOutputFormatter),
     );
     const runParser = (args: ReadonlyArray<string>) =>
@@ -310,7 +310,7 @@ describe("hidden subcommands", () => {
           expect(error.message).toBe(`supabase ${path.join(" ")} was removed.`);
           expect(error.suggestion).toBe(suggestion);
         }
-      }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   it("does not list the removed inspect db aliases in help", () => {
@@ -348,7 +348,7 @@ describe("hidden subcommands", () => {
       expect(Exit.isFailure(unknownExit)).toBe(true);
       if (!Exit.isFailure(unknownExit)) return;
       expect(Cause.hasFails(unknownExit.cause)).toBe(true);
-    }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 });
 

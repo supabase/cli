@@ -1,5 +1,4 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 
@@ -95,8 +94,8 @@ function setup() {
     http: () => Effect.void,
   });
   const dependencies = Layer.mergeAll(
-    NodeServices.layer,
-    NodeCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     shadow,
     unusedAdapter,
     debug,

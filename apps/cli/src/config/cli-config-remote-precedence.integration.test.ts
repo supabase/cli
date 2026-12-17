@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option } from "effect";
 
@@ -121,7 +121,7 @@ const readKey = (scenario: Scenario, shell: Readonly<Record<string, string>>) =>
       values.load({ workdir: root, projectRef: Option.some(LINKED) }),
     ).pipe(Effect.provide(layer));
     return yield* resolvedConfig.get(scenario.key);
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped);
+  }).pipe(Effect.provide(Platform.layer), Effect.scoped);
 
 describe("CliConfigValues env versus a matched remote", () => {
   for (const scenario of scenarios) {

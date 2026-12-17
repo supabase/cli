@@ -1,7 +1,7 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- NodeHttpServer.make requires a native server factory.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Platform.makeHttpServer requires a native server factory.
 import { createServer } from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { NodeHttpServer, NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Config, Effect, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -46,7 +46,7 @@ const serve = (
   respond: (request: HttpServerRequest.HttpServerRequest) => HttpServerResponse.HttpServerResponse,
 ) =>
   Effect.gen(function* () {
-    const server = yield* NodeHttpServer.make(() => createServer(), {
+    const server = yield* Platform.makeHttpServer(() => createServer(), {
       port: 0,
       host: "127.0.0.1",
     });
@@ -108,7 +108,7 @@ describe.skipIf(process.platform === "win32")("createAddressPinner on Node's fet
           expect(result).toEqual({ body: "redirected", resolved: ["other.test"] });
           expect(hostsSeenByTarget).toEqual([`other.test:${targetPort}`]);
         }),
-      ).pipe(Effect.provide(NodeServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
   );
 
   it.live(
@@ -128,6 +128,6 @@ describe.skipIf(process.platform === "win32")("createAddressPinner on Node's fet
           expect(result).toEqual({ failed: true, resolved: ["other.test"] });
           expect(targetRequests).toBe(0);
         }),
-      ).pipe(Effect.provide(NodeServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
   );
 });

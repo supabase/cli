@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { NodePath, NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import {
   Cause,
   Effect,
@@ -27,7 +27,7 @@ import { commandCredentialsLayer } from "./command-credentials.layer.ts";
 import { CommandCredentials } from "./command-credentials.service.ts";
 import { InvalidAccessTokenError } from "./errors.ts";
 
-const path = Effect.runSync(Effect.provide(Path.Path, NodePath.layer));
+const path = Effect.runSync(Effect.provide(Path.Path, Platform.pathLayer));
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const passwords = new Map<string, string>();
@@ -188,7 +188,7 @@ function makeLayer(
     Layer.provide(Layer.succeed(ProfileFlag, "supabase")),
     Layer.provide(Layer.succeed(WorkdirFlag, Option.none<string>())),
     Layer.provide(runtimeInfoLayer),
-    Layer.provide(NodeServices.layer),
+    Layer.provide(Platform.layer),
     Layer.provide(envLayer),
   );
   return commandCredentialsLayer.pipe(
@@ -197,8 +197,8 @@ function makeLayer(
     Layer.provide(opts.output ?? mockOutput().layer),
     Layer.provide(Layer.succeed(DebugFlag, opts.debug ?? false)),
     Layer.provide(runtimeInfoLayer),
-    Layer.provide(opts.fs ?? NodeServices.layer),
-    Layer.provideMerge(NodeServices.layer),
+    Layer.provide(opts.fs ?? Platform.layer),
+    Layer.provideMerge(Platform.layer),
     Layer.provide(envLayer),
   );
 }
@@ -864,7 +864,7 @@ describe("commandCredentialsLayer.deleteAccessToken", () => {
       Layer.provide(Layer.succeed(ProfileFlag, "supabase")),
       Layer.provide(Layer.succeed(WorkdirFlag, Option.none<string>())),
       Layer.provide(runtimeInfoLayer),
-      Layer.provide(NodeServices.layer),
+      Layer.provide(Platform.layer),
       Layer.provide(processEnvLayer(env)),
     );
     const layer = commandCredentialsLayer.pipe(
@@ -874,7 +874,7 @@ describe("commandCredentialsLayer.deleteAccessToken", () => {
       Layer.provide(Layer.succeed(DebugFlag, false)),
       Layer.provide(runtimeInfoLayer),
       Layer.provide(fsLayer),
-      Layer.provide(NodeServices.layer),
+      Layer.provide(Platform.layer),
       Layer.provide(processEnvLayer(env)),
     );
     return Effect.gen(function* () {

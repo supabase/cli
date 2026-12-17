@@ -1,5 +1,5 @@
 import { userInfo } from "node:os";
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it, layer } from "@effect/vitest";
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from "effect";
 
@@ -22,7 +22,7 @@ const osAccount = (() => {
 const osUser = osAccount ?? "postgres";
 
 const parseTestLayer = Layer.merge(
-  NodeServices.layer,
+  Platform.layer,
   ConfigProvider.layer(ConfigProvider.fromEnvRecord({}, { preserveEmptyStrings: true })),
 );
 

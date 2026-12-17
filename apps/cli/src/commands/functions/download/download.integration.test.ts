@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { dockerfileServiceImage } from "../../../shared/services/dockerfile-images.ts";
 import { slimImagesEnabled } from "../../../shared/services/slim-images.ts";
 import {
@@ -571,7 +571,7 @@ describe("functions download", () => {
               );
               yield* fs.remove(eszipPath);
               yield* fs.makeDirectory(path.join(eszipPath, "occupied"), { recursive: true });
-            }).pipe(Effect.provide(NodeServices.layer), Effect.orDie)
+            }).pipe(Effect.provide(Platform.layer), Effect.orDie)
           : Effect.void,
     });
     const layer = Layer.mergeAll(

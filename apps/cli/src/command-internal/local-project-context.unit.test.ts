@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Config, ConfigProvider, Data, Effect, FileSystem, Layer, Option, Path } from "effect";
 
@@ -50,14 +50,14 @@ const processEnvValue = (name: string) =>
 const layerWithShellEnv = (env: Readonly<Record<string, string>> = {}) =>
   Layer.fresh(
     Layer.mergeAll(
-      NodeServices.layer,
-      NodeCrypto.layer,
+      Platform.layer,
+      Platform.cryptoLayer,
       runtimeInfoLayer,
       cliConfigValuesLayer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            NodeServices.layer,
-            NodeCrypto.layer,
+            Platform.layer,
+            Platform.cryptoLayer,
             mockOutput().layer,
             Layer.succeed(CliConfigFlagInputs, makeCliConfigFlagInputs()),
           ),

@@ -1,7 +1,7 @@
 import { FileSystem, Path } from "effect";
 
 import { expect, layer } from "@effect/vitest";
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { edgeRuntimeNofileUlimit } from "../../../shared/stack-constants.ts";
 import { ConfigProvider, Effect, Exit, Sink, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -116,7 +116,7 @@ const envEntries = Effect.fnUntraced(function* (runCall: {
   return (yield* fs.readFileString(envFilePath)).split("\n").filter((line) => line.length > 0);
 });
 
-layer(NodeServices.layer)("startStackEdgeRuntimeContainer", (it) => {
+layer(Platform.layer)("startStackEdgeRuntimeContainer", (it) => {
   const tempWorkdir = useTempWorkdir("supabase-edge-runtime-service-int-");
 
   // Only needs to exist — every scenario here has zero declared functions,
@@ -129,7 +129,7 @@ layer(NodeServices.layer)("startStackEdgeRuntimeContainer", (it) => {
         yield* fs.makeDirectory(path.join(tempWorkdir.current, "supabase", "functions"), {
           recursive: true,
         });
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     );
   });
 

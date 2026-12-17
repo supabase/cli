@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it, layer } from "@effect/vitest";
 import { Effect, FileSystem, Path, PlatformError } from "effect";
 import { fileURLToPath } from "node:url";
@@ -295,7 +295,7 @@ const scanSource = (
     return violations;
   });
 
-layer(NodeServices.layer)("code structure", (it) => {
+layer(Platform.layer)("code structure", (it) => {
   it.effect("does not keep barrel index.ts files under src", () =>
     Effect.gen(function* () {
       const { path } = yield* layout;

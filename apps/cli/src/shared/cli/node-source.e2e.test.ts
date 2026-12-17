@@ -1,7 +1,7 @@
 // Runs the CLI from TypeScript source under `node`, which only loads when every runtime module is
 // erasable TypeScript. The shipped binary never executes on Node, so this covers startup, the
 // stack owner process re-spawned through the source entrypoint, and the libpg-query wasm parser.
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../runtime/platform.ts";
 import { tmpdir } from "node:os";
 import { Config, Effect, FileSystem, Path, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -63,7 +63,7 @@ describe("node source (e2e)", () => {
           }),
         );
         expect(runtime.trim()).toBe("node");
-      }).pipe(Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.provide(Platform.layer)),
     ),
   );
 
@@ -195,7 +195,7 @@ describe("node source (e2e)", () => {
               );
             }).pipe(Effect.ensuring(Effect.orDie(destroyOwnedStacks)));
           }),
-        ).pipe(Effect.provide(NodeServices.layer)),
+        ).pipe(Effect.provide(Platform.layer)),
       ),
   );
 });

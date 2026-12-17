@@ -1,4 +1,4 @@
-import { NodeCrypto } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Option, Stdio } from "effect";
 
@@ -25,7 +25,7 @@ const capturedFlags = (
         mockProcessControl().layer,
         mockOutput({ format: "text" }).layer,
         stdio,
-        commandRuntimeLayer(command).pipe(Layer.provide(NodeCrypto.layer)),
+        commandRuntimeLayer(command).pipe(Layer.provide(Platform.cryptoLayer)),
       ),
     ),
     Effect.map(() => analytics.captured[0]?.properties.flags),

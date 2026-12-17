@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { respondToComplete } from "../../../cli/complete.ts";
@@ -16,7 +16,7 @@ type ResolveInput = Parameters<typeof resolveComputeEnabled>[0] & {
 };
 
 const resolve = ({ env, ...input }: ResolveInput) =>
-  withConfigEnv(env, resolveComputeEnabled(input)).pipe(Effect.provide(NodeServices.layer));
+  withConfigEnv(env, resolveComputeEnabled(input)).pipe(Effect.provide(Platform.layer));
 
 const project = Effect.fnUntraced(function* (files: Record<string, string>) {
   const fs = yield* FileSystem.FileSystem;
@@ -33,7 +33,7 @@ const project = Effect.fnUntraced(function* (files: Record<string, string>) {
 const resolveWithWarnings = ({ env, ...input }: ResolveInput) => {
   const stderr = capturedStderr();
   return withConfigEnv(env, resolveComputeEnabled(input)).pipe(
-    Effect.provide(Layer.merge(NodeServices.layer, stderr.layer)),
+    Effect.provide(Layer.merge(Platform.layer, stderr.layer)),
     Effect.provideService(WarnedExperimentalDeprecations, new Set()),
     Effect.map((enabled) => ({ enabled, warnings: stderr.writes })),
   );
@@ -68,7 +68,7 @@ describe("deprecated compute switches", () => {
       expect(warnings[0]).toMatch(
         /`experimental\.compute` to a boolean is deprecated; set \[experimental\.compute\] enabled = true/,
       );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("prefers the new env name over the old one without warning", () =>
@@ -111,7 +111,7 @@ describe("resolveComputeEnabled", () => {
         "supabase/config.json": '{"experimental":{"compute":{"enabled":true}}}',
       });
       expect(yield* resolve({ args: ["compute"], cwd: root, env: {} })).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer));
   });
 
   it.effect("reads a true TOML setting and lets explicit env values override it", () =>
@@ -145,7 +145,7 @@ describe("resolveComputeEnabled", () => {
           env: { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "1" },
         }),
       ).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("ignores an invalid stack setting when reading compute", () =>
@@ -155,7 +155,7 @@ describe("resolveComputeEnabled", () => {
           '[experimental]\nstack = "yes"\n\n[experimental.compute]\nenabled = true\n',
       });
       expect(yield* resolve({ args: ["compute"], cwd: root, env: {} })).toBe(true);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.effect("finds a JSON-only ancestor and respects explicit workdirs", () => {
@@ -174,7 +174,7 @@ describe("resolveComputeEnabled", () => {
       expect(
         yield* resolve({ args: ["compute", "--workdir", explicit], cwd: child, env: {} }),
       ).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer));
   });
 
   it.effect("prefers a nested project's config.json over an enclosing config.toml project", () => {
@@ -194,7 +194,7 @@ describe("resolveComputeEnabled", () => {
       expect(yield* resolve({ args: ["compute", "--workdir", child], cwd: root, env: {} })).toBe(
         true,
       );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer));
   });
 
   it.effect("fails closed for malformed files and types invalid env values", () => {
@@ -209,7 +209,7 @@ describe("resolveComputeEnabled", () => {
         env: { SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED: "invalid" },
       }).pipe(Effect.flip);
       expect(error).toBeInstanceOf(ExperimentalFeatureFlagError);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer));
   });
 
   it.effect.each([
@@ -257,7 +257,7 @@ describe("resolveComputeEnabled", () => {
       ]);
       expect(enabled).toBe(true);
       expect(completion?.candidates).toContainEqual(expect.objectContaining({ name: "compute" }));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it("hides the compute command when disabled", () => {

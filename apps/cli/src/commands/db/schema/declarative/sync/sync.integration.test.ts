@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -394,7 +394,7 @@ function setup(workdir: string, opts: SetupOpts = {}) {
                 ? undefined
                 : { ...opts.removals, extensions: remainingExtensions },
           };
-        }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer])),
+        }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     }),
   );
   const recorder = recordingFileSystem();
@@ -437,10 +437,10 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     Layer.succeed(CommandPlatformApiFactory, {
       make: CommandPlatformApi.pipe(Effect.provide(platformApi.layer)),
     }),
-    NodeServices.layer,
-    NodeCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     recorder.layer,
-    // `child.layer` must be listed after `NodeServices.layer` — `Layer.mergeAll` resolves a
+    // `child.layer` must be listed after `Platform.layer` — `Layer.mergeAll` resolves a
     // duplicate service tag to whichever layer is listed last, so this mock overrides the real
     // `NodeServices` `ChildProcessSpawner` instead of the reverse.
     child.layer,
@@ -1550,7 +1550,7 @@ describe("db schema declarative sync integration", () => {
           s.layer,
           analytics.layer,
           commandRuntimeLayer(["db", "schema", "declarative", "sync"]).pipe(
-            Layer.provide([NodeServices.layer, NodeCrypto.layer]),
+            Layer.provide([Platform.layer, Platform.cryptoLayer]),
           ),
           Stdio.layerTest({ args: Effect.succeed(["db", "schema", "declarative", "sync"]) }),
         ),
@@ -1572,7 +1572,7 @@ describe("db schema declarative sync integration", () => {
           s.layer,
           analytics.layer,
           commandRuntimeLayer(["db", "schema", "declarative", "sync"]).pipe(
-            Layer.provide([NodeServices.layer, NodeCrypto.layer]),
+            Layer.provide([Platform.layer, Platform.cryptoLayer]),
           ),
           Stdio.layerTest({ args: Effect.succeed(["db", "schema", "declarative", "sync"]) }),
         ),
@@ -1867,7 +1867,7 @@ describe("db schema declarative sync permissions through the real resolver", () 
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide([NodeServices.layer, NodeCrypto.layer]),
+      Effect.provide([Platform.layer, Platform.cryptoLayer]),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });

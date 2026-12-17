@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 
@@ -39,7 +39,7 @@ describe("supabase logout", () => {
           const tokenFileExists = yield* fs.exists(tokenPath);
           expect(tokenFileExists).toBe(false);
         }),
-      ).pipe(Effect.provide(NodeServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 
@@ -64,7 +64,7 @@ describe("supabase logout", () => {
           expect(lines.at(-1)).toBe("context canceled");
           expect(stderr).not.toContain("Try rerunning the command with --debug");
         }),
-      ).pipe(Effect.provide(NodeServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 

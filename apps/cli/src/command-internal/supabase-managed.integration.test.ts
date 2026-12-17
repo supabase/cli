@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -87,7 +87,7 @@ describe("managed-schema exclusions against a live database", { timeout: 180_000
     ).pipe(
       Effect.provide(
         Layer.mergeAll(FetchHttpClient.layer, dbConnectionLayer, stackApiLayer).pipe(
-          Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+          Layer.provideMerge(Layer.merge(Platform.layer, Platform.cryptoLayer)),
         ),
       ),
     ),

@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import {
   ConfigProvider,
   Context,
@@ -496,9 +496,7 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
       }),
     ),
   );
-  const workdirFiles = Layer.effectDiscard(writeWorkdirFiles).pipe(
-    Layer.provide(NodeServices.layer),
-  );
+  const workdirFiles = Layer.effectDiscard(writeWorkdirFiles).pipe(Layer.provide(Platform.layer));
 
   const out = mockOutput({
     format: opts.format ?? "text",
@@ -572,8 +570,8 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
       ? linkedCache.layer
       : realLinkedProjectCache({ httpClient: recorded.httpClientLayer, cliSettings }),
     cliSettings,
-    NodeServices.layer,
-    NodeCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     cliConfigValuesTestLayer,
     projectRefLayer,
     recorded === undefined
@@ -597,7 +595,7 @@ export function setupStorage(workdir: string, opts: SetupStorageOptions) {
     opts.commandPath === undefined
       ? Layer.empty
       : commandRuntimeLayer(opts.commandPath).pipe(
-          Layer.provide([NodeServices.layer, NodeCrypto.layer]),
+          Layer.provide([Platform.layer, Platform.cryptoLayer]),
         ),
     unusedStackServices,
     stackApi.layer,

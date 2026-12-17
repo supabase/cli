@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 
@@ -33,7 +33,7 @@ describe("supabase migration new", () => {
         const relative = path.join("supabase", "migrations", file);
         expect(stripAnsi(stdout)).toBe(`Created new migration at ${relative}\n`);
         expect(yield* fs.readFileString(path.join(workdir, relative))).toBe(stdin);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 
@@ -66,7 +66,7 @@ describe("supabase migration new", () => {
           'invalid migration name: "nested/create_widgets" must not contain "/" or "\\"',
         );
         expect(yield* fs.exists(path.join(workdir, "supabase", "migrations"))).toBe(false);
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
     E2E_TIMEOUT_MS,
   );
 });

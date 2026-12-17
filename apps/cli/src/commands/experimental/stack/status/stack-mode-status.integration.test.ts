@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../../shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -246,12 +246,12 @@ const setup = (options: {
       mockCommandSettings({ workdir: root, supabaseHome: root, projectId: Option.none() }),
       projectStateModeLayer("stack"),
       cliConfigValuesTestLayer,
-      NodeServices.layer,
-      NodeCrypto.layer,
+      Platform.layer,
+      Platform.cryptoLayer,
       runtimeInfoLayer,
     );
     return { out, layer, stdio, processControl };
-  }).pipe(Effect.provide([NodeServices.layer, NodeCrypto.layer]));
+  }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
 
 it.effect("text mode prints the linked block before the stack output", () =>
   Effect.gen(function* () {

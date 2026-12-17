@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
 
@@ -83,7 +83,7 @@ describe("db schema declarative sync extension jobs (e2e)", () => {
           expect(removed.sql).toMatch(/cron\.schedule(?:_in_database)?\('weekly_cleanup'/);
           expect(removed.sql).toContain("pgmq.drop_queue('emails')");
         }),
-      ).pipe(Effect.provide(NodeServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     TEST_TIMEOUT_MS,
   );
 });

@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -704,7 +704,7 @@ describe("login integration", () => {
       expect(yield* fs.readFileString(path.join(tempRoot.current, ".supabase", "profile"))).toBe(
         profilePath,
       );
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("explicit --profile supabase heals a stale persisted profile file", () => {
@@ -865,7 +865,7 @@ describe("login integration", () => {
           { event: EventLoginCompleted, properties: { login_method: "relay" } },
         ]);
         expect(yield* fs.exists(sessionPath)).toBe(false);
-      }).pipe(Effect.provide(NodeServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("keeps today's error when the session key cannot be saved", () => {
@@ -882,7 +882,7 @@ describe("login integration", () => {
         expect(error.message).toContain(
           "Could not create a login link: cannot start login session",
         );
-      }).pipe(Effect.provide(NodeServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("keeps today's error when the key pair cannot be generated", () => {
@@ -921,7 +921,7 @@ describe("login integration", () => {
         yield* fs.chmod(dir, 0o755);
         yield* runLogin(flags()).pipe(Effect.provide(layer));
         expect((yield* fs.stat(dir)).mode & 0o777).toBe(0o700);
-      }).pipe(Effect.provide(NodeServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("a new link removes session files older than an hour", () => {
@@ -949,7 +949,7 @@ describe("login integration", () => {
           "old.json",
           "test-session-id.json",
         ]);
-      }).pipe(Effect.provide(NodeServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("refuses a sessions directory that is a symlink, and leaves its target alone", () => {
@@ -971,7 +971,7 @@ describe("login integration", () => {
         expect(error.message).toContain("is a symlink");
         expect(yield* fs.readDirectory(target)).toEqual([`${OLD_ID}.json`]);
         expect((yield* fs.stat(target)).mode & 0o777).toBe(0o755);
-      }).pipe(Effect.provide(NodeServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("a saved key works for an hour and no longer", () => {
@@ -992,7 +992,7 @@ describe("login integration", () => {
         yield* TestClock.adjust("-2 minutes");
         yield* login(finish).pipe(Effect.provide(inTime.layer));
         expect(inTime.credentials.savedToken).toBe(VALID_TOKEN);
-      }).pipe(Effect.provide(NodeServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("a key dated in the future is rejected", () => {
@@ -1048,7 +1048,7 @@ describe("login integration", () => {
           type: "warn",
           message: expect.stringContaining("could not delete"),
         });
-      }).pipe(Effect.provide(NodeServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("--session cannot name a key file outside the sessions directory", () => {
@@ -1081,7 +1081,7 @@ describe("login integration", () => {
           Effect.provide(layer),
         );
         expect(loginApi.loginCallCount).toBe(1);
-      }).pipe(Effect.provide(NodeServices.layer));
+      }).pipe(Effect.provide(Platform.layer));
     });
 
     it.effect("--session with no saved key says to start over, without prompting", () => {

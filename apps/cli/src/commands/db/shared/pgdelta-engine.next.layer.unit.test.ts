@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer } from "effect";
 
@@ -9,7 +9,7 @@ import { parsePgDeltaNextEndpoint } from "./pgdelta-engine.next.layer.ts";
 import { PgDeltaEngineError } from "./pgdelta-engine.service.ts";
 
 const endpointLayer = Layer.merge(
-  NodeServices.layer,
+  Platform.layer,
   ConfigProvider.layer(ConfigProvider.fromEnvRecord({}, { preserveEmptyStrings: true })),
 );
 

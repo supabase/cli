@@ -1,10 +1,10 @@
-import { NodePath } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { Effect, Path } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { resolveUploadDstPath } from "./cp.upload.ts";
 
-const posixPath = Effect.runSync(Effect.provide(Path.Path, NodePath.layerPosix));
+const posixPath = Effect.runSync(Effect.provide(Path.Path, Platform.posixPathLayer));
 
 describe("resolveUploadDstPath", () => {
   describe("single file (relPath === '.')", () => {

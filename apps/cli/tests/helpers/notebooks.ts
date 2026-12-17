@@ -1,4 +1,4 @@
-import { NodeCrypto, NodeServices } from "@effect/platform-node";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { makeApiClient } from "@supabase/api/effect";
 import { Effect, FileSystem, Layer, Option, Path, Predicate, Stdio } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -315,7 +315,7 @@ export function setupNotebooks(options: NotebooksSetupOptions) {
           Layer.provide(mockTty({ stdinIsTty: true })),
           Layer.provide(commandTargetLayer.pipe(Layer.provide(out.layer))),
           Layer.provide(out.layer),
-          Layer.provide(NodeServices.layer),
+          Layer.provide(Platform.layer),
         )
       : testProjectRefLayer(options.linked !== false);
   const linkedProjectCache =
@@ -342,13 +342,13 @@ export function setupNotebooks(options: NotebooksSetupOptions) {
       analytics.layer,
       process.layer,
       commandRuntimeLayer(["notebooks", command]).pipe(
-        Layer.provide([NodeServices.layer, NodeCrypto.layer]),
+        Layer.provide([Platform.layer, Platform.cryptoLayer]),
       ),
       Layer.succeed(
         OutputFlag,
         options.outputFlag === undefined ? Option.none() : Option.some(options.outputFlag),
       ),
-      NodeServices.layer,
+      Platform.layer,
       Stdio.layerTest({ args: Effect.succeed(options.args ?? ["notebooks", command]) }),
       Layer.succeed(YesFlag, options.yes ?? true),
       Layer.succeed(CliArgs, { args: [] }),

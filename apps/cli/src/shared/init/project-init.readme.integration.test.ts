@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Path } from "effect";
 
@@ -11,7 +11,7 @@ const makeTempProjectDir = Effect.flatMap(FileSystem.FileSystem, (fs) =>
 
 function runInit(cwd: string, force = false) {
   const out = mockOutput({ format: "text", interactive: false });
-  const layer = Layer.mergeAll(out.layer, mockTty(), mockStdin(false), NodeServices.layer);
+  const layer = Layer.mergeAll(out.layer, mockTty(), mockStdin(false), Platform.layer);
   return initProject({
     cwd,
     force,
@@ -37,7 +37,7 @@ describe("initProject README", () => {
       expect(readme).toMatch(/^# Supabase\n/);
       expect(readme).toContain("supabase --help");
       expect(readme).toContain("https://supabase.com/docs/guides/local-development");
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("keeps an existing README when re-initializing with --force", () =>
@@ -55,7 +55,7 @@ describe("initProject README", () => {
 
       expect(yield* fs.readFileString(configPath)).not.toBe("{}\n");
       expect(yield* fs.readFileString(readmePath)).toBe("# My project notes\n");
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("keeps a dangling README symlink without writing through it", () =>
@@ -74,7 +74,7 @@ describe("initProject README", () => {
       expect(yield* fs.exists(path.join(cwd, "supabase", "config.jsonc"))).toBe(true);
       expect(yield* fs.exists(target)).toBe(false);
       expect(yield* fs.readLink(readmePath)).toBe(target);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("writes no README when an initialized project is left alone", () =>
@@ -89,6 +89,6 @@ describe("initProject README", () => {
 
       expect(result.created).toBe(false);
       expect(yield* fs.exists(path.join(cwd, "supabase", "README.md"))).toBe(false);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 });

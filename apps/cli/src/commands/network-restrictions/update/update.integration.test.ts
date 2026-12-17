@@ -1,4 +1,4 @@
-import { NodeServices } from "@effect/platform-node";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import {
   type V1PatchNetworkRestrictionsOutput,
   type V1UpdateNetworkRestrictionsOutput,
@@ -42,7 +42,7 @@ const parseDbAllowCidr = (rawValues: ReadonlyArray<string>) =>
     .parse({ flags: { "db-allow-cidr": rawValues }, arguments: [] })
     .pipe(
       Effect.map(([, values]) => values),
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Platform.layer),
     );
 
 const POST_APPLIED: typeof V1UpdateNetworkRestrictionsOutput.Type = {

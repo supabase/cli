@@ -1,4 +1,4 @@
-import { NodePath } from "@effect/platform-node";
+import * as Platform from "../../shared/runtime/platform.ts";
 import { inferFunctionsManifest } from "@supabase/config/effect/io";
 import { Effect, FileSystem, Option, Path, Predicate, Result } from "effect";
 import { ChildProcessSpawner } from "effect/process";
@@ -420,7 +420,7 @@ export const start = Effect.fn("start")(function* (flags: StartFlags) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const posixPath = yield* Effect.provide(Path.Path, NodePath.layerPosix);
+  const posixPath = yield* Effect.provide(Path.Path, Platform.posixPathLayer);
   const runtimeInfo = yield* RuntimeInfo;
   // Threaded into every `dockerRemoveAll` teardown below — `--debug`
   // gates that function's `Pruned …:` stderr reports.
