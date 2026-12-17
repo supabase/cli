@@ -381,6 +381,32 @@
         "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
         "GET /v1/projects/abcdefghijklmnopqrst"
       ]
+    },
+    "get/text/ok": {
+      "exitCode": 0,
+      "stdout": "SSL is being enforced.\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/text/ok": {
+      "exitCode": 0,
+      "stdout": "SSL is being enforced.\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Enable SSL enforcement for database connections on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PUT /v1/projects/abcdefghijklmnopqrst/ssl-enforcement",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "update/text/no-consent": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmation required: Enable SSL enforcement for database connections (target: project abcdefghijklmnopqrst). This run can't ask because stdout is not a terminal. Nothing was changed.\nRe-run with --yes to confirm.\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
     }
   }
 }

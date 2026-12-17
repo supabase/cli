@@ -5,13 +5,13 @@ export const sslEnforcement: Scenario = {
   name: "ssl-enforcement",
   argv: ["ssl-enforcement"],
   cases: (["get", "update"] as const).flatMap((leaf) =>
-    (["json", "stream-json"] as const).flatMap((format) => {
+    (["json", "stream-json", "text"] as const).flatMap((format) => {
       const update = leaf === "update";
       const run = (
         name: string,
         args: string[],
         exitCode: number,
-        request: "ok" | "denied" | "none",
+        request: "ok" | "denied" | "none" | "project-only",
         stdout: ScenarioCase["format"] = format,
       ): ScenarioCase => ({
         name: `${leaf}/${format}/${name}`,
@@ -19,10 +19,9 @@ export const sslEnforcement: Scenario = {
         exitCode,
         args: [
           leaf,
-          "--output-format",
-          format,
+          ...(format === "text" ? [] : ["--output-format", format]),
           `--remote=${ref}`,
-          "--yes",
+          ...(name === "no-consent" ? [] : ["--yes"]),
           ...(name.includes("gate") ? [] : ["--experimental"]),
           ...(update && !["disable", "neither"].includes(name)
             ? ["--enable-db-ssl-enforcement"]
@@ -32,24 +31,32 @@ export const sslEnforcement: Scenario = {
         routes:
           request === "none"
             ? {}
-            : {
-                [`${update ? "PUT" : "GET"} /v1/projects/${ref}/ssl-enforcement`]: {
-                  required: true,
-                  status: request === "denied" ? 403 : 200,
-                  expectedRequestBody: update
-                    ? { requestedConfig: { database: name !== "disable" } }
-                    : undefined,
-                  body:
-                    request === "denied"
-                      ? { message: "Forbidden" }
-                      : {
-                          currentConfig: { database: name !== "disable" },
-                          appliedSuccessfully: true,
-                        },
+            : request === "project-only"
+              ? { [`GET /v1/projects/${ref}`]: { body: { ref, id: ref, name: "Fixture" } } }
+              : {
+                  [`${update ? "PUT" : "GET"} /v1/projects/${ref}/ssl-enforcement`]: {
+                    required: true,
+                    status: request === "denied" ? 403 : 200,
+                    expectedRequestBody: update
+                      ? { requestedConfig: { database: name !== "disable" } }
+                      : undefined,
+                    body:
+                      request === "denied"
+                        ? { message: "Forbidden" }
+                        : {
+                            currentConfig: { database: name !== "disable" },
+                            appliedSuccessfully: true,
+                          },
+                  },
+                  [`GET /v1/projects/${ref}`]: { body: { ref, id: ref, name: "Fixture" } },
                 },
-                [`GET /v1/projects/${ref}`]: { body: { ref, id: ref, name: "Fixture" } },
-              },
       });
+      if (format === "text") {
+        return [
+          run("ok", [], 0, "ok"),
+          ...(update ? [run("no-consent", [], 1, "project-only")] : []),
+        ];
+      }
       return [
         run("ok", [], 0, "ok"),
         run("denied", [], 1, "denied"),
