@@ -51,12 +51,11 @@ Use this topic for Edge Functions: creating, serving, deploying, and downloading
 
 ## When something fails
 
+- **"The local stack is not running."** Run `supabase start` in the project root the suggestion names, then start `serve` again in the background.
 - **A stack-backend startup error.** Read the message:
-  - "The local stack is not running." Run `supabase status`, then `supabase start`, then start `serve` again in the background.
   - "Standalone Functions instance ... is already active." Another standalone Functions session holds it. The CLI suggests stopping the stack before starting another session: ask the user, run `supabase stop`, then start `serve` again.
   - A Docker inspect error. Ask the user to start Docker.
   - "Enable edge_runtime in <config> before serving Functions." Ask the user before enabling `edge_runtime` in the config, then start `serve` again.
-- **"The local stack is not running." (legacy backend).** Run `supabase start` in the project root the suggestion names, then start `serve` again.
 - **A Docker error from `serve`.** Serve needs Docker: ask the user to start it. Deploy and download print "WARNING: Docker is not running" and fall back to server-side bundling on their own; if a Docker step fails while Docker is running, retry with `--use-api`.
 - **`serve` exits right after starting.** Read its log file for the runtime error, usually a syntax error or a failed import in a function. Fix it, then start again.
 - **A function returns 401.** Two checks can cause it: the runtime's JWT verification (on when `verify_jwt = true`, as in the `user` template) and the handler's own auth check. Read the response body and the serve log to see which one, then check the `withSupabase` auth option in `index.ts` for what the function expects: an `apikey` header with the publishable key, or a signed-in user's access token. Fix the caller. To make the function public, ask the user first, then change the check in `index.ts`, the `verify_jwt` setting in the config, or run `serve` with `--no-verify-jwt` for a local-only fix. On a hosted deploy, `--no-verify-jwt` changes the deployed config. `functions new --auth` cannot change an existing function.
