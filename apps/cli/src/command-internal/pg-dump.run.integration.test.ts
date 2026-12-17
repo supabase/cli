@@ -238,6 +238,28 @@ describe("managed pg_dump runner", () => {
     );
   });
 
+  it.live("excludes the unrestorable managed tables from the Stack data dump arguments", () => {
+    const fixture = stackFixture("\\unrestrict 123\n");
+    return streamPgDumpWithClient({
+      image: "unused",
+      script: "pg_dump --data-only",
+      env: { PGHOST: "127.0.0.1", PGPORT: "54322", PGUSER: "postgres", PGDATABASE: "postgres" },
+      onStdout: () => Effect.void,
+      client: { kind: "stack", stack: fixture.stack, command: "pg_dump", pin: selection.database },
+    }).pipe(
+      Effect.provide(fixture.layer),
+      Effect.tap(() =>
+        Effect.sync(() => {
+          const args = fixture.calls[0]?.args ?? [];
+          for (const table of ["storage.buckets_vectors", "storage.vector_indexes"]) {
+            expect(args).toContain(table);
+            expect(args[args.indexOf(table) - 1]).toBe("--exclude-table");
+          }
+        }),
+      ),
+    );
+  });
+
   it.live("preserves schema filtering while streaming through the Stack tool", () => {
     const fixture = stackFixture(
       'CREATE TABLE "public" (id integer);\nGRANT ALL ON TABLE "auth" TO "postgres";\n',

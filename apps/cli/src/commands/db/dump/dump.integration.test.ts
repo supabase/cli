@@ -27,6 +27,7 @@ vi.mock("node:net", (importOriginal) =>
 
 const reachableDirectHost = withReachableDirectHost(fixtureNet);
 
+import { stripAnsi } from "../../../../tests/helpers/ansi.ts";
 import { describeDbTargetSelection } from "../../../../tests/helpers/db-target-selection.ts";
 import { branchListApi } from "../../../../tests/helpers/remote-selection.ts";
 import { mockOutput, mockTty, processEnvLayer } from "../../../../tests/helpers/mocks.ts";
@@ -95,6 +96,12 @@ import { dbDump } from "./dump.handler.ts";
 import { stackBackendLayer } from "../../../command-internal/stack-backend.ts";
 import { StackApi } from "../../../command-internal/stack-api.ts";
 import { selection } from "../../../../tests/helpers/pins.ts";
+
+/** The `Dumped <kind> to <path>.` success lines on stderr, without styling. */
+const dumpedLines = (stderr: string): ReadonlyArray<string> =>
+  stripAnsi(stderr)
+    .split("\n")
+    .filter((line) => line.startsWith("Dumped "));
 
 const LOCAL_CONN: PgConnInput = {
   host: "127.0.0.1",
@@ -710,6 +717,41 @@ describe("db dump integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("names the dumped data and roles in the --dry-run --file message", () => {
+    const { layer, out } = setup({ isLocal: true });
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dataFile = path.join(tmp.current, "data.sql");
+      yield* dbDump(
+        flags({ dryRun: true, dataOnly: Option.some(true), file: Option.some(dataFile) }),
+      );
+      const rolesFile = path.join(tmp.current, "roles.sql");
+      yield* dbDump(
+        flags({ dryRun: true, roleOnly: Option.some(true), file: Option.some(rolesFile) }),
+      );
+      expect(dumpedLines(out.stderrText)).toEqual([
+        `Dumped data to ${dataFile}.`,
+        `Dumped roles to ${rolesFile}.`,
+      ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("excludes the tables postgres cannot restore from the --data-only script", () => {
+    const { layer, out } = setup({ isLocal: true });
+    return Effect.gen(function* () {
+      yield* dbDump(flags({ dryRun: true, dataOnly: Option.some(true) }));
+      for (const table of [
+        "auth.schema_migrations",
+        "storage.migrations",
+        "supabase_functions.migrations",
+        "storage.buckets_vectors",
+        "storage.vector_indexes",
+      ]) {
+        expect(out.stdoutText).toContain(`    --exclude-table "${table}" \\\n`);
+      }
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("treats an explicit --file '' as stdout on --dry-run", () => {
     const { layer, out, docker } = setup({ isLocal: true });
     return Effect.gen(function* () {
@@ -771,6 +813,21 @@ describe("db dump integration", () => {
     return Effect.gen(function* () {
       yield* dbDump(flags({ dataOnly: Option.some(true), useCopy: true }));
       expect(docker.lastOpts?.env["EXTRA_FLAGS"]).toBeUndefined();
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("reports the dumped data and roles paths after a --file run", () => {
+    const { layer, out } = setup({ isLocal: true, stdout: "INSERT INTO ...;\n" });
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dataFile = path.join(tmp.current, "data-out.sql");
+      yield* dbDump(flags({ dataOnly: Option.some(true), file: Option.some(dataFile) }));
+      const rolesFile = path.join(tmp.current, "roles-out.sql");
+      yield* dbDump(flags({ roleOnly: Option.some(true), file: Option.some(rolesFile) }));
+      expect(dumpedLines(out.stderrText)).toEqual([
+        `Dumped data to ${dataFile}.`,
+        `Dumped roles to ${rolesFile}.`,
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
