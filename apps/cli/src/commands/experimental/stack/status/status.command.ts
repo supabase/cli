@@ -8,6 +8,7 @@ import { stackStatus } from "./status.handler.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const stackStatusConfig = {
   stack: Flag.String("stack").pipe(
@@ -29,6 +30,14 @@ export const stackStatusConfig = {
 export type StackStatusFlags = CliCommand.Command.Config.Infer<typeof stackStatusConfig>;
 
 export const stackStatusCommand = Command.make("status", stackStatusConfig).pipe(
+  withSearchHints({
+    intents: [
+      "check whether a named stack is ready",
+      "export local URLs and keys to a .env file",
+      "see if a stack drifted from its config",
+    ],
+    keywords: ["readiness", "drift", "endpoints", "dotenv", "env", "keys"],
+  }),
   Command.withDescription("Show the state of a managed local Supabase stack."),
   Command.withShortDescription("Show stack status"),
   Command.withExamples([

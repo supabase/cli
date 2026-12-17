@@ -20,6 +20,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { postgresConfigDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
  * CSV-splits each occurrence into config keys, failing at parse time with a diagnostic
@@ -42,6 +43,10 @@ const config = {
 export type PostgresConfigDeleteFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const postgresConfigDeleteCommand = Command.make("delete", config).pipe(
+  withSearchHints({
+    intents: ["reset postgres parameters to defaults", "remove custom postgres settings"],
+    keywords: ["revert", "reset to default"],
+  }),
   Command.withDescription("Delete specific Postgres database config overrides."),
   Command.withShortDescription("Delete Postgres database config overrides"),
   withPermissions(

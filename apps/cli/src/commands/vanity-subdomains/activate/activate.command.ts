@@ -19,6 +19,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { vanitySubdomainsActivate } from "./activate.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -35,6 +36,14 @@ const config = {
 export type VanitySubdomainsActivateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const vanitySubdomainsActivateCommand = Command.make("activate", config).pipe(
+  withSearchHints({
+    intents: [
+      "claim a vanity subdomain for my project",
+      "switch the project URL to a friendly name under supabase.co",
+      "use my chosen subdomain name",
+    ],
+    keywords: ["claim"],
+  }),
   Command.withDescription(
     "Activate a vanity subdomain for your Supabase project. This reconfigures your Supabase project to respond to requests on your vanity subdomain. After the vanity subdomain is activated, your project's auth services will no longer function on the {project-ref}.{supabase-domain} hostname.",
   ),

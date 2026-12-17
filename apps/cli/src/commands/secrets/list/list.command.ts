@@ -29,6 +29,7 @@ import { managementApiRuntime } from "../../../command-internal/management-api-r
 import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { secretsList } from "./list.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -63,6 +64,14 @@ export const secretsListDelivery = {
 };
 
 export const secretsListCommand = Command.make("list", config).pipe(
+  withSearchHints({
+    intents: [
+      "show which secrets exist in the project",
+      "see the names of my function environment variables",
+      "check if a secret is already set",
+    ],
+    keywords: ["env list"],
+  }),
   withSidebar({ title: "List all secrets" }),
   Command.withDescription("List all secrets in the linked project."),
   Command.withShortDescription("List all secrets on Supabase"),

@@ -28,6 +28,7 @@ import type * as CliCommand from "effect/cli/Command";
 import { services } from "./services.handler.ts";
 import { servicesRuntimeLayer } from "./services.layers.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {};
 export type ServicesFlags = CliCommand.Command.Config.Infer<typeof config>;
@@ -65,6 +66,14 @@ export const servicesDelivery = {
 };
 
 export const servicesCommand = Command.make("services", config).pipe(
+  withSearchHints({
+    intents: [
+      "see which versions of postgres, auth and other services I run",
+      "compare local and remote service versions",
+      "check image versions of the stack",
+    ],
+    keywords: ["versions", "images", "version"],
+  }),
   withSidebar({ category: "services" }),
   Command.withDescription("Show versions of all Supabase services."),
   Command.withShortDescription("Show versions of all Supabase services"),
