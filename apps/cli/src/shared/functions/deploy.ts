@@ -74,6 +74,8 @@ import {
 import { loadFunctionsCliConfig, type FunctionsLocalConfigLoader } from "./functions-config.ts";
 import { FunctionsApiStatusError, FunctionsApiTransportError } from "./functions-api.errors.ts";
 import { ambientEnvironment } from "../config/cli-config-provider.layer.ts";
+import { createHash } from "node:crypto";
+import { posix } from "node:path";
 
 const COMPRESSED_ESZIP_MAGIC = "EZBR";
 const DEPLOY_RATE_LIMIT_MAX_RETRIES = 8;
@@ -1202,6 +1204,36 @@ function createSourceMetadata(
   };
 }
 
+async function calculateSourceChecksum(metadata: SourceDeployMetadata, files: File[]) {
+  const fnRoot = posix.dirname(metadata.entrypoint_path);
+  const fnRelative = (path: string) => posix.relative(fnRoot, path);
+  const sha256 = (bytes: string | Uint8Array<ArrayBufferLike>) =>
+    createHash("sha256").update(bytes).digest("hex");
+
+  const parsedMeta = {
+    ...metadata,
+    entrypoint_path: fnRelative(metadata.entrypoint_path),
+    import_map_path: !!metadata.import_map_path ? fnRelative(metadata.import_map_path) : undefined,
+  };
+
+  let filesChecksums = [];
+  for (const file of files) {
+    filesChecksums.push({
+      filename: fnRelative(file.name),
+      sha256: sha256(await file.bytes()),
+    });
+  }
+
+  filesChecksums.sort((a, b) => (a.filename < b.filename ? -1 : a.filename > b.filename ? 1 : 0));
+
+  const sourceInfo = {
+    metadata: sha256(JSON.stringify(parsedMeta)),
+    files: filesChecksums,
+  };
+
+  return sha256(JSON.stringify(sourceInfo));
+}
+
 function createBundledMetadata(
   path: Path.Path,
   config: ResolvedDeployFunctionConfig,
@@ -1754,6 +1786,7 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
       ),
     ),
   );
+
   const response = yield* rateLimitedRequest(
     `deploying function ${config.slug}`,
     apiMaxRetries,
