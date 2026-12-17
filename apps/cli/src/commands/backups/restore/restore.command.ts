@@ -38,7 +38,8 @@ export const backupsRestoreDelivery = {
   handler: backupsRestore,
   resolveProject: Effect.fnUntraced(function* (flags: BackupsRestoreFlags) {
     const resolve = resolveProjectTarget(flags);
-    // The legacy text renderer left machine errors to the root, without target metadata.
+    // A legacy -o override can select text locally while the root still writes a machine error.
+    // Keep the resolved target out of that envelope, as it was before managed delivery.
     return yield* (yield* Output).format === "text"
       ? resolve.pipe(
           Effect.updateContext((context: Context.Context<Effect.Services<typeof resolve>>) =>
