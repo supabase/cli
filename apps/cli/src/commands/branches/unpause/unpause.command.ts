@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { Argument, Command } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
 
@@ -7,9 +8,9 @@ import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { branchPrompt } from "../branches.prompt.ts";
 import { branchRef } from "../../../command-internal/branch-ref.resolver.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
-import { managementApiRuntimeLayer } from "../../../command-internal/management-api-runtime.layer.ts";
-import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
+import { withManagedHandler } from "../../../command-internal/command-executor.ts";
+import { managementApiRuntime } from "../../../command-internal/management-api-runtime.layer.ts";
+import { resolveProjectTarget } from "../../../command-internal/target/resolve-project-target.ts";
 import { branchesUnpause } from "./unpause.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
@@ -25,6 +26,14 @@ const config = {
 } as const;
 
 export type BranchesUnpauseFlags = CliCommand.Command.Config.Infer<typeof config>;
+
+export const branchesUnpauseDeclaration = {
+  config,
+  output: Schema.Struct({}),
+  handler: branchesUnpause,
+  resolveProject: (flags: BranchesUnpauseFlags) => resolveProjectTarget(flags, { parent: true }),
+  hooks: { onV3ResultEncode: () => "" },
+};
 
 export const branchesUnpauseCommand = Command.make("unpause", config).pipe(
   withSearchHints({
@@ -47,9 +56,9 @@ export const branchesUnpauseCommand = Command.make("unpause", config).pipe(
       linkedProjectCache,
     ),
   ),
-  Command.withHandler((flags) =>
-    branchesUnpause(flags).pipe(withCommandTelemetry({ flags }), withJsonErrorHandling),
-  ),
-  Command.provide(managementApiRuntimeLayer(["branches", "unpause"])),
+  withManagedHandler({
+    ...branchesUnpauseDeclaration,
+    runtime: managementApiRuntime(["branches", "unpause"]),
+  }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
 );

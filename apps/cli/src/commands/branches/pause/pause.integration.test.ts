@@ -19,7 +19,7 @@ import { describeHostedConsent } from "../../../../tests/helpers/hosted-consent.
 import { assertPermissionDrift } from "../../../../tests/helpers/permission-drift.ts";
 import { realLinkedProjectCache } from "../../../../tests/helpers/permission-real-layers.ts";
 import type { BranchesPauseFlags } from "./pause.command.ts";
-import { branchesPause } from "./pause.handler.ts";
+import { runBranchesPause } from "./pause.test-helper.ts";
 import { YesFlag } from "../../../command-internal/global-flags.ts";
 import { TargetPolicy } from "../../../command-internal/target/target-policy.ts";
 
@@ -176,7 +176,7 @@ describe("branches pause integration", () => {
   it.effect("pauses a branch when given a project-ref pattern (skips lookup)", () => {
     const { layer, api } = setup();
     return Effect.gen(function* () {
-      yield* branchesPause({ ...baseFlags, name: Option.some(BRANCH_REF) });
+      yield* runBranchesPause({ ...baseFlags, name: Option.some(BRANCH_REF) });
       const post = api.requests.find((r) => r.method === "POST");
       expect(post?.url).toContain(`/v1/projects/${BRANCH_REF}/pause`);
       expect(api.requests.find((r) => r.method === "GET")).toBeUndefined();
@@ -187,7 +187,7 @@ describe("branches pause integration", () => {
   it.effect("resolves a UUID via V1GetABranchConfig and then pauses", () => {
     const { layer, api } = setup();
     return Effect.gen(function* () {
-      yield* branchesPause({ ...baseFlags, name: Option.some(BRANCH_UUID) });
+      yield* runBranchesPause({ ...baseFlags, name: Option.some(BRANCH_UUID) });
       expect(api.requests.some((r) => r.method === "GET" && r.url.includes("/v1/branches/"))).toBe(
         true,
       );
@@ -205,7 +205,7 @@ describe("branches pause integration", () => {
   it.effect("resolves a plain name via the project's branches endpoint", () => {
     const { layer, api } = setup();
     return Effect.gen(function* () {
-      yield* branchesPause({ ...baseFlags, name: Option.some("feat-x") });
+      yield* runBranchesPause({ ...baseFlags, name: Option.some("feat-x") });
       expect(
         api.requests.some((r) => r.url.includes(`/v1/projects/${VALID_REF}/branches/feat-x`)),
       ).toBe(true);
@@ -223,7 +223,7 @@ describe("branches pause integration", () => {
   it.effect("does not emit anything on stdout/stderr on success", () => {
     const { layer, out } = setup();
     return Effect.gen(function* () {
-      yield* branchesPause({ ...baseFlags, name: Option.some(BRANCH_REF) });
+      yield* runBranchesPause({ ...baseFlags, name: Option.some(BRANCH_REF) });
       expect(out.stdoutText).toBe("");
       expect(out.stderrText).toBe(unverifiedTargetBanner() + confirmed);
     }).pipe(Effect.provide(layer));
@@ -233,7 +233,7 @@ describe("branches pause integration", () => {
     const { layer } = setup({ pauseStatus: 500 });
     return Effect.gen(function* () {
       const exit = yield* Effect.exit(
-        branchesPause({ ...baseFlags, name: Option.some(BRANCH_REF) }),
+        runBranchesPause({ ...baseFlags, name: Option.some(BRANCH_REF) }),
       );
       expect(Exit.isFailure(exit)).toBe(true);
       if (Exit.isFailure(exit)) {
@@ -247,7 +247,7 @@ describe("branches pause integration", () => {
   it.effect("writes linked-project cache and telemetry state on success", () => {
     const { layer, telemetry, cache } = setupTracked();
     return Effect.gen(function* () {
-      yield* branchesPause({ ...baseFlags, name: Option.some(BRANCH_REF) });
+      yield* runBranchesPause({ ...baseFlags, name: Option.some(BRANCH_REF) });
       expect(telemetry.flushed).toBe(true);
       expect(cache.cached).toBe(true);
     }).pipe(Effect.provide(layer));
@@ -277,7 +277,7 @@ describe("branches pause integration", () => {
         const cachePath = `${tempRoot.current}/supabase/.temp/linked-project.json`;
         expect(yield* fs.exists(cachePath)).toBe(false);
 
-        yield* branchesPause(baseFlags);
+        yield* runBranchesPause(baseFlags);
 
         expect(sequence(api.requests)).toEqual([
           `GET ${API}/v1/projects`,
@@ -304,7 +304,7 @@ describe("branches pause integration", () => {
       tty: mockTty({ stdinIsTty: true }),
     });
     return Effect.gen(function* () {
-      yield* branchesPause({ ...baseFlags, name: Option.some("") });
+      yield* runBranchesPause({ ...baseFlags, name: Option.some("") });
 
       expect(sequence(api.requests)).toEqual([
         `GET ${API}/v1/projects/${VALID_REF}/branches`,
@@ -317,5 +317,5 @@ describe("branches pause integration", () => {
 
 describeHostedConsent("branches pause", {
   api: apiOptions({}),
-  invoke: () => ({ run: branchesPause({ ...baseFlags, name: Option.some(BRANCH_REF) }) }),
+  invoke: () => ({ run: runBranchesPause({ ...baseFlags, name: Option.some(BRANCH_REF) }) }),
 });

@@ -13,6 +13,7 @@ import { login } from "./association.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
 import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
+import { branchesSelector, branchesSelectorFailures } from "./branches-selector.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
@@ -180,6 +181,18 @@ for (const scenario of scenarios) {
             expect(end).toBe("");
             expect(extra).toBeUndefined();
             expect(normalizeStdout(testCase.format, actual.stdout)).toBe(`${error}\n`);
+          } else if (
+            (scenario === branchesSelector &&
+              testCase.name === `update/${testCase.format}/403/yaml`) ||
+            (scenario === branchesSelectorFailures && !testCase.name.endsWith("/pretty"))
+          ) {
+            // Mixed-format errors now include the same target as plain errors.
+            const target =
+              '{"kind":"linked","project_ref":"bbbbbbbbbbbbbbbbbbbb","environment":"unverified"}';
+            const normalized = (stdout: string) => normalizeStdout(testCase.format, stdout);
+            expect(normalized(actual.stdout)).toBe(
+              normalized(expected.stdout).replace(/^\{/, `{"target":${target},`),
+            );
           } else if (
             (scenario === networkBansGet &&
               /^(json|stream-json)\/(mixed-denied|raw-env|env-denied)$/.test(testCase.name)) ||
