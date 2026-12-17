@@ -29,6 +29,7 @@ import {
 } from "effect";
 
 import { envValue } from "../config/env-option.ts";
+import { untilTerminating } from "../runtime/process-control.layer.ts";
 import { Tty } from "../runtime/tty.service.ts";
 import { CommandTarget } from "./command-target.service.ts";
 import { CONTEXT_CANCELED_MESSAGE, NonInteractiveError, StdoutClosedError } from "./errors.ts";
@@ -115,20 +116,23 @@ const stdioError = (stream: "stdout" | "stderr", cause: unknown) =>
 
 /* Node can return from a write the pipe has not taken yet, and only the write's callback hears
    whether it landed. Waiting on it lets a reader that closes meanwhile fail this write rather than
-   a later one that may never come. Bun leaves nothing queued, so this returns at once there. */
+   a later one that may never come. Like the exit flush, a terminating run stops waiting. Bun leaves
+   nothing queued, so this returns at once there. */
 const delivered = (stream: "stdout" | "stderr") =>
   Effect.suspend(() =>
     process[stream].writableLength === 0
       ? Effect.void
-      : Effect.callback<void, PlatformError.PlatformError>((resume) => {
-          process[stream].write("", (error) =>
-            resume(
-              error
-                ? Effect.fail(stdioError(stream, process[stream].errored ?? error))
-                : Effect.void,
-            ),
-          );
-        }),
+      : untilTerminating(
+          Effect.callback<void, PlatformError.PlatformError>((resume) => {
+            process[stream].write("", (error) =>
+              resume(
+                error
+                  ? Effect.fail(stdioError(stream, process[stream].errored ?? error))
+                  : Effect.void,
+              ),
+            );
+          }),
+        ),
   );
 
 /* Keyed by the Stdio service so output layers sharing one skip a stream any of them saw close.

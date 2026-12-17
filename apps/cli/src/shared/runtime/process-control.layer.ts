@@ -36,34 +36,33 @@ const awaitSignal = (signals: ReadonlyArray<CliProcessSignal> = defaultSignals) 
 // `process.exit` drops output still queued for a pipe whose reader is behind. A zero-length write
 // calls back once everything queued before it is written, or fails once the reader has gone.
 const flushed = (stream: NodeJS.WriteStream) =>
-  stream.writableLength === 0 || stream.destroyed
-    ? Effect.void
-    : Effect.callback<void>((resume) => {
-        const done = () => resume(Effect.void);
-        stream.once("error", done);
-        stream.write("", done);
-        return Effect.sync(() => stream.off("error", done));
-      });
-
-// A terminating run skips the flush, and a signal gives up on it: the held signals no longer end
-// the process, so a reader that never drains would otherwise keep it alive.
-const flushStdio = Effect.suspend(() =>
-  terminating
-    ? Effect.void
-    : Effect.raceFirst(
-        Effect.all([flushed(process.stdout), flushed(process.stderr)], {
-          concurrency: "unbounded",
+  Effect.suspend(() =>
+    stream.writableLength === 0 || stream.destroyed
+      ? Effect.void
+      : Effect.callback<void>((resume) => {
+          const done = () => resume(Effect.void);
+          stream.once("error", done);
+          stream.write("", done);
+          return Effect.sync(() => stream.off("error", done));
         }),
-        awaitSignal(),
-      ),
+  );
+
+/** Skipped once the run is terminating and abandoned on a signal: the held signals no longer end
+ * the process, so a wait on a pipe reader that never drains would otherwise keep it alive. */
+export const untilTerminating = <E>(effect: Effect.Effect<void, E>) =>
+  Effect.suspend(() =>
+    terminating ? Effect.void : Effect.raceFirst(effect, Effect.asVoid(awaitSignal())),
+  );
+
+const flushStdio = untilTerminating(
+  Effect.all([flushed(process.stdout), flushed(process.stderr)], { concurrency: "unbounded" }),
 );
 
 /**
  * Under Node, a write that meets a closed pipe can report EPIPE on the stream after the write
  * returned, when nothing listens, and an unheard stream error kills the process. With these
  * listeners, a closed stdout fails the write waiting on it or the next one (`StdoutClosedError`),
- * and a closed stderr only
- * drops diagnostics, including raw writes (`--debug`, warnings) that bypass the output layer.
+ * and a closed stderr only drops diagnostics, including raw writes that bypass the output layer.
  */
 export const keepClosedPipesNonFatal = () => {
   process.stdout.on("error", () => {});

@@ -33,10 +33,12 @@ Effect.runPromise(program.pipe(Effect.provide([processControlLayer, NodeServices
 // Like `runCli`, the writer holds SIGINT and SIGTERM until it exits, so only the flush can give up.
 // Direct writes (clack, `--debug`) skip the output layer's wait for delivery, so they are what can
 // still be queued at exit, whatever the pipe's capacity. MODE "held" takes the signal while still
-// working before exit; "both" leaves stderr queued too.
+// working, then writes a last message through the output layer, as `functions serve` does on
+// shutdown; "write" takes it while that message waits for delivery; "both" leaves stderr queued too.
 const stalledWriter = `import { NodeServices } from "@effect/platform-node";
 import { writeSync } from "node:fs";
-import { Effect } from "effect";
+import { Effect, Stdio } from "effect";
+import { writeStdio } from ${outputLayerPath};
 import { ProcessControl } from ${servicePath};
 import { processControlLayer } from ${layerPath};
 const fill = (stream) => {
@@ -44,12 +46,14 @@ const fill = (stream) => {
 };
 const mode = process.env.MODE;
 const program = Effect.gen(function* () {
+  const stdio = yield* Stdio.Stdio;
   const control = yield* ProcessControl;
   yield* control.holdSignals(["SIGINT", "SIGTERM"]);
   fill("stdout");
   if (mode === "both") fill("stderr");
   writeSync(3, "ready " + process.pid + "\\n");
   if (mode === "held") yield* Effect.sleep("1 second");
+  if (mode === "held" || mode === "write") yield* writeStdio(stdio, "stdout", "stopped\\n");
   yield* control.exit(0);
 }).pipe(Effect.scoped);
 Effect.runPromise(program.pipe(Effect.provide([processControlLayer, NodeServices.layer])));`;
@@ -148,6 +152,7 @@ describe("processControlLayer exit", () => {
   it.live.each([
     { mode: "after", when: "during the exit flush" },
     { mode: "held", when: "while held after the command" },
+    { mode: "write", when: "while an output write waits" },
     { mode: "both", when: "while stdout and stderr both wait" },
   ])(
     "exits on one signal $when, past a reader that never drains (node)",
