@@ -509,12 +509,17 @@ function generateSymmetricJwt(secret: string, role: string) {
   return `${data}.${signature}`;
 }
 
-function generateAsymmetricJwt(signingKey: SigningKeyJwk, role: string, now: number) {
-  return signJwtWithJwk(
-    toJsonWebKey(signingKey),
-    jwtPayload(role, Math.floor(now / 1000) + 60 * 60 * 24 * 365 * 10),
+const generateAsymmetricJwt = (signingKey: SigningKeyJwk, role: string) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    Effect.try({
+      try: () =>
+        signJwtWithJwk(
+          toJsonWebKey(signingKey),
+          jwtPayload(role, Math.floor(now / 1000) + 60 * 60 * 24 * 365 * 10),
+        ),
+      catch: nativeFailure,
+    }),
   );
-}
 
 function parseSigningKeys(content: string): ReadonlyArray<SigningKeyJwk> {
   const decoded = JSON.parse(content);
@@ -601,13 +606,13 @@ const resolveLocalAuthArtifacts = Effect.fn("functions.serve.resolveLocalAuthArt
   const anonKey =
     auth.anon_key === undefined || auth.anon_key.length === 0
       ? firstSigningKey !== undefined
-        ? generateAsymmetricJwt(firstSigningKey, "anon", yield* Clock.currentTimeMillis)
+        ? yield* generateAsymmetricJwt(firstSigningKey, "anon")
         : generateSymmetricJwt(jwtSecret, "anon")
       : auth.anon_key;
   const serviceRoleKey =
     auth.service_role_key === undefined || auth.service_role_key.length === 0
       ? firstSigningKey !== undefined
-        ? generateAsymmetricJwt(firstSigningKey, "service_role", yield* Clock.currentTimeMillis)
+        ? yield* generateAsymmetricJwt(firstSigningKey, "service_role")
         : generateSymmetricJwt(jwtSecret, "service_role")
       : auth.service_role_key;
   const shouldUseJwtSecretFallback = signingKeysPath.length === 0;
