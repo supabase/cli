@@ -1032,10 +1032,10 @@ function assertLinePreservation(
       if (foundIndex === -1) {
         throw new Error(
           `expected a replaced line matching prefix ${JSON.stringify(prefix)}` +
-            (commentSuffix === undefined
-              ? ""
-              : ` and trailing comment ${JSON.stringify(commentSuffix)}`) +
-            ` at or after output line ${pointer}, found none in ${JSON.stringify(outputLines)}`,
+          (commentSuffix === undefined
+            ? ""
+            : ` and trailing comment ${JSON.stringify(commentSuffix)}`) +
+          ` at or after output line ${pointer}, found none in ${JSON.stringify(outputLines)}`,
         );
       }
       pointer = foundIndex + 1;
@@ -1047,8 +1047,8 @@ function assertLinePreservation(
     if (foundIndex === -1) {
       throw new Error(
         `expected untouched source line ${JSON.stringify(line.text)} to survive verbatim, in ` +
-          `order, at or after output line ${pointer} — byte preservation violated (output: ` +
-          `${JSON.stringify(outputLines)})`,
+        `order, at or after output line ${pointer} — byte preservation violated (output: ` +
+        `${JSON.stringify(outputLines)})`,
       );
     }
     pointer = foundIndex + 1;
@@ -1114,7 +1114,7 @@ describe("applyConfigEdits (toml): randomized property test", () => {
         if (outcome.kind === "refused") {
           throw new Error(
             `expected zero refusals, got "${outcome.refusal.reason}" at path ` +
-              `${JSON.stringify(outcome.refusal.path)}: ${outcome.refusal.detail}`,
+            `${JSON.stringify(outcome.refusal.path)}: ${outcome.refusal.detail}`,
           );
         }
 
@@ -1353,6 +1353,36 @@ port = 1
       applyConfigEdits(source, "json", [{ path: ["functions", "a"], remove: true }]),
     );
     expect(text).toBe(`{ "functions": { /* b is the billing fn */ "b": { "enabled": true } } }\n`);
+  });
+
+  test("keeps a comment that touches the table above, when removing the table below it", () => {
+    const source = `[functions.other]
+enabled = true
+# static_files = [ "./functions/other/*.html" ]
+[functions.hello]
+verify_jwt = true
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`[functions.other]
+enabled = true
+# static_files = [ "./functions/other/*.html" ]
+`);
+  });
+
+  test("keeps a comment that describes the parent table, when removing a child table", () => {
+    const source = `[functions]
+# Each function gets its own table below.
+[functions.hello]
+verify_jwt = true
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`[functions]
+# Each function gets its own table below.
+`);
   });
 
   test("removes the only property of a one-line object that has a trailing comma", () => {
