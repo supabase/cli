@@ -687,12 +687,13 @@ export const make = Effect.fn("Orchestrator.make")(function* <Entry extends Regi
     const entry = entries.get(blocker);
     const registered = (yield* Ref.get(registry)).get(blocker);
     const kind = registered?.service ?? "unregistered";
-    const now = yield* Clock.monotonicTimeNanos;
-    const age = (since: bigint) => `${(Number(now - since) / 1e9).toFixed(1)}s`;
+    // Read before the clock, so a step recorded in between can never show a negative age.
     const step =
       entry?.phase === "preparing" && registered !== undefined
         ? yield* registered.core.prepareStep
         : undefined;
+    const now = yield* Clock.monotonicTimeNanos;
+    const age = (since: bigint) => `${(Number(now - since) / 1e9).toFixed(1)}s`;
     const detail =
       entry === undefined
         ? `${kind}, no phase recorded`

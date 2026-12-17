@@ -903,6 +903,7 @@ const prepareOrResolve = Effect.fn("ArtifactStore.prepareOrResolve")(function* (
   resolved: ResolvedGeneration,
   onProgress?: (state: "downloading" | "preparing") => void,
 ): Effect.fn.Return<PreparedArtifact, ArtifactStoreError, HttpClient.HttpClient> {
+  yield* enterPrepareStep(`artifact cache check ${request.key}`);
   yield* ensureDirectory(fs, path, resolved.keyRoot, cacheRoot);
   const hit = yield* checkHit(fs, path, cacheRoot, request, resolved);
   if (Option.isSome(hit)) return hit.value;

@@ -934,6 +934,7 @@ export const makeDatabase = (
       function* (input: PinnedDatabaseConfig) {
         yield* enterPrepareStep("database data reuse check");
         yield* checkReuse(input.pin.upstreamVersion);
+        yield* enterPrepareStep("database artifact setup");
         yield* prepareArtifact(input);
       },
       Effect.mapError((cause) => errorFor("prepare", cause)),

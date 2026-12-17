@@ -373,7 +373,14 @@ export const makeService = <Config>(
       const prepared = yield* (definition.prepare?.(launchConfig) ?? Effect.void).pipe(
         Effect.provideService(PrepareStepReporter, (step) =>
           Clock.monotonicTimeNanos.pipe(
-            Effect.flatMap((since) => Ref.set(prepareStep, { generation, step, since })),
+            // A late, already-stopped generation never replaces its successor's step.
+            Effect.flatMap((since) =>
+              Ref.update(prepareStep, (last) =>
+                last !== undefined && last.generation > generation
+                  ? last
+                  : { generation, step, since },
+              ),
+            ),
           ),
         ),
         Effect.ensuring(
