@@ -1032,10 +1032,10 @@ function assertLinePreservation(
       if (foundIndex === -1) {
         throw new Error(
           `expected a replaced line matching prefix ${JSON.stringify(prefix)}` +
-            (commentSuffix === undefined
-              ? ""
-              : ` and trailing comment ${JSON.stringify(commentSuffix)}`) +
-            ` at or after output line ${pointer}, found none in ${JSON.stringify(outputLines)}`,
+          (commentSuffix === undefined
+            ? ""
+            : ` and trailing comment ${JSON.stringify(commentSuffix)}`) +
+          ` at or after output line ${pointer}, found none in ${JSON.stringify(outputLines)}`,
         );
       }
       pointer = foundIndex + 1;
@@ -1047,8 +1047,8 @@ function assertLinePreservation(
     if (foundIndex === -1) {
       throw new Error(
         `expected untouched source line ${JSON.stringify(line.text)} to survive verbatim, in ` +
-          `order, at or after output line ${pointer} — byte preservation violated (output: ` +
-          `${JSON.stringify(outputLines)})`,
+        `order, at or after output line ${pointer} — byte preservation violated (output: ` +
+        `${JSON.stringify(outputLines)})`,
       );
     }
     pointer = foundIndex + 1;
@@ -1114,7 +1114,7 @@ describe("applyConfigEdits (toml): randomized property test", () => {
         if (outcome.kind === "refused") {
           throw new Error(
             `expected zero refusals, got "${outcome.refusal.reason}" at path ` +
-              `${JSON.stringify(outcome.refusal.path)}: ${outcome.refusal.detail}`,
+            `${JSON.stringify(outcome.refusal.path)}: ${outcome.refusal.detail}`,
           );
         }
 
@@ -1178,6 +1178,40 @@ port = 54322
 `);
     expect(done).toEqual([{ path: ["functions", "hello"], action: "removed", createdTables: [] }]);
   });
+
+  test("keeps the `#:schema` directive when removing the first table", () => {
+    const source = `#:schema https://supabase.com/schemas/config/v1.json
+[functions.hello]
+enabled = true
+[db]
+port = 54322
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`#:schema https://supabase.com/schemas/config/v1.json
+[db]
+port = 54322
+`);
+  });
+
+  test("removes the heading comment of the first table but keeps the `#:schema` directive", () => {
+    const source = `#:schema https://supabase.com/schemas/config/v1.json
+# The hello function
+[functions.hello]
+enabled = true
+[db]
+port = 54322
+`;
+    const { text } = applied(
+      applyConfigEdits(source, "toml", [{ path: ["functions", "hello"], remove: true }]),
+    );
+    expect(text).toBe(`#:schema https://supabase.com/schemas/config/v1.json
+[db]
+port = 54322
+`);
+  });
+
 
   test("removes a key written as a dotted key or an inline table", () => {
     const source = `[functions]
