@@ -291,7 +291,8 @@ const killOnTimeout =
       ),
     );
 
-describe("stdinLayer over fd 0", () => {
+// The fixtures need a POSIX shell and `fcntl` to make fd 0 non-blocking.
+describe.skipIf(process.platform === "win32")("stdinLayer over fd 0", () => {
   it.live.each(["bun", "node"] as const)(
     "waits out a non-blocking fd 0 until the answer lands (%s)",
     (runtime) =>

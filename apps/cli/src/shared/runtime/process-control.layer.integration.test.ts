@@ -34,26 +34,30 @@ Effect.runPromise(program.pipe(Effect.provide([processControlLayer, NodeServices
 // Direct writes (clack, `--debug`) skip the output layer's wait for delivery, so they are what can
 // still be queued at exit, whatever the pipe's capacity. MODE "held" takes the signal while still
 // working, then writes a last message through the output layer, as `functions serve` does on
-// shutdown; "write" takes it while that message waits for delivery; "both" leaves stderr queued too.
+// shutdown; "write" and "drain" take it while that message waits on the pipe; "both" leaves stderr
+// queued too. "held" and "drain" fill stdout past the high-water mark, so the message waits for
+// `drain` rather than for its delivery.
 const stalledWriter = `import { NodeServices } from "@effect/platform-node";
 import { writeSync } from "node:fs";
 import { Effect, Stdio } from "effect";
 import { writeStdio } from ${outputLayerPath};
 import { ProcessControl } from ${servicePath};
 import { processControlLayer } from ${layerPath};
-const fill = (stream) => {
-  while (process[stream].writableLength === 0) process[stream].write("x".repeat(4096));
+const fill = (stream, pastHighWaterMark) => {
+  const chunk = "x".repeat(4096);
+  if (pastHighWaterMark) while (process[stream].write(chunk));
+  else while (process[stream].writableLength === 0) process[stream].write(chunk);
 };
 const mode = process.env.MODE;
 const program = Effect.gen(function* () {
   const stdio = yield* Stdio.Stdio;
   const control = yield* ProcessControl;
   yield* control.holdSignals(["SIGINT", "SIGTERM"]);
-  fill("stdout");
-  if (mode === "both") fill("stderr");
+  fill("stdout", mode === "held" || mode === "drain");
+  if (mode === "both") fill("stderr", false);
   writeSync(3, "ready " + process.pid + "\\n");
   if (mode === "held") yield* Effect.sleep("1 second");
-  if (mode === "held" || mode === "write") yield* writeStdio(stdio, "stdout", "stopped\\n");
+  if (mode !== "after" && mode !== "both") yield* writeStdio(stdio, "stdout", "stopped\\n");
   yield* control.exit(0);
 }).pipe(Effect.scoped);
 Effect.runPromise(program.pipe(Effect.provide([processControlLayer, NodeServices.layer])));`;
@@ -89,7 +93,8 @@ const program = Effect.gen(function* () {
 });
 Effect.runPromise(program.pipe(Effect.provide(NodeServices.layer)));`;
 
-describe("processControlLayer exit", () => {
+// The fixtures need a POSIX shell, pipes held by `sh`, and a catchable SIGTERM.
+describe.skipIf(process.platform === "win32")("processControlLayer exit", () => {
   it.live.each(["bun", "node"] as const)(
     "delivers output queued for a slow pipe reader before exiting (%s)",
     (runtime) =>
@@ -152,7 +157,8 @@ describe("processControlLayer exit", () => {
   it.live.each([
     { mode: "after", when: "during the exit flush" },
     { mode: "held", when: "while held after the command" },
-    { mode: "write", when: "while an output write waits" },
+    { mode: "write", when: "while an output write waits for delivery" },
+    { mode: "drain", when: "while an output write waits for drain" },
     { mode: "both", when: "while stdout and stderr both wait" },
   ])(
     "exits on one signal $when, past a reader that never drains (node)",
