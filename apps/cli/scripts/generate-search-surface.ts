@@ -12,6 +12,7 @@ import {
 } from "../src/command-search/surface/surface.extract.ts";
 import {
   hasDrift,
+  isGeneratedSurfaceFile,
   MANIFEST_FILE,
   renderSurfaceFiles,
   SURFACE_DIRECTORY,
@@ -69,8 +70,10 @@ const readCommitted = Effect.fn("SearchSurface.readCommitted")(function* (direct
   const path = yield* Path.Path;
   const names = (yield* fs.exists(directory)) ? yield* fs.readDirectory(directory) : [];
   const committed = new Map<string, string>();
-  for (const name of names.filter((entry) => !entry.startsWith("."))) {
-    committed.set(name, yield* fs.readFileString(path.join(directory, name)));
+  for (const name of names.filter(isGeneratedSurfaceFile)) {
+    const file = path.join(directory, name);
+    if ((yield* fs.stat(file)).type !== "File") continue;
+    committed.set(name, yield* fs.readFileString(file));
   }
   yield* Effect.annotateCurrentSpan({ "files.count": committed.size });
   return committed;

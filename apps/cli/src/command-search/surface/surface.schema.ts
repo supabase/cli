@@ -35,7 +35,11 @@ const _allGateFeaturesListed: Exclude<
 
 const SearchGateFeature = Schema.Literals(gateFeatures);
 
-/** How to turn an opt-in feature on, in the wording the opt-in error advice uses. */
+/**
+ * How to turn an opt-in feature on, in the wording the opt-in error advice uses. `enable` is the
+ * default-config fallback (the JSONC file, no shell overrides): a consumer that knows the user's config
+ * file calls `experimentalOptInAdvice` with `feature` instead.
+ */
 export const SearchGateAdvice = Schema.Struct({
   feature: SearchGateFeature,
   enable: Schema.String,

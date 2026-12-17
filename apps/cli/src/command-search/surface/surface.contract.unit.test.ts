@@ -121,6 +121,15 @@ describe("the committed command search surface", () => {
     });
   });
 
+  it("leaves out the deprecated commands that point users at `supabase logs`", () => {
+    const paths = new Set(allEntries.map(pathOf));
+
+    expect(paths.has("compute logs")).toBe(false);
+    expect(paths.has("stack logs")).toBe(false);
+    expect(paths.has("compute")).toBe(true);
+    expect(paths.has("stack")).toBe(true);
+  });
+
   it("gives every runnable command a target and no group one", () => {
     const wrong = allEntries.filter((entry) => entry.runnable !== (entry.target !== undefined));
 
@@ -236,48 +245,50 @@ describe("the committed command search surface", () => {
         : undefined;
     };
 
-    it("carries the x-search-hints of its operation, and its operation id", () => {
-      const mismatches = apiCommands.flatMap(({ command, operationId }) => {
-        const entry = entryAt("legacy", command.join(" "));
-        const expected = authoredHints(operationOf(operationId));
-        return expected !== undefined &&
-          JSON.stringify(entry?.hints) === JSON.stringify(expected) &&
-          entry?.api?.operationId === operationId
-          ? []
-          : [command.join(" ")];
-      });
-
-      expect(apiCommands.length).toBeGreaterThan(10);
-      expect(mismatches).toEqual([]);
-    });
-
-    it("gives each flag the x-search-hints of its parameter or body property", () => {
-      let hinted = 0;
-      const mismatches = apiCommands.flatMap(({ command, operationId, bindings, flags }) => {
-        const operation = operationOf(operationId);
-        const parameters = Array.isArray(operation["parameters"]) ? operation["parameters"] : [];
-        const entry = entryAt("legacy", command.join(" "));
-        return flags.flatMap(({ name }) => {
-          const binding = bindings.find(
-            (candidate) => candidate.source === "flag" && candidate.flag === name,
-          );
-          const authored =
-            binding?.location === "query"
-              ? parameters.map(record).find((parameter) => parameter["name"] === binding.name)
-              : binding?.location === "body"
-                ? resolve(attributesOf(operation)[binding.name])
-                : undefined;
-          const expected = authoredHints(authored);
-          const actual = entry?.flags?.find((flag) => flag.name === name)?.hints;
-          if (expected !== undefined) hinted += 1;
-          return JSON.stringify(actual) === JSON.stringify(expected)
+    describe.each(["legacy", "stack"] as const)("under the %s backend", (selection) => {
+      it("carries the x-search-hints of its operation, and its operation id", () => {
+        const mismatches = apiCommands.flatMap(({ command, operationId }) => {
+          const entry = entryAt(selection, command.join(" "));
+          const expected = authoredHints(operationOf(operationId));
+          return expected !== undefined &&
+            JSON.stringify(entry?.hints) === JSON.stringify(expected) &&
+            entry?.api?.operationId === operationId
             ? []
-            : [`${command.join(" ")} --${name}`];
+            : [command.join(" ")];
         });
+
+        expect(apiCommands.length).toBeGreaterThan(10);
+        expect(mismatches).toEqual([]);
       });
 
-      expect(hinted).toBeGreaterThan(0);
-      expect(mismatches).toEqual([]);
+      it("gives each flag the x-search-hints of its parameter or body property", () => {
+        let hinted = 0;
+        const mismatches = apiCommands.flatMap(({ command, operationId, bindings, flags }) => {
+          const operation = operationOf(operationId);
+          const parameters = Array.isArray(operation["parameters"]) ? operation["parameters"] : [];
+          const entry = entryAt(selection, command.join(" "));
+          return flags.flatMap(({ name }) => {
+            const binding = bindings.find(
+              (candidate) => candidate.source === "flag" && candidate.flag === name,
+            );
+            const authored =
+              binding?.location === "query"
+                ? parameters.map(record).find((parameter) => parameter["name"] === binding.name)
+                : binding?.location === "body"
+                  ? resolve(attributesOf(operation)[binding.name])
+                  : undefined;
+            const expected = authoredHints(authored);
+            const flag = entry?.flags?.find((candidate) => candidate.name === name);
+            if (expected !== undefined) hinted += 1;
+            return flag !== undefined && JSON.stringify(flag.hints) === JSON.stringify(expected)
+              ? []
+              : [`${command.join(" ")} --${name}`];
+          });
+        });
+
+        expect(hinted).toBeGreaterThan(0);
+        expect(mismatches).toEqual([]);
+      });
     });
   });
 });

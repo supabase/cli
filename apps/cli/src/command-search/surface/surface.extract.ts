@@ -55,7 +55,7 @@ export interface SurfaceInput {
 
 const pathKey = (path: ReadonlyArray<string>): string => path.join(" ");
 
-/** Byte-wise, so the output does not depend on the machine's locale. */
+/** Orders by UTF-16 code unit, so the output does not depend on the machine's locale. */
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const comparePath = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): number => {

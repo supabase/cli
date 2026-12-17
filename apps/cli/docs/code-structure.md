@@ -20,7 +20,7 @@ src/
 - `auth/`, `config/`, `output/`, `runtime/`, and `telemetry/` are reusable concern slices shared by multiple commands or flags.
 - `docs/` owns shared command documentation content and renderers used by both the runtime CLI and the docs generation script.
 - `command-internal/` holds what commands attach to themselves or share with each other, such as the annotations `withDeprecated`, `withTargetPolicy`, `withSidebar`, and `withSearchHints`. Commands depend on it, and readers such as `docs/` and `command-search/` import from it.
-- `command-search/` reads the finished command tree for search, the planned `supabase help search`. Today it holds the surface extractor, `command-search/surface/surface.extract.ts`, which walks the tree the way `docs/` does and writes the committed shards in `contract/surface/`; the hint lint and tests read those shards.
+- `command-search/` reads the finished command tree for search, the planned `supabase help search`. Today it holds the surface extractor, `command-search/surface/surface.extract.ts`, which walks the tree the way `docs/` does and builds the shard data that `scripts/generate-search-surface.ts` writes to `contract/surface/`; the hint lint and tests read those shards.
 - Shared concern slices still split contracts from implementations:
   - `*.service.ts` defines Effect services and public interfaces
   - `*.layer.ts` defines live implementations and wiring

@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { Output } from "../../../../shared/output/output.service.ts";
 import { Argument, Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
+import { withDeprecated } from "../../../../command-internal/command-access-policy.ts";
 import { withPermissions } from "../../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose, withContext } from "../../../../command-internal/command-permissions/model.ts";
 import { projectRefPicker } from "../../../../config/project-ref.layer.ts";
@@ -125,4 +126,5 @@ export const computeLogsCommand = Command.make("logs", config).pipe(
   ),
   Command.provide(managementApiRuntimeLayer(["compute", "logs"])),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withDeprecated,
 );
