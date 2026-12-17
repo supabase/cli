@@ -23,6 +23,7 @@ import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../command-internal/target/target-flags.ts";
 import { noStackSelectorFlags } from "../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -71,6 +72,13 @@ export const pullHandler = (flags: PullFlags) =>
   );
 
 export const pullCommand = Command.make("pull", config).pipe(
+  withSearchHints({
+    intents: [
+      "download remote config, schema and functions in one step",
+      "refresh my local project from production",
+    ],
+    keywords: ["sync", "refresh"],
+  }),
   withSidebar({ category: "general" }),
   Command.withDescription(
     "Refreshes local project state from a linked Supabase project or branch in one step: pulls config into the project config file, optionally fetches the remote migration history table, pulls the database schema into supabase/migrations (also updating that database's migration history), and downloads every Edge Function's source. Asks for confirmation (default No) before writing, because the database step records the migration in the remote migration history table: an interactive terminal is prompted, and --output-format json|stream-json or a non-interactive run needs --yes (or SUPABASE_YES in the shell environment) — use --dry-run to preview first.",

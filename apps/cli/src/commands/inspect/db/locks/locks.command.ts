@@ -12,8 +12,17 @@ import {
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 export const inspectDbLocksCommand = Command.make("locks", INSPECT_DB_FLAGS).pipe(
+  withSearchHints({
+    intents: [
+      "find which queries hold exclusive locks",
+      "see what is locking a table",
+      "investigate lock contention",
+    ],
+    keywords: ["lock", "exclusive"],
+  }),
   withSidebar({ title: "Show queries taking exclusive locks" }),
   Command.withDescription("Show queries which have taken out an exclusive lock on a relation."),
   Command.withShortDescription("Show exclusive locks"),

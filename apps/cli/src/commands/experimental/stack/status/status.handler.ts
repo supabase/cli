@@ -1,13 +1,14 @@
 import { endpointReports } from "../stack-endpoints.format.ts";
 import { Effect, Option, Path } from "effect";
 import type { Observation, PlannedInstance, ServiceCreation, Stack } from "@supabase/stack/effect";
-import type { StackCredentials, StackError } from "@supabase/stack/effect";
+import type { ListenAddress, StackCredentials, StackError } from "@supabase/stack/effect";
 import { Output } from "../../../../shared/output/output.service.ts";
 import { OutputFlag } from "../../../../command-internal/global-flags.ts";
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { TelemetryState } from "../../../../telemetry/telemetry-state.service.ts";
 import type { StackRuntime } from "../../../../command-internal/stack-runtime.ts";
 import { loadStackConfig } from "../../../../command-internal/stack-config.ts";
+import { WIDE_LISTEN_ADDRESS_WARNING } from "../../../../command-internal/stack-listen-address.ts";
 import { readLockedSelection } from "../../../../command-internal/stack-lock.ts";
 import { withProjectFunctionsConfig } from "../../../../command-internal/stack-functions-env.ts";
 import { bold, gray, green, red, yellow } from "../../../../command-internal/colors.ts";
@@ -63,6 +64,8 @@ type StackReport = {
   };
   readonly runtime: StackRuntime;
   readonly owner: "reachable" | "unavailable";
+  /** The running owner's public listen address; null when no owner runs or it cannot be read. */
+  readonly listen_address: ListenAddress | null;
   readonly lifecycle: Observation["lifecycle"] | null;
   readonly readiness: "unavailable" | "starting" | "sleeping" | "stopped" | "ready" | "unhealthy";
   readonly composition: {
@@ -155,6 +158,7 @@ const reportFor = (
     readonly runtime: StackRuntime;
   },
   owner: StackReport["owner"],
+  listenAddress: StackReport["listen_address"],
   observed: ReadonlyArray<ObservedService>,
   members: ReadonlyArray<{ readonly id: string; readonly activation: string }>,
   configDrift: StackReport["config_drift"],
@@ -173,6 +177,7 @@ const reportFor = (
     },
     runtime: definition.runtime,
     owner,
+    listen_address: listenAddress,
     lifecycle: aggregateLifecycle(services, owner),
     readiness: aggregateReadiness(services, owner),
     composition: {
@@ -233,7 +238,9 @@ const render = (
   const owner =
     report.owner === "unavailable"
       ? [gray("The stack owner is not running. Run supabase stack start.", process.stdout)]
-      : [];
+      : report.runtime === "native" && report.listen_address === "0.0.0.0"
+        ? [yellow(WIDE_LISTEN_ADDRESS_WARNING, process.stdout)]
+        : [];
   const summary = renderStackSummary(
     observed.map(({ instance, observation, error }) => ({
       service: instance.service,
@@ -436,9 +443,16 @@ export const inspectStackStatus = Effect.fnUntraced(function* (
   );
   const credentials = yield* summaryCredentials(stack.credentials.get, output.warn);
   const connections = stackConnections(members);
+  const listenAddress =
+    target.owner === "unavailable"
+      ? null
+      : yield* stack.listenAddress.get.pipe(
+          Effect.catchTag("StackError", () => Effect.succeed(null)),
+        );
   const report = reportFor(
     target.definition,
     target.owner,
+    listenAddress,
     observed.observed,
     observed.members,
     config,

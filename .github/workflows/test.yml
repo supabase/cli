@@ -145,6 +145,13 @@ jobs:
           dependency-firewall-token: ${{ secrets.DF_FIREWALL_TOKEN }}
           sticky-disks: "true"
           docker-images: "true"
+          native-artifacts: ${{ matrix.package == '@supabase/stack' }}
+
+      # Native stack tests download a missing artifact inside their stall deadlines, where a slow
+      # download fails them; this covers artifacts bumped since the last develop fill saved the disk.
+      - name: Download native stack artifacts missing from the artifact disk
+        if: matrix.package == '@supabase/stack'
+        run: bun "$GITHUB_WORKSPACE/.github/scripts/retry.ts" -- pnpm --filter @supabase/stack prepare:test-artifacts
 
       # Stack tests pull a missing image inside their stall deadlines, where a busy registry fails
       # them; this covers images bumped since the last develop fill saved the image disk.
