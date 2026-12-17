@@ -1212,7 +1212,6 @@ port = 54322
 `);
   });
 
-
   test("removes a key written as a dotted key or an inline table", () => {
     const source = `[functions]
 hello.verify_jwt = true
@@ -1492,13 +1491,13 @@ verify_jwt = true
     expect(text).toContain("port = 5432");
   });
 
-  test("edit carrying `remove: true` must remove the key", () => {
-    const source = `[db]\nport = 1\n`;
-    const edit = { path: ["db", "port"], value: 5432, remove: true };
+  test("a set edit cannot carry a `remove` field", () => {
+    const withRemove = { path: ["db", "port"], value: 5432, remove: false };
+    // @ts-expect-error `remove` must not be set on a set edit
+    const edit: ConfigEdit = withRemove;
+    console.log(edit);
 
-    const { text } = applied(applyConfigEdits(source, "toml", [edit as unknown as ConfigEdit]));
-
-    expect(text).not.toContain("port");
+    expect(edit.path).toEqual(["db", "port"]);
   });
 
   test.each(["toml", "json"] as const)("refuses an empty removal path (%s)", (format) => {

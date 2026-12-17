@@ -39,6 +39,7 @@ export type ConfigEditValue =
 export interface ConfigEdit {
   readonly path: ReadonlyArray<string>;
   readonly value: ConfigEditValue;
+  readonly remove?: never;
 }
 
 /** Removes the value at `path` with everything beneath it. Removals apply before set edits. */
