@@ -7,73 +7,96 @@ export const networkRestrictions: Scenario = {
   name: "network-restrictions",
   argv: ["network-restrictions"],
   cases: (["get", "replace", "append"] as const).flatMap((mode) =>
-    (["json", "stream-json"] as const).flatMap((format): ScenarioCase[] => {
+    (["json", "stream-json", "text"] as const).flatMap((format): ScenarioCase[] => {
       const get = mode === "get";
       const append = mode === "append";
       const route = get ? `GET ${path}` : append ? `PATCH ${path}` : `POST ${path}/apply`;
+      const validation: ScenarioCase[] =
+        append || format === "text"
+          ? []
+          : ["gate-closed", "unsupported-format", "both-invalid"].map((variant) => ({
+              name: `${mode}/${format}/${variant}`,
+              format,
+              exitCode: 1,
+              routes: {},
+              args: [
+                get ? "get" : "update",
+                `--remote=${ref}`,
+                "--output-format",
+                format,
+                ...(variant === "unsupported-format" ? ["--experimental"] : []),
+                ...(variant === "gate-closed" ? [] : ["-o", "table"]),
+              ],
+            }));
+      const variants =
+        format === "text"
+          ? ["ok"]
+          : [
+              "ok",
+              "denied",
+              "mixed-denied",
+              "pretty",
+              "json",
+              "yaml",
+              "toml",
+              "env",
+              ...(append ? ["empty-timestamp"] : []),
+            ];
       return [
-        "ok",
-        "denied",
-        "mixed-denied",
-        "pretty",
-        "json",
-        "yaml",
-        "toml",
-        "env",
-        ...(append ? ["empty-timestamp"] : []),
-      ].map((variant) => {
-        const denied = variant.endsWith("denied");
-        const legacy =
-          variant === "mixed-denied"
-            ? "yaml"
-            : variant === "ok" || variant === "empty-timestamp" || denied
-              ? undefined
-              : variant;
-        return {
-          name: `${mode}/${format}/${variant}`,
-          format: legacy && legacy !== "pretty" && !denied ? "text" : format,
-          args: [
-            get ? "get" : "update",
-            "--experimental",
-            "--yes",
-            `--remote=${ref}`,
-            "--output-format",
-            format,
-            ...(get ? [] : ["--db-allow-cidr", "1.2.3.0/24,2001:db8::/64"]),
-            ...(append ? ["--append"] : []),
-            ...(legacy ? ["-o", legacy] : []),
-          ],
-          exitCode: denied ? 1 : 0,
-          routes: {
-            [route]: {
-              required: true,
-              expectedRequestBody: get ? undefined : append ? { add: ranges } : ranges,
-              status: denied ? 403 : mode === "replace" ? 201 : 200,
-              body: denied
-                ? { message: "Forbidden" }
-                : {
-                    ...(variant === "empty-timestamp"
-                      ? { updated_at: "2026-01-01T00:00:00Z" }
-                      : {}),
-                    config:
-                      variant === "empty-timestamp"
-                        ? { dbAllowedCidrs: [] }
-                        : append
-                          ? {
-                              dbAllowedCidrs: [
-                                { type: "v4", address: "1.2.3.0/24" },
-                                { type: "v6", address: "2001:db8::/64" },
-                              ],
-                            }
-                          : ranges,
-                    entitlement: "allowed",
-                    status: "applied",
-                  },
+        ...validation,
+        ...variants.map((variant): ScenarioCase => {
+          const denied = variant.endsWith("denied");
+          const legacy =
+            variant === "mixed-denied"
+              ? "yaml"
+              : variant === "ok" || variant === "empty-timestamp" || denied
+                ? undefined
+                : variant;
+          return {
+            name: `${mode}/${format}/${variant}`,
+            format: legacy && legacy !== "pretty" && !denied ? "text" : format,
+            args: [
+              get ? "get" : "update",
+              "--experimental",
+              "--yes",
+              `--remote=${ref}`,
+              ...(format === "text" ? [] : ["--output-format", format]),
+              ...(get ? [] : ["--db-allow-cidr", "1.2.3.0/24,2001:db8::/64"]),
+              ...(append ? ["--append"] : []),
+              ...(legacy ? ["-o", legacy] : []),
+            ],
+            exitCode: denied ? 1 : 0,
+            routes: {
+              [route]: {
+                required: true,
+                expectedRequestBody: get ? undefined : append ? { add: ranges } : ranges,
+                status: denied ? 403 : mode === "replace" ? 201 : 200,
+                body: denied
+                  ? { message: "Forbidden" }
+                  : {
+                      ...(variant === "empty-timestamp"
+                        ? { updated_at: "2026-01-01T00:00:00Z" }
+                        : {}),
+                      config:
+                        variant === "empty-timestamp"
+                          ? { dbAllowedCidrs: [] }
+                          : append
+                            ? {
+                                dbAllowedCidrs: [
+                                  { type: "v4", address: "1.2.3.0/24" },
+                                  { type: "v6", address: "2001:db8::/64" },
+                                ],
+                              }
+                            : ranges,
+                      entitlement: "allowed",
+                      status: "applied",
+                    },
+              },
+              [`GET /v1/projects/${ref}`]: { body: { ref, id: ref, name: "Fixture" } },
             },
-            [`GET /v1/projects/${ref}`]: { body: { ref, id: ref, name: "Fixture" } },
-          },
-        };
-      });
+          };
+        }),
+      ];
     }),
   ),
 };

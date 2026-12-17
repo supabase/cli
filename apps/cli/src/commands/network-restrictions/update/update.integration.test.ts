@@ -29,8 +29,8 @@ import {
 import {
   type NetworkRestrictionsUpdateFlags,
   networkRestrictionsUpdateDbAllowCidrFlag,
+  networkRestrictionsUpdateDelivery,
 } from "./update.command.ts";
-import { networkRestrictionsUpdateDelivery } from "./update.command.ts";
 import {
   CommandExecutor,
   commandExecutorLayer,
@@ -784,8 +784,6 @@ describe("network-restrictions update integration", () => {
       expect(api.requests).toEqual([]);
     }).pipe(Effect.provide(layer));
   });
-
-  // withJsonErrorHandling
 
   it.effect("emits a fail event for a managed JSON-mode error", () => {
     const { layer, out } = setup({

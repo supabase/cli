@@ -453,6 +453,105 @@
         "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
         "GET /v1/projects/abcdefghijklmnopqrst"
       ]
+    },
+    "get/json/gate-closed": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/json/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/json/both-invalid": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/stream-json/gate-closed": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-17T19:03:43.022Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/stream-json/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-17T19:03:43.124Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/stream-json/both-invalid": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-17T19:03:43.227Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "get/text/ok": {
+      "exitCode": 0,
+      "stdout": "DB Allowed IPv4 CIDRs: &[1.2.3.0/24]\nDB Allowed IPv6 CIDRs: &[2001:db8::/64]\nRestrictions applied successfully: true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "replace/json/gate-closed": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "replace/json/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "replace/json/both-invalid": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "replace/stream-json/gate-closed": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"ExperimentalRequiredError\",\"message\":\"must set the --experimental flag to run this command\"},\"timestamp\":\"2026-12-17T19:03:45.823Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "replace/stream-json/unsupported-format": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-17T19:03:45.927Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "replace/stream-json/both-invalid": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"table\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"},\"timestamp\":\"2026-12-17T19:03:46.035Z\"}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "replace/text/ok": {
+      "exitCode": 0,
+      "stdout": "DB Allowed IPv4 CIDRs: &[1.2.3.0/24]\nDB Allowed IPv6 CIDRs: &[2001:db8::/64]\nRestrictions applied successfully: true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Replace the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/network-restrictions/apply",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "append/text/ok": {
+      "exitCode": 0,
+      "stdout": "DB Allowed IPv4 CIDRs: &[1.2.3.0/24]\nDB Allowed IPv6 CIDRs: &[2001:db8::/64]\nRestrictions applied successfully: true\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Append to the network restrictions on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "PATCH /v1/projects/abcdefghijklmnopqrst/network-restrictions",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
     }
   }
 }
