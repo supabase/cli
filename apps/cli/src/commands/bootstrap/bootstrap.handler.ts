@@ -47,12 +47,16 @@ import {
 } from "../../shared/config/project-state-mode.ts";
 import { ensureProjectDirectory, writeProjectLink } from "../../shared/config/project-link.ts";
 import { withProjectLease } from "../../command-internal/stack-lock.ts";
-import { projectCreateCore } from "../../command-internal/project-create-core.ts";
+import { OutputFlag } from "../../command-internal/global-flags.ts";
+import {
+  encodeProjectCreate,
+  projectCreateCore,
+} from "../../command-internal/project-create-core.ts";
 import { LegacyProjectState } from "../../shared/config/legacy-project-state.service.ts";
 import { extractServiceKeys } from "../../command-internal/tenant-keys.ts";
 import { parseDotEnv } from "../../shared/config/dotenv.ts";
 import { resolveExperimentalFeature } from "../../shared/config/experimental-feature.ts";
-import { initProject } from "../../shared/init/project-init.ts";
+import { initProject, resolveInitMigrationChecks } from "../../shared/init/project-init.ts";
 import { buildDotEnv, marshalDotEnv } from "./bootstrap.dotenv.ts";
 import {
   BootstrapDotEnvParseError,
@@ -205,6 +209,7 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
           withVscodeSettings: false,
           withIntellijSettings: false,
           experimentalStack,
+          migrationChecks: yield* resolveInitMigrationChecks,
         }).pipe(Effect.withSpan("bootstrap.initProject")),
       );
     }
@@ -233,9 +238,14 @@ export const bootstrap = Effect.fn("bootstrap")(function* (
         releaseChannel: undefined,
         postgresEngine: undefined,
         templateUrl: starter.url.length > 0 ? starter.url : undefined,
-        emitStructuredResult: false,
         consent,
       });
+      yield* output.raw(`Created a new project at ${created.projectUrl}\n`, "stderr");
+      const rendered = encodeProjectCreate(created.created, {
+        format: output.format,
+        outputFlag: Option.getOrUndefined(yield* OutputFlag),
+      });
+      if (rendered !== undefined) yield* output.raw(rendered);
       const projectRef = created.ref;
       yield* Ref.set(createdRef, projectRef.length > 0 ? projectRef : undefined);
       yield* Effect.annotateCurrentSpan("project.ref", projectRef);

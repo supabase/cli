@@ -249,7 +249,9 @@ max_rows = 250
   it.effect("leaves stack-opt-in init listeners automatic except disabled pooler", () =>
     Effect.gen(function* () {
       const root = yield* project(
-        convertCliConfigJsoncToToml(renderCliConfigTemplate("stack-config-init", false, true)).text,
+        convertCliConfigJsoncToToml(
+          renderCliConfigTemplate("stack-config-init", false, { experimentalStack: true }),
+        ).text,
       );
       const config = yield* load(root);
       const services = byService(yield* config.creations("stack-config-init"));

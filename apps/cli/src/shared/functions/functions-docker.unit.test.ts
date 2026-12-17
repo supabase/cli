@@ -385,6 +385,20 @@ describe("resolveDockerNetworkMode", () => {
 });
 
 describe("runChildProcess", () => {
+  it.effect("flushes an incomplete trailing UTF-8 sequence as a replacement character", () =>
+    Effect.gen(function* () {
+      const stdoutTee: Array<string> = [];
+      const result = yield* runChildProcess("docker", ["logs"], {
+        onStdout: (chunk) => Effect.sync(() => stdoutTee.push(chunk)),
+      }).pipe(
+        Effect.provide(mockStreamingChildProcessLayer({ stdout: [new Uint8Array([0x61, 0xc3])] })),
+      );
+
+      expect(result.stdout).toBe("a\uFFFD");
+      expect(stdoutTee.join("")).toBe("a\uFFFD");
+    }),
+  );
+
   it.effect(
     "tees a multi-byte UTF-8 character split across a chunk boundary, decoding it correctly in both the live tee and the accumulated stdout, and never tees an empty string",
     () =>

@@ -395,6 +395,31 @@ describe("link records hosted versions in the stack lock", () => {
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
+  it.live("takes the bundled pin when the hosted version has no published release", () =>
+    Effect.gen(function* () {
+      const world = yield* startWorld;
+      world.tenant.rest = {
+        status: 200,
+        body: JSON.stringify({ info: { version: "17.1 (abc123)" } }),
+      };
+
+      const out = yield* runLink(world);
+
+      const services = yield* readServices(world.workdir);
+      expect(services.rest).toMatchObject({
+        resolution: "unpublished",
+        linked: { version: "v17.1" },
+        resolved: {
+          upstreamVersion: selection.rest.upstreamVersion,
+          revision: selection.rest.revision,
+        },
+      });
+      expect(warnings(out).join("\n")).toContain(
+        "rest: hosted 17.1 is not published by slim-services; using the bundled",
+      );
+    }).pipe(Effect.provide(BunServices.layer)),
+  );
+
   it.live("does not rewrite the lock when linking again changes nothing", () =>
     Effect.gen(function* () {
       const world = yield* startWorld;

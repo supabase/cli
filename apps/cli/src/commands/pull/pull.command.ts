@@ -57,7 +57,7 @@ const stepsRun = { flag: "dry-run", is: false } as const;
 export type PullFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 // Exported so integration tests can drive the exact wiring `Command.withHandler`
-// uses below, instead of re-implementing the `safeFlags`/telemetry wrapper inline.
+// uses below, instead of re-implementing the telemetry wrapper inline.
 export const pullHandler = (flags: PullFlags) =>
   pull(flags).pipe(
     // `--remote-label` is a free-form, user-chosen string and is never safe to log verbatim.
