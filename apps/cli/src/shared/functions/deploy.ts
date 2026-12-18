@@ -1204,7 +1204,10 @@ function createSourceMetadata(
   };
 }
 
-async function calculateSourceChecksum(metadata: SourceDeployMetadata, files: File[]) {
+const calculateSourceChecksum = Effect.fnUntraced(function* (
+  metadata: SourceDeployMetadata,
+  files: File[],
+) {
   const fnRoot = posix.dirname(metadata.entrypoint_path);
   const fnRelative = (path: string) => posix.relative(fnRoot, path);
   const sha256 = (bytes: string | Uint8Array<ArrayBufferLike>) =>
@@ -1218,9 +1221,11 @@ async function calculateSourceChecksum(metadata: SourceDeployMetadata, files: Fi
 
   let filesChecksums = [];
   for (const file of files) {
+    const bytes = yield* Effect.promise(() => file.bytes());
+
     filesChecksums.push({
       filename: fnRelative(file.name),
-      sha256: sha256(await file.bytes()),
+      sha256: sha256(bytes),
     });
   }
 
@@ -1232,7 +1237,7 @@ async function calculateSourceChecksum(metadata: SourceDeployMetadata, files: Fi
   };
 
   return sha256(JSON.stringify(sourceInfo));
-}
+});
 
 function createBundledMetadata(
   path: Path.Path,
@@ -1773,6 +1778,8 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
   metadata: SourceDeployMetadata,
   bundleOnly: boolean,
   apiMaxRetries: Option.Option<number>,
+  forceBundle: boolean,
+  remote?: RemoteFunction,
 ) {
   const output = yield* Output;
   const files = yield* joinDetached(
@@ -1786,6 +1793,12 @@ const uploadFunctionSource = Effect.fn("functions.deploy.uploadFunctionSource")(
       ),
     ),
   );
+
+  const sourceSha256 = yield* calculateSourceChecksum(metadata, files);
+  if (!forceBundle && remote?.source_sha256 === sourceSha256) {
+    yield* output.raw(`No change found in Function: ${config.slug}\n`, "stderr");
+    return;
+  }
 
   const response = yield* rateLimitedRequest(
     `deploying function ${config.slug}`,
