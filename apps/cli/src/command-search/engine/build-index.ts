@@ -12,6 +12,7 @@ import {
   FUZZY_DISTANCE,
   FUZZY_MIN_LENGTH,
   GROUP_BOOST,
+  OPERATION_ID_BOOST,
   PREFIX_MIN_LENGTH,
 } from "./tuning.ts";
 import { indexTerm, queryTerm, splitName, stem, isStopword, tokenize } from "./text.ts";
@@ -39,6 +40,7 @@ interface CommandDocument {
   readonly argumentText: string;
   readonly flagNames: string;
   readonly category: string;
+  readonly operationId: string;
 }
 
 interface FlagDocument {
@@ -69,6 +71,7 @@ const COMMAND_FIELDS = [
   "argumentText",
   "flagNames",
   "category",
+  "operationId",
 ] as const;
 
 const FLAG_FIELDS = ["flagText", "flagChoices", "intents", "description"] as const;
@@ -96,6 +99,7 @@ const commandDocument = (id: number, { entry, key, category }: IndexedEntry): Co
   argumentText: argumentTexts(entry).join(" "),
   flagNames: (entry.flags ?? []).map(({ name }) => splitName(name)).join(" "),
   category: category ?? "",
+  operationId: entry.api?.operationId ?? "",
 });
 
 const flagDocument = (id: number, { flag }: IndexedFlag): FlagDocument => ({
@@ -151,7 +155,7 @@ export const buildSearchIndex = (
     fields: [...COMMAND_FIELDS],
     processTerm: indexTerm,
     searchOptions: {
-      boost: { ...COMMAND_BOOST },
+      boost: { ...COMMAND_BOOST, operationId: OPERATION_ID_BOOST },
       ...sharedOptions,
       boostDocument: (id) => (itemAt(entries, id)?.kind === "group" ? GROUP_BOOST : 1),
     },
