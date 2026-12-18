@@ -88,14 +88,14 @@ describe("command search eval queries", () => {
   it.effect("each eval query set still ranks as expected-ranking.json records", () =>
     Effect.gen(function* () {
       const recorded = yield* Schema.decodeUnknownEffect(ExpectedRanking)(expectedRankingJson);
-      const index = buildSearchIndex(shards);
-      const actual = backends.flatMap((backend) =>
-        sets.map((set) => ({
+      const actual = backends.flatMap((backend) => {
+        const index = buildSearchIndex(shards, backend);
+        return sets.map((set) => ({
           set: set.id,
           backend,
           ...scoreSet(set, (query) => searchIndex(index, query, { limit: LIMIT })),
-        })),
-      );
+        }));
+      });
 
       expect(recorded).toEqual(actual);
     }),
