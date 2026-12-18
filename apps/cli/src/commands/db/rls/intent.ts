@@ -171,10 +171,10 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
       predicate.trim(),
     );
     const relationship = membership?.[2] ? relationships.get(membership[2]) : undefined;
-    if (membership && (!relationship || op !== "select"))
+    if (membership && (!relationship || (op !== "select" && op !== "update")))
       return yield* Effect.fail(
         invalid(
-          "Use member_of(column, relationship) with a declared relationship on SELECT.",
+          "Use member_of(column, relationship) with a declared relationship on SELECT or UPDATE.",
           start + 1,
         ),
       );
@@ -198,7 +198,9 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
   }
   for (const name of relationships.keys())
     if (!rules.some((r) => r.source.relationship?.name === name))
-      return yield* Effect.fail(invalid("Each relationship must be used by a SELECT rule."));
+      return yield* Effect.fail(
+        invalid("Each relationship must be used by a SELECT or UPDATE rule."),
+      );
   const examples: ExampleInput[] = [];
   const starts = lines.flatMap((l, i) => (/^\s*\[\[\s*example\s*\]\]/.test(l) ? [i + 1] : []));
   for (const [index, e] of (doc.example ?? []).entries()) {

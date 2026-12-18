@@ -2,7 +2,7 @@ import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { runDockerEffect, runSupabaseEffect } from "../../../../tests/helpers/cli.ts";
-import { observeReference } from "../../../../tests/helpers/rls-reference.ts";
+import { connectReference, observeReference } from "../../../../tests/helpers/rls-reference.ts";
 
 const project = Effect.fn("Test.rlsProject")(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -330,7 +330,7 @@ create policy shared on posts for select to authenticated using(internal.visible
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { sql, cwd, fs, path } = yield* project();
+          const { sql, cwd, fs, path, addr } = yield* project();
           yield* sql(`create role customer;
 create table members(team_id uuid,user_id name, active boolean);
 create table papers(team_id uuid,title text);
@@ -338,9 +338,11 @@ create table projects(id uuid,org_id uuid);
 create table reports(project_id uuid,title text);
 grant select on members,papers,projects,reports to customer;
 grant update(active) on members to customer;
+grant update(team_id,title) on papers to customer;
 alter table papers enable row level security;
 alter table reports enable row level security;
 create policy team on papers for select using(exists(select 1 from members m where m.team_id=papers.team_id and m.user_id=current_user and m.active));
+create policy edit on papers for update using(exists(select 1 from members m where m.team_id=papers.team_id and m.user_id=current_user and m.active));
 create policy team2 on reports for select using(exists(select 1 from projects p join members m on m.team_id=p.org_id where p.id=reports.project_id and m.user_id=current_user and m.active));
 insert into members values ('00000000-0000-0000-0000-000000000001','customer',true),('00000000-0000-0000-0000-000000000001','customer',true),('00000000-0000-0000-0000-000000000002','customer',false);
 insert into papers values ('00000000-0000-0000-0000-000000000001','draft'),('00000000-0000-0000-0000-000000000002','inactive'),('00000000-0000-0000-0000-000000000003','missing');
@@ -370,11 +372,17 @@ role="customer"
 select="member_of(team_id, team)"
 
 [[rule]]
+table="public.papers"
+role="customer"
+update="member_of(team_id, team)"
+immutable=["team_id"]
+
+[[rule]]
 table="public.reports"
 role="customer"
 select="member_of(project_id, project_team)"`,
           );
-          const check = Effect.fnUntraced(function* (exit: number) {
+          const check = Effect.fnUntraced(function* (exit: number, operation = "select") {
             const run = yield* runSupabaseEffect(
               [
                 "db",
@@ -389,7 +397,7 @@ select="member_of(project_id, project_team)"`,
                 "--table",
                 "public.reports",
                 "--operation",
-                "select",
+                operation,
                 "--output-format",
                 "json",
               ],
@@ -420,13 +428,38 @@ select="member_of(project_id, project_team)"`,
           expect(yield* check(0)).toMatchObject({
             dependency_limits: [{ status: "pass", table: "members", writes: [] }],
           });
+          expect(yield* check(1, "update")).toMatchObject({
+            results: [{ code: "membership_required" }, { code: "no_grant" }],
+            transitions: [{ status: "review", code: "membership_not_immutable" }],
+          });
+          const reader = yield* connectReference(Number(addr.split(":")[1]));
+          const writer = yield* connectReference(Number(addr.split(":")[1]));
+          yield* reader("set role customer");
+          yield* writer("update members set active=true");
+          const moved = yield* reader(
+            "update papers set team_id='00000000-0000-0000-0000-000000000002' where title='draft' returning title",
+          );
+          expect(moved.rows).toEqual([{ title: "draft" }]);
+          expect((yield* writer("select team_id from papers where title='draft'")).rows).toEqual([
+            { team_id: "00000000-0000-0000-0000-000000000002" },
+          ]);
+          yield* writer("revoke update(team_id) on papers from customer");
+          expect(yield* check(0, "update")).toMatchObject({
+            transitions: [{ status: "pass", code: "no_column_update" }],
+          });
+          const drafts = "select title from papers where title='draft'";
+          yield* reader("begin isolation level repeatable read");
+          expect((yield* reader(drafts)).rows).toEqual([{ title: "draft" }]);
+          yield* writer("update members set active=false");
+          expect((yield* reader(drafts)).rows).toEqual([{ title: "draft" }]);
+          yield* reader("commit");
+          expect((yield* reader(drafts)).rows).toEqual([]);
           yield* sql(
             "alter policy team2 on reports using(exists(select 1 from projects p cross join members m where p.id=reports.project_id and m.user_id=current_user and m.active))",
           );
           expect(yield* check(2)).toMatchObject({
             results: [{ status: "pass" }, { status: "unknown", code: "membership_unverified" }],
           });
-          yield* sql("update members set active=false");
           expect((yield* sql(visible)).stdout.trim()).toBe("SET");
         }).pipe(Effect.provide(BunServices.layer)),
       ),

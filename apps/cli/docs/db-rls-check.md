@@ -124,3 +124,15 @@ To require that a reader hold no direct write grants on membership inputs, set `
 With the approved checkout and a matching database already prepared, run `supabase db rls check --snapshot @HEAD`. From the candidate checkout in the same repository, run `supabase db rls check --base main --output-format json`. Git resolves the local ref to a commit. For a ref containing slashes use `--base @origin/main`. Resolution does not fetch, switch branches or run migrations.
 
 Each commit has a single exclusive snapshot under `supabase/rls-check` inside the Git common directory. A missing snapshot, mismatched commit or missing Git executable fails the comparison. CI using independent clones can provide a trusted `--base /private/approved.json` instead. The operator is responsible for matching the database to the checkout. The stored commit identifies the checkout and does not attest to database provenance.
+
+A relationship can also limit UPDATE. The checker follows USING for the old row and WITH CHECK for the proposed row, including its fallback to USING. A person who belongs to two teams can meet both conditions while moving a paper. Combine the two requirements when the team must stay fixed.
+
+```toml
+[[rule]]
+table = "public.papers"
+role = "authenticated"
+update = "member_of(team_id, team)"
+immutable = ["team_id"]
+```
+
+When membership is the only restriction on the team key, the checker requests review. Grant UPDATE only on editable columns to establish immutability for simple direct updates. A membership proof refers to the statement's visible database snapshot. It cannot promise that a transaction already in progress sees a concurrent revocation.

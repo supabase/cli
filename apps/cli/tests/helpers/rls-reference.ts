@@ -193,7 +193,7 @@ const examples = [
   example("delete_closed", "delete", [], "alice", "filtered", closed),
 ];
 
-export const observeReference = Effect.fn("Test.observeRlsReference")(function* (port: number) {
+export const connectReference = Effect.fn("Test.connectReference")(function* (port: number) {
   const client = yield* Effect.acquireRelease(
     Effect.sync(
       () =>
@@ -210,7 +210,11 @@ export const observeReference = Effect.fn("Test.observeRlsReference")(function* 
     (db) => Effect.promise(() => db.end()),
   );
   yield* Effect.tryPromise(() => client.connect());
-  const query = (sql: string) => Effect.tryPromise(() => client.query(sql));
+  return (sql: string) => Effect.tryPromise(() => client.query(sql));
+});
+
+export const observeReference = Effect.fn("Test.observeRlsReference")(function* (port: number) {
+  const query = yield* connectReference(port);
   yield* query(`create role catalog_reader login password 'fixture';
     alter role catalog_reader set default_transaction_read_only=on;
     create role alice;

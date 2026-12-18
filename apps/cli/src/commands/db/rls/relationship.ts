@@ -8,6 +8,7 @@ export const bindRelationship = Effect.fnUntraced(function* (
   outer: Table,
   db: Inventory,
   supabase: boolean,
+  update: boolean,
 ) {
   const spec = source.relationship;
   const invalid = () => ({
@@ -174,11 +175,30 @@ export const bindRelationship = Effect.fnUntraced(function* (
         ))
     );
   };
-  const policies = outer.policies.filter((p) => p.command === "*" || p.command === "r");
-  const permissive = policies.filter((p) => p.permissive && p.using !== null);
-  const matched = policies.filter((p) => p.using !== null && matches(p.using));
-  const required =
-    matched.some((p) => !p.permissive) ||
-    (permissive.length > 0 && permissive.every((p) => matched.includes(p)));
-  return { dependencies, policies: matched.map((p) => p.name), supported, required };
+  const policies = outer.policies.filter(
+    (p) => p.command === "*" || p.command === (update ? "w" : "r"),
+  );
+  const phases = (update ? ["using", "check"] : ["using"]).map((phase) => {
+    const terms = policies.map((p) => ({
+      p,
+      term: phase === "using" ? p.using : (p.check ?? p.using),
+    }));
+    const permissive = terms.filter(({ p, term }) => p.permissive && term !== null);
+    const matched = terms.filter(({ term }) => term !== null && matches(term));
+    return {
+      phase,
+      closed: permissive.length === 0,
+      required:
+        matched.some(({ p }) => !p.permissive) ||
+        (permissive.length > 0 && permissive.every((p) => matched.includes(p))),
+      policies: matched.map(({ p }) => p.name),
+    };
+  });
+  return {
+    dependencies,
+    phases,
+    supported,
+    required: phases.every((p) => p.required),
+    closed: phases.some((p) => p.closed),
+  };
 });

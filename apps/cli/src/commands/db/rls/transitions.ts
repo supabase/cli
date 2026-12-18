@@ -20,6 +20,7 @@ export function checkTransition(
   version: number,
   supabase: boolean,
   uid: number | null,
+  membership?: { required: boolean; supported: boolean; closed: boolean },
 ) {
   const result = (status: "pass" | "denied" | "review" | "unknown", code: string) => ({
     key: { schema: t.schema, table: t.table, role: t.role, operation: "update" },
@@ -35,6 +36,9 @@ export function checkTransition(
   if (!t.enabled || t.bypass || (t.owner && !t.forced))
     return result("review", "no_policy_enforcement");
   if (version < 170000 || version >= 180000) return result("unknown", "unsupported_postgres");
+  if (membership?.closed) return result("denied", "policy_closed");
+  if (membership?.required && membership.supported)
+    return result("review", "membership_not_immutable");
   const anonymous = supabase && t.role === "anon";
   const before = policyGate(t, "update", "using", supabase ? uid : null);
   const after = policyGate(t, "update", "check", supabase ? uid : null);

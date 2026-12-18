@@ -105,12 +105,19 @@ function assess(
     return result(bound, "incomplete", "unknown", "unsupported_postgres", "inspect_version");
   if (rule?.relationship) {
     const rel = rule.relationship;
-    for (const name of rel.policies)
-      facts.push({ kind: "relationship", name, condition: "membership" });
+    for (const phase of rel.phases)
+      for (const name of phase.policies)
+        facts.push({ kind: "relationship", phase: phase.phase, name, condition: "membership" });
+    if (rel.closed) return result(bound, "policy_model", "denied", "policy_closed");
     if (!rel.supported)
       return result(bound, "incomplete", "unknown", "membership_dependency", "inspect_grant");
     if (rel.required) return result(bound, "policy_model", "pass", "membership_required");
-    const filter = policyGate(t, op, "using", uid);
+    const filter = policyGate(
+      t,
+      op,
+      rel.phases.find((p) => !p.required)?.phase === "check" ? "check" : "using",
+      uid,
+    );
     if (!filter)
       return result(bound, "incomplete", "unknown", "membership_unverified", "inspect_policy");
     return classify(filter, undefined, anonymous, supabase) === "closed"
@@ -243,6 +250,17 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
         path: rule.source.path,
         line: rule.source.line,
       });
+    const limit = rule.source.relationship
+      ? {
+          relationship: yield* bindRelationship(
+            rule.source,
+            row,
+            db,
+            supabase,
+            rule.operation === "update",
+          ),
+        }
+      : { predicate: yield* bindIntent(rule.source, row, supabase) };
     for (const name of rule.source.immutable ?? []) {
       const column = row.columns.find((c) => c.name === name);
       if (!column)
@@ -252,11 +270,11 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
           line: rule.source.line,
         });
       if (rows.includes(row) && selectedOps.includes("update"))
-        transitions.push(checkTransition(row, column, db.version, supabase, db.uid));
+        transitions.push(
+          checkTransition(row, column, db.version, supabase, db.uid, limit.relationship),
+        );
     }
-    const limit = rule.source.relationship
-      ? { relationship: yield* bindRelationship(rule.source, row, db, supabase) }
-      : { predicate: yield* bindIntent(rule.source, row, supabase) };
+
     const map = bound.get(row) ?? new Map<Operation, Bound>();
     map.set(rule.operation, { source: rule.source, ...limit });
     bound.set(row, map);

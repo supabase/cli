@@ -172,6 +172,8 @@ const messages: Record<string, string> = {
   membership_not_required: "The supported row conditions do not require the declared membership.",
   write_effects: "A trigger, generated column, partition or rewrite may change the stored value.",
   no_column_update: "The role has no UPDATE grant for this column.",
+  membership_not_immutable:
+    "Membership on both rows does not require the same key. Check whether a caller can belong to two teams.",
   same_value_required: "The old and proposed values must be identical.",
   reassignment_not_excluded:
     "The old and proposed row conditions do not establish that the value stays the same.",
