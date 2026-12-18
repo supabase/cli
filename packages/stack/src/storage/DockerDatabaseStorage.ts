@@ -401,6 +401,7 @@ export const makeDockerDatabaseStorage = Effect.fn("DockerDatabaseStorage.make")
                 .spawn(
                   ChildProcess.make(options.target.engine, [...options.target.argv, ...args], {
                     stdin: "ignore",
+                    forceKillAfter: "5 seconds",
                   }),
                 )
                 .pipe(Effect.mapError((cause) => errorFor("engine", cause)));

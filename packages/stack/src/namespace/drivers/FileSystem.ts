@@ -1,7 +1,7 @@
 import { Effect, FileSystem, Predicate } from "effect";
 import { systemError, type PlatformError } from "effect/PlatformError";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- FileSystem has no no-follow stat or open, and no non-recursive directory removal.
-import { constants, lstat, open, readlink, realpath, rmdir, stat } from "node:fs/promises";
+import { constants, lstat, open, readlink, realpath, rmdir } from "node:fs/promises";
 import { namespaceError, type NamespaceError } from "../Capabilities.ts";
 
 export interface LstatInfo {
@@ -138,7 +138,8 @@ export const readResolvedFile = (
             ? yield* attempt(() => readlink(`/proc/self/fd/${handle.fd}`))
             : resolved;
         const canonical = yield* attempt(() => realpath(resolved));
-        const current = yield* attempt(() => stat(resolved, { bigint: true }));
+        /* `lstat`: `resolved` is canonical, so a link there now was swapped in after the open. */
+        const current = yield* attempt(() => lstat(resolved, { bigint: true }));
         if (
           handlePath !== resolved ||
           comparable(canonical, windows) !== comparable(resolved, windows) ||
