@@ -1536,9 +1536,7 @@ verify_jwt = true
     const withRemove = { path: ["db", "port"], value: 5432, remove: false };
     // @ts-expect-error `remove` must not be set on a set edit
     const edit: ConfigEdit = withRemove;
-    console.log(edit);
-
-    expect(edit.path).toEqual(["db", "port"]);
+    void edit
   });
 
   test.each(["toml", "json"] as const)("refuses an empty removal path (%s)", (format) => {
