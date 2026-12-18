@@ -239,8 +239,8 @@ export const rootCommandForFeatures = (options: RootCommandFeatures = {}) =>
             isBuiltInTextRequest: isBuiltInTextRequest(cliArgs.args),
           });
 
-          // Machine formats keep the text layer's error rendering but suppress the progress
-          // spinner, which would otherwise corrupt the stdout payload. `-o pretty`/`-o table`
+          // Machine formats keep the text layer but send info/warn/error to stderr and suppress the
+          // spinner to protect the stdout payload. `-o pretty`/`-o table`
           // (db query's human default) and no `-o` keep the normal text/json layers.
           const outputLayer = isMachineResourceFormat(resourceOutput)
             ? quietProgressTextOutputLayer
