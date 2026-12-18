@@ -213,6 +213,8 @@ const V3_RESULT_ENCODE_CALLERS: ReadonlySet<string> = new Set([
   "apps/cli/src/commands/orgs/list/list.command.ts",
   "apps/cli/src/commands/network-bans/get/get.command.ts",
   "apps/cli/src/commands/network-bans/remove/remove.command.ts",
+  "apps/cli/src/commands/network-restrictions/get/get.command.ts",
+  "apps/cli/src/commands/network-restrictions/update/update.command.ts",
   "apps/cli/src/commands/projects/api-keys/api-keys.command.ts",
   "apps/cli/src/commands/projects/create/create.command.ts",
   "apps/cli/src/commands/projects/delete/delete.command.ts",

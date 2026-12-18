@@ -1,8 +1,7 @@
 import { type V1GetNetworkRestrictionsOutput } from "@supabase/api/effect";
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, FileSystem, Option, Schema } from "effect";
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
 
-import { withJsonErrorHandling } from "../../../shared/output/json-error-handling.ts";
 import { mockOutput, mockTty } from "../../../../tests/helpers/mocks.ts";
 import {
   VALID_REF,
@@ -20,7 +19,23 @@ import {
   projectResponse,
   realLinkedProjectCache,
 } from "../../../../tests/helpers/permission-real-layers.ts";
-import { networkRestrictionsGet } from "./get.handler.ts";
+import { networkRestrictionsGetDelivery, type NetworkRestrictionsGetFlags } from "./get.command.ts";
+import {
+  CommandExecutor,
+  commandExecutorLayer,
+} from "../../../command-internal/command-executor.ts";
+import { commandProjectLayer } from "../../../command-internal/command-project.service.ts";
+import { commandRuntimeLayer } from "../../../shared/runtime/command-runtime.layer.ts";
+const networkRestrictionsGet = (flags: NetworkRestrictionsGetFlags) =>
+  CommandExecutor.use((executor) =>
+    executor.run(networkRestrictionsGetDelivery, flags, Layer.empty),
+  ).pipe(
+    Effect.provide([
+      commandExecutorLayer,
+      commandRuntimeLayer(["network-restrictions", "get"]),
+      commandProjectLayer,
+    ]),
+  );
 
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -148,9 +163,7 @@ describe("network-restrictions get integration", () => {
     const { layer, out } = setup({ format: "json", response: APPLIED_WITH_CIDRS });
     return Effect.gen(function* () {
       yield* networkRestrictionsGet({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({
+      expect(yield* decodeJson(out.stdoutText)).toMatchObject({
         status: "applied",
         config: {
           dbAllowedCidrs: ["1.2.3.0/24", "5.6.7.0/24"],
@@ -164,9 +177,9 @@ describe("network-restrictions get integration", () => {
     const { layer, out } = setup({ format: "stream-json", response: APPLIED_WITH_CIDRS });
     return Effect.gen(function* () {
       yield* networkRestrictionsGet({ remote: Option.none(), projectRef: Option.none() });
-      const success = out.messages.find((m) => m.type === "success");
-      expect(success).toBeDefined();
-      expect(success?.data).toMatchObject({ status: "applied" });
+      expect(out.events.filter((event) => event.type === "result")).toMatchObject([
+        { data: { status: "applied" } },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -337,13 +350,14 @@ describe("network-restrictions get integration", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  it.effect("emits a fail event when withJsonErrorHandling wraps a JSON-mode error", () => {
+  it.effect("emits a fail event for a managed JSON-mode error", () => {
     const { layer, out } = setup({ format: "json", status: 503, response: APPLIED_WITH_CIDRS });
     return Effect.gen(function* () {
-      yield* networkRestrictionsGet({ remote: Option.none(), projectRef: Option.none() }).pipe(
-        withJsonErrorHandling,
+      const exit = yield* Effect.exit(
+        networkRestrictionsGet({ remote: Option.none(), projectRef: Option.none() }),
       );
-      expect(out.messages.some((m) => m.type === "fail")).toBe(true);
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(out.failures).toMatchObject([{ code: "NetworkRestrictionsGetUnexpectedStatusError" }]);
     }).pipe(Effect.provide(layer));
   });
 
