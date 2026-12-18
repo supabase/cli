@@ -1049,19 +1049,24 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
   const realSourceRoot = yield* hostRealPath(sourceRoot);
   const importMapAllowedRoots = yield* resolveImportMapAllowedRoots(sourceRoot, config.importMap);
   const uploadedAssets = new Set<string>();
+  const uploadedNames = new Set<string>();
 
   const appendAsset = Effect.fnUntraced(function* (
     pathname: string,
     contents: Uint8Array,
     realPathname: string,
+    dedupeBy: "realPath" | "name" = "realPath",
   ) {
-    if (uploadedAssets.has(realPathname)) {
-      return;
-    }
-    uploadedAssets.add(realPathname);
     // Uploaded file names are anchored at the workdir, not at `sourceRoot` — see the note in
     // `deployViaApi`.
     const relativePath = toApiRelativePath(path, workdir, pathname);
+    if (
+      dedupeBy === "realPath" ? uploadedAssets.has(realPathname) : uploadedNames.has(relativePath)
+    ) {
+      return;
+    }
+    uploadedAssets.add(realPathname);
+    uploadedNames.add(relativePath);
     if (hasParentPathSegment(relativePath)) {
       return yield* new FunctionDeployError({
         message: `failed to read file: open ${relativePath}: invalid argument`,
@@ -1154,15 +1159,8 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
   });
 
   // The server bundler discovers `deno.lock` only beside the config named by `import_map_path`.
-  const uploadImportMapWithLock = Effect.fnUntraced(function* (
-    pathname: string,
-    contents: Uint8Array,
-  ) {
-    yield* uploadImportMapAsset(pathname, contents);
-    if (!isDenoConfigFile(path, pathname)) {
-      return;
-    }
-    const lockPath = path.join(path.dirname(pathname), "deno.lock");
+  const uploadDenoLock = Effect.fnUntraced(function* (configPath: string) {
+    const lockPath = path.join(path.dirname(configPath), "deno.lock");
     if (!(yield* isFile(lockPath))) {
       return;
     }
@@ -1173,11 +1171,15 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
       yield* outputRaw(`WARN: Skipping deno.lock outside source root: ${lockPath}\n`);
       return;
     }
-    yield* appendAsset(lockPath, yield* hostReadFile(lockPath), realLockPath);
+    // Collected last and keyed on its upload name, so it never hides a configured path that
+    // resolves to the same file, and still lands beside the config under its own name.
+    yield* appendAsset(lockPath, yield* hostReadFile(lockPath), realLockPath, "name");
   });
 
-  if (metadata.import_map_path !== undefined && metadata.import_map_path.length > 0) {
-    yield* loadImportMapFile(config.importMap, uploadImportMapWithLock);
+  const hasImportMap =
+    metadata.import_map_path !== undefined && metadata.import_map_path.length > 0;
+  if (hasImportMap) {
+    yield* loadImportMapFile(config.importMap, uploadImportMapAsset);
   }
 
   for (const pattern of config.staticFiles) {
@@ -1198,10 +1200,7 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
     }
   }
 
-  const importMap =
-    metadata.import_map_path !== undefined && metadata.import_map_path.length > 0
-      ? yield* loadImportMapFile(config.importMap)
-      : new ImportMapFile();
+  const importMap = hasImportMap ? yield* loadImportMapFile(config.importMap) : new ImportMapFile();
   yield* walkImportPaths(
     importMap,
     config.entrypoint,
@@ -1211,6 +1210,11 @@ const collectSourceDeployFiles = Effect.fnUntraced(function* (
     outputRaw,
   );
   yield* forEachLocalImportMapTarget(importMap, uploadScopeTarget);
+
+  // Only the first file of the import map chain can be a Deno config; a referenced map is JSON.
+  if (hasImportMap && isDenoConfigFile(path, config.importMap)) {
+    yield* uploadDenoLock(config.importMap);
+  }
 
   return files;
 });

@@ -1174,6 +1174,37 @@ describe("functions deploy", () => {
       }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
     });
 
+    it.effect("keeps a static_files symlink to the deno.lock under both names", () => {
+      const { uploads, layer } = harnessRecordingUploads();
+
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        yield* writeCliConfig(
+          tempRoot.current,
+          [
+            'project_id = "test-project"',
+            '[functions."hello-world"]',
+            'static_files = ["./functions/hello-world/pinned.lock"]',
+            "",
+          ].join("\n"),
+        );
+        yield* writeLocalFunction(tempRoot.current, "hello-world");
+        const lockPath = `${functionDir("hello-world")}/deno.lock`;
+        yield* fs.writeFileString(lockPath, '{"version":"5"}\n');
+        yield* fs.symlink(lockPath, `${functionDir("hello-world")}/pinned.lock`);
+
+        yield* functionsDeploy(baseFlags);
+
+        expect(uploads).toHaveLength(1);
+        expect(uploads[0]?.fileNames).toEqual(
+          expect.arrayContaining([
+            "supabase/functions/hello-world/pinned.lock",
+            "supabase/functions/hello-world/deno.lock",
+          ]),
+        );
+      }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
+    });
+
     it.effect("skips a deno.lock symlink that points outside the allowed roots", () => {
       const { out, uploads, layer } = harnessRecordingUploads();
 
