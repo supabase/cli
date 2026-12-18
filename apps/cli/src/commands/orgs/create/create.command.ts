@@ -18,6 +18,7 @@ import { ORGANIZATION_RESPONSE_SHAPE } from "../orgs.response-shape.ts";
 import { renderOrgsListTable } from "../orgs.format.ts";
 import { orgsCreate } from "./create.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -66,4 +67,5 @@ export const orgsCreateCommand = Command.make("create", config).pipe(
   withPermissions({ operations: [{ operationId: "v1-create-an-organization", kind: "required" }] }),
   withManagedHandler({ ...orgsCreateDelivery, runtime: managementApiRuntime(["orgs", "create"]) }),
   withTargetPolicy({ group: "account", consent: "yes" }),
+  withImpact("write"),
 );

@@ -19,6 +19,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { networkRestrictionsUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
@@ -99,4 +100,5 @@ export const networkRestrictionsUpdateCommand = Command.make("update", config).p
   ),
   requiredExperimentalAccess.annotate,
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

@@ -26,6 +26,7 @@ import { renderBranchesListTable } from "../branches.format.ts";
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { branchesUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { branchesParentTarget } from "../branches.target.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -141,4 +142,5 @@ export const branchesUpdateCommand = Command.make("update", config).pipe(
     runtime: managementApiRuntime(["branches", "update"]),
   }),
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

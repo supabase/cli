@@ -19,6 +19,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { sslEnforcementUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -89,4 +90,5 @@ export const sslEnforcementUpdateCommand = Command.make("update", config).pipe(
   ),
   requiredExperimentalAccess.annotate,
   withTargetPolicy({ group: "hosted", consent: "no" }),
+  withImpact("write"),
 );

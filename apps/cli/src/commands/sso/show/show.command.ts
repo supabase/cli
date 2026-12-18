@@ -13,6 +13,7 @@ import { managementApiRuntimeLayer } from "../../../command-internal/management-
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { ssoShow } from "./show.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -64,4 +65,5 @@ export const ssoShowCommand = Command.make("show", config).pipe(
   ),
   Command.provide(managementApiRuntimeLayer(["sso", "show"])),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );

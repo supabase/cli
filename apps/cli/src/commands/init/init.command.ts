@@ -9,6 +9,7 @@ import { commandRuntimeLayer } from "../../shared/runtime/command-runtime.layer.
 import { stdinLayer } from "../../shared/runtime/stdin.layer.ts";
 import { withCommandTelemetry } from "../../telemetry/command-telemetry.ts";
 import { init } from "./init.handler.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
 import { withSearchHints } from "../../command-internal/search-hints.ts";
 
@@ -88,4 +89,5 @@ export const initCommand = Command.make("init", config).pipe(
     Layer.mergeAll(commandRuntimeLayer(["init"]), stdinLayer, cliConfigProviderLayer),
   ),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact({ default: "write", when: [{ flag: "force", impact: "destructive" }] }),
 );
