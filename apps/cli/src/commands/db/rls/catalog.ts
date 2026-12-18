@@ -43,6 +43,8 @@ const HelperSchema = Schema.Struct({
     Schema.Array(Schema.Struct({ oid: Schema.Finite, source: Schema.String })),
   ),
   lookupSource: Schema.optional(Schema.NullOr(Schema.String)),
+  definerSource: Schema.optional(Schema.NullOr(Schema.String)),
+  definerPublicPath: Schema.optional(Schema.Boolean),
   reason: Schema.NullOr(Schema.String),
 });
 const Policy = Schema.Struct({
@@ -97,6 +99,7 @@ export type Table = typeof Table.Type & {
   readonly program?: import("./rewrite.ts").PolicyProgram;
   readonly helpers?: ReadonlyMap<number, HelperPlan>;
   readonly subjects?: ReadonlySet<number>;
+  readonly definerProofs?: ReadonlyMap<number, import("./definer.ts").DefinerProof>;
   readonly links?: import("./link-inputs.ts").LinkInputs;
 };
 const Route = Schema.Struct({
@@ -160,6 +163,17 @@ const helperProjection = (
             AND has_schema_privilege(r.oid,n.oid,'USAGE') AND has_function_privilege(r.oid,f.oid,'EXECUTE')
             AND NOT f.proretset AND f.proargmodes IS NULL AND octet_length(f.prosrc)<=16384
             AND f.prorettype=20 AND ((f.pronargs=1 AND f.proargtypes[0]=20 AND f.provolatile IN ('s','v')) OR (f.pronargs=0 AND f.provolatile='s')) THEN f.prosrc END,
+          'definerSource',CASE WHEN f.prosecdef AND f.prokind='f' AND l.lanname='sql' AND f.provolatile='s'
+            AND f.prorettype=16 AND f.pronargs BETWEEN 1 AND 16 AND f.provariadic=0 AND NOT f.proretset
+            AND f.proargmodes IS NULL AND octet_length(f.prosrc)<=16384 AND f.prosqlbody IS NULL
+            AND (f.proconfig IS NULL OR f.proconfig=ARRAY['search_path=public'] OR f.proconfig=ARRAY['search_path=pg_catalog'] OR f.proconfig=ARRAY['search_path=""'])
+            AND has_function_privilege(r.oid,f.oid,'EXECUTE')
+            AND EXISTS (SELECT FROM identity_helper ih JOIN pg_proc id ON id.oid=ih.oid::oid
+              WHERE has_schema_privilege(f.proowner,ih.namespace,'USAGE') AND has_function_privilege(f.proowner,id.oid,'EXECUTE')
+                AND NOT EXISTS (SELECT FROM pg_proc other WHERE other.pronamespace=id.pronamespace AND other.proname=id.proname AND other.oid<>id.oid))
+            AND current_setting('standard_conforming_strings')='on'
+            THEN f.prosrc END,
+          'definerPublicPath',coalesce(f.prosecdef AND f.proconfig=ARRAY['search_path=public'],false),
           'defaultSubjects',CASE WHEN eligibility.reason IS NULL AND f.pronargdefaults>0 THEN ARRAY(SELECT json_build_object('oid',df.oid::bigint,'source',df.prosrc)
             FROM pg_depend dd JOIN pg_proc df ON df.oid=dd.refobjid JOIN pg_namespace dn ON dn.oid=df.pronamespace JOIN pg_language dl ON dl.oid=df.prolang
             WHERE dd.classid='pg_proc'::regclass AND dd.objid=f.oid AND dd.refclassid='pg_proc'::regclass
@@ -198,7 +212,7 @@ JOIN pg_class c ON c.relnamespace=n.oid AND c.relname=q.relation AND c.relkind='
 JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname=q.attribute AND a.attnum>0 AND NOT a.attisdropped
 ),
 'relations',ARRAY(
-SELECT json_build_object('schema',n.nspname,'requestedSchema',q.schema,'relation',c.relname,'columns',coalesce((SELECT json_agg(json_build_object('name',a.attname,'type',a.atttypid::bigint,'deterministic',a.attcollation=0 OR EXISTS (SELECT FROM pg_collation k WHERE k.oid=a.attcollation AND k.collisdeterministic)) ORDER BY a.attnum)
+SELECT json_build_object('schema',n.nspname,'requestedSchema',q.schema,'relation',c.relname,'ordinary',c.relkind='r','publicUnshadowed',NOT EXISTS (SELECT FROM pg_class shadow JOIN pg_namespace sn ON sn.oid=shadow.relnamespace WHERE shadow.relname=c.relname AND sn.nspname='pg_catalog'),'columns',coalesce((SELECT json_agg(json_build_object('name',a.attname,'type',a.atttypid::bigint,'deterministic',a.attcollation=0 OR EXISTS (SELECT FROM pg_collation k WHERE k.oid=a.attcollation AND k.collisdeterministic)) ORDER BY a.attnum)
   FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped),'[]'))
 FROM json_to_recordset($3::json) AS q(schema text,relation text)
 JOIN pg_class c ON c.relname=q.relation AND c.relkind IN ('r','v') AND c.relpersistence<>'t'
@@ -229,6 +243,8 @@ const Bindings = Schema.fromJsonString(
         schema: Schema.String,
         relation: Schema.String,
         requestedSchema: Schema.String,
+        ordinary: Schema.optional(Schema.Boolean),
+        publicUnshadowed: Schema.optional(Schema.Boolean),
         columns: Schema.Array(
           Schema.Struct({
             name: Schema.String,

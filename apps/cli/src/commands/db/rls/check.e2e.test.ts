@@ -906,6 +906,111 @@ delete="member_of(team_id, team)"`,
   );
 
   it.live(
+    "proves caller-bound access through an owner-run membership helper",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { addr, cwd, sql } = yield* project(host);
+          const port = Number(addr.split(":")[1]);
+          const reader = yield* connectReference(port);
+          const own = "00000000-0000-0000-0000-000000000011";
+          const other = "00000000-0000-0000-0000-000000000022";
+          yield* sql(`create role anon;
+create role authenticated;
+create schema auth;
+create type public.access_level as enum ('viewer', 'editor');
+create function auth.uid() returns uuid language sql stable as $$
+  select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+$$;
+create table public.memberships(project_id uuid not null, member_id uuid not null, level public.access_level not null);
+insert into public.memberships values ('${own}', '${own}', 'editor');
+create table public.docs(project_id uuid not null, title text not null);
+insert into public.docs values ('${own}', 'owned'), ('${other}', 'other');
+grant select on public.docs to anon, authenticated;
+create function public.can_access(project_arg uuid, minimum public.access_level default 'viewer')
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from memberships m
+    where m.project_id = project_arg
+      and m.member_id = auth.uid()
+      and case m.level when 'viewer' then 1 when 'editor' then 2 end >=
+          case minimum when 'viewer' then 1 when 'editor' then 2 end
+  )
+$$;
+revoke execute on function auth.uid() from public;
+grant execute on function auth.uid() to postgres;
+grant execute on function public.can_access(uuid, public.access_level) to authenticated;
+alter table public.docs enable row level security;
+create policy member_docs on public.docs for select using (public.can_access(project_id));`);
+
+          yield* reader("set role authenticated");
+          yield* reader(`set request.jwt.claim.sub = '${own}'`);
+          expect((yield* reader("select title from public.docs order by title")).rows).toEqual([
+            { title: "owned" },
+          ]);
+          yield* reader(`set request.jwt.claim.sub = '${other}'`);
+          expect((yield* reader("select title from public.docs order by title")).rows).toEqual([]);
+
+          yield* reader("reset role");
+          expect((yield* reader("select count(*)::int as count from public.docs")).rows).toEqual([
+            { count: 2 },
+          ]);
+          yield* reader("set role authenticated");
+          yield* reader("reset request.jwt.claim.sub");
+          yield* reader("set role anon");
+          expect((yield* reader("select title from public.docs")).rows).toEqual([]);
+
+          const check = Effect.fnUntraced(function* (role: string) {
+            const run = yield* runSupabaseEffect(
+              [
+                "db",
+                "rls",
+                "check",
+                "--identity",
+                "supabase",
+                "--table",
+                "public.docs",
+                "--role",
+                role,
+                "--operation",
+                "select",
+                "--output-format",
+                "json",
+              ],
+              { cwd },
+            );
+            return { run, report: yield* decode(run.stdout) };
+          });
+          const authenticated = yield* check("authenticated");
+          expect(authenticated.run.exitCode, authenticated.run.stderr).toBe(0);
+          expect(authenticated.report).toMatchObject({
+            results: [{ status: "pass", code: "related_caller_bound" }],
+          });
+
+          const anonymous = yield* check("anon");
+          expect(anonymous.run.exitCode, anonymous.run.stderr).toBe(0);
+          expect(anonymous.report).toMatchObject({
+            results: [{ status: "denied", code: "policy_closed" }],
+          });
+          yield* sql(
+            `alter policy member_docs on public.docs using (public.can_access(project_id) or title = 'other')`,
+          );
+          yield* reader("set role authenticated");
+          yield* reader(`set request.jwt.claim.sub = '${other}'`);
+          expect((yield* reader("select title from public.docs order by title")).rows).toEqual([
+            { title: "other" },
+          ]);
+          const alternative = yield* check("authenticated");
+          expect(alternative.run.exitCode, alternative.run.stderr).toBe(2);
+          expect(alternative.report).toMatchObject({
+            results: [{ status: "unknown", code: "unsupported_expression" }],
+          });
+        }).pipe(Effect.provide(BunServices.layer)),
+      ),
+    { timeout: 120_000 },
+  );
+
+  it.live(
     "requires the gateway subject on every branch of an account lookup",
     () =>
       Effect.scoped(

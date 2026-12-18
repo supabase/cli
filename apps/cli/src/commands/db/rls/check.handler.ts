@@ -273,7 +273,9 @@ function describe(r: CheckResult) {
       );
     } else if (f.kind === "proof") {
       lines.push(
-        `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  The known conditions prove the limit even if the remaining checks allow every row.`,
+        f.condition === "security_definer_subject_required"
+          ? "  The SECURITY DEFINER helper requires a request subject. Anonymous requests have none."
+          : `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  The known conditions prove the limit even if the remaining checks allow every row.`,
       );
     } else if (f.kind === "direct_caller") {
       lines.push(
@@ -281,7 +283,7 @@ function describe(r: CheckResult) {
       );
     } else if (f.kind === "caller_link") {
       lines.push(
-        `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  ${f.alternative ? "Alternative · " : ""}${f.schema}.${f.table}.${f.subject} must match the request subject${f.default_subject ? " (function default)" : ""}. ${f.key} is linked to ${f.column}${f.via_lookup ? " through a lookup" : ""}.`,
+        `  ${f.phase === "check" ? "WITH CHECK" : "USING"}  ${f.alternative ? "Alternative · " : ""}${f.schema}.${f.table}.${f.subject} must match the request subject${f.default_subject ? " (function default)" : ""}. ${f.key} is linked to ${f.column}${f.via_lookup ? " through a lookup" : ""}${f.security_definer ? " through a SECURITY DEFINER helper. The owner may have additional row restrictions" : ""}.`,
       );
     } else if (f.kind === "required_row") {
       lines.push(

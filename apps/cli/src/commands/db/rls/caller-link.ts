@@ -14,6 +14,7 @@ type Link =
       subject: string;
       via_lookup: boolean;
       default_subject: boolean;
+      security_definer?: true;
     };
 
 function call(node: Node, table: Table, uid: number | null): Link | undefined {
@@ -73,6 +74,59 @@ function call(node: Node, table: Table, uid: number | null): Link | undefined {
   return undefined;
 }
 
+function definerCall(node: Node | undefined, table: Table): Link | undefined {
+  if (node?.tag !== "FUNCEXPR") return undefined;
+  const proof = table.definerProofs?.get(Number(value(node, "funcid")));
+  const supplied = value(node, "args") === "<>" ? [] : (node.fields.get(":args") ?? []);
+  if (!proof || supplied.some((arg) => arg.tag === "NAMEDARGEXPR")) return undefined;
+  const key = supplied[proof.index];
+  if (key?.tag !== "VAR") return undefined;
+  const column = keyOrigin(key, table, new Set());
+  return column?.type === proof.type
+    ? {
+        schema: proof.schema,
+        table: proof.table,
+        column: column.name,
+        key: proof.key,
+        subject: proof.subject,
+        via_lookup: false,
+        default_subject: false,
+        security_definer: true,
+      }
+    : undefined;
+}
+
+function definerSubjectRequired(node: Node | undefined, table: Table): boolean {
+  if (node?.tag === "FUNCEXPR")
+    return table.definerProofs?.has(Number(value(node, "funcid"))) ?? false;
+  if (node?.tag === "BOOLEANTEST" && value(node, "booltesttype") === "0")
+    return definerSubjectRequired(field(node, "arg"), table);
+  if (node?.tag !== "BOOLEXPR") return false;
+  const branches = node.fields.get(":args") ?? [];
+  if (!branches.length) return false;
+  if (value(node, "boolop") === "and")
+    return branches.some((branch) => definerSubjectRequired(branch, table));
+  if (value(node, "boolop") === "or")
+    return branches.every((branch) => definerSubjectRequired(branch, table));
+  return false;
+}
+
+export function definerSubjectCloses(
+  table: Table,
+  op: Operation,
+  phase: "using" | "check",
+): boolean {
+  const terms = policyTerms(table, op, phase);
+  if (!terms || !terms.length) return false;
+  const permissive = terms.filter(({ policy }) => policy.permissive);
+  const restrictive = terms.filter(({ policy }) => !policy.permissive);
+  return (
+    (permissive.length > 0 &&
+      permissive.every(({ source }) => definerSubjectRequired(parseTree(source), table))) ||
+    restrictive.some(({ source }) => definerSubjectRequired(parseTree(source), table))
+  );
+}
+
 export function callerLinks(
   table: Table,
   op: Operation,
@@ -124,6 +178,8 @@ export function callerLinks(
       }
     }
     if (n?.tag === "FUNCEXPR") {
+      const definer = definerCall(n, table);
+      if (definer) return [definer];
       const link = call(n, table, uid);
       return link ? [link] : undefined;
     }

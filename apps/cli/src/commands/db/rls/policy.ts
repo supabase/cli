@@ -331,6 +331,7 @@ export interface Evidence {
   via_lookup?: boolean;
   default_subject?: boolean;
   alternative?: boolean;
+  security_definer?: boolean;
 }
 type Relation = { schema: string; table: string };
 

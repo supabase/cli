@@ -1,4 +1,4 @@
-import { callerLinks } from "./caller-link.ts";
+import { callerLinks, definerSubjectCloses } from "./caller-link.ts";
 import { checkTransition } from "./transitions.ts";
 import { inspectRoute } from "./routes.ts";
 import { bindRelationship } from "./relationship.ts";
@@ -133,6 +133,10 @@ function assess(
   for (const phase of policyPhases(op)) {
     const gate = policyGate(t, op, phase, uid, facts);
     if (!gate) {
+      if (supabase && anonymous && !rule && definerSubjectCloses(t, op, phase)) {
+        facts.push({ kind: "proof", phase, condition: "security_definer_subject_required" });
+        return result(bound, "policy_model", "denied", "policy_closed");
+      }
       const boundGate = policyGate(t, op, phase, uid, [], "upper");
       const proof = boundGate && classify(boundGate, rule?.predicate, anonymous, supabase);
       if (proof === "within" || proof === "closed") {

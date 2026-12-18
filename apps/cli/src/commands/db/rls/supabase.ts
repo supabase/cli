@@ -17,7 +17,9 @@ export const gatewayAssumptions = [
   "trusted_auth_search_path",
   "no_temporary_shadowing_of_auth_lookups",
   "pg_catalog_first_for_helper_operators",
+  "no_temporary_shadowing_of_definer_lookups",
   "fixed_request_subject",
+  "standard_conforming_strings_on",
 ];
 
 type Parser = typeof import("@libpg-query/parser");

@@ -29,6 +29,10 @@ A stable SQL function can map the JWT subject to a numeric account ID. The check
 
 For a mixed `OR`, the checker verifies each alternative independently. For example, a direct author match or a team membership can both require the caller. The report marks the paths with `alternative`. An explicit `IS NULL` alternative on a nullable column can instead be sufficient on its own. The checker reports `nullable_alternative` for review only when that same condition is sufficient in every applicable phase and no restrictive condition can block it. This describes the policy expression. It cannot establish that a matching row exists or the statement will succeed.
 
+For default Supabase checks without an intent rule, a narrow SQL `SECURITY DEFINER` membership helper can establish a caller match when its verified body requires both a lookup subject equal to `auth.uid()` and a key equal to a direct column on the protected row. The key must be passed directly to the helper. PostgreSQL runs the function as its owner, so the proof does not use `current_user` to identify the request role and does not assume the owner can see any particular lookup row. For anonymous requests the same required subject comparison proves that the helper cannot match. A permissive policy must have this requirement in every alternative, or one restrictive policy must require it.
+
+This proof relies on the Supabase identity assumptions above, including a fixed request subject, trusted `auth.uid()` resolution, `pg_catalog` first for built-in operators and no temporary object shadowing the helper's lookup. Unsupported helper bodies and policy branches remain unknown.
+
 ## Specify a maximum and a required workflow
 
 By default the command looks for `supabase/rls-check.toml`. Use `--intent` to make a missing file an error. Each rule limits one operation. An optional column list limits grants. An example checks the privileges and policy conditions for one hypothetical statement on one candidate row. It does not execute SQL or promise that a write will commit.
