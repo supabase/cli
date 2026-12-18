@@ -6,15 +6,38 @@
  */
 import * as net from "node:net";
 import * as tls from "node:tls";
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { describe, expect, it } from "@effect/vitest";
-import { ConfigProvider, Deferred, Duration, Effect, FileSystem, Layer, Path } from "effect";
+import {
+  ConfigProvider,
+  Deferred,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  Sink,
+  Stdio,
+} from "effect";
+import { CliOutput, Command } from "effect/cli";
 
 import {
   KONG_LOCAL_TLS_CERT,
   KONG_LOCAL_TLS_KEY,
 } from "../commands/start/templates/kong-local-tls.ts";
-import { mockOutput } from "../../tests/helpers/mocks.ts";
+import {
+  mockAnalytics,
+  mockOutput,
+  mockProcessControl,
+  mockRuntimeInfo,
+  mockTelemetryRuntime,
+  mockTty,
+  processEnvLayer,
+} from "../../tests/helpers/mocks.ts";
+import { rootCommand } from "../cli/root.ts";
+import { CliArgs } from "../shared/cli/cli-args.service.ts";
+import { legacyProjectStateLayer } from "../shared/config/legacy-project-state.layer.ts";
+import { textCliOutputFormatter } from "../shared/output/text-formatter.ts";
 import { SUGGEST_ENV_VAR, SUGGEST_LOCAL_STACK } from "./connect-errors.ts";
 import { parseConnectionString } from "./db-config.parse.ts";
 import type { DbConnectError, DbExecError } from "./db-connection.errors.ts";
@@ -148,6 +171,20 @@ const PARSE_COMPLETE = wireMessage("1", Buffer.alloc(0));
 const BIND_COMPLETE = wireMessage("2", Buffer.alloc(0));
 const NO_DATA = wireMessage("n", Buffer.alloc(0));
 const EMPTY_QUERY = wireMessage("I", Buffer.alloc(0));
+/* One int4 column named `x` (RowDescription) holding `1` (DataRow), as `select 1 as x` returns. */
+const ROW_DESCRIPTION_X = (() => {
+  const body = Buffer.alloc(2 + 2 + 18);
+  body.writeInt16BE(1, 0);
+  body.write("x\0", 2, "utf8");
+  body.writeInt32BE(0, 4);
+  body.writeInt16BE(0, 8);
+  body.writeInt32BE(23, 10);
+  body.writeInt16BE(4, 14);
+  body.writeInt32BE(-1, 16);
+  body.writeInt16BE(0, 20);
+  return wireMessage("T", body);
+})();
+const DATA_ROW_ONE = wireMessage("D", Buffer.from([0, 1, 0, 0, 0, 1, 0x31]));
 
 /**
  * A fake Postgres server that completes an auth-less startup handshake, answers every
@@ -159,10 +196,14 @@ const EMPTY_QUERY = wireMessage("I", Buffer.alloc(0));
  * followed by a 28000 rejection (`pg_hba` with only `hostnossl` entries), or `S` with a real
  * handshake followed by a successful startup (a server that accepts TLS). `rejectPlaintext`
  * answers a plaintext startup with 28000 too (`pg_hba` with no entry for the client at all).
+ * `returnsRow` answers every extended-protocol batch with one row, `x = 1`.
  */
 const fakeStartupServer = (
   sslReply: "N" | "S-then-hangup" | "hangup" | "S-then-28000" | "S-then-ok" = "N",
-  { rejectPlaintext = false }: { readonly rejectPlaintext?: boolean } = {},
+  {
+    rejectPlaintext = false,
+    returnsRow = false,
+  }: { readonly rejectPlaintext?: boolean; readonly returnsRow?: boolean } = {},
 ): Effect.Effect<{
   readonly port: number;
   readonly close: () => void;
@@ -253,13 +294,24 @@ const fakeStartupServer = (
             socket.write(Buffer.concat([commandComplete("SELECT 1"), READY_FOR_QUERY]));
           } else if (type === "S") {
             socket.write(
-              Buffer.concat([
-                PARSE_COMPLETE,
-                BIND_COMPLETE,
-                NO_DATA,
-                commandComplete("SELECT 0"),
-                READY_FOR_QUERY,
-              ]),
+              Buffer.concat(
+                returnsRow
+                  ? [
+                      PARSE_COMPLETE,
+                      BIND_COMPLETE,
+                      ROW_DESCRIPTION_X,
+                      DATA_ROW_ONE,
+                      commandComplete("SELECT 1"),
+                      READY_FOR_QUERY,
+                    ]
+                  : [
+                      PARSE_COMPLETE,
+                      BIND_COMPLETE,
+                      NO_DATA,
+                      commandComplete("SELECT 0"),
+                      READY_FOR_QUERY,
+                    ],
+              ),
             );
           }
         }
@@ -1405,5 +1457,57 @@ describe("a non-local plaintext-only target follows libpq sslmode semantics", ()
       expect(server.sawSslRequest()).toBe(false);
       expect(warnings).toEqual([]);
     }),
+  );
+
+  it.live("keeps the warning off stdout for `db query -o json`", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-query-o-json-" });
+      const server = yield* fakeStartupServer("N", { returnsRow: true });
+      const stdout: Array<string> = [];
+      const stderr: Array<string> = [];
+      const capture = (chunks: Array<string>) =>
+        Sink.forEach((chunk: string | Uint8Array) =>
+          Effect.sync(() => {
+            chunks.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
+          }),
+        );
+      const args = [
+        "db",
+        "query",
+        "select 1 as x",
+        "--read-only",
+        `--remote=postgres://postgres:postgres@127.0.0.1:${server.port}/postgres`,
+        "-o",
+        "json",
+        "--agent",
+        "no",
+        "--workdir",
+        home,
+      ];
+      yield* Command.runWith(rootCommand, { version: "0.0.0-test" })(args).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            CliOutput.layer(textCliOutputFormatter()),
+            Layer.succeed(CliArgs, { args }),
+            BunServices.layer,
+            BunCrypto.layer,
+            legacyProjectStateLayer.pipe(Layer.provide([BunServices.layer, BunCrypto.layer])),
+            mockRuntimeInfo(),
+            mockAnalytics().layer,
+            mockTelemetryRuntime({ configDir: home }),
+            mockTty(),
+            mockProcessControl().layer,
+            /* A non-loopback stack host keeps a 54320/54322 listen port from reading as the local stack. */
+            processEnvLayer({ SUPABASE_HOME: home, SUPABASE_SERVICES_HOSTNAME: "stack.invalid" }),
+            Stdio.layerTest({ stdout: () => capture(stdout), stderr: () => capture(stderr) }),
+          ),
+        ),
+        Effect.ensuring(Effect.sync(server.close)),
+      );
+      expect(server.sawSslRequest()).toBe(true);
+      expect(JSON.parse(stdout.join(""))).toEqual([{ x: 1 }]);
+      expect(stderr.join("")).toContain(TLS_FALLBACK_WARNING);
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
   );
 });
