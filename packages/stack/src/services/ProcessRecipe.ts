@@ -26,6 +26,7 @@ import {
   useNativeArtifact,
   type ServiceKind,
 } from "../Artifacts.ts";
+import { enterPrepareStep } from "../preparation/PrepareStep.ts";
 import * as Environment from "../namespace/Environment.ts";
 import { containerInstancePath, destroyOwnedRoot, type BorrowedPath } from "../namespace/Paths.ts";
 import { accepts, reserveNativePort } from "../Ports.ts";
@@ -432,6 +433,7 @@ export const makeProcessRecipe = <C extends RecipeCreation<ServiceKind, unknown>
         for (const candidatePath of spec.callerPaths(candidate))
           yield* deps.borrowCallerPath(candidatePath);
       if (spec.prepare !== undefined) yield* spec.prepare(candidate);
+      yield* enterPrepareStep(`artifact resolve ${candidate.service}`);
       const resolved = yield* resolveArtifact({
         service: candidate.service,
         pin: candidate.pin,
@@ -455,6 +457,7 @@ export const makeProcessRecipe = <C extends RecipeCreation<ServiceKind, unknown>
       } else {
         if (deps.container === undefined)
           return yield* serviceError("prepare", "Container runtime unavailable");
+        yield* enterPrepareStep(`container image ${resolved.image}`);
         yield* deps.container
           .prepare(resolved.image)
           .pipe(Effect.mapError((cause) => serviceError("prepare", cause)));
