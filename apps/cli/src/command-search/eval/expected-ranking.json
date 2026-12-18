@@ -63,12 +63,12 @@
     "set": "coverage",
     "backend": "legacy",
     "overall": {
-      "positives": 42,
-      "top1": 27,
-      "top3": 34,
-      "recall10": 41,
+      "positives": 46,
+      "top1": 31,
+      "top3": 38,
+      "recall10": 45,
       "confidentWrong": 5,
-      "mrr": 0.7558
+      "mrr": 0.777
     },
     "command": {
       "positives": 30,
@@ -79,12 +79,12 @@
       "mrr": 0.7553
     },
     "flag": {
-      "positives": 12,
-      "top1": 7,
-      "top3": 11,
-      "recall10": 12,
+      "positives": 16,
+      "top1": 11,
+      "top3": 15,
+      "recall10": 16,
       "confidentWrong": 1,
-      "mrr": 0.7569
+      "mrr": 0.8177
     },
     "negatives": 8,
     "negativesRejected": 6
@@ -153,12 +153,12 @@
     "set": "coverage",
     "backend": "stack",
     "overall": {
-      "positives": 42,
-      "top1": 27,
-      "top3": 34,
-      "recall10": 41,
+      "positives": 46,
+      "top1": 31,
+      "top3": 38,
+      "recall10": 45,
       "confidentWrong": 4,
-      "mrr": 0.7558
+      "mrr": 0.777
     },
     "command": {
       "positives": 30,
@@ -169,12 +169,12 @@
       "mrr": 0.7553
     },
     "flag": {
-      "positives": 12,
-      "top1": 7,
-      "top3": 11,
-      "recall10": 12,
+      "positives": 16,
+      "top1": 11,
+      "top3": 15,
+      "recall10": 16,
       "confidentWrong": 1,
-      "mrr": 0.7569
+      "mrr": 0.8177
     },
     "negatives": 8,
     "negativesRejected": 6

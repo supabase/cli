@@ -63,6 +63,26 @@ export const coverageQueries = {
       kind: "flag",
     },
     { q: "link branch to a git branch", expect: ["branches create --git-branch"], kind: "flag" },
+    {
+      q: "sync declarative schema and apply it to the local database",
+      expect: ["db schema declarative sync --apply"],
+      kind: "flag",
+    },
+    {
+      q: "sync declarative schema without applying it",
+      expect: ["db schema declarative sync --no-apply"],
+      kind: "flag",
+    },
+    {
+      q: "turn on ssl enforcement for the database",
+      expect: ["ssl-enforcement update --enable-db-ssl-enforcement"],
+      kind: "flag",
+    },
+    {
+      q: "turn off ssl enforcement for the database",
+      expect: ["ssl-enforcement update --disable-db-ssl-enforcement"],
+      kind: "flag",
+    },
     { q: "stop the local stack", expect: ["stop"], kind: "command" },
     { q: "who am i logged in as", expect: ["whoami"], kind: "command" },
     { q: "list storage buckets", expect: ["storage ls"], kind: "command" },
