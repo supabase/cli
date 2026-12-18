@@ -14,6 +14,7 @@ import { migrationNew } from "./migration-new.scenario.ts";
 import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
 import { branchesSelector, branchesSelectorFailures } from "./branches-selector.scenario.ts";
+import { networkRestrictions } from "./network-restrictions.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { backupsRestore } from "./destructive-projects.scenario.ts";
@@ -195,6 +196,31 @@ for (const scenario of scenarios) {
               normalized(expected.stdout).replace(/^\{/, `{"target":${target},`),
             );
           } else if (
+            scenario === networkRestrictions &&
+            /^append\/(json|stream-json)\/empty-(timestamp|both-timestamps|applied-at)$/.test(
+              testCase.name,
+            )
+          ) {
+            const historical = normalizeStdout(testCase.format, expected.stdout);
+            const updated = '"updated_at":"2026-01-01T00:00:00Z"';
+            const applied = '"applied_at":"2026-01-02T00:00:00Z"';
+            const timestamp = testCase.name.endsWith("/empty-both-timestamps")
+              ? `${updated},${applied}`
+              : testCase.name.endsWith("/empty-applied-at")
+                ? applied
+                : updated;
+            const status = '"status":"applied"';
+            expect(historical).toContain(`${timestamp},${status}`);
+            const reordered = historical.replace(
+              `${timestamp},${status}`,
+              `${status},${timestamp}`,
+            );
+            expect([historical, reordered]).toContain(
+              normalizeStdout(testCase.format, actual.stdout),
+            );
+          } else if (
+            (scenario === networkRestrictions &&
+              /^(get|replace|append)\/(json|stream-json)\/mixed-denied$/.test(testCase.name)) ||
             (scenario === sslEnforcement &&
               /^(get|update)\/(json|stream-json)\/mixed-denied$/.test(testCase.name)) ||
             (scenario === networkBansGet &&

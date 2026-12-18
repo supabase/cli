@@ -22,6 +22,7 @@ import {
 } from "./migration-history.scenario.ts";
 import { inspectDbHostedRef } from "./inspect-db-hosted-ref.scenario.ts";
 import { inspectDb } from "./inspect-db.scenario.ts";
+import { networkRestrictions } from "./network-restrictions.scenario.ts";
 import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
@@ -63,6 +64,7 @@ export const scenarios: readonly Scenario[] = [
   inspectDb,
   inspectDbHostedRef,
   migrationNew,
+  networkRestrictions,
   sslEnforcement,
   networkBansGet,
   networkBansRemove,
