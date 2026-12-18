@@ -2,7 +2,7 @@ import { MAX_QUERY_LENGTH, MAX_QUERY_TERMS } from "./tuning.ts";
 import { isStopword, stem, tokenize } from "./text.ts";
 
 /** The part of a query that is read: at most 500 characters, cut at the last space so no word is split. */
-export const boundQuery = (query: string): string => {
+const boundQuery = (query: string): string => {
   if (query.length <= MAX_QUERY_LENGTH) return query;
   const head = query.slice(0, MAX_QUERY_LENGTH);
   if (/\s/.test(query.charAt(MAX_QUERY_LENGTH))) return head;

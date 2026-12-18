@@ -2,7 +2,7 @@ import type { SearchEntry } from "../surface/surface.schema.ts";
 import type { SearchIndex } from "./build-index.ts";
 import { coverage, isConfident, margin } from "./confidence.ts";
 import { attachFlags, searchFlags, type MatchedFlag } from "./flags.ts";
-import { boundQuery, userTerms } from "./query.ts";
+import { userTerms } from "./query.ts";
 import { rankCommands } from "./rank.ts";
 
 interface SearchMatch {
@@ -27,8 +27,7 @@ export const searchIndex = (
   query: string,
   { limit }: SearchOptions,
 ): SearchOutcome => {
-  const read = boundQuery(query);
-  const terms = userTerms(read, index.vocabulary);
+  const terms = userTerms(query, index.vocabulary);
   const hits = rankCommands(index, terms);
   const flagHits = searchFlags(index, terms);
   const [top] = hits;
@@ -39,7 +38,6 @@ export const searchIndex = (
         hit,
         flagHits.filter(({ entryIndex }) => entryIndex === hit.entryIndex),
         terms,
-        read,
       ),
     })),
     confident: isConfident(coverage(index, top, terms), margin(hits)),

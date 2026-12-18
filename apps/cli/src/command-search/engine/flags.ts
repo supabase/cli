@@ -64,11 +64,18 @@ export const searchFlags = (
         })
         .toSorted(byScoreThenName);
 
+/** Whether the words of `phrase` follow one another, as whole words, among the query terms. */
+const spellsOut = (phrase: string, terms: ReadonlyArray<string>): boolean => {
+  const words = tokenize(phrase).flatMap((word) => indexTerm(word) ?? []);
+  const stems = terms.flatMap((term) => indexTerm(term) ?? []);
+  return stems.some((_term, at) => words.every((word, offset) => stems[at + offset] === word));
+};
+
 /** The choice a query asks for: the one sharing the most terms with it, the one it spells out on a tie. */
 const resolveValue = (
   choices: ReadonlyArray<string>,
   matched: ReadonlyArray<string>,
-  query: string,
+  terms: ReadonlyArray<string>,
 ): string | undefined => {
   const counts = choices.map((choice) => {
     const tokens = new Set(tokenize(choice).map(indexTerm));
@@ -78,8 +85,7 @@ const resolveValue = (
   if (best === 0) return undefined;
   let candidates = choices.filter((_choice, at) => counts[at] === best);
   if (candidates.length > 1) {
-    const lowered = query.toLowerCase();
-    candidates = candidates.filter((choice) => lowered.includes(choice.toLowerCase()));
+    candidates = candidates.filter((choice) => spellsOut(choice, terms));
   }
   return candidates.length === 1 ? candidates[0] : undefined;
 };
@@ -121,7 +127,6 @@ const classify = (
   hit: CommandHit,
   flagHits: ReadonlyArray<FlagHit>,
   terms: ReadonlyArray<string>,
-  query: string,
 ): ReadonlyArray<ClassifiedFlag> => {
   const variants = new Set(terms.flatMap((term) => queryTerm(term) ?? []));
   const own = new Set(
@@ -139,7 +144,7 @@ const classify = (
       .map(([term]) => term);
     const valueOnly = !nameMatched && valueTerms.length > 0;
     const value = valueOnly
-      ? resolveValue(flagHit.flag.choices ?? [], valueTerms, query)
+      ? resolveValue(flagHit.flag.choices ?? [], valueTerms, terms)
       : undefined;
     return { flagHit, matches, valueOnly, value };
   });
@@ -169,9 +174,8 @@ export const attachFlags = (
   hit: CommandHit,
   flagHits: ReadonlyArray<FlagHit>,
   terms: ReadonlyArray<string>,
-  query: string,
 ): ReadonlyArray<MatchedFlag> =>
-  classify(hit, flagHits, terms, query)
+  classify(hit, flagHits, terms)
     .toSorted((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role])
     .slice(0, FLAGS_PER_MATCH)
     .map(({ flag, value }) => (value === undefined ? { flag } : { flag, value }));
