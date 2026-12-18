@@ -690,7 +690,7 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
   const stackUrl = (port: number) =>
     `postgresql://supabase_admin:postgres@127.0.0.1:${port}/postgres?connect_timeout=10`;
 
-  type StackState = "running" | "stopped" | "unregistered";
+  type StackState = "running" | "stopped" | "partial" | "unregistered";
 
   const projectStackApi = (root: string, state: StackState, stackName = "default") => {
     const unused = Effect.die("unused by the resolver");
@@ -724,7 +724,8 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
         error: undefined,
         exit: undefined,
         currentOperation: undefined,
-        wakeEnabled: state === "running",
+        // `partial`: the database is stopped but set to wake, so the stack is not fully stopped.
+        wakeEnabled: state === "running" || state === "partial",
       }),
       followStatus: Stream.empty,
       readLogs: () => Stream.empty,
@@ -997,6 +998,83 @@ describe("dbConfigResolver (db-url under the stack backend)", () => {
       expect(error).toMatchObject({
         message: 'The local stack "feature" is not running.',
         suggestion: "Run supabase start --stack feature.",
+      });
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  for (const state of ["unregistered", "stopped"] as const) {
+    it.effect(`points a default stack that is ${state} at supabase start in the project root`, () =>
+      Effect.gen(function* () {
+        const dir = yield* withWorkdir();
+        const error = yield* resolveConnection(dir, inputFor(localTarget), {
+          stackApi: projectStackApi(dir, state),
+        }).pipe(Effect.provide(stackBackendLayer("stack")), Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "LocalDbRunningError",
+          message: "The local stack is not running.",
+          suggestion: `Run \`supabase start\` in ${dir}.`,
+        });
+      }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+
+    it.effect(
+      `also offers --remote for a default stack that is ${state} in a linked checkout`,
+      () =>
+        Effect.gen(function* () {
+          const dir = yield* withWorkdir();
+          const error = yield* resolveConnection(dir, inputFor(localTarget), {
+            stackApi: projectStackApi(dir, state),
+            projectId: "abcdefghijklmnopqrst",
+          }).pipe(Effect.provide(stackBackendLayer("stack")), Effect.flip);
+          expect(error).toMatchObject({
+            _tag: "LocalDbRunningError",
+            message: "The local stack is not running.",
+            suggestion: `Run \`supabase start\` in ${dir}.\nTo use the linked project instead, pass --remote.`,
+          });
+        }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+    );
+  }
+
+  it.effect("tells a linked checkout to drop --stack before passing --remote", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const error = yield* resolveConnection(dir, inputFor(localTarget), {
+        stackApi: projectStackApi(dir, "stopped", "feature"),
+        stackSelector: { stack: "feature" },
+        projectId: "abcdefghijklmnopqrst",
+      }).pipe(Effect.provide(stackBackendLayer("stack")), Effect.flip);
+      expect(error).toMatchObject({
+        suggestion:
+          "Run supabase start --stack feature.\nTo use the linked project instead, drop --stack and pass --remote.",
+      });
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("keeps the plain --remote hint for a stack SUPABASE_STACK selects", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const error = yield* resolveConnection(dir, inputFor(localTarget), {
+        stackApi: projectStackApi(dir, "stopped", "feature"),
+        configEnv: { SUPABASE_STACK: "feature" },
+        projectId: "abcdefghijklmnopqrst",
+      }).pipe(Effect.provide(stackBackendLayer("stack")), Effect.flip);
+      expect(error).toMatchObject({
+        suggestion:
+          "Run supabase start --stack feature.\nTo use the linked project instead, pass --remote.",
+      });
+    }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  );
+
+  it.effect("points a partly running default stack at stop, then start", () =>
+    Effect.gen(function* () {
+      const dir = yield* withWorkdir();
+      const error = yield* resolveConnection(dir, inputFor(localTarget), {
+        stackApi: projectStackApi(dir, "partial"),
+      }).pipe(Effect.provide(stackBackendLayer("stack")), Effect.flip);
+      expect(error).toMatchObject({
+        _tag: "LocalDbRunningError",
+        message: "The local stack is only partly running.",
+        suggestion: `Run \`supabase stop\`, then \`supabase start\` in ${dir}.`,
       });
     }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
   );

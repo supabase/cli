@@ -12,7 +12,10 @@ import {
   summaryCredentials,
   type StackServiceView,
 } from "../stack-summary.ts";
-import { startDatabaseOrStop } from "../../../../command-internal/stack-local-database.ts";
+import {
+  servicesFullyStopped,
+  startDatabaseOrStop,
+} from "../../../../command-internal/stack-local-database.ts";
 import { gray } from "../../../../command-internal/colors.ts";
 import { currentShellPlatform } from "../../../../command-internal/shell-quote.ts";
 import { withProjectFunctionsConfig } from "../../../../command-internal/stack-functions-env.ts";
@@ -905,10 +908,7 @@ export const stackStart = Effect.fn("experimental.stack.start")(function* (flags
       yield* reportReady(report, "");
       return stack.id;
     }
-    const fullyStopped = currentStatuses.every(
-      ({ lifecycle, wakeEnabled }) => lifecycle === "stopped" && !wakeEnabled,
-    );
-    if (!fullyStopped)
+    if (!servicesFullyStopped(currentStatuses))
       return yield* new StackCommandStartError({
         reason: "lifecycle",
         message: "The stack is in a partial lifecycle state",
