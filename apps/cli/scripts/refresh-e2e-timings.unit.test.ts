@@ -122,9 +122,26 @@ describe("toResultsCache", () => {
     expect(mergeTimings([cache!], { vitestVersion })).toEqual({ "src/a.e2e.test.ts": 12 });
   });
 
-  test("rejects a file that is neither format", () => {
-    expect(
-      toResultsCache({ version: 1, projects: { e2e: { files: { a: { duration: "x" } } } } }),
-    ).toBe(undefined);
+  test("passes an entry-format cache through unchanged", () => {
+    const legacy: VitestResultsCache = {
+      version: "4.1.0",
+      results: [["e2e:src/a.e2e.test.ts", { duration: 1, failed: false }]],
+    };
+
+    expect(toResultsCache(legacy)).toBe(legacy);
+  });
+
+  test.each([
+    [
+      "a malformed file result",
+      { version: 1, projects: { e2e: { files: { a: { duration: "x" } } } } },
+    ],
+    [
+      "an unknown format version",
+      { version: 2, projects: { e2e: { files: { a: { duration: 1, failed: false } } } } },
+    ],
+    ["an unrelated value", { hello: "world" }],
+  ])("rejects %s", (_name, value) => {
+    expect(toResultsCache(value)).toBe(undefined);
   });
 });

@@ -25,7 +25,7 @@ export interface VitestResultsCache {
 }
 
 export interface MergeOptions {
-  /** Version of the Vitest that will consume the timings; caches from another major are rejected. */
+  /** Version of the Vitest that will consume the timings; caches that record a Vitest version from another major are rejected. */
   readonly vitestVersion: string;
   readonly warn?: (message: string) => void;
 }
@@ -100,13 +100,13 @@ function isResultsCache(value: unknown): value is VitestResultsCache {
   );
 }
 
-/* Vitest 5 cache format: `{ version: 1, projects: { <project>: { files: { <path>: result } } } }`. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/* Vitest 5 cache format: `{ version: 1, projects: { <project>: { files: { <path>: result } } } }`. */
 function fromProjectsCache(value: unknown): VitestResultsCache | undefined {
-  if (!isRecord(value) || typeof value.version !== "number" || !isRecord(value.projects)) {
+  if (!isRecord(value) || value.version !== 1 || !isRecord(value.projects)) {
     return undefined;
   }
   const results: Array<readonly [string, VitestFileResult]> = [];
