@@ -75,7 +75,6 @@ ComputeProjectNotFoundError
 ComputeRouteNotFoundError
 ComputeSourceEscapingLinkError
 ComputeSourceMissingError
-ComputeStacksValidationError
 ComputeUnavailableError
 ComputeUploadFailedError
 ConfigConvertAlreadyJsonError

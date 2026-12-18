@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { Effect, Layer, Option, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { Stack } from "@supabase/stack/effect";
@@ -36,7 +36,7 @@ const stackFixture = (output: string | ReadonlyArray<Uint8Array>) => {
     },
   } as unknown as Stack;
   const layer = Layer.mergeAll(
-    BunServices.layer,
+    Platform.layer,
     Layer.succeed(NetworkIdFlag, Option.none()),
     Layer.succeed(RuntimeInfo, {
       cwd: "/tmp",
@@ -210,7 +210,7 @@ describe("managed pg_dump runner", () => {
         expect(exitCode).toBe(0);
         expect(stdout).toBe(`${expected === undefined ? "" : `${expected}\n`}${trailer}`);
       }
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 
   it.live("keeps data dump filters and quoted extra flags in the Stack tool arguments", () => {
@@ -387,7 +387,7 @@ last line';
               );
               expect(exitCode).toBe(0);
               expect(output).toBe(`${longSetting}${expected}`);
-            }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+            }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
         );
 
         it.live(
@@ -428,7 +428,7 @@ last line';
               );
               expect(exitCode).toBe(0);
               expect(Uint8Array.from(chunks.flatMap((chunk) => [...chunk]))).toEqual(expectedBytes);
-            }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+            }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
         );
       }
     });

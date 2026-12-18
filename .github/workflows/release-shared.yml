@@ -444,7 +444,7 @@ jobs:
 
       - name: Sync stable release to Linear
         if: ${{ inputs.channel == 'stable' && env.LINEAR_CLI_STABLE_RELEASE_ACCESS_KEY != '' }}
-        uses: linear/linear-release-action@7c338db3f9f3930c39ad7931e80ff25d4271ba92 # v0
+        uses: linear/linear-release-action@48a14a588ae0eb6ac3703d3fce6ef25abb1ca48d # v0
         with:
           access_key: ${{ env.LINEAR_CLI_STABLE_RELEASE_ACCESS_KEY }}
           version: v${{ inputs.version }}
@@ -455,7 +455,7 @@ jobs:
 
       - name: Sync beta release to Linear
         if: ${{ inputs.channel == 'beta' && env.LINEAR_CLI_BETA_RELEASE_ACCESS_KEY != '' }}
-        uses: linear/linear-release-action@7c338db3f9f3930c39ad7931e80ff25d4271ba92 # v0
+        uses: linear/linear-release-action@48a14a588ae0eb6ac3703d3fce6ef25abb1ca48d # v0
         with:
           access_key: ${{ env.LINEAR_CLI_BETA_RELEASE_ACCESS_KEY }}
           version: v${{ inputs.version }}

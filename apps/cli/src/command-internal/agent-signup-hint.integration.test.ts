@@ -382,13 +382,26 @@ describe("agent sign-up hint in machine output", () => {
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
   });
 
-  it.effect("stays silent when `supabase login` itself has no token to save", () => {
-    const out = mockOutput({ format: "json" });
-    return Effect.gen(function* () {
-      yield* failWith(new LoginMissingTokenError({ message: "non-TTY" }));
-      expect(infoMessages(out)).toEqual([]);
-    }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
-  });
+  it.effect(
+    "hands `supabase login` to the human, without sign-up steps, when it has no token",
+    () => {
+      const out = mockOutput({ format: "json" });
+      return Effect.gen(function* () {
+        yield* failWith(new LoginMissingTokenError({ message: "non-TTY" }));
+        expect(infoMessages(out)).toEqual([
+          [
+            "You can't log in for your human. If commands that use your Supabase account (like `supabase projects list`) already work, you're logged in and can carry on. Otherwise stop and:",
+            "  1. Ask them to run `supabase login --profile supabase-staging` in their own terminal",
+            "  2. Continue once they tell you they are logged in",
+          ].join("\n"),
+        ]);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(out.layer, context({ agent: "yes", profile: "supabase-staging" })),
+        ),
+      );
+    },
+  );
 
   const relayArm = (arm: RelayLoginArmValue | undefined) => {
     const state = { reads: 0, entryPoints: [] as string[] };
@@ -463,6 +476,20 @@ describe("agent sign-up hint in machine output", () => {
     }).pipe(Effect.provide(Layer.mergeAll(out.layer, arm.layer, tty, context({ agent: "yes" }))));
   });
 
+  it.effect("keeps the human handoff, unread, when `supabase login` fails in the relay arm", () => {
+    const out = mockOutput({ format: "json" });
+    const arm = relayArm("relay");
+    const error = new LoginMissingTokenError({ message: "non-TTY" });
+    return Effect.gen(function* () {
+      yield* resolveRelayArmForHint({ error }).pipe(Effect.provide(arm.layer));
+      yield* failWith(error);
+      expect(infoMessages(out)[0]).toContain(
+        "  1. Ask them to run `supabase login` in their own terminal",
+      );
+      expect(arm.state.reads).toBe(0);
+    }).pipe(Effect.provide(Layer.mergeAll(out.layer, arm.layer, context({ agent: "yes" }))));
+  });
+
   it.effect("does not read the arm for a person or for an unrelated error", () => {
     const arm = relayArm("relay");
     const person = mockOutput({ format: "json" });
@@ -532,7 +559,14 @@ describe("agent sign-up hint in machine output", () => {
     }).pipe(Effect.provide(Layer.merge(out.layer, context({ agent: "yes" }))));
   });
 
-  it.effect("emits a stream-json log event before the error event", () => {
+  it.effect.each([
+    { name: "a missing login", error: tokenError(), hint: SIGN_UP },
+    {
+      name: "a failed `supabase login`",
+      error: new LoginMissingTokenError({ message: "non-TTY" }),
+      hint: "in their own terminal",
+    },
+  ])("emits a stream-json log event before the error event for $name", ({ error, hint }) => {
     const stdout: Array<string> = [];
     const stdio = Layer.succeed(
       Stdio.Stdio,
@@ -549,12 +583,12 @@ describe("agent sign-up hint in machine output", () => {
       }),
     );
     return Effect.gen(function* () {
-      yield* failWith(tokenError());
+      yield* failWith(error);
       const events = yield* Effect.forEach(stdout.join("").trim().split("\n"), (line) =>
         decodeEvent(line),
       );
       expect(events.map((event) => event.type)).toEqual(["log", "error"]);
-      expect(events[0]?.message).toContain(SIGN_UP);
+      expect(events[0]?.message).toContain(hint);
     }).pipe(
       Effect.provide(
         Layer.merge(streamJsonOutputLayer.pipe(Layer.provide(stdio)), context({ agent: "yes" })),

@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -15,6 +15,7 @@ import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
 import { branchesSelector, branchesSelectorFailures } from "./branches-selector.scenario.ts";
 import { networkRestrictions } from "./network-restrictions.scenario.ts";
+import { sslEnforcement } from "./ssl-enforcement.scenario.ts";
 import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
 import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
@@ -54,7 +55,7 @@ it.live("refuses to record a baseline in CI before processing arguments", () =>
   }).pipe(
     Effect.withSpan("MigrationCompat.checkRecorderCiGuard"),
     Effect.scoped,
-    Effect.provide(BunServices.layer),
+    Effect.provide(Platform.layer),
   ),
 );
 
@@ -103,7 +104,7 @@ it.live.each([
       if (!expected) return expect.fail(`Missing baseline for ${scenario.name}/${name}`);
       expect(actual.exitCode).toBe(expected.exitCode);
       expect(actual.stdout).toBe(expected.stdout);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
 );
 
 const fixtureTest = (testCase: ScenarioCase) =>
@@ -119,7 +120,7 @@ for (const { code, ...testCase } of migrationHistoryFailures.cases) {
         testCase,
       );
       expect(JSON.parse(actual.stdout)).toMatchObject({ _tag: "Error", error: { code } });
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 }
 
@@ -220,6 +221,8 @@ for (const scenario of scenarios) {
           } else if (
             (scenario === networkRestrictions &&
               /^(get|replace|append)\/(json|stream-json)\/mixed-denied$/.test(testCase.name)) ||
+            (scenario === sslEnforcement &&
+              /^(get|update)\/(json|stream-json)\/mixed-denied$/.test(testCase.name)) ||
             (scenario === networkBansGet &&
               /^(json|stream-json)\/(mixed-denied|raw-env|env-denied)$/.test(testCase.name)) ||
             (scenario === networkBansRemove &&
@@ -275,7 +278,7 @@ for (const scenario of scenarios) {
               normalizeStdout(testCase.format, expected.stdout, testCase.jsonSequence),
             );
           }
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide(Platform.layer)),
     );
   }
 }

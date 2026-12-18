@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -137,7 +137,7 @@ const deployedFunction = (slug: string) => ({
 const removeTempRoot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   yield* fs.remove(tempRoot.current, { recursive: true, force: true });
-}).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]), Effect.orDie);
+}).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]), Effect.orDie);
 
 // Each sleep advances the test clock itself, so retry backoff costs no real time.
 const withAdvancingClock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -200,7 +200,7 @@ function mockDockerBundleSpawner() {
       const outputPath = resolveDockerOutputPath(record.args);
       yield* fs.makeDirectory(path.dirname(outputPath), { recursive: true });
       yield* fs.writeFileString(outputPath, "eszip-test-output");
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]), Effect.orDie);
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]), Effect.orDie);
   return mockChildProcessSpawner(spawnerOpts);
 }
 
@@ -497,7 +497,7 @@ describe("functions deploy", () => {
           runtimeInfo: mockRuntimeInfo({ cwd: tempRoot.current }),
         }),
         commandRuntimeLayer(["functions", "deploy"]).pipe(
-          Layer.provide([BunServices.layer, BunCrypto.layer]),
+          Layer.provide([Platform.layer, Platform.cryptoLayer]),
         ),
         approvedHostedMutation,
         cliArgsLayer(prepareCliArgs(rootCommandForFeatures(), args)).pipe(
@@ -517,7 +517,7 @@ describe("functions deploy", () => {
       const fs = yield* FileSystem.FileSystem;
       yield* fs.makeDirectory(`${tempRoot.current}/supabase/.temp`, { recursive: true });
       yield* fs.writeFileString(`${tempRoot.current}/supabase/.temp/project-ref`, VALID_REF);
-    }).pipe(Effect.provide(BunServices.layer));
+    }).pipe(Effect.provide(Platform.layer));
 
     it.effect("fails with the branches that exist when no branch has that name", () => {
       const { layer, deployedTo } = selectionHarness([
@@ -973,8 +973,7 @@ describe("functions deploy", () => {
 
           expect(error).toMatchObject({
             message: expect.stringContaining("hello-world, other-fn"),
-            suggestion:
-              'Rename it to deno.json, or set functions.hello-world.import_map = "./functions/hello-world/import_map.json" in config.toml to keep the file.',
+            suggestion: `Rename it to deno.json, or set functions.hello-world.import_map = "./functions/hello-world/import_map.json" in ${tempRoot.current}/supabase/config.toml to keep the file.`,
           });
           expect(api.requests).toEqual([]);
         }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
@@ -1005,8 +1004,7 @@ describe("functions deploy", () => {
           const error = yield* functionsDeploy(baseFlags).pipe(Effect.flip);
 
           expect(error).toMatchObject({
-            suggestion:
-              'Rename it to deno.json, or set functions.hello-world.import_map = "../src/hello-world/import_map.json" in config.toml to keep the file.',
+            suggestion: `Rename it to deno.json, or set functions.hello-world.import_map = "../src/hello-world/import_map.json" in ${tempRoot.current}/supabase/config.toml to keep the file.`,
           });
           expect(api.requests).toEqual([]);
         }).pipe(Effect.provide(layer), Effect.ensuring(removeTempRoot));
@@ -3758,7 +3756,7 @@ describeHostedConsent("functions deploy", {
     Effect.gen(function* () {
       yield* writeCliConfig(workdir);
       yield* writeLocalFunction(workdir, "hello-world");
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   invoke: () => ({
     run: functionsDeploy(baseFlags).pipe(
       Effect.provide(

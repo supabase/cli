@@ -107,6 +107,10 @@ For empty-list PATCH success in JSON and stream-JSON, `status` may move ahead of
 order of the timestamps. Legacy YAML still matches the historical bytes exactly. No other
 case in this scenario has an allowance.
 
+## Approved SSL enforcement failure difference (CLI-3412)
+
+The four `ssl-enforcement` cases named `get|update/json|stream-json/mixed-denied` keep their historical captures. The verifier expects only a leading `target` field after project resolution, per the [parent decision](https://linear.app/supabase/issue/CLI-3183/parent-issue-compatible-command-migrations#comment-0dba8807). Other cases compare without this adjustment.
+
 ## Approved backup restore failure difference (CLI-3407)
 
 For `backups-restore`, a resolved target appears in machine errors even when a legacy `-o` flag

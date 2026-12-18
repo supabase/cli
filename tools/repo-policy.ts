@@ -221,6 +221,7 @@ const V3_RESULT_ENCODE_CALLERS: ReadonlySet<string> = new Set([
   "apps/cli/src/commands/projects/list/list.command.ts",
   "apps/cli/src/commands/secrets/list/list.command.ts",
   "apps/cli/src/commands/services/services.command.ts",
+  "apps/cli/src/commands/ssl-enforcement/ssl-enforcement.delivery.ts",
 ]);
 const DOC_REFERENCE = /(?<![\w./*-])(?:\.{1,2}\/)*(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.md\b/g;
 

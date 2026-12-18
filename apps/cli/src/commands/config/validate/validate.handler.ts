@@ -32,10 +32,8 @@ import {
 import { OutputFlag } from "../../../command-internal/global-flags.ts";
 import { unsupportedOutputFlagMessage } from "../../../command-internal/output-formats.ts";
 import { validateWorkdirIsDirectory } from "../../../command-internal/workdir-validation.ts";
-import {
-  missingProjectConfigMessageEffect,
-  relativeConfigPath,
-} from "../../../command-internal/workdir-project.ts";
+import { missingProjectConfigMessageEffect } from "../../../command-internal/workdir-project.ts";
+import { workdirRelativeFile } from "../config.format.ts";
 import { getDocumentValue, isDocumentRecord } from "../../../config/cli-config-document.ts";
 import { loadCliConfigEnvLookup } from "../../../config/cli-config-env-lookup.ts";
 import {
@@ -254,6 +252,7 @@ function engineProblem(item: EngineProblem): ConfigProblem {
 }
 
 const runReport = (
+  path: string,
   file: string,
   format: ReportFormat,
   remotes: ReadonlyArray<string>,
@@ -261,6 +260,7 @@ const runReport = (
   run: ValidateRun,
 ) => ({
   file,
+  path,
   format,
   remotes,
   problems: [...notices, ...run.problems.map(engineProblem)],
@@ -320,10 +320,11 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
     options: { readonly readSource: boolean; readonly source?: string } = { readSource: true },
   ) {
     const source = options.source ?? (options.readSource ? yield* readSource(file) : "");
-    const display = relativeConfigPath(workdir, file);
+    const display = workdirRelativeFile(workdir, file);
     const document = scanCliConfigDocument(source, format);
     return {
       file: display,
+      path: file,
       format: reportFormat(display, format),
       remotes: [],
       stoppedAt,
@@ -349,7 +350,7 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
       const error = parsedResult.failure;
       if (error instanceof CliConfigFileConflictError) {
         const [first] = error.paths;
-        const shown = error.paths.map((path) => relativeConfigPath(workdir, path));
+        const shown = error.paths.map((path) => workdirRelativeFile(workdir, path));
         return yield* emit(
           yield* stopReport(
             first ?? "supabase/config.toml",
@@ -358,6 +359,10 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
             [
               problem("file_conflict", {
                 reason: `${shown.join(" and ")} both exist`,
+                textDisplay: {
+                  subject: first ?? "supabase/config.toml",
+                  reason: `${error.paths.join(" and ")} both exist`,
+                },
                 help: "delete the file you don't use",
               }),
             ],
@@ -374,7 +379,8 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
             "schema_version",
             [
               problem("schema_version", {
-                reason: error.message,
+                reason: `${workdirRelativeFile(workdir, error.path)} declares config schema v${error.declaredVersion}, but this version of the Supabase CLI only reads up to v${error.supportedVersion}. Upgrade the Supabase CLI to use this config.`,
+                textDisplay: { subject: error.path, reason: error.message },
                 location: locateSchemaDeclaration(source, reportFormat(error.path, error.format)),
               }),
             ],
@@ -409,7 +415,7 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
       );
     }
 
-    const file = relativeConfigPath(workdir, parsed.path);
+    const file = workdirRelativeFile(workdir, parsed.path);
     const format = reportFormat(file, parsed.format);
     const rawRemotes = parsed.rawDocument?.["remotes"];
     const remoteNames = isDocumentRecord(rawRemotes)
@@ -423,8 +429,12 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
       ...deprecatedKeyProblems(parsed),
       ...parsed.ignoredPaths.map((ignored) =>
         problem("shadowed_file", {
-          subject: relativeConfigPath(workdir, ignored),
+          subject: workdirRelativeFile(workdir, ignored),
           reason: `is not validated or used: ${file} takes precedence`,
+          textDisplay: {
+            subject: ignored,
+            reason: `is not validated or used: ${parsed.path} takes precedence`,
+          },
           help: "delete the file you don't use",
         }),
       ),
@@ -439,6 +449,7 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
           subject: file,
           reason:
             "the schema reference is not a Supabase config schema, so the file is read as schema v1",
+          textDisplay: { subject: parsed.path },
           help: "set it to https://supabase.com/schemas/config/v1.json",
           location: locateSchemaDeclaration(parsed.rawText, format),
         }),
@@ -457,6 +468,7 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
     if (lookup !== undefined && Result.isFailure(lookup)) {
       return yield* emit({
         file,
+        path: parsed.path,
         format,
         remotes: [],
         stoppedAt: "env_file",
@@ -469,6 +481,6 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
       workdir,
       lookup === undefined ? undefined : lookup.success,
     );
-    return yield* emit(runReport(file, format, remoteNames, locatedNotices, run));
+    return yield* emit(runReport(parsed.path, file, format, remoteNames, locatedNotices, run));
   }).pipe(Effect.ensuring(telemetryState.flush));
 });

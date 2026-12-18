@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { dockerfileServiceImage } from "../../../shared/services/dockerfile-images.ts";
 import { slimImagesEnabled } from "../../../shared/services/slim-images.ts";
 import {
@@ -571,7 +571,7 @@ describe("functions download", () => {
               );
               yield* fs.remove(eszipPath);
               yield* fs.makeDirectory(path.join(eszipPath, "occupied"), { recursive: true });
-            }).pipe(Effect.provide(BunServices.layer), Effect.orDie)
+            }).pipe(Effect.provide(Platform.layer), Effect.orDie)
           : Effect.void,
     });
     const layer = Layer.mergeAll(
@@ -1591,7 +1591,7 @@ describe("functions download", () => {
           expect(error).toMatchObject({
             message: "error running container: exit 1",
             suggestion:
-              "Please use deno v2 in supabase/config.toml to download this Function:\n\n[edge_runtime]\ndeno_version = 2\n" +
+              `Please use deno v2 in ${tempRoot.current}/supabase/config.toml to download this Function:\n\n[edge_runtime]\ndeno_version = 2\n` +
               "\nRetry with supabase functions download --use-api hello-world to unbundle server-side. If that also fails and the Function was deployed with a CLI older than 1.120.0, redeploy it with the current CLI.",
           });
         }).pipe(Effect.provide(layer));

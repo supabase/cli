@@ -853,7 +853,7 @@ describe("probePostgresDataDir", () => {
   ] as const) {
     it.live(`reads major ${String(major)} from a PG_VERSION holding ${JSON.stringify(text)}`, () =>
       Effect.gen(function* () {
-        const stdout = yield* Effect.promise(() => containerArchiveBytes({ PG_VERSION: text }));
+        const stdout = yield* containerArchiveBytes({ PG_VERSION: text });
         const mock = mockSpawner(() => ({ exitCode: 0, stdout }));
         const probe = yield* probePostgresDataDir(mock.spawner, "container-id-pg");
         expect(probe).toEqual({ initialized: true, major });

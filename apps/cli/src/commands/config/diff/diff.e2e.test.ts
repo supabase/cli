@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
 
@@ -22,8 +22,11 @@ describe("config diff CLI surface", () => {
       // This hermetic cwd has no config file, so reaching the handler (not just a binary-launch
       // failure) surfaces this load-error text — guarding against a vacuously green regression.
       expect(combined).toContain(
-        "failed to read supabase/config.toml, config.json or config.jsonc: file not found. Run `supabase init` to create one.",
+        "failed to read supabase/config.toml, config.json or config.jsonc in ",
       );
-    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+      expect(combined).toContain(
+        " or any parent directory: file not found. Run `supabase init` to create one.",
+      );
+    }).pipe(Effect.scoped, Effect.provide(Platform.layer)),
   );
 });

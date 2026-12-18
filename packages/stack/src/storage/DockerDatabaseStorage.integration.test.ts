@@ -82,11 +82,18 @@ const fakeHelperEngine = (
   {
     volumePresent = false,
     helperSurvivesSilentExit = false,
+    stalledRemoval,
   }: {
     readonly volumePresent?: boolean;
     readonly helperSurvivesSilentExit?: boolean;
+    /** Makes the first `rm` hang like a stalled daemon; `reaped` fires when its child is torn down. */
+    readonly stalledRemoval?: {
+      readonly started: Deferred.Deferred<void>;
+      readonly reaped: Deferred.Deferred<void>;
+    };
   } = {},
 ) => {
+  let stalledOnce = stalledRemoval;
   const commands: string[][] = [];
   let silentExecFailures = 0;
   const local = new Set<string>();
@@ -162,6 +169,18 @@ const fakeHelperEngine = (
         return handle(128);
       }
       if (args[0] === "rm") {
+        if (stalledOnce !== undefined) {
+          const stalled = stalledOnce;
+          stalledOnce = undefined;
+          yield* Effect.addFinalizer(() => Deferred.succeed(stalled.reaped, undefined));
+          yield* Deferred.succeed(stalled.started, undefined);
+          return {
+            ...handle(0),
+            exitCode: Effect.never,
+            stdout: Stream.never,
+            stderr: Stream.never,
+          };
+        }
         helpers.delete(args.at(-1) ?? "");
         return handle(0, "done");
       }
@@ -948,6 +967,35 @@ describe.runIf(testEngine === "docker")(
         ).pipe(Effect.provide(silentExecLayer(engine)));
       });
     }
+
+    it.live(
+      "abandons a helper removal the daemon never answers and replays on a fresh helper",
+      () => {
+        const removing = {
+          started: Deferred.makeUnsafe<void>(),
+          reaped: Deferred.makeUnsafe<void>(),
+        };
+        const engine = fakeHelperEngine(undefined, { stalledRemoval: removing });
+        return Effect.scoped(
+          Effect.gen(function* () {
+            const storage = yield* silentExecStorage("per-storage");
+            yield* engine.failNextExecsSilently(1);
+
+            const operation = yield* storage.prepare(selection.database).pipe(Effect.forkScoped);
+            yield* Deferred.await(removing.started);
+            yield* TestClock.adjust("10 seconds");
+            yield* Fiber.join(operation);
+
+            // The hung engine child is torn down, not left running behind the owner.
+            yield* Deferred.await(removing.reaped);
+
+            expect(engineVerbs(engine, "rm").length).toBeGreaterThanOrEqual(2);
+            expect(engineVerbs(engine, "exec")).toHaveLength(2);
+            expect(engineVerbs(engine, "start")).toHaveLength(2);
+          }),
+        ).pipe(Effect.provide([silentExecLayer(engine), TestClock.layer()]));
+      },
+    );
 
     it.live("round-trips PostgreSQL 15 data with its catalog image", () =>
       Effect.scoped(

@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { Cause, Clock, DateTime, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
@@ -1190,8 +1190,8 @@ const completeAnalyticsLayer = (mode: ProjectStateMode) =>
     ),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(cliConfigProviderLayer),
-    Layer.provide(BunServices.layer),
-    Layer.provideMerge(BunCrypto.layerSecureRandom),
+    Layer.provide(Platform.layer),
+    Layer.provideMerge(Platform.secureRandomLayer),
   );
 
 /**

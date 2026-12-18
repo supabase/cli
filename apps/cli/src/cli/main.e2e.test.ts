@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { runSupabaseEffect, withTempCliProject, withTempHome } from "../../tests/helpers/cli.ts";
 
@@ -71,23 +71,23 @@ describe("CLI feature routing", () => {
       configFile: "config.toml",
       config: "[experimental.compute]\nenabled = false\n",
       env: undefined,
-      advice:
-        "Set [experimental.compute] enabled = true in supabase/config.toml, or set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1.",
+      advice: (configPath: string) =>
+        `Set [experimental.compute] enabled = true in ${configPath}, or set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1.`,
     },
     {
       name: "JSON project",
       configFile: "config.jsonc",
       config: "{}\n",
       env: undefined,
-      advice:
-        "Set `experimental.compute.enabled` to `true` in supabase/config.jsonc, or set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1.",
+      advice: (configPath: string) =>
+        `Set \`experimental.compute.enabled\` to \`true\` in ${configPath}, or set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1.`,
     },
     {
       name: "shell variable that turns it off over the config",
       configFile: "config.jsonc",
       config: '{ "experimental": { "compute": { "enabled": true } } }\n',
       env: "0",
-      advice:
+      advice: () =>
         "SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=0 in your shell turns it off; set SUPABASE_EXPERIMENTAL_COMPUTE_ENABLED=1 instead.",
     },
   ];
@@ -101,6 +101,8 @@ describe("CLI feature routing", () => {
             const path = yield* Path.Path;
             yield* fs.makeDirectory(path.join(project.dir, "supabase"), { recursive: true });
             yield* fs.writeFileString(path.join(project.dir, "supabase", configFile), config);
+            // The CLI resolves symlinks in its working directory (macOS /var is /private/var).
+            const configPath = path.join(yield* fs.realPath(project.dir), "supabase", configFile);
 
             const result = yield* runSupabaseEffect(["compute", "--help"], {
               cwd: project.dir,
@@ -114,11 +116,11 @@ describe("CLI feature routing", () => {
 
             expect(result.exitCode).toBe(1);
             expect(result.stderr).toContain(
-              `\`compute\` is experimental and not enabled. ${advice}`,
+              `\`compute\` is experimental and not enabled. ${advice(configPath)}`,
             );
           }),
         ),
-      ).pipe(Effect.provide(BunServices.layer)),
+      ).pipe(Effect.provide(Platform.layer)),
     );
   }
 });
