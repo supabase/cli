@@ -36,3 +36,29 @@ export const MIN_MARGIN = 0.1;
 
 /** Scores closer than this are one score, so a tie is broken by path rather than by float noise. */
 export const SCORE_PRECISION = 1e-9;
+
+/** A value this short, or not made of letters only, is too likely to be an ordinary word of the query. */
+export const MIN_DISTINCTIVE_VALUE_LENGTH = 4;
+
+/** Choice values that are also everyday words, attached only when the query names what the flag is for. */
+export const COMMON_VALUE_WORDS: ReadonlySet<string> = new Set([
+  "auto",
+  "builds",
+  "debug",
+  "editor",
+  "error",
+  "health",
+  "info",
+  "internal",
+  "large",
+  "medium",
+  "native",
+  "none",
+  "notice",
+  "other",
+  "public",
+  "small",
+  "user",
+  "wait",
+  "warn",
+]);
