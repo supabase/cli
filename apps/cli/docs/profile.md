@@ -9,14 +9,8 @@ Profiles are for:
 - partner platforms
 - tests that point the CLI at a mock API
 
-Each profile sets four values:
-
-| Value           | Used for                                                         |
-| --------------- | ---------------------------------------------------------------- |
-| `api_url`       | Management API requests                                          |
-| `dashboard_url` | Dashboard links in errors and hints                              |
-| `project_host`  | Project URLs (`https://<ref>.<project_host>`) and database hosts |
-| `pooler_host`   | Checking that pooler hostnames are on the expected domain        |
+Each profile sets the API and dashboard addresses, plus the domains that projects and poolers live
+on. See [Profile Files](#profile-files) for what each value means.
 
 Code:
 
@@ -61,17 +55,16 @@ project_host: example.test
 pooler_host: pooler.example.test
 ```
 
-| Key             | Required | Format            | Purpose                                |
-| --------------- | -------- | ----------------- | -------------------------------------- |
-| `name`          | yes      | any string        | Keyring account for the saved token    |
-| `api_url`       | yes      | http(s) URL       | See above                              |
-| `dashboard_url` | yes      | http(s) URL       | See above                              |
-| `project_host`  | yes      | hostname          | See above                              |
-| `pooler_host`   | no       | hostname          | See above; leave out to skip the check |
-| `docs_url`      | no       | http(s) URL       | Checked, not used                      |
-| `client_id`     | no       | lowercase UUID v4 | Checked, not used                      |
-| `studio_image`  | no       | any string        | Not used                               |
-| `regions`       | no       | anything          | Not used                               |
+| Key             | Required | Format      | Meaning                                                          |
+| --------------- | -------- | ----------- | ---------------------------------------------------------------- |
+| `name`          | yes      | any string  | Name for this profile. Your saved login token is stored under it |
+| `api_url`       | yes      | http(s) URL | Management API address                                           |
+| `dashboard_url` | yes      | http(s) URL | Dashboard address, used in links                                 |
+| `project_host`  | yes      | hostname    | Domain projects live on, as in `<ref>.<project_host>`            |
+| `pooler_host`   | no       | hostname    | Domain that pooler hosts must be on. Leave out to skip the check |
+
+The CLI also accepts these keys but ignores them: `docs_url` (must be an http(s) URL), `client_id`
+(must be a lowercase UUID v4), `studio_image`, and `regions`.
 
 Rules:
 
