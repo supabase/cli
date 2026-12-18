@@ -118,3 +118,9 @@ immutable = ["author_id"]
 Read `transitions` separately from the row ceiling. A direct update can preserve a column because the caller cannot assign it, or because both old and new row conditions force the same value. Two different owners can both differ from the caller. A rule requiring that difference alone cannot establish immutability. Triggers, generated columns and other unmodeled write effects prevent this proof. A review means reassignment has not been excluded.
 
 To require that a reader hold no direct write grants on membership inputs, set `read_only = true` in the `[[relationship]]` block. This checks INSERT, UPDATE, DELETE and TRUNCATE privileges on both membership and intervening tables, including inherited and column grants. See `dependency_limits`. A violation identifies a grant, even if a policy blocks the write. This covers the selected effective role and direct table operations only. Indirect writes, other roles, stale tokens and transactions spanning a revocation require separate checks.
+
+## Pin a baseline to a local commit
+
+With the approved checkout and a matching database already prepared, run `supabase db rls check --snapshot @HEAD`. From the candidate checkout in the same repository, run `supabase db rls check --base main --output-format json`. Git resolves the local ref to a commit. For a ref containing slashes use `--base @origin/main`. Resolution does not fetch, switch branches or run migrations.
+
+Each commit has a single exclusive snapshot under `supabase/rls-check` inside the Git common directory. A missing snapshot, mismatched commit or missing Git executable fails the comparison. CI using independent clones can provide a trusted `--base /private/approved.json` instead. The operator is responsible for matching the database to the checkout. The stored commit identifies the checkout and does not attest to database provenance.

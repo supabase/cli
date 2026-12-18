@@ -45,12 +45,14 @@ const config = {
   snapshot: Flag.String("snapshot").pipe(
     Flag.optional,
     Flag.withDescription(
-      "Save sensitive authorization metadata to a new local file for future comparisons.",
+      "Save sensitive metadata to a new local JSON file. Use @HEAD to store it by commit in Git metadata.",
     ),
   ),
   base: Flag.String("base").pipe(
     Flag.optional,
-    Flag.withDescription("Compare grants, policy gates and intent with a trusted local snapshot."),
+    Flag.withDescription(
+      "Compare with a trusted .json snapshot or a saved local revision such as main.",
+    ),
   ),
   reproduce: Flag.Boolean("reproduce").pipe(
     Flag.withDefault(false),

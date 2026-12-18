@@ -28,6 +28,7 @@ type Entry = typeof Entry.Type;
 const Snapshot = Schema.Struct({
   format: Schema.Literal("rls-check/1"),
   profile: Schema.String,
+  revision: Schema.NullOr(Schema.String),
   version: Schema.Int,
   scope: Schema.String,
   routes: strings,
@@ -219,6 +220,7 @@ export const snapshots = Effect.fn("DbRls.snapshots")(function* (
   report: Report,
   supabase: boolean,
   examples: readonly ExampleInput[],
+  revisions: { base: string | null; snapshot: string | null } = { base: null, snapshot: null },
 ) {
   if (Option.isNone(flags.base) && Option.isNone(flags.snapshot)) return [];
   const fs = yield* FileSystem.FileSystem;
@@ -237,6 +239,7 @@ export const snapshots = Effect.fn("DbRls.snapshots")(function* (
   }
   const current: Snapshot = {
     format: "rls-check/1",
+    revision: revisions.snapshot,
     profile: supabase ? "supabase" : "postgres",
     version: db.version,
     scope: JSON.stringify([
@@ -261,7 +264,9 @@ export const snapshots = Effect.fn("DbRls.snapshots")(function* (
     const invalid = () =>
       problem(
         "invalid_base",
-        "Provide a readable, compatible --base snapshot created with --snapshot.",
+        revisions.base
+          ? `No compatible snapshot for ${revisions.base}. Prepare that commit independently and run --snapshot @HEAD there.`
+          : "Provide a readable, compatible --base snapshot created with --snapshot.",
       );
     const base = yield* fs
       .readFileString(flags.base.value)
@@ -271,6 +276,7 @@ export const snapshots = Effect.fn("DbRls.snapshots")(function* (
       );
     const keys = new Set(base.entries.map((e) => logical(e.key)));
     if (
+      (revisions.base !== null && base.revision !== revisions.base) ||
       keys.size !== base.entries.length ||
       base.entries.some((e) =>
         [e.using, e.check, e.limit].some(

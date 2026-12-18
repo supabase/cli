@@ -8,6 +8,7 @@ import { resolveTarget } from "../../../command-internal/target/resolve-target.t
 import { Output } from "../../../shared/output/output.service.ts";
 import { ProcessControl } from "../../../shared/runtime/process-control.service.ts";
 import { TelemetryState } from "../../../telemetry/telemetry-state.service.ts";
+import { resolveSnapshot } from "./baseline.ts";
 import { snapshots } from "./snapshot.ts";
 import { analyze, type CheckResult } from "./analyze.ts";
 import { inspectCatalog } from "./catalog.ts";
@@ -28,6 +29,12 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
   if (flags.linked || Option.isSome(flags.projectRef) || (remote && remote._tag !== "DbUrl"))
     return yield* Effect.fail(directOnly);
   const settings = yield* CommandSettings;
+  const base = Option.isSome(flags.base)
+    ? yield* resolveSnapshot(settings.workdir, flags.base.value, false)
+    : undefined;
+  const snapshot = Option.isSome(flags.snapshot)
+    ? yield* resolveSnapshot(settings.workdir, flags.snapshot.value, true)
+    : undefined;
   const intent = yield* readIntent(settings.workdir, flags.intent);
   const targets = [...intent.rules, ...intent.examples];
   const related = intent.rules.flatMap((r) => {
@@ -105,7 +112,19 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
     }),
   );
   const report = yield* analyze(db, flags, intent.rules, supabase, defaults, intent.examples);
-  const changes = yield* snapshots(flags, db, report, supabase, intent.examples);
+  const revisions = { base: base?.revision ?? null, snapshot: snapshot?.revision ?? null };
+  const changes = yield* snapshots(
+    {
+      ...flags,
+      base: Option.fromNullishOr(base?.file),
+      snapshot: Option.fromNullishOr(snapshot?.file),
+    },
+    db,
+    report,
+    supabase,
+    intent.examples,
+    revisions,
+  );
   const results = [
     ...report.results,
     ...report.examples,
@@ -136,6 +155,7 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
       "standard_postgres_semantics",
       ...(supabase ? gatewayAssumptions : []),
     ],
+    revisions,
     base: Option.getOrNull(flags.base),
     snapshot: Option.getOrNull(flags.snapshot),
     changes,
@@ -303,7 +323,7 @@ export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
         ...(report.base
           ? [
               safe(
-                `Compared with ${report.base} · ${report.changes.length} changes or unresolved comparisons`,
+                `Compared with ${report.base}${report.revisions.base ? " (" + report.revisions.base + ")" : ""} · ${report.changes.length} changes or unresolved comparisons`,
               ),
             ]
           : []),
