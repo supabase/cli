@@ -10,6 +10,7 @@ import {
   withCondition,
 } from "../../command-internal/command-permissions/model.ts";
 import { withApiOperation } from "../../command-internal/api-operation.ts";
+import { type CommandImpactInput, withImpact } from "../../command-internal/command-impact.ts";
 import { type SearchHintsInput, withSearchHints } from "../../command-internal/search-hints.ts";
 import { parseDuration } from "../../command-internal/duration.ts";
 import { GLOBAL_OUTPUT_FORMATS, OutputFlag } from "../../command-internal/global-flags.ts";
@@ -46,6 +47,7 @@ import {
   assembleInput,
   consentDetails,
   decodeInput,
+  definitionOf,
   previewRequest,
   readBodyOverride,
 } from "./api-command-request.ts";
@@ -353,6 +355,20 @@ const permissionsOf = (entry: ApiCommandEntry, resolved: ResolvedWait | undefine
   );
 };
 
+/**
+ * A read-only operation reads. Any other is taken to delete data when its HTTP method is DELETE and
+ * to change state otherwise, unless the entry says better; `--dry-run` only prints the request, so
+ * it reads.
+ */
+const impactOf = (entry: ApiCommandEntry): CommandImpactInput =>
+  entry.impact ??
+  (entry.readOnly
+    ? { default: "read" }
+    : {
+        default: definitionOf(entry).method === "DELETE" ? "destructive" : "write",
+        when: [{ flag: "dry-run", impact: "read" }],
+      });
+
 const leafOf = (entry: ApiCommandEntry) => {
   const verb = entry.command[entry.command.length - 1] ?? entry.operationId;
   const resolved = resolveWait(entry);
@@ -388,6 +404,7 @@ const leafOf = (entry: ApiCommandEntry) => {
       ),
     ),
     withTargetPolicy({ group: "hosted", consent: entry.readOnly ? "none" : "no" }),
+    withImpact(impactOf(entry)),
     withApiOperation(entry.operationId),
   );
   return entry.searchHints === undefined ? leaf : leaf.pipe(withSearchHints(entry.searchHints));

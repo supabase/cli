@@ -12,6 +12,7 @@ import { storageGatewayRuntime } from "../../../command-internal/storage-runtime
 import { STORAGE_PERMISSIONS, storageTargetFlags } from "../storage.flags.ts";
 import { storageMv } from "./mv.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
@@ -52,4 +53,5 @@ export const storageMvCommand = Command.make("mv", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "selectable", consent: "no" }),
+  withImpact("write"),
 );

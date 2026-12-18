@@ -7,7 +7,7 @@ import {
   INSPECT_DB_PERMISSIONS,
   type InspectDbFlags,
   inspectDbDeclaration,
-  withInspectDbTargetPolicy,
+  withInspectDbReadPolicy,
 } from "../inspect-db-command.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
@@ -46,5 +46,5 @@ order they must be run. This command itself is read-only.`,
   }),
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(INSPECT_DB_FLAGS),
-  withInspectDbTargetPolicy,
+  withInspectDbReadPolicy,
 );

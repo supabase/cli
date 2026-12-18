@@ -18,6 +18,7 @@ import { managementApiRuntimeLayer } from "../../../command-internal/management-
 import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { configPull } from "./pull.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -98,4 +99,5 @@ export const configPullCommand = Command.make("pull", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact({ default: "write", when: [{ flag: "dry-run", impact: "read" }] }),
 );

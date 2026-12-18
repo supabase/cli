@@ -14,6 +14,7 @@ import { withManagedHandler } from "../../../command-internal/command-executor.t
 import { RemovedSurfaceError } from "../../../command-internal/removed-command.ts";
 import { functionsDownload, resolveDownloadProject } from "./download.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
@@ -111,4 +112,5 @@ export const functionsDownloadCommand = Command.make("download", config).pipe(
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(config),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("write"),
 );

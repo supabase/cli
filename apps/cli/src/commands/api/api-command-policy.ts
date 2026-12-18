@@ -1,5 +1,6 @@
 import type { ApiCommandEntry } from "./api-command.model.ts";
 import type { OpenApiOperationId } from "@supabase/api/effect";
+import type { CommandImpactInput } from "../../command-internal/command-impact.ts";
 import type { SearchHintsInput } from "../../command-internal/search-hints.ts";
 import type { ExperimentalFeature } from "../../shared/config/experimental-feature.ts";
 
@@ -38,6 +39,8 @@ export const generatedOperations: ReadonlyArray<OpenApiOperationId> = [
 ];
 
 export interface ApiCommandPolicy {
+  /** Only for an operation whose HTTP method misstates what it does to state. */
+  readonly impact?: CommandImpactInput;
   readonly confirmDescription?: true;
   readonly examples?: ApiCommandEntry["examples"];
   readonly searchHints?: SearchHintsInput;
@@ -48,6 +51,14 @@ export interface ApiCommandPolicy {
 /** CLI presentation choices, independent of the API's operation metadata. */
 export const commandPolicies = {
   "v2-disable-warehouse": {
+    // DELETE, yet the stored data is kept unless `--delete-data` is passed.
+    impact: {
+      default: "write",
+      when: [
+        { flag: "dry-run", impact: "read" },
+        { flag: "delete-data", impact: "destructive" },
+      ],
+    },
     confirmDescription: true,
     searchHints: {
       intents: [

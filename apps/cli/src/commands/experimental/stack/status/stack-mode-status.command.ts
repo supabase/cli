@@ -10,6 +10,7 @@ import { branchTarget } from "../../../../command-internal/branch-target.ts";
 import { lazyPlatformApiFactoryLayer } from "../../../../auth/lazy-platform-api-factory.layer.ts";
 import { identityStitchLayer } from "../../../../command-internal/identity-stitch.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../../command-internal/command-impact.ts";
 import { withCliConfigFlags } from "../../../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../../../config/cli-config-values.layer.ts";
 import { commandRuntimeLayer } from "../../../../shared/runtime/command-runtime.layer.ts";
@@ -65,4 +66,5 @@ export const stackModeStatusCommand = Command.make("status", stackStatusConfig).
   Command.provide(cliConfigValuesLayer),
   withCliConfigFlags(stackStatusConfig),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("read"),
 );

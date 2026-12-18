@@ -14,6 +14,7 @@ import {
 } from "../../command-internal/command-executor.ts";
 import { unlink } from "./unlink.handler.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../command-internal/command-impact.ts";
 import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 // `unlink` makes no Management API calls, so it avoids `managementApiRuntimeLayer`,
@@ -61,4 +62,5 @@ export const unlinkCommand = Command.make("unlink").pipe(
     runtime: { required: Layer.empty, completion: unlinkRuntimeLayer },
   }),
   withTargetPolicy({ group: "local-only", consent: "none" }),
+  withImpact("write"),
 );

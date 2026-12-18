@@ -8,6 +8,7 @@ import { commandFeedbackClientLayer, feedbackCliConfigLayer } from "../feedback.
 import { FEEDBACK_OUTPUT_FORMATS } from "../feedback-output.ts";
 import { feedbackDelete } from "./delete.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
@@ -63,4 +64,5 @@ export const feedbackDeleteCommand = Command.make("delete", config).pipe(
   Command.provide(commandFeedbackClientLayer),
   Command.provide(feedbackCliConfigLayer),
   withTargetPolicy({ group: "account", consent: "no" }),
+  withImpact("destructive"),
 );

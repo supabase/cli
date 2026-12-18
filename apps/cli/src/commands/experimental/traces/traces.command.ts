@@ -8,6 +8,7 @@ import { FlagDocumentation } from "../../../command-internal/flag-documentation.
 import { branchResolution } from "../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withImpact } from "../../../command-internal/command-impact.ts";
 import { projectRefPicker } from "../../../config/project-ref.layer.ts";
 import { GLOBAL_OUTPUT_FORMATS } from "../../../command-internal/global-flags.ts";
 import { identityStitchLayer } from "../../../command-internal/identity-stitch.ts";
@@ -75,4 +76,5 @@ export const tracesCommand = Command.make("traces", config).pipe(
     ),
   ),
   withTargetPolicy({ group: "hosted", consent: "none" }),
+  withImpact("read"),
 );
