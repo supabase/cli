@@ -37,7 +37,7 @@ export const makeCommandSearch = (
         yield* Effect.annotateCurrentSpan({
           "search.term_count": outcome.termCount,
           "search.flag_hit_count": outcome.flagHitCount,
-          "search.group_count": outcome.matches.length,
+          "search.match_count": outcome.matches.length,
         });
         return outcome;
       }),
