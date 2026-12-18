@@ -12,6 +12,7 @@ import { FEEDBACK_OUTPUT_FORMATS } from "../feedback-output.ts";
 import { feedbackAdd } from "./add.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { withPermissions } from "../../../command-internal/command-permissions/command-permissions.annotation.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   message: Argument.String("message").pipe(
@@ -43,6 +44,14 @@ export const feedbackAddHandler = (args: FeedbackAddArgs) =>
   );
 
 export const feedbackAddCommand = Command.make("add", config).pipe(
+  withSearchHints({
+    intents: [
+      "send a one-line note about the CLI to Supabase",
+      "report a papercut or annoyance in the CLI",
+      "give a quick suggestion from the terminal",
+    ],
+    keywords: ["papercut", "suggestion"],
+  }),
   withSidebar({ title: "Send feedback" }),
   Command.withDescription("Send quick feedback about the Supabase CLI to the Supabase team."),
   Command.withShortDescription("Send feedback to the Supabase team"),

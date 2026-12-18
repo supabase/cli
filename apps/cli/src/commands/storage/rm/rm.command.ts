@@ -12,6 +12,7 @@ import { storageGatewayRuntime } from "../../../command-internal/storage-runtime
 import { STORAGE_PERMISSIONS, storageTargetFlags } from "../storage.flags.ts";
 import { storageRm } from "./rm.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   files: Argument.String("file").pipe(
@@ -27,6 +28,10 @@ const config = {
 } as const;
 
 export const storageRmCommand = Command.make("rm", config).pipe(
+  withSearchHints({
+    intents: ["delete files from a storage bucket", "remove a folder of storage objects"],
+    keywords: ["delete file"],
+  }),
   withSidebar({ title: "Delete objects from Storage" }),
   Command.withDescription("Remove objects by file path."),
   Command.withShortDescription("Remove objects by file path"),

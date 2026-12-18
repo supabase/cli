@@ -273,7 +273,10 @@ function isAggFn(name: string): name is AggFn {
 
 class Parser {
   private pos = 0;
-  constructor(private readonly tokens: ReadonlyArray<Token>) {}
+  private readonly tokens: ReadonlyArray<Token>;
+  constructor(tokens: ReadonlyArray<Token>) {
+    this.tokens = tokens;
+  }
 
   private peek(): Token {
     return this.tokens[this.pos] ?? EOF_TOKEN;

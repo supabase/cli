@@ -1,4 +1,4 @@
-import { BunFileSystem, BunPath } from "@effect/platform-bun";
+import * as Platform from "../src/shared/runtime/platform.ts";
 import { $ } from "bun";
 import { Cause, Console, Data, Effect, Exit, FileSystem, Layer, Path, Predicate } from "effect";
 import process from "node:process";
@@ -239,5 +239,5 @@ const main = Effect.gen(function* () {
 });
 
 await Effect.runPromise(
-  main.pipe(Effect.provide(Layer.mergeAll(BunFileSystem.layer, BunPath.layer))),
+  main.pipe(Effect.provide(Layer.mergeAll(Platform.fileSystemLayer, Platform.pathLayer))),
 );

@@ -354,7 +354,6 @@
     "packages/stack/src/namespace/Paths.ts": 1,
     "packages/stack/src/namespace/drivers/Sqlite.ts": 1,
     "packages/stack/src/preparation/SlimRelease.ts": 1,
-    "packages/stack/tests/whole-stack/confinement.ts": 1,
-    "tools/oxlint/supabase-plugin.js": 1
+    "packages/stack/tests/whole-stack/confinement.ts": 1
   }
 }

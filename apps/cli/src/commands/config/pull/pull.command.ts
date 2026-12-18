@@ -19,6 +19,7 @@ import { withCommandTelemetry } from "../../../telemetry/command-telemetry.ts";
 import { configPull } from "./pull.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...projectTargetFlags(),
@@ -54,6 +55,14 @@ const configPullHandler = (flags: ConfigPullFlags) =>
   );
 
 export const configPullCommand = Command.make("pull", config).pipe(
+  withSearchHints({
+    intents: [
+      "download hosted project settings into config file",
+      "sync remote settings to local config",
+      "import hosted project settings into config.toml",
+    ],
+    keywords: ["fetch settings", "remotes"],
+  }),
   withSidebar({ title: "Pull remote config into supabase/config.toml" }),
   Command.withDescription(
     "Writes configuration from a remote project or branch into the project config file. Prompts for confirmation before writing on an interactive TTY, unless --yes is set; --output-format json|stream-json skips the prompt entirely and takes its default answer, while a non-interactive text run still prints the prompt to stderr and reads one line from piped stdin (y/yes/n/no honored, empty takes the default, anything else declines) — use --dry-run to preview first.",

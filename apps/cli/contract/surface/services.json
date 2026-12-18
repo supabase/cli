@@ -1,0 +1,31 @@
+{
+  "formatVersion": 1,
+  "noun": "services",
+  "category": "Services",
+  "entries": [
+    {
+      "path": [
+        "services"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Show versions of all Supabase services",
+      "description": "Show versions of all Supabase services.",
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see which versions of postgres, auth and other services I run",
+          "compare local and remote service versions",
+          "check image versions of the stack"
+        ],
+        "keywords": [
+          "versions",
+          "images",
+          "version"
+        ]
+      }
+    }
+  ]
+}

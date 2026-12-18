@@ -26,6 +26,7 @@ import {
   STACK_SELECTOR_FLAGS,
   STACK_SELECTOR_FLAG_NAMES,
 } from "../../../command-internal/stack-target.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
@@ -40,6 +41,10 @@ const config = {
     Flag.optional,
   ),
   failOn: Flag.Literals("fail-on", ["none", "info", "warn", "error"] as const).pipe(
+    withFlagSearchHints({
+      intents: ["fail the CI build when issues are found"],
+      keywords: ["ci", "exit code"],
+    }),
     Flag.withDescription("Issue level to exit with non-zero status: none, info, warn, error."),
     Flag.annotate(FlagDocumentation, { defaultValue: "none" }),
     Flag.optional,
@@ -66,6 +71,14 @@ export const dbAdvisorsDeclaration = {
 };
 
 export const dbAdvisorsCommand = Command.make("advisors", config).pipe(
+  withSearchHints({
+    intents: [
+      "check my database for security and performance problems",
+      "find missing row level security or indexes",
+      "list advisor findings by level",
+    ],
+    keywords: ["rls", "audit", "index"],
+  }),
   withManagedHandler({ ...dbAdvisorsDeclaration, runtime: dbAdvisorsRuntime }),
   withSidebar({ title: "Check database for security and performance issues" }),
   Command.withDescription("Checks database for security and performance issues."),

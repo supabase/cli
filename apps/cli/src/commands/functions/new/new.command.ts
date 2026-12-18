@@ -14,6 +14,7 @@ import { telemetryStateLayer } from "../../../telemetry/telemetry-state.layer.ts
 import { LinkedProjectCache } from "../../../telemetry/linked-project-cache.service.ts";
 import { functionsNew } from "./new.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const AUTH_MODE_VALUES = ["none", "apikey", "user"] as const;
 
@@ -50,6 +51,14 @@ export const newExecution = {
 };
 
 export const functionsNewCommand = Command.make("new", config).pipe(
+  withSearchHints({
+    intents: [
+      "scaffold a new edge function",
+      "start writing a new serverless function",
+      "generate boilerplate for a function",
+    ],
+    keywords: ["scaffold", "boilerplate", "create function"],
+  }),
   withSidebar({ title: "Create a function" }),
   Command.withDescription("Create a new Function locally."),
   Command.withShortDescription("Create a new Function locally"),

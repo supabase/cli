@@ -6,6 +6,7 @@ import { withJsonErrorHandling } from "../../../../shared/output/json-error-hand
 import { withCommandTelemetry } from "../../../../telemetry/command-telemetry.ts";
 import { stackLogs } from "./logs.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
+import { withDeprecated } from "../../../../command-internal/command-access-policy.ts";
 
 const config = {
   stack: Flag.String("stack").pipe(
@@ -46,6 +47,7 @@ const config = {
 } as const;
 
 export const stackLogsCommand = Command.make("logs", config).pipe(
+  withDeprecated,
   Command.withDescription(
     "Deprecated; removed in v4. Use supabase logs instead. Print retained service logs and exit; with --follow, keep streaming new lines. History is readable while the stack is stopped.",
   ),

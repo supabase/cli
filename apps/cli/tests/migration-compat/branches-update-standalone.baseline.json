@@ -1,0 +1,26 @@
+{
+  "revision": "8daf7975c1f28ab6cc78f8198a49bade50599415",
+  "argv": [
+    "branches"
+  ],
+  "cases": {
+    "update/default/200/plain": {
+      "exitCode": 0,
+      "stdout": "\n  \n   ID                   | NAME    | DEFAULT | GIT BRANCH | WITH DATA | STATUS            | CREATED AT (UTC)    | UPDATED AT (UTC)    \n  ----------------------|---------|---------|------------|-----------|-------------------|---------------------|---------------------\n   cccccccccccccccccccc | renamed | false   |            | false     | MIGRATIONS_PASSED | 2026-05-27 01:02:03 | 2026-05-27 01:02:04 \n\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\nUpdated preview branch:\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    "update/default/200/json": {
+      "exitCode": 0,
+      "stdout": "{\n  \"created_at\": \"2026-05-27T01:02:03Z\",\n  \"id\": \"11111111-1111-4111-8111-111111111111\",\n  \"is_default\": false,\n  \"name\": \"renamed\",\n  \"parent_project_ref\": \"bbbbbbbbbbbbbbbbbbbb\",\n  \"persistent\": true,\n  \"project_ref\": \"cccccccccccccccccccc\",\n  \"status\": \"MIGRATIONS_PASSED\",\n  \"updated_at\": \"2026-05-27T01:02:04Z\",\n  \"with_data\": false\n}\n",
+      "stderr": "Target: project bbbbbbbbbbbbbbbbbbbb\nConfirmed by --yes: Update preview branch cccccccccccccccccccc on project bbbbbbbbbbbbbbbbbbbb\nUpdated preview branch:\n",
+      "requests": [
+        "PATCH /v1/branches/cccccccccccccccccccc",
+        "GET /v1/projects/bbbbbbbbbbbbbbbbbbbb"
+      ]
+    }
+  }
+}

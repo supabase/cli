@@ -14,6 +14,11 @@ import { stop } from "./stop.handler.ts";
 import { withCliConfigFlags } from "../../config/cli-config-flags.ts";
 import { cliConfigValuesLayer } from "../../config/cli-config-values.layer.ts";
 import { withTargetPolicy } from "../../command-internal/target/target-policy.ts";
+import {
+  mergeSearchHints,
+  withSearchHints,
+  type SearchHintsInput,
+} from "../../command-internal/search-hints.ts";
 
 const config = {
   projectId: Flag.String("project-id").pipe(
@@ -43,7 +48,7 @@ export type StopFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 // `stop` talks directly to Docker and needs no Management API access, so it provides only
 // the services the handler and instrumentation consume, not `managementApiRuntimeLayer`.
-// `ChildProcessSpawner` comes from `BunServices` in the root runtime instead.
+// `ChildProcessSpawner` comes from `NodeServices` in the root runtime instead.
 const cliSettings = commandSettingsLayer.pipe(Layer.provide(debugLoggerLayer));
 
 const stopRuntimeLayer = Layer.mergeAll(
@@ -52,7 +57,19 @@ const stopRuntimeLayer = Layer.mergeAll(
   commandRuntimeLayer(["stop"]),
 );
 
+/** What both backends' `stop` share; the stack backend's top-level alias adds these to its own hints. */
+export const stopSharedSearchHints = {
+  intents: ["shut down the local stack", "turn off local development containers"],
+  keywords: ["shutdown", "kill"],
+} satisfies SearchHintsInput;
+
 export const stopCommand = Command.make("stop", config).pipe(
+  withSearchHints(
+    mergeSearchHints(stopSharedSearchHints, {
+      intents: ["tear down local services and optionally wipe data"],
+      keywords: ["docker"],
+    }),
+  ),
   withSidebar({ category: "general" }),
   Command.withDescription("Stop all local Supabase containers."),
   Command.withShortDescription("Stop all local Supabase containers"),

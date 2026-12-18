@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -1093,7 +1093,7 @@ function setup(
         yield* fs.writeFileString(abs, content);
       }
     }),
-  ).pipe(Layer.provide([BunServices.layer, BunCrypto.layer]));
+  ).pipe(Layer.provide([Platform.layer, Platform.cryptoLayer]));
 
   const out = mockOutput({
     format: opts.format ?? "text",
@@ -1193,8 +1193,8 @@ function setup(
         })
       : resolver.layer,
     mockCommandSettings({ workdir, ...(opts.stack === undefined ? {} : { stack: opts.stack }) }),
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     recorder.layer,
     child.layer,
     mockLocalDockerEngineUnavailableLayer,
@@ -1691,7 +1691,7 @@ describe("db reset", () => {
         yield* dbReset(DEFAULT_FLAGS).pipe(Effect.provide(layer));
 
         expect(catalogApplied[0]?.target.selection.auth).toEqual(lockedAuth);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
     });
 
     it.effect(
@@ -1734,7 +1734,7 @@ describe("db reset", () => {
             suggested_command: "supabase start",
             error_fingerprint: "tag:ResetLocalDbFailedError:conflict",
           });
-        }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+        }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
       },
     );
 
@@ -3402,7 +3402,7 @@ describe("db reset", () => {
         });
       }).pipe(
         Effect.scoped,
-        Effect.provide([BunServices.layer, BunCrypto.layer]),
+        Effect.provide([Platform.layer, Platform.cryptoLayer]),
         provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
       );
     });
@@ -3425,7 +3425,7 @@ describe("db reset", () => {
           assertPermissionDrift({ command: "db reset", requests: [], exact: true });
         }).pipe(
           Effect.scoped,
-          Effect.provide([BunServices.layer, BunCrypto.layer]),
+          Effect.provide([Platform.layer, Platform.cryptoLayer]),
           provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
         ),
       );
@@ -3460,7 +3460,7 @@ describe("db reset", () => {
             });
           }).pipe(
             Effect.scoped,
-            Effect.provide([BunServices.layer, BunCrypto.layer]),
+            Effect.provide([Platform.layer, Platform.cryptoLayer]),
             provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
           ),
         );
@@ -3943,7 +3943,7 @@ describe("db reset", () => {
             );
           }
           expect(conn.execs.some((s) => s.includes("create table schema_users"))).toBe(false);
-        }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+        }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer]));
       },
     );
 
@@ -3985,7 +3985,7 @@ describe("db reset", () => {
           }
           expect(conn.execs.some((s) => s.includes("drop schema if exists"))).toBe(true);
           expect(conn.execs.some((s) => s.includes("create table schema_users"))).toBe(false);
-        }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer]));
+        }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer]));
       },
     );
 
@@ -4380,7 +4380,7 @@ describe("db reset", () => {
         expect(out.stderrText).toContain(
           `Seeding data from ${absSeed.replaceAll(path.sep, "/")}...`,
         );
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer]));
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer]));
     });
 
     it.effect("warns and seeds from --sql-paths overriding config on a remote reset", () => {

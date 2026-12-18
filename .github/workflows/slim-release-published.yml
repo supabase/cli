@@ -143,17 +143,19 @@ jobs:
               exit 1
             fi
 
-            manual_steps="run manually: ${manual_prefix} ${release}, regenerate the Dockerfile with \`bun apps/cli/scripts/render-service-dockerfile.ts\`, then open a pull request by hand."
+            manual_steps="run manually: ${manual_prefix} ${release}, regenerate the Dockerfile with \`bun apps/cli/scripts/render-service-dockerfile.ts\` and \`bun apps/cli/scripts/generate-embedded-content.ts\`, then open a pull request by hand."
 
             git checkout -B "$branch" "$BASE_SHA"
 
             env -u APP_TOKEN bun .github/scripts/sync-artifacts-catalog.ts --service "$SERVICE" --release "$release"
             env -u APP_TOKEN -u GITHUB_TOKEN pnpm exec oxfmt --config .oxfmtrc.json packages/stack/src/Artifacts.ts
             env -u APP_TOKEN -u GITHUB_TOKEN bun apps/cli/scripts/render-service-dockerfile.ts
+            env -u APP_TOKEN -u GITHUB_TOKEN bun apps/cli/scripts/generate-embedded-content.ts
 
             generated_files=(
               packages/stack/src/Artifacts.ts
               apps/cli/src/shared/services/Dockerfile
+              apps/cli/src/shared/services/service-images-dockerfile.generated.ts
             )
             if git diff --quiet -- "${generated_files[@]}"; then
               echo "${branch}: catalog and Dockerfile already match ${release}; skipping."
@@ -186,7 +188,7 @@ jobs:
                 if ! git fetch --no-tags --depth="$((ahead_by + 1))" "$push_url" "$remote_sha" ||
                   ! git -c core.hooksPath=/dev/null cherry-pick --keep-redundant-commits "${others[@]}"; then
                   git cherry-pick --abort 2>/dev/null || true
-                  echo "::error ::Could not replay the commits others pushed to ${branch} onto ${release}. Rebuild ${branch} from ${DEFAULT_BRANCH} with ${manual_prefix} ${release}, regenerate the Dockerfile with \`bun apps/cli/scripts/render-service-dockerfile.ts\`, then cherry-pick those commits by hand."
+                  echo "::error ::Could not replay the commits others pushed to ${branch} onto ${release}. Rebuild ${branch} from ${DEFAULT_BRANCH} with ${manual_prefix} ${release}, regenerate the Dockerfile with \`bun apps/cli/scripts/render-service-dockerfile.ts\` and \`bun apps/cli/scripts/generate-embedded-content.ts\`, then cherry-pick those commits by hand."
                   exit 1
                 fi
               fi
@@ -199,7 +201,7 @@ jobs:
                 exit 1
               fi
               if ! grep -q "queued for merging cannot be updated" <<<"$push_output"; then
-                echo "::error ::Failed to push ${branch}. Run manually: ${manual_prefix} ${release}, regenerate the Dockerfile with \`bun apps/cli/scripts/render-service-dockerfile.ts\`, then open a pull request by hand."
+                echo "::error ::Failed to push ${branch}. Run manually: ${manual_prefix} ${release}, regenerate the Dockerfile with \`bun apps/cli/scripts/render-service-dockerfile.ts\` and \`bun apps/cli/scripts/generate-embedded-content.ts\`, then open a pull request by hand."
                 exit 1
               fi
               queued_steps="Once ${branch} leaves the merge queue, ${manual_steps}"

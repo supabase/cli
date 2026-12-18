@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
 import {
@@ -22,7 +22,7 @@ type SelectInput = Parameters<typeof resolveProjectStateSelection>[0] & {
 };
 
 const select = ({ env, ...input }: SelectInput) =>
-  withConfigEnv(env, resolveProjectStateSelection(input)).pipe(Effect.provide(BunServices.layer));
+  withConfigEnv(env, resolveProjectStateSelection(input)).pipe(Effect.provide(Platform.layer));
 
 const resolve = (input: Parameters<typeof select>[0]) =>
   select(input).pipe(Effect.map(({ stackBackend }) => stackBackend));
@@ -38,7 +38,7 @@ const project = (config: string, format: "toml" | "json" = "toml") =>
   });
 
 const withServices = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(Effect.provide(BunServices.layer));
+  effect.pipe(Effect.provide(Platform.layer));
 
 const completionFlags = (backend: StackBackend | undefined, command: string) =>
   respondToComplete(rootCommandForFeatures({ stackBackend: backend }), [
@@ -50,7 +50,7 @@ const completionFlags = (backend: StackBackend | undefined, command: string) =>
 const resolveWithWarnings = ({ env, ...input }: SelectInput) => {
   const stderr = capturedStderr();
   return withConfigEnv(env, resolveProjectStateSelection(input)).pipe(
-    Effect.provide(Layer.merge(BunServices.layer, stderr.layer)),
+    Effect.provide(Layer.merge(Platform.layer, stderr.layer)),
     Effect.provideService(WarnedExperimentalDeprecations, new Set()),
     Effect.map(({ stackBackend }) => ({ backend: stackBackend, warnings: stderr.writes })),
   );

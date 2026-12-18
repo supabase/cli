@@ -14,6 +14,7 @@ import { computeStatus } from "./status.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../../command-internal/target/target-flags.ts";
+import { withSearchHints } from "../../../../command-internal/search-hints.ts";
 
 const config = {
   name: Argument.String("name").pipe(Argument.withDescription("Compute to inspect.")),
@@ -23,6 +24,13 @@ const config = {
 export type ComputeStatusFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const computeStatusCommand = Command.make("status", config).pipe(
+  withSearchHints({
+    intents: [
+      "is my compute app up and finished building",
+      "see a compute's image, size, URL and instance count",
+    ],
+    keywords: ["build state", "instances", "image", "url"],
+  }),
   Command.withDescription(
     "Show one compute in detail: build state, size, access, image, live instance tally and source directory.",
   ),

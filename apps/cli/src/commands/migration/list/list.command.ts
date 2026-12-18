@@ -21,6 +21,7 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
@@ -54,6 +55,14 @@ export const migrationListDeclaration = {
 };
 
 export const migrationListCommand = Command.make("list", config).pipe(
+  withSearchHints({
+    intents: [
+      "see which migrations have been applied",
+      "compare local migration files with the remote history",
+      "check what is pending to deploy",
+    ],
+    keywords: ["applied", "pending"],
+  }),
   withManagedHandler({
     ...migrationListDeclaration,
     runtime: migrationDbRuntime(["migration", "list"]),

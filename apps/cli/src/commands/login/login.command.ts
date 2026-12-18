@@ -20,6 +20,7 @@ import { withTargetPolicy } from "../../command-internal/target/target-policy.ts
 import { withPermissions } from "../../command-internal/command-permissions/command-permissions.annotation.ts";
 import { compose } from "../../command-internal/command-permissions/model.ts";
 import { loginProfile } from "../../command-internal/login-api.layer.ts";
+import { withSearchHints } from "../../command-internal/search-hints.ts";
 
 const config = {
   token: Flag.String("token").pipe(
@@ -95,6 +96,14 @@ export const loginExecution = {
 };
 
 export const loginCommand = Command.make("login", config).pipe(
+  withSearchHints({
+    intents: [
+      "sign in from the terminal",
+      "authenticate the CLI with an access token",
+      "log in in CI with a personal access token",
+    ],
+    keywords: ["auth", "sign in", "access token", "pat", "sbp_"],
+  }),
   withSidebar({ category: "general", title: "Log in to a Supabase account" }),
   Command.withDescription("Authenticate using an access token."),
   Command.withShortDescription("Authenticate using an access token"),

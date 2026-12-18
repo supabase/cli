@@ -55,7 +55,143 @@ const rule = {
   },
 };
 
+const BUN_IMPORT_MESSAGE =
+  "Runtime code uses Node APIs so it runs on Node and Bun; Bun APIs are allowed only in tests and build scripts.";
+
+const isBunModule = (source) =>
+  typeof source === "string" &&
+  (source === "bun" || source.startsWith("bun:") || source.startsWith("@effect/platform-bun"));
+
+// A string literal or a template literal without substitutions.
+const staticSpecifier = (source) =>
+  source?.type === "TemplateLiteral" && source.expressions.length === 0
+    ? quasiText(source.quasis[0])
+    : source?.value;
+
+// `import.meta` properties Node provides; Bun adds others, such as `require`, `dir` and `path`.
+const NODE_IMPORT_META = new Set(["url", "resolve", "dirname", "filename", "main"]);
+
+const isImportMeta = (node) =>
+  node.type === "MetaProperty" && node.meta.name === "import" && node.property.name === "meta";
+
+const noBunImport = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Disallow Bun modules and Bun-only `import.meta` properties in runtime source.",
+    },
+  },
+  create(context) {
+    const check = (node) => {
+      if (isBunModule(staticSpecifier(node.source))) {
+        context.report({ node, message: BUN_IMPORT_MESSAGE });
+      }
+    };
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: check,
+      ImportExpression: check,
+      MemberExpression(node) {
+        const name = node.computed ? node.property.value : node.property.name;
+        if (isImportMeta(node.object) && !NODE_IMPORT_META.has(name)) {
+          context.report({ node, message: BUN_IMPORT_MESSAGE });
+        }
+      },
+    };
+  },
+};
+
+const PLATFORM_IMPORT_MESSAGE =
+  "Import platform layers from apps/cli/src/shared/runtime/platform.ts so the runtime choice stays in one file.";
+
+const isPlatformNodeModule = (source) =>
+  typeof source === "string" &&
+  (source === "@effect/platform-node" || source.startsWith("@effect/platform-node/"));
+
+const platformImportBoundary = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Disallow `@effect/platform-node` imports outside the CLI's platform module.",
+    },
+  },
+  create(context) {
+    const check = (node) => {
+      if (isPlatformNodeModule(staticSpecifier(node.source))) {
+        context.report({ node, message: PLATFORM_IMPORT_MESSAGE });
+      }
+    };
+    return {
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: check,
+      ImportExpression: check,
+    };
+  },
+};
+
+const IMPORT_ATTRIBUTE_MESSAGE =
+  'Runtime code loads from source under Node, which only supports `with { type: "json" }`; generate a TypeScript module for other embedded content.';
+
+const attributeKey = (attribute) => attribute.key?.name ?? attribute.key?.value;
+
+const isNonJsonAttribute = (attribute) =>
+  attributeKey(attribute) !== "type" || attribute.value?.value !== "json";
+
+// Reads the `with` object of a dynamic `import(specifier, { with: { ... } })` call. Options the
+// rule cannot read statically (a variable, a spread, a computed `with`) count as non-JSON.
+const UNVERIFIABLE = [{}];
+const dynamicImportAttributes = (node) => {
+  const options = node.options;
+  if (options === null || options === undefined) return [];
+  if (options.type !== "ObjectExpression") return UNVERIFIABLE;
+  if (options.properties.some((property) => property.type !== "Property" || property.computed))
+    return UNVERIFIABLE;
+  const withProperty = options.properties.find(
+    (property) => property.key?.name === "with" || property.key?.value === "with",
+  );
+  if (withProperty === undefined) return [];
+  return withProperty.value?.type === "ObjectExpression" &&
+    withProperty.value.properties.every(
+      (property) => property.type === "Property" && !property.computed,
+    )
+    ? withProperty.value.properties
+    : UNVERIFIABLE;
+};
+
+const noImportAttributeExceptJson = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: 'Disallow import attributes other than `type: "json"` in runtime source.',
+    },
+  },
+  create(context) {
+    const checkDeclaration = (node) => {
+      if ((node.attributes ?? []).some(isNonJsonAttribute)) {
+        context.report({ node, message: IMPORT_ATTRIBUTE_MESSAGE });
+      }
+    };
+    return {
+      ImportDeclaration: checkDeclaration,
+      ExportNamedDeclaration: checkDeclaration,
+      ExportAllDeclaration: checkDeclaration,
+      ImportExpression(node) {
+        if (dynamicImportAttributes(node).some(isNonJsonAttribute)) {
+          context.report({ node, message: IMPORT_ATTRIBUTE_MESSAGE });
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "supabase" },
-  rules: { "no-raw-management-api-url": rule },
+  rules: {
+    "no-raw-management-api-url": rule,
+    "no-bun-import": noBunImport,
+    "platform-import-boundary": platformImportBoundary,
+    "no-import-attribute-except-json": noImportAttributeExceptJson,
+  },
 };
