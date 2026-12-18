@@ -171,10 +171,12 @@ class BlockState implements State {
 class QuoteState implements State {
   private escape = false;
   private backslash = false;
-  constructor(
-    private readonly delimiter: string,
-    private readonly backslashEscapes: boolean,
-  ) {}
+  private readonly delimiter: string;
+  private readonly backslashEscapes: boolean;
+  constructor(delimiter: string, backslashEscapes: boolean) {
+    this.delimiter = delimiter;
+    this.backslashEscapes = backslashEscapes;
+  }
   get open(): boolean {
     return !this.escape;
   }
@@ -232,7 +234,10 @@ class QuoteContinueState implements State {
 
 class DollarState implements State {
   readonly open = true;
-  constructor(private readonly delimiter: string) {}
+  private readonly delimiter: string;
+  constructor(delimiter: string) {
+    this.delimiter = delimiter;
+  }
   next(_char: string, data: string): State | null {
     if (data.slice(-this.delimiter.length) === this.delimiter) return new ReadyState();
     return this;
@@ -240,7 +245,10 @@ class DollarState implements State {
 }
 
 class TagState implements State {
-  constructor(private readonly offset: number) {}
+  private readonly offset: number;
+  constructor(offset: number) {
+    this.offset = offset;
+  }
   next(char: string, data: string): State | null {
     if (char === "$") return new DollarState(data.slice(this.offset));
     if (isIdentifierChar(char)) return this;
@@ -255,7 +263,10 @@ class EscapeState implements State {
 }
 
 class ParenState implements State {
-  constructor(private prev: State) {}
+  private prev: State;
+  constructor(prev: State) {
+    this.prev = prev;
+  }
   get open(): boolean {
     return this.prev.open === true;
   }
@@ -279,10 +290,9 @@ class AtomicState implements State {
   private pendingEnd = false;
   private statementStart: number;
   private statementHasContent = false;
-  constructor(
-    private prev: State,
-    start: number,
-  ) {
+  private prev: State;
+  constructor(prev: State, start: number) {
+    this.prev = prev;
     this.statementStart = start;
   }
   get open(): boolean {

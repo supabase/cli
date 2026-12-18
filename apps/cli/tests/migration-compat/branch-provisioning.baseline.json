@@ -1,0 +1,412 @@
+{
+  "revision": "8daf7975c1f28ab6cc78f8198a49bade50599415",
+  "argv": [
+    "branches"
+  ],
+  "cases": {
+    "create/success/json": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"11111111-2222-4333-8444-555555555555\",\"name\":\"feat-x\",\"project_ref\":\"aaaaaaaaaaaaaaaaaaaa\",\"parent_project_ref\":\"abcdefghijklmnopqrst\",\"is_default\":false,\"persistent\":false,\"status\":\"MIGRATIONS_PASSED\",\"created_at\":\"2026-05-27T01:02:03Z\",\"updated_at\":\"2026-05-27T01:02:04Z\",\"with_data\":false,\"message\":\"Created preview branch\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/consent/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Create preview branch feat-x (target: project abcdefghijklmnopqrst). This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesCreateUnexpectedStatusError\",\"message\":\"unexpected create branch status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/pretty-denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesCreateUnexpectedStatusError\",\"message\":\"unexpected create branch status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/mixed-denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesCreateUnexpectedStatusError\",\"message\":\"unexpected create branch status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/mixed/json": {
+      "exitCode": 0,
+      "stdout": "Created preview branch:\ncreatedat: 2026-05-27T01:02:03Z\ndeletionscheduledat: null\ngitbranch: null\nid: 11111111-2222-4333-8444-555555555555\nisdefault: false\nlatestcheckrunid: null\nname: feat-x\nnotifyurl: null\nparentprojectref: abcdefghijklmnopqrst\npersistent: false\nprnumber: null\npreviewprojectstatus: null\nprojectref: aaaaaaaaaaaaaaaaaaaa\nreviewrequestedat: null\nstatus: MIGRATIONS_PASSED\nupdatedat: 2026-05-27T01:02:04Z\nwithdata: false\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/success/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"11111111-2222-4333-8444-555555555555\",\"name\":\"feat-x\",\"project_ref\":\"aaaaaaaaaaaaaaaaaaaa\",\"parent_project_ref\":\"abcdefghijklmnopqrst\",\"is_default\":false,\"persistent\":false,\"status\":\"MIGRATIONS_PASSED\",\"created_at\":\"2026-05-27T01:02:03Z\",\"updated_at\":\"2026-05-27T01:02:04Z\",\"with_data\":false,\"message\":\"Created preview branch\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-16T18:33:53.800Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/consent/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Create preview branch feat-x (target: project abcdefghijklmnopqrst). This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-16T18:33:53.916Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BranchesCreateUnexpectedStatusError\",\"message\":\"unexpected create branch status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-16T18:33:54.023Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/pretty-denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BranchesCreateUnexpectedStatusError\",\"message\":\"unexpected create branch status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-16T19:09:48.342Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/mixed-denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesCreateUnexpectedStatusError\",\"message\":\"unexpected create branch status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-16T18:33:54.135Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/mixed/stream-json": {
+      "exitCode": 0,
+      "stdout": "Created preview branch:\ncreatedat: 2026-05-27T01:02:03Z\ndeletionscheduledat: null\ngitbranch: null\nid: 11111111-2222-4333-8444-555555555555\nisdefault: false\nlatestcheckrunid: null\nname: feat-x\nnotifyurl: null\nparentprojectref: abcdefghijklmnopqrst\npersistent: false\nprnumber: null\npreviewprojectstatus: null\nprojectref: aaaaaaaaaaaaaaaaaaaa\nreviewrequestedat: null\nstatus: MIGRATIONS_PASSED\nupdatedat: 2026-05-27T01:02:04Z\nwithdata: false\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/legacy/pretty": {
+      "exitCode": 0,
+      "stdout": "Created preview branch:\n\n  \n   ID                   | NAME   | DEFAULT | GIT BRANCH | WITH DATA | STATUS            | CREATED AT (UTC)    | UPDATED AT (UTC)    \n  ----------------------|--------|---------|------------|-----------|-------------------|---------------------|---------------------\n   aaaaaaaaaaaaaaaaaaaa | feat-x | false   |            | false     | MIGRATIONS_PASSED | 2026-05-27 01:02:03 | 2026-05-27 01:02:04 \n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/legacy/json": {
+      "exitCode": 0,
+      "stdout": "Created preview branch:\n{\n  \"created_at\": \"2026-05-27T01:02:03Z\",\n  \"id\": \"11111111-2222-4333-8444-555555555555\",\n  \"is_default\": false,\n  \"name\": \"feat-x\",\n  \"parent_project_ref\": \"abcdefghijklmnopqrst\",\n  \"persistent\": false,\n  \"project_ref\": \"aaaaaaaaaaaaaaaaaaaa\",\n  \"status\": \"MIGRATIONS_PASSED\",\n  \"updated_at\": \"2026-05-27T01:02:04Z\",\n  \"with_data\": false\n}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/legacy/yaml": {
+      "exitCode": 0,
+      "stdout": "Created preview branch:\ncreatedat: 2026-05-27T01:02:03Z\ndeletionscheduledat: null\ngitbranch: null\nid: 11111111-2222-4333-8444-555555555555\nisdefault: false\nlatestcheckrunid: null\nname: feat-x\nnotifyurl: null\nparentprojectref: abcdefghijklmnopqrst\npersistent: false\nprnumber: null\npreviewprojectstatus: null\nprojectref: aaaaaaaaaaaaaaaaaaaa\nreviewrequestedat: null\nstatus: MIGRATIONS_PASSED\nupdatedat: 2026-05-27T01:02:04Z\nwithdata: false\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/legacy/toml": {
+      "exitCode": 0,
+      "stdout": "Created preview branch:\nCreatedAt = 2026-05-27T01:02:03Z\nId = \"11111111-2222-4333-8444-555555555555\"\nIsDefault = false\nName = \"feat-x\"\nParentProjectRef = \"abcdefghijklmnopqrst\"\nPersistent = false\nProjectRef = \"aaaaaaaaaaaaaaaaaaaa\"\nStatus = \"MIGRATIONS_PASSED\"\nUpdatedAt = 2026-05-27T01:02:04Z\nWithData = false\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/legacy/env": {
+      "exitCode": 0,
+      "stdout": "Created preview branch:\nCREATED_AT=\"2026-05-27T01:02:03Z\"\nID=\"11111111-2222-4333-8444-555555555555\"\nIS_DEFAULT=\"false\"\nNAME=\"feat-x\"\nPARENT_PROJECT_REF=\"abcdefghijklmnopqrst\"\nPERSISTENT=\"false\"\nPROJECT_REF=\"aaaaaaaaaaaaaaaaaaaa\"\nSTATUS=\"MIGRATIONS_PASSED\"\nUPDATED_AT=\"2026-05-27T01:02:04Z\"\nWITH_DATA=\"false\"\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/success/text": {
+      "exitCode": 0,
+      "stdout": "Created preview branch:\n\n  \n   ID                   | NAME   | DEFAULT | GIT BRANCH | WITH DATA | STATUS            | CREATED AT (UTC)    | UPDATED AT (UTC)    \n  ----------------------|--------|---------|------------|-----------|-------------------|---------------------|---------------------\n   aaaaaaaaaaaaaaaaaaaa | feat-x | false   |            | false     | MIGRATIONS_PASSED | 2026-05-27 01:02:03 | 2026-05-27 01:02:04 \n\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/denied/text": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\nunexpected create branch status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/denied/legacy-yaml": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\nunexpected create branch status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/invalid-output": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"csv\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "create/pretty-stream": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"id\":\"11111111-2222-4333-8444-555555555555\",\"name\":\"feat-x\",\"project_ref\":\"aaaaaaaaaaaaaaaaaaaa\",\"parent_project_ref\":\"abcdefghijklmnopqrst\",\"is_default\":false,\"persistent\":false,\"status\":\"MIGRATIONS_PASSED\",\"created_at\":\"2026-05-27T01:02:03Z\",\"updated_at\":\"2026-05-27T01:02:04Z\",\"with_data\":false,\"message\":\"Created preview branch\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-16T18:33:55.040Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "create/agent": {
+      "exitCode": 0,
+      "stdout": "{\"id\":\"11111111-2222-4333-8444-555555555555\",\"name\":\"feat-x\",\"project_ref\":\"aaaaaaaaaaaaaaaaaaaa\",\"parent_project_ref\":\"abcdefghijklmnopqrst\",\"is_default\":false,\"persistent\":false,\"status\":\"MIGRATIONS_PASSED\",\"created_at\":\"2026-05-27T01:02:03Z\",\"updated_at\":\"2026-05-27T01:02:04Z\",\"with_data\":false,\"message\":\"Created preview branch\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Create preview branch feat-x on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "POST /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/success/json": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"Disabled preview branching for project\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/consent/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Disable preview branching (target: project abcdefghijklmnopqrst). This run can't ask because its output format is json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesDisableUnexpectedStatusError\",\"message\":\"unexpected disable branching status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/pretty-denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesDisableUnexpectedStatusError\",\"message\":\"unexpected disable branching status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/mixed-denied/json": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"BranchesDisableUnexpectedStatusError\",\"message\":\"unexpected disable branching status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/mixed/json": {
+      "exitCode": 0,
+      "stdout": "Disabled preview branching for project: abcdefghijklmnopqrst\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/success/stream-json": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"Disabled preview branching for project\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-16T18:33:55.813Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/consent/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"HostedMutationConsentRequiredError\",\"message\":\"Confirmation required: Disable preview branching (target: project abcdefghijklmnopqrst). This run can't ask because its output format is stream-json. Nothing was changed.\",\"suggestion\":\"Re-run with --yes to confirm.\"},\"timestamp\":\"2026-12-16T18:33:55.930Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\n",
+      "requests": [
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BranchesDisableUnexpectedStatusError\",\"message\":\"unexpected disable branching status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-16T18:33:56.039Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/pretty-denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"},\"type\":\"error\",\"error\":{\"code\":\"BranchesDisableUnexpectedStatusError\",\"message\":\"unexpected disable branching status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-16T19:09:51.380Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/mixed-denied/stream-json": {
+      "exitCode": 1,
+      "stdout": "{\"type\":\"error\",\"error\":{\"code\":\"BranchesDisableUnexpectedStatusError\",\"message\":\"unexpected disable branching status 403: {\\\"message\\\":\\\"Forbidden\\\"}\"},\"timestamp\":\"2026-12-16T18:33:56.150Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/mixed/stream-json": {
+      "exitCode": 0,
+      "stdout": "Disabled preview branching for project: abcdefghijklmnopqrst\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/legacy/pretty": {
+      "exitCode": 0,
+      "stdout": "Disabled preview branching for project: abcdefghijklmnopqrst\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/legacy/json": {
+      "exitCode": 0,
+      "stdout": "Disabled preview branching for project: abcdefghijklmnopqrst\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/legacy/yaml": {
+      "exitCode": 0,
+      "stdout": "Disabled preview branching for project: abcdefghijklmnopqrst\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/legacy/toml": {
+      "exitCode": 0,
+      "stdout": "Disabled preview branching for project: abcdefghijklmnopqrst\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/legacy/env": {
+      "exitCode": 0,
+      "stdout": "Disabled preview branching for project: abcdefghijklmnopqrst\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/success/text": {
+      "exitCode": 0,
+      "stdout": "Disabled preview branching for project: abcdefghijklmnopqrst\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/denied/text": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\nunexpected disable branching status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/denied/legacy-yaml": {
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\nunexpected disable branching status 403: {\"message\":\"Forbidden\"}\nTry rerunning the command with --debug to troubleshoot the error.\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/invalid-output": {
+      "exitCode": 1,
+      "stdout": "{\"_tag\":\"Error\",\"error\":{\"code\":\"InvalidOutputFormatError\",\"message\":\"invalid argument \\\"csv\\\" for \\\"-o, --output\\\" flag: must be one of [ env | pretty | json | toml | yaml ]\"}}\n",
+      "stderr": "",
+      "requests": []
+    },
+    "disable/pretty-stream": {
+      "exitCode": 0,
+      "stdout": "{\"type\":\"result\",\"data\":{\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"Disabled preview branching for project\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}},\"timestamp\":\"2026-12-16T18:33:57.050Z\"}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    },
+    "disable/agent": {
+      "exitCode": 0,
+      "stdout": "{\"project_ref\":\"abcdefghijklmnopqrst\",\"message\":\"Disabled preview branching for project\",\"target\":{\"kind\":\"linked\",\"project_ref\":\"abcdefghijklmnopqrst\",\"environment\":\"unverified\"}}\n",
+      "stderr": "Target: project abcdefghijklmnopqrst\nConfirmed by --yes: Disable preview branching on project abcdefghijklmnopqrst\n",
+      "requests": [
+        "DELETE /v1/projects/abcdefghijklmnopqrst/branches",
+        "GET /v1/projects/abcdefghijklmnopqrst"
+      ]
+    }
+  }
+}

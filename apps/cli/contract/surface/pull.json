@@ -1,0 +1,69 @@
+{
+  "formatVersion": 1,
+  "noun": "pull",
+  "category": "General",
+  "entries": [
+    {
+      "path": [
+        "pull"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Pull remote project state into the local checkout",
+      "description": "Refreshes local project state from a linked Supabase project or branch in one step: pulls config into the project config file, optionally fetches the remote migration history table, pulls the database schema into supabase/migrations (also updating that database's migration history), and downloads every Edge Function's source. Asks for confirmation (default No) before writing, because the database step records the migration in the remote migration history table: an interactive terminal is prompted, and --output-format json|stream-json or a non-interactive run needs --yes (or SUPABASE_YES in the shell environment) — use --dry-run to preview first.",
+      "examples": [
+        {
+          "command": "supabase pull",
+          "description": "Pull config, schema, and functions from the linked project"
+        },
+        {
+          "command": "supabase pull --remote=staging",
+          "description": "Pull from the 'staging' branch of the linked project"
+        },
+        {
+          "command": "supabase pull --dry-run",
+          "description": "Preview what would be pulled without writing anything"
+        },
+        {
+          "command": "supabase pull --remote-label staging",
+          "description": "Write pulled config into the remotes.staging block"
+        },
+        {
+          "command": "supabase pull --with-migration-history",
+          "description": "Fetch migration history, replacing matching local migration files"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "description": "Show what would be pulled without writing or changing anything."
+        },
+        {
+          "name": "force",
+          "description": "Write even when the project config file, supabase/migrations, or supabase/functions has uncommitted or untracked changes in git."
+        },
+        {
+          "name": "remote-label",
+          "description": "Name of the [remotes.*] block the config step writes into, overriding the block it would otherwise reuse or create."
+        },
+        {
+          "name": "with-migration-history",
+          "description": "Fetch the remote migration history table into supabase/migrations, even when it already has files. Runs automatically when supabase/migrations is missing or empty."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "download remote config, schema and functions in one step",
+          "refresh my local project from production"
+        ],
+        "keywords": [
+          "sync",
+          "refresh"
+        ]
+      }
+    }
+  ]
+}

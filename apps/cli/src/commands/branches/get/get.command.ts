@@ -17,6 +17,7 @@ import { branchesGet } from "./get.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { projectTargetFlags } from "../../../command-internal/target/target-flags.ts";
 import { branchesParentTarget } from "../branches.target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 // `get.handler.ts` skips the api-keys and pooler calls for `-o pretty`, and with no `-o` when the output format is text.
 const MACHINE_OUTPUT: ReadonlyArray<{
@@ -58,6 +59,14 @@ const config = {
 export type BranchesGetFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const branchesGetCommand = Command.make("get", config).pipe(
+  withSearchHints({
+    intents: [
+      "see connection details and status of one preview branch",
+      "get the database url or keys for a branch",
+      "inspect a single branch",
+    ],
+    keywords: ["connection string", "postgres url", "branch details"],
+  }),
   withSidebar({ title: "Show connection details for a preview branch" }),
   Command.withDescription(
     "Retrieve details of the specified preview branch.\n\nNote: For the main branch, password-dependent fields (POSTGRES_URL, POSTGRES_URL_NON_POOLING) are not populated because production database credentials are not retrievable via API.",

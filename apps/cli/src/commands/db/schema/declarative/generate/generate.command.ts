@@ -27,6 +27,7 @@ import { branchResolution } from "../../../../../command-internal/target/branch-
 import { targetFlags } from "../../../../../command-internal/target/target-flags.ts";
 import { pgDeltaAccess } from "../declarative.gate.ts";
 import { withTargetPolicy } from "../../../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../../../command-internal/search-hints.ts";
 
 const config = {
   ...targetFlags({ subject: "database", dbUrl: true }),
@@ -74,6 +75,14 @@ export type DbSchemaDeclarativeGenerateFlags = CliCommand.Command.Config.Infer<t
 };
 
 export const dbSchemaDeclarativeGenerateCommand = Command.make("generate", config).pipe(
+  withSearchHints({
+    intents: [
+      "export my existing database into declarative schema files",
+      "start using declarative schemas from a current database",
+      "turn a live database into schema files",
+    ],
+    keywords: ["export schema"],
+  }),
   Command.withDescription(
     "Exports a live database into the complete declarative schema tree. This replaces declarative files only; it does not create migration files or update migration history. Use --output-dir to stage an export without changing the configured declarative path. Generates from the local database unless --remote selects another.",
   ),

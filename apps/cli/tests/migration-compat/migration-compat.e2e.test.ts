@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../src/shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -13,6 +13,9 @@ import { login } from "./association.scenario.ts";
 import { migrationNew } from "./migration-new.scenario.ts";
 import { link } from "./link.scenario.ts";
 import { normalizeLinkStackOutput } from "./link-stack-output.ts";
+import { branchesSelector, branchesSelectorFailures } from "./branches-selector.scenario.ts";
+import { networkBansGet, networkBansRemove } from "./network-bans.scenario.ts";
+import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
 import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
 import { inventoryVariants } from "./inventory-variants.scenario.ts";
@@ -50,7 +53,7 @@ it.live("refuses to record a baseline in CI before processing arguments", () =>
   }).pipe(
     Effect.withSpan("MigrationCompat.checkRecorderCiGuard"),
     Effect.scoped,
-    Effect.provide(BunServices.layer),
+    Effect.provide(Platform.layer),
   ),
 );
 
@@ -99,7 +102,7 @@ it.live.each([
       if (!expected) return expect.fail(`Missing baseline for ${scenario.name}/${name}`);
       expect(actual.exitCode).toBe(expected.exitCode);
       expect(actual.stdout).toBe(expected.stdout);
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
 );
 
 const fixtureTest = (testCase: ScenarioCase) =>
@@ -115,7 +118,7 @@ for (const { code, ...testCase } of migrationHistoryFailures.cases) {
         testCase,
       );
       expect(JSON.parse(actual.stdout)).toMatchObject({ _tag: "Error", error: { code } });
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 }
 
@@ -179,6 +182,24 @@ for (const scenario of scenarios) {
             expect(extra).toBeUndefined();
             expect(normalizeStdout(testCase.format, actual.stdout)).toBe(`${error}\n`);
           } else if (
+            (scenario === branchesSelector &&
+              testCase.name === `update/${testCase.format}/403/yaml`) ||
+            (scenario === branchesSelectorFailures && !testCase.name.endsWith("/pretty"))
+          ) {
+            // Mixed-format errors now include the same target as plain errors.
+            const target =
+              '{"kind":"linked","project_ref":"bbbbbbbbbbbbbbbbbbbb","environment":"unverified"}';
+            const normalized = (stdout: string) => normalizeStdout(testCase.format, stdout);
+            expect(normalized(actual.stdout)).toBe(
+              normalized(expected.stdout).replace(/^\{/, `{"target":${target},`),
+            );
+          } else if (
+            (scenario === networkBansGet &&
+              /^(json|stream-json)\/(mixed-denied|raw-env|env-denied)$/.test(testCase.name)) ||
+            (scenario === networkBansRemove &&
+              testCase.name === `${testCase.format}/mixed-denied`) ||
+            (scenario === backupsRestore &&
+              /^(json|stream-json)\/denied\/(json|yaml)$/.test(testCase.name)) ||
             (scenario === hostedInventory &&
               (testCase.name === "branches/denied/yaml-stream-json" ||
                 /^(branches|functions|secrets)\/env\/(json|stream-json)$/.test(testCase.name))) ||
@@ -228,7 +249,7 @@ for (const scenario of scenarios) {
               normalizeStdout(testCase.format, expected.stdout, testCase.jsonSequence),
             );
           }
-        }).pipe(Effect.provide(BunServices.layer)),
+        }).pipe(Effect.provide(Platform.layer)),
     );
   }
 }

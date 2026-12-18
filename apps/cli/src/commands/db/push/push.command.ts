@@ -17,9 +17,17 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withFlagSearchHints, withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   includeAll: Flag.Boolean("include-all").pipe(
+    withFlagSearchHints({
+      intents: [
+        "apply migrations with older timestamps than the last one",
+        "push out-of-order migrations that were skipped",
+      ],
+      keywords: ["out-of-order", "older timestamp", "skipped"],
+    }),
     Flag.withDescription("Include all migrations not found in the migration history table."),
     Flag.withDefault(false),
   ),
@@ -40,6 +48,10 @@ const config = {
     Flag.withDefault(false),
   ),
   dryRun: Flag.Boolean("dry-run").pipe(
+    withFlagSearchHints({
+      intents: ["preview which migrations would be applied"],
+      keywords: ["dry run"],
+    }),
     Flag.withDescription(
       "Print the migrations that would be applied, but don't actually apply them.",
     ),
@@ -57,6 +69,13 @@ const config = {
 export type DbPushFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const dbPushCommand = Command.make("push", config).pipe(
+  withSearchHints({
+    intents: [
+      "apply my local migrations to the hosted project",
+      "send migrations, roles and seed data to the remote database",
+    ],
+    keywords: ["migrate", "apply", "vault secrets", "roles.sql"],
+  }),
   withSidebar({ title: "Push migration to remote database" }),
   Command.withDescription(
     "Push new migrations to a database. Vault secrets from the config file are updated before migrations unless --skip-vault is set.",

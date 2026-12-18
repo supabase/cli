@@ -399,10 +399,12 @@ interface InBatchCheck<C> {
 
 /** Carries a failed in-batch check past the statement-error formatting. */
 class InBatchCheckFailed<C> {
-  constructor(
-    readonly kind: CheckError["kind"] | "failed",
-    readonly error: C,
-  ) {}
+  readonly kind: CheckError["kind"] | "failed";
+  readonly error: C;
+  constructor(kind: CheckError["kind"] | "failed", error: C) {
+    this.kind = kind;
+    this.error = error;
+  }
 }
 
 /**

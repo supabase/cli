@@ -1,0 +1,125 @@
+{
+  "formatVersion": 1,
+  "noun": "postgres-config",
+  "category": "Postgres Config",
+  "entries": [
+    {
+      "path": [
+        "postgres-config"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage Postgres database config",
+      "description": "Manage Postgres database config.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "tune postgres parameters on hosted project",
+          "change postgresql settings like max_connections or work_mem",
+          "database server configuration"
+        ],
+        "keywords": [
+          "postgresql.conf",
+          "gucs",
+          "pg settings"
+        ]
+      }
+    },
+    {
+      "path": [
+        "postgres-config",
+        "delete"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Delete Postgres database config overrides",
+      "description": "Delete specific Postgres database config overrides.",
+      "flags": [
+        {
+          "name": "config",
+          "description": "Config keys to delete (comma-separated)"
+        },
+        {
+          "name": "no-restart",
+          "description": "Do not restart the database after deleting config."
+        }
+      ],
+      "target": "hosted",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "reset postgres parameters to defaults",
+          "remove custom postgres settings"
+        ],
+        "keywords": [
+          "revert",
+          "reset to default"
+        ]
+      }
+    },
+    {
+      "path": [
+        "postgres-config",
+        "get"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Get Postgres database config",
+      "description": "Get the current Postgres database config overrides.",
+      "target": "hosted",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "see current custom postgres settings",
+          "show postgres parameter overrides on my project"
+        ],
+        "keywords": [
+          "show settings",
+          "gucs"
+        ]
+      }
+    },
+    {
+      "path": [
+        "postgres-config",
+        "update"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Update Postgres database config",
+      "description": "Update Postgres database config.",
+      "flags": [
+        {
+          "name": "config",
+          "description": "Config overrides specified as a 'key=value' pair"
+        },
+        {
+          "name": "no-restart",
+          "description": "Do not restart the database after updating config."
+        },
+        {
+          "name": "replace-existing-overrides",
+          "description": "Replace all existing overrides with the ones provided. Omit this flag to merge overrides instead."
+        }
+      ],
+      "target": "hosted",
+      "stability": "experimental",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "change postgres parameters like max_connections or shared_buffers",
+          "set statement_timeout or work_mem on hosted database"
+        ],
+        "keywords": [
+          "max_connections",
+          "work_mem",
+          "shared_buffers",
+          "statement_timeout"
+        ]
+      }
+    }
+  ]
+}

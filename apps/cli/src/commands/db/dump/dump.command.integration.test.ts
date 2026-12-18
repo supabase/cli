@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Stdio } from "effect";
 import { CliOutput, Command } from "effect/cli";
@@ -64,5 +64,5 @@ it.effect("records db dump -x as exclude without disclosing the table name", () 
         exclude: "<redacted>",
       },
     ]);
-  }).pipe(Effect.scoped, Effect.provide([BunServices.layer, BunCrypto.layer])),
+  }).pipe(Effect.scoped, Effect.provide([Platform.layer, Platform.cryptoLayer])),
 );

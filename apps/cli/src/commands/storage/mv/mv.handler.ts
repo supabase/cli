@@ -1,4 +1,4 @@
-import { BunPath } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { Effect, Path } from "effect";
 
 import { CommandSettings } from "../../../config/command-settings.service.ts";
@@ -30,7 +30,7 @@ import type { StorageMvFlags } from "./mv.command.ts";
 export const storageMv = Effect.fn("storage.mv")(function* (flags: StorageMvFlags) {
   const output = yield* Output;
   const cliSettings = yield* CommandSettings;
-  const posixPath = yield* Effect.provide(Path.Path, BunPath.layerPosix);
+  const posixPath = yield* Effect.provide(Path.Path, Platform.posixPathLayer);
 
   yield* assertStorageWorkdir(cliSettings.workdir);
   const target = yield* resolveTargetAndRegisterLinkedProject(flags);

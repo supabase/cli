@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -125,7 +125,7 @@ const makeProcess = Effect.fnUntraced(function* (
 
   const layer = Layer.mergeAll(
     unusedStackServices,
-    BunServices.layer,
+    Platform.layer,
     cliConfigValuesTestLayer,
     output,
     mockCommandSettings({ workdir, supabaseHome, projectId: Option.none() }),
@@ -202,7 +202,7 @@ describe("project lifecycle lock", () => {
         yield* Fiber.join(stopping);
         expect(docker.containerNames()).toEqual([]);
         expect(docker.networkNames()).toEqual([]);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     10_000,
   );
 
@@ -234,7 +234,7 @@ describe("project lifecycle lock", () => {
         yield* Fiber.join(stopping);
         expect(docker.containerNames()).toEqual([]);
         expect(docker.networkNames()).toEqual([]);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     10_000,
   );
 
@@ -268,7 +268,7 @@ describe("project lifecycle lock", () => {
         yield* Fiber.join(stopping);
         yield* Fiber.join(starting);
         expect(docker.networkNames()).toEqual([NETWORK]);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     10_000,
   );
 
@@ -301,7 +301,7 @@ describe("project lifecycle lock", () => {
         yield* Fiber.join(startingBeta);
         expect(docker.containerNames()).toContain("supabase_db_alpha");
         expect(docker.networkNames()).toEqual(["supabase_network_alpha", "supabase_network_beta"]);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     10_000,
   );
 
@@ -342,7 +342,7 @@ describe("project lifecycle lock", () => {
         yield* Fiber.join(secondStarting);
         expect(docker.networkNames()).toEqual([NETWORK]);
         expect(docker.containerNames()).toContain("supabase_auth_demo");
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     10_000,
   );
 
@@ -375,7 +375,7 @@ describe("project lifecycle lock", () => {
         yield* Fiber.join(yield* runStop(stopper));
         expect(docker.containerNames()).toEqual([]);
         expect(docker.networkNames()).toEqual([]);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     10_000,
   );
 
@@ -407,7 +407,7 @@ describe("project lifecycle lock", () => {
 
       expect(yield* Fiber.join(blocked)).toBeInstanceOf(ProjectLifecycleLockBusyError);
       expect(docker.networkNames()).toEqual([NETWORK]);
-    }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+    }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
   );
 
   for (const format of ["json", "stream-json"] as const) {
@@ -433,7 +433,7 @@ describe("project lifecycle lock", () => {
 
         expect(yield* Fiber.join(blocked)).toBeInstanceOf(ProjectLifecycleLockBusyError);
         expect(waiter.out.rawChunks).toEqual([]);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
   }
 
@@ -456,7 +456,7 @@ describe("project lifecycle lock", () => {
 
         expect(docker.containerNames()).toContain("supabase_db_demo");
         expect(cli.out.stderrText).not.toContain("Waiting for another Supabase CLI command");
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
 
     it.effect("stops the stack without the lock", () =>
@@ -473,7 +473,7 @@ describe("project lifecycle lock", () => {
 
         expect(docker.containerNames()).toEqual([]);
         expect(docker.networkNames()).toEqual([]);
-      }).pipe(Effect.provide([BunServices.layer, BunCrypto.layer])),
+      }).pipe(Effect.provide([Platform.layer, Platform.cryptoLayer])),
     );
   });
 });

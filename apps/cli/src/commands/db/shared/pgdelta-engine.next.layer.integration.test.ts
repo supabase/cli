@@ -1,6 +1,5 @@
 import { resolveMigrationChecksPolicy } from "../../../command-internal/migration-checks-policy.ts";
-import * as BunCrypto from "@effect/platform-bun/BunCrypto";
-import * as BunServices from "@effect/platform-bun/BunServices";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 
@@ -97,8 +96,8 @@ function setup() {
     http: () => Effect.void,
   });
   const dependencies = Layer.mergeAll(
-    BunServices.layer,
-    BunCrypto.layer,
+    Platform.layer,
+    Platform.cryptoLayer,
     shadow,
     unusedAdapter,
     debug,

@@ -21,6 +21,7 @@ import {
 } from "../../../telemetry/command-telemetry.ts";
 import { postgresConfigUpdate } from "./update.handler.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 /**
  * CSV-splits each occurrence into config overrides, failing at parse time with a
@@ -49,6 +50,13 @@ const config = {
 export type PostgresConfigUpdateFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const postgresConfigUpdateCommand = Command.make("update", config).pipe(
+  withSearchHints({
+    intents: [
+      "change postgres parameters like max_connections or shared_buffers",
+      "set statement_timeout or work_mem on hosted database",
+    ],
+    keywords: ["max_connections", "work_mem", "shared_buffers", "statement_timeout"],
+  }),
   withSidebar({ title: "Update Postgres configurations" }),
   Command.withDescription("Update Postgres database config."),
   Command.withShortDescription("Update Postgres database config"),

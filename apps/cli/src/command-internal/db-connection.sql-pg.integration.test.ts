@@ -6,7 +6,7 @@
  */
 import * as net from "node:net";
 import * as tls from "node:tls";
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { ConfigProvider, Deferred, Duration, Effect, FileSystem, Layer, Path } from "effect";
 
@@ -59,7 +59,7 @@ const connectFailure = (
         Effect.mapError(() => new Error("expected the connection to fail")),
         Effect.orDie,
       );
-  }).pipe(Effect.provide(dbConnectionLayer.pipe(Layer.provide(BunServices.layer))));
+  }).pipe(Effect.provide(dbConnectionLayer.pipe(Layer.provide(Platform.layer))));
 
 /** A TCP port that is guaranteed closed: bind an ephemeral port, then release it. */
 const acquireClosedPort = (): Effect.Effect<number> =>
@@ -650,7 +650,7 @@ describe("dbConnectionLayer exec failures", () => {
               Effect.orDie,
             );
         }).pipe(
-          Effect.provide(dbConnectionLayer.pipe(Layer.provide(BunServices.layer))),
+          Effect.provide(dbConnectionLayer.pipe(Layer.provide(Platform.layer))),
           Effect.ensuring(Effect.sync(server.close)),
         );
         expect(error._tag).toBe("DbExecError");
@@ -696,7 +696,7 @@ describe("dbConnectionLayer extended batches", () => {
       return yield* use(session);
     }).pipe(
       Effect.scoped,
-      Effect.provide(dbConnectionLayer.pipe(Layer.provide(BunServices.layer))),
+      Effect.provide(dbConnectionLayer.pipe(Layer.provide(Platform.layer))),
       Effect.ensuring(Effect.sync(server.close)),
     );
 
@@ -896,7 +896,7 @@ describe("dbConnectionLayer extended batches", () => {
         client.release(new Error("done"));
       }).pipe(
         Effect.scoped,
-        Effect.provide(BunServices.layer),
+        Effect.provide(Platform.layer),
         Effect.ensuring(Effect.sync(server.close)),
       );
     }),
@@ -955,7 +955,7 @@ describe("acquirePgPool", () => {
           expect(pool.ending).toBe(false);
           expect(pool.ended).toBe(false);
           yield* Effect.tryPromise(() => pool.query("select 1"));
-        }).pipe(Effect.scoped, Effect.provide(BunServices.layer));
+        }).pipe(Effect.scoped, Effect.provide(Platform.layer));
 
         expect(acquired?.ending).toBe(true);
         expect(acquired?.ended).toBe(true);
@@ -979,7 +979,7 @@ describe("acquirePgPool", () => {
       ).pipe(
         Effect.scoped,
         Effect.provide([
-          BunServices.layer,
+          Platform.layer,
           ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "my-probe" } })),
         ]),
         Effect.ensuring(Effect.sync(server.close)),
@@ -1000,7 +1000,7 @@ describe("acquirePgPool", () => {
         yield* acquirePgPool(parsed, { isLocal: true, dnsResolver: "native" }).pipe(Effect.scoped);
       }).pipe(
         Effect.provide([
-          BunServices.layer,
+          Platform.layer,
           ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "env-probe" } })),
         ]),
         Effect.ensuring(Effect.sync(server.close)),
@@ -1029,7 +1029,7 @@ describe("acquirePgPool", () => {
       }).pipe(
         Effect.scoped,
         Effect.provide([
-          dbConnectionLayer.pipe(Layer.provide(BunServices.layer)),
+          dbConnectionLayer.pipe(Layer.provide(Platform.layer)),
           ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PGAPPNAME: "raw-probe" } })),
         ]),
         Effect.ensuring(Effect.sync(server.close)),
@@ -1073,7 +1073,7 @@ describe("a local target's explicit TLS request (CLI-2366: honor --db-url's own 
         yield* Effect.tryPromise(() => pool.query("select 1"));
       }).pipe(
         Effect.scoped,
-        Effect.provide(BunServices.layer),
+        Effect.provide(Platform.layer),
         Effect.ensuring(Effect.sync(server.close)),
       );
       expect(server.sawSslRequest()).toBe(false);
@@ -1101,7 +1101,7 @@ describe("a local target's explicit TLS request (CLI-2366: honor --db-url's own 
           yield* Effect.tryPromise(() => pool.query("select 1"));
         }).pipe(
           Effect.scoped,
-          Effect.provide(BunServices.layer),
+          Effect.provide(Platform.layer),
           Effect.ensuring(Effect.sync(server.close)),
         );
         expect(server.sawSslRequest()).toBe(false);
@@ -1129,7 +1129,7 @@ describe("a local target's explicit TLS request (CLI-2366: honor --db-url's own 
           yield* Effect.tryPromise(() => pool.query("select 1"));
         }).pipe(
           Effect.scoped,
-          Effect.provide(BunServices.layer),
+          Effect.provide(Platform.layer),
           Effect.ensuring(Effect.sync(server.close)),
         );
         expect(server.sawSslRequest()).toBe(false);
@@ -1155,7 +1155,7 @@ describe("a local target's explicit TLS request (CLI-2366: honor --db-url's own 
           yield* Effect.tryPromise(() => pool.query("select 1"));
         }).pipe(
           Effect.scoped,
-          Effect.provide(BunServices.layer),
+          Effect.provide(Platform.layer),
           Effect.ensuring(Effect.sync(server.close)),
         );
         expect(server.sawSslRequest()).toBe(false);
@@ -1213,7 +1213,7 @@ describe("a local target's explicit TLS request (CLI-2366: honor --db-url's own 
         yield* Effect.tryPromise(() => pool.query("select 1"));
       }).pipe(
         Effect.scoped,
-        Effect.provide(BunServices.layer),
+        Effect.provide(Platform.layer),
         Effect.ensuring(Effect.sync(server.close)),
       );
       expect(server.sawSslRequest()).toBe(false);
@@ -1246,7 +1246,7 @@ describe("a non-local plaintext-only target follows libpq sslmode semantics", ()
       );
       yield* Effect.tryPromise(() => pool.query("select 1"));
       return out.messages.filter((message) => message.type === "warn").map((m) => m.message);
-    }).pipe(Effect.scoped, Effect.provide(Layer.merge(BunServices.layer, out.layer)));
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(Platform.layer, out.layer)));
   };
 
   it.live("tries TLS, then connects in plaintext with a warning when sslmode is unset", () =>

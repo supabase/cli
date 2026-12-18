@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Layer, Option, Path, Redacted, Schema, Stream } from "effect";
 import { StackError, type DatabaseInstance, type Stack } from "@supabase/stack/effect";
@@ -410,10 +410,10 @@ function setup(workdir: string, opts: SetupOpts = {}) {
     Layer.succeed(CommandPlatformApiFactory, {
       make: CommandPlatformApi.pipe(Effect.provide(platformApi.layer)),
     }),
-    BunServices.layer,
-    // `child.layer` must be listed after `BunServices.layer` — `Layer.mergeAll` resolves a
-    // duplicate service tag to whichever layer is listed last, so this mock overrides Bun's
-    // real `ChildProcessSpawner` instead of the reverse.
+    Platform.layer,
+    // `child.layer` must be listed after `Platform.layer` — `Layer.mergeAll` resolves a
+    // duplicate service tag to whichever layer is listed last, so this mock overrides the real
+    // `NodeServices` `ChildProcessSpawner` instead of the reverse.
     child.layer,
     runtimeInfo,
     processControl.layer,
@@ -817,7 +817,7 @@ describe("db schema declarative generate integration", () => {
         }
         expect(s.localPostgresImageChecks).toEqual([]);
       }).pipe(Effect.provide(s.layer));
-    }).pipe(Effect.provide(BunServices.layer)),
+    }).pipe(Effect.provide(Platform.layer)),
   );
 
   it.effect("--output-dir leaves the configured declarative tree untouched", () => {
@@ -1135,7 +1135,7 @@ describe("db schema declarative generate permissions through the real resolver a
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide(BunServices.layer),
+      Effect.provide(Platform.layer),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });
@@ -1160,7 +1160,7 @@ describe("db schema declarative generate permissions through the real resolver a
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide(BunServices.layer),
+      Effect.provide(Platform.layer),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });
@@ -1183,7 +1183,7 @@ describe("db schema declarative generate permissions through the real resolver a
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide(BunServices.layer),
+      Effect.provide(Platform.layer),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });
@@ -1213,7 +1213,7 @@ describe("db schema declarative generate permissions through the real resolver a
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide(BunServices.layer),
+      Effect.provide(Platform.layer),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });
@@ -1236,7 +1236,7 @@ describe("db schema declarative generate permissions through the real resolver a
       });
     }).pipe(
       Effect.scoped,
-      Effect.provide(BunServices.layer),
+      Effect.provide(Platform.layer),
       provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
     );
   });

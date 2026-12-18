@@ -1,4 +1,4 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun";
+import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, FileSystem, Layer, Option } from "effect";
 import { vi } from "vitest";
@@ -50,7 +50,7 @@ const dbAdvisors = (flags: DbAdvisorsFlags) =>
   CommandExecutor.use((executor) => executor.run(dbAdvisorsDeclaration, flags, Layer.empty)).pipe(
     Effect.provide([
       commandExecutorLayer,
-      commandRuntimeLayer(["db", "advisors"]).pipe(Layer.provide(BunCrypto.layer)),
+      commandRuntimeLayer(["db", "advisors"]).pipe(Layer.provide(Platform.cryptoLayer)),
       mockAnalytics().layer,
     ]),
   );
@@ -118,7 +118,7 @@ describe("db advisors — local", () => {
         { kind: "query", sql: QUERY_SQL, params: undefined },
         { kind: "exec", sql: "rollback" },
       ]);
-    }).pipe(Effect.provide(Layer.mergeAll(layer, BunServices.layer)), provideEnv(env));
+    }).pipe(Effect.provide(Layer.mergeAll(layer, Platform.layer)), provideEnv(env));
   });
 
   it.effect("queries the local database and prints the pretty JSON array", () => {
@@ -188,7 +188,7 @@ describe("db advisors — local", () => {
           expect(Cause.pretty(exit.cause)).toContain("failed to prepare lint session");
         }
         expect(connection.execs).toEqual(["begin", "rollback"]);
-      }).pipe(Effect.provide(Layer.mergeAll(layer, BunServices.layer)), provideEnv(env));
+      }).pipe(Effect.provide(Layer.mergeAll(layer, Platform.layer)), provideEnv(env));
     },
   );
 
@@ -323,7 +323,7 @@ describe("db advisors — linked", () => {
         });
       }).pipe(
         Effect.scoped,
-        Effect.provide(Layer.mergeAll(layer, BunServices.layer)),
+        Effect.provide(Layer.mergeAll(layer, Platform.layer)),
         provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
       );
     },
@@ -354,7 +354,7 @@ describe("db advisors — linked", () => {
         });
       }).pipe(
         Effect.scoped,
-        Effect.provide(Layer.mergeAll(layer, BunServices.layer)),
+        Effect.provide(Layer.mergeAll(layer, Platform.layer)),
         provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
       );
     },
@@ -489,7 +489,7 @@ describe("db advisors — linked", () => {
         });
       }).pipe(
         Effect.scoped,
-        Effect.provide(Layer.mergeAll(layer, BunServices.layer)),
+        Effect.provide(Layer.mergeAll(layer, Platform.layer)),
         provideEnv({ SUPABASE_ACCESS_TOKEN: VALID_TOKEN }),
       );
     },

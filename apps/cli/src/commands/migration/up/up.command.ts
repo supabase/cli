@@ -21,6 +21,7 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   includeAll: Flag.Boolean("include-all").pipe(
@@ -61,6 +62,14 @@ export const migrationUpDeclaration = {
 };
 
 export const migrationUpCommand = Command.make("up", config).pipe(
+  withSearchHints({
+    intents: [
+      "apply migrations that are still pending",
+      "apply new migration files to the local database without wiping data",
+      "migrate the database forward",
+    ],
+    keywords: ["migrate", "apply"],
+  }),
   withManagedHandler({
     ...migrationUpDeclaration,
     runtime: migrationDbRuntime(["migration", "up"]),

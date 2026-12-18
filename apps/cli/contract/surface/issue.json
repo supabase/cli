@@ -1,0 +1,217 @@
+{
+  "formatVersion": 1,
+  "noun": "issue",
+  "category": "Feedback",
+  "entries": [
+    {
+      "path": [
+        "issue"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Open GitHub issue forms",
+      "description": "Open Supabase CLI GitHub issue forms.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "report a problem with the CLI on GitHub",
+          "file a bug, feature request or docs issue about the CLI",
+          "open a GitHub issue form"
+        ],
+        "keywords": [
+          "github",
+          "report a bug",
+          "bug report",
+          "feature request"
+        ]
+      }
+    },
+    {
+      "path": [
+        "issue",
+        "bug"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Open a bug report",
+      "description": "Open a GitHub bug report with local CLI details prefilled.",
+      "examples": [
+        {
+          "command": "supabase issue bug --command \"supabase start\" --actual-output \"database failed to start\"",
+          "description": "Open a prefilled bug report for a failing command"
+        },
+        {
+          "command": "supabase issue bug --crash-report-id \"abc123\" --no-browser",
+          "description": "Print a prefilled issue URL with a crash report ID"
+        }
+      ],
+      "flags": [
+        {
+          "name": "actual-output",
+          "description": "Actual output or error text."
+        },
+        {
+          "name": "additional-context",
+          "description": "Extra context to prefill on the issue form."
+        },
+        {
+          "name": "area",
+          "description": "Affected CLI area."
+        },
+        {
+          "name": "command",
+          "description": "Command that failed."
+        },
+        {
+          "name": "crash-report-id",
+          "description": "Crash report or support ticket ID, if you have one."
+        },
+        {
+          "name": "docker-services",
+          "description": "Relevant Docker service status or logs."
+        },
+        {
+          "name": "expected-behavior",
+          "description": "Expected behavior."
+        },
+        {
+          "name": "no-browser",
+          "description": "Print the issue form URL without opening a browser."
+        },
+        {
+          "name": "reproduce",
+          "description": "Steps to reproduce."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "the CLI crashed or behaves wrongly and I want to report it",
+          "file a bug report with my version and OS prefilled"
+        ],
+        "keywords": [
+          "crash",
+          "bug report"
+        ]
+      }
+    },
+    {
+      "path": [
+        "issue",
+        "docs"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Open a documentation issue",
+      "description": "Open a GitHub documentation issue with useful context prefilled.",
+      "examples": [
+        {
+          "command": "supabase issue docs --link \"https://supabase.com/docs/guides/cli\" --problem \"The flag description is outdated\"",
+          "description": "Open a prefilled documentation issue"
+        }
+      ],
+      "flags": [
+        {
+          "name": "additional-context",
+          "description": "Extra context to prefill on the issue form."
+        },
+        {
+          "name": "improvement",
+          "description": "Suggested documentation improvement."
+        },
+        {
+          "name": "issue-type",
+          "description": "Documentation issue type."
+        },
+        {
+          "name": "link",
+          "description": "Relevant documentation link."
+        },
+        {
+          "name": "no-browser",
+          "description": "Print the issue form URL without opening a browser."
+        },
+        {
+          "name": "problem",
+          "description": "What is confusing, missing, or incorrect."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "report unclear or wrong CLI documentation",
+          "docs are missing or outdated"
+        ],
+        "keywords": [
+          "typo",
+          "documentation bug"
+        ]
+      }
+    },
+    {
+      "path": [
+        "issue",
+        "feature"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Open a feature request",
+      "description": "Open a GitHub feature request with useful context prefilled.",
+      "examples": [
+        {
+          "command": "supabase issue feature --existing-issues --problem \"I need to rotate local secrets\" --proposed-solution \"Add a secrets rotate command\"",
+          "description": "Open a prefilled feature request"
+        }
+      ],
+      "flags": [
+        {
+          "name": "additional-context",
+          "description": "Extra context to prefill on the issue form."
+        },
+        {
+          "name": "alternatives",
+          "description": "Alternatives considered."
+        },
+        {
+          "name": "area",
+          "description": "Affected CLI area."
+        },
+        {
+          "name": "existing-issues",
+          "description": "Prefill the existing issues checklist."
+        },
+        {
+          "name": "no-browser",
+          "description": "Print the issue form URL without opening a browser."
+        },
+        {
+          "name": "problem",
+          "description": "Problem the feature should solve."
+        },
+        {
+          "name": "proposed-solution",
+          "description": "Proposed solution."
+        }
+      ],
+      "target": "local-only",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "ask for a new CLI feature",
+          "suggest an improvement to the CLI",
+          "request a missing command or flag"
+        ],
+        "keywords": [
+          "feature request",
+          "enhancement"
+        ]
+      }
+    }
+  ]
+}

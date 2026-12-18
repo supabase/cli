@@ -78,7 +78,14 @@ const ask = Effect.fnUntraced(function* (
   }
   yield* output.raw(`${request.action}${onTarget}\n`, "stderr");
   const typed = yield* output.promptText(`Type ${request.confirm.expected} to confirm`);
-  return typed.trim() === request.confirm.expected;
+  const matches = typed.trim() === request.confirm.expected;
+  if (!matches) {
+    yield* output.raw(
+      `Confirmation did not match "${request.confirm.expected}". Nothing was changed.\n`,
+      "stderr",
+    );
+  }
+  return matches;
 });
 
 /**

@@ -35,7 +35,7 @@ No build step is required to run the CLI from source.
 1. Create a shell alias to run the CLI from source. For example in `.zshrc`:
 
    ```sh
-   alias supabase-dev="bun /path/to/dx-lab/apps/cli/src/main.ts"
+   alias supabase-dev="node --conditions=@supabase/source /path/to/dx-lab/apps/cli/src/main.ts"
    ```
 
 2. Run commands directly:

@@ -18,6 +18,7 @@ import { branchResolution } from "../../../command-internal/target/branch-resolu
 import { targetFlags } from "../../../command-internal/target/target-flags.ts";
 import { withTargetPolicy } from "../../../command-internal/target/target-policy.ts";
 import { STACK_SELECTOR_FLAGS } from "../../../command-internal/stack-target.ts";
+import { withSearchHints } from "../../../command-internal/search-hints.ts";
 
 const config = {
   // `--last` is conceptually a uint (default 1); Effect has no uint type, so negatives are
@@ -60,6 +61,13 @@ export const migrationDownDeclaration = {
 };
 
 export const migrationDownCommand = Command.make("down", config).pipe(
+  withSearchHints({
+    intents: [
+      "reset the database back the last N migrations (drops all data)",
+      "replay migrations minus the most recent N, wiping user schemas",
+    ],
+    keywords: ["last n versions", "most recent migrations"],
+  }),
   withManagedHandler({
     ...migrationDownDeclaration,
     runtime: migrationDbRuntime(["migration", "down"]),

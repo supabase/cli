@@ -18,6 +18,7 @@ import { computeLogs } from "./logs.handler.ts";
 import { withTargetPolicy } from "../../../../command-internal/target/target-policy.ts";
 import { branchResolution } from "../../../../command-internal/target/branch-resolution.ts";
 import { projectTargetFlags } from "../../../../command-internal/target/target-flags.ts";
+import { withDeprecated } from "../../../../command-internal/command-access-policy.ts";
 
 const MAX_TAIL = 1000;
 
@@ -54,6 +55,7 @@ const config = {
 export type ComputeLogsFlags = CliCommand.Command.Config.Infer<typeof config>;
 
 export const computeLogsCommand = Command.make("logs", config).pipe(
+  withDeprecated,
   Command.withDescription(
     "Deprecated; removed in v4. Use supabase logs instead. Print a compute's recent logs: its own output, the HTTP requests it served, and its " +
       "deploy lifecycle events.\n\n" +

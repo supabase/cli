@@ -1,0 +1,180 @@
+{
+  "formatVersion": 1,
+  "noun": "domains",
+  "category": "Custom Domains",
+  "entries": [
+    {
+      "path": [
+        "domains"
+      ],
+      "runnable": false,
+      "hasSubcommands": true,
+      "summary": "Manage custom domain names for Supabase projects",
+      "description": "Manage custom domain names for Supabase projects. Use of custom domains and vanity subdomains is mutually exclusive.",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "use my own domain for the project API",
+          "point a custom hostname at my project",
+          "brand the API and auth URL with my company domain",
+          "set up a CNAME for my project"
+        ],
+        "keywords": [
+          "cname",
+          "custom hostname",
+          "dns"
+        ]
+      }
+    },
+    {
+      "path": [
+        "domains",
+        "activate"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Activate the custom hostname for a project",
+      "description": "Activates the custom hostname configuration for a project. This reconfigures your Supabase project to respond to requests on your custom hostname. After the custom hostname is activated, your project's auth services will no longer function on the Supabase-provisioned subdomain.",
+      "examples": [
+        {
+          "command": "supabase domains activate --remote=abcdefghijklmnopqrst",
+          "description": "Activate the custom hostname for a project"
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "switch the project over to my custom domain",
+          "go live with my own domain",
+          "make the API answer on my domain name"
+        ],
+        "keywords": [
+          "go live"
+        ]
+      }
+    },
+    {
+      "path": [
+        "domains",
+        "create"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Create a custom hostname",
+      "description": "Create a custom hostname for your Supabase project. Expects your custom hostname to have a CNAME record to your Supabase project's subdomain.",
+      "examples": [
+        {
+          "command": "supabase domains create --custom-hostname example.com --remote=abcdefghijklmnopqrst",
+          "description": "Create a custom hostname for a project"
+        }
+      ],
+      "flags": [
+        {
+          "name": "custom-hostname",
+          "description": "The custom hostname to use for your Supabase project."
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "register my own domain name for the project",
+          "start setting up a custom hostname",
+          "get the DNS records I need to add for my domain"
+        ],
+        "keywords": [
+          "cname"
+        ]
+      }
+    },
+    {
+      "path": [
+        "domains",
+        "delete"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Delete the custom hostname config",
+      "description": "Deletes the custom hostname config for your project.",
+      "examples": [
+        {
+          "command": "supabase domains delete --remote=abcdefghijklmnopqrst",
+          "description": "Delete the custom hostname config for a project"
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "remove my custom domain from the project",
+          "stop using my own domain and go back to the supabase.co URL",
+          "remove the custom hostname config"
+        ],
+        "keywords": [
+          "remove domain"
+        ]
+      }
+    },
+    {
+      "path": [
+        "domains",
+        "get"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Get the current custom hostname config",
+      "description": "Retrieve the custom hostname config for your project, as stored in the Supabase platform.",
+      "examples": [
+        {
+          "command": "supabase domains get --remote=abcdefghijklmnopqrst",
+          "description": "Get the custom hostname config for a project"
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "check the status of my custom domain",
+          "see whether my domain DNS is verified",
+          "show the custom hostname setup and records"
+        ],
+        "keywords": []
+      }
+    },
+    {
+      "path": [
+        "domains",
+        "reverify"
+      ],
+      "runnable": true,
+      "hasSubcommands": false,
+      "summary": "Re-verify the custom hostname config",
+      "description": "Re-verify the custom hostname config for your project.",
+      "examples": [
+        {
+          "command": "supabase domains reverify --remote=abcdefghijklmnopqrst",
+          "description": "Re-verify the custom hostname for a project"
+        }
+      ],
+      "target": "hosted",
+      "stability": "stable",
+      "selection": "all",
+      "hints": {
+        "intents": [
+          "retry DNS verification for my custom domain",
+          "recheck my CNAME or TXT records after changing DNS",
+          "domain stuck pending verification"
+        ],
+        "keywords": [
+          "recheck"
+        ]
+      }
+    }
+  ]
+}

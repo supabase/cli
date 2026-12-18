@@ -80,6 +80,8 @@ import {
 import * as jose from "jose";
 
 const EXCLUDED_ENVS = new Set(["HOME", "HOSTNAME", "PATH", "PWD"]);
+// edge-runtime's WebCrypto (v1.82.0) rejects P-521 keys, so ES512 is reported as unsupported.
+const ASYMMETRIC_JWT_ALGORITHMS = new Set(["RS256", "ES256", "ES384"]);
 const bootstrapConfig = Effect.runSync(
   Effect.gen(function* () {
     const read = <A>(config: Config.Config<A>) => config.pipe(Config.option);
@@ -145,13 +147,14 @@ const isWorkerAlreadyRetired = (error: unknown) => {
   return WorkerAlreadyRetired !== undefined && error instanceof WorkerAlreadyRetired;
 };
 
-export enum RequestErrors {
-  MissingAuthHeader = "UNAUTHORIZED_NO_AUTH_HEADER",
-  InvalidLegacyJWT = "UNAUTHORIZED_JWT",
-  InvalidAsymmetricJWT = "UNAUTHORIZED_ASYMMETRIC_JWT",
-  InvalidTokenFormat = "UNAUTHORIZED_INVALID_JWT_FORMAT",
-  UnsupportedTokenAlgorithm = "UNAUTHORIZED_UNSUPPORTED_TOKEN_ALGORITHM",
-}
+export const RequestErrors = {
+  MissingAuthHeader: "UNAUTHORIZED_NO_AUTH_HEADER",
+  InvalidLegacyJWT: "UNAUTHORIZED_JWT",
+  InvalidAsymmetricJWT: "UNAUTHORIZED_ASYMMETRIC_JWT",
+  InvalidTokenFormat: "UNAUTHORIZED_INVALID_JWT_FORMAT",
+  UnsupportedTokenAlgorithm: "UNAUTHORIZED_UNSUPPORTED_TOKEN_ALGORITHM",
+} as const;
+export type RequestErrors = (typeof RequestErrors)[keyof typeof RequestErrors];
 
 interface AuthFailure {
   readonly code: RequestErrors;
@@ -323,7 +326,7 @@ function verifyHybridJWT(
         Effect.as(Option.none<AuthFailure>()),
         Effect.orElseSucceed(() => Option.some({ code: RequestErrors.InvalidLegacyJWT })),
       );
-    if (algorithm === "ES256" || algorithm === "RS256") return yield* isValidAsymmetricJWT(jwt);
+    if (ASYMMETRIC_JWT_ALGORITHMS.has(algorithm)) return yield* isValidAsymmetricJWT(jwt);
     return Option.some({
       code: RequestErrors.UnsupportedTokenAlgorithm,
       message: `Unsupported JWT algorithm ${algorithm}`,
