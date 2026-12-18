@@ -112,7 +112,10 @@ describe("toResultsCache", () => {
       version: 1,
       projects: {
         "e2e-exclusive": {
-          files: { "src/a.e2e.test.ts": { failed: false, duration: 12.4, lastRun: 1 } },
+          files: {
+            "src/a.e2e.test.ts": { failed: false, duration: 12.4, lastRun: 1 },
+            "src/c.e2e.test.ts": { failed: true, duration: 99, lastRun: 1 },
+          },
         },
         unit: { files: { "src/b.unit.test.ts": { failed: false, duration: 3 } } },
       },
