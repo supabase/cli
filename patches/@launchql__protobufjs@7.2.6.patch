@@ -1,0 +1,10 @@
+diff --git a/src/util/minimal.js b/src/util/minimal.js
+index 62d6833262b3ca13f4c49a797509f855090ba4dc..1674dbbf774e4bcd51927364151bf98f2886acd9 100644
+--- a/src/util/minimal.js
++++ b/src/util/minimal.js
+@@ -179,4 +179,4 @@ util.Array = typeof Uint8Array !== "undefined" ? Uint8Array /* istanbul ignore n
+  */
+ util.Long = /* istanbul ignore next */ util.global.dcodeIO && /* istanbul ignore next */ util.global.dcodeIO.Long
+          || /* istanbul ignore next */ util.global.Long
+-         || util.inquire("long");
++         || require("long");

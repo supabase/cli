@@ -1,3 +1,4 @@
+import { scalar } from "./helpers.ts";
 import type { Table, Operation } from "./catalog.ts";
 import { constant, negate, evidence, type Predicate } from "./predicate.ts";
 
@@ -126,7 +127,17 @@ export function decodePolicy(
         const helper = table.policies
           .flatMap((p) => p.helpers)
           .find((h) => String(h.oid) === value(n, "funcid"));
-        if (args.length !== 1 || !helper?.body || !returnsArgument(helper.body)) return undefined;
+        if (!helper || helper.reason) return undefined;
+        const plan = table.helpers?.get(helper.oid);
+        if (plan && helper.source) {
+          const actual = value(n, "args") === "<>" ? [] : args;
+          if (actual.some((a) => a.tag === "NAMEDARGEXPR")) return undefined;
+          const terms = actual.map(decode);
+          const columns = actual.map(column);
+          if (actual.some((_, i) => !terms[i] && !columns[i])) return undefined;
+          return scalar(plan, terms, columns);
+        }
+        if (args.length !== 1 || !helper.body || !returnsArgument(helper.body)) return undefined;
         return decode(args[0]);
       }
       case "VAR": {
@@ -234,7 +245,7 @@ export function policyGate(
           kind: "dependency",
           name: helper.name,
           phase,
-          condition: helper.definer ? "security_definer" : "helper",
+          condition: helper.reason ?? "helper",
         });
     }
   }

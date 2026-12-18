@@ -1,3 +1,4 @@
+import type { HelperPlan } from "./helpers.ts";
 import { subjectHelperSql } from "./supabase.ts";
 import { Effect, Schema } from "effect";
 import type { DbSession } from "../../../command-internal/db-connection.service.ts";
@@ -27,6 +28,13 @@ const Policy = Schema.Struct({
       definer: Schema.Boolean,
       oid: Schema.Finite,
       body: Schema.NullOr(Schema.String),
+      language: Schema.String,
+      strict: Schema.Boolean,
+      fixed: Schema.Boolean,
+      arguments: Schema.Array(Schema.Finite),
+      names: Schema.Array(Schema.String),
+      source: Schema.NullOr(Schema.String),
+      reason: Schema.NullOr(Schema.String),
     }),
   ),
   using: Schema.NullOr(Schema.String),
@@ -63,7 +71,7 @@ const Table = Schema.Struct({
   columns: Schema.Array(Column),
   policies: Schema.Array(Policy),
 });
-export type Table = typeof Table.Type;
+export type Table = typeof Table.Type & { readonly helpers?: ReadonlyMap<number, HelperPlan> };
 const Route = Schema.Struct({
   owner: Schema.String,
   writable: Schema.Boolean,
@@ -101,9 +109,11 @@ const Inventory = Schema.Struct({
     }),
   ),
 });
-export type Inventory = typeof Inventory.Type;
+export type Inventory = Omit<typeof Inventory.Type, "tables"> & {
+  readonly tables: readonly Table[];
+};
 
-// Only bound policy trees cross the wire. Deparsing arbitrary constants can run type output functions.
+// Deparsing constants can invoke type output functions. Read bound trees and only the eligible helper sources.
 const sql = (supabase: boolean, surface: boolean) => `
 WITH identity_helper AS MATERIALIZED (${supabase ? subjectHelperSql : "SELECT NULL::bigint AS oid,NULL::oid AS namespace WHERE false"}),
 roles AS MATERIALIZED (
@@ -158,10 +168,23 @@ roles AS MATERIALIZED (
         'name',p.polname,'command',p.polcmd,'permissive',p.polpermissive,
         'using',p.polqual::text,'check',p.polwithcheck::text,
         'helpers',ARRAY(SELECT json_build_object('name', format('%I.%I(%s)',n.nspname,f.proname,oidvectortypes(f.proargtypes)), 'definer',f.prosecdef,'oid',f.oid::bigint,
-          'body',CASE WHEN NOT f.prosecdef AND f.prokind='f' AND NOT f.proretset AND f.provolatile IN ('i','s') AND f.proconfig IS NULL
-          AND f.pronargs=1 AND f.proargtypes[0]=16 AND f.prorettype=16 AND has_function_privilege(r.oid,f.oid,'EXECUTE')
-          AND f.prolang=(SELECT oid FROM pg_language WHERE lanname='sql') THEN f.prosqlbody::text END)
+          'language',l.lanname,'strict',f.proisstrict,'fixed',coalesce(f.proconfig=ARRAY['search_path=pg_catalog'],false),
+          'arguments',ARRAY(SELECT arg::bigint FROM unnest(f.proargtypes) arg),
+          'names',coalesce(f.proargnames,ARRAY[]::text[]),
+          'reason',eligibility.reason,
+          'body',CASE WHEN eligibility.reason IS NULL AND f.pronargs=1 AND f.proargtypes[0]=16 AND l.lanname='sql' THEN f.prosqlbody::text END,
+          'source',CASE WHEN eligibility.reason IS NULL AND f.prosqlbody IS NULL THEN f.prosrc END)
           FROM pg_depend d JOIN pg_proc f ON f.oid=d.refobjid JOIN pg_namespace n ON n.oid=f.pronamespace
+          JOIN pg_language l ON l.oid=f.prolang
+          CROSS JOIN LATERAL (SELECT CASE
+            WHEN f.prosecdef THEN 'security_definer'
+            WHEN f.provolatile='v' THEN 'volatile_helper'
+            WHEN l.lanname NOT IN ('sql','plpgsql') THEN 'helper_language'
+            WHEN f.proconfig IS NOT NULL AND f.proconfig<>ARRAY['search_path=pg_catalog'] THEN 'helper_settings'
+            WHEN NOT has_function_privilege(r.oid,f.oid,'EXECUTE') THEN 'helper_permission'
+            WHEN f.prokind<>'f' OR f.proretset OR f.prorettype<>16 OR f.proargmodes IS NOT NULL OR f.pronargdefaults>0 OR f.pronargs>16 THEN 'helper_signature'
+            WHEN octet_length(f.prosrc)>16384 THEN 'helper_limit'
+          END AS reason) eligibility
           WHERE d.classid='pg_policy'::regclass AND d.objid=p.oid AND d.refclassid='pg_proc'::regclass
           ORDER BY n.nspname,f.proname,f.oid)) ORDER BY p.polname)
       FROM pg_policy p WHERE p.polrelid=c.oid AND

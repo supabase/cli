@@ -119,6 +119,9 @@ supportedArchitectures:
 patchedDependencies:
   "@effect/platform-node-shared@4.2.1": patches/@effect__platform-node-shared@4.2.1.patch
   "@effect/vitest@4.2.1": patches/@effect__vitest@4.2.1.patch
+  # Bundle the parser’s Long dependency instead of resolving a dynamic require in the caller’s project.
+  "@launchql/protobufjs@7.2.6": patches/@launchql__protobufjs@7.2.6.patch
+  "@libpg-query/parser@17.6.10": patches/@libpg-query__parser@17.6.10.patch
   "effect@4.2.1": patches/effect@4.2.1.patch
   "libpg-query@18.3.0": patches/libpg-query@18.3.0.patch
 

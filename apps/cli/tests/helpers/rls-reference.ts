@@ -144,9 +144,51 @@ const examples = [
     privilege: "select(body)",
     projectNotes: true,
   }),
-  example("opaque_function", "select", ["using(visibility(published))"], "bob", "one", opaque, {
+  example("boolean_passthrough", "select", ["using(visibility(published))"], "bob", "one", open, {
     published: true,
   }),
+  example("helper_own", "select", ["using(owns(owner_role))"], "alice", "one", bound),
+  example("helper_peer", "select", ["using(owns(owner_role))"], "bob", "filtered", bound),
+  example("helper_null", "select", ["using(owns(owner_role))"], null, "filtered", bound),
+  example(
+    "helper_check",
+    "insert",
+    ["for insert with check(accepted(owner_role=current_user,published))"],
+    "bob",
+    "42501",
+    bound,
+    { published: null },
+  ),
+  example(
+    "helper_null_allowed",
+    "insert",
+    ["for insert with check(accepted(owner_role=current_user,published))"],
+    "alice",
+    "one",
+    bound,
+    { published: null },
+  ),
+  example("helper_denied", "select", ["using(disabled(published))"], "alice", "filtered", closed),
+  example("strict_helper", "select", ["using(null_flag(published))"], "alice", "filtered", opaque, {
+    published: null,
+  }),
+  example("volatile_helper", "select", ["using(variable(published))"], "alice", "one", opaque, {
+    published: true,
+  }),
+  example("definer_helper", "select", ["using(privileged(published))"], "alice", "one", opaque, {
+    published: true,
+  }),
+  example("multi_statement", "select", ["using(several(published))"], "bob", "one", opaque),
+  example(
+    "helper_has_where",
+    "select",
+    ["using(with_filter(published))"],
+    "alice",
+    "filtered",
+    opaque,
+    { published: true },
+  ),
+  example("helper_no_path", "select", ["using(dynamic_path(owner_role))"], "alice", "one", opaque),
   example(
     "opaque_query",
     "select",
@@ -222,6 +264,15 @@ export const observeReference = Effect.fn("Test.observeRlsReference")(function* 
     create role readers;
     create role outsiders;
     grant readers to alice;
+    create function owns(who name) returns boolean language sql stable set search_path=pg_catalog as $$ select who=current_user $$;
+    create function accepted(ok boolean,locked boolean) returns boolean language sql stable as $$ select ok and locked is not true $$;
+    create function disabled(boolean) returns boolean language sql stable as $$ select $1 and not $1 $$;
+    create function null_flag(boolean) returns boolean language sql immutable strict as $$ select $1 is null $$;
+    create function variable(boolean) returns boolean language sql volatile as $$ select $1 $$;
+    create function privileged(boolean) returns boolean language sql stable security definer as $$ select $1 $$;
+    create function several(boolean) returns boolean language sql stable as $$ select $1; select true $$;
+    create function with_filter(boolean) returns boolean language sql stable as $$ select $1 where false $$;
+    create function dynamic_path(name) returns boolean language sql stable as $$ select $1=current_user $$;
     create function visibility(boolean) returns boolean language sql stable as $$ select $1 $$;
     ${examples.map((e) => e.setup).join(";\n")}`);
   for (const test of examples) {
