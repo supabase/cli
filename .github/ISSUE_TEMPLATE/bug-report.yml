@@ -103,6 +103,30 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Impact
+      description: How much does this affect your work? Maintainers prioritize by impact.
+      options:
+        - Blocks me, no workaround
+        - Blocks me, but I have a workaround
+        - Slows me down
+        - Cosmetic or minor
+    validations:
+      required: true
+
+  - type: dropdown
+    id: found-how
+    attributes:
+      label: How did you find this?
+      options:
+        - While working on a real project
+        - While an AI agent was working on my project
+        - Reading the code, fuzzing, or benchmarking
+    validations:
+      required: true
+
   - type: input
     id: ticket-id
     attributes:
