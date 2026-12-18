@@ -59,10 +59,10 @@ export function tomlKey(key: string): string {
 }
 
 /** A value a `[compute.<name>]` key can be written as. */
-export type TomlSectionValue = string | number | ReadonlyArray<string>;
+export type TomlSectionValue = string | number | boolean | ReadonlyArray<string>;
 
 /**
- * `key = "value"`, `key = value` for a number, or `key = ["a", "b"]` for a list — quoting a
+ * `key = "value"`, `key = value` for a number or boolean, or `key = ["a", "b"]` for a list — quoting a
  * count would write a TOML string, and the schema types `[compute.<name>] instances` as a
  * number, so a quoted count would stop `config.toml` from loading at all. Rendering doesn't
  * validate: {@link isRenderableTomlNumber} is the guard that keeps `1.5`/`-1` from reaching
@@ -73,7 +73,7 @@ export type TomlSectionValue = string | number | ReadonlyArray<string>;
  */
 function renderPair(key: string, value: TomlSectionValue): string {
   const rendered =
-    typeof value === "number"
+    typeof value === "number" || typeof value === "boolean"
       ? String(value)
       : typeof value === "string"
         ? quote(value)

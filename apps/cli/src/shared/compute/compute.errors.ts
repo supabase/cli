@@ -86,6 +86,19 @@ export class InvalidComputeMainError extends Data.TaggedError("InvalidComputeMai
   }
 }
 
+/**
+ * `[compute.<name>] verify_jwt = true` on a public compute. Compute does not verify JWTs, so
+ * deploying it would serve requests the Edge Function it came from refused.
+ */
+export class ComputeJwtNotEnforcedError extends Data.TaggedError("ComputeJwtNotEnforcedError")<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidConfig;
+  }
+}
+
 /** Legacy source-tree bundling asked for where it cannot apply, or its inputs are wrong. */
 export class InvalidComputeLegacyBundlingError extends Data.TaggedError(
   "InvalidComputeLegacyBundlingError",

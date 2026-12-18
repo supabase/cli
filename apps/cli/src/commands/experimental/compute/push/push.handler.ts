@@ -65,6 +65,7 @@ import {
   MissingComputeExposureError,
   UnknownComputeSecretsScopeError,
   InvalidComputeLegacyBundlingError,
+  ComputeJwtNotEnforcedError,
   InvalidComputeMainError,
 } from "../../../../shared/compute/compute.errors.ts";
 import { requireHostedMutationConsent } from "../../../../command-internal/hosted-consent/hosted-consent.ts";
@@ -578,6 +579,13 @@ const deployOneCompute = Effect.fn("compute.push.deployOne")(function* (input: {
     flag: input.legacySourceTreeBundling,
     runtime,
   });
+
+  if (compute.entry?.verify_jwt === true && exposure === "public") {
+    return yield* new ComputeJwtNotEnforcedError({
+      detail: `${settingRef(config, name, "verify_jwt")} is true, but compute does not verify JWTs yet, so a public ${name} would accept requests without one.`,
+      suggestion: `Set ${settingRef(config, name, "exposure")} to "private", or set verify_jwt = false to accept requests without a JWT.`,
+    });
+  }
 
   const recordedMain = yield* resolveMain({
     config,
