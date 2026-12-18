@@ -52,6 +52,7 @@ import {
 } from "../commands/config/config.format.ts";
 import { configProjectConfigTry } from "../commands/config/config.project-config.ts";
 import { configReadStatusMessage } from "../commands/config/config.read-status.ts";
+import { escapeControlCharacters } from "../shared/output/escape-control-characters.ts";
 import {
   configPullCreatedBlockLabel,
   configPullDestinationLine,
@@ -565,7 +566,7 @@ export const openConfigPullSource = Effect.fn("ConfigPull.openSource")(function*
     // concurrent edit rather than re-reading, which would reopen the race this baseline
     // exists to close.
     return yield* new ConfigPullFileChangedError({
-      message: `${loaded.path} could not be read: the config loader returned no on-disk text. Rerun the command.`,
+      message: `${escapeControlCharacters(loaded.path)} could not be read: the config loader returned no on-disk text. Rerun the command.`,
     });
   }
 
@@ -758,13 +759,13 @@ export const applyConfigPullRun = Effect.fn("ConfigPull.apply")(function* (input
       "PlatformError",
       () =>
         new ConfigPullFileChangedError({
-          message: `${configFilePath} changed on disk while config pull was running; rerun the command to pick up the current file.`,
+          message: `${escapeControlCharacters(configFilePath)} changed on disk while config pull was running; rerun the command to pick up the current file.`,
         }),
     ),
   );
   if (currentText !== input.source.text) {
     return yield* new ConfigPullFileChangedError({
-      message: `${configFilePath} changed on disk while config pull was running; rerun the command to pick up the current file.`,
+      message: `${escapeControlCharacters(configFilePath)} changed on disk while config pull was running; rerun the command to pick up the current file.`,
     });
   }
 
@@ -784,7 +785,7 @@ export const applyConfigPullRun = Effect.fn("ConfigPull.apply")(function* (input
     const { reason, path, detail } = editOutcome.refusal;
     const location = path.length === 0 ? "" : ` at ${configRenderPath(path)}`;
     return yield* new ConfigPullUnsupportedLayoutError({
-      message: `cannot write ${configFilePath}: ${configPullRefusalPhrase(reason)}${location} — ${detail}. ${configPullRefusalRemediation(reason)}`,
+      message: `cannot write ${escapeControlCharacters(configFilePath)}: ${configPullRefusalPhrase(reason)}${location} — ${detail}. ${configPullRefusalRemediation(reason)}`,
     });
   }
   yield* configValues

@@ -1,9 +1,10 @@
 import type { ConfigFormat } from "@supabase/config/effect";
 import { cliConfigFormatForPath } from "@supabase/config/internal";
 import { CliConfigKeys } from "../config/cli-config-keys.ts";
+import { escapeControlCharacters } from "../shared/output/escape-control-characters.ts";
 import type { ExperimentalFeature } from "../shared/config/experimental-feature.ts";
 
-/** The project config file a message points at: its format and path (absolute once a file is resolved). */
+/** The project config file a message points at: its format and path (absolute once a file is resolved, with control characters escaped for the terminal). */
 export interface ConfigFileRef {
   readonly format: ConfigFormat;
   readonly path: string;
@@ -19,7 +20,7 @@ export const DEFAULT_CONFIG_FILE: ConfigFileRef = {
 export const configFileRefFromPath = (configPath: string | undefined): ConfigFileRef =>
   configPath === undefined
     ? DEFAULT_CONFIG_FILE
-    : { format: cliConfigFormatForPath(configPath), path: configPath };
+    : { format: cliConfigFormatForPath(configPath), path: escapeControlCharacters(configPath) };
 
 export const configFileRefOf = (resolvedConfig: {
   readonly hasConfigFile: boolean;

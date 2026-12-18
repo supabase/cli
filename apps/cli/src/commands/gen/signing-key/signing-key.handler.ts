@@ -24,6 +24,7 @@ import {
   type StoredSigningKeyJwk,
 } from "../gen.signing-keys-config.ts";
 import type { GenSigningKeyFlags } from "./signing-key.command.ts";
+import { escapeControlCharacters } from "../../../shared/output/escape-control-characters.ts";
 import {
   GenSigningKeyCancelledError,
   GenSigningKeyConfigParseError,
@@ -250,7 +251,7 @@ export const genSigningKey = Effect.fn("gen.signing-key")(function* (flags: GenS
           : '[auth]\nsigning_keys_path = "./signing_keys.json"';
       const appendCommand = `supabase gen signing-key --algorithm ${flags.algorithm} --append`;
       yield* emitSuccessTrailer(
-        `\nTo enable JWT signing keys in your local project:\n1. Set the keys path in your ${emphasize(signingKeysConfig.configFilePath)}\n\n${snippet}\n\n2. Run ${emphasize(appendCommand)} to create ${emphasize(defaultPath)}\n\nTo save this key by hand instead, wrap it in [ ] in that file.\n\n`,
+        `\nTo enable JWT signing keys in your local project:\n1. Set the keys path in your ${emphasize(escapeControlCharacters(signingKeysConfig.configFilePath))}\n\n${snippet}\n\n2. Run ${emphasize(appendCommand)} to create ${emphasize(defaultPath)}\n\nTo save this key by hand instead, wrap it in [ ] in that file.\n\n`,
       );
       return;
     }

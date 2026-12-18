@@ -4,6 +4,7 @@ import { Option, Result, Schema, type Path } from "effect";
 import type { Flag } from "effect/cli";
 
 import { decryptSecret, isEncryptedSecret } from "../shared/config/vault-decrypt.ts";
+import { escapeControlCharacters } from "../shared/output/escape-control-characters.ts";
 import {
   boolSchemas,
   commaListSchemas,
@@ -410,7 +411,7 @@ export const describeCliConfigOrigin = (
         ? `${origin.envName} (project env file)`
         : `${origin.envName} (${displayFile(ctx, origin.file)})`;
     case "config": {
-      const file = origin.file;
+      const file = origin.file === undefined ? undefined : escapeControlCharacters(origin.file);
       if (origin.remote === undefined) return file ?? "config";
       return file === undefined
         ? `[remotes.${origin.remote}]`

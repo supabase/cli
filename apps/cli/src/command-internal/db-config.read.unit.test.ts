@@ -1313,22 +1313,19 @@ describe("readDbConfig", () => {
   });
 
   it.effect("rejects a malformed [api] auto_expose_new_tables during load", () => {
-    return withConfig('[api]\nauto_expose_new_tables = "maybe"\n').pipe(
-      Effect.flatMap(read),
-      Effect.exit,
-      Effect.tap((exit) =>
-        Effect.sync(() => {
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            const causeText = Cause.pretty(exit.cause);
-            expect(causeText).toContain("CliConfigValueError");
-            expect(causeText).toMatch(
-              /Invalid api\.auto_expose_new_tables in \/\S+\/supabase\/config\.toml/,
-            );
-          }
-        }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* withConfig('[api]\nauto_expose_new_tables = "maybe"\n');
+      const exit = yield* read(dir).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        const causeText = Cause.pretty(exit.cause);
+        expect(causeText).toContain("CliConfigValueError");
+        expect(causeText).toContain(
+          `Invalid api.auto_expose_new_tables in ${path.join(dir, "supabase", "config.toml")}`,
+        );
+      }
+    }).pipe(Effect.provide(BunServices.layer));
   });
 
   it.effect("honors SUPABASE_API_AUTO_EXPOSE_NEW_TABLES env override (AutomaticEnv)", () => {
@@ -1406,20 +1403,17 @@ describe("readDbConfig", () => {
   });
 
   it.effect("fails on a malformed [storage] enabled string", () => {
-    return withConfig(["[storage]", 'enabled = "nope"', ""].join("\n")).pipe(
-      Effect.flatMap(read),
-      Effect.exit,
-      Effect.tap((exit) =>
-        Effect.sync(() => {
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toMatch(
-              /Invalid storage\.enabled in \/\S+\/supabase\/config\.toml/,
-            );
-          }
-        }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* withConfig(["[storage]", 'enabled = "nope"', ""].join("\n"));
+      const exit = yield* read(dir).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain(
+          `Invalid storage.enabled in ${path.join(dir, "supabase", "config.toml")}`,
+        );
+      }
+    }).pipe(Effect.provide(BunServices.layer));
   });
 
   it.effect("fails with DbConfigLoadError when config.toml is present but unreadable", () => {
@@ -1653,24 +1647,25 @@ describe("readDbConfig", () => {
   });
 
   it.effect("rejects a non-empty experimental.orioledb_version, naming db.orioledb_version", () => {
-    return withConfig(
-      ["[db]", "major_version = 17", "[experimental]", 'orioledb_version = "15.1.0.150"', ""].join(
-        "\n",
-      ),
-    ).pipe(
-      Effect.flatMap(read),
-      Effect.exit,
-      Effect.tap((exit) =>
-        Effect.sync(() => {
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toMatch(
-              /experimental\.orioledb_version in \/\S+\/supabase\/config\.toml is no longer supported\. Use db\.orioledb_version instead\./,
-            );
-          }
-        }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* withConfig(
+        [
+          "[db]",
+          "major_version = 17",
+          "[experimental]",
+          'orioledb_version = "15.1.0.150"',
+          "",
+        ].join("\n"),
+      );
+      const exit = yield* read(dir).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain(
+          `experimental.orioledb_version in ${path.join(dir, "supabase", "config.toml")} is no longer supported. Use db.orioledb_version instead.`,
+        );
+      }
+    }).pipe(Effect.provide(BunServices.layer));
   });
 
   it.effect("ignores an empty experimental.orioledb_version", () => {
@@ -2032,20 +2027,17 @@ describe("readDbConfig", () => {
   });
 
   it.effect("rejects a non-integer db.major_version string instead of truncating it", () => {
-    return withConfig(["[db]", 'major_version = "17foo"', ""].join("\n")).pipe(
-      Effect.flatMap(read),
-      Effect.exit,
-      Effect.tap((exit) =>
-        Effect.sync(() => {
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toMatch(
-              /Invalid db\.major_version in \/\S+\/supabase\/config\.toml: "17foo" is not a non-negative integer\./,
-            );
-          }
-        }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* withConfig(["[db]", 'major_version = "17foo"', ""].join("\n"));
+      const exit = yield* read(dir).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain(
+          `Invalid db.major_version in ${path.join(dir, "supabase", "config.toml")}: "17foo" is not a non-negative integer.`,
+        );
+      }
+    }).pipe(Effect.provide(BunServices.layer));
   });
 
   it.effect("expands env(VAR) for db.major_version", () => {
@@ -2085,20 +2077,17 @@ describe("readDbConfig", () => {
   });
 
   it.effect("rejects a non-integer edge_runtime.deno_version string instead of defaulting", () => {
-    return withConfig(["[edge_runtime]", 'deno_version = "2foo"', ""].join("\n")).pipe(
-      Effect.flatMap(read),
-      Effect.exit,
-      Effect.tap((exit) =>
-        Effect.sync(() => {
-          expect(Exit.isFailure(exit)).toBe(true);
-          if (Exit.isFailure(exit)) {
-            expect(Cause.pretty(exit.cause)).toMatch(
-              /Invalid edge_runtime\.deno_version in \/\S+\/supabase\/config\.toml: "2foo" is not a non-negative integer\./,
-            );
-          }
-        }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* withConfig(["[edge_runtime]", 'deno_version = "2foo"', ""].join("\n"));
+      const exit = yield* read(dir).pipe(Effect.exit);
+      expect(Exit.isFailure(exit)).toBe(true);
+      if (Exit.isFailure(exit)) {
+        expect(Cause.pretty(exit.cause)).toContain(
+          `Invalid edge_runtime.deno_version in ${path.join(dir, "supabase", "config.toml")}: "2foo" is not a non-negative integer.`,
+        );
+      }
+    }).pipe(Effect.provide(BunServices.layer));
   });
 
   it.effect("rejects a malformed [remotes.*] project_id on every load", () => {

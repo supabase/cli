@@ -168,7 +168,7 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
           schema: outcome.schemaRef,
           backup,
           moved: outcome.movedComments,
-          warnings: toTomlWarnings({ dryRun: true, tomlPath, undo, moved: outcome.movedComments }),
+          warnings: toTomlWarnings({ dryRun: true, undo, moved: outcome.movedComments }),
           content: outcome.text,
         }),
       );
@@ -221,7 +221,7 @@ export const configConvertToToml = Effect.fnUntraced(function* (flags: ConfigCon
         schema: outcome.schemaRef,
         backup,
         moved: outcome.movedComments,
-        warnings: toTomlWarnings({ dryRun: false, tomlPath, undo, moved: outcome.movedComments }),
+        warnings: toTomlWarnings({ dryRun: false, undo, moved: outcome.movedComments }),
       }),
     );
   }

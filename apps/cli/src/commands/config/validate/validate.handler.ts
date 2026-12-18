@@ -359,6 +359,10 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
             [
               problem("file_conflict", {
                 reason: `${shown.join(" and ")} both exist`,
+                textDisplay: {
+                  subject: first ?? "supabase/config.toml",
+                  reason: `${error.paths.join(" and ")} both exist`,
+                },
                 help: "delete the file you don't use",
               }),
             ],
@@ -376,6 +380,7 @@ export const configValidate = Effect.fn("config.validate")(function* (flags: {
             [
               problem("schema_version", {
                 reason: `${workdirRelativeFile(workdir, error.path)} declares config schema v${error.declaredVersion}, but this version of the Supabase CLI only reads up to v${error.supportedVersion}. Upgrade the Supabase CLI to use this config.`,
+                textDisplay: { subject: error.path, reason: error.message },
                 location: locateSchemaDeclaration(source, reportFormat(error.path, error.format)),
               }),
             ],

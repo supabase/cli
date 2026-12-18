@@ -515,6 +515,28 @@ describe("config convert --to toml integration", () => {
     }).pipe(Effect.provide(BunServices.layer));
   });
 
+  it.effect("names supabase/config.toml, not an absolute path, in the machine warnings", () => {
+    const { layer, out } = setup({ format: "json" });
+    return Effect.gen(function* () {
+      yield* writeFile(
+        ["supabase", "config.jsonc"],
+        '{\n  "api": { "port": 1 }\n  // trailing root note\n}\n',
+      );
+
+      yield* run().pipe(Effect.provide(layer));
+
+      expect(out.messages).toContainEqual(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            warnings: expect.arrayContaining([
+              "Moved 1 comment(s) that could not stay in place to a nearby line in supabase/config.toml:",
+            ]),
+          }),
+        }),
+      );
+    }).pipe(Effect.provide(BunServices.layer));
+  });
+
   it.effect("emits the machine payload with target toml and never prompts", () => {
     const { layer, out } = setup({ format: "json", interactive: true });
     return Effect.gen(function* () {

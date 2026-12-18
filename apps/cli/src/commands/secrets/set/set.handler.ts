@@ -26,6 +26,7 @@ import {
   SecretsSetUnexpectedStatusError,
 } from "../secrets.errors.ts";
 import type { SecretsSetFlags } from "./set.command.ts";
+import { escapeControlCharacters } from "../../../shared/output/escape-control-characters.ts";
 
 const mapSetError = mapHttpError({
   networkError: SecretsSetNetworkError,
@@ -138,7 +139,7 @@ export const secretsSet = Effect.fn("secrets.set")(function* (flags: SecretsSetF
               : debugLogger.debug(
                   `failed to parse ${
                     loadedResolvedConfig.hasConfigFile
-                      ? loadedResolvedConfig.loaded.path
+                      ? escapeControlCharacters(loadedResolvedConfig.loaded.path)
                       : DEFAULT_CONFIG_FILE.path
                   }: schema validation failed`,
                 ),
@@ -163,7 +164,11 @@ export const secretsSet = Effect.fn("secrets.set")(function* (flags: SecretsSetF
           // even though decode then failed. Emitted ahead of the debug log below to preserve
           // that order.
           return reportRemote(cause.appliedRemote).pipe(
-            Effect.andThen(debugLogger.debug(`failed to parse ${cause.path}: ${shortMessage}`)),
+            Effect.andThen(
+              debugLogger.debug(
+                `failed to parse ${escapeControlCharacters(cause.path)}: ${shortMessage}`,
+              ),
+            ),
             Effect.as<ConfigSecretSource>({
               edgeRuntime: recoverEdgeRuntimeConfig(cause)?.edge_runtime,
               resolvedConfig: undefined,

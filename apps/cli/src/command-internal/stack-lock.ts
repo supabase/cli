@@ -48,6 +48,7 @@ import { warnDataConflicts } from "./stack-data-conflicts.ts";
 import type { HostedObservation } from "./tenant-versions.ts";
 import type { CommandSettings } from "../config/command-settings.service.ts";
 import type { Output } from "../shared/output/output.service.ts";
+import { escapeControlCharacters } from "../shared/output/escape-control-characters.ts";
 import {
   actionability,
   type CliErrorActionabilityDeclaration,
@@ -758,7 +759,7 @@ export const rejectFrozenWithoutConfig = Effect.fn("StackLock.rejectFrozenWithou
     if (Option.isSome(lock))
       return yield* new LockResolutionError({
         reason: "frozen-missing",
-        message: `supabase/config.toml, config.json or config.jsonc not found in ${projectRoot}, so ${LOCK_FILE} cannot be checked; commit your config file next to it`,
+        message: `supabase/config.toml, config.json or config.jsonc not found in ${escapeControlCharacters(projectRoot)}, so ${LOCK_FILE} cannot be checked; commit your config file next to it`,
       });
     if (frozen)
       return yield* new LockResolutionError({

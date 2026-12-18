@@ -121,9 +121,9 @@ export const jsonChangedMessage = (
 ) =>
   `${safe(jsonPath)} changed while config convert was running, so ${safe(tomlPath)} holds the earlier version. The latest ${safe(jsonPath)} is at ${safe(backupPath)}; to restore it, run: ${undo}, then rerun the command.`;
 
+/** The machine-readable warnings: names the config file workdir-relative, like the rest of the JSON payload. */
 export function toTomlWarnings(input: {
   readonly dryRun: boolean;
-  readonly tomlPath: string;
   readonly undo: string;
   readonly moved: ReadonlyArray<MovedJsoncComment>;
 }): ReadonlyArray<string> {
@@ -132,7 +132,7 @@ export function toTomlWarnings(input: {
     ...(moved.length === 0
       ? []
       : [
-          `Moved ${moved.length} comment(s) that could not stay in place to a nearby line in ${safe(input.tomlPath)}:`,
+          `Moved ${moved.length} comment(s) that could not stay in place to a nearby line in supabase/config.toml:`,
           ...moved.map(
             (comment) => `  line ${comment.line} → ${anchorLabel(comment.anchor)}: ${comment.text}`,
           ),

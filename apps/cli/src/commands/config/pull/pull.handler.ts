@@ -13,6 +13,7 @@ import { resolveYes, OutputFlag } from "../../../command-internal/global-flags.t
 import { unsupportedOutputFlagMessage } from "../../../command-internal/output-formats.ts";
 import { promptYesNo } from "../../../command-internal/prompt-yes-no.ts";
 import { Output } from "../../../shared/output/output.service.ts";
+import { escapeControlCharacters } from "../../../shared/output/escape-control-characters.ts";
 import { Tty } from "../../../shared/runtime/tty.service.ts";
 import {
   applyConfigPullRun,
@@ -74,6 +75,7 @@ export const runConfigPull = Effect.fn("config.pull.run")(function* (input: Conf
   });
   const { changeSet, scope, plan: finalPlan, context, configFilePath } = runPlan;
   const ref = context.projectRef;
+  const configFileLabel = escapeControlCharacters(configFilePath);
   yield* Effect.annotateCurrentSpan({
     "project.ref": ref,
     "config.dry_run": input.dryRun,
@@ -132,7 +134,7 @@ export const runConfigPull = Effect.fn("config.pull.run")(function* (input: Conf
       const tty = yield* Tty;
       if (input.yes || output.format !== "text" || !tty.stdinIsTty) {
         return yield* new ConfigPullUncommittedChangesError({
-          message: `${configFilePath} has uncommitted or untracked changes. Commit or stash them (-u for untracked), or rerun with --force to write anyway.`,
+          message: `${configFileLabel} has uncommitted or untracked changes. Commit or stash them (-u for untracked), or rerun with --force to write anyway.`,
         });
       }
     }
@@ -160,9 +162,9 @@ export const runConfigPull = Effect.fn("config.pull.run")(function* (input: Conf
       context.destination.kind === "remote"
         ? ` [remotes.${sanitizeInlineName(context.destination.label)}]`
         : "";
-    confirmMessage = `Apply ${planForRender.writes.length} change(s) to ${configFilePath}${destinationSuffix}?`;
+    confirmMessage = `Apply ${planForRender.writes.length} change(s) to ${configFileLabel}${destinationSuffix}?`;
   } else if (planForRender.createdTable !== undefined) {
-    confirmMessage = `Create [remotes.${configPullCreatedBlockLabel(planForRender.createdTable)}] in ${configFilePath}?`;
+    confirmMessage = `Create [remotes.${configPullCreatedBlockLabel(planForRender.createdTable)}] in ${configFileLabel}?`;
   } else {
     // Unreachable: writes.length === 0 only reaches this branch when hasWork was true, which
     // (after the short-circuit above) means createdTable must be set.

@@ -20,6 +20,7 @@ import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { CliConfigValues } from "../../../config/cli-config-values.service.ts";
 import { bold } from "../../../command-internal/colors.ts";
 import { validateWorkdirIsDirectory } from "../../../command-internal/workdir-validation.ts";
+import { escapeControlCharacters } from "../../../shared/output/escape-control-characters.ts";
 import type { FunctionsNewFlags } from "./new.command.ts";
 import {
   FunctionsNewFileExistsError,
@@ -168,7 +169,7 @@ const writeJsonFunctionConfig = Effect.fn("functions.new.writeJsonConfig")(funct
 
   if (jsonDeclaredFunctionSlugs(document).has(slug)) {
     yield* output.raw(
-      `functions.${slug} is already declared in ${bold(document.path)}\n`,
+      `functions.${slug} is already declared in ${bold(escapeControlCharacters(document.path))}\n`,
       "stderr",
     );
     return;
@@ -221,7 +222,10 @@ const appendFunctionConfig = Effect.fnUntraced(function* (
   const existing = yield* fs.readFileString(configPath).pipe(Effect.option);
 
   if (Option.isSome(existing) && hasFunctionConfigDeclaration(existing.value, slug)) {
-    yield* output.raw(`[functions.${slug}] is already declared in ${bold(configPath)}\n`, "stderr");
+    yield* output.raw(
+      `[functions.${slug}] is already declared in ${bold(escapeControlCharacters(configPath))}\n`,
+      "stderr",
+    );
     return;
   }
 

@@ -77,14 +77,6 @@ const validate = Effect.fnUntraced(function* (
       workdirPath,
       (match) => `<workdir>${match.slice(tempRoot.current.length).replaceAll("\\", "/")}`,
     );
-  const maskedValue = (value: unknown): unknown =>
-    typeof value === "string"
-      ? masked(value)
-      : Array.isArray(value)
-        ? value.map(maskedValue)
-        : typeof value === "object" && value !== null
-          ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, maskedValue(item)]))
-          : value;
   return {
     stdout: masked(out.stdoutText),
     stderr: masked(out.stderrText),
@@ -94,9 +86,7 @@ const validate = Effect.fnUntraced(function* (
         ? outcome.failure._tag
         : undefined,
     exitCode: processControl.exitCode,
-    successes: out.messages
-      .filter((message) => message.type === "success")
-      .map((message) => JSON.parse(JSON.stringify(maskedValue(message)))),
+    successes: out.messages.filter((message) => message.type === "success"),
     flushed: telemetry.flushed,
   };
 });
@@ -570,6 +560,11 @@ describe("config validate integration", () => {
           help: "delete the file you don't use",
         },
       ]);
+
+      const text = yield* validate({});
+      expect(text.stdout).toContain(
+        "<workdir>/supabase/config.json and <workdir>/supabase/config.jsonc both exist",
+      );
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
@@ -579,7 +574,10 @@ describe("config validate integration", () => {
         tomlFile('#:schema https://supabase.com/schemas/config/v99.json\nproject_id = "demo"\n'),
       );
 
-      expect(result.stdout).toContain("supabase/config.toml:1:10");
+      expect(result.stdout).toContain("<workdir>/supabase/config.toml:1:10");
+      expect(result.stdout).toContain(
+        "<workdir>/supabase/config.toml declares config schema v99, but ",
+      );
       expect(result.stdout).toContain("Stopped after the schema version check.");
 
       const json = yield* validate(
@@ -589,9 +587,7 @@ describe("config validate integration", () => {
       expect(Reflect.get(payloadOf(json) ?? {}, "errors")).toMatchObject([
         {
           code: "schema_version",
-          reason: expect.stringMatching(
-            /^supabase[/\\]config\.toml declares config schema v99, but /,
-          ),
+          reason: expect.stringMatching(/^supabase\/config\.toml declares config schema v99, but /),
         },
       ]);
     }).pipe(Effect.provide(BunServices.layer)),

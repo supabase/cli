@@ -54,6 +54,7 @@ import {
   PullWorkdirError,
 } from "./pull.errors.ts";
 import type { PullFlags } from "./pull.command.ts";
+import { escapeControlCharacters } from "../../shared/output/escape-control-characters.ts";
 
 /** The union of every typed error the four step runners (`pull.steps.ts`) can fail with — keeps
  *  `firstFailureCause` typed instead of erasing the error channel to `unknown`. */
@@ -257,9 +258,11 @@ export const pull = Effect.fn("pull")(function* (flags: PullFlags) {
     ];
     const dirty = dirtyPaths.length > 0;
     // `dirtyPaths` feeds the structured `dirty_paths`; the text names the resolved config file by
-    // its absolute path.
+    // its absolute path, escaped for the terminal.
     const dirtyPathsText = dirtyPaths.map((dirtyPath) =>
-      dirtyPath === runPlan.context.workdirRelativeConfigPath ? runPlan.configFilePath : dirtyPath,
+      dirtyPath === runPlan.context.workdirRelativeConfigPath
+        ? escapeControlCharacters(runPlan.configFilePath)
+        : dirtyPath,
     );
 
     // Auto-runs whenever `supabase/migrations` is missing or empty, even without
