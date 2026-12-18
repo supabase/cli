@@ -20,6 +20,7 @@ import { backupsRestore } from "./destructive-projects.scenario.ts";
 import { hostedInventory } from "./hosted-inventory.scenario.ts";
 import { projectsApiKeys } from "./projects-api-keys.scenario.ts";
 import { inventoryVariants } from "./inventory-variants.scenario.ts";
+import { projectsList, projectsListRaw } from "./projects-list.scenario.ts";
 import {
   functionsDelete,
   functionsDeploy,
@@ -164,6 +165,15 @@ for (const scenario of scenarios) {
               "Flag --stack-id has been deprecated, use --stack instead.\n",
             );
             expect(actual.stderr).toBe("");
+          } else if (
+            scenario === projectsList ||
+            scenario === projectsListRaw ||
+            (scenario === inventoryVariants && testCase.name.startsWith("projects/"))
+          ) {
+            /* See README.md's approved `projects list` difference. */
+            expect(actual.stderr).toBe(
+              expected.stderr.replace("Cannot find project ref. Have you run supabase link?\n", ""),
+            );
           } else {
             expect(actual.stderr).toBe(expected.stderr);
           }
