@@ -73,7 +73,7 @@ describe("commandSearchLayer", () => {
       expect(attributesOf("CommandSearch.build")).toMatchObject({ "search.selection": "legacy" });
       expect(attributesOf("CommandSearch.search")).toMatchObject({
         "search.term_count": 3,
-        "search.group_count": 5,
+        "search.match_count": 5,
       });
       const everything = JSON.stringify(
         spans.map((span) => [span.name, Object.fromEntries(span.attributes)]),
