@@ -28,6 +28,7 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
     return yield* Effect.fail(directOnly);
   const settings = yield* CommandSettings;
   const intent = yield* readIntent(settings.workdir, flags.intent);
+  const targets = [...intent.rules, ...intent.examples];
   const target = yield* resolveTarget(flags).pipe(
     Effect.mapError(() => problem("invalid_target", "Check your database target flags.")),
   );
@@ -76,9 +77,9 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
         );
       return yield* inspectCatalog(
         session,
-        roles.length ? [...new Set([...roles, ...intent.rules.map((r) => r.role)])] : [],
-        schemas.length ? [...new Set([...schemas, ...intent.rules.map((r) => r.schema)])] : [],
-        intent.rules.map((r) => r.role),
+        roles.length ? [...new Set([...roles, ...targets.map((r) => r.role)])] : [],
+        schemas.length ? [...new Set([...schemas, ...targets.map((r) => r.schema)])] : [],
+        targets.map((r) => r.role),
         supabase,
       ).pipe(
         Effect.mapError(() =>
@@ -90,8 +91,8 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
       );
     }),
   );
-  const report = yield* analyze(db, flags, intent.rules, supabase, defaults);
-  const { results } = report;
+  const report = yield* analyze(db, flags, intent.rules, supabase, defaults, intent.examples);
+  const results = [...report.results, ...report.examples];
   const exit_code = results.some((r) => r.status === "review" || r.status === "violation")
     ? 1
     : !results.length || results.some((r) => r.status === "unknown")
@@ -246,6 +247,11 @@ export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
           `Intent  ${report.intent_file ?? "default checks"} · Assumes ${report.assumptions.map((a) => a.replaceAll("_", " ")).join(", ")}`,
         ),
         ...details.map(describe),
+        ...report.examples.map((e) =>
+          safe(
+            `${e.status.toUpperCase()}  Example ${e.name} · expected ${e.expected}, modeled ${e.observed} · ${label(e.code)} (${e.path}:${e.line})`,
+          ),
+        ),
         ...(scope.excluded_roles.length
           ? [safe("Excluded privileged roles  " + scope.excluded_roles.join(", "))]
           : []),
@@ -256,7 +262,7 @@ export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
         results.length
           ? counts.join(" · ")
           : "No eligible tables. Check the role and schema selection.",
-        `Direct table policies and grants only · statements untested${scope.filtered ? " (filtered)" : ""} · ${report.other_routes.length} other routes`,
+        `Direct table policies and grants only · statements never executed${scope.filtered ? " (filtered)" : ""} · ${report.other_routes.length} other routes`,
       ];
       yield* output.raw(lines.join("\n") + "\n");
     }

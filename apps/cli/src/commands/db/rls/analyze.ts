@@ -1,21 +1,20 @@
+import { checkExample } from "./examples.ts";
 import { gatewayRoles } from "./supabase.ts";
 import { Effect } from "effect";
 import { operations, type Inventory, type Operation, type Table } from "./catalog.ts";
 import type { CheckFlags } from "./check.command.ts";
-import { bindIntent, problem, qualifiedName, type RuleInput, type Source } from "./intent.ts";
-import { decodePolicy } from "./policy.ts";
+import {
+  bindIntent,
+  problem,
+  qualifiedName,
+  type RuleInput,
+  type ExampleInput,
+  type Source,
+} from "./intent.ts";
+import { policyGate, type Evidence } from "./policy.ts";
 import { reproduceReads, type ReadCase } from "./reproduce.ts";
-import { classify, evidence, type Predicate } from "./predicate.ts";
+import { classify, type Predicate } from "./predicate.ts";
 
-const commands = { select: "r", insert: "a", update: "w", delete: "d" };
-interface Evidence {
-  kind: string;
-  condition: string;
-  name?: string;
-  column?: string;
-  phase?: string;
-  mode?: string;
-}
 export interface CheckResult {
   key: { schema: string; table: string; role: string; operation: Operation };
   grant_sources: Table["grants"];
@@ -98,7 +97,6 @@ function assess(
     return result("rls_enforcement", "catalog", "review", "rls_bypassed", "inspect_role");
   if (version < 170000 || version >= 180000)
     return result(bound, "incomplete", "unknown", "unsupported_postgres", "inspect_version");
-  const policies = t.policies.filter((p) => p.command === "*" || p.command === commands[op]);
   const phases =
     op === "update"
       ? (["using", "check"] as const)
@@ -108,39 +106,11 @@ function assess(
   let outside = false;
   let blocker: string | undefined;
   for (const phase of phases) {
-    const permissive: Predicate[] = [];
-    const restrictive: Predicate[] = [];
-    let unsupported = false;
-    for (const policy of policies) {
-      const source = phase === "using" ? policy.using : (policy.check ?? policy.using);
-      const term = source === null ? undefined : decodePolicy(source, t, uid);
-      facts.push({
-        kind: "policy",
-        name: policy.name,
-        phase,
-        mode: policy.permissive ? "permissive" : "restrictive",
-        ...(term ? evidence(term) : { condition: source === null ? "absent" : "unsupported" }),
-      });
-      if (term) (policy.permissive ? permissive : restrictive).push(term);
-      else if (source !== null) {
-        unsupported = true;
-        for (const helper of policy.helpers)
-          facts.push({
-            kind: "dependency",
-            name: helper.name,
-            phase,
-            condition: helper.definer ? "security_definer" : "helper",
-          });
-      }
-    }
-    if (unsupported) {
+    const gate = policyGate(t, op, phase, uid, facts);
+    if (!gate) {
       blocker = "unsupported_expression";
       continue;
     }
-    const gate: Predicate = {
-      kind: "and",
-      terms: [{ kind: "or", terms: permissive }, ...restrictive],
-    };
     const outcome = classify(gate, rule?.predicate, anonymous, supabase);
     if (outcome === "closed") return result(bound, "policy_model", "denied", "policy_closed");
     if (outcome === "budget") blocker = "analysis_limit";
@@ -193,7 +163,9 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
   rules: readonly RuleInput[],
   supabase: boolean,
   defaults: readonly string[],
+  examples: readonly ExampleInput[] = [],
 ) {
+  const targets = [...rules, ...examples];
   const wanted = [...new Set(flags.table)].map(qualifiedName);
   const selectedOps = operations.filter(
     (op) => !flags.operation.length || flags.operation.includes(op),
@@ -201,14 +173,14 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
   const roles = flags.role.length
     ? [...new Set(flags.role)]
     : supabase
-      ? [...new Set([...gatewayRoles, ...rules.map((r) => r.role)])]
+      ? [...new Set([...gatewayRoles, ...targets.map((r) => r.role)])]
       : db.roles;
   const schemas = flags.schema.length
     ? [...new Set(flags.schema)]
     : flags.table.length
       ? [...new Set(wanted.flatMap((n) => (n ? [n.schema] : [])))]
       : supabase
-        ? [...new Set([...defaults, ...rules.map((r) => r.schema)])]
+        ? [...new Set([...defaults, ...targets.map((r) => r.schema)])]
         : db.schemas;
   if (flags.operation.some((op) => !selectedOps.some((x) => x === op)))
     return yield* Effect.fail(
@@ -254,6 +226,19 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
     const map = bound.get(row) ?? new Map<Operation, Bound>();
     map.set(rule.operation, { source: rule.source, predicate });
     bound.set(row, map);
+  }
+  const workflows = [];
+  for (const example of examples) {
+    const row = db.tables.find((t) => t.role === example.role && matches(t, example));
+    const outcome = yield* checkExample(
+      example,
+      row,
+      db.version,
+      supabase ? db.uid : null,
+      supabase && example.role === "anon",
+    );
+    if (row && rows.includes(row) && selectedOps.includes(example.operation))
+      workflows.push(outcome);
   }
   const cases = new Map<CheckResult, ReadCase>();
   const results = rows.flatMap((row) =>
@@ -303,6 +288,7 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
       ...(wanted.length ? { tables: wanted } : {}),
     },
     results,
+    examples: workflows,
     coverage,
     outside_rls: rows
       .filter((r) => r.usage && (r.truncate || r.references))

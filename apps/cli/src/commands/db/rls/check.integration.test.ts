@@ -75,7 +75,7 @@ ${rule}
 `,
         );
       }
-      const { rules } = yield* readIntent(cwd, Option.none());
+      const { rules, examples } = yield* readIntent(cwd, Option.none());
       const db: Inventory = {
         version: 170012,
         database: "example",
@@ -88,11 +88,51 @@ ${rule}
         memberships: [],
         defaults: [],
       };
-      return yield* analyze(db, { ...flags, ...selectors }, rules, false, []);
+      return yield* analyze(db, { ...flags, ...selectors }, rules, false, [], examples);
     }).pipe(Effect.provide(BunServices.layer)),
   );
 
 describe("direct table access", () => {
+  it.effect("checks both versions of an updated row when RETURNING adds a SELECT requirement", () =>
+    Effect.gen(function* () {
+      const workflow = `update="owner_role = current_user"
+[[example]]
+name="publish"
+table="public.docs"
+role="customer"
+operation="update"
+columns=["published"]
+row={owner_role="caller",published=false}
+set={published=true}
+expect="allow"`;
+      const changes = {
+        policies: [
+          { ...mine, command: "w" },
+          { ...mine, command: "r", using: published },
+        ],
+      };
+      expect((yield* run(changes, workflow)).examples).toMatchObject([
+        { status: "pass", observed: "allow" },
+      ]);
+      expect((yield* run(changes, workflow + '\nreturning=["published"]')).examples).toMatchObject([
+        { status: "review", observed: "deny", code: "select_filtered" },
+      ]);
+      expect(
+        (yield* run(
+          changes,
+          workflow
+            .replace("published=false", "published=true")
+            .replace("set={published=true}", "set={published=false}") + '\nreturning=["published"]',
+        )).examples,
+      ).toMatchObject([{ status: "review", code: "select_check_rejected" }]);
+      expect((yield* run({ policies: [] }, workflow)).examples).toMatchObject([
+        { status: "review", code: "using_filtered" },
+      ]);
+      expect((yield* run({ complex: true }, workflow)).examples).toMatchObject([
+        { status: "unknown", code: "unsupported_statement" },
+      ]);
+    }),
+  );
   it.effect("uses ALL's USING as the write check unless WITH CHECK overrides it", () =>
     Effect.gen(function* () {
       const rule = 'update = "owner_role = current_user"';

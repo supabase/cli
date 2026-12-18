@@ -46,7 +46,7 @@ export const evaluate = (
   }
 };
 
-const atoms = (p: Predicate): Column[] => {
+export const atoms = (p: Predicate): Column[] => {
   switch (p.kind) {
     case "is":
     case "not":

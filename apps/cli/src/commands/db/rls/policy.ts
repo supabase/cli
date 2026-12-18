@@ -1,5 +1,5 @@
-import type { Table } from "./catalog.ts";
-import { constant, negate, type Predicate } from "./predicate.ts";
+import type { Table, Operation } from "./catalog.ts";
+import { constant, negate, evidence, type Predicate } from "./predicate.ts";
 
 interface Node {
   tag: string;
@@ -172,4 +172,53 @@ export function decodePolicy(
     }
   }
   return decode(parseTree(source));
+}
+
+const commands = { select: "r", insert: "a", update: "w", delete: "d" };
+export interface Evidence {
+  kind: string;
+  condition: string;
+  name?: string;
+  column?: string;
+  phase?: string;
+  mode?: string;
+}
+export function policyGate(
+  t: Table,
+  op: Operation,
+  phase: "using" | "check",
+  uid: number | null,
+  facts: Evidence[] = [],
+): Predicate | undefined {
+  const policies = t.policies.filter((p) => p.command === "*" || p.command === commands[op]);
+  const permissive: Predicate[] = [];
+  const restrictive: Predicate[] = [];
+  let unsupported = false;
+  for (const policy of policies) {
+    const source = phase === "using" ? policy.using : (policy.check ?? policy.using);
+    const term = source === null ? undefined : decodePolicy(source, t, uid);
+    facts.push({
+      kind: "policy",
+      name: policy.name,
+      phase,
+      mode: policy.permissive ? "permissive" : "restrictive",
+      ...(term ? evidence(term) : { condition: source === null ? "absent" : "unsupported" }),
+    });
+    if (term) (policy.permissive ? permissive : restrictive).push(term);
+    else if (source !== null) {
+      unsupported = true;
+      for (const helper of policy.helpers)
+        facts.push({
+          kind: "dependency",
+          name: helper.name,
+          phase,
+          condition: helper.definer ? "security_definer" : "helper",
+        });
+    }
+  }
+  if (unsupported) return undefined;
+  return {
+    kind: "and",
+    terms: [{ kind: "or", terms: permissive }, ...restrictive],
+  };
 }

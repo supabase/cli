@@ -22,7 +22,28 @@ const Rule = Schema.Struct({
   update: expression,
   delete: expression,
 });
-const Intent = Schema.Struct({ rule: Schema.NonEmptyArray(Rule) });
+const values = Schema.Record(
+  Schema.String,
+  Schema.Union([Schema.Boolean, Schema.Literals(["caller", "other", "null"])]),
+);
+const columns = Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString));
+const Example = Schema.Struct({
+  name: Schema.NonEmptyString,
+  table: Schema.NonEmptyString,
+  role: Schema.NonEmptyString,
+  operation: Schema.Literals(operations),
+  expect: Schema.Literals(["allow", "deny"]),
+  columns,
+  read: columns,
+  returning: columns,
+  row: Schema.optionalKey(values),
+  set: Schema.optionalKey(values),
+});
+export type ExampleInput = typeof Example.Type & { schema: string; path: string; line: number };
+const Intent = Schema.Struct({
+  rule: Schema.optionalKey(Schema.NonEmptyArray(Rule)),
+  example: Schema.optionalKey(Schema.NonEmptyArray(Example)),
+});
 export interface Source {
   path: string;
   line: number;
@@ -70,7 +91,7 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
           : Effect.fail(readError()),
       ),
     );
-  if (body === undefined) return { file: null, rules: [] };
+  if (body === undefined) return { file: null, rules: [], examples: [] };
   const invalid = (message: string, line?: number) => ({
     ...problem("invalid_intent", message),
     path: file,
@@ -80,15 +101,15 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
     try: () => parse(body),
     catch: () => invalid("Invalid TOML. Check the syntax and duplicate keys."),
   });
-  const doc = yield* Schema.decodeUnknownEffect(Intent)(parsed, { onExcessProperty: "error" }).pipe(
+  const doc = yield* Schema.decodeEffect(Intent)(parsed, { onExcessProperty: "error" }).pipe(
     Effect.mapError(() =>
-      invalid("Expected [[rule]] with table, role, one operation, and optional columns."),
+      invalid("Expected [[rule]] or [[example]]. Check field names and types."),
     ),
   );
   const rules: RuleInput[] = [];
   const lines = body.split(/\r?\n/);
   const blocks = lines.flatMap((l, i) => (/^\s*\[\[\s*rule\s*\]\]/.test(l) ? [i] : []));
-  for (const [index, rule] of doc.rule.entries()) {
+  for (const [index, rule] of (doc.rule ?? []).entries()) {
     const start = blocks[index] ?? 0;
     const name = qualifiedName(rule.table);
     if (!name) return yield* Effect.fail(invalid("Use a schema-qualified table name.", start + 1));
@@ -131,7 +152,32 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
       },
     });
   }
-  return { file, rules };
+  const examples: ExampleInput[] = [];
+  const starts = lines.flatMap((l, i) => (/^\s*\[\[\s*example\s*\]\]/.test(l) ? [i + 1] : []));
+  for (const [index, e] of (doc.example ?? []).entries()) {
+    const line = starts[index] ?? 1;
+    const name = qualifiedName(e.table);
+    if (!name || examples.some((x) => x.name === e.name))
+      return yield* Effect.fail(
+        invalid("Examples require a unique name and schema-qualified table.", line),
+      );
+    if (
+      (e.operation === "delete") === !!e.columns ||
+      (e.operation === "select" && e.returning) ||
+      (e.read && !["update", "delete"].includes(e.operation)) ||
+      (e.set && e.operation !== "update")
+    )
+      return yield* Effect.fail(
+        invalid(
+          "Use columns for SELECT, INSERT and UPDATE, set for UPDATE, read for UPDATE or DELETE, and returning for writes.",
+          line,
+        ),
+      );
+    examples.push({ ...e, ...name, path: file, line });
+  }
+  if (!examples.length && !rules.length)
+    return yield* Effect.fail(invalid("Provide at least one [[rule]] or [[example]]."));
+  return { file, rules, examples };
 });
 
 // Only parse the intent language. Expressions never enter a source database query.
