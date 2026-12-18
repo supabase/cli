@@ -41,6 +41,12 @@ const config = {
     Flag.withDescription("Reset the database and skip the last n local migrations."),
     Flag.optional,
   ),
+  skipChecks: Flag.Boolean("skip-checks").pipe(
+    Flag.withDescription(
+      "When replaying migrations, skip the [db.migrations.checks] security checks.",
+    ),
+    Flag.withDefault(false),
+  ),
 } as const;
 
 export type DbResetFlags = CliCommand.Command.Config.Infer<typeof config>;
@@ -77,7 +83,10 @@ export const dbResetCommand = Command.make("reset", config).pipe(
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(
-      { operations: [], noApiEffectFlags: ["no-seed", "sql-paths", "version", "last"] },
+      {
+        operations: [],
+        noApiEffectFlags: ["no-seed", "sql-paths", "version", "last", "skip-checks"],
+      },
       dbConfig,
       withCondition(linkedProjectCache, { dbTarget: ["linked"] }),
       branchResolution,

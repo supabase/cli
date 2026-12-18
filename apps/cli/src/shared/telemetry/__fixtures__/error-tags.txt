@@ -137,6 +137,7 @@ ContainerRestartError
 ContainerRuntimeNotFoundError
 ContainerStartError
 CredentialDeleteError
+DbAdvisorsBaselineError
 DbAdvisorsBeginTxError
 DbAdvisorsFailOnError
 DbAdvisorsInvalidTokenError
@@ -358,6 +359,7 @@ LogsInputError
 MigraDiffError
 MigraSchemaLoadError
 MigrationApplyError
+MigrationChecksBlockedError
 MigrationDropError
 MigrationFetchWriteError
 MigrationFileNotFoundError

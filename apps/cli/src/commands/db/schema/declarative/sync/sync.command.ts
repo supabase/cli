@@ -73,6 +73,10 @@ const config = {
     ),
     Flag.withDefault(false),
   ),
+  skipChecks: Flag.Boolean("skip-checks").pipe(
+    Flag.withDescription("Apply the migration without the [db.migrations.checks] security checks."),
+    Flag.withDefault(false),
+  ),
 } as const;
 
 // `--no-cache` is a shared flag on the `declarative` group (read from the parent),
@@ -116,6 +120,7 @@ export const dbSchemaDeclarativeSyncCommand = Command.make("sync", config).pipe(
         "no-cache",
         "strict-coverage",
         "strict-function-bodies",
+        "skip-checks",
         ...STACK_SELECTOR_FLAG_NAMES,
       ],
     }),

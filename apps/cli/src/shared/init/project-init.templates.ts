@@ -630,9 +630,9 @@ function applyExperimentalStackInitTemplate(source: string): string {
 const MIGRATION_CHECKS_INIT_SECTION = `,
 
       "checks": {
-        // Security checks for migrations, one severity per rule. "error" will block the
-        // migration; until blocking ships it reports like "warn". "warn" reports the
-        // finding, "off" skips the rule. New projects start every rule at "warn".
+        // Security checks for migrations, one severity per rule. "error" blocks the
+        // migration, "warn" reports the finding, "off" skips the rule. New projects
+        // start every rule at "warn".
         "rls_disabled_in_public": "warn",
         "rls_enabled_no_policy": "warn",
         "policy_exists_rls_disabled": "warn",
@@ -643,7 +643,9 @@ const MIGRATION_CHECKS_INIT_SECTION = `,
         "function_search_path_mutable": "warn",
         "rls_references_user_metadata": "warn",
 
-        // Skip specific objects for one rule. Names are "schema.name" (tables, views, functions).
+        // To skip specific objects for one rule, add an "exclude" object with "schema.name"
+        // entries (tables, views, functions), or run supabase db advisors --baseline to
+        // exclude every current finding. For example:
         // "exclude": { "rls_disabled_in_public": ["public.countries"] },
       }`;
 

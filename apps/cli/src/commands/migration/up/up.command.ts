@@ -1,4 +1,4 @@
-import { type Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { withSidebar } from "../../../command-internal/command-sidebar.ts";
 import { Command, Flag } from "effect/cli";
 import type * as CliCommand from "effect/cli/Command";
@@ -12,6 +12,7 @@ import {
   type ResultReadyContext,
 } from "../../../command-internal/command-executor.ts";
 
+import { MigrationChecksReportSchema } from "../../../command-internal/migration-checks.ts";
 import { migrationDbRuntime } from "../migration.layers.ts";
 import { migrationUp } from "./up.handler.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
@@ -27,6 +28,10 @@ const config = {
     Flag.withDescription("Include all migrations not found in the migration history table."),
     Flag.withDefault(false),
   ),
+  skipChecks: Flag.Boolean("skip-checks").pipe(
+    Flag.withDescription("Apply migrations without the [db.migrations.checks] security checks."),
+    Flag.withDefault(false),
+  ),
   ...targetFlags({ subject: "database", dbUrl: true }),
 } as const;
 
@@ -35,6 +40,7 @@ export type MigrationUpFlags = CliCommand.Command.Config.Infer<typeof config>;
 const MigrationUpResult = Schema.Struct({
   applied: Schema.Array(Schema.String),
   message: Schema.Literal("Migrations applied"),
+  checks: Schema.optionalKey(MigrationChecksReportSchema),
 });
 
 export const migrationUpDeclaration = {
@@ -46,7 +52,12 @@ export const migrationUpDeclaration = {
       { hookData }: Effect.Success<ReturnType<typeof migrationUp>>,
       { ux }: ResultReadyContext,
     ) =>
-      ux.writeStdoutLine(() => `${hookData.isLocal ? "Local" : "Remote"} database is up to date.`),
+      // A run that applied migrations already reported them and their security checks.
+      hookData.upToDate
+        ? ux.writeStdoutLine(
+            () => `${hookData.isLocal ? "Local" : "Remote"} database is up to date.`,
+          )
+        : Effect.void,
   },
 };
 
@@ -72,7 +83,7 @@ export const migrationUpCommand = Command.make("up", config).pipe(
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(
-      { operations: [], noApiEffectFlags: ["include-all"] },
+      { operations: [], noApiEffectFlags: ["include-all", "skip-checks"] },
       dbConfig,
       withCondition(linkedProjectCache, { dbTarget: ["linked"] }),
       branchResolution,

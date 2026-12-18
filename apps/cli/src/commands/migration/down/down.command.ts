@@ -9,6 +9,7 @@ import { dbConfig } from "../../../command-internal/db-config.layer.ts";
 import { linkedProjectCache } from "../../../telemetry/linked-project-cache.layer.ts";
 import { withManagedHandler } from "../../../command-internal/command-executor.ts";
 
+import { MigrationChecksReportSchema } from "../../../command-internal/migration-checks.ts";
 import { migrationDbRuntime } from "../migration.layers.ts";
 import { migrationDown } from "./down.handler.ts";
 import { cliConfigValuesLayer } from "../../../config/cli-config-values.layer.ts";
@@ -35,6 +36,12 @@ const config = {
       (err) => (err instanceof Error ? err.message : String(err)),
     ),
   ),
+  skipChecks: Flag.Boolean("skip-checks").pipe(
+    Flag.withDescription(
+      "When replaying migrations, skip the [db.migrations.checks] security checks.",
+    ),
+    Flag.withDefault(false),
+  ),
   ...targetFlags({ subject: "database", dbUrl: true }),
 } as const;
 
@@ -44,6 +51,7 @@ const MigrationDownResult = Schema.Struct({
   version: Schema.String,
   last: Schema.Finite,
   message: Schema.Literal("Migrations reverted"),
+  checks: Schema.optionalKey(MigrationChecksReportSchema),
 });
 
 export const migrationDownDeclaration = {
@@ -73,7 +81,7 @@ export const migrationDownCommand = Command.make("down", config).pipe(
   Command.withGlobalFlags(STACK_SELECTOR_FLAGS),
   withPermissions(
     compose(
-      { operations: [], noApiEffectFlags: ["last"] },
+      { operations: [], noApiEffectFlags: ["last", "skip-checks"] },
       dbConfig,
       withCondition(linkedProjectCache, { dbTarget: ["linked"] }),
       branchResolution,

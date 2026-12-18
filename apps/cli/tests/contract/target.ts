@@ -379,6 +379,7 @@ const stackProject = Effect.fn("Contract.stackProject")(function* (
     preparation: "background",
     frozen: false,
     eager: false,
+    skipChecks: false,
   }).pipe(Effect.provide(context), guardStart);
   const stackIds = StackApi.use((stackApi) => stackApi.discover({ stateRoot })).pipe(
     Effect.map((found) => found.map(({ definition }) => definition.id)),
@@ -550,7 +551,7 @@ export const legacyTarget = Layer.effectContext(
         dockerRemoveAll(spawner, cliProjectFilterValue(projectId), true),
       ).pipe(Effect.orDie),
     );
-    yield* start({ exclude: [], ignoreHealthCheck: false, preview: false }).pipe(
+    yield* start({ exclude: [], ignoreHealthCheck: false, skipChecks: false, preview: false }).pipe(
       Effect.provide(context),
       Effect.andThen(realtimeServerListening(projectId)),
       Effect.andThen(authInviteTemplateLoaded(projectId)),

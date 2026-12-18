@@ -1,9 +1,18 @@
-import { Effect, type FileSystem, type Path } from "effect";
+import { Effect, type FileSystem, Option, type Path, Ref } from "effect";
 
 import { Output } from "../shared/output/output.service.ts";
 import type { DbSession } from "./db-connection.service.ts";
 import type { DbExecError } from "./db-connection.errors.ts";
+import type { DbConfigValues } from "./db-config.read.ts";
 import { MigrationApplyError, applyMigrationFile, applySchemaFiles } from "./migration-apply.ts";
+import {
+  MigrationChecksDeferral,
+  MigrationChecksReplayReport,
+  type MigrationChecksReport,
+  MigrationChecksSkipped,
+  migrationChecksRun,
+  startMigrationChecks,
+} from "./migration-checks.ts";
 import { loadPartialMigrations } from "./migration-history.ts";
 import { enableLocalWebhooksSuggestion, isPgNetUnavailableError } from "./pg-net-guidance.ts";
 import {
@@ -33,6 +42,13 @@ export interface MigrateAndSeedConfig {
    * this is not a local start/reset replay and disables local-only remediation.
    */
   readonly localDatabaseWebhooksEnabled?: boolean;
+  /**
+   * `[db.migrations.checks]` and `[api].schemas` for a local replay's end-state check. Omitted,
+   * the replay runs no checks; `--skip-checks` arrives through {@link MigrationChecksSkipped}.
+   */
+  readonly checks?: Pick<DbConfigValues, "migrationChecks" | "apiSchemas">;
+  /** The target flags a suggested `db advisors --baseline` repeats; omitted for a local replay. */
+  readonly checksTargetFlags?: string;
   /** The project config file the guidance points at; absent means {@link DEFAULT_CONFIG_FILE}. */
   readonly configFile?: ConfigFileRef | undefined;
 }
@@ -80,6 +96,11 @@ export const ignoresExperimentalSchemaPaths = (inputs: {
  * {@link applySchemaFiles} — bypassing `migrationsEnabled` entirely, since only
  * `applyMigrationFiles` is gated on it. Otherwise migration apply is gated on
  * `db.migrations.enabled` as usual. Seeding always runs, on either branch.
+ *
+ * With `config.checks`, one security check reads the end state after the last migration and
+ * before seeding; an error-level finding fails the replay, unless the caller supplies
+ * {@link MigrationChecksDeferral}, which collects it instead. The report is returned and also
+ * set on {@link MigrationChecksReplayReport} when the caller supplies one.
  */
 export const migrateAndSeed = (
   session: DbSession,
@@ -91,6 +112,7 @@ export const migrateAndSeed = (
 ) =>
   Effect.gen(function* () {
     const output = yield* Output;
+    let report = Option.none<MigrationChecksReport>();
     if (ignoresExperimentalSchemaPaths({ ...config, version })) {
       yield* output.raw(experimentalSchemaPathsIgnoredWarning(config.configFile), "stderr");
     }
@@ -108,6 +130,14 @@ export const migrateAndSeed = (
       const pending = yield* loadPartialMigrations(fs, path, migrationsDir, version).pipe(
         Effect.mapError((cause) => new MigrationApplyError({ message: cause.message })),
       );
+      const skip = yield* MigrationChecksSkipped;
+      const tracker =
+        config.checks === undefined || pending.length === 0
+          ? undefined
+          : yield* startMigrationChecks(
+              session,
+              migrationChecksRun(config.checks, skip, config.checksTargetFlags),
+            );
       for (const migrationPath of pending) {
         yield* output.raw(`Applying migration ${path.basename(migrationPath)}...\n`, "stderr");
         yield* applyMigrationFile(session, fs, path, migrationPath, (message, dbError) =>
@@ -119,6 +149,20 @@ export const migrateAndSeed = (
           ),
         );
       }
+      if (tracker !== undefined) {
+        const deferral = yield* MigrationChecksDeferral;
+        const sink = yield* MigrationChecksReplayReport;
+        report = yield* tracker.endState.pipe(
+          Effect.asSome,
+          deferral === undefined
+            ? (effect) => effect
+            : Effect.catchTag("MigrationChecksBlockedError", (error) =>
+                Ref.set(deferral, Option.some(error)).pipe(Effect.as(Option.none())),
+              ),
+        );
+        if (sink !== undefined) yield* Ref.set(sink, report);
+      }
     }
     yield* applySeedFiles(session, fs, path, workdir, config.seed);
+    return report;
   });

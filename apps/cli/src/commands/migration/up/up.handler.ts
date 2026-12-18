@@ -1,7 +1,6 @@
 import { Effect, FileSystem, Match, Option, Path } from "effect";
 
 import { DnsResolverFlag } from "../../../command-internal/global-flags.ts";
-import { CommandUX } from "../../../command-internal/command-executor.ts";
 import { CommandSettings } from "../../../config/command-settings.service.ts";
 import { readDbConfig } from "../../../command-internal/db-config.read.ts";
 import { DbConfigResolver } from "../../../command-internal/db-config.service.ts";
@@ -10,10 +9,11 @@ import {
   hostedMutationPreapproval,
   requireTargetMutationConsent,
 } from "../../../command-internal/hosted-consent/hosted-consent.ts";
+import { MigrationApplyError, applyMigrations } from "../../../command-internal/migration-apply.ts";
 import {
-  MigrationApplyError,
-  applyMigrationFile,
-} from "../../../command-internal/migration-apply.ts";
+  migrationChecksRun,
+  preflightMigrationChecks,
+} from "../../../command-internal/migration-checks.ts";
 import {
   listLocalMigrationPaths,
   listRemoteMigrations,
@@ -33,7 +33,6 @@ import type { MigrationUpFlags } from "./up.command.ts";
 import { MigrationMissingLocalError, MigrationMissingRemoteError } from "./up.errors.ts";
 
 export const migrationUp = Effect.fn("migration.up")(function* (flags: MigrationUpFlags) {
-  const ux = yield* CommandUX;
   const resolver = yield* DbConfigResolver;
   const connection = yield* DbConnection;
   const cliSettings = yield* CommandSettings;
@@ -90,6 +89,9 @@ export const migrationUp = Effect.fn("migration.up")(function* (flags: Migration
         }),
       );
 
+      const checksRun = migrationChecksRun(toml, flags.skipChecks, flagsForTarget(target));
+      if (pending.length > 0) yield* preflightMigrationChecks(checksRun);
+
       const vaultSecrets = toml.vault.filter((secret) => secret.resolved);
       if (pending.length > 0 || vaultSecrets.length > 0) {
         yield* requireTargetMutationConsent(cfg, {
@@ -108,20 +110,22 @@ export const migrationUp = Effect.fn("migration.up")(function* (flags: Migration
       yield* upsertVaultSecrets(session, toml.vault);
 
       yield* Effect.annotateCurrentSpan({ "migration.count": pending.length });
-      for (const migrationPath of pending) {
-        yield* ux.writeStderrLine(`Applying migration ${path.basename(migrationPath)}...`);
-        yield* applyMigrationFile(
-          session,
-          fs,
-          path,
-          migrationPath,
-          (message) => new MigrationApplyError({ message }),
-        );
-      }
+      const checks = yield* applyMigrations(
+        session,
+        fs,
+        path,
+        pending,
+        (message) => new MigrationApplyError({ message }),
+        checksRun,
+      );
 
       return {
-        output: { applied: pending, message: "Migrations applied" as const },
-        hookData: { isLocal: cfg.isLocal },
+        output: {
+          applied: pending,
+          message: "Migrations applied" as const,
+          ...(Option.isSome(checks) ? { checks: checks.value } : {}),
+        },
+        hookData: { isLocal: cfg.isLocal, upToDate: pending.length === 0 },
       };
     }),
   );

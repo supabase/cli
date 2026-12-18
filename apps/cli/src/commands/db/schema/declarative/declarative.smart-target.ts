@@ -1,9 +1,13 @@
-import { Effect, FileSystem, Option, Path } from "effect";
+import { Effect, FileSystem, Option, Path, Ref } from "effect";
 
 import { CommandSettings } from "../../../../config/command-settings.service.ts";
 import { isCheckoutLinked } from "../../../../shared/config/link-snapshot.ts";
 import { DnsResolverFlag } from "../../../../command-internal/global-flags.ts";
 import { resetLocalDatabase } from "../../../../command-internal/db-bootstrap/reset-local-database.ts";
+import {
+  MigrationChecksDeferral,
+  type MigrationChecksBlockedError,
+} from "../../../../command-internal/migration-checks.ts";
 import { DbConfigResolver } from "../../../../command-internal/db-config.service.ts";
 import { hostedMutationPreapproval } from "../../../../command-internal/hosted-consent/hosted-consent.ts";
 import { toPostgresURL } from "../../../../command-internal/postgres-url.ts";
@@ -64,7 +68,13 @@ export const prepareLocalTargetEndpoint = Effect.fn("DeclarativeSchema.localTarg
   );
   const seam = yield* DeclarativeSeam;
   yield* seam.ensureLocalPostgresImageCurrent;
-  yield* seam.ensureLocalDatabaseStarted;
+  // A fresh start replays migrations and then seeds. A blocked end-state check would abort before
+  // the seed and leave the new database running unseeded, which a later `db start` never seeds. The
+  // database here is only read or diffed, and the command's own checked apply reports the finding.
+  const deferredChecks = yield* Ref.make(Option.none<MigrationChecksBlockedError>());
+  yield* seam.ensureLocalDatabaseStarted.pipe(
+    Effect.provideService(MigrationChecksDeferral, deferredChecks),
+  );
   const reset = yield* shouldReset;
   yield* Effect.annotateCurrentSpan("declarative.local_reset", reset);
   if (reset) yield* resetLocalDatabaseForDeclarative();

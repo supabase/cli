@@ -1,3 +1,4 @@
+import { resolveMigrationChecksPolicy } from "../../../command-internal/migration-checks-policy.ts";
 import * as Platform from "../../../shared/runtime/platform.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { FetchHttpClient } from "effect/http";
@@ -49,6 +50,7 @@ const toml = {
     vaultNames: [],
   },
   migrationsEnabled: true,
+  migrationChecks: resolveMigrationChecksPolicy(undefined),
   schemaPaths: [],
   schemaPathPatterns: [],
   seed: { enabled: false, sqlPaths: [] },

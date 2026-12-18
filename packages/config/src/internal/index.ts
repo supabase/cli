@@ -12,6 +12,7 @@ export {
   DEFAULT_MIGRATION_CHECK_SEVERITY,
   MIGRATION_CHECK_RULES,
   mapMigrationCheckRules,
+  quotePart,
   type MigrationCheckRule,
   type MigrationCheckSeverity,
 } from "../core/lib/cli-config/db-migration-checks.ts";
