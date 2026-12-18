@@ -1,4 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
+import { BunCrypto, BunServices } from "@effect/platform-bun";
 import { makeApiClient } from "@supabase/api/effect";
 import { Effect, FileSystem, Layer, Option, Path, Predicate, Redacted, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -51,6 +51,8 @@ interface StubResponse {
   readonly headers?: Readonly<Record<string, string>>;
   readonly status: number;
   readonly body?: unknown;
+  /** A pre-encoded body sent as is, for responses that are not JSON (multipart downloads). */
+  readonly raw?: string;
 }
 
 /**
@@ -167,6 +169,14 @@ function mockComputeHttp(routes: ComputeHttpRoutes) {
               description: stub.transportError,
             }),
           }),
+        );
+      }
+      if (stub.raw !== undefined) {
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(stub.raw, { status: stub.status, headers: stub.headers }),
+          ),
         );
       }
       if (stub.body === undefined) {
@@ -455,6 +465,7 @@ export interface ComputeSetupOptions {
   readonly linked?: boolean;
   readonly promptTextResponses?: ReadonlyArray<string>;
   readonly promptSelectResponses?: ReadonlyArray<string>;
+  readonly promptMultiSelectResponses?: ReadonlyArray<ReadonlyArray<string>>;
   readonly routes?: ComputeHttpRoutes;
   /**
    * The `-o`/`--output` flag, with every value the global flag accepts —
@@ -515,6 +526,9 @@ export function setupCompute(options: ComputeSetupOptions) {
     ...(options.promptSelectResponses === undefined
       ? {}
       : { promptSelectResponses: options.promptSelectResponses }),
+    ...(options.promptMultiSelectResponses === undefined
+      ? {}
+      : { promptMultiSelectResponses: options.promptMultiSelectResponses }),
   });
   const http = mockComputeHttp(options.routes ?? {});
   const telemetry = mockComputeTelemetryState();
@@ -559,6 +573,10 @@ export function setupCompute(options: ComputeSetupOptions) {
       telemetry.layer,
       linkedProjectCache,
       randomLayer,
+      BunCrypto.layerDigest,
+      Layer.succeed(CommandPlatformApiFactory, {
+        make: CommandPlatformApi.pipe(Effect.provide(http.layer)),
+      }),
       Layer.succeed(
         OutputFlag,
         options.outputFlag === undefined ? Option.none() : Option.some(options.outputFlag),

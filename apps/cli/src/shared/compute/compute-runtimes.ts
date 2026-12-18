@@ -15,6 +15,15 @@ export const COMPUTE_RUNTIMES = ["dockerfile", "node", "deno"] as const;
 export type ComputeRuntime = (typeof COMPUTE_RUNTIMES)[number];
 
 /**
+ * Starter directories in `./stacks/` that are not a runtime: each scaffolds a compute with a
+ * purpose-built entrypoint on top of one of the runtimes, rather than being offered by `--runtime`.
+ * Kept in sync with `./stacks/` by `compute-stacks.macro.ts`, like {@link COMPUTE_RUNTIMES}.
+ */
+export const COMPUTE_TEMPLATES = ["functions-gateway"] as const;
+
+export type ComputeTemplate = (typeof COMPUTE_TEMPLATES)[number];
+
+/**
  * The runtime `new` pre-selects and the classifier falls back to for an unrecognized directory.
  * Deno, since it's the runtime the rest of the CLI's function tooling assumes.
  */

@@ -306,3 +306,63 @@ export class ComputeLogsRateLimitedError extends Data.TaggedError("ComputeLogsRa
     return { ...actionability.apiStatus, fingerprint_suffix: "api_status" };
   }
 }
+
+/** `--function` named slugs the project has not deployed. */
+export class ComputeMigrateFunctionNotFoundError extends Data.TaggedError(
+  "ComputeMigrateFunctionNotFoundError",
+)<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
+
+/** The linked project has no Edge Functions, so there is nothing to migrate into a compute. */
+export class ComputeMigrateNoFunctionsError extends Data.TaggedError(
+  "ComputeMigrateNoFunctionsError",
+)<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
+
+/** The named compute is not a gateway compute that `compute functions new` created. */
+export class ComputeFunctionsNotGatewayError extends Data.TaggedError(
+  "ComputeFunctionsNotGatewayError",
+)<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
+
+/** `compute functions delete` named functions the compute does not serve. */
+export class ComputeFunctionsNotServedError extends Data.TaggedError(
+  "ComputeFunctionsNotServedError",
+)<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.invalidInput;
+  }
+}
+
+/** A destructive functions command had no way to learn what to remove, or to confirm it. */
+export class ComputeFunctionsInputRequiredError extends Data.TaggedError(
+  "ComputeFunctionsInputRequiredError",
+)<{
+  readonly detail: string;
+  readonly suggestion: string;
+}> {
+  get [ErrorActionabilityId](): CliErrorActionabilityDeclaration {
+    return actionability.provideFlags;
+  }
+}

@@ -1,5 +1,6 @@
 import {
   autocomplete,
+  autocompleteMultiselect,
   cancel,
   confirm,
   intro,
@@ -282,16 +283,41 @@ export const textOutputLayer = Layer.effect(
         readonly label: string;
         readonly hint?: string;
       }>,
+      behavior: {
+        readonly searchable?: boolean;
+        readonly placeholder?: string;
+        readonly maxItems?: number;
+        readonly required?: boolean;
+        readonly stream?: "stdout" | "stderr";
+      } = {},
     ) =>
       Effect.gen(function* () {
+        const clackOutput = behavior.stream === "stderr" ? process.stderr : undefined;
+        const shared = {
+          message,
+          ...(behavior.required !== undefined ? { required: behavior.required } : {}),
+          ...(behavior.maxItems !== undefined ? { maxItems: behavior.maxItems } : {}),
+          ...(clackOutput !== undefined ? { output: clackOutput } : {}),
+        };
         const value = yield* Effect.promise(() =>
-          multiselect<string>({
-            message,
-            options: buildMultiSelectOptions(options),
-          }),
+          behavior.searchable === true
+            ? autocompleteMultiselect<string>({
+                ...shared,
+                options: buildAutocompleteOptions(options),
+                ...(behavior.placeholder !== undefined
+                  ? { placeholder: behavior.placeholder }
+                  : {}),
+              })
+            : multiselect<string>({
+                ...shared,
+                options: buildMultiSelectOptions(options),
+              }),
         );
         if (isCancel(value)) {
-          cancel("Operation cancelled.");
+          cancel(
+            "Operation cancelled.",
+            clackOutput !== undefined ? { output: clackOutput } : undefined,
+          );
           return yield* Effect.interrupt;
         }
         return value;

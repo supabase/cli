@@ -84,3 +84,51 @@ it.effect("reports an offered runtime with no starter files", () =>
     }),
   ).pipe(Effect.provide(BunServices.layer)),
 );
+
+it.effect("reports offered templates without starter directories", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const root = yield* stackFixture({
+        deno: { "main.ts": "export default {};" },
+        dockerfile: { Dockerfile: "FROM node:22-alpine\n" },
+        node: { "index.mjs": "export default {};" },
+      });
+      const exit = yield* loadComputeStacks(root).pipe(Effect.exit);
+
+      expectValidationFailure(exit, "no template files for functions-gateway");
+    }),
+  ).pipe(Effect.provide(BunServices.layer)),
+);
+
+it.effect("reports an offered template with no starter files", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const root = yield* stackFixture({
+        deno: { "main.ts": "export default {};" },
+        dockerfile: { Dockerfile: "FROM node:22-alpine\n" },
+        node: { "index.mjs": "export default {};" },
+        "functions-gateway": {},
+      });
+      const exit = yield* loadComputeStacks(root).pipe(Effect.exit);
+
+      expectValidationFailure(exit, "stacks/functions-gateway is empty");
+    }),
+  ).pipe(Effect.provide(BunServices.layer)),
+);
+
+it.effect("keeps templates apart from runtimes", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const root = yield* stackFixture({
+        deno: { "main.ts": "export default {};" },
+        dockerfile: { Dockerfile: "FROM node:22-alpine\n" },
+        node: { "index.mjs": "export default {};" },
+        "functions-gateway": { "index.ts": "export default {};" },
+      });
+      const stacks = yield* loadComputeStacks(root);
+
+      expect(Object.keys(stacks.runtimes).toSorted()).toEqual(["deno", "dockerfile", "node"]);
+      expect(Object.keys(stacks.templates)).toEqual(["functions-gateway"]);
+    }),
+  ).pipe(Effect.provide(BunServices.layer)),
+);
