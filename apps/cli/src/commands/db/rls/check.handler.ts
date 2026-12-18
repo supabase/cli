@@ -109,6 +109,8 @@ const run = Effect.fn("db.rls.check.run")(function* (flags: CheckFlags) {
   const results = [
     ...report.results,
     ...report.examples,
+    ...report.transitions,
+    ...report.dependency_limits,
     ...report.other_routes.filter((r) => r.status !== "unchecked"),
     ...changes,
   ];
@@ -148,6 +150,11 @@ const messages: Record<string, string> = {
     "A relationship dependency needs privileges or an unsupported inner policy.",
   membership_unverified: "Cannot establish the declared membership across the applicable policies.",
   membership_not_required: "The supported row conditions do not require the declared membership.",
+  write_effects: "A trigger, generated column, partition or rewrite may change the stored value.",
+  no_column_update: "The role has no UPDATE grant for this column.",
+  same_value_required: "The old and proposed values must be identical.",
+  reassignment_not_excluded:
+    "The old and proposed row conditions do not establish that the value stays the same.",
   no_grant: "The role lacks a required privilege.",
   policy_closed: "No row can satisfy the applicable policies.",
   unbound_access: "The policy model admits a row without a caller match.",
@@ -282,6 +289,16 @@ export const check = Effect.fn("db.rls.check")(function* (flags: CheckFlags) {
           `Intent  ${report.intent_file ?? "default checks"} · Assumes ${report.assumptions.map((a) => a.replaceAll("_", " ")).join(", ")}`,
         ),
         ...details.map(describe),
+        ...report.transitions.map((t) =>
+          safe(
+            `${t.status.toUpperCase()}  Immutable  ${t.key.schema}.${t.key.table}.${t.column} · ${t.key.role} · ${label(t.code)}`,
+          ),
+        ),
+        ...report.dependency_limits.map((d) =>
+          safe(
+            `${d.status.toUpperCase()}  Read-only dependency  ${d.schema}.${d.table} · ${d.role} · write grants  ${d.writes.join(", ") || "none"}`,
+          ),
+        ),
         ...(report.snapshot ? [safe(`Saved sensitive snapshot  ${report.snapshot}`)] : []),
         ...(report.base
           ? [

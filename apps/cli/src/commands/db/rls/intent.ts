@@ -17,6 +17,7 @@ const Rule = Schema.Struct({
   table: Schema.NonEmptyString,
   role: Schema.NonEmptyString,
   columns: Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString)),
+  immutable: Schema.optionalKey(Schema.NonEmptyArray(Schema.NonEmptyString)),
   select: expression,
   insert: expression,
   update: expression,
@@ -46,6 +47,7 @@ const Relationship = Schema.Struct({
   key: Schema.NonEmptyString,
   subject: Schema.NonEmptyString,
   active: expression,
+  read_only: Schema.optionalKey(Schema.Boolean),
   via: Schema.optionalKey(
     Schema.Struct({
       table: Schema.NonEmptyString,
@@ -66,6 +68,7 @@ export interface Source {
   relationship?: typeof Relationship.Type & { outer: string };
   column?: number;
   columns?: readonly string[];
+  immutable?: readonly string[];
 }
 export interface RuleInput {
   schema: string;
@@ -140,6 +143,13 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
       return yield* Effect.fail(
         invalid("Columns must be unique and cannot be specified for DELETE.", start + 1),
       );
+    if (
+      rule.immutable &&
+      (op !== "update" || new Set(rule.immutable).size !== rule.immutable.length)
+    )
+      return yield* Effect.fail(
+        invalid("Use immutable with distinct column names on an UPDATE rule.", start + 1),
+      );
     const predicate = rule[op] ?? "";
     const line = lines.findIndex(
       (l, i) =>
@@ -177,6 +187,7 @@ export const readIntent = Effect.fn("DbRls.readIntent")(function* (
         path: file,
         line: line < 0 ? start + 1 : line + 1,
         predicate,
+        ...(rule.immutable ? { immutable: rule.immutable } : {}),
         ...(relationship && membership?.[1]
           ? { relationship: { ...relationship, outer: identifier(membership[1]) } }
           : {}),

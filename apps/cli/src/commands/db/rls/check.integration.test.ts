@@ -34,6 +34,7 @@ const table: Table = {
   ...grants,
   delete: true,
   complex: false,
+  mutates: false,
   rewrite: false,
   canCallUid: false,
   truncate: false,
@@ -100,6 +101,34 @@ ${rule}
   );
 
 describe("direct table access", () => {
+  it.effect("proves immutable ownership separately from the allowed set of rows", () =>
+    Effect.gen(function* () {
+      const rule = 'update = "TRUE"\nimmutable=["owner_role"]';
+      const update = { operation: ["update"] };
+      const locked = yield* run({}, rule, update);
+      expect(locked.transitions).toMatchObject([{ status: "pass", code: "same_value_required" }]);
+      const permissive = { policies: [{ ...mine, check: allowed }] };
+      const open = yield* run(permissive, rule, update);
+      expect(open.results).toMatchObject([{ status: "pass" }]);
+      expect(open.transitions).toMatchObject([
+        { status: "review", code: "reassignment_not_excluded" },
+      ]);
+      const protectedOwner = {
+        ...permissive,
+        update: false,
+        columns: table.columns.map((c) => ({ ...c, update: c.name === "published" })),
+      };
+      expect((yield* run(protectedOwner, rule, update)).transitions).toMatchObject([
+        { status: "pass", code: "no_column_update" },
+      ]);
+      expect(
+        (yield* run({ ...protectedOwner, mutates: true }, rule, update)).transitions,
+      ).toMatchObject([{ status: "unknown", code: "write_effects" }]);
+      expect(yield* Effect.flip(run({}, 'update="TRUE"\nimmutable=["missing"]'))).toMatchObject({
+        code: "unknown_column",
+      });
+    }),
+  );
   it.effect("compares policy semantics and preserves approved limits across rule removal", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

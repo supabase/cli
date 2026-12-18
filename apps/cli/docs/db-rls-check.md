@@ -104,3 +104,17 @@ The default `direct` surface inventories other routes without requiring an answe
 A simple invoker view or a statically bound, zero-argument SQL function returning a projection can inherit a checked base SELECT limit. A Boolean column filter can narrow that projection. The checker records the role used for base privileges and policies. A different owner or definer role, an unselected source, an opaque routine, a materialized copy or an unsupported write path blocks a complete result. A policy helper defined in SQL as `RETURN flag` for one Boolean parameter is supported when the bound body simply returns that input. Unbound SQL strings and PL/pgSQL remain opaque.
 
 `api_exposure` reports the local schema configuration when available. REST publication, GraphQL operations and gateway configuration remain unverified. A function's EXECUTE grant alone cannot establish that an HTTP endpoint exists.
+
+## Preserve ownership across updates
+
+```toml
+[[rule]]
+table = "public.posts"
+role = "authenticated"
+update = "author_id = auth.uid()"
+immutable = ["author_id"]
+```
+
+Read `transitions` separately from the row ceiling. A direct update can preserve a column because the caller cannot assign it, or because both old and new row conditions force the same value. Two different owners can both differ from the caller. A rule requiring that difference alone cannot establish immutability. Triggers, generated columns and other unmodeled write effects prevent this proof. A review means reassignment has not been excluded.
+
+To require that a reader hold no direct write grants on membership inputs, set `read_only = true` in the `[[relationship]]` block. This checks INSERT, UPDATE, DELETE and TRUNCATE privileges on both membership and intervening tables, including inherited and column grants. See `dependency_limits`. A violation identifies a grant, even if a policy blocks the write. This covers the selected effective role and direct table operations only. Indirect writes, other roles, stale tokens and transactions spanning a revocation require separate checks.

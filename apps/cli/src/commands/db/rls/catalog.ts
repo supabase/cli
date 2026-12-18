@@ -47,6 +47,7 @@ const Table = Schema.Struct({
   ...rights.fields,
   delete: Schema.Boolean,
   complex: Schema.Boolean,
+  mutates: Schema.Boolean,
   rewrite: Schema.Boolean,
   canCallUid: Schema.Boolean,
   truncate: Schema.Boolean,
@@ -141,6 +142,8 @@ roles AS MATERIALIZED (
       WHERE CASE WHEN g.grantee=0 THEN true ELSE pg_has_role(r.oid,g.grantee,'USAGE') END
       ORDER BY g.privilege_type,grantee.rolname,acl.col) AS grants,
     c.relhasrules AS rewrite,
+    c.relhastriggers OR c.relhassubclass OR c.relispartition OR
+      EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND a.attgenerated<>'') AS mutates,
     c.relhasrules OR c.relhastriggers OR c.relhassubclass OR c.relispartition OR
       EXISTS (SELECT FROM pg_constraint k WHERE k.conrelid=c.oid OR k.confrelid=c.oid) OR
       EXISTS (SELECT FROM pg_index i WHERE i.indrelid=c.oid) OR

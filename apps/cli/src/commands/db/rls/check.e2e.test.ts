@@ -165,6 +165,44 @@ create policy owned on docs for all to readers using(owner_role=current_user);`)
           yield* fs.writeFileString(
             file,
             `[[rule]]
+table="public.docs"
+role="customer"
+update="TRUE"
+immutable=["owner_role"]
+
+[[example]]
+name="Transfer ownership"
+table="public.docs"
+role="customer"
+operation="update"
+columns=["owner_role"]
+row={owner_role="caller"}
+set={owner_role="other"}
+expect="deny"`,
+          );
+          const update = [
+            "--table",
+            "public.docs",
+            "--role",
+            "customer",
+            "--operation",
+            "update",
+            "--identity",
+            "postgres",
+          ];
+          expect(yield* check(0, ...update)).toMatchObject({
+            transitions: [{ status: "pass", code: "same_value_required" }],
+            examples: [{ status: "pass", code: "with_check_rejected" }],
+          });
+          yield* sql("alter policy owned on docs with check(true)");
+          expect(yield* check(1, ...update)).toMatchObject({
+            results: [{ status: "pass" }],
+            transitions: [{ status: "review", code: "reassignment_not_excluded" }],
+            examples: [{ status: "review", observed: "allow" }],
+          });
+          yield* fs.writeFileString(
+            file,
+            `[[rule]]
 table="public.posts"
 role="authenticated"
 columns=["title","body"]
@@ -312,6 +350,7 @@ insert into reports select id,title from projects join papers on org_id=team_id;
             path.join(cwd, "supabase", "rls-check.toml"),
             `[[relationship]]
 name="team"
+read_only=true
 table="public.members"
 key="team_id"
 subject="user_id"
@@ -364,7 +403,8 @@ select="member_of(project_id, project_team)"`,
             "draft",
             "draft",
           ]);
-          expect(yield* check(0)).toMatchObject({
+          expect(yield* check(1)).toMatchObject({
+            dependency_limits: [{ status: "violation", table: "members", writes: ["update"] }],
             results: [
               {
                 code: "membership_required",
@@ -375,6 +415,10 @@ select="member_of(project_id, project_team)"`,
                 relationship: { dependencies: [{ table: "members" }, { table: "projects" }] },
               },
             ],
+          });
+          yield* sql("revoke update(active) on members from customer");
+          expect(yield* check(0)).toMatchObject({
+            dependency_limits: [{ status: "pass", table: "members", writes: [] }],
           });
           yield* sql(
             "alter policy team2 on reports using(exists(select 1 from projects p cross join members m where p.id=reports.project_id and m.user_id=current_user and m.active))",

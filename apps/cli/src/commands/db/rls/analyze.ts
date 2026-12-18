@@ -1,3 +1,4 @@
+import { checkTransition } from "./transitions.ts";
 import { inspectRoute } from "./routes.ts";
 import { bindRelationship } from "./relationship.ts";
 import { checkExample } from "./examples.ts";
@@ -232,6 +233,7 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
   );
   if (filtered && !rows.length)
     return yield* Effect.fail(problem("empty_selection", "No tables match the selection."));
+  const transitions = [];
   const bound = new Map<Table, Map<Operation, Bound>>();
   for (const rule of rules) {
     const row = db.tables.find((t) => t.role === rule.role && matches(t, rule));
@@ -241,6 +243,17 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
         path: rule.source.path,
         line: rule.source.line,
       });
+    for (const name of rule.source.immutable ?? []) {
+      const column = row.columns.find((c) => c.name === name);
+      if (!column)
+        return yield* Effect.fail({
+          ...problem("unknown_column", "Unknown column in immutable."),
+          path: rule.source.path,
+          line: rule.source.line,
+        });
+      if (rows.includes(row) && selectedOps.includes("update"))
+        transitions.push(checkTransition(row, column, db.version, supabase, db.uid));
+    }
     const limit = rule.source.relationship
       ? { relationship: yield* bindRelationship(rule.source, row, db, supabase) }
       : { predicate: yield* bindIntent(rule.source, row, supabase) };
@@ -311,6 +324,17 @@ export const analyze = Effect.fn("DbRls.analyze")(function* (
     },
     results,
     examples: workflows,
+    transitions,
+    dependency_limits: results.flatMap((r) =>
+      r.intent?.relationship?.read_only
+        ? (r.relationship?.dependencies ?? []).map((d) => ({
+            ...d,
+            for: r.key,
+            property: "no_write_grants",
+            status: d.writes.length ? "violation" : "pass",
+          }))
+        : [],
+    ),
     coverage,
     outside_rls: rows
       .filter((r) => r.usage && (r.truncate || r.references))
