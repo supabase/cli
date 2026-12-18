@@ -1597,6 +1597,7 @@ verify_jwt = true
     const withRemove = { path: ["db", "port"], value: 5432, remove: false };
     // @ts-expect-error `remove` must not be set on a set edit
     const edit: ConfigEdit = withRemove;
+    // oxlint-disable-next-line typescript/no-meaningless-void-operator -- keeps `edit` used
     void edit;
   });
 
