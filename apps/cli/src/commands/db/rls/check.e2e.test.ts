@@ -1,18 +1,17 @@
 import { BunServices } from "@effect/platform-bun";
-import { describe, expect, it } from "@effect/vitest";
+import { beforeAll, describe, expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { runDockerEffect, runSupabaseEffect } from "../../../../tests/helpers/cli.ts";
 import { connectReference, observeReference } from "../../../../tests/helpers/rls-reference.ts";
 
-const project = Effect.fn("Test.rlsProject")(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-check-" });
+const postgresHost = Effect.fn("Test.rlsHost")(function* () {
   const db = yield* Effect.acquireRelease(
     runDockerEffect([
-      "run",
-      "-d",
+      "create",
       "--rm",
+      "--read-only",
+      "--tmpfs",
+      "/tmp:mode=1777",
       "--tmpfs",
       "/var/lib/postgresql/data:mode=1777",
       "-p",
@@ -22,20 +21,37 @@ const project = Effect.fn("Test.rlsProject")(function* () {
       "--entrypoint",
       "sleep",
       "postgres:17-alpine",
-      "180",
+      "1200",
     ]).pipe(Effect.map((r) => r.stdout.trim())),
     (id) => runDockerEffect(["rm", "-f", id]).pipe(Effect.orDie),
   );
+  yield* runDockerEffect(["start", db]);
+  return db;
+});
+
+const project = Effect.fn("Test.rlsProject")(function* (db: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "supabase-check-" });
   const exec = (...args: string[]) => runDockerEffect(["exec", db, ...args]);
   const sql = (statement: string) =>
     exec("psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-h", "/tmp", "-d", "postgres", "-c", statement);
-  yield* exec(
-    "sh",
-    "-ec",
-    `echo postgres > /tmp/pass
+  // The host keeps its assigned port. Each case owns a fresh cluster, including its roles.
+  yield* Effect.acquireRelease(
+    exec(
+      "sh",
+      "-ec",
+      `echo postgres > /tmp/pass
 initdb -D /var/lib/postgresql/data/test --auth-host=scram-sha-256 --auth-local=trust --pwfile=/tmp/pass
 echo "host postgres postgres,catalog_reader 0.0.0.0/0 scram-sha-256" >> /var/lib/postgresql/data/test/pg_hba.conf
 pg_ctl -D /var/lib/postgresql/data/test -l /tmp/log -o "-k /tmp -h 0.0.0.0" -w start || { cat /tmp/log >&2; exit 1; }`,
+    ),
+    () =>
+      exec(
+        "sh",
+        "-ec",
+        "pg_ctl -D /var/lib/postgresql/data/test -m fast -w stop && rm -rf /var/lib/postgresql/data/test",
+      ).pipe(Effect.orDie),
   );
   const addr = (yield* runDockerEffect(["port", db, "5432/tcp"])).stdout.trim();
   expect(addr).toMatch(/^127\.0\.0\.1:\d+$/);
@@ -56,12 +72,26 @@ schemas = ["public"]
 const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
 
 describe("supabase db rls check", () => {
+  let host: string;
+  beforeAll(
+    () =>
+      postgresHost().pipe(
+        Effect.tap((id) =>
+          Effect.sync(() => {
+            host = id;
+          }),
+        ),
+        Effect.asVoid,
+        Effect.provide(BunServices.layer),
+      ),
+    120_000,
+  );
   it.live(
     "keeps model examples at review and verifies a migration with no user rows",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { fs, path, cwd, addr, sql } = yield* project();
+          const { fs, path, cwd, addr, sql } = yield* project(host);
           yield* sql(`create role anon;
 create role authenticated;
 create schema auth;
@@ -493,7 +523,7 @@ create or replace function internal.decision(who name) returns boolean language 
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { sql, cwd, fs, path, addr } = yield* project();
+          const { sql, cwd, fs, path, addr } = yield* project(host);
           yield* sql(`create role customer;
 create table members(team_id uuid,user_id name, active boolean);
 create table papers(team_id uuid,title text);
@@ -690,7 +720,7 @@ ${linked.replace("p.id=$1", "p.id=3")}`);
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { fs, path, cwd, addr, sql } = yield* project();
+          const { fs, path, cwd, addr, sql } = yield* project(host);
           const alice = "00000000-0000-0000-0000-000000000001";
           const bob = "00000000-0000-0000-0000-000000000002";
           const member = "public.can_read(team_id, (select auth.uid()))";
@@ -823,7 +853,7 @@ delete="member_of(team_id, team)"`,
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { addr, cwd } = yield* project();
+          const { addr, cwd } = yield* project(host);
           const expected = yield* observeReference(Number(addr.split(":")[1]));
           const run = yield* runSupabaseEffect(
             [
@@ -880,7 +910,7 @@ delete="member_of(team_id, team)"`,
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { addr, cwd, sql } = yield* project();
+          const { addr, cwd, sql } = yield* project(host);
           const account = "00000000-0000-0000-0000-000000000022";
           const other = "00000000-0000-0000-0000-000000000033";
           const sub = `coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')`;
@@ -966,7 +996,7 @@ create policy account_docs on docs for select using(account=public.account_id())
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { addr, cwd, sql } = yield* project();
+          const { addr, cwd, sql } = yield* project(host);
           const port = Number(addr.split(":")[1]);
           const admin = yield* connectReference(port);
           const reader = yield* connectReference(port);
