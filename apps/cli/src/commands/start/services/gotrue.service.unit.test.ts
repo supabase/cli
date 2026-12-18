@@ -663,8 +663,8 @@ describe("buildGotrueEnv", () => {
           d: "dIhR8wywJlqlua4y_yMq2SLhlFXDZJBCvFrY1DCHyVU",
         },
       ]);
-      expect(env["GOTRUE_JWT_VALIDMETHODS"]).toBe("HS256,RS256,ES256");
-      expect(env["GOTRUE_JWT_VALID_METHODS"]).toBe("HS256,RS256,ES256");
+      expect(env["GOTRUE_JWT_VALIDMETHODS"]).toBe("HS256,RS256,ES256,ES384,ES512");
+      expect(env["GOTRUE_JWT_VALID_METHODS"]).toBe("HS256,RS256,ES256,ES384,ES512");
     });
 
     test("serializes a configured signing key, omitting unset fields", () => {

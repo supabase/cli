@@ -516,6 +516,8 @@ describe("requireHostedMutationConsent", () => {
         const error = failureOf(yield* run.exit);
         expect(error).toBeInstanceOf(HostedMutationDeclinedError);
         expect(error).toMatchObject({ message: "context canceled" });
+        expect(run.out.promptConfirmCalls).toHaveLength(1);
+        expect(run.out.stderrText).not.toContain("did not match");
       }),
     );
 
@@ -544,7 +546,12 @@ describe("requireHostedMutationConsent", () => {
       it.effect("fails with DeclinedError when the typed answer differs", () =>
         Effect.gen(function* () {
           const run = consent({ ...interactiveTerminal, textResponses: ["apis"] }, typed);
-          expect(failureOf(yield* run.exit)).toBeInstanceOf(HostedMutationDeclinedError);
+          const error = failureOf(yield* run.exit);
+          expect(error).toBeInstanceOf(HostedMutationDeclinedError);
+          expect(error).toMatchObject({ message: "context canceled" });
+          expect(run.out.stderrText).toContain(
+            'Confirmation did not match "api". Nothing was changed.\n',
+          );
         }),
       );
     });
