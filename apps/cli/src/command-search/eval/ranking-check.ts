@@ -1,0 +1,91 @@
+import { isNegative, parseExpectedId, type QuerySet } from "./query-set.ts";
+
+/** What scoring reads of a search match: its path and the flags shown under it. */
+interface ScoredMatch {
+  readonly entry: { readonly path: ReadonlyArray<string> };
+  readonly flags: ReadonlyArray<{ readonly flag: { readonly name: string } }>;
+}
+
+export interface ScoredRun {
+  readonly matches: ReadonlyArray<ScoredMatch>;
+  readonly confident: boolean;
+}
+
+interface SliceScore {
+  readonly positives: number;
+  readonly top1: number;
+  readonly top3: number;
+  readonly recall10: number;
+  readonly confidentWrong: number;
+  readonly mrr: number;
+}
+
+export interface SetScore {
+  readonly overall: SliceScore;
+  readonly command: SliceScore;
+  readonly flag: SliceScore;
+  readonly negatives: number;
+  readonly negativesRejected: number;
+}
+
+/**
+ * The 1-based position of the first match that answers the query, or 0. A flag id is answered
+ * only when that flag is shown under its command.
+ */
+export const groupedRank = (
+  matches: ScoredRun["matches"],
+  expect: ReadonlyArray<string>,
+): number => {
+  const expected = expect.map(parseExpectedId);
+  const at = matches.findIndex(({ entry, flags }) =>
+    expected.some(
+      ({ path, flag }) =>
+        entry.path.join(" ") === path &&
+        (flag === undefined || flags.some((shown) => shown.flag.name === flag)),
+    ),
+  );
+  return at + 1;
+};
+
+interface Ranked {
+  readonly rank: number;
+  readonly confident: boolean;
+}
+
+const sliceScore = (rows: ReadonlyArray<Ranked>): SliceScore => ({
+  positives: rows.length,
+  top1: rows.filter(({ rank }) => rank === 1).length,
+  top3: rows.filter(({ rank }) => rank >= 1 && rank <= 3).length,
+  recall10: rows.filter(({ rank }) => rank >= 1 && rank <= 10).length,
+  confidentWrong: rows.filter(({ rank, confident }) => confident && rank !== 1).length,
+  mrr:
+    rows.length === 0
+      ? 0
+      : Math.round(
+          (rows.reduce((sum, { rank }) => sum + (rank > 0 ? 1 / rank : 0), 0) / rows.length) * 1e4,
+        ) / 1e4,
+});
+
+/** Counts rather than ratios, so comparing two scores has no float noise; `mrr` is rounded to 4 places. */
+export const scoreSet = (set: QuerySet, run: (query: string) => ScoredRun): SetScore => {
+  const rows = set.queries.map((query) => ({ query, outcome: run(query.q) }));
+  const negatives = rows.filter(({ query }) => isNegative(query));
+  const positives = rows.flatMap(({ query, outcome }) =>
+    isNegative(query)
+      ? []
+      : [
+          {
+            kind: query.kind,
+            rank: groupedRank(outcome.matches, query.expect),
+            confident: outcome.confident,
+          },
+        ],
+  );
+  return {
+    overall: sliceScore(positives),
+    command: sliceScore(positives.filter(({ kind }) => kind === "command")),
+    flag: sliceScore(positives.filter(({ kind }) => kind === "flag")),
+    negatives: negatives.length,
+    negativesRejected: negatives.filter(({ outcome }) => !outcome.confident).length,
+  };
+};
